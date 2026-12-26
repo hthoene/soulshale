@@ -106,7 +106,8 @@ pub trait CommandFrame: Send + Sync + 'static {
     fn stop(&self);
 
     /// Takes entity `id` out of `level` to enter another level at `pos` with the rotation
-    /// (`Entity.teleportTo` to another level): its saved form, `None` when it cannot move.
+    /// (`Entity.teleportTo` to another level), with its motion along the relative delta axes of
+    /// `relatives`: its saved form, `None` when it cannot move.
     fn take_entity(
         &self,
         level: &mut Level,
@@ -114,6 +115,7 @@ pub trait CommandFrame: Send + Sync + 'static {
         pos: Vec3,
         y_rot: f32,
         x_rot: f32,
+        relatives: i32,
     ) -> Option<Compound>;
 
     /// Adds an entity [`CommandFrame::take_entity`] took to `level`.
@@ -510,13 +512,15 @@ pub trait WorldPorts: LevelPorts {
     fn pair_added(&mut self);
 
     /// `Entity.teleportTo` of the entity or player `uuid` of this world to `world`;
-    /// `cause`: the plugins' teleport cause for a player (`None`: it fired already).
+    /// `relatives`: the delta axes along which it keeps its motion; `cause`: the plugins'
+    /// teleport cause for a player (`None`: it fired already).
     fn teleport_to_world(
         &mut self,
         uuid: u128,
         world: WorldId,
         pos: Vec3,
         rotation: Option<(f32, f32)>,
+        relatives: i32,
         cause: Option<u32>,
     );
 }

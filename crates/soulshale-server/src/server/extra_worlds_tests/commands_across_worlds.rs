@@ -9,6 +9,7 @@ use soulshale_storage::player_data::PlayerDataStore;
 
 use super::*;
 
+mod attackers_across_worlds;
 mod chains_across_worlds;
 mod payments_across_worlds;
 mod selectors_across_worlds;
@@ -19,10 +20,15 @@ const TABLE: &str = r#"{"type":"minecraft:generic","pools":[{"rolls":1,"entries"
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
 /// An apple only for a diamond in the hand.
 const MINED: &str = r#"{"type":"minecraft:block","pools":[{"rolls":1,"entries":[
-    {"type":"minecraft:item","name":"minecraft:apple"}],"conditions":[
-    {"condition":"minecraft:match_tool","predicate":{"items":"minecraft:diamond"}}]}]}"#;
+    {"type":"minecraft:item","name":"minecraft:apple"}],"condition":
+    {"type":"minecraft:match_tool","predicate":{"items":"minecraft:diamond"}}}]}"#;
 const KILLED: &str = r#"{"type":"minecraft:entity","pools":[{"rolls":1,"entries":[
     {"type":"minecraft:item","name":"minecraft:apple"}]}]}"#;
+/// An apple only from a player.
+const BY_PLAYER: &str = r#"{"type":"minecraft:entity","pools":[{"rolls":1,"entries":[
+    {"type":"minecraft:item","name":"minecraft:apple"}],"condition":
+    {"type":"minecraft:entity_properties","entity":"attacker",
+     "predicate":{"minecraft:entity_type":"minecraft:player"}}}]}"#;
 const TWO: &str = r#"{"type":"minecraft:set_count","count":2}"#;
 
 /// Beside the chests: a chest with [`iron`] and a gold block in the overworld, stone in the Nether.
@@ -323,6 +329,7 @@ fn start_cases(name: &str, parallel: bool) -> (PathBuf, Server, soulshale_protoc
         ("data/t/item_modifier/two.json", TWO),
         ("data/minecraft/loot_table/blocks/stone.json", MINED),
         ("data/minecraft/loot_table/entities/player.json", KILLED),
+        ("data/minecraft/loot_table/entities/pig.json", BY_PLAYER),
     ]);
     let (dir, mut server, inbound) = start_across(name, parallel, &files);
     load_loot(&dir, &mut server, "t:loot-give");

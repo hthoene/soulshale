@@ -777,6 +777,7 @@ impl ServerWorld {
     /// dropped, like `TeleportCommand.performTeleport` does. A player fires the plugins'
     /// teleport event with `cause` first (`None`: it already did); a handler may send it
     /// elsewhere, another world too.
+    /// `relatives`: the delta axes (`~`) along which the motion stays.
     #[allow(
         clippy::too_many_arguments,
         reason = "shared state and frame are separate parameters"
@@ -789,6 +790,7 @@ impl ServerWorld {
         target: WorldId,
         pos: Vec3,
         rotation: Option<(f32, f32)>,
+        relatives: i32,
         cause: Option<u32>,
     ) {
         let entities = &mut self.level.entities;
@@ -807,6 +809,7 @@ impl ServerWorld {
         if entity.kind() == soulshale_data::entity::ids::PLAYER {
             let (mut target, mut pos, mut y_rot, mut x_rot) = (target, pos, y_rot, x_rot);
             let mut keep_rotation = rotation.is_none();
+            let mut keep_motion = relatives & super::KEEP_MOTION;
             if let Some(cause) = cause
                 && let Some(hooks) = self
                     .level
@@ -833,6 +836,9 @@ impl ServerWorld {
                     }
                 };
                 keep_rotation &= (place.yaw, place.pitch) == (y_rot, x_rot);
+                if place != to {
+                    keep_motion = 0;
+                }
                 (pos, y_rot, x_rot) = (place.vec(), place.yaw, place.pitch);
             }
             // `ServerPlayer.teleportTo`: `resetFlyingTicks`, the motion dropped (in the step).
@@ -841,16 +847,16 @@ impl ServerWorld {
                 y_rot,
                 x_rot,
                 relatives: if keep_rotation {
-                    relative::Y_ROT | relative::X_ROT
+                    keep_motion | relative::Y_ROT | relative::X_ROT
                 } else {
-                    0
+                    keep_motion
                 },
             };
             let departure = self.departure(id, target, route).drop_motion();
             self.depart(global, departure);
             return;
         }
-        let Some(nbt) = Self::take_entity(&mut self.level, id, pos, y_rot, x_rot) else {
+        let Some(nbt) = Self::take_entity(&mut self.level, id, pos, y_rot, x_rot, relatives) else {
             return;
         };
         let transit = global
@@ -866,13 +872,16 @@ impl ServerWorld {
     }
 
     /// Takes the entity `id` (not a player) out of `level` for a teleport to another world:
-    /// its data at the destination, for [`Level::load_entity`] there.
+    /// its data at the destination, for [`Level::load_entity`] there. It keeps its motion along
+    /// the delta axes of `relatives`, also upwards: `TeleportCommand.performTeleport` stops that
+    /// of the entity left behind, and puts that one on the ground.
     pub(crate) fn take_entity(
         level: &mut soulshale_game::level::Level,
         id: EntityId,
         pos: Vec3,
         y_rot: f32,
         x_rot: f32,
+        relatives: i32,
     ) -> Option<soulshale_nbt::Compound> {
         use soulshale_nbt::{List, Tag};
         // `Entity.teleport`: `stopRiding`, then `ejectPassengers`.
@@ -880,6 +889,8 @@ impl ServerWorld {
         // What plugins changed of it in the events before goes with it.
         level.plugin_safe_point();
         let mut nbt = level.save_entity(id)?;
+        let motion = soulshale_game::spear::known_movement(&level.entities, id);
+        let kept = |axis: i32, v: f64| Tag::Double(if relatives & axis != 0 { v } else { 0.0 });
         level.with_lent_entities(|level, ents| ents.despawn_moved(Some(level), id));
         nbt.insert(
             "Pos",
@@ -889,12 +900,18 @@ impl ServerWorld {
                 Tag::Double(pos.z),
             ])),
         );
-        nbt.insert("Motion", Tag::List(List(vec![Tag::Double(0.0); 3])));
+        nbt.insert(
+            "Motion",
+            Tag::List(List(vec![
+                kept(relative::DELTA_X, motion.x),
+                kept(relative::DELTA_Y, motion.y),
+                kept(relative::DELTA_Z, motion.z),
+            ])),
+        );
         nbt.insert(
             "Rotation",
             Tag::List(List(vec![Tag::Float(y_rot), Tag::Float(x_rot)])),
         );
-        nbt.insert("OnGround", Tag::Byte(1));
         nbt.remove("Passengers");
         Some(nbt)
     }

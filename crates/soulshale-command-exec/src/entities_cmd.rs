@@ -961,7 +961,13 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
     // The causing mob's kind (difficulty scaling, the death message's killer).
     let cause_kind = causing.and_then(|t| soulshale_game::mob::Kind::by_name(t.kind.name()));
     // `new DamageSource(type, direct)` makes the direct entity the cause too.
-    let cause_id = local(&cause).or(local(&entity));
+    let cause_id = causing.and_then(|t| t.entity);
+    // The direct entity's position, also in another world at hand.
+    let direct_pos = entity.as_ref().and_then(|t| {
+        let level = env.level_ref(t.world)?;
+        let id = select::find_uuid(&level.entities, t.uuid)?;
+        level.entities.store.get(id).map(|e| e.pos())
+    });
     // A causing player in another world than the target stays the cause there.
     let remote = causing.and_then(|t| remote_player(&env.level.entities, t));
     let damage_source = DamageSource {
@@ -972,7 +978,7 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         position: args
             .coordinates("location")
             .map(|c| resolve_position(source, c))
-            .or_else(|| entity.as_ref().and_then(|t| t.place).map(|(pos, _, _)| pos)),
+            .or(direct_pos),
         cause_is_mob: cause_kind.is_some(),
         cause_name: cause_kind.map(soulshale_game::mob::Kind::translation_key),
         disable_shield_seconds: 0.0,

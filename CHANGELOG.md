@@ -14,6 +14,11 @@ version shows its section.
   Vanilla. Command blocks, commands of players, advancements and plugins see the tags and levels of
   players in other worlds now, but still leave some things out:
   [Commands and other dimensions](docs/configuration.md#commands-and-other-dimensions).
+- **`/tp` into another dimension keeps the momentum** of a player or mob along the axes given with
+  `~`, as in Vanilla.
+- **Attackers count across dimensions.** `/loot ... kill` uses the Looting of a player or mob in
+  another dimension than the victim, and `/damage ... by` pushes the victim away from it and names it
+  in the death message.
 
 ## Unreleased
 

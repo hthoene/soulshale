@@ -730,6 +730,9 @@ The commands of the second row run while the other dimensions tick, and cannot l
 | `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
 | `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |
 | Mobs and other entities | Not found. |
+| `/item modify`, and slots from an item source, of players | Report one change for each player at once. What really changed follows as a second message. `execute store` keeps the first result. |
+| `/loot ... kill`, run as a player there | Drops as without an attacker: no Looting, for example. |
+| Lines that wait for the other dimension | Count as 0 successes for the plugin that ran them, also when they succeed later. |
 
 If a data pack needs one of these, let the command block or the advancement start the function with `/schedule function <name> 1t`: it then runs in the next tick and reaches everything. It runs without the player or block that started it, so mark the player with a tag first.
 
