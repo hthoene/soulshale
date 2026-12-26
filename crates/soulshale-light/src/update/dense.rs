@@ -98,7 +98,11 @@ impl<'a> Update<'a> {
 
     /// The light goes on out of the recomputed boxes: after their cells and all other seeds
     /// have their levels.
-    pub(super) fn seed_border(&mut self, queue: &mut Queue<'a>, border: &[Border]) {
+    pub(super) fn seed_border<const FILL: bool>(
+        &mut self,
+        queue: &mut Queue<'a>,
+        border: &[Border],
+    ) {
         for &(cell, old, directions) in border {
             let Some((slot, index)) = queue.at(self, cell) else {
                 continue;
@@ -110,6 +114,9 @@ impl<'a> Update<'a> {
                 // A cell outside that this one lit may have lit it in return.
                 queue.set(slot, index, 0);
                 queue.decrease.push((cell, old, ALL_DIRECTIONS));
+                if FILL {
+                    self.fill_again(queue, cell);
+                }
                 if queue.kind == Kind::Block {
                     let emission = LightFacts::light(queue.state(slot, index)).0;
                     if emission > 0 {
