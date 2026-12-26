@@ -91,6 +91,7 @@ those riding its passengers) are taken and placed together. A plugin's teleport 
 (`entities.move_now`) takes and places the stack the same way, at once with both worlds lent;
 what rides a passenger comes along too and rides it again. `entities.move_to` queues the same as a
 `Departure` (`Route::Passenger`), without an exclusive task: it holds the entity's id and nothing else.
+`/tp` of a ridden entity into another world is such a departure too (`Departure::by_command`).
 
 Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
 
@@ -101,7 +102,7 @@ Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
   loses it (`addEntityUuid`). Here the whole stack stays, before an exit portal is built; an entity on
   its own that left already goes back (`travel/refused.rs`).
 - Every riding player gets its `PlayerTeleportEvent`. For `move_to` all are asked while they still
-  ride: one cancelled or changed event and nothing moves. For portals and `move_now` it is as on
+  ride: one cancelled or changed event and nothing moves. For portals, commands and `move_now` it is as on
   Paper: all get off first, a player whose event is cancelled stays alone, one sent to a third world
   goes there alone.
 - Through a portal the vehicle itself and every other rider get their `EntityTeleportEvent`

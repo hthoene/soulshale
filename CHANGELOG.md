@@ -970,6 +970,11 @@ The complete list follows.
 
 ### Fixes
 
+- **Riders come along when a command teleports their vehicle to another dimension**, as in Vanilla.
+  After `/execute in minecraft:the_nether run tp <boat> ...` a boat, horse or minecart was in the
+  Nether and everyone on it stayed behind. Now they arrive together and still ride. Within a
+  dimension `/tp` and `/spreadplayers` move the riders at once too, and `/spreadplayers` takes a mob
+  off what it rides.
 - **Effect clouds show and keep their `custom_particle`**, as in Vanilla, with every particle and its
   options. After `/summon area_effect_cloud ~ ~ ~ {custom_particle:{type:"minecraft:flame"}}` or a
   plugin's `AreaEffectCloud.setParticle` they showed the colour of their potion, and the particle was
