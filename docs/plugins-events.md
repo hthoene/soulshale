@@ -623,6 +623,31 @@ load.on::<event::ServerLog>().handle(|this, _ctx, e| {
 
 While no handler is armed the logger looks at one flag and copies nothing.
 
+### Show something only on the console
+
+What a plugin logs also stands in `logs/latest.log`, a file that people pass on when they ask for help.
+`server::show_on_console` (`soulshale.server` 1.19) shows one text on the console and writes another one
+to the log:
+
+```rust
+server::show_on_console(
+    &format!("{name} would have {balance} coins. Type 'yes' to go on."),
+    "Asked at the console about a change of a balance.",
+)?;
+```
+
+- **The text for the log is required.** The log shows it with your plugin's id, so nobody is shown
+  something without a trace. Empty text, or only spaces and colour codes, is an error.
+- **Only the console gets the first text.** The log file, `event::ServerLog` of other plugins and the
+  control socket get the second one.
+- **Others may record the console.** Docker (`docker logs`), systemd (`journalctl`) and many panels keep
+  everything the console shows, the first text too. The same goes for output you send to a file yourself.
+  Never show passwords or keys this way.
+- Line breaks and control characters are handled as in every message of a plugin. The lines have the
+  level `INFO`: when `SOULSHALE_LOG` leaves it out, the call answers `Unsupported` and shows nothing.
+- It works from any thread once the server runs, not in `load`. A program that runs the server inside
+  itself only gets the text for the log.
+
 ## Know when a player is saved
 
 A shop that takes items may only pay once they are gone from the disk as well. Otherwise a crash gives

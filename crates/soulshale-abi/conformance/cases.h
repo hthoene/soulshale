@@ -3859,6 +3859,15 @@ static SoulStatus conf_call_Server_planned_restart(ConfCall *c, const void *tabl
     return conf_done(c, t->planned_restart(c->plugin, out));
 }
 
+static SoulStatus conf_call_Server_show_on_console(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    SoulStr a2;
+    a2 = conf_str(c);
+    return conf_done(c, t->show_on_console(c->plugin, a1, a2));
+}
+
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
     const SoulEntities *t = (const SoulEntities *)table;
     SoulUuid a1;
@@ -10152,6 +10161,7 @@ static const ConfFunction conf_functions[] = {
     {7, "uptime", offsetof(SoulServer, uptime), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_uptime},
     {7, "pause_when_empty", offsetof(SoulServer, pause_when_empty), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_pause_when_empty},
     {7, "planned_restart", offsetof(SoulServer, planned_restart), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Server_planned_restart},
+    {7, "show_on_console", offsetof(SoulServer, show_on_console), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Server_show_on_console},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},

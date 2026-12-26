@@ -16700,7 +16700,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 18
+#define SOUL_SERVER_MINOR 19
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -16955,6 +16955,18 @@ struct SoulServer {
      * it applies, with the next tick.
      */
     SoulStatus (*planned_restart)(SoulPluginId plugin, const SoulListSink_PlannedRestart *out);
+    /**
+     * Since 1.19. Shows `text` to whoever sits at the server's console and writes `log`
+     * everywhere else the console's lines go: `logs/latest.log`, `SERVER_LOG`, the control
+     * socket. Both are lines at level `INFO` with the plugin's id in front, and control
+     * characters are escaped as in every message. The console gets `text` also when its
+     * output goes into a pipe or a file, where something else may record it (Docker, systemd,
+     * a panel). A program that runs the server inside itself (`embed`) only gets `log`.
+     * `status::INVALID_ARGUMENT` when `log` has nothing to read in it,
+     * `status::UNSUPPORTED` when the console leaves out lines at `INFO`; nothing is shown
+     * or written then.
+     */
+    SoulStatus (*show_on_console)(SoulPluginId plugin, SoulStr text, SoulStr log);
 };
 
 /**

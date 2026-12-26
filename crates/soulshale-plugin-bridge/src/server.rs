@@ -452,6 +452,10 @@ impl ServerGlobal for Services {
         Ok(scheduled)
     }
 
+    fn show_on_console(&self, caller: &Caller<'_>, text: &str, log: &str) -> Result<()> {
+        soulshale_plugin_host::server_log::show(caller, text, log)
+    }
+
     fn planned_restart(
         &self,
         _caller: &Caller<'_>,

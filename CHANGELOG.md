@@ -153,6 +153,11 @@ version shows its section.
   a flood of them is cut and counted instead of holding up the server. Lines about issued commands and
   lines with IP addresses are marked, and a plugin does not hear itself. More in [The console's
   lines](docs/plugins-events.md#the-consoles-lines).
+- **Plugins can show something on the console that does not stay in the log,** such as a player's
+  balance (`server::show_on_console`, plugin ABI `soulshale.server` 1.19). The log file, other plugins and
+  the control socket get a second text, which the plugin has to give. Docker, systemd and many panels
+  record the console themselves, though. More in [Show something only on the
+  console](docs/plugins-events.md#show-something-only-on-the-console).
 - **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
   a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
   `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions
