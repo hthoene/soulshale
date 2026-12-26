@@ -207,8 +207,8 @@ version shows its section.
   `deposit_once` and `transfer_once` take a number and pay at most once, and `Economy::payment` tells
   what became of it (plugin ABI `soulshale.services` 1.4). They name the economy plugin, so another one
   never answers in its place. The economy plugin has to support it (`register_numbered_economy`);
-  without that nothing is paid. More in
-  [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+  without that nothing is paid. WebAssembly plugins need a later version of their layer for it. More
+  in [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
 
 ### WebAssembly plugins
 
