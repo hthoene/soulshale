@@ -466,9 +466,6 @@ impl WorldPlayers {
         self.store_pearls(level, global, frame, uuid);
         self.store.left(uuid);
         global.plugin.plugins.player_gone(uuid);
-        if !reconfigure {
-            global.plugin.plugins.drop_player_grants(uuid);
-        }
         if let Some(p) = level.entities.player_mut(id) {
             let mut carried = std::mem::take(&mut p.survival.carried_maps);
             if let Some(maps) = level.maps() {

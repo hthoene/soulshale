@@ -238,11 +238,12 @@ fn a_child_grants_a_list_only_with_its_own_nodes_and_within_its_limit() {
     let _other = hosted.child("warps");
     let native = plugin_named(&hosted.host, "claims", None);
     let host = &hosted.host;
-    let grant = |plugin: &Plugin, list: &[&str]| {
+    let grant_to = |player, plugin: &Plugin, list: &[&str]| {
         let nodes = Nodes::new(list).map_err(|e| e.code)?;
-        host.grant_permissions(&Caller::new(plugin), 1, nodes, true, None)
+        host.grant_permissions(&Caller::new(plugin), player, nodes, true, None)
             .map_err(|e| e.code)
     };
+    let grant = |plugin: &Plugin, list: &[&str]| grant_to(1, plugin, list);
     // The foreign node is first, in the middle or last of the sorted list.
     for foreign in [
         "*",
@@ -260,16 +261,23 @@ fn a_child_grants_a_list_only_with_its_own_nodes_and_within_its_limit() {
 
     let names: Vec<String> = (0..4096).map(|n| format!("my-shop.n{n}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let most = grant(&guest, &names[..4094]).expect("4094 nodes");
-    assert_eq!(grant(&guest, &names[4093..]), Err(status::LIMIT));
-    assert!(!hosted.everyone_has("my-shop.n4094"));
+    let most = grant(&guest, &names[..1022]).expect("1022 nodes");
+    assert_eq!(grant(&guest, &names[1021..1024]), Err(status::LIMIT));
+    assert!(!hosted.everyone_has("my-shop.n1022"));
     // A node listed twice counts once.
     let two = grant(&guest, &["my-shop.a", "my-shop.b", "my-shop.a"]);
     assert!(two.is_ok());
     assert_eq!(grant(&guest, &["my-shop.c"]), Err(status::LIMIT));
     assert!(grant(&native, &names).is_ok(), "no limit without a sandbox");
+    // Each player has a share of its own.
+    let full = &names[..1024];
+    assert!(grant_to(2, &guest, full).is_ok());
+    assert_eq!(grant_to(2, &guest, &["my-shop.c"]), Err(status::LIMIT));
     assert!(host.revoke_permission("my-shop", most).is_some());
-    assert!(grant(&guest, &names[..4094]).is_ok());
+    assert!(grant(&guest, &names[..1022]).is_ok());
+    host.drop_player_grants(2);
+    assert_eq!(grant(&guest, &["my-shop.c"]), Err(status::LIMIT));
+    assert!(grant_to(2, &guest, full).is_ok(), "free after leaving");
 }
 
 #[test]

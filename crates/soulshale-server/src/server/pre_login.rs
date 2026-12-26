@@ -140,9 +140,18 @@ impl Server {
     }
 
     /// Tells the plugins of the logins that ended before their player was in the game
-    /// (`PLAYER_CONNECTION_CLOSE`): the client went away, or something refused it.
+    /// (`PLAYER_CONNECTION_CLOSE`): the client went away, or something refused it. What a player
+    /// kept for the time of its configuration ends.
     pub(super) fn close_logins(&mut self) {
         let ended = self.global.roster.logins.take_ended();
+        for login in &ended {
+            if !self.global.roster.players.contains(login.player) {
+                self.global
+                    .plugin
+                    .plugins
+                    .drop_player_grants(login.player.0);
+            }
+        }
         let close = soulshale_abi::events::event::PLAYER_CONNECTION_CLOSE;
         if ended.is_empty() || !self.global.plugin.plugins.wants(close) {
             return;

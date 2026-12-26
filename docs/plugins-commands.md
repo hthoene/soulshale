@@ -426,7 +426,7 @@ load.on::<event::PermissionsChanged>().handle(|plugin, _, e| {
 A plugin another plugin hosts in a sandbox (a WebAssembly plugin) registers and grants only nodes
 that do not belong to somebody else: the server's (`minecraft.…`, `bukkit.…`, `soulshale.…`),
 those of another loaded plugin and wildcards answer `DENIED`. It has at most 4096 nodes with a
-default, 4096 granted nodes at once and 1024 commands at once.
+default, 1024 granted nodes at once for each player and 1024 commands at once.
 
 What such a plugin leaves behind keeps its limits: a command block, an item, a structure, a sign or
 an advancement it made runs its commands later with the limits of the plugin (no settings under

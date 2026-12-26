@@ -16254,7 +16254,8 @@ struct SoulCommands {
      * `status::INVALID` for an empty list, one that is too long and a node that is empty,
      * longer than 256 bytes or not UTF-8; `status::NOT_FOUND` for a player who is offline.
      * For a plugin in a sandbox `status::DENIED` when a node belongs to somebody else and
-     * `status::LIMIT` when it would have more than 4096 granted nodes.
+     * `status::LIMIT` when it would have more than 1024 granted nodes for the
+     * player.
      */
     SoulStatus (*grant_many)(SoulPluginId plugin, SoulUuid player, SoulItems_Str nodes, SoulBool value, uint32_t ticks, uint64_t *out);
     /**

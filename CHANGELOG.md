@@ -407,6 +407,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   threads of other plugins called its functions all the time, a tick could wait for dozens of those
   calls. Now it waits for the running one and a few others at most. Turning such a plugin off or
   reloading it now only waits for the running call; the other callers get `DISABLED`.
+- **A WebAssembly plugin can keep permissions granted to any number of players.** It may have 1,024
+  granted permissions at once for each player. Before, the limit was 4,096 for all players together,
+  so a plugin with 100 permissions per player reached it at about 40 players.
 
 ### Web pages of plugins
 
