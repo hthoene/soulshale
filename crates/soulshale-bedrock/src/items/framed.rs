@@ -7,8 +7,8 @@ use super::{Enchantments, Items};
 use crate::nbt::Compound;
 
 impl Items {
-    /// The `Item` of an item frame's block actor; `None` without an item. What a frame does not
-    /// show stays out: the pages of a book, and the lore, with which Bedrock would label an
+    /// The item a block actor shows (a frame's `Item`); `None` without an item. What is not
+    /// seen of it stays out: the pages of a book, and the lore, with which Bedrock would label an
     /// item without a name of its own.
     pub fn framed(&self, stack: &ItemStack, enchantments: &Enchantments) -> Option<Compound> {
         let (id, meta, _, _) = self.parts(stack)?;

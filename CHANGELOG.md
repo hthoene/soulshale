@@ -538,6 +538,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   Axiom and then moved or turned with it could show its item upside down.
 - **Bedrock players see what is in item frames and glow item frames:** the item or map, turned as on
   Java. Before, every frame was empty. Walls of up to 512 maps keep their pictures.
+- **Bedrock players see what is in shelves, vaults and trial spawners,** and the item that comes out
+  of suspicious sand and gravel while someone brushes it. Before, all of them looked empty.
 
 ## 0.1.0-beta.40
 

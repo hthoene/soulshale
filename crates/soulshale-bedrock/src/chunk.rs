@@ -12,6 +12,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::data::{Blocks, WATERLOGGED};
 use crate::io::{self, Error, Reader, Result};
+use crate::items::Enchantments;
 use crate::version::Version;
 
 /// Blocks per section.
@@ -583,6 +584,7 @@ pub fn translate(
     biomes: &BiomeTable,
     biome_key: u64,
     cache: &ChunkCache,
+    enchantments: &Enchantments,
 ) -> Result<ChunkOut> {
     let map = v.palette.blocks();
     let mut r = Reader::new(java);
@@ -636,10 +638,10 @@ pub fn translate(
         z,
         layout.java_min_section,
         &java_blocks,
-        v,
+        (v, enchantments),
         &mut heads,
     );
-    stateful_blocks(&mut actors, x, z, layout.java_min_section, &java_blocks, v);
+    stateful_blocks(&mut actors, x, z, layout.java_min_section, &java_blocks, (v, enchantments));
     let near_pistons = near_pistons(x, z, layout.java_min_section, &java_blocks);
 
     // Sub-chunks up to the highest non-empty one; biomes for the whole dimension.
@@ -736,7 +738,7 @@ fn block_entities(
     cz: i32,
     min_section: i32,
     sections: &[Container],
-    v: &Version,
+    (v, enchantments): (&Version, &Enchantments),
     heads: &mut Vec<Head>,
 ) -> Vec<Actor> {
     let mut out = Vec::new();
@@ -788,7 +790,7 @@ fn block_entities(
                 textures,
             });
         }
-        if let Some(nbt) = crate::blockentity::translate(pos, state, compound, v.palette) {
+        if let Some(nbt) = crate::blockentity::translate(pos, state, compound, v, enchantments) {
             out.push(Actor {
                 pos,
                 state,
@@ -863,7 +865,7 @@ fn stateful_blocks(
     cz: i32,
     min_section: i32,
     sections: &[Container],
-    v: &Version,
+    (v, enchantments): (&Version, &Enchantments),
 ) {
     let wanted = crate::blockentity::without_java_entity;
     for (i, c) in sections.iter().enumerate() {
@@ -884,7 +886,7 @@ fn stateful_blocks(
                 base_y.wrapping_add(i >> 8),
                 cz.wrapping_mul(16).wrapping_add((i >> 4) & 15),
             ];
-            if let Some(nbt) = crate::blockentity::translate(pos, state, None, v.palette) {
+            if let Some(nbt) = crate::blockentity::translate(pos, state, None, v, enchantments) {
                 out.push(Actor {
                     pos,
                     state,
@@ -966,7 +968,7 @@ mod tests {
         let table = BiomeTable::new(&["minecraft:plains".to_owned()]);
         let cache = ChunkCache::new(16);
         let translated =
-            translate(Version::latest(), 3, -2, &java, layout, &table, 0, &cache).unwrap();
+            translate(Version::latest(), 3, -2, &java, layout, &table, 0, &cache, &Enchantments::default()).unwrap();
         let out = translated.body;
         // The Java blocks for the block view: stone at y = 0 of the lowest section.
         let mut lowest = Container::default();
@@ -1009,7 +1011,7 @@ mod tests {
         assert_eq!(p.rest(), [[0xffu8; 23].as_slice(), &[0]].concat());
         // A second translation hits the cache.
         assert_eq!(
-            translate(Version::latest(), 3, -2, &java, layout, &table, 0, &cache)
+            translate(Version::latest(), 3, -2, &java, layout, &table, 0, &cache, &Enchantments::default())
                 .unwrap()
                 .body,
             out
@@ -1056,7 +1058,8 @@ mod tests {
                 layout,
                 &table,
                 0,
-                &ChunkCache::new(0)
+                &ChunkCache::new(0),
+                &Enchantments::default()
             )
             .is_err()
         );
