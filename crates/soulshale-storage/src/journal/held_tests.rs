@@ -301,3 +301,49 @@ fn a_failed_or_dropped_backup_lets_saves_go() {
         world.end();
     }
 }
+
+/// A value set aside that other threads replace, more than once, is in a backup and in a copy of
+/// the world as its record at the start needs it.
+#[test]
+fn values_set_aside_stay_as_they_were() {
+    use crate::set_aside::{self, SetAside};
+    use crate::world_copy::{self, Pace, Progress};
+    let world = World::new("aside", WorldFormat::Soulshale);
+    let copies = world.writer.journal().unwrap().copies().clone();
+    let aside = SetAside::new(set_aside::folder(&world.dir)).asking(Some(copies));
+    let write = |n: u8| {
+        let mut nbt = Vec::new();
+        soulshale_nbt::write::write_stored_compound(&state(n), &mut nbt).unwrap();
+        aside.write("block.0.0.0", "A chest", &nbt).unwrap()
+    };
+    let has = |dimension: &Path, hash| {
+        let aside = SetAside::new(set_aside::folder(dimension));
+        aside.read("block.0.0.0", hash).unwrap().is_some()
+    };
+    let settings = world.settings(Format::Incremental);
+    let old = write(1);
+    let (files, held) = world.list(&settings);
+    write(2);
+    let old_of_copy = write(3);
+    assert!(!has(&world.dir, old));
+    let backup = create(&world, (&files, held), &settings);
+    restored(&world, &backup);
+    let place = "restored/world/dimensions/minecraft/overworld";
+    assert!(has(&world.base.join(place), old));
+
+    let files = world_copy::list_records(&world.dir).unwrap();
+    let paths = files.iter().map(|(path, _)| &**path);
+    let journal = world.writer.journal().unwrap();
+    let held = journal
+        .hold_files(world.base.join("held.tmp"), paths)
+        .unwrap();
+    write(4);
+    write(5);
+    let to = world.base.join("copy");
+    let (pace, progress) = (Pace::new(0, 0), Progress::default());
+    let stop = AtomicBool::new(false);
+    world_copy::records(&files, &held, (&world.dir, &to), pace, &progress, &stop).unwrap();
+    drop(held);
+    assert!(has(&to, old_of_copy) && !has(&world.dir, old_of_copy));
+    world.end();
+}

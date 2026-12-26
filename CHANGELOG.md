@@ -27,6 +27,10 @@ version shows its section.
   uses them; the unreadable file is kept. If a plugin stores the players and its store fails,
   the last state is in `<world>/soulshale/unconfirmed-players-<time>/` at once, not only after
   `stop`. More in [Worlds](docs/worlds.md).
+- **The server also starts after a crash when a player's file became unreadable just while it was being
+  saved.** The player has the last saved state, and the unreadable file is kept.
+- **Backups and copies of a running world keep very large containers and items whole.** These have files
+  of their own in `set-aside/`, which could change during a backup and were missing in a copied world.
 - **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
   `motd` from `server.properties`. It shows the first line, up to 64 characters.
 - **Maps and map paintings have the right colours for Bedrock players.** Red and blue were swapped.
@@ -61,6 +65,12 @@ version shows its section.
   `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. The server goes
   on saving meanwhile. An error, a stop or a crash leaves no half world. More in
   [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
+- **Plugins can copy a world gently and show how far the copy is.** `World::snapshot_limited` copies
+  with at most the chosen bytes per second, so that a large world does not keep the disk busy, and
+  `World::snapshot_progress` tells the bytes that are done and the total (plugin ABI
+  `soulshale.worlds` 1.35). Saves never wait for the limit.
+- **A generator plugin can name what it offers.** The ids it gives with `slots::generator_ids` (plugin
+  ABI `soulshale.slots` 1.20) are in `World::generators`, where plugins that manage worlds find them.
 - **Plugins can give a world another name**, for example to keep a deleted world for some days and
   bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
   UUID, its generator and its trims, which `/trim undo` still puts back. If the server crashes

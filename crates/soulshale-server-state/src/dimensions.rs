@@ -22,6 +22,7 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_game::level::WorldValues;
 use soulshale_platform::time::{Duration, Instant, now};
 use soulshale_storage::level_dat::GeneratorRecord;
+use soulshale_storage::world_copy::Progress;
 
 use crate::WorldId;
 use crate::level::{DimensionFacts, DimensionTimelines};
@@ -124,8 +125,8 @@ struct Changes {
     /// The keys whose files are being deleted ([`Deleting`]).
     deleting: FxHashSet<String>,
     /// The keys worlds are being copied to, each with that of the world it is a copy of
-    /// ([`Copying`]).
-    copies: FxHashMap<String, String>,
+    /// ([`Copying`]) and how far the copy is.
+    copies: FxHashMap<String, (String, Arc<Progress>)>,
     /// Since when the slots without a loaded world rest.
     since: FxHashMap<usize, Instant>,
     /// The keys of the worlds of `[extra-worlds]`.
@@ -475,7 +476,17 @@ impl Dimensions {
 
     /// Whether the running world `key` is being copied: its files stay until that is done.
     pub fn is_copied(&self, key: &str) -> bool {
-        self.0.changes().copies.values().any(|source| source == key)
+        self.0
+            .changes()
+            .copies
+            .values()
+            .any(|(source, _)| source == key)
+    }
+
+    /// How far the copy of a running world to `key` is; `None` when there is none under way.
+    pub fn copy_progress(&self, key: &str) -> Option<(u64, u64)> {
+        let changes = self.0.changes();
+        changes.copies.get(key).map(|(_, progress)| progress.get())
     }
 
     /// Records the keys of the worlds the server's configuration names (`[extra-worlds]`).

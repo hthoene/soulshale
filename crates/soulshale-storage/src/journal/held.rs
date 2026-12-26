@@ -8,8 +8,8 @@
 use super::{Arc, FxHashMap, Mutex, Path, PathBuf, fs, io, lock};
 use soulshale_platform::time::SystemTime;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Condvar, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Condvar, MutexGuard, PoisonError, RwLock};
 
 /// Disk space that files copied aside leave to the save they were copied for, in bytes.
 const KEEP_FREE: u64 = 64 << 20;
@@ -20,6 +20,8 @@ pub(crate) struct Copies {
     /// Whether there is one: all a save asks while nothing is copied.
     any: AtomicBool,
     running: Mutex<Vec<Arc<Held>>>,
+    /// Held for reading by [`Copies::change`]: no list is made between its question and the change.
+    changing: RwLock<()>,
 }
 
 thread_local! {
@@ -39,6 +41,14 @@ pub(crate) fn before_change(path: &Path) {
             copies.before_change(path);
         }
     });
+}
+
+impl std::fmt::Debug for Copies {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Copies")
+            .field("any", &self.any)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Copies {
@@ -62,6 +72,16 @@ impl Copies {
         }
     }
 
+    /// Runs `f`, which changes the files `paths`, once no running copy needs them as they are. For
+    /// threads that go on while the file writer stands still.
+    pub(crate) fn change<T>(&self, paths: &[&Path], f: impl FnOnce() -> T) -> T {
+        let _changing = self.changing.read().unwrap_or_else(PoisonError::into_inner);
+        for path in paths {
+            self.before_change(path);
+        }
+        f()
+    }
+
     /// Holds the files `paths` as they are now, while the caller keeps everybody from changing
     /// them. What a save changes goes into the new folder `aside`.
     pub(super) fn hold<'a>(
@@ -69,6 +89,7 @@ impl Copies {
         aside: PathBuf,
         paths: impl IntoIterator<Item = &'a Path>,
     ) -> io::Result<HeldFiles> {
+        let _still = (self.changing.write()).unwrap_or_else(PoisonError::into_inner);
         let mut folder: Option<(&Path, PathBuf)> = None;
         let mut files = FxHashMap::default();
         for path in paths {
@@ -89,6 +110,7 @@ impl Copies {
         let held = Arc::new(Held {
             aside,
             next: AtomicU64::new(0),
+            wanted: AtomicUsize::new(0),
             state: Mutex::new(State {
                 files,
                 saving: 0,
@@ -141,6 +163,8 @@ struct State {
 struct Held {
     aside: PathBuf,
     next: AtomicU64,
+    /// The saves that wait for a file which is [`Place::Busy`].
+    wanted: AtomicUsize,
     state: Mutex<State>,
     /// Signalled when a file is not [`Place::Busy`] any more.
     changed: Condvar,
@@ -158,7 +182,11 @@ impl Held {
         loop {
             match state.files.get_mut(path) {
                 None | Some(Place::Aside(_)) => return,
-                Some(Place::Busy) => state = self.wait(state),
+                Some(Place::Busy) => {
+                    self.wanted.fetch_add(1, Ordering::Relaxed);
+                    state = self.wait(state);
+                    self.wanted.fetch_sub(1, Ordering::Relaxed);
+                }
                 Some(place @ Place::Original) => {
                     *place = Place::Busy;
                     break;
@@ -346,6 +374,11 @@ impl Taken<'_> {
     /// Whether this is a copy that nobody else knows.
     pub fn is_copy(&self) -> bool {
         self.original.is_none()
+    }
+
+    /// Whether a save waits, maybe for this file.
+    pub fn is_wanted(&self) -> bool {
+        self.held.wanted.load(Ordering::Relaxed) > 0
     }
 
     /// When the file was changed last; `None` if its own metadata tells.

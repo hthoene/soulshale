@@ -531,7 +531,9 @@ at the start) stops the start.
   that can be read again. Until then the player cannot join. If the server stops first, it tries for
   30 seconds, then saves the player's last state in place of the file and keeps the file as
   `<uuid>.dat.unreadable-<time>`. After a crash or a kill the next start does the same with
-  `<uuid>.dat.waiting`. A file that can be read again by then is kept as `<uuid>.dat.replaced-<time>`.
+  `<uuid>.dat.waiting`, or with the newer state from `soulshale/transfer.redo` if the file only became
+  unreadable while the server wrote it. A file that can be read again by then is kept as
+  `<uuid>.dat.replaced-<time>`.
   Only if it was saved later than the waiting state, it stays, and the waiting state gets
   that name. The console names the files.
 - **Fresh terrain:** to generate terrain again, stop the server and delete the `region/` folder of

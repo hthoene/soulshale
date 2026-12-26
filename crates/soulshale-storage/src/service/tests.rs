@@ -530,6 +530,9 @@ fn joint_recovery_repeats_targets_after_interrupted_replay() {
         pool.shutdown();
         let wal = level.join("soulshale/transfer.redo");
         assert!(wal.exists());
+        // Nor can the player's state wait beside the file.
+        let waiting = crate::player_data::waiting_path(&player);
+        fs::create_dir(&waiting).unwrap();
         assert!(crate::journal::recover(&base, &level).is_err());
         assert!(wal.exists());
         let sealed = fs::read(&wal).unwrap();
@@ -546,6 +549,7 @@ fn joint_recovery_repeats_targets_after_interrupted_replay() {
             io::ErrorKind::InvalidData
         );
         fs::write(&wal, sealed).unwrap();
+        fs::remove_dir(&waiting).unwrap();
         fs::remove_dir(&player).unwrap();
         fs::rename(old, &player).unwrap();
         crate::journal::recover(&base, &level).unwrap();
@@ -841,6 +845,30 @@ fn a_failed_file_does_not_hold_back_other_records() {
         let recovered = PlayerFiles::new(&copied);
         assert_eq!(recovered.read_data(1).unwrap(), Some(state(2)));
         assert_eq!(recovered.read_data(2).unwrap(), None);
+        // The same with a file that cannot be read: it is kept, and the state is there once.
+        let folder = copied.join("players/data");
+        let name = format!("{}.dat", uuid_string(1));
+        fs::remove_dir_all(&folder).unwrap();
+        fs::create_dir_all(folder.join(&name)).unwrap();
+        fs::copy(level.join(redo), copied.join(redo)).unwrap();
+        crate::journal::recover(&copy, &copied).unwrap();
+        assert!(!copied.join(redo).exists());
+        assert_eq!(
+            recovered.read_data(1).unwrap(),
+            Some(state(2)),
+            "{format:?}"
+        );
+        let mut left: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert!(
+            left.len() == 2
+                && left[0] == name
+                && left[1].starts_with(&format!("{name}.unreadable-")),
+            "{left:?}"
+        );
 
         fs::remove_dir(path(1)).unwrap();
         fs::remove_dir(&region).unwrap();

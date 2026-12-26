@@ -592,7 +592,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 19), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 20), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];
@@ -621,6 +621,16 @@ interface! {
         /// generators use instead of named density functions of the built-in generator
         /// ([`GeneratorSpec::densities`]); [`status::ERROR`] when the name is taken.
         fn density_function(plugin: PluginId, spec: In<DensityFunctionSpec>) [host];
+        /// Since 1.20. The ids the plugin's own generator `name` offers, each for
+        /// `plugin:<name>:<id>`: `worlds.generators` lists them behind the generator. They replace
+        /// the earlier ones; an empty list takes them back. Only a hint: a world may choose any
+        /// other id. From any thread, once the generator is registered.
+        ///
+        /// [`status::NOT_FOUND`] for a name this plugin did not register.
+        /// [`status::INVALID_ARGUMENT`], and nothing changes, for more than 1024 ids and for one
+        /// that is empty, longer than 256 bytes or has control characters. An id given twice
+        /// counts once.
+        fn generator_ids(plugin: PluginId, name: Str, ids: Items<Str>) [host];
     }
 }
 

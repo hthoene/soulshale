@@ -22,6 +22,12 @@ slots::generator("flat", false, |_world| {
 })?;
 ```
 
+A generator that takes an id can say which ones it offers: after the registration
+`slots::generator_ids("lands", &["islands", "plains"])?` (`soulshale.slots` 1.20). Plugins that let
+somebody choose a generator then find `plugin:lands:islands` and `plugin:lands:plains` in
+`World::generators`. It can be called again at any time and replaces the earlier ids. It is only a
+hint: a world may choose any other id.
+
 `slots::Generator::named(name)` registers one with optional calls, which its `ChunkGenerator`
 answers through default methods; each is made only when chosen:
 

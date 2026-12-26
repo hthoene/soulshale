@@ -136,6 +136,18 @@ impl Files for Native {
         None
     }
 
+    #[cfg(target_os = "linux")]
+    fn clone_file(from: &File, to: &File) -> io::Result<()> {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: both files are open during the call, and `FICLONE` takes a descriptor, no pointer.
+        let done = unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE, from.as_raw_fd()) };
+        if done == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
     fn lock(file: &File) -> io::Result<()> {
         file.lock()
     }

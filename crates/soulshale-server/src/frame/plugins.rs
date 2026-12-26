@@ -239,6 +239,7 @@ impl PluginFrame for Frame {
         &self,
         world: WorldId,
         name: &str,
+        limit: u64,
         dir: &Path,
         level_name: &str,
     ) -> ApiResult<()> {
@@ -270,6 +271,7 @@ impl PluginFrame for Frame {
             world,
             generation: dims.generation(world),
             target,
+            limit,
             claim,
         };
         if self.on_server(move |server| server.snapshot_world(request)) {
@@ -277,6 +279,11 @@ impl PluginFrame for Frame {
         } else {
             Err(Error::wrong_phase())
         }
+    }
+
+    fn snapshot_progress(&self, name: &str) -> Option<(u64, u64)> {
+        let key = crate::worlds::dimension_key(name).ok()?;
+        self.global.world.dimensions.copy_progress(&key)
     }
 
     fn move_world(

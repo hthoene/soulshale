@@ -309,6 +309,46 @@ fn an_unfinished_copy_leaves_nothing() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A copy with a limit is a whole one, and tells how far it is until it can be opened.
+#[test]
+fn a_copy_with_a_limit_tells_its_progress() {
+    if !own_process::is_own(module_path!(), "a_copy_with_a_limit_tells_its_progress") {
+        return;
+    }
+    let (dir, mut server, gone) = prepared("copy-limit", "");
+    listen(&mut server);
+    let services = server.services();
+    let copy = |limit| {
+        let copied = services.snapshot_limited(&Caller::server(), gone, "copy", limit);
+        copied.map_err(|e| e.code)
+    };
+    let progress = || {
+        let progress = services.snapshot_progress(&Caller::server(), "copy");
+        progress.map(|p| (p.done, p.total)).map_err(|e| e.code)
+    };
+    assert_eq!(copy((1 << 20) - 1), Err(status::INVALID_ARGUMENT));
+    assert_eq!(progress(), Err(status::NOT_FOUND));
+    copy(1 << 20).unwrap();
+    assert_eq!(progress(), Ok((0, 0)));
+    let deadline = Instant::now() + WAIT;
+    let mut last = (0, 0);
+    while TOLD.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the copy ends");
+        server.step_once();
+        if let Ok(now) = progress() {
+            assert!(now.0 >= last.0 && now.0 <= now.1, "{last:?} {now:?}");
+            last = now;
+        }
+    }
+    assert!(TOLD.lock().unwrap()[0].2);
+    assert_eq!(progress(), Err(status::NOT_FOUND));
+    let copy = open_in(&services, "copy", 0, environment::NORMAL).unwrap();
+    server.step_until_loaded(WorldId(u16::try_from(copy.index).unwrap()));
+    assert_eq!(read_state(&mut server, copy.index), [1; 3]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Nobody can save all worlds together when a plugin keeps the players' data.
 #[test]
 fn no_copy_without_a_common_save() {

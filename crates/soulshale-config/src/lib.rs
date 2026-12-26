@@ -207,6 +207,16 @@ pub fn plugin_generator(value: &str) -> Option<Result<(&str, &str), String>> {
     })
 }
 
+/// The value that chooses the named plugin generator `name` with `id`, which [`plugin_generator`]
+/// takes apart again: the short form `bukkit:<Plugin>[:<id>]` where there is one.
+pub fn plugin_generator_value(name: &str, id: &str) -> String {
+    if name == "bukkit" && !id.is_empty() && !id.starts_with(':') {
+        format!("bukkit:{id}")
+    } else {
+        format!("plugin:{name}:{id}")
+    }
+}
+
 /// Keys of removed features, with the reason: a `soulshale.toml` that still sets one (at the
 /// top or in a world's section) loses it on the next start, with a note in the log.
 const RETIRED_KEYS: &[(&str, &str)] = &[

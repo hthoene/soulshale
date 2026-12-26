@@ -1,7 +1,10 @@
 //! Who holds the key of a world: while it is opened, deleted, moved or copied to, nobody else does
 //! what would get in the way.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
+
+use soulshale_storage::world_copy::Progress;
 
 use super::{Dimension, Dimensions, now, within};
 
@@ -82,6 +85,14 @@ impl Drop for Deleting {
 pub struct Copying {
     dimensions: Dimensions,
     key: String,
+    progress: Arc<Progress>,
+}
+
+impl Copying {
+    /// Told how far the copy is ([`Dimensions::copy_progress`]).
+    pub fn progress(&self) -> &Arc<Progress> {
+        &self.progress
+    }
 }
 
 impl Drop for Copying {
@@ -198,10 +209,13 @@ impl Dimensions {
         {
             return Err(format!("world {gone} is being deleted or moved"));
         }
-        changes.copies.insert(key.to_owned(), source.to_owned());
+        let progress = Arc::new(Progress::default());
+        let copy = (source.to_owned(), Arc::clone(&progress));
+        changes.copies.insert(key.to_owned(), copy);
         Ok(Copying {
             dimensions: self.clone(),
             key: key.to_owned(),
+            progress,
         })
     }
 }

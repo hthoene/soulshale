@@ -22,11 +22,23 @@ use crate::value::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct World(pub WorldHandle);
 
+/// How far a copy of a running world is ([`World::snapshot_progress`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SnapshotProgress {
+    /// The bytes copied so far.
+    pub done: u64,
+    /// The bytes to copy; 0 while the copy waits for its save. Once `done` has reached it, the files
+    /// are still being written out for a moment.
+    pub total: u64,
+}
+
 /// A generator a plugin registered by name ([`World::generators`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisteredGenerator {
     /// Its full name, to which `:<id>` may be added: `plugin:<name>`. `plugin:bukkit` is the one of
     /// the Open Bukkit Layer, which needs the name of a Bukkit plugin: `bukkit:<Plugin>[:<id>]`.
+    /// An id its plugin offers has an entry of its own: `plugin:<name>:<id>`, `bukkit:<Plugin>`.
     pub name: String,
     /// The id of its plugin.
     pub plugin: String,
@@ -146,6 +158,26 @@ impl World {
     /// the chunks or the players' data. Since `soulshale.worlds` 1.26.
     pub fn snapshot(&self, name: &str) -> Result<()> {
         raw::worlds::snapshot(self.0, name)
+    }
+
+    /// [`World::snapshot`] that copies at most `bytes_per_second` on average, so that the disk stays
+    /// free for others: at least 1 MiB (`1 << 20`), 0 for no limit. No save waits for the limit.
+    /// Since `soulshale.worlds` 1.35.
+    pub fn snapshot_limited(&self, name: &str, bytes_per_second: u64) -> Result<()> {
+        raw::worlds::snapshot_limited(self.0, name, bytes_per_second)
+    }
+
+    /// How far the copy to `name` is, from any thread; `None` when none runs, so also once
+    /// [`World::create`] can open it. Since `soulshale.worlds` 1.35.
+    pub fn snapshot_progress(name: &str) -> Result<Option<SnapshotProgress>> {
+        match raw::worlds::snapshot_progress(name) {
+            Ok(progress) => Ok(Some(SnapshotProgress {
+                done: progress.done,
+                total: progress.total,
+            })),
+            Err(e) if e.code() == crate::ErrorCode::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Gives an extra world that is not loaded another name, for example to keep it instead of

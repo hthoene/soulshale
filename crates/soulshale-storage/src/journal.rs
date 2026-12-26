@@ -80,6 +80,28 @@ fn write_player(level: &Path, uuid: u128, b: &Blob) -> io::Result<()> {
     files::sync_parent(&path)
 }
 
+/// Writes a player's record at the start. A file that cannot be read keeps nobody from starting: the
+/// record waits beside it, and [`recover`] puts it in the place of that file, which is kept.
+fn recover_player(
+    level: &Path,
+    uuid: u128,
+    b: &Blob,
+    entries: &FxHashMap<Key, Blob>,
+) -> io::Result<()> {
+    let path = player(level, uuid);
+    match files::read_limited(&path, files::MAX_FILE) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            log::error!("{} cannot be read: {e}", path.display());
+            // A state that waits already is newer than the record.
+            if (entries.get(&Key::Waiting(uuid))).is_some_and(|waiting| waiting.len != 0) {
+                return Ok(());
+            }
+            write_waiting(level, uuid, b)
+        }
+        _ => write_player(level, uuid, b),
+    }
+}
+
 /// Writes the state of a player that waits for its file; an empty one deletes it.
 fn write_waiting(level: &Path, uuid: u128, b: &Blob) -> io::Result<()> {
     let path = waiting_path(&player(level, uuid));
@@ -267,11 +289,15 @@ fn replay(
         region.commit(true).map_err(at)?;
         files::sync_parent(&file)?;
     }
+    // First: a player's record may take the place of a waiting state that is deleted here.
     for (k, b) in entries {
-        match k {
-            Key::Player(uuid) => write_player(level, *uuid, b)?,
-            Key::Waiting(uuid) => write_waiting(level, *uuid, b)?,
-            Key::Region(..) => {}
+        if let Key::Waiting(uuid) = k {
+            write_waiting(level, *uuid, b)?;
+        }
+    }
+    for (k, b) in entries {
+        if let Key::Player(uuid) = k {
+            recover_player(level, *uuid, b, entries)?;
         }
     }
     Ok(())

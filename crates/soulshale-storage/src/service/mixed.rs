@@ -383,6 +383,8 @@ impl RegionStoreProvider {
         }
         let dir = world.dir.join("unreadable");
         let blocked = Arc::clone(&store.inner.blocked);
+        let journal = writer.and_then(crate::writer::FileWriter::journal);
+        let copies = journal.map(|journal| Arc::clone(journal.copies()));
         let anvil = || AnvilCodec::new(world, compression).with_old_chunks(old_chunks);
         let own = || OwnCodec::new(world, level).with_upgrades(upgrades);
         let codec: Arc<dyn ChunkCodec> = match (routes, self.format) {
@@ -395,14 +397,19 @@ impl RegionStoreProvider {
                     },
                     dir,
                 )
-                .guard(blocked),
+                .guard(blocked)
+                .held_by(copies),
             ),
-            (None, WorldFormat::Anvil) => {
-                Arc::new(KeepUnreadable::new(anvil(), dir).guard(blocked))
-            }
-            (None, WorldFormat::Soulshale) => {
-                Arc::new(KeepUnreadable::new(own(), dir).guard(blocked))
-            }
+            (None, WorldFormat::Anvil) => Arc::new(
+                KeepUnreadable::new(anvil(), dir)
+                    .guard(blocked)
+                    .held_by(copies),
+            ),
+            (None, WorldFormat::Soulshale) => Arc::new(
+                KeepUnreadable::new(own(), dir)
+                    .guard(blocked)
+                    .held_by(copies),
+            ),
         };
         Ok((Arc::new(store), codec))
     }

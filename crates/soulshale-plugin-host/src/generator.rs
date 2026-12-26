@@ -59,6 +59,15 @@ fn gen_world(world: &GeneratorWorld<'_>, biomes: &[abi::Str]) -> GenWorld {
     }
 }
 
+/// A generator a plugin registered by name.
+pub(crate) struct NamedGenerator {
+    pub(crate) name: String,
+    pub(crate) plugin: u32,
+    pub(crate) spec: Shared<GeneratorSpec>,
+    /// What its plugin offers behind the name (`slots.generator_ids`), for lists.
+    pub(crate) ids: Vec<String>,
+}
+
 /// A generator a plugin provides: the `chunk-generator` slot's or a named one
 /// (`register_generator`), which worlds choose with `generator = "plugin:<name>[:<id>]"`.
 pub struct GeneratorProvider {
@@ -96,8 +105,8 @@ impl PluginHost {
             .named_generators
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let (_, local, spec) = named.iter().find(|(n, _, _)| n == name)?;
-        self.provider(*local, *spec)
+        let found = named.iter().find(|g| g.name == name)?;
+        self.provider(found.plugin, found.spec)
     }
 
     /// The provider of the plugin `local`, unless that is removed.
@@ -120,21 +129,22 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .map(|(n, _, _)| n.clone())
+            .map(|g| g.name.clone())
             .collect()
     }
 
-    /// The registered generators whose plugins run, by name in registration order.
-    pub fn generators(&self) -> Vec<(String, GeneratorProvider)> {
+    /// The registered generators whose plugins run, by name in registration order, each with the ids
+    /// its plugin offers.
+    pub fn generators(&self) -> Vec<(String, GeneratorProvider, Vec<String>)> {
         self.inner
             .named_generators
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter_map(|(name, local, spec)| {
-                let provider = self.provider(*local, *spec)?;
+            .filter_map(|g| {
+                let provider = self.provider(g.plugin, g.spec)?;
                 let runs = provider.plugin.takes_calls();
-                runs.then(|| (name.clone(), provider))
+                runs.then(|| (g.name.clone(), provider, g.ids.clone()))
             })
             .collect()
     }

@@ -68,7 +68,10 @@ take the new one from `event::WorldLoad`.
   time, so the values do not add up to the server's `mspt`.
 - `World::generators` (`soulshale.worlds` 1.34) lists the generators plugins registered by name, each
   with its plugin and as `NewWorld::generator` takes it (`plugin:<name>`), for example to offer them
-  for a new world. Ask in `enable` or later; those of a disabled plugin are not in it.
+  for a new world. Ask in `enable` or later; those of a disabled plugin are not in it. It also has the
+  ids a plugin offers for its generator with `slots::generator_ids`
+  ([Chunk generators](plugins-providers.md#chunk-generators)), as `plugin:<name>:<id>` or
+  `bukkit:<Plugin>`. Leave out `plugin:bukkit` itself: it needs a plugin's name behind it.
 - `NewWorld::spawn_pitch` (`soulshale.worlds` 1.34) gives the spawn of a new world its pitch beside the
   yaw of `spawn`.
 - `World::last_save` (`soulshale.worlds` 1.34) is the time of the last save that is on the disk as a
@@ -142,6 +145,14 @@ load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
 - **While it copies** the copied world cannot be unloaded, other worlds can. Saves go on, `save(true)`
   too: a save waits at most for the files it changes itself. While a backup runs, `snapshot` is refused
   with `Denied`.
+- **How fast:** `snapshot_limited(name, bytes_per_second)` (`soulshale.worlds` 1.35) leaves the disk
+  to others: `world.snapshot_limited("arena_copy", 20 << 20)?` copies at most 20 MiB a second on
+  average. The lowest limit is 1 MiB. No save waits for the limit: what a save is about to change is
+  copied at once. Where the file system lets files share their blocks (such as Btrfs and XFS), a
+  copy takes hardly any time, also with a limit.
+- **How far:** `World::snapshot_progress(name)` (`soulshale.worlds` 1.35) gives the bytes that are
+  `done` and the `total`, which is 0 until the world is saved for the copy. It is `None` when no copy
+  runs, so also when it is complete.
 - **Disk space:** the copy needs as much as the world. It fails if less than 1 GB would stay free.
 - `Unsupported` means that a plugin stores the chunks or the players' data itself. Then there is no
   common save to copy from.

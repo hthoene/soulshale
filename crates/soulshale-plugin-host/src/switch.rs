@@ -356,7 +356,7 @@ impl Inner {
             .as_ref()
             .is_some_and(|(p, _)| *p == local);
         let terrain = generator
-            || has(&self.named_generators, |(_, p, _)| *p == local)
+            || has(&self.named_generators, |g| g.plugin == local)
             || has(&self.density_functions, |d| d.plugin == local)
             || has(&self.populators, |(p, _)| *p == local);
         let players = self

@@ -579,7 +579,12 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
     ),
     (
         "Slots",
-        &["permissions", "player_data", "permissions_with_location"],
+        &[
+            "permissions",
+            "player_data",
+            "permissions_with_location",
+            "generator_ids",
+        ],
     ),
     (
         "Structures",
@@ -643,6 +648,8 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "unload_now",
             "delete_world",
             "snapshot",
+            "snapshot_limited",
+            "snapshot_progress",
             "move_world",
             "save_now",
             "tick_time_left",

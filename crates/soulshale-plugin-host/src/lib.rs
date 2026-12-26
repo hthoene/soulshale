@@ -637,9 +637,8 @@ pub(crate) struct Inner {
     /// Plugin message channels: (plugin, channel).
     pub(crate) channels: CheckedRwLock<Vec<(u32, String)>>,
     pub(crate) generator: CheckedMutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
-    /// Named generators (`register_generator`): name, plugin, provider.
-    pub(crate) named_generators:
-        CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
+    /// Named generators (`register_generator`).
+    pub(crate) named_generators: CheckedMutex<Vec<generator::NamedGenerator>>,
     /// Density function types (`density_function`): `<plugin>:<name>`, plugin, spec.
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
     /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).

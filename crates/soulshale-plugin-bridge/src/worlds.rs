@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use soulshale_abi::worlds::{
     BiomeHit, BiomeSearch, BorderInfo, ClockInfo, DragonFightInfo, ExplosionSpec, FeatureBlock,
-    FeatureSpec, GeneratorEntry, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, StructureHit,
-    WeatherInfo, WorldCreate, WorldInfo, collide_flag, distance_limits, environment, explode_flag,
-    feature_flag, lightning_flag, move_flag, query_limits, raytrace_flag, weather,
+    FeatureSpec, GeneratorEntry, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, SnapshotProgress,
+    StructureHit, WeatherInfo, WorldCreate, WorldInfo, collide_flag, distance_limits, environment,
+    explode_flag, feature_flag, lightning_flag, move_flag, query_limits, raytrace_flag, weather,
     world_create_flag, world_flag, world_prop,
 };
 use soulshale_abi::{
@@ -315,10 +315,36 @@ impl WorldsGlobal for Services {
             .delete_world(name, caller.id(), &self.dir, &self.level_name)
     }
 
-    fn snapshot(&self, _caller: &Caller<'_>, world: WorldHandle, name: &str) -> Result<()> {
+    fn snapshot(&self, caller: &Caller<'_>, world: WorldHandle, name: &str) -> Result<()> {
+        self.snapshot_limited(caller, world, name, 0)
+    }
+
+    fn snapshot_limited(
+        &self,
+        _caller: &Caller<'_>,
+        world: WorldHandle,
+        name: &str,
+        bytes_per_second: u64,
+    ) -> Result<()> {
+        if (1..1 << 20).contains(&bytes_per_second) {
+            return Err(Error::invalid(
+                "the limit is below 1 MiB per second (0 for no limit)",
+            ));
+        }
         let global = global(self)?;
         let id = current(&*global, world)?;
-        global.snapshot_world(id, name, &self.dir, &self.level_name)
+        global.snapshot_world(id, name, bytes_per_second, &self.dir, &self.level_name)
+    }
+
+    fn snapshot_progress(&self, _caller: &Caller<'_>, name: &str) -> Result<SnapshotProgress> {
+        let (done, total) = global(self)?
+            .snapshot_progress(name)
+            .ok_or_else(|| Error::not_found("no world is being copied to that name"))?;
+        Ok(SnapshotProgress {
+            size: soulshale_abi::size_of::<SnapshotProgress>(),
+            done,
+            total,
+        })
     }
 
     fn move_world(&self, caller: &Caller<'_>, name: &str, to: &str) -> Result<()> {
@@ -342,13 +368,17 @@ impl WorldsGlobal for Services {
     }
 
     fn generators(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&GeneratorEntry)) -> Result<()> {
-        for (name, generator) in global(self)?.plugin().plugins.generators() {
-            let name = format!("plugin:{name}");
-            out(&GeneratorEntry {
-                size: soulshale_abi::size_of::<GeneratorEntry>(),
-                plugin: Str::new(generator.plugin()),
-                name: Str::new(&name),
-            });
+        for (name, generator, ids) in global(self)?.plugin().plugins.generators() {
+            let named = ids
+                .iter()
+                .map(|id| soulshale_config::plugin_generator_value(&name, id));
+            for name in std::iter::once(format!("plugin:{name}")).chain(named) {
+                out(&GeneratorEntry {
+                    size: soulshale_abi::size_of::<GeneratorEntry>(),
+                    plugin: Str::new(generator.plugin()),
+                    name: Str::new(&name),
+                });
+            }
         }
         Ok(())
     }

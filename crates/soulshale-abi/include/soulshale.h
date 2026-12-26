@@ -326,6 +326,7 @@ typedef struct SoulGoalInfo SoulGoalInfo;
 typedef struct SoulPathPoint SoulPathPoint;
 typedef struct SoulWorldCreate SoulWorldCreate;
 typedef struct SoulGeneratorEntry SoulGeneratorEntry;
+typedef struct SoulSnapshotProgress SoulSnapshotProgress;
 typedef struct SoulWorldInfo SoulWorldInfo;
 typedef struct SoulWeatherInfo SoulWeatherInfo;
 typedef struct SoulBorderInfo SoulBorderInfo;
@@ -11360,8 +11361,29 @@ struct SoulGeneratorEntry {
      * `:<id>` may be added. The Open Bukkit Layer's is `plugin:bukkit`, which makes a world
      * only with the name of a Bukkit plugin that has a generator:
      * `plugin:bukkit:<Plugin>[:<id>]`, for short `bukkit:<Plugin>[:<id>]`.
+     *
+     * With `soulshale.slots` 1.20 also an id its plugin offers (`slots.generator_ids`), in an
+     * entry of its own: `plugin:<name>:<id>`, `bukkit:<Plugin>` for a Bukkit plugin.
      */
     SoulStr name;
+};
+
+/**
+ * Since 1.35. How far a copy of `snapshot` or `snapshot_limited` is.
+ */
+struct SoulSnapshotProgress {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The bytes copied so far. Never falls.
+     */
+    uint64_t done;
+    /**
+     * The bytes to copy; 0 while the copy waits for its save. Stays the same afterwards.
+     */
+    uint64_t total;
 };
 
 /**
@@ -17934,7 +17956,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 34
+#define SOUL_WORLDS_MINOR 35
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18395,6 +18417,19 @@ struct SoulWorlds {
      * `status::NOT_FOUND` for a world that is not loaded.
      */
     SoulStatus (*last_save)(SoulPluginId plugin, SoulWorldHandle world, int64_t *out);
+    /**
+     * Since 1.35. `snapshot` that copies at most `bytes_per_second` on average; 0 for no limit,
+     * else at least 1 MiB (`status::INVALID_ARGUMENT`). Files that share their blocks with
+     * the original cost no time and are not slowed down. What a save is about to change is
+     * copied at once, also beyond the limit, so no save waits for the limit.
+     */
+    SoulStatus (*snapshot_limited)(SoulPluginId plugin, SoulWorldHandle world, SoulStr name, uint64_t bytes_per_second);
+    /**
+     * Since 1.35. How far the copy to `name` is, from any thread. `status::NOT_FOUND` when
+     * none runs: before the call, and from the moment `create` can open it. `done` equal to
+     * `total` can last a while: the files are then being written out.
+     */
+    SoulStatus (*snapshot_progress)(SoulPluginId plugin, SoulStr name, SoulSnapshotProgress *out);
 };
 
 /**
@@ -19926,7 +19961,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 19
+#define SOUL_SLOTS_MINOR 20
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -19973,6 +20008,18 @@ struct SoulSlots {
      * (`GeneratorSpec::densities`); `status::ERROR` when the name is taken.
      */
     SoulStatus (*density_function)(SoulPluginId plugin, const SoulDensityFunctionSpec *spec);
+    /**
+     * Since 1.20. The ids the plugin's own generator `name` offers, each for
+     * `plugin:<name>:<id>`: `worlds.generators` lists them behind the generator. They replace
+     * the earlier ones; an empty list takes them back. Only a hint: a world may choose any
+     * other id. From any thread, once the generator is registered.
+     *
+     * `status::NOT_FOUND` for a name this plugin did not register.
+     * `status::INVALID_ARGUMENT`, and nothing changes, for more than 1024 ids and for one
+     * that is empty, longer than 256 bytes or has control characters. An id given twice
+     * counts once.
+     */
+    SoulStatus (*generator_ids)(SoulPluginId plugin, SoulStr name, SoulItems_Str ids);
 };
 
 /**

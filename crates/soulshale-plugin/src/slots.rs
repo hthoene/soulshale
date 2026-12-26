@@ -376,6 +376,16 @@ pub fn generator(
     .register(create)
 }
 
+/// The ids this plugin's generator `name` offers, each for `plugin:<name>:<id>`, so that plugins which
+/// let somebody choose a generator can list them ([`World::generators`](crate::World::generators)).
+/// They replace the earlier ones. Only a hint: a world may choose any other id. From any thread once
+/// the generator is registered. Since `soulshale.slots` 1.20.
+pub fn generator_ids(name: &str, ids: &[&str]) -> Result<()> {
+    let ids: Vec<abi::Str> = ids.iter().map(|id| abi::Str::new(id)).collect();
+    // SAFETY: every string of the list is borrowed for the call.
+    unsafe { raw::slots::generator_ids(name, &ids) }
+}
+
 /// The registration of a chunk generator: its name and the optional calls its
 /// [`ChunkGenerator`] answers.
 ///

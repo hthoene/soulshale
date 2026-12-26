@@ -219,14 +219,19 @@ pub trait PluginFrame: CommandFrame {
     ) -> soulshale_plugin_host::api::Result<()>;
 
     /// Copies the loaded world `world` to a new world `name` in the server folder `dir` with the
-    /// default world `level_name`: saved in the next global phase, written in the background.
+    /// default world `level_name`: saved in the next global phase, written in the background with at
+    /// most `limit` bytes per second, 0 for no limit.
     fn snapshot_world(
         &self,
         world: WorldId,
         name: &str,
+        limit: u64,
         dir: &Path,
         level_name: &str,
     ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// The bytes that are done and all bytes of the copy to `name`, `None` when none is under way.
+    fn snapshot_progress(&self, name: &str) -> Option<(u64, u64)>;
 
     /// Gives the extra world of the first of `names`, which is not loaded, the second one, in the
     /// server folder `dir` with the default world `level_name` for `plugin`.

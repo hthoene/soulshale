@@ -554,10 +554,16 @@ fn a_generator_goes_with_its_child() {
     let listed = || {
         let generators = hosted.host.generators().into_iter();
         generators
-            .map(|(name, g)| [name, g.plugin().to_owned()])
+            .map(|(name, g, ids)| [name, g.plugin().to_owned(), ids.join(" ")])
             .collect::<Vec<_>>()
     };
-    assert_eq!(listed(), [["plots", "plots"]]);
+    assert_eq!(listed(), [["plots", "plots", ""]]);
+    let offer = |plugin, name, ids: &[&str]| inner.set_generator_ids(plugin, name, ids).is_ok();
+    assert!(offer(&child, "plots", &["wide", "flat", "wide"]));
+    assert_eq!(listed(), [["plots", "plots", "wide flat"]]);
+    assert!(!offer(&hosted.layer, "plots", &["foreign"]) && !offer(&child, "other", &["a"]));
+    assert!(!offer(&child, "plots", &["a", ""]) && !offer(&child, "plots", &["a\n"]));
+    assert_eq!(listed(), [["plots", "plots", "wide flat"]]);
     let disabled = soulshale_abi::hosting::child_state::DISABLED;
     let set = inner.set_child_state(&hosted.layer, child.abi_id, disabled);
     assert!(set.is_ok() && listed().is_empty());
