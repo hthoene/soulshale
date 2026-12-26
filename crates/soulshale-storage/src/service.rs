@@ -688,6 +688,18 @@ impl RegionStore {
         }
     }
 
+    /// The store with `writer`'s journal in front, as the server opens it.
+    #[cfg(test)]
+    pub(crate) fn staged(
+        mut self,
+        writer: &crate::writer::FileWriter,
+        dir: &std::path::Path,
+    ) -> Self {
+        use soulshale_data::names::dimension::OVERWORLD;
+        self.staging = crate::journal::Staging::new(self.clone(), writer, dir, OVERWORLD).unwrap();
+        self
+    }
+
     /// The counters so far.
     pub fn stats(&self) -> StoreStats {
         let c = &self.inner.counters;
@@ -1420,6 +1432,12 @@ impl ChunkStore for RegionStore {
     }
 
     fn compact(&self, stream: Stream, region: (i32, i32)) -> io::Result<Option<(u64, u64)>> {
+        if let Some(stage) = &self.staging {
+            // Regions with a chunk in a file of its own are not compacted.
+            for path in self.files_of(stream, region, std::iter::empty()) {
+                stage.before_change(&path);
+            }
+        }
         self.inner.compact(stream, region).map(Some)
     }
 }

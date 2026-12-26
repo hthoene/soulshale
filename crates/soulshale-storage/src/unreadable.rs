@@ -167,6 +167,12 @@ impl<C: ChunkCodec> KeepUnreadable<C> {
         Ok(())
     }
 
+    /// Running backups and copies of the world (`copies`) keep what they still have to read.
+    pub(crate) fn held_by(mut self, copies: Option<Arc<crate::journal::held::Copies>>) -> Self {
+        self.aside = self.aside.asking(copies);
+        self
+    }
+
     pub(crate) fn guard(mut self, blocked: Arc<crate::service::Blocked>) -> Self {
         self.blocked = Some(blocked);
         self

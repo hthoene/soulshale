@@ -326,6 +326,7 @@ typedef struct SoulGoalInfo SoulGoalInfo;
 typedef struct SoulPathPoint SoulPathPoint;
 typedef struct SoulWorldCreate SoulWorldCreate;
 typedef struct SoulGeneratorEntry SoulGeneratorEntry;
+typedef struct SoulSnapshotProgress SoulSnapshotProgress;
 typedef struct SoulWorldInfo SoulWorldInfo;
 typedef struct SoulWeatherInfo SoulWeatherInfo;
 typedef struct SoulBorderInfo SoulBorderInfo;
@@ -11360,8 +11361,29 @@ struct SoulGeneratorEntry {
      * `:<id>` may be added. The Open Bukkit Layer's is `plugin:bukkit`, which makes a world
      * only with the name of a Bukkit plugin that has a generator:
      * `plugin:bukkit:<Plugin>[:<id>]`, for short `bukkit:<Plugin>[:<id>]`.
+     *
+     * With `soulshale.slots` 1.20 also an id its plugin offers (`slots.generator_ids`), in an
+     * entry of its own: `plugin:<name>:<id>`, `bukkit:<Plugin>` for a Bukkit plugin.
      */
     SoulStr name;
+};
+
+/**
+ * Since 1.35. How far a copy of `snapshot` or `snapshot_limited` is.
+ */
+struct SoulSnapshotProgress {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The bytes copied so far. Never falls.
+     */
+    uint64_t done;
+    /**
+     * The bytes to copy; 0 while the copy waits for its save. Stays the same afterwards.
+     */
+    uint64_t total;
 };
 
 /**
@@ -13399,6 +13421,10 @@ struct SoulGenDensity {
  * A chunk populator: runs on generated chunks after a stage of the built-in
  * generation, from many threads at once, also while the plugin is in another call (the
  * lock of a `serialized` plugin is not taken: its holder may wait for the chunk).
+ *
+ * For chunks of an area (`worldgen.area_open`) it runs on the thread that calls
+ * `area_generate`, inside that call. For chunks of the world it runs on any generation
+ * thread, on many at once, also on one that waits for the chunk.
  */
 struct SoulPopulatorSpec {
     /**
@@ -13421,6 +13447,10 @@ struct SoulPopulatorSpec {
      * Since 1.19. Chooses the worlds it runs in; null for every world.
      */
     SoulPopulatorAppliesFn applies;
+    /**
+     * Since 1.21. Bits of `populator_flag`.
+     */
+    uint32_t flags;
 };
 
 /**
@@ -17934,7 +17964,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 34
+#define SOUL_WORLDS_MINOR 35
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18325,8 +18355,8 @@ struct SoulWorlds {
      *
      * The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
      * the copy is complete, or why there is none. An error, a stop or a crash leaves no part
-     * of it under `name`. Until the event no world unloads (`unload` answers as during a
-     * backup) and a save with `flush` waits for the copy.
+     * of it under `name`. Until the event `world` does not unload (`unload` answers as during
+     * a backup). Saves go on and wait at most for the files they change themselves.
      *
      * `status::INVALID_ARGUMENT` for an invalid name, `status::NOT_FOUND` for a world
      * that is not loaded. `status::DENIED`, with the reason in the error, for the name of
@@ -18395,6 +18425,19 @@ struct SoulWorlds {
      * `status::NOT_FOUND` for a world that is not loaded.
      */
     SoulStatus (*last_save)(SoulPluginId plugin, SoulWorldHandle world, int64_t *out);
+    /**
+     * Since 1.35. `snapshot` that copies at most `bytes_per_second` on average; 0 for no limit,
+     * else at least 1 MiB (`status::INVALID_ARGUMENT`). Files that share their blocks with
+     * the original cost no time and are not slowed down. What a save is about to change is
+     * copied at once, also beyond the limit, so no save waits for the limit.
+     */
+    SoulStatus (*snapshot_limited)(SoulPluginId plugin, SoulWorldHandle world, SoulStr name, uint64_t bytes_per_second);
+    /**
+     * Since 1.35. How far the copy to `name` is, from any thread. `status::NOT_FOUND` when
+     * none runs: before the call, and from the moment `create` can open it. `done` equal to
+     * `total` can last a while: the files are then being written out.
+     */
+    SoulStatus (*snapshot_progress)(SoulPluginId plugin, SoulStr name, SoulSnapshotProgress *out);
 };
 
 /**
@@ -18699,7 +18742,7 @@ struct SoulBlocks {
 /* Tier: common. */
 #define SOUL_CHUNKS_NAME "soulshale.chunks"
 #define SOUL_CHUNKS_MAJOR 1
-#define SOUL_CHUNKS_MINOR 17
+#define SOUL_CHUNKS_MINOR 19
 struct SoulChunks {
     uint32_t size;
     uint16_t major;
@@ -18918,7 +18961,7 @@ struct SoulChunks {
      * not loaded. Updates can run on further than that and load chunks as they do in
      * Vanilla: hold the 3x3 chunks around it. `status::LIMIT` for more than
      * `chunk_limits::MAX_UPDATE_BLOCKS` marked blocks. `status::INVALID_ARGUMENT` for an
-     * unknown flag, a mask without 64 words, a section named twice or outside the world's
+     * unknown flag or combination of flags, a mask without 64 words, a section named twice or outside the world's
      * height. Nothing runs when it fails. Events answer as for `write`.
      */
     SoulStatus (*update_blocks)(SoulContext *ctx, SoulWorldHandle world, int32_t x, int32_t z, SoulItems_SectionMask sections, uint32_t flags, uint64_t *out);
@@ -19093,6 +19136,24 @@ struct SoulChunks {
      * world's level.
      */
     SoulStatus (*holds)(SoulContext *ctx, SoulWorldHandle world, const SoulListSink_ChunkHold *out);
+    /**
+     * Since 1.19. Computes the light of loaded chunks (packed as `Chunks::force_loaded`
+     * packs them) anew from their blocks and those around them, whatever light they hold, to
+     * repair wrong light. It runs in the background like the light of changed blocks; the
+     * players who see the chunks get what changed, and the chunks are saved again. They stay
+     * loaded until it is done. Nothing tells the end; `light` shows it.
+     *
+     * The chunks around them keep their light: name them too when it is wrong as well.
+     * Blocks may change meanwhile. Works in every `CHUNK_LOAD`, for its chunk.
+     *
+     * `status::NOT_LOADED` when one of them is not loaded, `status::LIMIT` when more than
+     * `chunk_limits::MAX_RELIGHT` would wait (one that waits already counts
+     * once) or the list is longer,
+     * `status::INVALID_ARGUMENT` for one outside the world's coordinate limits,
+     * `status::UNSUPPORTED` when the server's light engine cannot do it. Nothing is
+     * computed then.
+     */
+    SoulStatus (*relight)(SoulContext *ctx, SoulWorldHandle world, SoulItems_i64 chunks);
 };
 
 /**
@@ -19926,7 +19987,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 19
+#define SOUL_SLOTS_MINOR 21
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -19938,6 +19999,8 @@ struct SoulSlots {
     SoulStatus (*generator)(SoulPluginId plugin, const SoulGeneratorSpec *spec);
     /**
      * Adds a chunk populator (`load` only; several per server, in load order).
+     * `status::INVALID_ARGUMENT` for an unknown stage or flag and for
+     * `populator_flag::BIOMES` with `gen_stage::AFTER_SURFACE`.
      */
     SoulStatus (*populator)(SoulPluginId plugin, const SoulPopulatorSpec *spec);
     /**
@@ -19973,6 +20036,18 @@ struct SoulSlots {
      * (`GeneratorSpec::densities`); `status::ERROR` when the name is taken.
      */
     SoulStatus (*density_function)(SoulPluginId plugin, const SoulDensityFunctionSpec *spec);
+    /**
+     * Since 1.20. The ids the plugin's own generator `name` offers, each for
+     * `plugin:<name>:<id>`: `worlds.generators` lists them behind the generator. They replace
+     * the earlier ones; an empty list takes them back. Only a hint: a world may choose any
+     * other id. From any thread, once the generator is registered.
+     *
+     * `status::NOT_FOUND` for a name this plugin did not register.
+     * `status::INVALID_ARGUMENT`, and nothing changes, for more than 1024 ids and for one
+     * that is empty, longer than 256 bytes or has control characters. An id given twice
+     * counts once.
+     */
+    SoulStatus (*generator_ids)(SoulPluginId plugin, SoulStr name, SoulItems_Str ids);
 };
 
 /**
@@ -20234,7 +20309,10 @@ struct SoulMaps {
  *
  * Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
  * planned on either kind (`area_feature`); since 1.3 structures too (`structure_start`,
- * `area_structure`).
+ * `area_structure`). Since 1.4 an area can leave out chunk populators
+ * (`area_flag::NO_POPULATORS`, `area_flag::NO_OWN_POPULATORS`): it is the ground as it
+ * generates without them, not the world minus what they made, as features placed after a
+ * populator saw its blocks in the world.
  *
  * The answers of the functions for areas and structure starts mean the same in each of them, so that a plugin can
  * tell people what to do:
@@ -20255,7 +20333,7 @@ struct SoulMaps {
 /* Tier: common. */
 #define SOUL_WORLDGEN_NAME "soulshale.worldgen"
 #define SOUL_WORLDGEN_MAJOR 1
-#define SOUL_WORLDGEN_MINOR 3
+#define SOUL_WORLDGEN_MINOR 4
 struct SoulWorldgen {
     uint32_t size;
     uint16_t major;
@@ -20292,10 +20370,14 @@ struct SoulWorldgen {
      * many calls work as may (`area_limits`), it waits for a place within `max_ms`; its
      * progress is then unchanged if none got free.
      *
+     * The generator's steps and the chunk populators run on the calling thread, inside this
+     * call.
+     *
      * `area_status::BUSY` while another thread works on the area.
-     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when the
-     * world's generation calls plugins (a plugin's generator, chunk populators): use a
-     * thread of the plugin's own there. `status::ERROR` once a step failed: the area has
+     * `status::WRONG_OWNER` in a plugin callback, background tasks included, when this
+     * area's generation calls plugins (a plugin's generator, chunk populators): the area is
+     * unchanged then, go on with it on a thread of the plugin's own. In a world with a
+     * built-in generator `area_flag::NO_POPULATORS` avoids it. `status::ERROR` once a step failed: the area has
      * lost its chunks and can only be released. `status::NOT_FOUND` also when the area
      * was released or its world unloaded meanwhile.
      */
@@ -23721,12 +23803,14 @@ struct SoulInterop {
 #define SOUL_CHUNK_LIMITS_MAX_UPDATE_BLOCKS 65536u
 #define SOUL_CHUNK_LIMITS_MAX_ON_DISK_BATCH 1024u
 #define SOUL_CHUNK_LIMITS_MAX_SHARED_CAPTURES 1024u
+#define SOUL_CHUNK_LIMITS_MAX_RELIGHT 1024u
 
 /**
  * Since 1.9. What `update_blocks` runs.
  */
 #define SOUL_BLOCK_UPDATE_FLAG_SHAPES 1u
 #define SOUL_BLOCK_UPDATE_FLAG_NEIGHBORS 2u
+#define SOUL_BLOCK_UPDATE_FLAG_NO_DROPS 4u
 
 /**
  * Since 1.17. What keeps chunks of a world loaded (`ChunkHold::kind`).
@@ -23912,6 +23996,11 @@ struct SoulInterop {
 #define SOUL_GEN_STAGE_AFTER_FEATURES 2u
 
 /**
+ * Since 1.21. Bits of `PopulatorSpec::flags`.
+ */
+#define SOUL_POPULATOR_FLAG_BIOMES 1u
+
+/**
  * The generation steps of a plugin generator (`GenStepMask`): flags of the masks and
  * the ids `run_step` gets. In each step the built-in part runs first, then the
  * plugin's.
@@ -24021,6 +24110,8 @@ struct SoulInterop {
 #define SOUL_AREA_FLAG_SEED 1u
 #define SOUL_AREA_FLAG_NO_STRUCTURES 2u
 #define SOUL_AREA_FLAG_BLOCK_ENTITIES 4u
+#define SOUL_AREA_FLAG_NO_POPULATORS 8u
+#define SOUL_AREA_FLAG_NO_OWN_POPULATORS 16u
 
 /**
  * Since 1.2. Bits of `AreaFeature::flags`.

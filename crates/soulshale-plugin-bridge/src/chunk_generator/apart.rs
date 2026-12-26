@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
-    Apart, BuiltInChanges, ChunkGenerator, CustomBiomes, LayoutError, OwnTables, PluginDensity,
-    StructureLayout, WorldInfo,
+    Apart, ApartPopulators, BuiltInChanges, ChunkGenerator, CustomBiomes, LayoutError, OwnTables,
+    PluginDensity, StructureLayout, WorldInfo,
 };
 use soulshale_plugin_host::{ForArea, GeneratorInstance};
 
@@ -106,6 +106,7 @@ impl Answers {
                 seed: None,
                 structures: true,
                 plugin,
+                populators: ApartPopulators::None,
                 own: Some(&OwnTables { changes, biomes }),
             })?,
             calls,

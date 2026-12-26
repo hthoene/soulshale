@@ -102,7 +102,7 @@ pub use events::{
 };
 pub use generator::{
     ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
-    MissingGeneratorGuard, PluginPopulator,
+    MissingGeneratorGuard, PluginPopulator, PopulatedChunk,
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
@@ -365,6 +365,13 @@ impl Plugin {
         &self.manifest.id
     }
 
+    /// The id of the native plugin it is: its own, or of the one that hosts it.
+    pub(crate) fn native_id(&self) -> &str {
+        self.parent
+            .as_ref()
+            .map_or_else(|| self.id(), |host| host.native_id())
+    }
+
     /// Whether the plugin takes calls: it is enabled, and so is its hosting plugin.
     fn takes_calls(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
@@ -502,24 +509,7 @@ impl Plugin {
             .unwrap_or_else(PoisonError::into_inner)
             .insert((why, kind));
         if first {
-            match why {
-                crash::Refused::TooDeep => log::warn!(
-                    "Plugin {} was called {} calls deep ({what}); the call is dropped \
-                     (logged once)",
-                    self.id(),
-                    abi::limits::MAX_CALL_DEPTH
-                ),
-                crash::Refused::Reentered => log::warn!(
-                    "Plugin {} was called again while in a call ({what}); the call is \
-                     dropped (logged once)",
-                    self.id()
-                ),
-                crash::Refused::InUse => log::warn!(
-                    "Plugin {} could not be asked ({what}): its own call that runs waits for \
-                     this one; an event is cancelled if it can be (logged once)",
-                    self.id()
-                ),
-            }
+            log::warn!("{}", self.refusal(why, what, kind));
         }
         status::WRONG_PHASE
     }
@@ -637,9 +627,8 @@ pub(crate) struct Inner {
     /// Plugin message channels: (plugin, channel).
     pub(crate) channels: CheckedRwLock<Vec<(u32, String)>>,
     pub(crate) generator: CheckedMutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
-    /// Named generators (`register_generator`): name, plugin, provider.
-    pub(crate) named_generators:
-        CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
+    /// Named generators (`register_generator`).
+    pub(crate) named_generators: CheckedMutex<Vec<generator::NamedGenerator>>,
     /// Density function types (`density_function`): `<plugin>:<name>`, plugin, spec.
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
     /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).

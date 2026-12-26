@@ -239,6 +239,7 @@ impl PluginFrame for Frame {
         &self,
         world: WorldId,
         name: &str,
+        limit: u64,
         dir: &Path,
         level_name: &str,
     ) -> ApiResult<()> {
@@ -263,12 +264,14 @@ impl PluginFrame for Frame {
             return Err(denied("a backup is running, try again later".into()));
         }
         crate::worlds::refuse_fixed(dims, level_name, name, &target.key)?;
-        let claim = dims.begin_copy(&target.key).map_err(denied)?;
+        let source = dims.name_or_overworld(world);
+        let claim = dims.begin_copy(source, &target.key).map_err(denied)?;
         target.check_free(dir)?;
         let request = crate::server::backup::snapshot::Request {
             world,
             generation: dims.generation(world),
             target,
+            limit,
             claim,
         };
         if self.on_server(move |server| server.snapshot_world(request)) {
@@ -276,6 +279,11 @@ impl PluginFrame for Frame {
         } else {
             Err(Error::wrong_phase())
         }
+    }
+
+    fn snapshot_progress(&self, name: &str) -> Option<(u64, u64)> {
+        let key = crate::worlds::dimension_key(name).ok()?;
+        self.global.world.dimensions.copy_progress(&key)
     }
 
     fn move_world(

@@ -34,7 +34,7 @@ use soulshale_plugin_host::{
 
 mod answers;
 mod apart;
-mod area;
+pub(crate) mod area;
 mod missing;
 pub(crate) mod population;
 mod spare;

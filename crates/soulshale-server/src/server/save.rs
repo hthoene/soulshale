@@ -253,8 +253,9 @@ impl Server {
         self.publish_when_free(WaitingSave::new(done));
     }
 
-    /// [`Server::publish_worlds`], but not while a backup or the copy of a world may hold up the
-    /// previous cut for minutes: the ticks must not wait for it ([`Server::publish_after_cut`]).
+    /// [`Server::publish_worlds`], but not while a backup or the copy of a world may slow down
+    /// the previous cut, which first copies the files it changes: the ticks must not wait for it
+    /// ([`Server::publish_after_cut`]).
     pub(crate) fn publish_soon(&mut self, done: AfterSave) {
         if self.backup_running() || self.global.world.dimensions.copies_worlds() {
             self.publish_after_cut(done);

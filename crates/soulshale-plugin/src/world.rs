@@ -22,11 +22,23 @@ use crate::value::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct World(pub WorldHandle);
 
+/// How far a copy of a running world is ([`World::snapshot_progress`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SnapshotProgress {
+    /// The bytes copied so far.
+    pub done: u64,
+    /// The bytes to copy; 0 while the copy waits for its save. Once `done` has reached it, the files
+    /// are still being written out for a moment.
+    pub total: u64,
+}
+
 /// A generator a plugin registered by name ([`World::generators`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegisteredGenerator {
     /// Its full name, to which `:<id>` may be added: `plugin:<name>`. `plugin:bukkit` is the one of
     /// the Open Bukkit Layer, which needs the name of a Bukkit plugin: `bukkit:<Plugin>[:<id>]`.
+    /// An id its plugin offers has an entry of its own: `plugin:<name>:<id>`, `bukkit:<Plugin>`.
     pub name: String,
     /// The id of its plugin.
     pub plugin: String,
@@ -146,6 +158,26 @@ impl World {
     /// the chunks or the players' data. Since `soulshale.worlds` 1.26.
     pub fn snapshot(&self, name: &str) -> Result<()> {
         raw::worlds::snapshot(self.0, name)
+    }
+
+    /// [`World::snapshot`] that copies at most `bytes_per_second` on average, so that the disk stays
+    /// free for others: at least 1 MiB (`1 << 20`), 0 for no limit. No save waits for the limit.
+    /// Since `soulshale.worlds` 1.35.
+    pub fn snapshot_limited(&self, name: &str, bytes_per_second: u64) -> Result<()> {
+        raw::worlds::snapshot_limited(self.0, name, bytes_per_second)
+    }
+
+    /// How far the copy to `name` is, from any thread; `None` when none runs, so also once
+    /// [`World::create`] can open it. Since `soulshale.worlds` 1.35.
+    pub fn snapshot_progress(name: &str) -> Result<Option<SnapshotProgress>> {
+        match raw::worlds::snapshot_progress(name) {
+            Ok(progress) => Ok(Some(SnapshotProgress {
+                done: progress.done,
+                total: progress.total,
+            })),
+            Err(e) if e.code() == crate::ErrorCode::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Gives an extra world that is not loaded another name, for example to keep it instead of
@@ -863,6 +895,27 @@ impl<'c> WorldMut<'c> {
     /// As [`set_chunk_persistent`](Self::set_chunk_persistent).
     pub fn save_chunk_from_first_change(&self, x: i32, z: i32) -> Result<bool> {
         raw::chunks::save_from_first_change(self.ctx, self.world, x, z)
+    }
+
+    /// Computes the light of loaded chunks (x and z) anew from their blocks and those around them,
+    /// whatever light they have, to repair wrong light (`soulshale.chunks` 1.19). It runs in the
+    /// background; players get what changed, and the chunks are saved again. The chunks around keep
+    /// their light: name them too when it is wrong as well. Blocks may change meanwhile. Nothing
+    /// tells the end.
+    ///
+    /// For a large area wait with the next chunks while the answer is
+    /// [`ErrorCode::Limit`](crate::ErrorCode::Limit). Works in every
+    /// [`ChunkLoad`](crate::event::ChunkLoad), for its chunk.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when one of them is not loaded,
+    /// [`ErrorCode::Limit`](crate::ErrorCode::Limit) when more than
+    /// [`MAX_RELIGHT`](abi::chunks::chunk_limits::MAX_RELIGHT) of the world would wait,
+    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) from an older server. Nothing is
+    /// computed then.
+    pub fn relight_chunks(&self, chunks: &[(i32, i32)]) -> Result<()> {
+        raw::chunks::relight(self.ctx, self.world, &pack_chunks(chunks))
     }
 
     /// Captures a chunk for reading on another thread ([`ChunkCapture::read`]): a loaded one

@@ -34,6 +34,10 @@ pub trait Files {
     fn copy_owner(like: &Metadata, file: &Path);
     /// Bytes free on the disk of the existing path `path`, where the target tells.
     fn free_space(path: &Path) -> Option<u64>;
+    /// Makes the empty file `to` share the content of `from`, where the file system can.
+    fn clone_file(_from: &File, _to: &File) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Waits for the exclusive lock of `file`.
     fn lock(file: &File) -> io::Result<()>;
     /// Takes the exclusive lock of `file` for this process without waiting.
@@ -140,6 +144,13 @@ pub fn free_space(path: &Path) -> Option<u64> {
         existing = existing.parent()?;
     }
     <Current as Files>::free_space(existing)
+}
+
+/// Makes the new, empty file `to` share the content of `from`, which takes neither time nor space;
+/// a later write to one of them does not reach the other. An error where the target or the file
+/// system cannot do that: `to` is still empty then.
+pub fn clone_file(from: &File, to: &File) -> io::Result<()> {
+    <Current as Files>::clone_file(from, to)
 }
 
 /// Writes that fail on purpose, for tests of what a full disk or quota does (feature

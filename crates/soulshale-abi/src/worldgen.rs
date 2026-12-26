@@ -42,6 +42,13 @@ decl! {
             /// Since 1.2, for `area_copy` only: with the block entities the chunks have now, else
             /// their data is not in the area. Copying them costs the world's owner time for each.
             BLOCK_ENTITIES = 4,
+            /// Since 1.4, for `area_open` only. Without the chunk populators of plugins
+            /// ([`crate::slots::PopulatorSpec`]), whichever plugin's. A plugin generator's own
+            /// steps are the generator and still run.
+            NO_POPULATORS = 8,
+            /// Since 1.4, for `area_open` only. Without the chunk populators of the plugin that
+            /// opens the area; a plugin that another one hosts counts as its host.
+            NO_OWN_POPULATORS = 16,
         }
         /// Since 1.2. Bits of [`AreaFeature::flags`].
         pub mod area_feature_flag: u32 {
@@ -252,7 +259,10 @@ interface! {
     ///
     /// Since 1.2 an area can also be a copy of loaded chunks (`area_copy`), and features can be
     /// planned on either kind (`area_feature`); since 1.3 structures too (`structure_start`,
-    /// `area_structure`).
+    /// `area_structure`). Since 1.4 an area can leave out chunk populators
+    /// ([`area_flag::NO_POPULATORS`], [`area_flag::NO_OWN_POPULATORS`]): it is the ground as it
+    /// generates without them, not the world minus what they made, as features placed after a
+    /// populator saw its blocks in the world.
     ///
     /// The answers of the functions for areas and structure starts mean the same in each of them, so that a plugin can
     /// tell people what to do:
@@ -269,7 +279,7 @@ interface! {
     ///   (`area_copy`) or of the area.
     /// - [`status::WRONG_PHASE`]: the area is not finished yet.
     /// - [`status::ERROR`]: it failed.
-    pub interface Worldgen = "soulshale.worldgen" (1, 3), export soulshale_worldgen {
+    pub interface Worldgen = "soulshale.worldgen" (1, 4), export soulshale_worldgen {
         /// Adds transformers to the structure part whose `STRUCTURE_GENERATE` event the
         /// calling handler runs for, after those added before (each gets what the earlier
         /// made); [`status::WRONG_PHASE`] outside such a handler. The part is placed with them
@@ -296,10 +306,14 @@ interface! {
         /// many calls work as may ([`area_limits`]), it waits for a place within `max_ms`; its
         /// progress is then unchanged if none got free.
         ///
+        /// The generator's steps and the chunk populators run on the calling thread, inside this
+        /// call.
+        ///
         /// [`area_status::BUSY`] while another thread works on the area.
-        /// [`status::WRONG_OWNER`] in a plugin callback, background tasks included, when the
-        /// world's generation calls plugins (a plugin's generator, chunk populators): use a
-        /// thread of the plugin's own there. [`status::ERROR`] once a step failed: the area has
+        /// [`status::WRONG_OWNER`] in a plugin callback, background tasks included, when this
+        /// area's generation calls plugins (a plugin's generator, chunk populators): the area is
+        /// unchanged then, go on with it on a thread of the plugin's own. In a world with a
+        /// built-in generator [`area_flag::NO_POPULATORS`] avoids it. [`status::ERROR`] once a step failed: the area has
         /// lost its chunks and can only be released. [`status::NOT_FOUND`] also when the area
         /// was released or its world unloaded meanwhile.
         fn area_generate(plugin: PluginId, area: u64, max_ms: u32) -> AreaProgress [host];

@@ -64,7 +64,8 @@ Changes of a player whose record cannot be read wait in their order (`player_dat
 are merged into it together once it can; joins are refused until then. Meanwhile the whole state
 they make of `<uuid>.dat_old` is in `<uuid>.dat.waiting`, a record of the same journal group as the
 worlds; the group with the player's next record deletes it, so while the file is there, it is the
-newest state. At the end of a stop, or at the start after a kill (`journal::recover`), it replaces the
+newest state. A record in `transfer.redo` whose file cannot be read at the start becomes such a
+waiting state too. At the end of a stop, or at the start after a kill (`journal::recover`), it replaces the
 unreadable record, which is kept aside. The journal does not cover a plugin's store: what such a
 store fails to take goes to `soulshale/unconfirmed-players-<time>/` at once and is never read back.
 Damaged data of which the store kept a copy starts the player anew, like Vanilla. At shutdown
@@ -178,8 +179,19 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   before a cut, budgeted save rounds capture the changed full chunks first, so the cut only
   captures what changed since; their records join the group like any earlier record. The writer syncs and
   publishes the checksummed log before applying targets and retires it after all commits.
-  Startup repeats interrupted installs before opening storage. Backups exclude staging
-  files and share the publication lock.
+  Startup repeats interrupted installs before opening storage.
+- A backup or a copy of a world reads the files of one moment while saves go on
+  (`soulshale-storage`, `journal/held.rs`). `FileWriter::pause` stops the writer while the files are
+  listed; the journal keeps the list (`Journal::hold_files`), which has no staging files, as the log
+  is empty then. Whoever changes a listed file asks `before_change` first: the installation of a
+  group (region files and `.mcc` files), a trim's compaction, and on the writer thread every small
+  file that is replaced (`files::write_atomic`). Chunks are encoded on other threads, so `set_aside`
+  asks for its files itself (`Copies::change`). A file that was not read yet is copied aside first,
+  one that is being read is waited for, and every other one changes at once. So a save waits at most
+  for the files it changes itself, and it is in the redo log before it waits. A file that cannot be
+  copied aside ends the backup or copy, never the save. A copy with a limit (`world_copy::Pace`) pauses
+  between files and pieces of 1 MiB, but not while a save waits. While nothing is copied, a save asks one
+  atomic flag for each region file and small file.
 - Plugins ask for a joint save with `players.save_soon`. `SavePoints` (`soulshale-storage`, with the
   `FileWriter`) hands out the number of the next one, without a lock. The global owner starts it after
   a tick, at most once a second, or answers with a cut that comes anyway. The number is taken before the

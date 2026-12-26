@@ -12,7 +12,7 @@ use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::{ChunkSystem, LivePort, ProtoHolder};
 use crate::chunks::order::{NOT_URGENT, WANTED, job_priority, urgency};
-use crate::chunks::relight_queue::RelightBlocks;
+use crate::chunks::relight_queue::Relight;
 use crate::chunks::{LoadedRecords, MAX_LEVEL, finished, guard};
 
 /// A load waiting for the store: the chunk and the entities record.
@@ -61,9 +61,9 @@ pub(in crate::chunks) enum SystemDone {
         /// Whether a plugin could not be asked ([`soulshale_chunk::slots::give_up_step`]).
         given_up: bool,
     },
-    /// A light update: the changed blocks per chunk, the chunks it read and the new light.
+    /// A light update: what it was for per chunk, the chunks it read and the new light.
     Relit {
-        changes: Vec<(ChunkPos, RelightBlocks)>,
+        changes: Vec<(ChunkPos, Relight)>,
         read: Vec<Arc<ProtoChunk>>,
         light: Vec<(ChunkPos, ChunkLight)>,
         /// How long the light took to compute.

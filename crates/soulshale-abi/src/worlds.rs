@@ -358,7 +358,19 @@ decl! {
             /// `:<id>` may be added. The Open Bukkit Layer's is `plugin:bukkit`, which makes a world
             /// only with the name of a Bukkit plugin that has a generator:
             /// `plugin:bukkit:<Plugin>[:<id>]`, for short `bukkit:<Plugin>[:<id>]`.
+            ///
+            /// With `soulshale.slots` 1.20 also an id its plugin offers (`slots.generator_ids`), in an
+            /// entry of its own: `plugin:<name>:<id>`, `bukkit:<Plugin>` for a Bukkit plugin.
             pub name: Str,
+        }
+        /// Since 1.35. How far a copy of `snapshot` or `snapshot_limited` is.
+        pub struct SnapshotProgress {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The bytes copied so far. Never falls.
+            pub done: u64,
+            /// The bytes to copy; 0 while the copy waits for its save. Stays the same afterwards.
+            pub total: u64,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {
@@ -613,6 +625,7 @@ decl! {
     }
 }
 
+output_by_pointer!(SnapshotProgress);
 output_by_pointer!(
     ClockInfo,
     WeatherInfo,
@@ -626,7 +639,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 34), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 35), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -896,8 +909,8 @@ interface! {
         ///
         /// The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
         /// the copy is complete, or why there is none. An error, a stop or a crash leaves no part
-        /// of it under `name`. Until the event no world unloads (`unload` answers as during a
-        /// backup) and a save with `flush` waits for the copy.
+        /// of it under `name`. Until the event `world` does not unload (`unload` answers as during
+        /// a backup). Saves go on and wait at most for the files they change themselves.
         ///
         /// [`status::INVALID_ARGUMENT`] for an invalid name, [`status::NOT_FOUND`] for a world
         /// that is not loaded. [`status::DENIED`], with the reason in the error, for the name of
@@ -955,6 +968,15 @@ interface! {
         ///
         /// [`status::NOT_FOUND`] for a world that is not loaded.
         fn last_save(plugin: PluginId, world: WorldHandle) -> i64 [global];
+        /// Since 1.35. `snapshot` that copies at most `bytes_per_second` on average; 0 for no limit,
+        /// else at least 1 MiB ([`status::INVALID_ARGUMENT`]). Files that share their blocks with
+        /// the original cost no time and are not slowed down. What a save is about to change is
+        /// copied at once, also beyond the limit, so no save waits for the limit.
+        fn snapshot_limited(plugin: PluginId, world: WorldHandle, name: Str, bytes_per_second: u64) [global];
+        /// Since 1.35. How far the copy to `name` is, from any thread. [`status::NOT_FOUND`] when
+        /// none runs: before the call, and from the moment `create` can open it. `done` equal to
+        /// `total` can last a while: the files are then being written out.
+        fn snapshot_progress(plugin: PluginId, name: Str) -> SnapshotProgress [global];
     }
 }
 

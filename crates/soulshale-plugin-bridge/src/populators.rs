@@ -4,18 +4,21 @@
 //! [`gen_stage::AFTER_FEATURES`] change the generated chunks' blocks, in registration order. They
 //! run after the own parts of a plugin's generator too, and whether or not it runs built-in ones
 //! (as Bukkit's `World.getPopulators`). Without populators for the world nothing is wrapped. They
-//! run on the generation threads.
+//! run on the generation threads, for an area on the thread that generates it.
 
 use std::sync::Arc;
 
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    Apart, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, LayoutError, Neighbours,
-    ProtoChunk, StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo, commit_step,
+    Apart, ApartPopulators, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, LayoutError,
+    Neighbours, ProtoChunk, StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
+    commit_step,
 };
 use soulshale_data::block::BlockState;
-use soulshale_plugin_host::PluginPopulator;
+use soulshale_plugin_host::{PluginPopulator, PopulatedChunk};
+
+use super::chunk_generator::area::Area;
 
 #[cfg(test)]
 mod tests;
@@ -145,9 +148,21 @@ impl ChunkGenerator for Populating {
     }
 
     fn detached(&self, apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        let inner = self.inner.detached(apart)?;
+        let populators = match apart.populators {
+            ApartPopulators::All => Arc::clone(&self.populators),
+            ApartPopulators::NotOf(id) => {
+                let others = self.populators.iter().filter(|p| p.native_plugin() != id);
+                others.cloned().collect()
+            }
+            ApartPopulators::None => Arc::from([]),
+        };
+        if populators.is_empty() {
+            return Ok(inner);
+        }
         Ok(Arc::new(Populating {
-            inner: self.inner.detached(apart)?,
-            populators: Arc::clone(&self.populators),
+            inner,
+            populators,
             world: WorldInfo {
                 seed: apart.seed.unwrap_or(self.world.seed),
                 ..self.world.clone()
@@ -226,11 +241,15 @@ impl Populating {
 
     /// Copies the chunks' block state ids out (`((y - min_y) * 16 + z) * 16 + x`), runs the
     /// populators of `stage` on them in order and writes the changed ids back; invalid ids are
-    /// ignored.
+    /// ignored. The biomes too, when one of the populators asks for them.
     fn populate(&self, stage: u32, targets: &mut [ProtoChunk]) {
         let height = usize::try_from(self.world.height).unwrap_or(0);
         let min_y = self.world.min_y;
-        let mut chunks: Vec<([i32; 2], Vec<u32>)> = targets
+        let mut running = self.populators.iter().filter(|p| p.stage() == stage);
+        let biomes = running
+            .any(PluginPopulator::wants_biomes)
+            .then(|| Area::new(0, &self.world));
+        let mut chunks: Vec<PopulatedChunk> = targets
             .iter()
             .map(|t| {
                 let mut blocks = Vec::with_capacity(256 * height);
@@ -242,7 +261,16 @@ impl Populating {
                         }
                     }
                 }
-                ([t.pos.x, t.pos.z], blocks)
+                let mut cells = Vec::new();
+                if let Some(area) = &biomes {
+                    cells.resize(area.biomes_len(), u32::from(self.world.default_biome));
+                    area.read(&t.chunk, 0, 0, None, &mut cells);
+                }
+                PopulatedChunk {
+                    pos: [t.pos.x, t.pos.z],
+                    blocks,
+                    biomes: cells,
+                }
             })
             .collect();
         let name = (self.name.0.as_str(), self.name.1);
@@ -251,9 +279,13 @@ impl Populating {
             populator.populate(&world, &mut chunks, self.for_area);
         }
         // `Chunk::set_block` leaves unchanged blocks alone.
-        for (target, (_, after)) in targets.iter_mut().zip(&chunks) {
+        for (target, after) in targets.iter_mut().zip(&chunks) {
+            if let Some(area) = &biomes {
+                let count = self.world.biomes.len();
+                area.write_biomes(&mut target.chunk, (0, 0), &after.biomes, None, count);
+            }
             let mut changed = Vec::new();
-            for (y, layer) in (min_y..).zip(after.chunks(256)) {
+            for (y, layer) in (min_y..).zip(after.blocks.chunks(256)) {
                 for (z, row) in (0u32..).zip(layer.chunks(16)) {
                     for (x, &state) in (0u32..).zip(row) {
                         if let Ok(id) = u16::try_from(state)

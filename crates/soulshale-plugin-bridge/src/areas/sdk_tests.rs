@@ -8,7 +8,7 @@ use soulshale_data::block::ids;
 use soulshale_game::level::update;
 use soulshale_plugin::area::{Area, AreaChunks, AreaCopy, Feature, Placement};
 use soulshale_plugin::chunk::{ChunkRead, ChunkSection, ChunkSections, ChunkWrite};
-use soulshale_plugin::nbt::Nbt;
+use soulshale_plugin::nbt::{Compound, Nbt};
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load, Owner, Result};
 use soulshale_plugin::{BlockPos, BlockState, Concurrent, Ctx, ErrorCode, scheduler};
 use soulshale_plugin_host::{NoWorlds, PluginHost};
@@ -41,11 +41,12 @@ impl ConcurrentPlugin for Planner {
     fn enable(&self, _: &Ctx<'_>) -> Result<()> {
         scheduler::run_on(Owner::World(WORLD), 0, |ctx| {
             type Check = fn(&Ctx<'_>) -> Result<()>;
-            let checks: [(&str, Check); 6] = [
+            let checks: [(&str, Check); 7] = [
                 ("contents", contents),
                 ("apart", apart),
                 ("next to a chest", next_to_a_chest),
                 ("trees and mobs", trees_and_mobs),
+                ("raw NBT", raw_nbt),
                 ("refusals", refusals),
                 ("many chests", many_chests),
             ];
@@ -190,6 +191,23 @@ fn trees_and_mobs(ctx: &Ctx<'_>) -> Result<()> {
     }
     assert_eq!(count(&area)?, entities.len());
     area.updates(0, 0)?;
+    Ok(())
+}
+
+/// The binary NBT of a plan says the same as the decoded one.
+fn raw_nbt(ctx: &Ctx<'_>) -> Result<()> {
+    let area = || ctx.world(WORLD).copy_area(AROUND, AreaCopy::new());
+    let chest = Feature::configured("minecraft:bonus_chest");
+    let raw = area()?.feature_raw(&chest, CHEST, 1)?;
+    assert_ne!(raw.block_entities.len(), 0);
+    let plan = area()?.feature(&chest, CHEST, 1)?;
+    let decoded = raw.decode()?;
+    assert_eq!(decoded.block_entities.len(), 1);
+    assert_eq!(blocks(&decoded), blocks(&plan));
+    assert_eq!(decoded.block_entities, plan.block_entities);
+    assert_eq!(decoded.entities, plan.entities);
+    let nbt = area()?.entities_nbt(0, 0)?;
+    assert!(Compound::from_bytes(&nbt)?.get("entities").is_some());
     Ok(())
 }
 

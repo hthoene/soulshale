@@ -56,6 +56,24 @@ fn save_from_first_change(
         .ok_or_else(|| Error::new(status::NOT_LOADED, "the chunk is not loaded"))
 }
 
+/// Computes the light of loaded chunks anew.
+fn relight(level: &mut soulshale_game::level::Level, chunks: &[i64]) -> Result<()> {
+    use soulshale_world::chunks::{MAX_RELIGHT_CHUNKS, RelightRefused};
+    const { assert!(MAX_RELIGHT_CHUNKS == chunk_limits::MAX_RELIGHT as usize) };
+    if chunks.len() > MAX_RELIGHT_CHUNKS {
+        return Err(Error::new(status::LIMIT, "too many chunks"));
+    }
+    let positions = positions(chunks)?;
+    level
+        .chunks
+        .relight_chunks(&positions)
+        .map_err(|refused| match refused {
+            RelightRefused::Unsupported => Error::unsupported(),
+            RelightRefused::NotLoaded => Error::new(status::NOT_LOADED, "a chunk is not loaded"),
+            RelightRefused::Limit => Error::new(status::LIMIT, "too many chunks wait for light"),
+        })
+}
+
 /// The structures reaching into a loaded chunk.
 fn structures(
     level: &soulshale_game::level::Level,
@@ -144,6 +162,11 @@ fn asked(chunks: &[i64], out: &[Bool]) -> Result<Vec<soulshale_base::ChunkPos>> 
     if out.len() != chunks.len() {
         return Err(Error::invalid("the call needs one answer per chunk"));
     }
+    positions(chunks)
+}
+
+/// The packed `chunks`, each inside the world.
+fn positions(chunks: &[i64]) -> Result<Vec<soulshale_base::ChunkPos>> {
     let mut positions = Vec::with_capacity(chunks.len());
     for &packed in chunks {
         let pos = soulshale_base::ChunkPos::from_long(packed);
@@ -508,6 +531,10 @@ impl ChunksWrite for PluginWorld<'_> {
         save_from_first_change(self.0.level_mut(), x, z)
     }
 
+    fn relight(&mut self, _world: WorldHandle, chunks: &[i64]) -> Result<()> {
+        relight(self.0.level_mut(), chunks)
+    }
+
     fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         valid_chunk(x, z)?;
         let pos = soulshale_base::ChunkPos::new(x, z);
@@ -587,6 +614,11 @@ impl ChunksWrite for LevelView<'_> {
 
     fn save_from_first_change(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         save_from_first_change(super::ChunkDataWrite::plugin_data_level(self)?, x, z)
+    }
+
+    /// Wherever `set_persistent` works: the light follows later.
+    fn relight(&mut self, _world: WorldHandle, chunks: &[i64]) -> Result<()> {
+        relight(super::ChunkDataWrite::plugin_data_level(self)?, chunks)
     }
 
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {

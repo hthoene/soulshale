@@ -68,7 +68,10 @@ take the new one from `event::WorldLoad`.
   time, so the values do not add up to the server's `mspt`.
 - `World::generators` (`soulshale.worlds` 1.34) lists the generators plugins registered by name, each
   with its plugin and as `NewWorld::generator` takes it (`plugin:<name>`), for example to offer them
-  for a new world. Ask in `enable` or later; those of a disabled plugin are not in it.
+  for a new world. Ask in `enable` or later; those of a disabled plugin are not in it. It also has the
+  ids a plugin offers for its generator with `slots::generator_ids`
+  ([Chunk generators](plugins-providers.md#chunk-generators)), as `plugin:<name>:<id>` or
+  `bukkit:<Plugin>`. Leave out `plugin:bukkit` itself: it needs a plugin's name behind it.
 - `NewWorld::spawn_pitch` (`soulshale.worlds` 1.34) gives the spawn of a new world its pitch beside the
   yaw of `spawn`.
 - `World::last_save` (`soulshale.worlds` 1.34) is the time of the last save that is on the disk as a
@@ -139,8 +142,17 @@ load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
 - **No half copies:** after an error, a stop or a crash there is no world of that name, and you can
   copy again. The event does not come when the server stops.
 - **When it starts:** at once, or when the worlds that are being unloaded have left.
-- **While it copies** no world can be unloaded, and `save(true)` waits, both as during a backup. While a
-  backup runs, `snapshot` is refused with `Denied`.
+- **While it copies** the copied world cannot be unloaded, other worlds can. Saves go on, `save(true)`
+  too: a save waits at most for the files it changes itself. While a backup runs, `snapshot` is refused
+  with `Denied`.
+- **How fast:** `snapshot_limited(name, bytes_per_second)` (`soulshale.worlds` 1.35) leaves the disk
+  to others: `world.snapshot_limited("arena_copy", 20 << 20)?` copies at most 20 MiB a second on
+  average. The lowest limit is 1 MiB. No save waits for the limit: what a save is about to change is
+  copied at once. Where the file system lets files share their blocks (such as Btrfs and XFS), a
+  copy takes hardly any time, also with a limit.
+- **How far:** `World::snapshot_progress(name)` (`soulshale.worlds` 1.35) gives the bytes that are
+  `done` and the `total`, which is 0 until the world is saved for the copy. It is `None` when no copy
+  runs, so also when it is complete.
 - **Disk space:** the copy needs as much as the world. It fails if less than 1 GB would stay free.
 - `Unsupported` means that a plugin stores the chunks or the players' data itself. Then there is no
   common save to copy from.
@@ -607,7 +619,16 @@ let changed = ctx.world(world).update_blocks(x >> 4, z >> 4, &[mask], BlockUpdat
 | `Shapes` | It takes its shape from its six neighbours | Fences, walls, stairs and chests connect, water and sand start to move, a torch without support drops |
 | `Neighbors` | A neighbour update for it and for its six neighbours, comparators included | Redstone, lamps and pistons react, a rail without support drops |
 | `Both` | `Shapes` for all blocks of the call, then `Neighbors` | |
+| `ShapesWithoutDrops` (`soulshale.chunks` 1.18) | As `Shapes` | The same, but what breaks drops no items and no experience |
 
+- **Without drops:** use `ShapesWithoutDrops` for ground you have just written, such as a restored
+  landscape, never where players built. It also goes on to blocks you did not mark: a torch that a
+  player hung on a block that breaks is gone without its item.
+  - Blocks with a block entity still drop, so that nothing in them is lost: shulker boxes, banners,
+    and what is in a chest.
+  - So does what breaks later in a tick of its own (cactus, sugar cane, falling sand) or by a
+    neighbour update of a block that breaks (rails, redstone wire, repeaters, comparators).
+  - `BlockDestroy` tells `drops()` false for what drops nothing; a handler may change it.
 - **Several chunks:** call it with `Shapes` for all of them first, then with `Neighbors` for all.
 - **Order:** the sections as given, the blocks of each by y, z and x. Every block is read when its
   turn comes, so what an earlier update or an event handler changed counts.
@@ -634,6 +655,31 @@ Two single updates without a marked block are only in the C interface so far (`s
 1.19): `blocks.update_neighbors` updates the six blocks around a position as if the given block had
 changed there, and `blocks.neighbor_changed` updates one block. They are Vanilla's
 `updateNeighborsAt` and `neighborChanged`.
+
+### Repairing light
+
+Worlds from other programs can have wrong light, and it stays until a block changes nearby.
+`relight_chunks` (`soulshale.chunks` 1.19) computes the light of loaded chunks anew from the blocks,
+whatever light they have:
+
+```rust
+// In a task on the world.
+ctx.world(world).relight_chunks(&[(x >> 4, z >> 4)])?;
+```
+
+- **In the background:** the call only queues the chunks and does not hold up the tick. Players get the
+  sections whose light changed, and the chunks are saved again. They stay loaded until it is done.
+  Nothing tells the end; `World::light` shows it.
+- **The chunks around keep their light.** Name them too when it is wrong as well.
+- **Blocks may change meanwhile.** The light follows them, near the named chunks as soon as those are
+  done.
+- **Limit:** 1,024 chunks of a world wait at once, for all plugins together. For a larger area try again
+  a few ticks later with the next chunks when the answer is `Limit`. `NotLoaded` means that one of
+  the chunks is not loaded: hold them first. Nothing is queued in both cases.
+- **A stop** waits for the light for a short time. What is missing then is computed when the chunks load
+  again.
+
+WebAssembly plugins get this with a later version of their layer.
 
 ### Reading chunks on other threads
 
@@ -795,6 +841,18 @@ one area of 8×8 chunks costs much less than 64 of one chunk. Until it is finish
 chunks too: about 7 MB for one chunk, 10 MB for 5×5 and 23 MB for 16×16; finished, 9 MB for 16×16.
 So finish one area before you start the next. Dropped, an area is freed.
 
+**Populators:** an area has what the [populators](plugins-providers.md#chunk-generators) of all plugins
+add, as a new chunk of the world would. Two options change that (`soulshale.worldgen` 1.4):
+
+| Option | What the area has |
+|---|---|
+| `.without_own_populators()` | The ground your plugin finds: with what other plugins add, without your own roads |
+| `.without_populators()` | The bare generator. Where it is a built-in one, no plugin is called, so `generate` works everywhere |
+
+The area is the ground as it generates without them, not the world minus what they made: decorations
+placed after a populator saw its blocks. The steps of a plugin's generator always run, Bukkit's
+`BlockPopulator`s of such a generator too. A plugin that another one hosts counts as its host.
+
 If your plugin has a chunk populator itself, no callback may wait for the thread that generates
 (`join`, a channel): the populator needs your plugin, which waits. In `disable` it is allowed: your
 areas have ended before it runs, and `generate` answers `NotFound`.
@@ -802,7 +860,17 @@ areas have ended before it runs, and `generate` answers `NotFound`.
 | Where | `Area::generate` |
 |---|---|
 | The plugin's own thread | works |
-| `scheduler::run_async`, a command, an event | works, but not when the world's generation calls plugins (a plugin's generator or a [populator](plugins-providers.md#chunk-generators)): `WrongOwner` |
+| `scheduler::run_async`, a command, an event | works, but not when this area's generation calls plugins (a plugin's generator or a [populator](plugins-providers.md#chunk-generators)): `WrongOwner` |
+
+`WrongOwner` comes at once and leaves the area as it was: go on with the same area on a thread of your
+own, or open it `.without_populators()` where the world has a built-in generator.
+
+```rust
+scheduler::run_concurrent(move || match generate_all(&mut area) {
+    Err(e) if e.code() == ErrorCode::WrongOwner => own_thread.send(area), // the same area
+    done => finish(area, done),
+})?;
+```
 
 - **Limits:** 32 chunks on a side; per plugin 64 open areas with 2048 chunks together; on the whole
   server 4096 chunks and 2 other seeds (a world whose generator is a plugin's with `biomes_at`,
@@ -852,7 +920,8 @@ areas have ended before it runs, and `generate` answers `NotFound`.
   [`update_blocks`](#updates-for-blocks-that-are-already-there) with `BlockUpdates::Shapes`.
 
 WebAssembly plugins can use all of this once their layer offers the functions; they have no threads
-of their own, so worlds whose generation calls plugins will stay out of reach for them.
+of their own, so areas whose generation calls plugins will stay out of reach for them. In a world with
+a built-in generator, areas `.without_populators()` call none.
 
 ### Planning features
 
@@ -874,6 +943,15 @@ scheduler::run_async(move || {
 })?;
 ```
 
+- **Chunks that are not loaded:** `world.load_area(chunks, AreaCopy::new(), false, |area| ..)` loads and
+  holds them, copies them all at one moment and lets them go. It works from any thread and does not
+  wait; the function gets the area on the world's thread, so hand it to a background task. With
+  `true` instead of `false` it also generates chunks that never were. Without the SDK: `chunks.request`
+  with `HOLD` for each chunk, `area_copy` in the task of the last one, then `chunks.release` for all.
+  An old copy with `block_entities()` that is written back doubles what players took out meanwhile and
+  deletes what they put in.
+- **Raw NBT:** `area.feature_raw`, `structure_raw` and `entities_nbt` give the block entities and
+  entities as binary NBT, for plugins that store or send them as they are.
 - **Copy once, plan often.** Features on the same area see each other; `.discard()` leaves the area
   as it was. Plans on copies made one after the other cost the world's owner a copy each.
 - **What a copy has:** blocks and biomes as they were at that moment, at most 400 chunks, all of them

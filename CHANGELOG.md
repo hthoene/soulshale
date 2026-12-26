@@ -27,6 +27,10 @@ version shows its section.
   uses them; the unreadable file is kept. If a plugin stores the players and its store fails,
   the last state is in `<world>/soulshale/unconfirmed-players-<time>/` at once, not only after
   `stop`. More in [Worlds](docs/worlds.md).
+- **The server also starts after a crash when a player's file became unreadable just while it was being
+  saved.** The player has the last saved state, and the unreadable file is kept.
+- **Backups and copies of a running world keep very large containers and items whole.** These have files
+  of their own in `set-aside/`, which could change during a backup and were missing in a copied world.
 - **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
   `motd` from `server.properties`. It shows the first line, up to 64 characters.
 - **Maps and map paintings have the right colours for Bedrock players.** Red and blue were swapped.
@@ -61,9 +65,15 @@ version shows its section.
 - **Plugins can copy a running world while players are in it.** `World::snapshot`
   (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
   reset an arena or to try something out. The copy shows a single moment of the world.
-  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. An error, a
-  stop or a crash leaves no half world. More in
+  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. The server goes
+  on saving meanwhile. An error, a stop or a crash leaves no half world. More in
   [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
+- **Plugins can copy a world gently and show how far the copy is.** `World::snapshot_limited` copies
+  with at most the chosen bytes per second, so that a large world does not keep the disk busy, and
+  `World::snapshot_progress` tells the bytes that are done and the total (plugin ABI
+  `soulshale.worlds` 1.35). Saves never wait for the limit.
+- **A generator plugin can name what it offers.** The ids it gives with `slots::generator_ids` (plugin
+  ABI `soulshale.slots` 1.20) are in `World::generators`, where plugins that manage worlds find them.
 - **Plugins can give a world another name**, for example to keep a deleted world for some days and
   bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
   UUID, its generator and its trims, which `/trim undo` still puts back. If the server crashes
@@ -146,9 +156,26 @@ version shows its section.
   `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
   portals and ender pearls, with the number of chunks. More in
   [What keeps a world loaded](docs/plugins-worlds.md#what-keeps-a-world-loaded).
+- **Plugins that build roads or plots into a landscape get the original ground back more easily:**
+  - An area can be generated without chunk populators, or only without the plugin's own
+    (`AreaOptions::without_populators`, `without_own_populators`, plugin ABI `soulshale.worldgen`
+    1.4). In a world with a built-in generator such an area can be generated in every callback.
+  - `BlockUpdates::ShapesWithoutDrops` (plugin ABI `soulshale.chunks` 1.18) updates restored ground
+    without items lying around. Containers and other blocks with contents still drop.
+  - A populator can change biomes (`slots::Populator::biomes`, plugin ABI `soulshale.slots` 1.21).
+  - `World::load_area` copies chunks that are not loaded, all at one moment. `Area::feature_raw`,
+    `Area::structure_raw` and `Area::entities_nbt` give NBT without decoding it.
+
+  More in [Generating chunks apart from a
+  world](docs/plugins-worlds.md#generating-chunks-apart-from-a-world).
+- **Plugins can repair wrong light**, for example in worlds from other programs:
+  `WorldMut::relight_chunks` (plugin ABI `soulshale.chunks` 1.19) computes the light of loaded chunks
+  anew in the background. More in [Repairing light](docs/plugins-worlds.md#repairing-light).
 
 ### Events and SDK for plugins
 
+- **The console names the event when a plugin is called again inside its own call**, instead of only
+  saying that an event handler was dropped.
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a
   player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
   node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference
@@ -503,6 +530,13 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 ### Fixes
 
+- **The server goes on saving while a backup runs.** Before, no world and no player reached the disk
+  until the whole backup was done, and the server needed more and more memory. After a crash everything
+  was back at the start of the backup, and a plugin that saved the players or a world meanwhile could
+  stop the server after 60 seconds. Now a save waits at most for the files it changes itself. The
+  backup still holds all worlds and players as they were at one moment. While it runs it can need more
+  space in `backup.directory`: files that change before it has read them are kept there. More in
+  [Backups](docs/worlds.md#backups).
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
 - **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is
