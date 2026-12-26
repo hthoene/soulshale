@@ -64,6 +64,26 @@ impl Default for PlayerData {
     }
 }
 
+impl PlayerData {
+    /// Puts the vehicle the player rode (`RootVehicle`), with its riders, to `pos`.
+    pub fn move_vehicle(&mut self, pos: [f64; 3]) {
+        fn place(entity: &mut Tag, pos: [f64; 3]) {
+            let Tag::Compound(entity) = entity else {
+                return;
+            };
+            entity.insert("Pos", Tag::List(List(pos.map(Tag::Double).to_vec())));
+            if let Some(Tag::List(riders)) = entity.get_mut("Passengers") {
+                riders.0.iter_mut().for_each(|rider| place(rider, pos));
+            }
+        }
+        if let Some(Tag::Compound(vehicle)) = self.other.get_mut("RootVehicle")
+            && let Some(entity) = vehicle.get_mut("Entity")
+        {
+            place(entity, pos);
+        }
+    }
+}
+
 /// The JSON records Vanilla keeps per player next to its data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum JsonFile {

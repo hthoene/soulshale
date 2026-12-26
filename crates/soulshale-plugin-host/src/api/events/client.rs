@@ -14,7 +14,7 @@
 //!   2 filtering.
 //! - `PLAYER_CONNECTION_CLOSE`: `entity` the player, `key` its name, `text` its address.
 //! - `PLAYER_SPAWN_LOCATION`: `entity` the player, `key` its name, `flags` new player, `to`
-//!   the location (in and out).
+//!   the location (in and out), `cause` 1 when the Java layer set it last (out).
 //! - `SERVER_COMMAND`: `cause` the sender, `key` the RCON client's address (empty for the
 //!   console), `value` the id of its answer, `text` the command (a changed one goes back as
 //!   the text).
@@ -212,6 +212,13 @@ pub(crate) fn fire(
         }
         event::PLAYER_SPAWN_LOCATION => {
             let location = conv.location(e.to);
+            let mut set = |at: soulshale_abi::Location, conv: &Conv| {
+                let at = from_location(at);
+                if at != e.to {
+                    e.to = at;
+                    e.cause = u32::from(conv.java_ran_last());
+                }
+            };
             let r = record!(
                 h,
                 c,
@@ -223,9 +230,13 @@ pub(crate) fn fire(
                     location,
                     saved_dimension: Str::new(e.text),
                     not_loaded: (e.flags >> 1) & 1
+                },
+                later | r,
+                _ | {
+                    set(r.location, conv);
                 }
             );
-            e.to = from_location(r.location);
+            set(r.location, conv);
         }
         event::SERVER_COMMAND => {
             record!(

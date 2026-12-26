@@ -3,8 +3,6 @@
 //! is a copy when its data is the same, a block or entity by its name; containers count with what
 //! they hold.
 
-use std::hash::BuildHasher;
-
 use soulshale_abi::blocks::BlockUpdate;
 use soulshale_abi::entities::{SpawnSpec, SpawnedEntity};
 use soulshale_abi::inventories::{Holder, SlotContent};
@@ -170,7 +168,7 @@ fn saved_stack(nbt: &Compound) -> Option<Stack> {
 
 /// The stamp of a stack's item and data, without its count.
 fn data_stamp(stack: &Stack) -> u64 {
-    soulshale_base::hash::FxBuildHasher.hash_one(stack.with_count(1))
+    soulshale_plugin_host::stamp::keyed(stack.with_count(1))
 }
 
 /// What the game left of `entity` ([`Owned::remains`]).
@@ -434,7 +432,7 @@ impl api::BlocksWrite for Probe<'_> {
 
 impl api::InventoriesWrite for Probe<'_> {
     fn set_slot(&mut self, holder: Uuid, slot: &str, stack: ItemStack) -> Result<()> {
-        let aspect = Aspect::Slot(holder.to_u128(), slot.to_owned());
+        let aspect = Aspect::named(holder.to_u128(), slot);
         self.copies.touched.push(aspect);
         self.stack(stack);
         self.refused()

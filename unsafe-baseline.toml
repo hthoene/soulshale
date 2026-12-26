@@ -179,7 +179,11 @@
 # 314: - the reads of the plugin a thread is in go through `Slot::plugin` (`crash.rs`); + a test
 # handler that replaces a command line.
 # 315: + `commands.permission_states` reads the nodes of the list a plugin passed.
-"crates/soulshale-plugin-host" = 315
+# 316: + a test handler that moves the place a joining player appears at.
+# 322: + the owner of the state lent to handlers (`held.rs`): the two reads of its value and the
+# two ways to free it (a `Box` ends the pointers taken from it when it moves), and the two writes
+# through a lent pointer in its test.
+"crates/soulshale-plugin-host" = 322
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

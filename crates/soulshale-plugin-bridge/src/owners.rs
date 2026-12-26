@@ -45,7 +45,13 @@ fn stamp<W: ReadWorld + WorldRead + ?Sized>(
         }
         Take::Block(world, pos) => BlocksRead::get(w, *world, *pos).ok().map(u64::from),
         Take::Slot(holder, name) => {
-            let handle = InventoriesRead::slot(w, *holder, name).ok()?;
+            // The cursor is with the open menu, which an event may have.
+            let handle = if name == soulshale_plugin_host::api::write_behind::CURSOR {
+                InventoriesRead::menu_cursor(w, *holder)
+            } else {
+                InventoriesRead::slot(w, *holder, name)
+            };
+            let handle = handle.ok()?;
             stack_stamp(stacks, &[handle])
         }
         Take::Slots(holder, first, count) => {
@@ -74,7 +80,7 @@ fn held_stack_stamp(stacks: &crate::Stacks, handle: soulshale_abi::ItemStack) ->
 
 /// The stamp of a slot that holds `stack`.
 pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
-    soulshale_base::hash::FxBuildHasher.hash_one(stack)
+    soulshale_plugin_host::stamp::keyed(stack)
 }
 
 /// The damage event of `stack`: the writes its handlers queue for the slot wait for the item to

@@ -13,6 +13,7 @@ use soulshale_abi::{
 use soulshale_nbt::Tag;
 
 use crate::api::{BlocksGlobal, Caller, ItemsGlobal, Result, WorldsGlobal, keys};
+use crate::held::Held;
 use crate::{Inner, Plugin};
 
 /// The place of an event record that names none.
@@ -50,6 +51,13 @@ pub(crate) struct Conv<'a> {
 }
 
 impl<'a> Conv<'a> {
+    /// Whether the handler that ran last ([`last_ran`](crate::events::bus::last_ran)) is the
+    /// Java layer's.
+    pub(crate) fn java_ran_last(&self) -> bool {
+        let plugin = self.inner.plugin(crate::events::bus::last_ran());
+        plugin.is_some_and(|p| p.id() == crate::commands::names::PAPER_LAYER)
+    }
+
     /// A converter for a dispatch in world `here` (when the dispatch has a world).
     pub(crate) fn new(inner: &'a Inner, plugin: u32, here: Option<WorldHandle>) -> Conv<'a> {
         Conv {
@@ -211,7 +219,7 @@ impl<'a> Conv<'a> {
     /// A slot for handlers that replace a list of stacks, read back as an SNBT list.
     pub(crate) fn items_slot(&self) -> ItemsSlot {
         let (server, plugin) = self.resolved();
-        let mut data = Box::new(ItemsData {
+        let data = Held::new(ItemsData {
             server: server.clone(),
             plugin: plugin.clone(),
             value: None,
@@ -221,7 +229,7 @@ impl<'a> Conv<'a> {
             record: ItemsOut {
                 #[allow(clippy::cast_possible_truncation, reason = "a small record")]
                 size: size_of::<ItemsOut>() as u32,
-                state: std::ptr::from_mut::<ItemsData>(&mut *data).cast(),
+                state: data.as_ptr().cast(),
                 set: set_items,
             },
             data,
@@ -259,7 +267,7 @@ struct ItemsData {
 /// Collects the stacks a handler sets through an [`ItemsOut`], as an SNBT list.
 pub(crate) struct ItemsSlot {
     record: ItemsOut,
-    data: Box<ItemsData>,
+    data: Held<ItemsData>,
 }
 
 impl ItemsSlot {
@@ -275,9 +283,7 @@ impl ItemsSlot {
 
     /// The stacks the handlers set last, as an SNBT list.
     pub(crate) fn take(self) -> Option<String> {
-        let ItemsSlot { record, data } = self;
-        let _ = record;
-        data.value
+        self.data.into_inner().value
     }
 }
 

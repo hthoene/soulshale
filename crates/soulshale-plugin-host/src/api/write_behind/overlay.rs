@@ -113,6 +113,25 @@ impl Aspect {
         }
     }
 
+    /// The slot of `entity` that `/item` names `name`: the same for the names of one slot
+    /// (`hotbar.0` and `inventory.0` are `container.0` and `container.9`), so a reader by one finds
+    /// what a waiting write by another put there.
+    pub fn named(entity: u128, name: &str) -> Aspect {
+        let numbered = |range: &str, first: u32, size: u32| {
+            let slot = name.strip_prefix(range)?.parse::<u32>().ok()?;
+            (slot < size).then(|| format!("container.{}", first + slot))
+        };
+        let slot = numbered("hotbar.", 0, 9).or_else(|| numbered("inventory.", 9, 27));
+        Aspect::Slot(
+            entity,
+            slot.unwrap_or_else(|| match name {
+                "contents" => "container.0".to_owned(),
+                "weapon" => "weapon.mainhand".to_owned(),
+                _ => name.to_owned(),
+            }),
+        )
+    }
+
     /// The aspect of a block.
     pub fn block(pos: BlockPos) -> Aspect {
         Aspect::Block(pos.x, pos.y, pos.z)
@@ -280,7 +299,7 @@ macro_rules! seen {
     ($args:ident, InventoriesWrite set_slot ($holder:ident, $slot:ident, $stack:ident)) => {
         $args.stack($stack).map(|s| {
             vec![(
-                $crate::api::write_behind::Aspect::Slot($holder.to_u128(), $slot.to_owned()),
+                $crate::api::write_behind::Aspect::named($holder.to_u128(), $slot),
                 $crate::api::write_behind::Seen::Stack(s),
             )]
         })
@@ -288,6 +307,10 @@ macro_rules! seen {
     ($args:ident, InventoriesWrite change_slot $p:tt) => {
         $crate::api::write_behind::overlay::seen!($args, InventoriesWrite set_slot $p)
     };
+    ($args:ident, InventoriesWrite set_menu_cursor ($player:ident, $stack:ident)) => {{
+        let cursor = $crate::api::write_behind::CURSOR;
+        $crate::api::write_behind::overlay::seen!($args, InventoriesWrite set_slot ($player, cursor, $stack))
+    }};
     ($args:ident, InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         $crate::api::write_behind::overlay::seen_of_slots(&$args, $holder, $first, $stacks)
     };
@@ -583,11 +606,16 @@ pub(crate) fn slot(
     holder: Uuid,
     name: &str,
 ) -> Option<Result<abi::ItemStack>> {
-    let aspect = || Aspect::Slot(holder.to_u128(), name.to_owned());
+    let aspect = || Aspect::named(holder.to_u128(), name);
     answer(view, Subject::Entity(holder), aspect, |seen| match seen {
         Seen::Stack(s) => s.copy_for_reader(),
         _ => Err(Error::unsupported()),
     })
+}
+
+/// `inventories.menu_cursor`: a queued write of the cursor first.
+pub(crate) fn cursor(view: &dyn WorldRead, player: Uuid) -> Option<Result<abi::ItemStack>> {
+    slot(view, player, super::CURSOR)
 }
 
 /// `inventories.slots` after the world answered: the slots queued writes changed are replaced

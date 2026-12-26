@@ -81,7 +81,8 @@ impl ServerWorld {
 
     /// `PrepareSpawnTask`: an admitted login's spawn chunks (around `saved`, else the world
     /// spawn) start loading while the client configures; [`ServerWorld::join_player`] takes
-    /// the ticket over. It goes [`PREPARED_SPAWN_TIMEOUT`] ticks after the connection ended.
+    /// the ticket over. It goes when the player joins another world, or
+    /// [`PREPARED_SPAWN_TIMEOUT`] ticks after the connection ended.
     pub(crate) fn prepare_spawn(
         &mut self,
         uuid: u128,
@@ -150,11 +151,18 @@ impl ServerWorld {
     }
 
     /// Drops the prepared spawn tickets whose connection ended [`PREPARED_SPAWN_TIMEOUT`]
-    /// ticks ago.
-    pub(super) fn expire_prepared_spawns(&mut self, now: u64) {
+    /// ticks ago or whose player joined another world: a plugin sent it there.
+    pub(super) fn expire_prepared_spawns(&mut self, global: &Global, now: u64) {
         let before = self.spawn_prepared.len();
         let chunks = &mut self.level.chunks;
+        let here = self.id;
         self.spawn_prepared.retain_mut(|p| {
+            let uuid = crate::player_list::Uuid(p.uuid);
+            let joined = global.roster.players.world_of(uuid);
+            if joined.is_some_and(|world| world != here) {
+                chunks.remove_ticket(p.ticket);
+                return false;
+            }
             if p.connection.strong_count() > 0 {
                 return true;
             }

@@ -104,6 +104,12 @@ pub trait Handover: Send + Sync {
     fn open(&self, _world: &mut dyn api::World, f: &mut dyn FnMut()) {
         f();
     }
+    /// Whether the owner of the loaded world `index` runs plugin code with the whole world open
+    /// now ([`soulshale_handover::Slot::is_away`]): it runs nothing it was sent before that code
+    /// returns, and [`Handover::with_world`] gets the world at once.
+    fn is_away(&self, _index: u32) -> bool {
+        false
+    }
     /// Runs `visitor` with what the world of `subject` publishes for every thread (its spawn),
     /// read-only: the answer of a read whose owner cannot lend the world now, as Paper reads
     /// that data from any thread. Nothing runs when the server keeps nothing of `subject`.
