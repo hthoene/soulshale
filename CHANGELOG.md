@@ -456,6 +456,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   its time.
 - **`/save-all flush` waits less for light.** Only the chunks whose light is still being computed wait
   for it, all others are saved at once.
+- **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
+  Axiom and then moved or turned with it could show its item upside down.
 
 ## 0.1.0-beta.40
 
