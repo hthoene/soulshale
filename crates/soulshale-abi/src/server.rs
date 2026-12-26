@@ -48,6 +48,15 @@ decl! {
             /// the world and not in `server.properties`.
             DEFAULT_GAME_MODE = 4,
         }
+        /// Since 1.20. The performance reports of [`Server::report`].
+        pub mod report_kind: u32 {
+            /// The last finished `/soulshale lag` report.
+            LAG = 0,
+            /// The last finished `/soulshale profile` report.
+            PROFILE = 1,
+            /// What `/soulshale memory` shows.
+            MEMORY = 2,
+        }
     }
     structs {
         /// What `stats` reports.
@@ -168,7 +177,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 19), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 20), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
@@ -334,6 +343,17 @@ interface! {
         /// [`status::UNSUPPORTED`] when the console leaves out lines at `INFO`; nothing is shown
         /// or written then.
         fn show_on_console(plugin: PluginId, text: Str, log: Str) [global];
+        /// Since 1.20. The latest performance report of a [`report_kind`] as a JSON object:
+        /// `schema` (1 now; new fields do not raise it), `kind`, `uptime_millis` (what
+        /// [`Server::uptime`] was when it was made) and the figures the command shows.
+        ///
+        /// Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
+        /// measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+        /// that is over ten seconds old, has the server gather it anew: the first call of any
+        /// plugin finds none, one a moment later does. [`status::NOT_FOUND`] while there is no
+        /// report, [`status::INVALID_ARGUMENT`] for an unknown kind, [`status::WRONG_PHASE`]
+        /// while the server does not run.
+        fn report(plugin: PluginId, kind: u32) -> Str [global];
     }
 }
 

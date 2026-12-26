@@ -645,6 +645,10 @@ impl ServerGlobal for Services {
             .frozen_ticks_to_run();
         Ok(i32::try_from(steps).unwrap_or(i32::MAX))
     }
+
+    fn report(&self, _caller: &Caller<'_>, kind: u32) -> Result<String> {
+        self.live()?.report(kind)
+    }
 }
 
 impl Services {

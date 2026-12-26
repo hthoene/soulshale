@@ -168,6 +168,10 @@ version shows its section.
   the control socket get a second text, which the plugin has to give. Docker, systemd and many panels
   record the console themselves, though. More in [Show something only on the
   console](docs/plugins-events.md#show-something-only-on-the-console).
+- **Plugins can read the reports of `/soulshale lag`, `profile` and `memory` as data**, for example to
+  show them in a web panel (`server::report`, plugin ABI `soulshale.server` 1.20). Before, they had to
+  read the text of the commands. Reading never holds up the server. More in [Performance reports as
+  data](docs/plugins-items.md#performance-reports-as-data).
 - **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
   a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
   `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use soulshale_abi::server::report_kind;
 use soulshale_abi::{Status, status};
 use soulshale_game::boss_bar::BossBar;
 use soulshale_game::level::{Level, VoidDamage};
@@ -18,9 +19,11 @@ use soulshale_storage::saved_data::SavedDataStore;
 use soulshale_world::entity::EntityId;
 
 use super::Frame;
+use crate::diagnostics::memory_report;
 use crate::dimensions::Closing;
 use crate::mobs::WorldMobs;
 use crate::players::PlayerWalk;
+use crate::profiler::json;
 use crate::server::Server;
 use crate::survival::WorldSurvival;
 use crate::world::{ServerWorld, WorldId};
@@ -438,6 +441,27 @@ impl PluginFrame for Frame {
 
     fn trim(&self) -> &dyn soulshale_plugin_bridge::TrimPorts {
         self
+    }
+
+    fn report(&self, kind: u32) -> ApiResult<String> {
+        let stats = &self.global.diagnostics.stats;
+        match kind {
+            report_kind::LAG => stats.lag.get().map(|(at, r)| json::lag_json(at, &r)),
+            report_kind::PROFILE => stats
+                .profile
+                .get()
+                .map(|(at, r)| json::profile_json(at, &r)),
+            report_kind::MEMORY => {
+                let handle = self.handle.get().ok_or_else(Error::wrong_phase)?;
+                let (latest, due) = stats.memory.ask(soulshale_platform::time::now());
+                if let Some(gathering) = due {
+                    handle.run_global(move |server| memory_report::gather(server, gathering));
+                }
+                latest
+            }
+            _ => return Err(Error::invalid("unknown report kind")),
+        }
+        .ok_or_else(|| Error::not_found("there is no such report yet"))
     }
 }
 

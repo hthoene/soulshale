@@ -234,3 +234,6 @@ fn plugins_read_the_english_texts() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[path = "plugin_reports.rs"]
+mod plugin_reports;
