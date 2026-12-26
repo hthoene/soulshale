@@ -962,10 +962,8 @@ impl Session {
             let body = body.to_vec();
             self.send(id::BLOCK_ACTOR_DATA, &body);
         } else if crate::blockentity::from_state(java_state)
-            && let Some(nbt) =
-                crate::blockentity::translate(pos, java_state, None, self.version.palette)
+            && let Some(body) = self.block_actor(pos, java_state, None)
         {
-            let body = bp::block_actor_data(pos, &nbt);
             self.send(id::BLOCK_ACTOR_DATA, &body);
             self.predictions.remember_actor(chunk::Actor {
                 pos,
@@ -1290,6 +1288,7 @@ impl Session {
             &w.biomes,
             w.biome_key,
             &self.shared.cache,
+            &self.enchantments,
         ) {
             Ok(chunk::ChunkOut {
                 body,

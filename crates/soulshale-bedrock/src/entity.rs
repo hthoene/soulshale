@@ -66,7 +66,7 @@ pub fn bedrock_name(java: &str) -> Option<String> {
 
 /// The Java entity type a client of `v` is shown for `java`: Bedrock releases before 1.26.70
 /// lack the frostbite, a zombie, and its ice balls.
-pub fn shown_type(java: &'static str, v: &crate::version::Version) -> &'static str {
+pub fn shown_type<'a>(java: &'a str, v: &crate::version::Version) -> &'a str {
     match java {
         "minecraft:frostbite" if v.before_26_70() => "minecraft:zombie",
         "minecraft:ice_ball" if v.before_26_70() => "minecraft:snowball",
