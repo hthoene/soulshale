@@ -2,10 +2,10 @@
 //! server). The bridge checks what plugins pass (worlds, ids of trims, chunks, labels, JSON);
 //! the server reads and changes the world's records.
 
-use soulshale_abi::WorldHandle;
 use soulshale_abi::trim::{
     TrimArea, TrimChunk, TrimRegion, TrimRemoved, TrimRestored, TrimRun, TrimWorld, trim_folder,
 };
+use soulshale_abi::{WorldHandle, status};
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashSet;
 use soulshale_plugin_host::api::{Caller, Error, Result, TrimGlobal};
@@ -125,6 +125,23 @@ impl Services {
     }
 }
 
+/// Refuses a call that waits for a world's tick where that tick may wait for the caller: in a
+/// callback, and with a plugin's lock (`run_async` of a serialized plugin, a child plugin). Before
+/// anything else, so that nothing of a trim is begun.
+fn may_wait_for_world(caller: &Caller<'_>) -> Result<()> {
+    if caller.may_wait_for_world() {
+        return Ok(());
+    }
+    let why = if caller.sandboxed() {
+        "this call waits for the world, which may wait for the plugin meanwhile: a plugin that \
+         another one hosts cannot make it"
+    } else {
+        "this call waits for the world, which may wait for the plugin meanwhile: make it on a \
+         thread of the plugin's own or in run_concurrent"
+    };
+    Err(Error::new(status::WRONG_OWNER, why))
+}
+
 /// An id of a trim as the server makes them: `0-9`, `a-z`, `A-Z`, `-` and `_`, never a path.
 fn run_id(run: &str) -> Result<&str> {
     let ok = !run.is_empty()
@@ -221,12 +238,13 @@ impl TrimGlobal for Services {
 
     fn places(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         world: WorldHandle,
         protect_radius: i32,
         spawn_radius: i32,
         out: &mut dyn FnMut(&TrimArea),
     ) -> Result<()> {
+        may_wait_for_world(caller)?;
         let (frame, world) = self.trim_world(world)?;
         for area in frame.trim().places(world, protect_radius, spawn_radius)? {
             out(&area);
@@ -251,6 +269,7 @@ impl TrimGlobal for Services {
     }
 
     fn run_create(&self, caller: &Caller<'_>, world: WorldHandle) -> Result<String> {
+        may_wait_for_world(caller)?;
         let (frame, world) = self.trim_world(world)?;
         frame.trim().run_create(caller.id(), world)
     }
@@ -315,6 +334,7 @@ impl TrimGlobal for Services {
         stamps: &[u64],
         max_inhabited_ticks: i64,
     ) -> Result<TrimRemoved> {
+        may_wait_for_world(caller)?;
         let run = run_id(run)?;
         let (frame, world) = self.trim_world(world)?;
         if chunks.len() != stamps.len() {
@@ -338,6 +358,7 @@ impl TrimGlobal for Services {
         chunks: &[i64],
         results: &mut [u32],
     ) -> Result<TrimRemoved> {
+        may_wait_for_world(caller)?;
         let run = run_id(run)?;
         let (frame, world) = self.trim_world(world)?;
         if chunks.len() != results.len() {
@@ -367,13 +388,15 @@ impl TrimGlobal for Services {
         run: &str,
         index: u32,
     ) -> Result<TrimRestored> {
+        may_wait_for_world(caller)?;
         let (frame, world) = self.trim_world(world)?;
         frame
             .trim()
             .restore(caller.id(), world, run_id(run)?, index)
     }
 
-    fn backup(&self, _caller: &Caller<'_>, label: &str) -> Result<()> {
+    fn backup(&self, caller: &Caller<'_>, label: &str) -> Result<()> {
+        may_wait_for_world(caller)?;
         let ok = !label.is_empty()
             && label.len() <= 32
             && label

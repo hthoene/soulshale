@@ -647,3 +647,17 @@ fn handles_are_shared_with_the_hosting_plugin_only() {
         assert!(!may_use_handle(caller, owner), "{caller:?} {owner:?}");
     }
 }
+
+/// Whatever thread runs a child's code, its hosting plugin holds a lock for it.
+#[test]
+fn a_childs_calls_never_wait_for_a_world() {
+    let hosted = Hosted::new("world-waits");
+    let guest = hosted.child("guest");
+    assert!(!Caller::new(&guest).may_wait_for_world());
+    assert!(Caller::new(&hosted.layer).may_wait_for_world());
+    let inside = guest.call("a task", || {
+        // Also of what another plugin does for it.
+        i32::from(Caller::new(&hosted.layer).may_wait_for_world())
+    });
+    assert_eq!(inside, 0);
+}

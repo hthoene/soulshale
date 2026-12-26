@@ -127,6 +127,12 @@ version shows its section.
 - **A plugin can no longer trim a world of its own generator that had another generator before:** its
   old chunks would not come back the same way. Where you switched the generator yourself
   (`generation.switch = true`), it still can.
+- **A plugin that trims chunks from the wrong place no longer hangs the server.** A WebAssembly plugin,
+  or a native one with a lock (`threading = "serialized"`), that removed or restored chunks in
+  `run_async` could wait for the world while the world waited for the plugin, until the watchdog
+  stopped the server. Such calls now fail at once with `WrongOwner` and change nothing. Threads of the
+  plugin's own, `run_concurrent` and concurrent plugins work as before. More in
+  [Trimming chunks](docs/plugins-worlds.md#trimming-chunks).
 - **Plugins can tell what keeps a world loaded** (`WorldMut::chunk_holds`, plugin ABI
   `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
   portals and ender pearls, with the number of chunks. More in

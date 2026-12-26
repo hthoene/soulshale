@@ -169,6 +169,18 @@ pub(crate) fn in_sandbox() -> bool {
         .is_some_and(|tag| tag.sandboxed.load(Ordering::Relaxed))
 }
 
+/// Whether this thread runs a call into a child plugin right now, also below calls into others.
+pub(crate) fn in_any_sandbox() -> bool {
+    let Some(slot) = SLOT.with(Cell::get) else {
+        return false;
+    };
+    slot.chain.iter().any(|place| {
+        // SAFETY: tags are leaked and never freed.
+        let tag = unsafe { place.load(Ordering::Relaxed).as_ref() };
+        tag.is_some_and(|tag| tag.sandboxed.load(Ordering::Relaxed))
+    })
+}
+
 /// Whether this thread runs a call into the plugin of `tag` right now.
 pub(crate) fn inside(tag: &'static Tag) -> bool {
     ENTERED.with_borrow(|tags| tags.contains(&ptr::from_ref(tag).addr()))
