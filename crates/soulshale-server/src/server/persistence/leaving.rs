@@ -495,7 +495,7 @@ impl LentWorlds<'_> {
             return Err(denied(NO_JOINT_SAVE));
         }
         let (senders, cuts): (Vec<_>, Vec<_>) = (0..count).map(|_| mpsc::channel()).unzip();
-        self.publish_group(&begun, None, move |ok| {
+        self.publish_group(&begun, None, move |ok, _| {
             for sender in senders {
                 let _ = sender.send(ok);
             }

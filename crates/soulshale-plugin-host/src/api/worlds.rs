@@ -105,7 +105,11 @@ impl crate::WorldCreator<'_> {
             spawn: if covers(offset_of!(WorldCreate, spawn_yaw) + size_of::<f32>())
                 && flag(world_create_flag::SPAWN)
             {
-                Some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw))
+                // since 1.34
+                let pitched = covers(offset_of!(WorldCreate, spawn_pitch) + size_of::<f32>());
+                let pitch = if pitched { spec.spawn_pitch } else { 0.0 };
+                let pos = [spec.spawn.x, spec.spawn.y, spec.spawn.z];
+                Some((pos, [spec.spawn_yaw, pitch]))
             } else {
                 None
             },
@@ -229,18 +233,20 @@ mod tests {
             spawn_yaw: 4.0,
             generator_settings: Str::new("{}"),
             replaces: Str::new("server"),
+            spawn_pitch: 5.0,
         };
         // SAFETY: the strings are literals.
         let read = |spec: &WorldCreate| unsafe { crate::WorldCreator::of_record(spec) };
-        let spawn = Some(([1.0, 2.0, 3.0], 4.0));
+        let spawn = |pitch| Some(([1.0, 2.0, 3.0], [4.0, pitch]));
         for (size, dimension_type, spawn, generator_settings, replaces) in [
             (64, "", None, "", ""),
             (80, "a:type", None, "", ""),
-            (112, "a:type", spawn, "", ""),
-            (128, "a:type", spawn, "{}", ""),
-            (144, "a:type", spawn, "{}", "server"),
+            (112, "a:type", spawn(0.0), "", ""),
+            (128, "a:type", spawn(0.0), "{}", ""),
+            (144, "a:type", spawn(0.0), "{}", "server"),
+            (152, "a:type", spawn(5.0), "{}", "server"),
             // A later version's.
-            (160, "a:type", spawn, "{}", "server"),
+            (160, "a:type", spawn(5.0), "{}", "server"),
         ] {
             spec.size = size;
             let world = read(&spec).unwrap();

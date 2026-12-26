@@ -29,7 +29,7 @@ pub(super) struct Opening {
     pub(super) place: crate::worlds::WorldFolder,
     /// The generator and the spawn its creator gave.
     pub(super) generator: String,
-    pub(super) spawn: Option<([f64; 3], f32)>,
+    pub(super) spawn: Option<([f64; 3], [f32; 2])>,
     pub(super) new_world: bool,
     /// The generator a plugin takes it over from ([`crate::worlds::WorldSpec::replaces`]).
     pub(super) replaces: Option<String>,

@@ -118,8 +118,8 @@ pub(crate) struct WorldSpec {
     pub(crate) bonus_chest: bool,
     /// A data pack's dimension type for a new world; `None`: the environment's.
     pub(crate) dimension_type: Option<String>,
-    /// The spawn of a new world (position, yaw) instead of the search; `None`: searched.
-    pub(crate) spawn: Option<([f64; 3], f32)>,
+    /// The spawn of a new world (position, yaw and pitch) instead of the search; `None`: searched.
+    pub(crate) spawn: Option<([f64; 3], [f32; 2])>,
     /// The world type (`flat`, `amplified`, `large_biomes`) a plugin generator's built-in
     /// parts are, as Bukkit's `WorldCreator.type` on Paper; empty for `normal`.
     pub(crate) base: String,
@@ -165,8 +165,9 @@ impl WorldSpec {
             dimension_type: (!world.dimension_type.is_empty())
                 .then(|| world.dimension_type.to_owned()),
             // a position inside the world's limits, else searched
-            spawn: world.spawn.filter(|(pos, yaw)| {
-                yaw.is_finite() && soulshale_plugin_bridge::valid_position(*pos)
+            spawn: world.spawn.filter(|(pos, turn)| {
+                turn.iter().all(|angle| angle.is_finite())
+                    && soulshale_plugin_bridge::valid_position(*pos)
             }),
             base: world.base.to_owned(),
             replaces: world.replaces.map(str::to_owned),

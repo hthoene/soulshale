@@ -117,6 +117,9 @@ version shows its section.
 - **Plugins can create a world only if it is new** (`NewWorld::only_new`, plugin ABI
   `soulshale.worlds` 1.33). When there is already a world or a folder of that name, the call fails and
   nothing there is touched. Of several calls at the same moment one creates the world.
+- **Plugins that manage worlds can offer the generators of other plugins** (`World::generators`), give
+  a new world's spawn a pitch (`NewWorld::spawn_pitch`) and show when a world was last saved as a whole
+  (`World::last_save`; plugin ABI `soulshale.worlds` 1.34). Players are saved separately.
 - **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
   `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
 - **A plugin can no longer trim a world of its own generator that had another generator before:** its

@@ -84,6 +84,8 @@ struct Dimension {
     own_values: OnceLock<Arc<WorldValues>>,
     /// How far its tick is ([`Dimensions::tick_left`]).
     tick_left: WorldClock,
+    /// When its last save that is on the disk as a whole took it ([`Dimensions::last_save`]).
+    last_save: AtomicI64,
 }
 
 /// Players of a world (UUIDs) and where their feet are.
@@ -458,6 +460,7 @@ impl Dimensions {
             building_spawn: arc_swap::ArcSwapOption::empty(),
             own_values: OnceLock::new(),
             tick_left: WorldClock::default(),
+            last_save: AtomicI64::new(0),
         });
         changes.dimensions = number + 1;
         changes.known.insert(id.to_owned(), number);
@@ -530,6 +533,7 @@ impl Dimensions {
         let mut changes = self.0.changes();
         if loaded && let Some(d) = self.get(world) {
             d.tick_left.loaded();
+            d.last_save.store(0, Ordering::Release);
         }
         if let (Some(d), Some(slot)) = (self.get(world), self.0.slots.get(world.index()))
             && d.loaded.swap(loaded, Ordering::AcqRel)
@@ -673,6 +677,22 @@ impl Dimensions {
     /// How far the tick of world `world` is, for the time plugins have left in it.
     pub fn tick_left(&self, world: WorldId) -> Option<&WorldClock> {
         self.get(world).map(|d| &d.tick_left)
+    }
+
+    /// When the last save of world `world` that is on the disk as a whole took it, in milliseconds
+    /// since the Unix epoch; 0 for none since it was loaded.
+    pub fn last_save(&self, world: WorldId) -> Option<i64> {
+        self.get(world).map(|d| d.last_save.load(Ordering::Acquire))
+    }
+
+    /// The save that took world `world` of `generation` at `millis` is on the disk
+    /// ([`Dimensions::last_save`]).
+    pub fn saved(&self, world: WorldId, generation: u32, millis: i64) {
+        if self.generation(world) == Some(generation)
+            && let Some(d) = self.get(world)
+        {
+            d.last_save.fetch_max(millis, Ordering::AcqRel);
+        }
     }
 
     /// The number of slots, loaded or not: every [`WorldId`] is below it.
