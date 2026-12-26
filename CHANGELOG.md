@@ -302,6 +302,17 @@ version shows its section.
   sees it or hides it from the console.
 - **Plugins can keep a chat message out of the server's log** (`set_unlogged` of the chat event, plugin
   ABI `soulshale.events` 1.101), for example for a private channel.
+- **Several plugins can add something to the same chat line**, such as a rank from one and a clan from
+  another (`add_before` and `add_after` of the chat event, plugin ABI `soulshale.events` 1.105). The
+  order does not depend on which plugin loads first, and the message stays signed and can be deleted.
+  Without such a plugin chat stays as it is. More in [Several plugins in one chat
+  line](docs/plugins-events.md#several-plugins-in-one-chat-line). WebAssembly plugins get this with a
+  later version of their layer.
+- **Plugins can stop a player from being pushed away by others on the player's own client**
+  (`PUSHED_ON_CLIENT`, in the Rust SDK `set_pushed_on_client`, plugin ABI `soulshale.entities` 1.39).
+  `COLLIDABLE` stops only the server, as on Paper. Names, colours, name tags and the player list stay
+  as they are for everybody, also for players in a team of `/team` or of another plugin. More in
+  [the plugin guide](docs/plugins-items.md).
 - **Java plugins get `PlayerUseUnknownEntityEvent` only where Paper has it:** for entities the server
   does not know, no longer for a click on an item, an arrow or an experience orb, nor from players who
   are dead, sleep or attack as spectators.

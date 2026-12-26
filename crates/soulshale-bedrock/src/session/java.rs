@@ -143,12 +143,8 @@ impl Session {
             }
             ClientboundPlay::PlayerChat(c) => self.java_player_chat(&c),
             ClientboundPlay::DisguisedChat(c) => {
-                let line = format!(
-                    "<{}§r> {}",
-                    self.text(&c.chat_type.name),
-                    self.text(&c.message)
-                );
-                self.send(id::TEXT, &bp::text_raw(&line));
+                let content = self.text(&c.message);
+                self.java_chat_line(&c.chat_type, &content);
             }
             ClientboundPlay::Commands(t) => {
                 let (body, probes) = crate::commands::available_commands(&t.0);

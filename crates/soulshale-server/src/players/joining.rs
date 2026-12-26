@@ -143,6 +143,8 @@ impl WorldPlayers {
             data.connection.presence = presence;
         }
         data.connection.paper.transferred = arrival.transferred;
+        // Off since before a reconfiguration.
+        data.connection.paper.unpushed = !global.systems.game.pushes.pushed(arrival.uuid);
         let id = entities.spawn_player(
             &global.roster.network_ids,
             arrival.uuid,

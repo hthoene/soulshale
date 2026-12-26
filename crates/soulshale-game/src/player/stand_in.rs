@@ -323,6 +323,7 @@ impl Connection {
         let paper = &mut self.paper;
         paper.view_distance = lent.view_distance;
         paper.simulation_distance = lent.simulation_distance;
+        paper.unpushed = lent.unpushed;
         (
             paper.transferred,
             paper.jumping,

@@ -570,6 +570,11 @@ impl PlayerList {
         self.lock().iter().find(|p| p.uuid == uuid).map(f)
     }
 
+    /// The online player whose entry passes `is`.
+    pub fn uuid_that(&self, is: impl Fn(&PlayerEntry) -> bool) -> Option<Uuid> {
+        self.lock().iter().find(|p| is(p)).map(|p| p.uuid)
+    }
+
     /// The UUIDs of the online players.
     pub fn uuids(&self) -> Vec<Uuid> {
         self.lock().iter().map(|p| p.uuid).collect()
@@ -899,6 +904,15 @@ impl PlayerList {
             .iter()
             .filter(|p| Some(p.uuid) != except)
             .map(|p| (Arc::clone(&p.sink), Arc::clone(&p.inbox)))
+            .collect()
+    }
+
+    /// The connections of the players that pass `to`.
+    pub fn sinks_that(&self, to: impl Fn(Uuid) -> bool) -> Vec<(Uuid, Arc<dyn PacketSink>)> {
+        self.lock()
+            .iter()
+            .filter(|p| to(p.uuid))
+            .map(|p| (p.uuid, Arc::clone(&p.sink)))
             .collect()
     }
 

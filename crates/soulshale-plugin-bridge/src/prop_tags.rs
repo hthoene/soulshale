@@ -34,6 +34,7 @@ fn prop_tag(p: u32) -> u32 {
         | prop::VISIBLE_BY_DEFAULT
         | prop::READY_TO_SHEAR
         | prop::COLLIDABLE
+        | prop::PUSHED_ON_CLIENT
         | prop::AWARE
         | prop::MOB_PICKUP
         | prop::ARMOR_STAND_TICKS

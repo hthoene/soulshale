@@ -8,7 +8,7 @@ use soulshale_plugin_host::api::Result;
 
 use super::{Locked, Owned, owned, require};
 use crate::PluginFrame;
-use soulshale_command_exec::scoreboard::{Packets, ScoreboardSync};
+use soulshale_command_exec::scoreboard::ScoreboardSync;
 
 /// A board of a plugin; its sync's receivers are the players that see it now.
 #[derive(Debug)]
@@ -33,43 +33,53 @@ impl Board {
         }
     }
 
-    /// The packets of the changes since the last call.
-    fn take_changes(&mut self) -> Packets {
-        let events = self.scores.take_events();
-        if events.is_empty() {
-            return Vec::new();
-        }
-        self.sync.packets(&self.scores, events)
-    }
-
     fn send_changes(&mut self, global: &dyn PluginFrame) {
-        let packets = self.take_changes();
-        if !packets.is_empty() && !self.sync.receivers.is_empty() {
-            let receivers = &self.sync.receivers;
-            global
-                .parts()
-                .roster
-                .players
-                .broadcast_all_to(&packets, |p| receivers.contains(&p.0));
-        }
+        soulshale_command_exec::scoreboard::send_changes(
+            &global.parts(),
+            &mut self.sync,
+            &mut self.scores,
+        );
     }
 
     /// Shows the board to a player: all of it.
-    fn give(&mut self, sink: &dyn PacketSink, player: u128) {
-        for packet in self.sync.entire(&self.scores) {
-            sink.send_shared(&packet);
-        }
+    fn give(&mut self, global: &dyn PluginFrame, sink: &dyn PacketSink, player: u128) {
+        let packets = self.sync.entire(&self.scores);
+        let pushes = &global.parts().systems.game.pushes;
+        pushes.give(player, sink, &self.scores, &packets);
         self.sync.receivers.insert(player);
     }
 
     /// Takes the board from a player's client.
-    fn take(&mut self, sink: &dyn PacketSink, player: u128) {
+    fn take(&mut self, global: &dyn PluginFrame, sink: &dyn PacketSink, player: u128) {
         if self.sync.receivers.remove(&player) {
-            for packet in self.sync.removal(&self.scores) {
-                sink.send_shared(&packet);
-            }
+            let packets = self.sync.removal(&self.scores);
+            let pushes = &global.parts().systems.game.pushes;
+            pushes.take(player, sink, &self.scores, &packets);
         }
     }
+}
+
+/// Runs `f` with the scoreboard a player sees while none of its changes go out; `None` before the
+/// player got one. `current`: its pending changes go out first.
+pub(super) fn with_seen<R>(
+    global: &dyn PluginFrame,
+    player: u128,
+    current: bool,
+    f: impl FnOnce(Option<&Scoreboard>) -> R,
+) -> R {
+    let views = &global.plugin().client_views;
+    let mut state = views.used().then(|| views.lock());
+    if let Some(state) = state.as_mut()
+        && let Some(handle) = state.board_of.get(&player).copied()
+        && let Some(board) = state.boards.get_mut(&handle)
+    {
+        if current {
+            board.send_changes(global);
+        }
+        let seen = board.sync.receivers.contains(&player);
+        return f(seen.then_some(&board.scores));
+    }
+    soulshale_command_exec::scoreboard::with_seen(&global.parts(), player, current, f)
 }
 
 /// Runs `f` on a board of the plugin and sends its viewers what changed (also when `f` fails
@@ -106,7 +116,7 @@ pub(super) fn show(
     match old {
         Some(old) => {
             if let Some(board) = state.boards.get_mut(&old) {
-                board.take(sink.as_ref(), player);
+                board.take(global, sink.as_ref(), player);
             }
         }
         None => {
@@ -117,7 +127,7 @@ pub(super) fn show(
         state.board_of.remove(&player);
         soulshale_command_exec::scoreboard::send_all(&global.parts(), sink.as_ref(), player);
     } else if let Some(board) = state.boards.get_mut(&handle) {
-        board.give(sink.as_ref(), player);
+        board.give(global, sink.as_ref(), player);
         state.board_of.insert(player, handle);
     }
     Ok(())
@@ -125,13 +135,18 @@ pub(super) fn show(
 
 /// A joining player that sees a board (after a reconfiguration) gets it; `false` when it sees
 /// the main scoreboard.
-pub(super) fn send_shown(state: &mut Locked<'_>, sink: &dyn PacketSink, player: u128) -> bool {
+pub(super) fn send_shown(
+    state: &mut Locked<'_>,
+    global: &dyn PluginFrame,
+    sink: &dyn PacketSink,
+    player: u128,
+) -> bool {
     let Some(&handle) = state.board_of.get(&player) else {
         return false;
     };
     match state.boards.get_mut(&handle) {
         Some(board) => {
-            board.give(sink, player);
+            board.give(global, sink, player);
             true
         }
         None => false,
@@ -154,7 +169,7 @@ pub(super) fn release(
     for player in std::mem::take(&mut board.sync.receivers) {
         if let Some(sink) = super::sink_of(global, player) {
             board.sync.receivers.insert(player);
-            board.take(sink.as_ref(), player);
+            board.take(global, sink.as_ref(), player);
             soulshale_command_exec::scoreboard::send_all(&global.parts(), sink.as_ref(), player);
         }
     }
