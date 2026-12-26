@@ -20,7 +20,8 @@ use soulshale_game::item::ItemStack;
 use soulshale_game::menu::{self, MenuSlots, SharedContainer};
 use soulshale_game::mob::Kind;
 use soulshale_plugin_host::api::{
-    Caller, Error, InventoriesGlobal, InventoriesRead, InventoriesWrite, Result, generate,
+    Caller, Error, InventoriesGlobal, InventoriesRead, InventoriesWrite, Result,
+    calling_plugin_number, generate, may_use_handle,
 };
 use soulshale_protocol::packets::play::clientbound::ContainerSetSlot;
 use soulshale_world::entity::EntityId;
@@ -45,21 +46,23 @@ const MAX_CONTAINER_SLOTS: u32 = 54;
 pub struct Containers {
     /// The server drains these viewer notifications with its global tasks.
     pub clicks: std::sync::OnceLock<soulshale_platform::thread::mailbox::Sender<(u32, u128)>>,
-    by_handle: CheckedMutex<HashMap<u64, Arc<SharedContainer>>>,
+    by_handle: CheckedMutex<HashMap<u64, OwnedContainer>>,
     last: AtomicU64,
 }
+
+/// A container with the number of the plugin that made it (`None`: the server).
+type OwnedContainer = (Option<u32>, Arc<SharedContainer>);
 
 impl Containers {
     fn map(
         &self,
-    ) -> soulshale_plugin_host::lockcheck::CheckedMutexGuard<'_, HashMap<u64, Arc<SharedContainer>>>
-    {
+    ) -> soulshale_plugin_host::lockcheck::CheckedMutexGuard<'_, HashMap<u64, OwnedContainer>> {
         self.by_handle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn create(&self, size: u32) -> Result<u64> {
+    fn create(&self, plugin: Option<u32>, size: u32) -> Result<u64> {
         if size == 0 || size > MAX_CONTAINER_SLOTS {
             return Err(Error::invalid("a container has 1 to 54 slots"));
         }
@@ -68,23 +71,34 @@ impl Containers {
             return Err(Error::code(status::LIMIT));
         }
         let handle = self.last.fetch_add(1, Ordering::Relaxed) + 1;
-        map.insert(handle, SharedContainer::new(size as usize));
+        map.insert(handle, (plugin, SharedContainer::new(size as usize)));
         Ok(handle)
     }
 
-    fn release(&self, handle: u64) -> Result<()> {
-        self.map()
-            .remove(&handle)
-            .map(drop)
-            .ok_or_else(|| Error::not_found("no such container"))
+    fn release(&self, plugin: Option<u32>, handle: u64) -> Result<()> {
+        self.get(plugin, handle)?;
+        let gone = self.map().remove(&handle);
+        gone.map(drop).ok_or_else(no_container)
     }
 
-    pub(super) fn get(&self, handle: u64) -> Result<Arc<SharedContainer>> {
-        self.map()
-            .get(&handle)
-            .cloned()
-            .ok_or_else(|| Error::not_found("no such container"))
+    /// A container `plugin` made.
+    pub(super) fn get(&self, plugin: Option<u32>, handle: u64) -> Result<Arc<SharedContainer>> {
+        let (owner, container) = self.map().get(&handle).cloned().ok_or_else(no_container)?;
+        if may_use_handle(plugin, owner) {
+            Ok(container)
+        } else {
+            Err(no_container())
+        }
     }
+
+    /// A container of the plugin whose owner-bound call runs on this thread.
+    pub(super) fn called(&self, handle: u64) -> Result<Arc<SharedContainer>> {
+        self.get(calling_plugin_number(), handle)
+    }
+}
+
+fn no_container() -> Error {
+    Error::not_found("no such container of the plugin")
 }
 
 /// A player or another entity of a world by UUID.
@@ -582,7 +596,7 @@ impl InventoriesWrite for PluginWorld<'_> {
         };
         let shared = match handle {
             0 => None,
-            h => Some(self.1.plugin().item_stacks.containers.get(h)?),
+            h => Some(self.1.plugin().item_stacks.containers.called(h)?),
         };
         // Since 1.3: a workstation bound to its block, a plugin merchant.
         if size >= std::mem::offset_of!(MenuSpec, placeless) {
@@ -740,16 +754,21 @@ impl InventoriesWrite for PluginWorld<'_> {
 }
 
 impl InventoriesGlobal for super::Services {
-    fn create_container(&self, _caller: &Caller<'_>, size: u32) -> Result<u64> {
-        self.stacks.containers.create(size)
+    fn create_container(&self, caller: &Caller<'_>, size: u32) -> Result<u64> {
+        self.stacks.containers.create(caller.plugin_number(), size)
     }
 
-    fn release_container(&self, _caller: &Caller<'_>, container: u64) -> Result<()> {
-        self.stacks.containers.release(container)
+    fn release_container(&self, caller: &Caller<'_>, container: u64) -> Result<()> {
+        self.stacks
+            .containers
+            .release(caller.plugin_number(), container)
     }
 
-    fn container_slot(&self, _caller: &Caller<'_>, container: u64, slot: u32) -> Result<Handle> {
-        let shared = self.stacks.containers.get(container)?;
+    fn container_slot(&self, caller: &Caller<'_>, container: u64, slot: u32) -> Result<Handle> {
+        let shared = self
+            .stacks
+            .containers
+            .get(caller.plugin_number(), container)?;
         let stack = shared
             .get(slot as usize)
             .ok_or_else(|| Error::invalid("the container has no such slot"))?;
@@ -758,12 +777,15 @@ impl InventoriesGlobal for super::Services {
 
     fn set_container_slot(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         container: u64,
         slot: u32,
         stack: Handle,
     ) -> Result<()> {
-        let shared = self.stacks.containers.get(container)?;
+        let shared = self
+            .stacks
+            .containers
+            .get(caller.plugin_number(), container)?;
         let stack = self.stacks.get(stack)?;
         if shared.set(slot as usize, stack) {
             Ok(())
@@ -772,17 +794,19 @@ impl InventoriesGlobal for super::Services {
         }
     }
 
-    fn container_version(&self, _caller: &Caller<'_>, container: u64) -> Result<u64> {
-        Ok(self.stacks.containers.get(container)?.version())
+    fn container_version(&self, caller: &Caller<'_>, container: u64) -> Result<u64> {
+        Ok(self
+            .stacks
+            .containers
+            .get(caller.plugin_number(), container)?
+            .version())
     }
 
-    fn set_container_max_stack(
-        &self,
-        _caller: &Caller<'_>,
-        container: u64,
-        max: u32,
-    ) -> Result<()> {
-        self.stacks.containers.get(container)?.set_max_stack(max);
+    fn set_container_max_stack(&self, caller: &Caller<'_>, container: u64, max: u32) -> Result<()> {
+        self.stacks
+            .containers
+            .get(caller.plugin_number(), container)?
+            .set_max_stack(max);
         Ok(())
     }
 }
@@ -1461,3 +1485,7 @@ fn pick_writes_only_the_pickers_cursor_and_crafting_inputs() {
     assert!(view.set_menu_cursor(other, cursor).is_err());
     assert!(view.set_menu_slot(other, 1, input).is_err());
 }
+
+#[cfg(test)]
+#[path = "container_tests.rs"]
+mod container_tests;

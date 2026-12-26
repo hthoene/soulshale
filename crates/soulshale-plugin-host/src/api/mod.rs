@@ -538,6 +538,18 @@ pub fn calling_plugin_number() -> Option<u32> {
     crate::context::calling_plugin()
 }
 
+/// Whether the plugin `caller` may use a handle that `owner` holds: its own ones, and between a
+/// hosting plugin and its child also each other's, as a child's lifecycle runs in the context of its
+/// hosting plugin, which keeps the handles of its children apart. `None` is the server.
+pub fn may_use_handle(caller: Option<u32>, owner: Option<u32>) -> bool {
+    let hosts = |parent: u32, child: u32| {
+        crate::Inner::resolve_stopped(child)
+            .and_then(|(_, plugin)| plugin.parent.as_ref().map(|p| p.abi_id == parent))
+            .unwrap_or(false)
+    };
+    caller == owner || matches!((caller, owner), (Some(a), Some(b)) if hosts(a, b) || hosts(b, a))
+}
+
 /// The build of the plugin of [`calling_plugin_id`].
 pub(crate) fn calling_build() -> Option<&'static crate::crash::Tag> {
     let caller = crate::context::calling_callback()?;

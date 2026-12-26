@@ -18,6 +18,7 @@ use soulshale_base::BlockPos;
 use soulshale_game::block::PlaceSettings;
 use soulshale_plugin_host::api::{
     Caller, Error, Result, StructuresGlobal, StructuresRead, StructuresWrite,
+    calling_plugin_number, may_use_handle,
 };
 use soulshale_plugin_host::lockcheck::CheckedMutex;
 use soulshale_worldgen::template::structure::{Palette, StructureTemplate};
@@ -32,10 +33,11 @@ const MAX_TEMPLATES: usize = 65_536;
 /// The largest area a capture reads, in blocks (a 512 × 384 × 512 box).
 const MAX_CAPTURE: i64 = 512 * 384 * 512;
 
-/// The templates plugins hold, by handle, with the plugin that made each.
+/// The templates plugins hold, by handle, with the number of the plugin that made each (`None`: the
+/// server).
 #[derive(Debug)]
 pub struct Templates {
-    by_handle: CheckedMutex<HashMap<u64, (String, Arc<StructureTemplate>)>>,
+    by_handle: CheckedMutex<HashMap<u64, (Option<u32>, Arc<StructureTemplate>)>>,
     last: AtomicU64,
 }
 
@@ -51,7 +53,12 @@ impl Default for Templates {
 impl Templates {
     /// Keeps a template for `plugin`; `limited`: what it places from it runs its commands with
     /// the limits of a sandboxed plugin.
-    fn add(&self, plugin: &str, template: Arc<StructureTemplate>, limited: bool) -> Result<u64> {
+    fn add(
+        &self,
+        plugin: Option<u32>,
+        template: Arc<StructureTemplate>,
+        limited: bool,
+    ) -> Result<u64> {
         let template = if limited {
             soulshale_game::command_marks::marked_template(&template)
         } else {
@@ -68,45 +75,44 @@ impl Templates {
             ));
         }
         let handle = self.last.fetch_add(1, Ordering::Relaxed) + 1;
-        map.insert(handle, (plugin.to_owned(), template));
+        map.insert(handle, (plugin, template));
         Ok(handle)
     }
 
-    fn get(&self, handle: u64) -> Result<Arc<StructureTemplate>> {
-        self.by_handle
+    /// A template `plugin` holds.
+    fn get(&self, plugin: Option<u32>, handle: u64) -> Result<Arc<StructureTemplate>> {
+        let held = self
+            .by_handle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&handle)
-            .map(|(_, t)| Arc::clone(t))
-            .ok_or_else(|| Error::not_found("no such structure template"))
+            .cloned();
+        held.filter(|(owner, _)| may_use_handle(plugin, *owner))
+            .map(|(_, template)| template)
+            .ok_or_else(|| Error::not_found("no such structure template of the plugin"))
     }
 
-    fn release(&self, plugin: &str, handle: u64) -> Result<()> {
-        let mut map = self
-            .by_handle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        match map.get(&handle) {
-            Some((owner, _)) if owner == plugin => {
-                map.remove(&handle);
-                Ok(())
-            }
-            _ => Err(Error::not_found("no such structure template of the plugin")),
-        }
-    }
-
-    /// Frees the templates of a disabled plugin.
-    pub fn plugin_disabled(&self, plugin: &str) {
+    fn release(&self, plugin: Option<u32>, handle: u64) -> Result<()> {
+        self.get(plugin, handle)?;
         self.by_handle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|_, (owner, _)| owner != plugin);
+            .remove(&handle);
+        Ok(())
+    }
+
+    /// Frees the templates of a disabled plugin.
+    fn plugin_disabled(&self, plugin: u32) {
+        self.by_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|_, (owner, _)| *owner != Some(plugin));
     }
 }
 
 /// A disabled plugin's templates are freed.
-pub(super) fn plugin_disabled(services: &Services, plugin: &str) {
-    services.stacks().templates.plugin_disabled(plugin);
+pub(super) fn plugin_disabled(services: &Services, plugin: &str, number: u32) {
+    services.stacks().templates.plugin_disabled(number);
     services.stacks().placements.plugin_disabled(plugin);
 }
 
@@ -156,11 +162,16 @@ impl StructuresGlobal for Services {
         }
         let limited = caller.limited();
         let template = Arc::new(template);
-        self.stacks().templates.add(caller.id(), template, limited)
+        self.stacks()
+            .templates
+            .add(caller.plugin_number(), template, limited)
     }
 
-    fn save(&self, _caller: &Caller<'_>, template: u64) -> Result<Vec<u8>> {
-        let template = self.stacks().templates.get(template)?;
+    fn save(&self, caller: &Caller<'_>, template: u64) -> Result<Vec<u8>> {
+        let template = self
+            .stacks()
+            .templates
+            .get(caller.plugin_number(), template)?;
         template
             .to_gzip()
             .map_err(|e| Error::new(soulshale_abi::status::ERROR, e.to_string()))
@@ -176,28 +187,38 @@ impl StructuresGlobal for Services {
             .map_err(|e| Error::new(soulshale_abi::status::ERROR, e.to_string()))?
             .ok_or_else(|| Error::not_found("no structure template of that key"))?;
         let limited = caller.limited();
-        self.stacks().templates.add(caller.id(), template, limited)
+        self.stacks()
+            .templates
+            .add(caller.plugin_number(), template, limited)
     }
 
-    fn info(&self, _caller: &Caller<'_>, template: u64) -> Result<TemplateInfo> {
-        let template = self.stacks().templates.get(template)?;
+    fn info(&self, caller: &Caller<'_>, template: u64) -> Result<TemplateInfo> {
+        let template = self
+            .stacks()
+            .templates
+            .get(caller.plugin_number(), template)?;
         Ok(info_of(&template))
     }
 
     fn release(&self, caller: &Caller<'_>, template: u64) -> Result<()> {
-        self.stacks().templates.release(caller.id(), template)
+        self.stacks()
+            .templates
+            .release(caller.plugin_number(), template)
     }
 
     fn place_release(&self, caller: &Caller<'_>, placement: u64) -> Result<()> {
         self.stacks().placements.release(caller.id(), placement)
     }
 
-    fn store(&self, _caller: &Caller<'_>, key: &str, template: u64, flags: u32) -> Result<()> {
+    fn store(&self, caller: &Caller<'_>, key: &str, template: u64, flags: u32) -> Result<()> {
         if flags & !store_flag::SAVE != 0 {
             return Err(Error::invalid("unknown store flags"));
         }
         let key = valid_key(key)?;
-        let template = self.stacks().templates.get(template)?;
+        let template = self
+            .stacks()
+            .templates
+            .get(caller.plugin_number(), template)?;
         let global = self.live()?;
         global
             .parts()
@@ -271,10 +292,13 @@ fn capture<W: ReadWorld + HeldStacks + ?Sized>(
         flags & capture_flag::ENTITIES != 0,
         &[soulshale_data::block::ids::STRUCTURE_VOID],
     );
-    let plugin = soulshale_plugin_host::api::calling_plugin_id().ok_or_else(Error::wrong_phase)?;
+    let plugin = calling_plugin_number().ok_or_else(Error::wrong_phase)?;
     let limited = soulshale_plugin_host::api::calling_sandboxed();
     let template = Arc::new(template);
-    world.stacks().templates.add(&plugin, template, limited)
+    world
+        .stacks()
+        .templates
+        .add(Some(plugin), template, limited)
 }
 
 /// Copies the area of a placement in parts and has it planned.
@@ -284,7 +308,10 @@ fn place_begin<W: ReadWorld + HeldStacks + ?Sized>(
     template: u64,
     spec: &PlaceSpec,
 ) -> Result<u64> {
-    let template = view.stacks().templates.get(template)?;
+    let template = view
+        .stacks()
+        .templates
+        .get(calling_plugin_number(), template)?;
     let (pos, settings) = settings(spec, &template)?;
     let plugin = soulshale_plugin_host::api::calling_plugin_id().ok_or_else(Error::wrong_phase)?;
     view.stacks().placements.begin(&plugin, world, || {
@@ -374,7 +401,10 @@ fn settings(spec: &PlaceSpec, template: &StructureTemplate) -> Result<(BlockPos,
 
 impl StructuresWrite for PluginWorld<'_> {
     fn place(&mut self, _world: WorldHandle, template: u64, spec: &PlaceSpec) -> Result<bool> {
-        let template = self.stacks().templates.get(template)?;
+        let template = self
+            .stacks()
+            .templates
+            .get(calling_plugin_number(), template)?;
         let (pos, settings) = settings(spec, &template)?;
         Ok(self
             .0

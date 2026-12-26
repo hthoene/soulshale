@@ -614,3 +614,25 @@ fn a_join_gate_ends_with_its_child() {
     assert!(on.set_join_gate(child, Some(&gate)).is_err());
     assert_eq!(DROPS.load(Ordering::SeqCst), 2);
 }
+
+/// A child's lifecycle runs in its hosting plugin's context: what either gets a handle of, both may
+/// use, but no other child and no other plugin.
+#[test]
+fn handles_are_shared_with_the_hosting_plugin_only() {
+    use crate::api::may_use_handle;
+    let hosted = Hosted::new("handles");
+    let [one, other] = ["one", "other"].map(|id| Some(hosted.child(id).abi_id));
+    let layer = Some(hosted.layer.abi_id);
+    let stranger =
+        Some(crate::api::route::tests::plugin_named(&hosted.host, "stranger", None).abi_id);
+    assert!(may_use_handle(one, one) && may_use_handle(None, None));
+    assert!(may_use_handle(one, layer) && may_use_handle(layer, one));
+    for (caller, owner) in [
+        (one, other),
+        (stranger, layer),
+        (one, stranger),
+        (one, None),
+    ] {
+        assert!(!may_use_handle(caller, owner), "{caller:?} {owner:?}");
+    }
+}

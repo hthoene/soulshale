@@ -214,7 +214,7 @@ pub(super) fn take_into(
     (container, container_slot): (u64, u32),
     count: u32,
 ) -> Result<u32> {
-    let shared = stacks.containers.get(container)?;
+    let shared = stacks.containers.called(container)?;
     let entities = w.0.entities();
     let id = entity(entities, holder)?;
     let a = entity_slot(entities, id, slot)?;
