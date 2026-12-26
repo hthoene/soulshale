@@ -273,7 +273,7 @@ fn packs(list: &[(&str, &str)]) -> Vec<u8> {
 
 /// Like Vanilla, a client that does not confirm its core pack (a bot) gets every entry of every
 /// synchronised registry with the data of its own version; a client that confirms it gets them
-/// by name.
+/// by name, also with a feature pack of the server's version it does not know.
 #[test]
 fn every_entry_has_data_without_the_core_pack() {
     let packet_id = |packets: &Value, dir: &str, name: &str| {
@@ -312,11 +312,8 @@ fn every_entry_has_data_without_the_core_pack() {
             let id = packet_id(&old, "serverbound", "minecraft:select_known_packs");
             let got = sb.translate(&body(id, &answer)).unwrap().unwrap().to_vec();
             let id = packet_id(&new, "serverbound", "minecraft:select_known_packs");
-            let expected = if unconfirmed {
-                body(id, &offered)
-            } else {
-                body(id, &packs(&[("core", current)]))
-            };
+            // All offered packs, or the server would send the contents of its own version.
+            let expected = body(id, &offered);
             assert_eq!(got, expected, "answer of {dir}");
 
             let id = packet_id(&new, "clientbound", "minecraft:registry_data");

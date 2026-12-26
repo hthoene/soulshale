@@ -924,6 +924,21 @@ fn step_1_21_1_positions_and_containers() {
         Some(ids.old_cb("container_set_slot", &want))
     );
 
+    // A minecart of `minecart_improvements` (two steps): a teleport to the last one.
+    let mut track = vec![7, 2];
+    track.extend([0x55; 54]);
+    track.extend(f64s([4.0, 65.0, 6.0]));
+    track.extend(f64s([0.4, 0.0, 0.0]));
+    track.extend([64, 3]);
+    track.extend(1.0f32.to_be_bytes());
+    let mut want = vec![7];
+    want.extend(f64s([4.0, 65.0, 6.0]));
+    want.extend([64, 3, 1]);
+    assert_eq!(
+        cb(&mut c, &ids.new_cb("move_minecart_along_track", &track)),
+        Some(ids.old_cb("teleport_entity", &want))
+    );
+
     // Tab list: add player + list order (bit 6) → add player only.
     let mut info = vec![0x41, 1];
     info.extend([0xaa; 16]);
