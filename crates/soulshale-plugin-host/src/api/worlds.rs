@@ -111,6 +111,14 @@ impl crate::WorldCreator<'_> {
             } else {
                 ""
             },
+            // since 1.32
+            replaces: if !flag(world_create_flag::REPLACE_GENERATOR) {
+                None
+            } else if covers(offset_of!(WorldCreate, replaces) + size_of::<Str>()) {
+                Some(text(spec.replaces)?)
+            } else {
+                Some("")
+            },
             base: Self::base_of(spec.flags),
         })
     }
@@ -202,7 +210,9 @@ mod tests {
             environment: environment::NORMAL,
             generator: Str::new("flat"),
             seed: 7,
-            flags: world_create_flag::SEED | world_create_flag::SPAWN,
+            flags: world_create_flag::SEED
+                | world_create_flag::SPAWN
+                | world_create_flag::REPLACE_GENERATOR,
             dimension_type: Str::new("a:type"),
             spawn: Vec3 {
                 x: 1.0,
@@ -211,17 +221,19 @@ mod tests {
             },
             spawn_yaw: 4.0,
             generator_settings: Str::new("{}"),
+            replaces: Str::new("server"),
         };
         // SAFETY: the strings are literals.
         let read = |spec: &WorldCreate| unsafe { crate::WorldCreator::of_record(spec) };
         let spawn = Some(([1.0, 2.0, 3.0], 4.0));
-        for (size, dimension_type, spawn, generator_settings) in [
-            (64, "", None, ""),
-            (80, "a:type", None, ""),
-            (112, "a:type", spawn, ""),
-            (128, "a:type", spawn, "{}"),
+        for (size, dimension_type, spawn, generator_settings, replaces) in [
+            (64, "", None, "", ""),
+            (80, "a:type", None, "", ""),
+            (112, "a:type", spawn, "", ""),
+            (128, "a:type", spawn, "{}", ""),
+            (144, "a:type", spawn, "{}", "server"),
             // A later version's.
-            (144, "a:type", spawn, "{}"),
+            (160, "a:type", spawn, "{}", "server"),
         ] {
             spec.size = size;
             let world = read(&spec).unwrap();
@@ -229,6 +241,7 @@ mod tests {
             let expected = (dimension_type, spawn, generator_settings);
             assert_eq!(found, expected, "{size}");
             assert_eq!((world.name, world.seed), ("Arena", Some(7)), "{size}");
+            assert_eq!(world.replaces, Some(replaces), "{size}");
         }
         spec.size = 63;
         assert!(read(&spec).is_err());

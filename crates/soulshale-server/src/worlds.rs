@@ -24,6 +24,7 @@ use soulshale_chunk::store::{ChunkCodec, ChunkStore};
 use soulshale_config::{Config, WorldRules};
 use soulshale_datapack::LoadedPacks;
 use soulshale_game::level::Level;
+use soulshale_plugin_host::api::{Error as ApiError, Result as ApiResult};
 use soulshale_server_state::world_values::OwnValues;
 use soulshale_storage::saved_data::SavedDataStore;
 use soulshale_storage::upgrade::Upgrades;
@@ -122,24 +123,33 @@ pub(crate) struct WorldSpec {
     /// The world type (`flat`, `amplified`, `large_biomes`) a plugin generator's built-in
     /// parts are, as Bukkit's `WorldCreator.type` on Paper; empty for `normal`.
     pub(crate) base: String,
+    /// The generator `generator`, a plugin's, takes an existing world over from; empty for a
+    /// missing one. `None`: the world keeps its own.
+    pub(crate) replaces: Option<String>,
 }
 
 impl WorldSpec {
     /// A world a plugin creates (`world_create`, `world_open`).
-    pub(crate) fn from_creator(
-        world: &soulshale_plugin_host::WorldCreator<'_>,
-    ) -> Result<Self, soulshale_abi::Status> {
+    pub(crate) fn from_creator(world: &soulshale_plugin_host::WorldCreator<'_>) -> ApiResult<Self> {
         let environment = match world.environment {
             soulshale_abi::worlds::environment::NORMAL => Environment::Normal,
             soulshale_abi::worlds::environment::NETHER => Environment::Nether,
             soulshale_abi::worlds::environment::THE_END => Environment::TheEnd,
-            _ => return Err(soulshale_abi::status::INVALID_ARGUMENT),
+            _ => return Err(ApiError::code(soulshale_abi::status::INVALID_ARGUMENT)),
         };
         let generator = if world.generator.is_empty() {
             "normal"
         } else {
             world.generator
         };
+        if world.replaces.is_some()
+            && !matches!(soulshale_config::plugin_generator(generator), Some(Ok(_)))
+        {
+            return Err(ApiError::invalid(format!(
+                "only a plugin's generator (plugin:<name>[:<id>] or bukkit:<Plugin>[:<id>]) takes \
+                 a world over, not {generator}"
+            )));
+        }
         Ok(WorldSpec {
             name: world.name.to_owned(),
             environment,
@@ -155,7 +165,22 @@ impl WorldSpec {
                 yaw.is_finite() && soulshale_plugin_bridge::valid_position(*pos)
             }),
             base: world.base.to_owned(),
+            replaces: world.replaces.map(str::to_owned),
         })
+    }
+
+    /// Refuses to take over a world whose files are in use.
+    pub(crate) fn refuse_open(&self) -> ApiResult<()> {
+        if self.replaces.is_none() {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            soulshale_abi::status::DENIED,
+            format!(
+                "the generator of {} can only be replaced while the world is not loaded",
+                self.name
+            ),
+        ))
     }
 
     /// A world of `[extra-worlds.<name>]`.
@@ -172,6 +197,7 @@ impl WorldSpec {
             dimension_type: None,
             spawn: None,
             base: String::new(),
+            replaces: None,
         })
     }
 

@@ -158,6 +158,17 @@ decl! {
             /// Since 1.25. A new world gets a bonus chest near its spawn, as Bukkit's
             /// `WorldCreator.bonusChest`; none with `SPAWN`.
             BONUS_CHEST = 128,
+            /// Since 1.32. `generator`, which has to be a plugin's (else
+            /// [`status::INVALID_ARGUMENT`]), takes a world its folder holds over from the
+            /// generator stored for it: from the one [`WorldCreate::replaces`] names, or from a
+            /// missing one. The world does not open with any other, and the reason names it.
+            /// [`status::DENIED`] for a world that is loaded, loading or still unloading.
+            ///
+            /// The saved chunks stay as they are, new ones come from `generator`. It is stored
+            /// once it was made for the world: when that fails, nothing about the world has
+            /// changed. `trim` lets no plugin remove chunks of such a world, since `generator`
+            /// did not make all of them.
+            REPLACE_GENERATOR = 256,
         }
         /// Flags of [`WorldInfo`].
         pub mod world_flag: u32 {
@@ -317,6 +328,11 @@ decl! {
             /// keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
             /// keeps its own; they are not read then.
             pub generator_settings: Str,
+            /// Since 1.32. With [`world_create_flag::REPLACE_GENERATOR`] the generator the world
+            /// has until now, as it is stored: `bukkit:<Plugin>[:<id>]`, `plugin:<name>[:<id>]`,
+            /// or `server` for the server's own. Empty: only a generator that is missing, since
+            /// no plugin registered it, is replaced.
+            pub replaces: Str,
         }
         /// What `info` tells about a world.
         pub struct WorldInfo {
@@ -584,7 +600,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 31), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 32), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];

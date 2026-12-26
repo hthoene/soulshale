@@ -540,7 +540,7 @@ fn a_failing_biomes_at_ends_the_areas_and_not_the_world() {
 #[test]
 fn an_area_has_what_the_populators_add() {
     let built_in: Arc<dyn ChunkGenerator> = Arc::new(BuiltIn::new(&info()));
-    let generator = with_populators(built_in, &info(), HOST.chunk_populators());
+    let generator = with_populators(built_in, &info(), ("world", 1), HOST.chunk_populators());
     assert!(WorldAreas::new(Arc::clone(&generator), 1, || false).calls_plugins());
     let world = load(&generator, false);
     let places = [(0, 0), (1, 0), (0, 2)];
@@ -606,7 +606,8 @@ fn a_populator_that_panics_stops_neither_area_nor_world() {
         "a_populator_that_panics_stops_neither_area_nor_world",
         || {
             let built_in: Arc<dyn ChunkGenerator> = Arc::new(BuiltIn::new(&info()));
-            let generator = with_populators(built_in, &info(), HOST.chunk_populators());
+            let generator =
+                with_populators(built_in, &info(), ("world", 1), HOST.chunk_populators());
             let world = load(&generator, false);
             let mut area = world.open_area(chunks(PANICS), AreaOptions::new()).unwrap();
             // The plugin that panicked is also the one that generates, so it loses its area.
@@ -659,7 +660,7 @@ fn structures_are_laid_out_by_the_built_in_parts() {
     assert!(!biomes.failed());
 
     let built_in: Arc<dyn ChunkGenerator> = Arc::new(BuiltIn::new(&info()));
-    let populated = with_populators(built_in, &info(), HOST.chunk_populators());
+    let populated = with_populators(built_in, &info(), ("world", 1), HOST.chunk_populators());
     let start = load(&populated, false).structure_start("minecraft:any", (-1, 2));
     let start = start.unwrap();
     let corner = start.bounds().min;
@@ -737,6 +738,15 @@ fn containers(plan: &Placement) -> Vec<[i64; 3]> {
 
 #[test]
 fn a_plugin_places_structures_on_an_area() {
+    alone(
+        "SOULSHALE_AREAS_STRUCTURES",
+        "a_plugin_places_structures_on_an_area",
+        // The other tests give the whole process blocks without Vanilla's tags.
+        structures_on_an_area,
+    );
+}
+
+fn structures_on_an_area() {
     let generator = overworld();
     let world = load(&generator, false);
     let other_world = load(&generator, false);

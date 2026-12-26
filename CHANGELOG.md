@@ -62,6 +62,15 @@ version shows its section.
 - **Plugins can show how long the ticks of each world take** (`World::tick_time`, plugin ABI
   `soulshale.worlds` 1.31): the mean of its last 100 ticks, 0 while nobody and nothing is in the
   world. Before, only the time of the whole server was known.
+- **A plugin can take over the generator of an existing world**, such as a plot world whose old plugin
+  is gone (`NewWorld::replace_generator`, plugin ABI `soulshale.worlds` 1.32). It has to name the
+  generator the world has. The saved chunks stay as they are, and nothing changes when the new generator
+  is missing or fails. More in [Take over a world](docs/plugins-worlds.md#take-over-a-world).
+- **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
+  `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
+- **A plugin can no longer trim a world of its own generator that had another generator before:** its
+  old chunks would not come back the same way. Where you switched the generator yourself
+  (`generation.switch = true`), it still can.
 
 ### Events and SDK for plugins
 

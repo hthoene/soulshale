@@ -1193,6 +1193,14 @@ typedef SoulStatus (*SoulGeneratorCarversFn)(void *instance, const SoulListSink_
 typedef SoulStatus (*SoulGeneratorPopulatesFn)(void *instance, int32_t chunk_x, int32_t chunk_z, uint32_t *out);
 
 /**
+ * Since 1.19. Whether a chunk populator runs in `world`: writes 0 to `out` (prefilled
+ * with 1) to leave it out, which then costs that world nothing. Asked once each time the
+ * world loads, before its first chunk, with an empty `biomes`. After a failure the
+ * populator does not run there, and the console says so.
+ */
+typedef SoulStatus (*SoulPopulatorAppliesFn)(void *user, const SoulGenWorld *world, uint32_t *out);
+
+/**
  * Since 1.2. Writes a plugin's report about a hang into `sink` (see
  * `set_hang_report`).
  */
@@ -11179,6 +11187,13 @@ struct SoulWorldCreate {
      * keeps its own; they are not read then.
      */
     SoulStr generator_settings;
+    /**
+     * Since 1.32. With `world_create_flag::REPLACE_GENERATOR` the generator the world
+     * has until now, as it is stored: `bukkit:<Plugin>[:<id>]`, `plugin:<name>[:<id>]`,
+     * or `server` for the server's own. Empty: only a generator that is missing, since
+     * no plugin registered it, is replaced.
+     */
+    SoulStr replaces;
 };
 
 /**
@@ -13200,13 +13215,17 @@ struct SoulPopulatorSpec {
      */
     uint32_t stage;
     /**
-     * Passed to `populate`; never freed.
+     * Passed to `populate` and `applies`; never freed.
      */
     void *user;
     /**
      * Populates a batch of chunks.
      */
     SoulPopulateFn populate;
+    /**
+     * Since 1.19. Chooses the worlds it runs in; null for every world.
+     */
+    SoulPopulatorAppliesFn applies;
 };
 
 /**
@@ -17647,7 +17666,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 31
+#define SOUL_WORLDS_MINOR 32
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -19601,7 +19620,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 18
+#define SOUL_SLOTS_MINOR 19
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -23121,6 +23140,7 @@ struct SoulInterop {
 #define SOUL_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
 #define SOUL_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
 #define SOUL_WORLD_CREATE_FLAG_BONUS_CHEST 128u
+#define SOUL_WORLD_CREATE_FLAG_REPLACE_GENERATOR 256u
 
 /**
  * Flags of `WorldInfo`.
@@ -23478,7 +23498,8 @@ struct SoulInterop {
 #define SOUL_HTTP_LIMITS_IDLE_SECONDS 30u
 
 /**
- * When a chunk populator runs (`PopulatorSpec::stage`), in every world: also in one of
+ * When a chunk populator runs (`PopulatorSpec::stage`), in every world it
+ * `applies` to: also in one of
  * a plugin generator, after the generator's own parts of the stage and whichever built-in
  * parts it runs.
  */

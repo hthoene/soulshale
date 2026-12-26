@@ -71,6 +71,12 @@ impl Server {
         self.open_world_with(spec, create, false)
     }
 
+    /// Whether the world `key` is loaded, loading or on its way out: its files are in use.
+    pub(super) fn has_open(&self, key: &str) -> bool {
+        self.global.world.dimensions.world_or_leaving(key).is_some()
+            || self.preparing.contains_key(key)
+    }
+
     /// [`Server::open_world`] while the server runs (plugins' `world_create`/`world_load`): a
     /// world that still searches its spawn or loads the chunks of its saved tickets does that
     /// on its own thread and is attached (and announced) in a later global phase, so the server
@@ -81,6 +87,9 @@ impl Server {
         create: bool,
     ) -> Result<WorldId, StartError> {
         let key = crate::worlds::dimension_key(&spec.name).map_err(StartError::Io)?;
+        if self.has_open(&key) {
+            (spec.refuse_open()).map_err(|e| StartError::Io(e.message().to_owned()))?;
+        }
         if let Some(id) = self.global.world.dimensions.world_or_leaving(&key) {
             // It opens again from its files.
             if self.open_after_leaving(id, spec, create) {
@@ -244,6 +253,7 @@ impl Server {
             generator: spec.generator.clone(),
             spawn: spec.spawn,
             new_world,
+            replaces: spec.replaces.clone(),
             reserved,
             lock,
         };
@@ -556,21 +566,30 @@ impl Server {
             .filter(|l| l.initialized)
             .and_then(|l| l.spawn.clone());
         let generation = self.config.world_rules(key).generation;
-        let (generator, store) = crate::generator_choice::resolve(
-            &name,
-            level_data.as_ref().and_then(|l| {
-                let copied = !VANILLA_DIMENSIONS.contains(&&*files.files);
-                l.generator(key)
-                    .or_else(|| l.generator(&files.files).filter(|_| copied))
-            }),
-            crate::generator_choice::configured(
-                &generation,
-                Some(generator),
-                crate::generator_choice::bukkit_yml(&self.dir, &name).as_deref(),
+        let stored = level_data.as_ref().and_then(|l| {
+            let copied = !VANILLA_DIMENSIONS.contains(&&*files.files);
+            l.generator(key)
+                .or_else(|| l.generator(&files.files).filter(|_| copied))
+        });
+        let configured = crate::generator_choice::configured(
+            &generation,
+            Some(generator),
+            crate::generator_choice::bukkit_yml(&self.dir, &name).as_deref(),
+        );
+        let (generator, store) = match (&opening.replaces, stored) {
+            // Where the owner switches generators, a plugin needs no takeover.
+            (Some(from), Some(stored)) if !generation.switch => {
+                let plugins = &self.global.plugin.plugins;
+                crate::generator_choice::take_over(plugins, &name, stored, configured, from)
+            }
+            (_, stored) => crate::generator_choice::resolve(
+                &name,
+                stored,
+                configured,
+                new_world,
+                generation.switch,
             ),
-            new_world,
-            generation.switch,
-        )
+        }
         .map_err(StartError::Io)?;
         Ok(Chosen {
             name,
@@ -675,6 +694,14 @@ impl Server {
             data.set_generator(key, &build.generator);
             if saved_spawn.is_some() {
                 data.write(folder).map_err(|e| StartError::io(folder, &e))?;
+            }
+            if opening.replaces.is_some() && !build.generator.replaced.is_empty() {
+                log::warn!(
+                    "World {name}: a plugin replaced its generator {} by {}: new chunks come from \
+                     the new one and may not fit at the border to the old ones",
+                    build.generator.replaced,
+                    build.generator.generator
+                );
             }
         }
         let prep = WorldPrep {

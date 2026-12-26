@@ -162,6 +162,7 @@ impl PluginFrame for Frame {
             Error::invalid(e.to_string())
         };
         if let Some(world) = global.world.dimensions.world_or_leaving(&key) {
+            spec.refuse_open()?;
             if global.world.dimensions.closing(world).is_some() {
                 self.on_server(move |server| server.open_requested(&spec, create, &key));
             }

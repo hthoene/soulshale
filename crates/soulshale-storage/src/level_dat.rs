@@ -35,6 +35,10 @@ pub struct GeneratorRecord {
     pub generator: String,
     /// `engine`: how the built-in noise generator computes (`exact`).
     pub engine: String,
+    /// `replaced`: what made chunks of the world before `generator` did: the generator a plugin
+    /// took it over from (`server` for the server's own), or `unknown` for a world from before the
+    /// choice was stored. Empty when nothing else did, or the server's owner switched it.
+    pub replaced: String,
 }
 
 /// The world spawn (`LevelData.RespawnData`).
@@ -196,6 +200,7 @@ impl LevelData {
         Some(GeneratorRecord {
             generator: text("generator").to_owned(),
             engine: text("engine").to_owned(),
+            replaced: text("replaced").to_owned(),
         })
     }
 
@@ -216,6 +221,11 @@ impl LevelData {
         };
         entry.insert("generator", record.generator.as_str());
         entry.insert("engine", record.engine.as_str());
+        if record.replaced.is_empty() {
+            entry.remove("replaced");
+        } else {
+            entry.insert("replaced", record.replaced.as_str());
+        }
         generators.insert(dimension, entry);
         own.insert(GENERATORS, generators);
         self.other.insert(SOULSHALE, own);
@@ -558,6 +568,7 @@ mod tests {
         let terra = GeneratorRecord {
             generator: "plugin:terra:overworld".to_owned(),
             engine: "exact".to_owned(),
+            replaced: "bukkit:Terra".to_owned(),
         };
         level.set_generator("minecraft:overworld", &terra);
         let again = LevelData::from_nbt(level.to_nbt());

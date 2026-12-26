@@ -126,6 +126,35 @@ pub(crate) unsafe fn in_arg<'a, T>(p: *const T) -> Result<&'a T> {
     unsafe { p.as_ref() }.ok_or_else(|| Error::invalid("a record pointer is null"))
 }
 
+/// An `In<T>` parameter whose record got more fields since its first release, when it was `first`
+/// bytes long. A plugin built before passes a shorter one, which no `&T` may point to: this is a
+/// copy, where the fields it lacks are zero.
+///
+/// # Safety
+/// `p` is null or points to a record that begins with its size and has as many readable bytes. A
+/// `T` that is zero from `first` on is valid.
+pub(crate) unsafe fn grown_arg<T: Copy>(p: *const T, first: usize) -> Result<T> {
+    if p.is_null() {
+        return Err(Error::invalid("a record pointer is null"));
+    }
+    // SAFETY: guaranteed by the caller.
+    let size = unsafe { p.cast::<u32>().read() } as usize;
+    if size < first {
+        return Err(Error::invalid("a record is too small"));
+    }
+    let mut whole = std::mem::MaybeUninit::<T>::zeroed();
+    // SAFETY: both have that many bytes; every field is the plugin's or zero, which the caller
+    // says is valid.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            p.cast::<u8>(),
+            whole.as_mut_ptr().cast::<u8>(),
+            size.min(size_of::<T>()),
+        );
+        Ok(whole.assume_init())
+    }
+}
+
 /// An `InOut<T>` parameter.
 ///
 /// # Safety
@@ -256,6 +285,29 @@ macro_rules! conv {
     (Bool, $p:ident) => {
         Ok::<_, $crate::api::Error>($p != 0)
     };
+    // The records that grew, with the first field each got later. All fields from there on may be
+    // zero. Not `GenChunk`: a plugin passes the host's own record back, which is known by its
+    // address.
+    (In<AccessEntry>, $p:ident) => { $crate::api::generate::conv!(@grown AccessEntry, expires, $p) };
+    (In<ActionSpec>, $p:ident) => { $crate::api::generate::conv!(@grown ActionSpec, data, $p) };
+    (In<BlockActionSpec>, $p:ident) => { $crate::api::generate::conv!(@grown BlockActionSpec, data, $p) };
+    (In<CallRequest>, $p:ident) => { $crate::api::generate::conv!(@grown CallRequest, flags, $p) };
+    (In<ChildPlugin>, $p:ident) => { $crate::api::generate::conv!(@grown ChildPlugin, flags, $p) };
+    (In<CommandSpec>, $p:ident) => { $crate::api::generate::conv!(@grown CommandSpec, flags, $p) };
+    (In<GeneratorSpec>, $p:ident) => { $crate::api::generate::conv!(@grown GeneratorSpec, biomes, $p) };
+    (In<MenuSpec>, $p:ident) => { $crate::api::generate::conv!(@grown MenuSpec, container, $p) };
+    (In<PacketSpec>, $p:ident) => { $crate::api::generate::conv!(@grown PacketSpec, filter, $p) };
+    (In<PopulatorSpec>, $p:ident) => { $crate::api::generate::conv!(@grown PopulatorSpec, applies, $p) };
+    (In<ProtectionQuery>, $p:ident) => { $crate::api::generate::conv!(@grown ProtectionQuery, state, $p) };
+    (In<Recipe>, $p:ident) => { $crate::api::generate::conv!(@grown Recipe, incomplete, $p) };
+    (In<Sender>, $p:ident) => { $crate::api::generate::conv!(@grown Sender, answer, $p) };
+    (In<TaskSpec>, $p:ident) => { $crate::api::generate::conv!(@grown TaskSpec, flags, $p) };
+    (In<WorldCreate>, $p:ident) => { $crate::api::generate::conv!(@grown WorldCreate, dimension_type, $p) };
+    (@grown $t:ident, $later:ident, $p:ident) => {
+        // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI), and the
+        // later fields are numbers, strings, lists and optional functions.
+        unsafe { $crate::api::generate::grown_arg::<$t>($p, std::mem::offset_of!($t, $later)) }
+    };
     (In<$t:ident>, $p:ident) => {
         // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI).
         unsafe { $crate::api::generate::in_arg($p) }
@@ -284,6 +336,16 @@ macro_rules! conv {
     };
     ($t:ident<$a:ident>, $p:ident) => {
         Ok::<_, $crate::api::Error>($p)
+    };
+}
+
+/// Lends the `value` [`conv!`] gave as the Rust type of the parameter.
+macro_rules! lent {
+    (In<$t:ident>, $value:ident) => {
+        std::borrow::Borrow::<$t>::borrow(&$value)
+    };
+    ($t:ident $(<$a:ident>)?, $value:ident) => {
+        $value
     };
 }
 
@@ -481,7 +543,8 @@ macro_rules! shim {
                 $(
                     #[allow(unused_unsafe, reason = "only some conversions read pointers")]
                     // SAFETY: the plugin's arguments are valid for the call.
-                    let $p = $crate::api::generate::conv!($pt $(< $pa >)?, $p)?;
+                    let value = $crate::api::generate::conv!($pt $(< $pa >)?, $p)?;
+                    let $p = $crate::api::generate::lent!($pt $(< $pa >)?, value);
                 )*
                 $crate::api::generate::shim!(@owner [$g $r $w $h] [$($owner)*] $first out $f ($($p),*) [$($rty $(< $rarg >)?)?] { $([$pt $(< $pa >)?])* })
             })
@@ -814,4 +877,4 @@ macro_rules! first_ty {
     };
 }
 
-pub(crate) use {conv, first_ty, host_interface, host_method, method, shim, split, traits};
+pub(crate) use {conv, first_ty, host_interface, host_method, lent, method, shim, split, traits};
