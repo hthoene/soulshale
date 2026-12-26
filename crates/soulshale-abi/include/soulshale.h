@@ -16226,7 +16226,8 @@ struct SoulCommands {
      * hidden from the sender too (`players.can_see` tells), and entities of other worlds only
      * where the command has these at hand. `status::DENIED` for a selector when the sender
      * may not use them, `status::INVALID_ARGUMENT` for another kind and for a text that does
-     * not parse or goes on after the first entry; `last_error` has the reason.
+     * not parse, goes on after the first entry or is longer than a command line may be;
+     * `last_error` has the reason.
      */
     SoulStatus (*select)(SoulContext *ctx, uint32_t kind, SoulStr text, const SoulListSink_Uuid *out);
 };

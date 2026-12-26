@@ -296,49 +296,54 @@ fn open_again(slots: &[std::sync::Arc<WorldSlot>], f: &mut dyn FnMut()) {
     }
 }
 
-/// Runs `f` with the levels `others` of the other worlds a command of this thread has at hand,
-/// also those that are open while the plugin's code runs: they are taken back until `f` returns.
-/// A world some other call uses stays out, as for the command itself.
+/// Runs `f`, which must not wait, with the levels `others` of the other worlds a command of this
+/// thread has at hand, also those that are open while the plugin's code runs: they are taken back
+/// until `f` returns. A world some other call uses stays out, as for the command itself.
+///
+/// It never waits, neither for a world nor for a lock: nobody else gets the worlds it took before
+/// it ends. So it takes only those that are this thread's to use at once, and no plugin code runs
+/// inside: the writes that wait for these worlds stay in their queues, as for a declared argument.
 pub(crate) fn with_open_levels(
     frame: &dyn crate::PluginFrame,
     others: OtherLevels<'_>,
     f: &mut dyn FnMut(OtherLevels<'_>),
 ) {
-    let open: Vec<_> = (0..others.world_count())
-        .filter(|&index| others.has(index) && others.level(index).is_none())
-        .filter_map(|index| {
-            let id = WorldId(u16::try_from(index).ok()?);
-            Some((id, slot_in(frame, u32::from(id.0))?))
-        })
-        .filter(|(_, slot)| slot.handover.is_free_here())
-        .collect();
-    take_levels(&open, others, f);
+    take_open_levels(frame, others, 0, f);
 }
 
-/// Runs `f` with the levels `others` and those of the worlds `open`.
-fn take_levels(
-    open: &[(WorldId, std::sync::Arc<WorldSlot>)],
+/// [`with_open_levels`] for the worlds from index `from` on.
+fn take_open_levels(
+    frame: &dyn crate::PluginFrame,
     others: OtherLevels<'_>,
+    from: usize,
     f: &mut dyn FnMut(OtherLevels<'_>),
 ) {
-    let Some(((id, slot), rest)) = open.split_first() else {
-        return f(others);
-    };
-    let mut ran = false;
-    let _ = slot.handover.call(true, |world, _| {
-        if slot.writes.is_pending() {
-            slot.writes.apply(world, true, None);
+    for index in from..others.world_count() {
+        if !others.has(index) || others.level(index).is_some() {
+            continue;
         }
-        let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
-        if let Some(level) = level {
-            ran = true;
-            let levels = LeftLevels::new(*id, level, others);
-            take_levels(rest, OtherLevels::new(&levels), f);
+        let Ok(id) = u16::try_from(index).map(WorldId) else {
+            break;
+        };
+        let slot = slot_in(frame, u32::from(id.0));
+        let Some(slot) = slot.filter(|slot| slot.handover.is_free_here()) else {
+            continue;
+        };
+        let mut ran = false;
+        // Not asked for whole: a call for more than what is open here would wait for an owner.
+        let _ = slot.handover.call(false, |world, _| {
+            let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
+            if let Some(level) = level {
+                ran = true;
+                let levels = LeftLevels::new(id, level, others);
+                take_open_levels(frame, OtherLevels::new(&levels), index + 1, f);
+            }
+        });
+        if ran {
+            return;
         }
-    });
-    if !ran {
-        take_levels(rest, others, f);
     }
+    f(others);
 }
 
 /// Runs `f` while this thread holds the worlds of `slots`, which it opened and reaches only

@@ -12,9 +12,11 @@
 )]
 
 use soulshale_base::{Aabb, Vec3};
-use soulshale_command::Source as _;
+use soulshale_command::argument::ParseCtx;
 use soulshale_command::error::CommandError;
+use soulshale_command::reader::StringReader;
 use soulshale_command::selector::{AdvancementCheck, EntitySelector, Filter, Order};
+use soulshale_command::{ArgValue, ArgumentType, Source as _};
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
@@ -1193,31 +1195,32 @@ pub fn optional(
 pub const NOT_ALLOWED: &str = "argument.entity.selector.not_allowed";
 
 /// Whom `text`, one name, UUID or selector, selects as an argument of several players or
-/// entities would; possibly nobody.
+/// entities would; possibly nobody. A text longer than a command line may be does not parse. No
+/// plugin code runs meanwhile.
 pub fn text(
     env: &Env<'_>,
     source: &CommandSource,
     text: &str,
     players_only: bool,
 ) -> Result<Vec<Target>, CommandError> {
-    use soulshale_command::argument::ParseCtx;
-    use soulshale_command::reader::StringReader;
-    use soulshale_command::{ArgValue, ArgumentType};
+    let commands = env.global.systems.commands();
+    let limits = commands.limits();
     let mut reader = StringReader::new(text);
+    let unknown = |reader: &StringReader<'_>| {
+        CommandError::new("command.unknown.argument", vec![]).at(reader)
+    };
+    if text.len() > limits.max_command_length {
+        return Err(unknown(&reader));
+    }
     let ty = ArgumentType::Entity {
         single: false,
         players_only,
     };
-    let parsed = {
-        let commands = env.global.systems.commands();
-        let limits = commands.limits();
-        ty.parse(&mut reader, ParseCtx { source, limits })?
-    };
-    match parsed {
+    match ty.parse(&mut reader, ParseCtx { source, limits })? {
         ArgValue::Entity(selector) if !reader.can_read() => {
             optional_unnamed(env, source, &selector)
         }
-        _ => Err(CommandError::new("command.unknown.argument", vec![]).at(&reader)),
+        _ => Err(unknown(&reader)),
     }
 }
 

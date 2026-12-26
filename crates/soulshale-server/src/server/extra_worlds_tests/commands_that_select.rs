@@ -3,7 +3,9 @@
 
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Concurrent, ConcurrentPlugin, ErrorCode, abi, event, raw, target_list};
+use soulshale_plugin_bridge::world_slots::WorldSlot;
 use soulshale_plugin_host::Switched;
+use soulshale_plugin_host::api::Subject;
 
 use super::super::player_commands::types;
 use super::*;
@@ -15,9 +17,32 @@ static FOUND: Mutex<Vec<(String, Found)>> = Mutex::new(Vec::new());
 /// What the handler of an event and a function without a command got.
 static ELSEWHERE: Mutex<Vec<Found>> = Mutex::new(Vec::new());
 
+/// The slot of the Nether.
+static NETHER: Mutex<Option<Arc<WorldSlot>>> = Mutex::new(None);
+
 const ALICE: u128 = 1;
 
 struct Picker;
+
+/// What the command selects while another thread keeps asking for the Nether, and with a write that
+/// waits there. The write's events could wait for a thread that waits for a world the selection
+/// took, so it must not apply inside.
+fn beside_a_thread(ctx: &Ctx<'_>) -> Result<Vec<Uuid>> {
+    let slot = NETHER.lock().unwrap().clone().expect("the Nether's slot");
+    let nothing = Box::new(|_: &mut dyn soulshale_plugin_host::api::World| Ok(()));
+    slot.writes.push(Subject::Any, None, Vec::new(), nothing);
+    let first = ctx.select_entities("@e[tag=mob]")?;
+    assert!(slot.writes.is_pending(), "no write applies in a selection");
+    std::thread::scope(|scope| {
+        let asks = || (0..200).all(|_| slot.handover.call(true, |_, _| ()).is_ok());
+        let other = scope.spawn(asks);
+        for _ in 0..200 {
+            assert_eq!(ctx.select_entities("@e[tag=mob]")?, first);
+        }
+        assert!(other.join().unwrap(), "the other thread gets the Nether");
+        Ok(first)
+    })
+}
 
 fn found(selected: Result<Vec<Uuid>>) -> Found {
     let mut found: Vec<u128> = selected
@@ -72,6 +97,14 @@ impl ConcurrentPlugin for Picker {
                     ctx.world(world)
                         .run_command(inv.sender(), "tag Alice add fresh")?;
                     Ok(keep(inv, found(ctx.select_players("@a[tag=fresh]"))))
+                }))
+                .then(
+                    Command::literal("beside")
+                        .executes(|_, ctx, inv| Ok(keep(inv, found(beside_a_thread(ctx))))),
+                )
+                .then(Command::literal("long").executes(|_, ctx, inv| {
+                    let text = format!("@a[tag={}]", "a".repeat(40_000));
+                    Ok(keep(inv, found(ctx.select_players(&text))))
                 }))
                 .then(Command::literal("kind").executes(|_, ctx, inv| {
                     let one =
@@ -204,6 +237,12 @@ fn select(name: &str, parallel: bool) {
     let near = typed(server, &format!("{far}@e[type=pig,distance=..5]"));
     assert_eq!(near, Some(Ok(vec![9862])));
 
+    if !parallel {
+        *NETHER.lock().unwrap() = crate::plugins::world_slot(&server.global, FAR);
+        assert_eq!(typed(server, "pick beside"), Some(Ok(vec![9862, 9863])));
+        NETHER.lock().unwrap().take();
+    }
+
     for (text, code) in [
         ("players Nobody", None),
         ("players @a[tag=none]", None),
@@ -211,6 +250,7 @@ fn select(name: &str, parallel: bool) {
         ("players @a[", Some(ErrorCode::InvalidArgument)),
         ("players Alice,Visitor", Some(ErrorCode::InvalidArgument)),
         ("players Alice Visitor", Some(ErrorCode::InvalidArgument)),
+        ("long", Some(ErrorCode::InvalidArgument)),
         ("kind", Some(ErrorCode::InvalidArgument)),
     ] {
         let answer = Some(code.map_or(Ok(Vec::new()), Err));
