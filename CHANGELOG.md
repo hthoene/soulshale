@@ -467,6 +467,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - **Structures of a data pack stay available after a failed reload.** When the zip file of a pack had
   changed and the reload failed, structures the server had not read yet were gone until the next
   start.
+- **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
+  Axiom and then moved or turned with it could show its item upside down.
 
 ## 0.1.0-beta.40
 
