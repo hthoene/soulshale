@@ -11,7 +11,6 @@ use soulshale_protocol::text::Component;
 
 use super::player_events::{is_empty, new_component};
 use crate::PluginFrame;
-use crate::player_list::PlayerEntry;
 use soulshale_server_state::WorldId;
 
 /// Paper's `AsyncPlayerSpawnLocationEvent` and Spigot's `PlayerSpawnLocationEvent`
@@ -91,11 +90,25 @@ pub fn spawn_location(
     }
 }
 
+/// A connection that ended, for [`connection_close`].
+#[derive(Clone, Copy, Debug)]
+pub struct ClosedConnection<'a> {
+    /// The player's UUID.
+    pub player: u128,
+    /// The player's name.
+    pub name: &'a str,
+    /// The remote IP address.
+    pub ip: &'a str,
+    /// Whether the player joined the game (`PLAYER_JOIN`).
+    pub joined: bool,
+}
+
 /// Paper's `PlayerConnectionCloseEvent` (`PLAYER_CONNECTION_CLOSE`): a player who joined is
-/// gone from the player list. `worlds` are the worlds the caller has lent to the handlers.
+/// gone from the player list, or a login ended before that. `worlds` are the worlds the caller has
+/// lent to the handlers.
 pub fn connection_close(
     global: &dyn PluginFrame,
-    entry: &PlayerEntry,
+    closed: &ClosedConnection<'_>,
     worlds: Option<&mut dyn GlobalWorlds>,
 ) {
     let host = &global.plugin().plugins;
@@ -104,10 +117,11 @@ pub fn connection_close(
     }
     let mut ev = GameEvent {
         kind: event::PLAYER_CONNECTION_CLOSE,
-        entity: entry.uuid.0,
+        entity: closed.player,
         entity_type: names::entity_type::PLAYER,
-        key: &entry.name,
-        text: &entry.ip,
+        key: closed.name,
+        text: closed.ip,
+        flags: u32::from(closed.joined),
         ..GameEvent::default()
     };
     match worlds {

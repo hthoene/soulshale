@@ -3895,6 +3895,14 @@ static SoulStatus conf_call_Server_show_on_console(ConfCall *c, const void *tabl
     return conf_done(c, t->show_on_console(c->plugin, a1, a2));
 }
 
+static SoulStatus conf_call_Server_report(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    uint32_t a1;
+    a1 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->report(c->plugin, a1, out));
+}
+
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
     const SoulEntities *t = (const SoulEntities *)table;
     SoulUuid a1;
@@ -7440,6 +7448,14 @@ static SoulStatus conf_call_Inventories_change_slot(ConfCall *c, const void *tab
     return conf_done(c, t->change_slot(conf_ctx(c), a1, a2, a3));
 }
 
+static SoulStatus conf_call_Inventories_open_menu_type(ConfCall *c, const void *table) {
+    const SoulInventories *t = (const SoulInventories *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulStrBuf *out = conf_strbuf(c);
+    return conf_done(c, t->open_menu_type(conf_ctx(c), a1, out));
+}
+
 static SoulStatus conf_call_MenuTargets_identity(ConfCall *c, const void *table) {
     const SoulMenuTargets *t = (const SoulMenuTargets *)table;
     SoulWorldHandle a1;
@@ -10235,6 +10251,7 @@ static const ConfFunction conf_functions[] = {
     {7, "pause_when_empty", offsetof(SoulServer, pause_when_empty), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Server_pause_when_empty},
     {7, "planned_restart", offsetof(SoulServer, planned_restart), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Server_planned_restart},
     {7, "show_on_console", offsetof(SoulServer, show_on_console), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Server_show_on_console},
+    {7, "report", offsetof(SoulServer, report), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Server_report},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},
@@ -10538,6 +10555,7 @@ static const ConfFunction conf_functions[] = {
     {14, "set_container_max_stack", offsetof(SoulInventories, set_container_max_stack), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Inventories_set_container_max_stack},
     {14, "give_outcome", offsetof(SoulInventories, give_outcome), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Inventories_give_outcome},
     {14, "change_slot", offsetof(SoulInventories, change_slot), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_STR_IN | CONF_F_STACK_IN, conf_call_Inventories_change_slot},
+    {14, "open_menu_type", offsetof(SoulInventories, open_menu_type), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_STR_OUT, conf_call_Inventories_open_menu_type},
     {15, "identity", offsetof(SoulMenuTargets, identity), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_MenuTargets_identity},
     {15, "open_target", offsetof(SoulMenuTargets, open_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_STR_IN, conf_call_MenuTargets_open_target},
     {15, "close_target", offsetof(SoulMenuTargets, close_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_MenuTargets_close_target},

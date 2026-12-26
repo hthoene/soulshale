@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+pub use soulshale_abi::server::report_kind;
 use soulshale_abi::server::{AccessEntry, ServerResources, ServerStats, access_list};
 use soulshale_abi::{Str, Uuid};
 
@@ -57,6 +58,18 @@ impl From<ServerResources> for Resources {
 /// is there a moment after the first call, the CPU use a second later.
 pub fn resources() -> Result<Resources> {
     raw::server::resources().map(Resources::from)
+}
+
+/// The latest performance report of a [`report_kind`] as JSON: the figures of `/soulshale lag`,
+/// `/soulshale profile` or `/soulshale memory`, with `schema`, `kind` and `uptime_millis`, the
+/// uptime of the server when it was made.
+///
+/// Never waits. [`report_kind::LAG`] and [`report_kind::PROFILE`] are the last finished
+/// measurement. [`report_kind::MEMORY`] is what was gathered last; when that is over ten seconds
+/// old, the call has it gathered anew for the next one. [`ErrorCode::NotFound`] while there is no
+/// report, as for the first call for the memory: ask again a moment later.
+pub fn report(kind: u32) -> Result<String> {
+    raw::server::report(kind)
 }
 
 /// The Minecraft version and the software a server runs ([`version`]).

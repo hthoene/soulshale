@@ -8643,6 +8643,12 @@ struct SoulConnectionCloseEvent {
      * Its IP address.
      */
     SoulStr address;
+    /**
+     * Since 1.98. Whether the player joined with this login (`PLAYER_JOIN`). Without it the
+     * same player can still be online through another connection. Read it only when the
+     * header's size covers it: before 1.98 the event came only for players who joined.
+     */
+    SoulBool joined;
 };
 
 /**
@@ -11948,7 +11954,7 @@ struct SoulHolder {
      */
     uint32_t kind;
     /**
-     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`).
+     * The entity (`ENTITY`) or the player (`MENU`, `OWN_MENU`, `PLAYER`).
      */
     SoulUuid entity;
     /**
@@ -15739,7 +15745,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 97
+#define SOUL_EVENTS_MINOR 98
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16808,7 +16814,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 19
+#define SOUL_SERVER_MINOR 20
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -17075,6 +17081,19 @@ struct SoulServer {
      * or written then.
      */
     SoulStatus (*show_on_console)(SoulPluginId plugin, SoulStr text, SoulStr log);
+    /**
+     * Since 1.20. The latest performance report of a `report_kind` as a JSON object:
+     * `schema` (1 now; new fields do not raise it), `kind`, `uptime_millis` (what
+     * `Server::uptime` was when it was made) and the figures the command shows.
+     *
+     * Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
+     * measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+     * that is over ten seconds old, has the server gather it anew: the first call of any
+     * plugin finds none, one a moment later does. `status::NOT_FOUND` while there is no
+     * report, `status::INVALID_ARGUMENT` for an unknown kind, `status::WRONG_PHASE`
+     * while the server does not run.
+     */
+    SoulStatus (*report)(SoulPluginId plugin, uint32_t kind, SoulStrBuf *out);
 };
 
 /**
@@ -18918,7 +18937,7 @@ struct SoulItems {
 /* Tier: common. */
 #define SOUL_INVENTORIES_NAME "soulshale.inventories"
 #define SOUL_INVENTORIES_MAJOR 1
-#define SOUL_INVENTORIES_MINOR 15
+#define SOUL_INVENTORIES_MINOR 16
 struct SoulInventories {
     uint32_t size;
     uint16_t major;
@@ -18953,7 +18972,9 @@ struct SoulInventories {
      */
     SoulStatus (*set_menu_slot)(SoulContext *ctx, SoulUuid player, uint32_t slot, SoulItemStack stack);
     /**
-     * Closes the player's open menu.
+     * Closes the player's open menu. Without one it closes the player's own inventory, as
+     * Vanilla's `closeContainer` does: the stack on the cursor and the crafting grid go back
+     * into the inventory, and what has no room there drops.
      */
     SoulStatus (*close_menu)(SoulContext *ctx, SoulUuid player);
     /**
@@ -19134,9 +19155,9 @@ struct SoulInventories {
      * slot are equal stacks, so a plugin that keeps a copy of them reads only the slots
      * whose stamp changed. `out[0..41]` are the slots of the inventory (`container.0` to
      * `35`, the armour from the feet up, the off hand), then the cursor, the 4 slots of the
-     * crafting grid and the 27 of the ender chest; `out` may be shorter. 0 for a slot that
-     * a queued write changes (read it with `slot`). `status::INVALID_ARGUMENT` for a
-     * longer `out`.
+     * crafting grid and the 27 of the ender chest (`holder::PLAYER`); `out` may be shorter.
+     * 0 for a slot that a queued write changes (read it with `slot`).
+     * `status::INVALID_ARGUMENT` for a longer `out`.
      */
     SoulStatus (*player_stamps)(SoulContext *ctx, SoulUuid player, SoulItemsMut_u64 out);
     /**
@@ -19176,6 +19197,12 @@ struct SoulInventories {
      * which such a use leaves alone. For a dead player as `set_slot`.
      */
     SoulStatus (*change_slot)(SoulContext *ctx, SoulUuid holder, SoulStr slot, SoulItemStack stack);
+    /**
+     * Since 1.16. The type of the menu the player has open, as `INVENTORY_OPEN` names it (such as
+     * `minecraft:generic_9x3`); empty without one. A client does not tell that it opened its own
+     * inventory, so that counts as none. `status::NOT_FOUND` for a player not in this world.
+     */
+    SoulStatus (*open_menu_type)(SoulContext *ctx, SoulUuid player, SoulStrBuf *out);
 };
 
 /**
@@ -22580,6 +22607,13 @@ struct SoulInterop {
 #define SOUL_SERVER_SETTING_DEFAULT_GAME_MODE 4u
 
 /**
+ * Since 1.20. The performance reports of `Server::report`.
+ */
+#define SOUL_REPORT_KIND_LAG 0u
+#define SOUL_REPORT_KIND_PROFILE 1u
+#define SOUL_REPORT_KIND_MEMORY 2u
+
+/**
  * Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only
  * players). Flags are `value_tag::BOOL`, counts `value_tag::INT`, the others
  * `value_tag::FLOAT` unless they say otherwise; `set` converts numbers. Before 1.38
@@ -23317,6 +23351,7 @@ struct SoulInterop {
 #define SOUL_HOLDER_CONTAINER 4u
 #define SOUL_HOLDER_MENU 5u
 #define SOUL_HOLDER_OWN_MENU 6u
+#define SOUL_HOLDER_PLAYER 7u
 
 /**
  * Since 1.13. What giving stacks to a player would do (`give_outcome`), as bits.

@@ -60,7 +60,7 @@ impl Owned for Mob<'_> {
 impl EntitiesRead for Mob<'_> {
     fn get(&self, _: Uuid, p: u32) -> Result<abi::Value> {
         Ok(match p {
-            prop::ANGER_END => abi::Value {
+            prop::ANGER_END | prop::PLAYER_SELECTED_SLOT => abi::Value {
                 tag: abi::value_tag::INT,
                 ..FLAG
             },
@@ -213,7 +213,7 @@ fn equipment_shows_in_the_data_before_it_applies() {
         let args = CallArgs::new(Arc::new(Server::default()));
         let set = |slot: &str, stack: abi::ItemStack| {
             let stack = args.stack(stack).expect("a stack");
-            let aspect = Aspect::Slot(MOB.to_u128(), slot.to_owned());
+            let aspect = Aspect::named(MOB.to_u128(), slot);
             wait(mob, vec![(aspect, Seen::Stack(stack))]).expect("queued");
         };
         set("armor.head", 5);
@@ -387,6 +387,93 @@ fn plugins_built_before_get_later_tags_as_floats() {
                 let is = if v.tag == FLOAT { v.f as i64 } else { v.i };
                 assert_eq!(is, 1, "1.{minor}");
             }
+        }
+    }
+}
+
+/// Every name of a slot of a player reads what waits under any other of its names, so no reader
+/// finds an item a plugin already took. Of a player's selected slot (1) and its main hand too.
+#[test]
+fn a_waiting_slot_reads_the_same_by_all_its_names() {
+    use soulshale_abi::BlockPos;
+    use soulshale_abi::inventories::{Holder, SlotContent, holder};
+
+    const OLD: abi::ItemStack = 9;
+    let holder = |kind| Holder {
+        size: abi::size_of::<Holder>(),
+        kind,
+        entity: MOB,
+        pos: BlockPos { x: 0, y: 0, z: 0 },
+        world: WORLD,
+        container: 0,
+    };
+    let names = [
+        ("enderchest.3", vec![(holder::PLAYER, 49)]),
+        ("player.cursor", vec![(holder::PLAYER, 41)]),
+        (
+            "player.crafting.2",
+            vec![(holder::PLAYER, 44), (holder::OWN_MENU, 3)],
+        ),
+        (
+            "armor.head",
+            vec![
+                (holder::PLAYER, 39),
+                (holder::ENTITY, 39),
+                (holder::OWN_MENU, 5),
+            ],
+        ),
+        (
+            "weapon.mainhand",
+            vec![
+                (holder::PLAYER, 1),
+                (holder::ENTITY, 1),
+                (holder::OWN_MENU, 37),
+            ],
+        ),
+        (
+            "inventory.0",
+            vec![
+                (holder::PLAYER, 9),
+                (holder::ENTITY, 9),
+                (holder::OWN_MENU, 9),
+            ],
+        ),
+    ];
+    for (name, numbers) in names {
+        for by_name in [true, false] {
+            in_a_call(|mob| {
+                let args = CallArgs::new(Arc::new(Server::default()));
+                let (kind, slot) = numbers[0];
+                let aspect = if by_name {
+                    Aspect::named(MOB.to_u128(), name)
+                } else {
+                    Aspect::numbered(&holder(kind), slot)
+                };
+                let empty = args.stack(abi::item_stack::EMPTY).expect("a stack");
+                wait(mob, vec![(aspect, Seen::Content(0, 0, empty))]).expect("queued");
+                let named = overlay::slot(mob, MOB, name).expect("changed");
+                assert_eq!(named.ok(), Some(abi::item_stack::EMPTY), "{name}");
+                for &(kind, slot) in &numbers {
+                    let holder = holder(kind);
+                    // The slot before it, itself and the one after it.
+                    let mut stacks = [OLD; 3];
+                    overlay::patch_slots(mob, &holder, slot - 1, &mut stacks).expect("slots");
+                    let only = [OLD, abi::item_stack::EMPTY, OLD];
+                    assert_eq!(stacks, only, "{name} as {kind}/{slot}");
+                    let mut contents = [SlotContent {
+                        item: 1,
+                        count: 2,
+                        stack: OLD,
+                    }; 3];
+                    overlay::patch_contents(mob, &holder, slot - 1, &mut contents)
+                        .expect("contents");
+                    let read = contents.map(|c| (c.item, c.count, c.stack));
+                    let old = (1, 2, OLD);
+                    let only = [old, (0, 0, abi::item_stack::EMPTY), old];
+                    assert_eq!(read, only, "{name} as {kind}/{slot}");
+                }
+                assert_eq!(overlay::cursor(mob, MOB).is_some(), name == "player.cursor");
+            });
         }
     }
 }

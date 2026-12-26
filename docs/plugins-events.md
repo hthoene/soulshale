@@ -470,6 +470,31 @@ at its usual place. A player that a handler kicks respawns first and leaves then
 through the exit portal without the credits is no respawn for the client: `event::PlayerTeleport`
 and `event::PlayerChangeWorld` follow instead of `event::PlayerRespawn`.
 
+## Logins that end before the join
+
+A plugin that prepares something in `event::PlayerPreLogin`, such as a player's data or world, can
+let go of it in `event::PlayerConnectionClose`. Since events 1.98 it comes for every login that passed
+`PlayerPreLogin`, also when the player never joins: the client goes away while it is configured or loads
+resource packs, or the server or a plugin refuses it.
+
+```rust
+load.on::<event::PlayerConnectionClose>().handle(|this, _, e| {
+    if !e.joined() {
+        this.release_prepared(e.player());
+    }
+    Ok(())
+})?;
+```
+
+- **Once per login.** `e.joined()` tells whether the player joined with it.
+- **Without `joined` the player can still be online** through another connection: a second login of a
+  player in the game may break off as well. Do not take the event as the end of the player then.
+- **A login refused in `PlayerPreLogin` has none:** it did not pass. A handler that prepares something
+  there runs last (`Priority::MONITOR`) and looks whether the event is cancelled.
+- When the server stops, the plugins are turned off before the connections end: clean up in `disable`.
+- A player the server sends back to its configuration leaves the game (`event::PlayerLeave`), but its
+  connection goes on. The event comes when that ends.
+
 ## Setting a respawn point
 
 `event::PlayerSpawnChange` asks before a player's respawn point is set. Since events 1.81 it also
