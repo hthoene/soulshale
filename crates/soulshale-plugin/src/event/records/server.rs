@@ -750,3 +750,40 @@ impl<'a> ServerLogEvent<'a> {
         self.raw.dropped
     }
 }
+
+///  `PLAYERS_SAVED`. Since 1.97.
+///
+/// The record of [`PlayersSaved`](super::super::PlayersSaved).
+#[derive(Debug)]
+pub struct PlayersSavedEvent<'a> {
+    raw: &'a mut abi::events::PlayersSavedEvent,
+}
+
+impl<'a> Event<'a> for PlayersSavedEvent<'a> {
+    type Raw = abi::events::PlayersSavedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PlayersSavedEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PlayersSavedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PlayersSavedEvent {
+        self.raw
+    }
+
+    ///  Every number `players.save_soon` returned up to this one is done: that state or a
+    ///  newer one is on disk. Numbers may be left out, so compare with `>=`.
+    pub fn upto(&self) -> u64 {
+        self.raw.upto
+    }
+}

@@ -623,6 +623,49 @@ load.on::<event::ServerLog>().handle(|this, _ctx, e| {
 
 While no handler is armed the logger looks at one flag and copies nothing.
 
+## Know when a player is saved
+
+A shop that takes items may only pay once they are gone from the disk as well. Otherwise a crash gives
+them back, and the money stays. `Player::save_soon` (players 1.36) saves soon without holding up the
+game, and `event::PlayersSaved` (events 1.97) tells when it is done:
+
+```rust
+// The items go, and a mark is set in the player's persistent data. Then:
+let number = player.save_soon()?;
+this.waiting.lock().insert(number, sale);
+
+// In `load`:
+load.on::<event::PlayersSaved>().handle(|this, _ctx, e| {
+    // Every sale up to this number is on disk.
+    this.pay_up_to(e.upto());
+    Ok(())
+})?;
+```
+
+- **Compare with `>=`.** The event tells the newest number that is done, and numbers may be left out.
+  Every plugin gets the event, also for the calls of others.
+- **All worlds and players are saved together,** as they are at one moment. An item that went from a
+  chest to the player is in one of the two, never in both.
+- **At most once a second** for all plugins together. Calls in between share the next save, so a call
+  per sale is fine. While nobody calls it, it costs nothing.
+- **`/save-off`** does not stop it.
+- **When the disk refuses the write,** no event comes. The server tries again, at first after two
+  seconds and later every 32, and a later number answers for this one.
+- **From a thread of your own** the event may come before `save_soon` returns. Keep the highest `upto`
+  and compare a new number with it as well.
+- **Not included:** statistics, advancements, the saved data of worlds, and changes that still wait
+  for their turn in another world or in a task.
+
+**After a stop or a crash** the numbers start again from 1, and no event comes for the old ones. A
+stop saves everything. After a crash the sale may be on disk or not. So write a note to your own file
+before the sale and set a mark with it in the player's persistent data. At the next start, or when the
+player joins, compare both.
+
+If a plugin stores the players ([player data store](plugins-providers.md#player-data-store)), there is
+no save at one moment. Every world and player is saved on its own, and the event comes once the worlds
+are written and the store took the players. A crash before the event can then leave an item twice or
+not at all; after the event it is in one place.
+
 ## Click callbacks
 
 `soulshale_plugin::click_callback(uses, ttl_seconds, player, f)` (players 1.22, Paper's

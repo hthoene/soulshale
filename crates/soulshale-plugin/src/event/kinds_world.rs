@@ -1003,3 +1003,17 @@ impl EventKind for ServerLog {
     const KIND: u32 = abi::events::event::SERVER_LOG;
     type Event<'a> = ServerLogEvent<'a>;
 }
+
+///  Since 1.97. A save plugins asked for with
+///  `Players::save_soon` is on disk
+///  (`PlayersSavedEvent`); not cancellable. Every
+///  plugin gets it, also for the calls of others. Runs on the global owner between the
+///  ticks, soon after the save was written. None comes for a save that failed, and
+///  none at the server's stop.
+#[derive(Debug)]
+pub enum PlayersSaved {}
+
+impl EventKind for PlayersSaved {
+    const KIND: u32 = abi::events::event::PLAYERS_SAVED;
+    type Event<'a> = PlayersSavedEvent<'a>;
+}

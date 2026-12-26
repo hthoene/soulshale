@@ -12,7 +12,11 @@ use soulshale_storage::player_data::PlayerDataStore;
 
 /// A server that saves only when asked, with a chest in the overworld and in the world `Gone`,
 /// a diamond in the one of `with_diamond`, and all of it on the disk.
-fn prepared(name: &str, toml: &str, with_diamond: usize) -> (PathBuf, Server, WorldHandle) {
+pub(super) fn prepared(
+    name: &str,
+    toml: &str,
+    with_diamond: usize,
+) -> (PathBuf, Server, WorldHandle) {
     let (dir, mut server) = start(name, toml);
     server.set_pause_when_empty(0);
     server.run_console_command("save-off");

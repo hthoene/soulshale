@@ -1094,6 +1094,7 @@ const WORLDLESS: &[u32] = &[
     ev::event::WHITELIST_CHANGE,
     // Of the server, fired by the global owner.
     ev::event::RESOURCES_RELOADED,
+    ev::event::PLAYERS_SAVED,
     ev::event::SERVER_RESTART_SCHEDULE,
     ev::event::SERVER_RESTART_CANCEL,
     ev::event::SERVER_BACKUP_START,

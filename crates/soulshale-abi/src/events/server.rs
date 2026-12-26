@@ -214,6 +214,14 @@ decl! {
             /// How many lines for this plugin did not fit since its last batch.
             pub dropped: u32,
         }
+        /// `PLAYERS_SAVED`. Since 1.97.
+        pub struct PlayersSavedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// Every number `players.save_soon` returned up to this one is done: that state or a
+            /// newer one is on disk. Numbers may be left out, so compare with `>=`.
+            pub upto: u64,
+        }
         /// `RESOURCES_RELOADED`. Since 1.30.
         pub struct ReloadEvent {
             /// Header (not cancellable).

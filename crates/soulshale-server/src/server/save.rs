@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FileWriter, Server, ServerHandle, lent::LentWorlds};
+use soulshale_abi::events::event;
 use soulshale_base::jcast;
 use soulshale_config::VanillaOr;
 use soulshale_platform::time::{Duration, Instant};
@@ -55,6 +56,16 @@ pub(super) struct WaitingSaves {
     next: Option<Instant>,
     /// The ticks the next cut has waited for commands ([`COMMAND_WAIT`]).
     for_commands: u32,
+}
+
+/// The save points plugins asked for ([`soulshale_storage::save_points::SavePoints`]) as the
+/// global owner sees them.
+#[derive(Default)]
+pub(super) struct AskedSaves {
+    /// When the last one began.
+    began: Option<Instant>,
+    /// The newest one plugins were told of.
+    told: u64,
 }
 
 impl WaitingSaves {
@@ -240,6 +251,8 @@ impl Server {
     fn publish_for(&mut self, mut waiting: Vec<WaitingSave>) {
         let writer = self.global.world.level.writer().clone();
         let global = Arc::clone(&self.global);
+        let players = self.player_store.clone();
+        let fence = Arc::clone(&self.factory.save_fence);
         let may_wait = self.waiting_saves.for_commands < COMMAND_WAIT;
         let mut worlds = LentWorlds::new(self);
         // The world threads have run the commands sent to them before.
@@ -251,14 +264,19 @@ impl Server {
         }
         // Rare: the previous cut is still being written (a save right after it).
         worlds.wait_for_fence();
+        let asked = writer.journal().and_then(|_| writer.save_points().begin());
         let (begun, ready) = worlds.begin_group();
         if let Err(why) = ready {
             worlds.finish_group(&begun);
+            if asked.is_some() {
+                writer.save_points().put_off();
+            }
             if let Some(j) = writer.journal() {
                 j.not_ready();
                 j.request();
             }
             drop(worlds);
+            self.asked_began(asked);
             self.waiting_saves.for_commands = 0;
             self.wait_for_cut(waiting, why);
             return;
@@ -266,12 +284,26 @@ impl Server {
         for at_cut in waiting.iter_mut().filter_map(|save| save.at_cut.take()) {
             at_cut(&mut worlds);
         }
+        let answer = asked.map(|number| {
+            let health = writer.health().clone();
+            let points = Arc::clone(writer.save_points());
+            move |ok: bool| {
+                // The cut goes on without what cannot be saved.
+                let encoded = !fence.take_failed();
+                let whole = encoded && health.unwritten() == 0 && !players.any_waits();
+                points.ended(number, ok && whole);
+            }
+        });
         worlds.publish_group(&begun, None, move |ok| {
+            if let Some(answer) = answer {
+                answer(ok);
+            }
             for save in waiting {
                 (save.done)(written(ok));
             }
         });
         drop(worlds);
+        self.asked_began(asked);
         self.waiting_saves.for_commands = 0;
         self.pending_world_saves.clear();
     }
@@ -316,6 +348,7 @@ impl Server {
 
     pub(super) fn commit_transfers(&mut self, advanced: bool) {
         self.tell_unsaved();
+        self.tell_asked();
         // The previous cut is still being written; requests wait for it.
         if self.factory.save_fence.holding() {
             return;
@@ -324,6 +357,7 @@ impl Server {
         self.retry_waiting_saves();
         let level = &self.global.world.level;
         let Some(j) = level.writer().journal() else {
+            self.save_asked_apart();
             return;
         };
         // A save that still waits for its moment is tried again by itself.
@@ -336,6 +370,11 @@ impl Server {
                     journal.request_explicit();
                 }
             })));
+            return;
+        }
+        if self.waiting_saves.saves.is_empty() && !j.paused() && self.asked_due() {
+            j.take_request();
+            self.publish_worlds(None);
             return;
         }
         if !level.auto_save.load(Ordering::Relaxed) {
@@ -351,6 +390,54 @@ impl Server {
             self.publish_worlds(None);
         } else if advanced && pre_round_due(self.tick_count, interval) {
             self.start_pre_rounds();
+        }
+    }
+
+    /// Whether a save point plugins asked for begins now.
+    fn asked_due(&self) -> bool {
+        let points = self.global.world.level.writer().save_points();
+        points.wanted()
+            && self.asked_saves.began.is_none_or(|began| {
+                soulshale_platform::time::now().saturating_duration_since(began) >= points.pause()
+            })
+    }
+
+    /// A save began, with its number if plugins wait for it.
+    fn asked_began(&mut self, number: Option<u64>) {
+        if number.is_some() {
+            self.asked_saves.began = Some(soulshale_platform::time::now());
+        }
+    }
+
+    /// Without the journal (a plugin stores the players or the chunks) there is no joint save:
+    /// every world and its players are saved, and each store answers for what it took.
+    fn save_asked_apart(&mut self) {
+        if !self.asked_due() {
+            return;
+        }
+        let points = Arc::clone(self.global.world.level.writer().save_points());
+        let Some(number) = points.begin() else {
+            return;
+        };
+        self.asked_began(Some(number));
+        let players = self.player_store.clone();
+        self.save_everything(
+            false,
+            true,
+            Some(Box::new(move |saved| {
+                points.ended(number, saved.is_ok() && !players.any_waits());
+            })),
+        );
+    }
+
+    /// Tells plugins once of the save points that are on disk (`PLAYERS_SAVED`).
+    fn tell_asked(&mut self) {
+        let upto = self.global.world.level.writer().save_points().on_disk();
+        if upto > self.asked_saves.told {
+            self.asked_saves.told = upto;
+            if self.global.plugin.plugins.wants(event::PLAYERS_SAVED) {
+                self.fire_global(|plugins| plugins.players_saved(upto));
+            }
         }
     }
 

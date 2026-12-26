@@ -14,7 +14,7 @@ use soulshale_storage::player_data::{PlayerFiles, PlayerRecordStore as _};
 use super::*;
 
 const PLAYER: u128 = 0x2578;
-const GLASS_AT: soulshale_base::BlockPos = soulshale_base::BlockPos::new(24, 100, 8);
+pub(super) const GLASS_AT: soulshale_base::BlockPos = soulshale_base::BlockPos::new(24, 100, 8);
 
 /// Changes the world in its `disable`, which then never returns.
 struct Stuck<const EXCLUSIVE: bool>;
@@ -92,7 +92,7 @@ fn manifest(id: &str) -> String {
     )
 }
 
-fn on_overworld<T>(server: &mut Server, run: impl FnOnce(&mut ServerWorld) -> T) -> T {
+pub(super) fn on_overworld<T>(server: &mut Server, run: impl FnOnce(&mut ServerWorld) -> T) -> T {
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
     let world = worlds.world(0).unwrap();
@@ -101,7 +101,7 @@ fn on_overworld<T>(server: &mut Server, run: impl FnOnce(&mut ServerWorld) -> T)
 }
 
 /// A player with 7 levels no save has seen yet.
-fn play(server: &mut Server) {
+pub(super) fn play(server: &mut Server) {
     // Kept open: the player stays until the server stops.
     std::mem::forget(server.join_unread("Player", PLAYER, None, 2));
     let deadline = Instant::now() + WAIT;
@@ -124,7 +124,7 @@ fn saved_level(files: &Path) -> Option<i64> {
 
 /// Whether the glass is in the world's files. The stopped server's thread still has the folder
 /// locked, so a copy of it is opened.
-fn glass_is_saved(dir: &Path) -> bool {
+pub(super) fn glass_is_saved(dir: &Path) -> bool {
     fn copy(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for entry in fs::read_dir(from).unwrap().map(std::result::Result::unwrap) {

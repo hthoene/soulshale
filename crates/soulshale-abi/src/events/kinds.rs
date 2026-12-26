@@ -1027,6 +1027,13 @@ decl! {
             /// [`Events::subscribe`](crate::events::Events::subscribe) answers
             /// [`crate::status::ERROR`] when the thread cannot start.
             SERVER_LOG = 0xA11,
+            /// Since 1.97. A save plugins asked for with
+            /// [`Players::save_soon`](crate::players::Players::save_soon) is on disk
+            /// ([`PlayersSavedEvent`](crate::events::PlayersSavedEvent)); not cancellable. Every
+            /// plugin gets it, also for the calls of others. Runs on the global owner between the
+            /// ticks, soon after the save was written. None comes for a save that failed, and
+            /// none at the server's stop.
+            PLAYERS_SAVED = 0xA12,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

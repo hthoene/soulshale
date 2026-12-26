@@ -71,6 +71,8 @@ impl Encoding {
 pub struct SaveFence {
     holding: AtomicBool,
     in_flight: AtomicUsize,
+    /// A chunk could not be encoded since [`SaveFence::take_failed`].
+    failed: AtomicBool,
     /// The worlds with chunks left out of their saves, how many and why; told to the owner.
     left_out: Mutex<FxHashMap<String, (usize, String)>>,
     left_out_changed: AtomicBool,
@@ -107,6 +109,12 @@ impl SaveFence {
         self.holding.load(Ordering::Acquire)
     }
 
+    /// Whether a chunk could not be encoded since the last call. Known once the records are
+    /// [drained](SaveFence::drained), before the worlds take the job's result.
+    pub fn take_failed(&self) -> bool {
+        self.failed.swap(false, Ordering::AcqRel)
+    }
+
     /// Whether every started encode job has submitted its records.
     pub fn drained(&self) -> bool {
         self.in_flight.load(Ordering::Acquire) == 0
@@ -139,7 +147,9 @@ fn run_waiting(waiting: &Waiting) {
         .unwrap_or_else(PoisonError::into_inner)
         .take();
     if let Some((job, counted)) = job {
-        job.run();
+        if !job.run() {
+            counted.0.failed.store(true, Ordering::Release);
+        }
         drop(counted);
     }
 }
@@ -732,7 +742,8 @@ fn attempt<T>(encode: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
 }
 
 impl EncodeJob {
-    fn run(self) {
+    /// Encodes and submits; whether every record could be.
+    fn run(self) -> bool {
         let EncodeJob {
             batch,
             submitted,
@@ -828,12 +839,14 @@ impl EncodeJob {
                 store.submit(token, ops, Priority::Background, inbox);
             }
         }
+        let whole = errors.is_empty();
         tx.send(Done::Encoded {
             round,
             chunks: batch,
             errors,
             failed,
         });
+        whole
     }
 }
 
