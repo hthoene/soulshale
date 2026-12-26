@@ -89,32 +89,6 @@ pub(super) unsafe fn str_of<'a>(s: Str) -> Option<&'a str> {
     unsafe { s.to_str() }
 }
 
-/// The lowest Y and the height of a dimension type (`min_y`, `height`), Vanilla's without the
-/// registry.
-fn bounds(global: &dyn PluginFrame, kind: &str) -> (i32, u32) {
-    let json: Option<serde_json::Value> = global
-        .parts()
-        .systems
-        .packs
-        .loaded()
-        .and_then(|p| p.registry(names::registry::DIMENSION_TYPE))
-        .and_then(|r| r.get(kind))
-        .and_then(|e| serde_json::from_str(e.json.get()).ok());
-    let field = |key: &str| json.as_ref()?.get(key)?.as_i64();
-    let vanilla = match kind {
-        names::dimension_type::THE_NETHER | names::dimension_type::THE_END => (0, 256),
-        _ => (-64, 384),
-    };
-    (
-        field("min_y")
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(vanilla.0),
-        field("height")
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(vanilla.1),
-    )
-}
-
 fn feature_blocks(
     placed: Vec<(soulshale_base::BlockPos, soulshale_data::block::BlockState)>,
     out: &mut dyn FnMut(&FeatureBlock),
@@ -220,7 +194,9 @@ impl WorldsGlobal for Services {
         if global.parts().world.level.separate_values() {
             flags |= world_flag::SEPARATE_VALUES;
         }
-        let (min_y, height) = bounds(&*global, kind);
+        let facts = dims
+            .facts(id)
+            .ok_or_else(|| Error::not_found("no such world"))?;
         // A plugin's dimension (not `minecraft:`) lives in the default world's dimension folder,
         // also when it belongs to the default world: Paper's World.getWorldFolder (#763).
         let key_dir = dims
@@ -259,8 +235,8 @@ impl WorldsGlobal for Services {
             seed: dims.seed(id).unwrap_or(0),
             dimension: Str::new(dims.name(id).unwrap_or_default()),
             folder: Str::new(key_dir.as_deref().or(folder).unwrap_or(&self.level_name)),
-            min_y,
-            height,
+            min_y: facts.min_y,
+            height: facts.height,
             dimension_type: Str::new(kind),
             dimension_dir: Str::new(&dimension_dir),
             uid: Uuid::from_u128(dims.uid(id)),

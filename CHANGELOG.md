@@ -62,6 +62,9 @@ version shows its section.
   that were already upgraded these chunks load again, with every block in its place.
 - **Large explosions take less time when a plugin checks their blocks**, for example to protect builds.
   The same goes for pistons, sponges and new portals that plugins listen to.
+- **Large building edits of plugins take less time**, most of all where no player is nearby: the server
+  no longer collects blocks to send that nobody gets. A plugin that asks for the height of a world gets
+  its answer much faster, too.
 
 ### Worlds and chunks for plugins
 

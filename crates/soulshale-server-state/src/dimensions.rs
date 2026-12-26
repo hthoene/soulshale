@@ -970,6 +970,12 @@ fn environment_facts(
     let field = |key: &str| json.get(key);
     let attribute = |name: &str| field("attributes").and_then(|a| a.get(name));
     let int = |v: &Value| v.as_i64().and_then(|v| i32::try_from(v).ok());
+    // Without them: the values of Vanilla's type of this key.
+    facts.min_y = field("min_y").and_then(int).unwrap_or(facts.min_y);
+    facts.height = field("height")
+        .and_then(Value::as_i64)
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(facts.height);
     facts.has_sky_light = field("has_skylight")
         .and_then(Value::as_bool)
         .unwrap_or(false);
@@ -1037,6 +1043,8 @@ fn environment_facts(
 /// The environment of Vanilla's dimension types, for servers without data packs.
 fn vanilla_environment(kind: &str) -> DimensionFacts {
     let overworld = DimensionFacts {
+        min_y: -64,
+        height: 384,
         coordinate_scale: 1.0,
         logical_height: 384,
         has_ceiling: false,
@@ -1058,6 +1066,8 @@ fn vanilla_environment(kind: &str) -> DimensionFacts {
     };
     match kind {
         names::dimension::THE_NETHER => DimensionFacts {
+            min_y: 0,
+            height: 256,
             has_sky_light: false,
             has_fixed_time: true,
             ambient_light: 0.1,
@@ -1071,6 +1081,8 @@ fn vanilla_environment(kind: &str) -> DimensionFacts {
             ..overworld
         },
         names::dimension::THE_END => DimensionFacts {
+            min_y: 0,
+            height: 256,
             has_fixed_time: true,
             ambient_light: 0.25,
             monster_light_test: (15, 15),
@@ -1224,6 +1236,26 @@ mod tests {
         assert_eq!(dims.logical_height_of("minecraft:the_end"), 256);
         register(&dims, "caves", "the_nether").unwrap();
         assert_eq!(dims.logical_height_of("minecraft:caves"), 128);
+    }
+
+    /// The build limits are those of the dimension type, also of a data pack's; what it lacks and
+    /// types without data packs have Vanilla's values.
+    #[test]
+    fn build_limits_by_dimension_type() {
+        let limits = |kind: &str, json: Option<Value>| {
+            let facts = environment_facts(None, kind, json.as_ref());
+            (facts.min_y, facts.height)
+        };
+        let deep = serde_json::json!({"min_y": -128, "height": 512});
+        assert_eq!(limits("example:deep", Some(deep.clone())), (-128, 512));
+        assert_eq!(limits("minecraft:the_nether", Some(deep)), (-128, 512));
+        let bad = serde_json::json!({"min_y": "low", "height": -16});
+        for json in [None, Some(serde_json::json!({})), Some(bad)] {
+            assert_eq!(limits("minecraft:overworld", json.clone()), (-64, 384));
+            assert_eq!(limits("minecraft:the_nether", json.clone()), (0, 256));
+            assert_eq!(limits("minecraft:the_end", json.clone()), (0, 256));
+            assert_eq!(limits("example:unknown", json), (-64, 384));
+        }
     }
 
     /// A world publishes its players only once a broadcast asked, and forgets them unloaded.
