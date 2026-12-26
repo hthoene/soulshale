@@ -50,6 +50,7 @@ pub mod save_points;
 pub mod saved_data;
 pub mod service;
 mod set_aside;
+pub mod stored_heights;
 pub mod swr;
 pub mod trim;
 pub mod unreadable;

@@ -553,6 +553,8 @@ flowchart TD
   A wait for chunks names no thread, so a chunk job that needs a lock looks whether the waits of the
   lock's holder end at such a wait (`jobs.rs`), of whatever world: that world's jobs may be queued
   behind this one. The holder then runs the job's `STRUCTURE_GENERATE` handler nested in its call.
+  On a worker at the lowered priority the event's handlers run on a thread at the normal one
+  (`Compute::at_normal_priority`), so a worker without a core never holds a plugin's lock.
   Populators and generators need no lock, and the other world events do not run in chunk jobs.
   If the handler cannot run nested either, the job gives up its step (`slots::give_up_step`): the
   chunks stay as they were before it and the step runs again later, so no structure is placed

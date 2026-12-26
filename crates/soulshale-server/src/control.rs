@@ -294,7 +294,8 @@ impl Server {
     }
 
     fn control_backup(&mut self, name: Option<String>, reply: ControlReply) {
-        self.start_backup_then(
+        // One that does not start answers through its callback too.
+        let _ = self.start_backup_then(
             name,
             Some(Box::new(move |archive| {
                 reply(match archive {
@@ -310,7 +311,7 @@ impl Server {
     fn control_export(&mut self, path: PathBuf, reply: ControlReply) {
         let zip = self.config().server.backup.format == soulshale_config::BackupFormat::Zip;
         let level = self.config().server.backup.compression_level;
-        self.start_backup_then(
+        let _ = self.start_backup_then(
             Some(format!("export-{}", soulshale_platform::process::id())),
             Some(Box::new(move |archive| {
                 let moved = archive.and_then(|backup| {

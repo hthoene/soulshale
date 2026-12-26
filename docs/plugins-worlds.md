@@ -66,6 +66,16 @@ take the new one from `event::WorldLoad`.
 - `World::tick_time` (`soulshale.worlds` 1.31) tells which world takes the time of the ticks: the mean
   milliseconds of its last 100 ticks, 0 while nobody and nothing is in it. Worlds can tick at the same
   time, so the values do not add up to the server's `mspt`.
+- `World::generators` (`soulshale.worlds` 1.34) lists the generators plugins registered by name, each
+  with its plugin and as `NewWorld::generator` takes it (`plugin:<name>`), for example to offer them
+  for a new world. Ask in `enable` or later; those of a disabled plugin are not in it.
+- `NewWorld::spawn_pitch` (`soulshale.worlds` 1.34) gives the spawn of a new world its pitch beside the
+  yaw of `spawn`.
+- `World::last_save` (`soulshale.worlds` 1.34) is the time of the last save that is on the disk as a
+  whole: what the world's chunks and entities were then survives a crash. There is none before the
+  first save since the world was loaded. A save that still runs or failed does not count. Without
+  changes there is no new save, so an old time does not mean that something is missing. **Players are
+  saved separately**: `event::PlayersSaved` tells of them.
 - A handle belongs to one load of a world. Old handles are refused, also when another world got the
   place of an unloaded one.
 

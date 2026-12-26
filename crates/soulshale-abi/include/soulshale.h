@@ -323,6 +323,7 @@ typedef struct SoulContextGoalSpec SoulContextGoalSpec;
 typedef struct SoulGoalInfo SoulGoalInfo;
 typedef struct SoulPathPoint SoulPathPoint;
 typedef struct SoulWorldCreate SoulWorldCreate;
+typedef struct SoulGeneratorEntry SoulGeneratorEntry;
 typedef struct SoulWorldInfo SoulWorldInfo;
 typedef struct SoulWeatherInfo SoulWeatherInfo;
 typedef struct SoulBorderInfo SoulBorderInfo;
@@ -762,6 +763,9 @@ typedef struct SoulListSink_GenDensity { uint32_t size; void *state; void (*push
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_GenFeatureRule { uint32_t size; void *state; void (*push)(void *state, const SoulGenFeatureRule *item); } SoulListSink_GenFeatureRule;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_GeneratorEntry { uint32_t size; void *state; void (*push)(void *state, const SoulGeneratorEntry *item); } SoulListSink_GeneratorEntry;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_GoalInfo { uint32_t size; void *state; void (*push)(void *state, const SoulGoalInfo *item); } SoulListSink_GoalInfo;
@@ -11270,6 +11274,32 @@ struct SoulWorldCreate {
      * no plugin registered it, is replaced.
      */
     SoulStr replaces;
+    /**
+     * Since 1.34. The spawn's pitch in degrees with `world_create_flag::SPAWN`: -90 looks
+     * up, 90 down, and what is beyond counts as the nearer of them.
+     */
+    float spawn_pitch;
+};
+
+/**
+ * Since 1.34. A generator a plugin registered by name (`generators`).
+ */
+struct SoulGeneratorEntry {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The id of the plugin that registered it.
+     */
+    SoulStr plugin;
+    /**
+     * Its full name as `WorldCreate::generator` takes it: `plugin:<name>`, to which
+     * `:<id>` may be added. The Open Bukkit Layer's is `plugin:bukkit`, which makes a world
+     * only with the name of a Bukkit plugin that has a generator:
+     * `plugin:bukkit:<Plugin>[:<id>]`, for short `bukkit:<Plugin>[:<id>]`.
+     */
+    SoulStr name;
 };
 
 /**
@@ -17820,7 +17850,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 33
+#define SOUL_WORLDS_MINOR 34
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18261,6 +18291,26 @@ struct SoulWorlds {
      * `status::NOT_FOUND` for a world that is not loaded.
      */
     SoulStatus (*tick_time)(SoulPluginId plugin, SoulWorldHandle world, double *out);
+    /**
+     * Since 1.34. The generators plugins registered by name (`slots.register_generator`), in
+     * the order they came. Those of a disabled plugin are not in it. A plugin that loads later
+     * can add more: ask in `enable` or later.
+     */
+    SoulStatus (*generators)(SoulPluginId plugin, const SoulListSink_GeneratorEntry *out);
+    /**
+     * Since 1.34. The time of the last save of the loaded world `world` that is on the disk as a
+     * whole, in milliseconds since the Unix epoch; 0 for none since the world was loaded. What
+     * its chunks and entities were at that time survives a crash of the server.
+     *
+     * It is the time the save took the world, not the one its last file was written. A save
+     * that still runs or failed does not count, nor one that had to leave out a chunk of any
+     * world. The server also saves on its own, as `storage.commit-interval` says, but only
+     * when something changed: an old time does not mean that changes are missing. The players
+     * are saved separately (`PLAYERS_SAVED`).
+     *
+     * `status::NOT_FOUND` for a world that is not loaded.
+     */
+    SoulStatus (*last_save)(SoulPluginId plugin, SoulWorldHandle world, int64_t *out);
 };
 
 /**

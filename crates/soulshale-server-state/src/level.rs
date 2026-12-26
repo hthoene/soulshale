@@ -518,6 +518,22 @@ impl LevelState {
     /// Queues the writes of `level.dat`, the main world's clocks, rules and weather and of
     /// every registered world-wide saved data (Vanilla saves these also with `/save-off`).
     pub fn save(&self) {
+        self.save_main_values();
+        for (id, data) in self.maps.take_dirty() {
+            self.data.write(&id, data);
+        }
+        self.data.save();
+        self.save_level_dat();
+    }
+
+    /// Queues the writes of `level.dat` and the main world's clocks, rules and weather ahead of a
+    /// joint cut of the chunks and players: after a crash they are no older than those.
+    pub fn save_with_cut(&self) {
+        self.save_main_values();
+        self.save_level_dat();
+    }
+
+    fn save_main_values(&self) {
         let improved = improved_minecarts(&lock(&self.level_data));
         for (id, data) in world_values::merged(&self.values, &self.loaded, improved) {
             if let Some(per_world) = &self.per_world {
@@ -533,11 +549,6 @@ impl LevelState {
             self.overrides(&self.values, self.separate.is_some(), spawn)
                 .write(per_world);
         }
-        for (id, data) in self.maps.take_dirty() {
-            self.data.write(&id, data);
-        }
-        self.data.save();
-        self.save_level_dat();
     }
 
     /// The generator choice `level.dat` stores for `dimension`.

@@ -165,8 +165,8 @@ pub struct WorldCreator<'a> {
     pub generator_settings: &'a str,
     /// The dimension type key of a new world (a data pack's); empty for the environment's.
     pub dimension_type: &'a str,
-    /// The spawn of a new world instead of the search (position, yaw).
-    pub spawn: Option<([f64; 3], f32)>,
+    /// The spawn of a new world instead of the search (position, yaw and pitch).
+    pub spawn: Option<([f64; 3], [f32; 2])>,
     /// The world type a plugin generator's built-in parts are (`flat`, `amplified`,
     /// `large_biomes`); empty for `normal`.
     pub base: &'a str,

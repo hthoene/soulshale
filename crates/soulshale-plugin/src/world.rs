@@ -22,6 +22,16 @@ use crate::value::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct World(pub WorldHandle);
 
+/// A generator a plugin registered by name ([`World::generators`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisteredGenerator {
+    /// Its full name, to which `:<id>` may be added: `plugin:<name>`. `plugin:bukkit` is the one of
+    /// the Open Bukkit Layer, which needs the name of a Bukkit plugin: `bukkit:<Plugin>[:<id>]`.
+    pub name: String,
+    /// The id of its plugin.
+    pub plugin: String,
+}
+
 impl World {
     /// Every loaded world.
     pub fn all() -> Result<Vec<World>> {
@@ -156,6 +166,30 @@ impl World {
     /// the values do not add up to the server's `mspt`. Since `soulshale.worlds` 1.31.
     pub fn tick_time(&self) -> Result<f64> {
         raw::worlds::tick_time(self.0)
+    }
+
+    /// The time of its last save that is on the disk as a whole, in milliseconds since the Unix
+    /// epoch; `None` for none since it was loaded. What its chunks and entities were then survives
+    /// a crash of the server. A save that still runs or failed does not count, and without changes
+    /// the server does not save again, so an old time does not mean that changes are missing.
+    /// Players are saved separately ([`event::PlayersSaved`](crate::event::PlayersSaved)). Since
+    /// `soulshale.worlds` 1.34.
+    pub fn last_save(&self) -> Result<Option<i64>> {
+        let millis = raw::worlds::last_save(self.0)?;
+        Ok(Some(millis).filter(|&millis| millis > 0))
+    }
+
+    /// The generators plugins registered by name, each as [`NewWorld::generator`](crate::NewWorld::generator)
+    /// takes it, for example to let somebody choose one for a new world. Those of a disabled plugin
+    /// are not in it. Ask in `enable` or later, when every plugin is loaded. Since
+    /// `soulshale.worlds` 1.34.
+    pub fn generators() -> Result<Vec<RegisteredGenerator>> {
+        let mut found = Vec::new();
+        raw::worlds::generators(&mut |entry: &abi::worlds::GeneratorEntry| {
+            let [name, plugin] = [entry.name, entry.plugin].map(crate::text::string);
+            found.push(RegisteredGenerator { name, plugin });
+        })?;
+        Ok(found)
     }
 
     /// Its time of day in ticks.

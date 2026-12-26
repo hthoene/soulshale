@@ -142,6 +142,7 @@ fn record(generator: &str, settings: &str) -> WorldCreate {
         spawn_yaw: 0.0,
         generator_settings: Str::new(settings),
         replaces: Str::new(""),
+        spawn_pitch: 0.0,
     }
 }
 

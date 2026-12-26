@@ -292,7 +292,21 @@ pub fn create_backup(
     settings: &BackupSettings,
     readers: &Readers,
 ) -> io::Result<PathBuf> {
-    let path = write_backup(name, label, base, sources, settings)?;
+    create_backup_without(name, label, base, sources, settings, readers, &|_| false)
+}
+
+/// [`create_backup`] without the folders inside the `sources` that `leave_out` names, which is
+/// asked when the backup reaches them.
+pub fn create_backup_without(
+    name: &str,
+    label: Option<&str>,
+    base: &Path,
+    sources: &[PathBuf],
+    settings: &BackupSettings,
+    readers: &Readers,
+    leave_out: &dyn Fn(&Path) -> bool,
+) -> io::Result<PathBuf> {
+    let path = write_backup(name, label, base, sources, settings, leave_out)?;
     prune(
         &settings.directory,
         name,
@@ -315,6 +329,7 @@ fn write_backup(
     base: &Path,
     sources: &[PathBuf],
     settings: &BackupSettings,
+    leave_out: &dyn Fn(&Path) -> bool,
 ) -> io::Result<PathBuf> {
     if label.is_some_and(|l| !valid_label(l)) {
         return Err(io::Error::new(
@@ -332,10 +347,14 @@ fn write_backup(
     let file_name = format!("{name}-{stamp}{label}{suffix}");
     let path = settings.directory.join(&file_name);
     let tmp = settings.directory.join(format!("{file_name}.tmp"));
-    let skip = fs::canonicalize(&settings.directory).ok();
+    let backups = fs::canonicalize(&settings.directory).ok();
+    let skip = |path: &Path| {
+        let own = |b: &PathBuf| fs::canonicalize(path).is_ok_and(|p| p == *b);
+        backups.as_ref().is_some_and(own) || leave_out(path)
+    };
     let roots = roots(base, sources)?;
     let result = match settings.format {
-        Format::Zip => write_zip(&tmp, &roots, settings, skip.as_deref()),
+        Format::Zip => write_zip(&tmp, &roots, settings, &skip),
         Format::Incremental => {
             let previous = list(&settings.directory, name)
                 .into_iter()
@@ -344,7 +363,7 @@ fn write_backup(
                 &tmp,
                 &roots,
                 settings,
-                skip.as_deref(),
+                &skip,
                 previous.as_ref().map(|b| b.path.as_path()),
             )
         }
@@ -381,7 +400,7 @@ fn write_zip(
     tmp: &Path,
     roots: &[(Root, PathBuf)],
     settings: &BackupSettings,
-    skip: Option<&Path>,
+    skip: &dyn Fn(&Path) -> bool,
 ) -> io::Result<()> {
     let mut zip = ZipWriter::new(io::BufWriter::new(File::create(tmp)?));
     for (root, source) in roots {
@@ -400,12 +419,12 @@ fn write_zip(
 }
 
 /// Calls `f(path, inner name, file name)` for every file below `dir` that belongs into a
-/// backup, sorted by name: not `session.lock`, temp files, deleted worlds or the backup folder
-/// `skip`.
+/// backup, sorted by name: not `session.lock`, temp files, deleted worlds or the folders
+/// `skip` names.
 fn walk(
     dir: &Path,
     prefix: &str,
-    skip: Option<&Path>,
+    skip: &dyn Fn(&Path) -> bool,
     f: &mut dyn FnMut(&Path, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
@@ -421,9 +440,7 @@ fn walk(
         let kind = entry.file_type()?;
         let inner = format!("{prefix}/{name}");
         if kind.is_dir() {
-            if name == crate::deleted::DIR
-                || skip.is_some_and(|s| fs::canonicalize(&path).is_ok_and(|p| p == s))
-            {
+            if name == crate::deleted::DIR || skip(&path) {
                 continue;
             }
             walk(&path, &inner, skip, f)?;

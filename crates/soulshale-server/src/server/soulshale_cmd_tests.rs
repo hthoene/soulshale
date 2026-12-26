@@ -547,3 +547,27 @@ fn prepared_score_lines_run_like_the_interpreter() {
     drop(board);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Only a plugin that cancels a backup is named as the reason.
+#[test]
+fn backup_says_what_it_waits_for() {
+    let (dir, mut server) = start("backup-waits", "profile = \"vanilla\"\n");
+    step(&mut server);
+    let opening = "minecraft:arena".to_owned();
+    server.preparing.insert(opening.clone(), WorldId(99));
+    let said = run(&mut server, "soulshale backup", "written");
+    assert!(
+        said.contains("The backup starts when the worlds being opened"),
+        "{said}"
+    );
+    assert!(!said.contains("plugin"), "{said}");
+    server.preparing.remove(&opening);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while server.backup_running() && Instant::now() < deadline {
+        step(&mut server);
+    }
+    let made = soulshale_storage::backup::list(&dir.join("backups"), "world");
+    assert_eq!(made.len(), 1);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

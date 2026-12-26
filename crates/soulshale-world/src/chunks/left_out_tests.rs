@@ -182,6 +182,39 @@ fn a_chunk_that_cannot_be_encoded_leaves_the_others_saved() {
     std::fs::remove_dir_all(&dir).expect("remove");
 }
 
+/// Only the joint save point a chunk is missing from is not whole, however soon the next one comes
+/// and whoever asks for it.
+#[test]
+fn every_joint_save_point_knows_of_the_chunks_it_lacks() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let codec = Arc::new(Breaking {
+        inner: AnvilCodec::new(&info, Compression::Deflate),
+        broken: true.into(),
+        broken_poi: false.into(),
+    });
+    let mut chunks = world_on(info, codec.clone(), Arc::new(MemoryStore::default()));
+    let fence = Arc::new(SaveFence::default());
+    chunks.share_save_fence(Arc::clone(&fence));
+    load(&mut chunks, BAD);
+    chunks.mark_dirty(BAD);
+    // As the server takes them, without a tick in between.
+    let mut is_whole = || {
+        chunks.wait_for_fence();
+        chunks.save_all(false);
+        chunks.begin_group(&|n, job| (0..n).for_each(job));
+        fence.hold();
+        assert!(fence.drained());
+        let whole = fence.release();
+        chunks.finish_group();
+        whole
+    };
+    assert!(!is_whole());
+    assert!(!is_whole(), "nothing changed in it since");
+    codec.broken.store(false, Ordering::Relaxed);
+    assert!(is_whole());
+}
+
 /// The POI of a chunk could not be encoded when it unloaded, and it is loaded again: the next save
 /// has them, although nothing changes them any more.
 #[test]

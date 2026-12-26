@@ -104,14 +104,21 @@ impl ServerWorld {
     /// Queues the writes of the dimension's saved data that changed.
     pub(crate) fn save_data(&mut self) {
         self.save_values();
-        if let Some(border) = self.level.border.take_dirty() {
-            self.data.write(crate::border::SAVED_DATA, border.to_nbt());
-        }
+        self.save_settings();
         if self.level.structure_refs().take_dirty() {
             self.data.write(
                 soulshale_game::level::STRUCTURE_REFS_SAVED_DATA,
                 self.level.structure_refs().to_nbt(),
             );
+        }
+        self.data.save();
+    }
+
+    /// Queues the writes of the world border, the chunk tickets and an extra world's spawn if they
+    /// changed: every joint cut has them too.
+    pub(super) fn save_settings(&mut self) {
+        if let Some(border) = self.level.border.take_dirty() {
+            self.data.write(crate::border::SAVED_DATA, border.to_nbt());
         }
         if self.level.forced.take_dirty() | std::mem::take(&mut self.tickets_dirty) {
             crate::chunk_tickets::save(&self.data, &self.level, &self.saved_tickets());
@@ -127,6 +134,5 @@ impl ServerWorld {
                 &self.level.values,
             );
         }
-        self.data.save();
     }
 }

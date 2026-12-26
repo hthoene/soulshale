@@ -217,6 +217,7 @@ fn open_in(
         spawn_yaw: 0.0,
         generator_settings: Str::new(""),
         replaces: Str::new(""),
+        spawn_pitch: 0.0,
     };
     services
         .create(&Caller::server(), &spec)
@@ -693,6 +694,9 @@ mod save_moment;
 #[path = "extra_worlds_tests/asked_kicks.rs"]
 mod asked_kicks;
 
+#[path = "extra_worlds_tests/last_saves.rs"]
+mod last_saves;
+
 #[path = "extra_worlds_tests/large_records.rs"]
 mod large_records;
 
@@ -727,7 +731,7 @@ fn arena_void_creator() -> WorldCreator<'static> {
         structures: false,
         bonus_chest: false,
         dimension_type: "",
-        spawn: Some(([0.0, 80.0, 0.0], 0.0)),
+        spawn: Some(([0.0, 80.0, 0.0], [0.0; 2])),
         base: "",
         replaces: None,
         only_new: false,
@@ -838,7 +842,7 @@ fn new_worlds_prepare_off_the_server_thread() {
     // world opens once its generator is made and loads no chunk.
     let fixed = crate::worlds::WorldSpec {
         name: "Fixed".to_owned(),
-        spawn: Some(([0.5, 96.0, 0.5], 90.0)),
+        spawn: Some(([0.5, 96.0, 0.5], [90.0, 0.0])),
         base: String::new(),
         ..spec
     };

@@ -95,6 +95,7 @@ impl Source {
             super::write_level_overrides(to, &self.overrides, spawn).map_err(error)?;
         }
         world_uid::assign_new(to).map_err(error)?;
+        level.set_uuid_in_file(true);
         level.write(to).map_err(error)
     }
 }
