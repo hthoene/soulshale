@@ -441,6 +441,14 @@ impl EventKind for BlockExp {
 ///  Handlers write its blocks, block entities and entities at once: the
 ///  place to furnish a chunk that was generated now, as a task they schedule may run after
 ///  the chunk has unloaded again.
+///
+///  With `generated`, which comes once for a chunk, all chunks around it have placed
+///  their features: none writes into it any more. This is where a plugin corrects what
+///  features of neighbours put over the blocks of its populator
+///  (`gen_stage::AFTER_FEATURES`), biomes
+///  included. One exception, as in Vanilla: after a kill, a chunk beside it that was not
+///  on disk yet generates again and can still place ores in its stone. No chunk of an
+///  area (`worldgen.area_open`) fires it.
 #[derive(Debug)]
 pub enum ChunkLoad {}
 
