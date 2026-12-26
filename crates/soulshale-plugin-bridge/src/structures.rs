@@ -33,11 +33,13 @@ const MAX_TEMPLATES: usize = 65_536;
 /// The largest area a capture reads, in blocks (a 512 × 384 × 512 box).
 const MAX_CAPTURE: i64 = 512 * 384 * 512;
 
-/// The templates plugins hold, by handle, with the number of the plugin that made each (`None`: the
-/// server).
+/// A template with the number of the plugin that made it (`None`: the server).
+type HeldTemplate = (Option<u32>, Arc<StructureTemplate>);
+
+/// The templates plugins hold, by handle.
 #[derive(Debug)]
 pub struct Templates {
-    by_handle: CheckedMutex<HashMap<u64, (Option<u32>, Arc<StructureTemplate>)>>,
+    by_handle: CheckedMutex<HashMap<u64, HeldTemplate>>,
     last: AtomicU64,
 }
 

@@ -758,7 +758,7 @@ fn a_plugin_places_structures_on_an_area() {
     assert_eq!((start.pieces(), start.settles()), (1, false));
     let mut area = around(&start);
     let plan = area.structure(start.discard(), 5, 0).unwrap();
-    assert!(!plan.blocks.is_empty());
+    assert_ne!(plan.blocks, []);
     let [chest] = &plan.block_entities[..] else {
         panic!("one chest, not {:?}", plan.block_entities);
     };
