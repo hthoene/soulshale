@@ -1099,6 +1099,9 @@ mod own_process;
 #[path = "extra_worlds_tests/plugin_data_packs_tests.rs"]
 mod plugin_data_packs_tests;
 
+#[path = "extra_worlds_tests/failed_reloads.rs"]
+mod failed_reloads;
+
 #[path = "extra_worlds_tests/plugin_reads.rs"]
 mod plugin_reads;
 
