@@ -373,13 +373,10 @@ pub(crate) fn run(
                 }
             }
         }
-        Action::Backup => {
-            if server.start_backup(None) {
-                Ok(())
-            } else {
-                Err("a backup runs already, or a plugin cancelled it".to_owned())
-            }
-        }
+        Action::Backup => match server.start_backup(None) {
+            Ok(_) => Ok(()),
+            Err(why) => Err(why.to_string()),
+        },
         Action::Announce { text, action_bar } => {
             let line = announcement(text);
             let global = server.global();

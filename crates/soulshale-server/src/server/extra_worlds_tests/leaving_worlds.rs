@@ -84,7 +84,7 @@ fn a_world_leaves_while_the_server_ticks_on() {
             let moved = services.move_world(&Caller::server(), name, to);
             assert_eq!(moved.map_err(|e| e.code), Err(status::DENIED), "{name}");
         }
-        assert!(server.start_backup(None) && server.backup_running());
+        assert!(server.start_backup(None).is_ok() && server.backup_running());
 
         for _ in 0..20 {
             server.step_once();

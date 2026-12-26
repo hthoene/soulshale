@@ -268,7 +268,7 @@ pub(super) fn create(
     tmp: &Path,
     roots: &[(Root, PathBuf)],
     settings: &BackupSettings,
-    skip: Option<&Path>,
+    skip: &dyn Fn(&Path) -> bool,
     previous: Option<&Path>,
 ) -> io::Result<()> {
     let dir = &settings.directory;

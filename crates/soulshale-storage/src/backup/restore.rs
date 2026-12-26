@@ -463,7 +463,14 @@ pub fn apply_pending(
             .cloned()
             .collect();
         if !folders.is_empty() {
-            let path = super::write_backup(name, Some(BEFORE_RESTORE), base, &folders, settings)?;
+            let path = super::write_backup(
+                name,
+                Some(BEFORE_RESTORE),
+                base,
+                &folders,
+                settings,
+                &|_| false,
+            )?;
             log::info!("Saved the worlds before the restore as {}", path.display());
             saved = Some(path);
         }

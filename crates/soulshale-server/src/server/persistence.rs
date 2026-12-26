@@ -296,7 +296,7 @@ impl LentWorlds<'_> {
         let mut menus = self.server.remote_menus.iter();
         let why = if self.global.world.dimensions.folder(id).is_none() {
             "the default world's dimensions stay loaded"
-        } else if self.server.backup_running() {
+        } else if self.server.backup_holds_worlds() {
             "a backup is running"
         } else if self.global.world.dimensions.copies_worlds() {
             "a world is being copied"

@@ -402,6 +402,15 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
+- **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is
+  open, and after a world is converted. A world that takes longer than a minute to create is left out,
+  and the console names it. `/soulshale backup` now gives the real reason when a backup does not start;
+  before, it always blamed a plugin.
+- **An automatic backup that is due while another backup or its upload still runs is made right after
+  it.** Before, it was left out for a whole `backup.interval`. The interval now also counts from a backup
+  without a name that you start yourself.
+- **The server needs less memory while many changed chunks wait to be saved**, for example while players
+  explore. Such chunks are packed earlier now; before, they could stay in memory in full size.
 - Dimensions with their own type written into them get the right height, light and rules. If older
   versions generated chunks with another height, no block is lost: the dimension then keeps its old
   height, and the log says so. More in [Worlds](docs/worlds.md).

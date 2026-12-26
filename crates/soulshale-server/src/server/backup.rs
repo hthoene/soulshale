@@ -13,12 +13,50 @@ use soulshale_config::{BackupFormat, Config};
 use soulshale_storage::backup::remote::Remote;
 use soulshale_storage::backup::{BackupSettings, Format};
 
+use super::backup_waits::half_created;
 use super::{Server, StartError};
 
 pub(crate) use super::lent::snapshot;
 
 /// Gets the archive of a backup or why it failed.
 pub(crate) type BackupDone = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
+
+/// How a backup that was asked for began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Began {
+    Now,
+    /// It starts when the worlds that are being opened, converted or unloaded are done.
+    Waits,
+}
+
+/// Why a backup did not start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotStarted {
+    Running,
+    Cancelled,
+    /// The server stopped before the worlds it waited for were done.
+    Stopped,
+    /// The system gives no thread for it.
+    Thread(String),
+}
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Running => f.write_str("the previous backup is still running"),
+            Self::Cancelled => f.write_str("a plugin cancelled the backup"),
+            Self::Stopped => f.write_str("the server stopped before the backup could start"),
+            Self::Thread(e) => write!(f, "cannot start the backup thread: {e}"),
+        }
+    }
+}
+
+fn refuse(then: Option<BackupDone>, why: NotStarted) -> Result<Began, NotStarted> {
+    if let Some(then) = then {
+        then(Err(why.to_string()));
+    }
+    Err(why)
+}
 
 /// The backup settings of `config` for the server folder `dir`.
 pub(crate) fn settings(config: &Config, dir: &Path) -> BackupSettings {
@@ -200,15 +238,21 @@ impl Server {
         self.ticks_until_autosave
     }
 
-    /// Whether a backup or its upload runs, or one waits for worlds that are being unloaded.
+    /// Whether a backup or its upload runs, or one waits for its start
+    /// ([`super::backup_waits`]).
     pub(crate) fn backup_running(&self) -> bool {
-        self.backup.as_ref().is_some_and(|b| !b.is_finished()) || self.unloads.holds_backup()
+        self.backup_copies() || self.waiting_backup.is_some()
+    }
+
+    /// Whether a backup or its upload runs.
+    pub(super) fn backup_copies(&self) -> bool {
+        self.backup.as_ref().is_some_and(|b| !b.is_finished())
     }
 
     /// Saves everything and archives the world on a background thread once the saves are
-    /// written (`backup.*`), after `SERVER_BACKUP_START`; whether it started. A `label` names the
-    /// archive and keeps it out of the `backup.keep` rotation.
-    pub(crate) fn start_backup(&mut self, label: Option<String>) -> bool {
+    /// written (`backup.*`), after `SERVER_BACKUP_START`. A `label` names the archive and keeps it
+    /// out of the `backup.keep` rotation.
+    pub(crate) fn start_backup(&mut self, label: Option<String>) -> Result<Began, NotStarted> {
         self.start_backup_then(label, None)
     }
 
@@ -218,28 +262,27 @@ impl Server {
         &mut self,
         label: Option<String>,
         then: Option<BackupDone>,
-    ) -> bool {
-        let refuse = |then: Option<BackupDone>, why: &str| {
-            if let Some(then) = then {
-                then(Err(why.to_owned()));
-            }
-            false
-        };
+    ) -> Result<Began, NotStarted> {
         if self.backup_running() {
             log::warn!("Skipping a backup: the previous one is still running");
-            return refuse(then, "the previous backup is still running");
+            return refuse(then, NotStarted::Running);
         }
-        let Some((label, then)) = self.backup_after_leaving((label, then)) else {
-            return true;
-        };
-        if let Some(key) = self.converting.keys().next() {
-            // Its files change place meanwhile: the backup would miss some.
-            log::warn!("Skipping a backup: the files of the world {key} are being converted");
-            return refuse(then, "the files of a world are being converted");
+        if self.backup_must_wait(false) {
+            self.wait_with_backup(label, then);
+            return Ok(Began::Waits);
         }
+        self.begin_backup(label, then)
+    }
+
+    /// Starts a backup while no world's files change their place.
+    pub(super) fn begin_backup(
+        &mut self,
+        label: Option<String>,
+        then: Option<BackupDone>,
+    ) -> Result<Began, NotStarted> {
         if !crate::operator::events::backup_start(self) {
             log::info!("A plugin cancelled the backup");
-            return refuse(then, "a plugin cancelled the backup");
+            return refuse(then, NotStarted::Cancelled);
         }
         self.frame.operator.backups.started();
         let settings = settings(&self.config, &self.dir);
@@ -255,6 +298,7 @@ impl Server {
         let dims = &self.global.world.dimensions;
         // No world's folder goes until they are copied.
         let copying = dims.copying();
+        let half_created = half_created(dims.clone(), level_dir.clone());
         for world in dims.worlds() {
             let key = dims.name_or_overworld(world);
             let dir = match dims.folder(world) {
@@ -295,13 +339,14 @@ impl Server {
                 log::info!("Backing up level '{level_name}'");
                 let mut create = || {
                     add_own_folders(&frame, &base, &level_name, &settings, &mut sources)?;
-                    soulshale_storage::backup::create_backup(
+                    soulshale_storage::backup::create_backup_without(
                         &level_name,
                         label.as_deref(),
                         &base,
                         &sources,
                         &settings,
                         &frame.operator.backups.open.readers,
+                        &half_created,
                     )
                 };
                 if let Some(j) = writer.journal() {
@@ -350,9 +395,9 @@ impl Server {
             Err(e) => {
                 log::error!("Cannot start the backup thread: {e}");
                 crate::operator::backup_finished(&self.frame, Err(e.to_string()), Duration::ZERO);
-                return false;
+                return Err(NotStarted::Thread(e.to_string()));
             }
         }
-        true
+        Ok(Began::Now)
     }
 }

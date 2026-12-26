@@ -17,6 +17,7 @@ use super::admin_cmd::{
 use super::soulshale_cmd::{arg, copied, plain, t, value};
 use super::source::CommandSource;
 use crate::server::Server;
+use crate::server::backup::{Began, NotStarted};
 
 const CMD: &str = "/soulshale backup";
 
@@ -213,21 +214,39 @@ fn backup_now(
             return;
         }
         let line = if server.backup_running() {
-            style::text(t(
+            t(
                 "backup.running",
                 "A backup is running, you are told when it is written.",
                 vec![],
-            ))
-        } else if server.start_backup(label) {
-            style::text(t(
-                "backup.started",
-                "Backup started, you are told when it is written.",
-                vec![],
-            ))
+            )
         } else {
-            let line = t("backup.prevented", "A plugin prevented the backup.", vec![]);
-            reply(source, style::error(line));
-            return;
+            match server.start_backup(label) {
+                Ok(Began::Now) => t(
+                    "backup.started",
+                    "Backup started, you are told when it is written.",
+                    vec![],
+                ),
+                Ok(Began::Waits) => t(
+                    "backup.waits",
+                    "The backup starts when the worlds being opened or unloaded are done, you are \
+                     told when it is written.",
+                    vec![],
+                ),
+                Err(why) => {
+                    let line = match why {
+                        NotStarted::Cancelled => {
+                            t("backup.prevented", "A plugin prevented the backup.", vec![])
+                        }
+                        why => t(
+                            "backup.not_started",
+                            "The backup did not start: %s",
+                            vec![plain(why.to_string())],
+                        ),
+                    };
+                    reply(source, style::error(line));
+                    return;
+                }
+            }
         };
         // Only now: a prevented backup would otherwise answer with the next one's result. The
         // backup ends after a save that needs ticks, so it cannot end before this.
@@ -237,7 +256,7 @@ fn backup_now(
             .operator
             .backups
             .wait(Box::new(move |result| backup_result(&waiter, result)));
-        reply(source, line);
+        reply(source, style::text(line));
     })
 }
 

@@ -84,7 +84,7 @@ gets the light the server would compute for it when it loads, cell by cell the s
 stored as lit. Chunks at the edge of the generated area and chunks Vanilla stored as lit are
 converted as they are. The log line of the conversion counts the chunks it lit.
 
-While a plugin's world is converted, the server starts no backup, and while a backup copies the
+While a plugin's world is converted, a backup waits and starts afterwards, and while a backup copies the
 worlds, a world is not converted: it loads in its format and is converted the next time it loads.
 
 A conversion that stopped (killed, disk full, an unreadable chunk) is resumed by running it
@@ -669,6 +669,10 @@ Other folders of the server (plugins, the settings, `world-format-backup/`, the 
 not in it. While a backup copies the worlds, no world is deleted or converted, and a world of an older
 version whose files have to be moved first is not loaded; load it again when the backup is finished.
 
+A backup waits until the worlds that plugins are opening, creating or unloading at that moment are
+done. A world that takes longer than a minute to open does not hold it up: a new one is left out,
+and the console names it; the files of an existing one are in the backup.
+
 The interval counts from the newest backup without a name, also while the server is off or asleep;
 before the first one it counts from the first start with an interval (kept in
 `cache/backup.json`). An overdue backup is made at the start, so a server that is restarted often
@@ -741,7 +745,7 @@ first so that a backup on the remote is always complete; what the rotation delet
 deleted there too (enable versioning or object lock on the bucket to keep deleted backups).
 Failed requests are retried with growing pauses; what is still missing is uploaded after the
 next backup, and `remote-state.txt` in the backup folder records what is there. Files above
-64 MiB go up in parts. The next backup waits until an upload is done (it is skipped meanwhile),
+64 MiB go up in parts. An automatic backup that is due during an upload starts when it is done,
 and stopping the server ends an upload after its current request.
 
 ```toml

@@ -311,6 +311,8 @@ pub struct Server {
     backup_due: backup_due::BackupDue,
     /// The thread of the running or last backup.
     backup: Option<JoinHandle<()>>,
+    /// One that starts when the worlds being opened or unloaded are done.
+    waiting_backup: Option<backup_waits::WaitingBackup>,
     /// The disk IO threads of the storage service.
     io: IoPool,
     /// The embedder's status events ([`ServerBuilder::events`]).
@@ -1422,6 +1424,7 @@ pub(crate) struct ReloadReport {
 #[path = "server/backup.rs"]
 pub(crate) mod backup;
 mod backup_due;
+mod backup_waits;
 mod builder;
 mod console;
 mod functions_ahead;

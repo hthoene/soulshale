@@ -175,6 +175,19 @@ impl Backups {
         lock(&self.state).running_since = Some(soulshale_platform::time::wall());
     }
 
+    /// A backup that waited did not start after all: its waiters hear why.
+    pub(crate) fn not_started(&self, why: &str) {
+        let waiters = std::mem::take(&mut lock(&self.state).waiters);
+        let result = BackupResult {
+            at: soulshale_platform::time::wall(),
+            archive: Err(why.to_owned()),
+            took: Duration::ZERO,
+        };
+        for waiter in waiters {
+            waiter(&result);
+        }
+    }
+
     /// A backup ended (or could not start): its waiters hear the result.
     pub(crate) fn finished(&self, result: &BackupResult) {
         let waiters = {

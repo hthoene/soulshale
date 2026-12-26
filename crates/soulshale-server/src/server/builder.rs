@@ -1419,6 +1419,7 @@ impl Server {
             unloads: super::lent::Unloads::default(),
             world_gen: parts.world_gen,
             backup: None,
+            waiting_backup: None,
             io: parts.io,
             events: parts.events,
             players_seen: crate::events::PlayersSeen::default(),

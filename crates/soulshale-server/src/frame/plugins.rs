@@ -384,7 +384,7 @@ impl PluginFrame for Frame {
 
     fn start_backup(&self) -> bool {
         self.on_server(|server| {
-            server.start_backup(None);
+            let _ = server.start_backup(None);
         })
     }
 

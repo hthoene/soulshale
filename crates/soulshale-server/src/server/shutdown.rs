@@ -159,6 +159,7 @@ impl Server {
         self.io.shutdown();
         tell_end(&self.global, saved, &unsaved);
         self.frame.operator.copies.join();
+        self.drop_waiting_backup();
         if let Some(backup) = self.backup.take()
             && !backup.is_finished()
         {
