@@ -1043,6 +1043,8 @@ pub trait StructureHook: Send + Sync + std::fmt::Debug {
     fn placing(&self, part: &StructurePart<'_>) -> StructureDecision;
 }
 
+pub use crate::step_claim::{StepClaim, commit_step};
+
 std::thread_local! {
     /// Whether the running step is given up ([`give_up_step`]).
     static GIVEN_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1073,12 +1075,13 @@ pub fn undo_on_give_up(undo: impl FnOnce() + 'static) {
     });
 }
 
-/// Runs the generation step `step`; whether it was given up ([`give_up_step`]).
-pub fn run_step(step: impl FnOnce()) -> bool {
+/// Runs the generation step `step` of the job of `claim`; whether it was given up
+/// ([`give_up_step`]).
+pub fn run_step(claim: &std::sync::Arc<StepClaim>, step: impl FnOnce()) -> bool {
     // A handler inside a step may load a chunk, whose steps this thread may run too.
     let outer = GIVEN_UP.replace(false);
     let outer_undo = UNDO.replace(Some(Vec::new()));
-    step();
+    crate::step_claim::run_claimed(claim, step);
     let undo = UNDO.replace(outer_undo);
     let given_up = GIVEN_UP.replace(outer);
     if given_up {

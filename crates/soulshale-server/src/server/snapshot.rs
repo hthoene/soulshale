@@ -108,7 +108,7 @@ impl Server {
             return tell(Err("the world is not loaded any more".into()));
         }
         // The backup reads the files the writer would wait for.
-        if self.backup_running() {
+        if self.backup_holds_worlds() {
             return tell(Err("a backup is running".into()));
         }
         let writer = self.global.world.level.writer().clone();

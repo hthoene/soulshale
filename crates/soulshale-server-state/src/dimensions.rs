@@ -520,6 +520,14 @@ impl Dimensions {
         })
     }
 
+    /// The keys of the worlds that are being opened or created.
+    pub fn opening(&self) -> Vec<String> {
+        let changes = self.0.changes();
+        let loaded = |key: &str| self.worlds().any(|w| self.name(w) == Some(key));
+        let keys = changes.reserved.keys().filter(|key| !loaded(key));
+        keys.cloned().collect()
+    }
+
     /// Tells the worlds a slot had one after the other apart: the same number as long as it is
     /// the same world, also when that is loaded again.
     pub fn tenant(&self, world: WorldId) -> Option<u32> {

@@ -4,6 +4,7 @@ use soulshale_storage::backup;
 use soulshale_storage::level_dat::LevelData;
 
 use super::*;
+use crate::server::backup::Began;
 
 /// The files of a world with the seed 5 in `folder`, whose chunks are those of `dimension`.
 fn saved_world(folder: &Path, dimension: &str) {
@@ -33,7 +34,7 @@ fn backups_hold_worlds_that_were_never_loaded() {
         }
         let old = fs::read(level("Old")).unwrap();
 
-        assert!(server.start_backup(None));
+        assert!(server.start_backup(None).is_ok());
         let deadline = Instant::now() + WAIT;
         while server.backup_running() {
             assert!(Instant::now() < deadline, "the backup ends");
@@ -109,4 +110,76 @@ fn worlds_keep_their_files_in_place_while_a_backup_copies_them() {
     }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Runs the backup of `server` to its end; its files in a new folder.
+fn restored(server: &mut Server, dir: &Path, copy: &str) -> PathBuf {
+    let deadline = Instant::now() + WAIT;
+    while server.backup_running() {
+        assert!(Instant::now() < deadline, "the backup ends");
+        server.step_once();
+    }
+    let archive = backup::resolve(&dir.join("backups"), "world", "latest").unwrap();
+    let copy = dir.join(copy);
+    backup::restore(&archive.path, &copy, false).unwrap();
+    copy.join("world/dimensions/minecraft")
+}
+
+/// A backup asked for while a world is created holds the whole world; one that never gets done
+/// stays out and does not hold it up for ever.
+#[test]
+fn backups_wait_for_worlds_that_are_being_created() {
+    let (dir, mut server) = start("backed-up-new", "");
+    let config = soulshale_config::ExtraWorld::new("arena");
+    let spec = crate::worlds::WorldSpec::from_config(&config).unwrap();
+    let arena = server.open_world_in_background(&spec, true).unwrap();
+    assert_eq!(server.start_backup(None), Ok(Began::Waits));
+    assert!(server.backup_running() && !server.backup_copies());
+    let worlds = restored(&mut server, &dir, "first");
+    assert!(server.global.world.dimensions.is_loaded(arena));
+    let level = LevelData::read(&worlds.join("arena")).unwrap().unwrap();
+    assert!(level.initialized && level.spawn.is_some());
+
+    let key = "minecraft:stuck";
+    let reserved = server.global.world.dimensions.reserve(key).unwrap();
+    let stuck = dir.join("world/dimensions/minecraft/stuck");
+    soulshale_storage::new_world::begin(&stuck).unwrap();
+    fs::write(stuck.join("level.dat"), "half").unwrap();
+    server.preparing.insert(key.to_owned(), WorldId(99));
+    assert_eq!(server.start_backup(None), Ok(Began::Waits));
+    for _ in 0..3 {
+        server.step_once();
+    }
+    assert!(!server.backup_copies(), "it waits");
+    server.waiting_backup.as_mut().unwrap().until = Instant::now();
+    let worlds = restored(&mut server, &dir, "second");
+    assert!(worlds.join("arena/level.dat").is_file() && !worlds.join("stuck").exists());
+    server.preparing.remove(key);
+    drop(reserved);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A backup asked for right before the stop is made from the worlds the stop saves, whether its
+/// save has begun or not.
+#[test]
+fn a_stop_makes_the_backup_asked_right_before() {
+    for (parallel, begun) in [(false, false), (true, false), (false, true), (true, true)] {
+        let toml = format!("[performance.tick]\nparallel-dimensions = {parallel}\n");
+        let (dir, mut server) = start(&format!("backup-then-stop-{parallel}-{begun}"), &toml);
+        server.set_pause_when_empty(0);
+        server.step_once();
+        if begun {
+            assert_eq!(server.start_backup(None), Ok(Began::Now));
+        } else {
+            server.handle().run_global(|server| {
+                assert_eq!(server.start_backup(None), Ok(Began::Now));
+            });
+        }
+        server.handle().stop();
+        assert_eq!(server.run(), 0);
+        let archive = backup::resolve(&dir.join("backups"), "world", "latest");
+        assert!(archive.is_some(), "parallel {parallel}, begun {begun}");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -10,9 +10,13 @@ use std::path::{Path, PathBuf};
 use soulshale_platform::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::Server;
+use super::backup::NotStarted;
 
 /// The file of [`Kept`], in the server folder.
 const STATE_FILE: &str = "cache/backup.json";
+
+/// When an automatic backup that could not start is tried again.
+const RETRY: Duration = Duration::from_secs(60);
 
 /// What survives a restart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,10 +33,10 @@ pub(super) struct BackupDue {
     /// When the next automatic backup is due.
     next: Instant,
     kept: Kept,
+    /// When the last backup without a name started.
+    started: Instant,
     /// The worlds were used since the running automatic backup started.
     used_meanwhile: bool,
-    /// A backup without a name starts once no world is being opened or converted.
-    owed: bool,
     path: PathBuf,
 }
 
@@ -78,14 +82,15 @@ impl Kept {
 impl BackupDue {
     /// Before [`Server::init_backups`] ran.
     pub(super) fn new(dir: &Path) -> Self {
+        let now = soulshale_platform::time::now();
         Self {
-            next: soulshale_platform::time::now(),
+            next: now,
+            started: now,
             kept: Kept {
                 since: unix(soulshale_platform::time::wall()),
                 used: true,
             },
             used_meanwhile: true,
-            owed: false,
             path: dir.join(STATE_FILE),
         }
     }
@@ -101,6 +106,11 @@ impl BackupDue {
         }
         self.next =
             soulshale_platform::time::now() + remaining(interval, newest, self.kept.since, wall);
+    }
+
+    /// An automatic backup did not start: tries again without waiting for the whole interval.
+    pub(super) fn soon(&mut self) {
+        self.next = self.next.min(soulshale_platform::time::now() + RETRY);
     }
 
     fn set_used(&mut self, used: bool) {
@@ -139,42 +149,40 @@ impl Server {
     /// An automatic backup starts: what happens in the worlds from now on is not in it.
     pub(super) fn backing_up_worlds(&mut self) {
         self.backup_due.used_meanwhile = false;
+        self.backup_due.started = soulshale_platform::time::now();
     }
 
     /// The automatic backup is complete.
     pub(super) fn worlds_backed_up(&mut self) {
-        if self.backup_interval().is_some() {
-            self.backup_due.set_used(self.backup_due.used_meanwhile);
+        if let Some(interval) = self.backup_interval() {
+            let due = &mut self.backup_due;
+            due.set_used(due.used_meanwhile);
+            // The interval counts from the newest one, also from one an operator asked for.
+            due.next = due.next.max(due.started + interval);
         }
     }
 
-    /// Makes a backup without a name once no world is being opened or converted.
-    pub(crate) fn owe_backup(&mut self) {
-        log::info!("The backup starts when no world is being opened or converted");
-        self.backup_due.owed = true;
-    }
-
-    /// Closes the backups plugins forgot, and starts the automatic one once it is due and no world
-    /// is being opened or converted; while the server is `paused` only if the worlds were used
+    /// Closes the backups plugins forgot, starts one that waited for its turn, and the automatic one
+    /// once it is due and no other runs; while the server is `paused` only if the worlds were used
     /// since the last one.
     pub(super) fn tick_backups(&mut self, paused: bool) {
         let open = &self.frame.operator.backups.open;
         open.close_idle(soulshale_platform::time::now());
-        if self.opens_worlds() {
-            return;
-        }
-        if self.backup_due.owed && !self.backup_running() {
-            self.backup_due.owed = false;
-            self.start_backup(None);
-        }
+        self.start_waiting_backup();
         let Some(interval) = self.backup_interval() else {
             return;
         };
-        if (paused && !self.backup_due.kept.used) || !self.backup_due.left().is_zero() {
+        if (paused && !self.backup_due.kept.used)
+            || !self.backup_due.left().is_zero()
+            || self.backup_running()
+        {
             return;
         }
         self.backup_due.next = soulshale_platform::time::now() + interval;
-        self.start_backup(None);
+        // One a plugin cancelled stays cancelled until the next is due.
+        if let Err(NotStarted::Thread(_)) = self.start_backup(None) {
+            self.backup_due.soon();
+        }
     }
 
     /// The Unix second a server that goes to sleep now wakes at for its automatic backup; `None`

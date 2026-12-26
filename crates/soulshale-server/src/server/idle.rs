@@ -302,10 +302,7 @@ impl Server {
         {
             return;
         }
-        if self
-            .backup
-            .as_ref()
-            .is_some_and(|backup| !backup.is_finished())
+        if self.backup_running()
             || self.global.world.dimensions.copies_worlds()
             || self
                 .frame

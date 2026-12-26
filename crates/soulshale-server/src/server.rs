@@ -261,6 +261,8 @@ pub struct Server {
     waiting_saves: save::WaitingSaves,
     /// The saves plugins asked for.
     asked_saves: save::AskedSaves,
+    /// The commit interval in which `level.dat` was saved last ([`Server::save_level_with_cut`]).
+    level_saved: Option<u64>,
     average_tick_nanos: f64,
     /// `lastTickNanos`: when the last full tick (tick and wait) ended.
     last_tick_nanos: u64,
@@ -311,6 +313,10 @@ pub struct Server {
     backup_due: backup_due::BackupDue,
     /// The thread of the running or last backup.
     backup: Option<JoinHandle<()>>,
+    /// One that starts when the worlds being opened or unloaded are done.
+    waiting_backup: Option<backup_waits::WaitingBackup>,
+    /// Tells the running backup at the stop whether the worlds were saved.
+    backup_at_stop: Option<std::sync::mpsc::Sender<Result<(), save::NotSaved>>>,
     /// The disk IO threads of the storage service.
     io: IoPool,
     /// The embedder's status events ([`ServerBuilder::events`]).
@@ -519,6 +525,7 @@ impl Server {
                 idle,
             ]);
         }
+        self.run_asked_before_stop();
     }
 
     /// One tick; on scarce cores the connections' writers start once it is done
@@ -1422,6 +1429,7 @@ pub(crate) struct ReloadReport {
 #[path = "server/backup.rs"]
 pub(crate) mod backup;
 mod backup_due;
+mod backup_waits;
 mod builder;
 mod console;
 mod functions_ahead;

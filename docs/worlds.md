@@ -84,7 +84,7 @@ gets the light the server would compute for it when it loads, cell by cell the s
 stored as lit. Chunks at the edge of the generated area and chunks Vanilla stored as lit are
 converted as they are. The log line of the conversion counts the chunks it lit.
 
-While a plugin's world is converted, the server starts no backup, and while a backup copies the
+While a plugin's world is converted, a backup waits and starts afterwards, and while a backup copies the
 worlds, a world is not converted: it loads in its format and is converted the next time it loads.
 
 A conversion that stopped (killed, disk full, an unreadable chunk) is resumed by running it
@@ -196,6 +196,17 @@ Dimensions of data packs (`data/<namespace>/dimension/<path>.json`, loaded at st
 Vanilla, with the dimensions of `world_gen_settings.dat`) live in
 `<level>/dimensions/<namespace>/<path>/`, with `spigot` in
 `<level>_<namespace>_<path>/dimensions/<namespace>/<path>/`.
+
+A dimension's `type` is the name of a dimension type or, as in Vanilla, the type itself. Older
+versions of Soulshale did not read a type written there and took the one with the name of the
+dimension. If chunks were generated that way and would lose blocks with the height of the right
+type, the dimension keeps the old type and the log says so. If the chunks fit neither, the start
+stops and changes nothing. To know this, the server reads all chunks of such a dimension once.
+After a clean stop it notes the names, sizes and times of the chunk files in
+`data/soulshale-checked-height.txt` in the dimension's folder, and the next start only compares
+them. After a crash, a restored or copied world or a start of another version it reads the chunks
+again. In an [extra world](#extra-worlds), only a type that is the same as one
+of a data pack is used; otherwise the log says what to do.
 
 Players, `level.dat` and the world-wide saved data stay in `<level>/` in both layouts. A world
 found in the other layout is moved into the configured one once at startup, so a world can go
@@ -480,7 +491,10 @@ at the start) stops the start.
   (`storage.journal-cut`).
 - **Small files** (`level.dat`, player data, `data/`) are written to a temporary file, synced
   and renamed over the old one; `level.dat_old` and `<uuid>.dat_old` keep the previous version
-  as in Vanilla.
+  as in Vanilla. A new world gets its `level.dat` as soon as its spawn is known. It is saved again
+  with the chunks (`storage.commit-interval`), and with it the main world's game rules, time and
+  weather, and the border and spawn of each world. Everything else, such as scoreboards and maps,
+  comes with the autosave.
 - **A plugin that saves one world** (Bukkit's `World.save()`) saves what changed in all worlds and the
   players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
   tick share one save. `World.save(true)` returns when that world's files are written and the changes
@@ -679,6 +693,11 @@ Other folders of the server (plugins, the settings, `world-format-backup/`, the 
 not in it. While a backup copies the worlds, no world is deleted or converted, and a world of an older
 version whose files have to be moved first is not loaded; load it again when the backup is finished.
 
+A backup waits until the worlds that plugins are opening, creating or unloading at that moment are
+done. A world that takes longer than a minute to open does not hold it up: a new one is left out,
+and the console names it; the files of an existing one are in the backup. If the server stops
+meanwhile, the backup is made at the end of the stop.
+
 The interval counts from the newest backup without a name, also while the server is off or asleep;
 before the first one it counts from the first start with an interval (kept in
 `cache/backup.json`). An overdue backup is made at the start, so a server that is restarted often
@@ -751,7 +770,7 @@ first so that a backup on the remote is always complete; what the rotation delet
 deleted there too (enable versioning or object lock on the bucket to keep deleted backups).
 Failed requests are retried with growing pauses; what is still missing is uploaded after the
 next backup, and `remote-state.txt` in the backup folder records what is there. Files above
-64 MiB go up in parts. The next backup waits until an upload is done (it is skipped meanwhile),
+64 MiB go up in parts. An automatic backup that is due during an upload starts when it is done,
 and stopping the server ends an upload after its current request.
 
 ```toml

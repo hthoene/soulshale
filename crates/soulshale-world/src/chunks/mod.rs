@@ -80,6 +80,8 @@ mod standalone_tests;
 mod step_tests;
 mod system;
 #[cfg(test)]
+mod take_over_tests;
+#[cfg(test)]
 mod ticking_area_tests;
 #[cfg(test)]
 mod unsaveable_tests;
@@ -122,7 +124,7 @@ use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
     BlockEntityData, ChunkCodec, ChunkGenerator, ChunkStore, Completion, CompletionTarget, Decoded,
-    DimensionId, LightEngine, StoreResult, WorldInfo,
+    DimensionId, LightEngine, StepClaim, StoreResult, WorldInfo,
 };
 use soulshale_chunk::{BlockStateId, ChunkStatus, ColdPacking, ProtoChunk, SectionSummary};
 
@@ -185,6 +187,12 @@ pub trait Executor: Send + Sync {
     /// [`Executor::help`] with any job, on the calling thread alone.
     fn help_alone(&self) -> bool {
         false
+    }
+
+    /// A check whether the calling thread, which runs a job, may lose its core for long (a worker
+    /// at a lowered priority on a busy host): a waiting owner does not wait for such a thread.
+    fn may_stall(&self) -> fn() -> bool {
+        || false
     }
 
     /// How many jobs run at once (the workers): the chunk system bundles the generation steps
@@ -564,6 +572,9 @@ pub(super) type LoadedChunk = (ChunkPos, Decoded<Box<ProtoChunk>>, LoadedRecords
 enum Done {
     /// A job of the chunk system.
     System(system::SystemDone),
+    /// A load or step job, dropped if it was taken over meanwhile
+    /// ([`system::ChunkSystem::take_over_stalled`]).
+    Step(system::SystemDone, Arc<StepClaim>),
     /// A cold chunk was packed (`None`: too little to gain), from `chunk` as it was.
     Packed {
         chunk: Arc<ProtoChunk>,
@@ -573,6 +584,8 @@ enum Done {
     Encoded {
         /// Captured for the save round.
         round: bool,
+        /// Bytes of the snapshots counted while the job waited.
+        bytes: usize,
         chunks: Vec<Snapshot>,
         errors: Vec<(ChunkPos, io::Error)>,
         /// The streams of each chunk that could not be encoded.

@@ -4,6 +4,8 @@ use std::cell::Cell;
 use std::fmt;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
+use soulshale_chunk::slots::commit_step;
+
 /// Where a piece settled when it was placed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settled {
@@ -20,8 +22,10 @@ pub struct Settled {
 /// at the idle priority and on a world thread that loads a chunk at once. The world thread must
 /// not wait for a worker that has no core.
 ///
-/// A generation step that is given up takes back what it marked as placed
-/// ([`Placed::take_back`]); the height stays, other chunks may stand on it.
+/// A change commits the generation step that makes it ([`commit_step`]): a step that was taken
+/// over from such a worker is computed again by another thread, which must find the piece as the
+/// first one did. The first one changes nothing any more. A step that is given up takes back what
+/// it marked as placed ([`Placed::take_back`]); the height stays, other chunks may stand on it.
 pub struct Placed {
     /// [`Settled`] as two halves; [`UNSETTLED`] before.
     settled: AtomicU64,
@@ -69,7 +73,9 @@ impl Placed {
 
     /// The piece stands at `at` now, wherever it stood before.
     pub fn settle(&self, at: Settled) {
-        self.settled.store(encode(at), Ordering::Relaxed);
+        if self.settled() != Some(at) && commit_step() {
+            self.settled.store(encode(at), Ordering::Relaxed);
+        }
     }
 
     /// Settles the piece at `at` unless it stands at a height that `keeps` already; returns
@@ -78,13 +84,13 @@ impl Placed {
     pub fn settle_once(&self, at: Settled, keeps: impl Fn(Settled) -> bool) -> (Settled, bool) {
         let settle = |bits| match decode(bits) {
             Some(before) if keeps(before) => None,
-            _ => Some(encode(at)),
+            _ => commit_step().then(|| encode(at)),
         };
         let before = self
             .settled
             .try_update(Ordering::Relaxed, Ordering::Relaxed, settle);
         match before.map_err(decode) {
-            Err(Some(before)) => (before, false),
+            Err(Some(before)) if keeps(before) => (before, false),
             _ => (at, true),
         }
     }
@@ -96,7 +102,7 @@ impl Placed {
 
     /// The part with this bit is placed now; whether it was not before.
     pub fn set_done(&self, bit: u8) -> bool {
-        self.mark(bit) != 0
+        !self.is_done(bit) && commit_step() && self.mark(bit) != 0
     }
 
     /// Marks `parts`; those that were not before.
@@ -114,7 +120,10 @@ impl Placed {
     /// Adds the parts `other`, a copy of this piece, placed since it was made (what was placed
     /// before may have been taken back).
     pub fn add_done(&self, other: &Self) {
-        self.mark(other.done.load(Ordering::Relaxed) & !other.copied);
+        let done = other.done.load(Ordering::Relaxed) & !other.copied;
+        if done & !self.done.load(Ordering::Relaxed) != 0 && commit_step() {
+            self.mark(done);
+        }
     }
 }
 
@@ -151,7 +160,39 @@ impl fmt::Debug for Placed {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use soulshale_chunk::slots::{StepClaim, run_step};
+
     use super::{Placed, Settled};
+
+    #[test]
+    fn a_step_that_was_taken_over_leaves_the_piece_alone() {
+        let placed = Placed::default();
+        let at = Settled {
+            min_y: 60,
+            height: 61,
+        };
+        let change = || {
+            let copy = placed.clone();
+            copy.set_done(2);
+            placed.settle(at);
+            let first = placed.settle_once(at, |_| true);
+            placed.add_done(&copy);
+            (first, placed.set_done(1))
+        };
+        let late = Arc::new(StepClaim::default());
+        assert!(late.take_over());
+        run_step(&late, || {
+            change();
+        });
+        assert_eq!(placed.settled(), None);
+        assert!(!placed.is_done(1) && !placed.is_done(2));
+        let again = Arc::new(StepClaim::default());
+        run_step(&again, || assert_eq!(change(), ((at, false), true)));
+        assert!(placed.is_done(1) && placed.is_done(2));
+        assert!(!again.take_over(), "it changed the piece");
+    }
 
     #[test]
     fn the_first_height_stays_unless_it_does_not_count() {

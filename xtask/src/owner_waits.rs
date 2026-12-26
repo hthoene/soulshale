@@ -151,6 +151,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/soulshale-server/src/server/backup.rs",
+        "stopped.recv()",
+        "the backup's own thread, which holds no world; the stop answers before it joins it",
+    ),
+    (
+        "crates/soulshale-server/src/server/backup.rs",
         "wait.recv()",
         "the server thread holds no world while the world threads save between ticks",
     ),
