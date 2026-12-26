@@ -17480,7 +17480,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 29
+#define SOUL_WORLDS_MINOR 30
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -17901,6 +17901,13 @@ struct SoulWorlds {
      * `status::INVALID_ARGUMENT` when both names are the same world.
      */
     SoulStatus (*move_world)(SoulPluginId plugin, SoulStr name, SoulStr to);
+    /**
+     * Since 1.30. `respawn_position` without loading a chunk, so it never waits: the same
+     * answers while the chunks within 2 blocks (x and z) of the block of `at` are
+     * loaded, `status::NOT_LOADED` while one of them is not. Request those first
+     * (`chunks.request`).
+     */
+    SoulStatus (*respawn_position_loaded)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *at, SoulBool forced, SoulLocation *out);
 };
 
 /**
