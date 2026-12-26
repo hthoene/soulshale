@@ -13,7 +13,11 @@ fn step(server: &mut Server, awake: WorldId, ticks: usize) {
     }
 }
 
-fn step_until(server: &mut Server, what: &str, mut done: impl FnMut(&mut Server) -> bool) {
+pub(super) fn step_until(
+    server: &mut Server,
+    what: &str,
+    mut done: impl FnMut(&mut Server) -> bool,
+) {
     let deadline = Instant::now() + WAIT;
     while !done(server) {
         assert!(Instant::now() < deadline, "{what}");

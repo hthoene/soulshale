@@ -52,6 +52,9 @@ version shows its section.
   reaches into another (`slots::Generator::standalone_chunks`, plugin ABI `soulshale.slots` 1.18).
   The unfinished chunks around the visited area are then no longer saved. More in
   [Chunk generators](docs/plugins-providers.md#chunk-generators).
+- **Plugins can show how long the ticks of each world take** (`World::tick_time`, plugin ABI
+  `soulshale.worlds` 1.31): the mean of its last 100 ticks, 0 while nobody and nothing is in the
+  world. Before, only the time of the whole server was known.
 
 ### Events and SDK for plugins
 

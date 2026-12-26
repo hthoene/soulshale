@@ -151,6 +151,13 @@ impl World {
         raw::worlds::move_world(name, to)
     }
 
+    /// How long its ticks take: the mean milliseconds of its last 100 ticks, 0 while it rests with
+    /// nobody and nothing in it. Never waits for the world. Worlds can tick at the same time, so
+    /// the values do not add up to the server's `mspt`. Since `soulshale.worlds` 1.31.
+    pub fn tick_time(&self) -> Result<f64> {
+        raw::worlds::tick_time(self.0)
+    }
+
     /// Its time of day in ticks.
     pub fn time(&self) -> Result<i64> {
         raw::worlds::time(self.0)

@@ -940,7 +940,8 @@ impl ServerWorld {
         self.pump_until(ctx);
         self.note_rest(global);
         if let Some(left) = self.tick_left(global) {
-            left.ended(clock.now());
+            let input = u64::try_from(input.as_nanos()).unwrap_or(u64::MAX);
+            left.ended(clock.now(), input, self.is_resting());
         }
     }
 
