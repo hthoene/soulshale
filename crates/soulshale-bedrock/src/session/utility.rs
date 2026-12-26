@@ -29,7 +29,7 @@ const BOOK_SEND_DELAY: Duration = Duration::from_millis(500);
 /// `MapColor.Brightness` modifiers: LOW, NORMAL, HIGH, LOWEST.
 const BRIGHTNESS: [u32; 4] = [180, 220, 255, 135];
 
-/// A packed Java map colour (`id << 2 | brightness`) as Bedrock's ARGB pixel; id 0 is
+/// A packed Java map colour (`id << 2 | brightness`) as an ARGB pixel; id 0 is
 /// transparent.
 pub(super) fn map_pixel(packed: u8) -> u32 {
     let base = usize::from(packed >> 2);
@@ -419,6 +419,31 @@ mod tests {
         assert_eq!(map_pixel(0), 0);
         assert_eq!(map_pixel(3), 0);
         assert_eq!(decoration_image(-1), None);
+    }
+
+    #[test]
+    fn map_pixels_are_rgba_and_decorations_bgra_on_the_wire() {
+        let decoration = MapDecoration {
+            image: 13,
+            rotation: 0,
+            x: 0,
+            y: 0,
+            label: String::new(),
+            color: 0xFFF9_801D,
+        };
+        let pixel = [map_pixel(6)];
+        let body = bp::map_item_data(
+            1,
+            &MapUpdate {
+                dimension: 0,
+                locked: true,
+                scale: 0,
+                decorations: Some(&[decoration]),
+                texture: Some((0, 0, 1, 1, &pixel)),
+            },
+        );
+        assert!(body.ends_with(&[0x7F, 0xB2, 0x38, 0xFF]));
+        assert!(body.windows(4).any(|w| w == [0x1D, 0x80, 0xF9, 0xFF]));
     }
 
     #[test]
