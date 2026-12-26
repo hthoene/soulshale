@@ -167,6 +167,23 @@ fn stored_chunks_are_never_cut() {
     assert!(!extra);
 }
 
+/// A world that got another key no longer tells the type older versions took.
+#[test]
+fn the_chunks_of_a_renamed_world_are_never_cut() {
+    let (dir, packs) = packs("renamed");
+    let to = "minecraft:renamed";
+    saved(&dir, &dimension_type(0, 128));
+    WorldGen::rename_dimension(&dir, DIMENSION, to).unwrap();
+    let world = WorldGen::load(&dir).unwrap().unwrap();
+    let kind = || WorldGen::empty().extra_world_type(to, &world, Some(&packs), &dir);
+    store_chunk(&dir, 0, &[0, 7]);
+    assert_eq!(kind().unwrap(), "minecraft:low");
+    store_chunk(&dir, 1, &[-4]);
+    let error = kind().unwrap_err().to_string();
+    assert!(error.contains("Nothing was changed"), "{error}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// The type of the overworld of the world in `dir` at a start; its chunks are in `stored`.
 fn start(dir: &Path, own: &Value, stored: &Path) -> (WorldGen, String) {
     let mut packs = soulshale_datapack::load(&[&dir.join("pack")]).unwrap();

@@ -170,17 +170,26 @@ impl WorldGen {
         let right = bounds(inline).map_err(|e| refused(&e))?;
         let old_bounds = entry(packs, &old).and_then(|json| bounds(&json).ok());
         let mut used = right;
-        if let Some(old_bounds) = old_bounds
-            && old_bounds != right
-        {
-            let candidates = [right, old_bounds];
+        // The old type is unknown when the world got another key, but its chunks may have it.
+        if old_bounds != Some(right) && (same.is_some() || old_bounds.is_some()) {
             // Without an entry the right type cannot be used.
-            let candidates = &candidates[usize::from(same.is_none())..];
-            let check = HeightCheck::run(dir, candidates)
+            let candidates: Vec<Bounds> = (same.is_some().then_some(right).into_iter())
+                .chain(old_bounds)
+                .collect();
+            let check = HeightCheck::run(dir, &candidates)
                 .map_err(|e| StartError::io(dir, &e))?
-                .ok_or_else(|| match &same {
-                    Some(_) => fits_neither(key, dir, right, old_bounds),
-                    None => refused(&format!(
+                .ok_or_else(|| match (&same, old_bounds) {
+                    (Some(_), Some(old)) => fits_neither(key, dir, right, old),
+                    (Some(same), None) => StartError::Io(format!(
+                        "world {key}: its chunks in {} do not fit its dimension type {same} ({} \
+                         blocks high from y {}) and would lose blocks or not load. Nothing was \
+                         changed. Write the name of the type they were generated with into the \
+                         world's world_gen_settings.dat",
+                        dir.display(),
+                        right.height,
+                        right.min_y
+                    )),
+                    (None, _) => refused(&format!(
                         "with {old} instead its chunks would lose blocks or not load"
                     )),
                 })?;
