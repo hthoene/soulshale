@@ -1,21 +1,26 @@
 //! Copying the files of one running world into another folder.
 //!
-//! The caller keeps the source as it is meanwhile: its small files until [`data`] returns, its
-//! chunk records until [`records`] does ([`Journal::backup`](crate::journal::Journal::backup)).
+//! The caller keeps the source as it is until [`data`] and [`list_records`] return, and holds the
+//! listed chunk records for [`records`]
+//! ([`Journal::hold_files`](crate::journal::Journal::hold_files)).
 //! The copy goes into a folder no world is loaded from ([`crate::deleted::staging`]) and gets its
 //! place with one rename once all of it is on the disk ([`finish`]): a stop at any point leaves the
 //! whole copy or none.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use soulshale_platform::fs::{self, File};
 
 use crate::files;
+use crate::journal::HeldFiles;
 
 /// The folders of a dimension's chunk records.
 const RECORDS: [&str; 3] = ["region", "entities", "poi"];
+
+/// The folder in an unfinished copy for the files that change before they are copied.
+pub const ASIDE: &str = "held.tmp";
 
 /// The world's UUID, which a copy must not share.
 const UUID_FILE: &str = "data/paper/metadata.dat";
@@ -37,8 +42,7 @@ fn missing_is_none<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     }
 }
 
-/// Copies the files below `from`, without links and temporary files. Each region file is copied
-/// while nobody writes into it.
+/// Copies the files below `from`, without links and temporary files.
 fn copy_tree(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
     let at = |path: &Path| {
         let path = path.to_path_buf();
@@ -56,7 +60,6 @@ fn copy_tree(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
         if kind.is_dir() {
             copy_tree(&path, &to.join(&name), stop)?;
         } else if kind.is_file() && path.extension().is_none_or(|ext| ext != "tmp") {
-            let _gate = crate::region::gate(&name.to_string_lossy());
             fs::copy(&path, to.join(&name)).map_err(at(&path))?;
         }
     }
@@ -69,11 +72,48 @@ pub fn data(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
     missing_is_none(fs::remove_file(to.join(UUID_FILE))).map(drop)
 }
 
-/// Copies the chunks, entities and POI of the dimension folder `from` to `to`.
-pub fn records(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
-    RECORDS
-        .iter()
-        .try_for_each(|folder| copy_tree(&from.join(folder), &to.join(folder), stop))
+/// The files with the chunks, entities and POI of the dimension folder `dir`.
+pub fn list_records(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for folder in RECORDS {
+        let Some(entries) = missing_is_none(fs::read_dir(dir.join(folder)))? else {
+            continue;
+        };
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_file() && path.extension().is_none_or(|ext| ext != "tmp") {
+                files.push(path);
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Copies the `files` of [`list_records`] from the dimension folder `from` to `to` as they were
+/// when they were `held`.
+pub fn records(
+    files: &[PathBuf],
+    held: &HeldFiles,
+    from: &Path,
+    to: &Path,
+    stop: &AtomicBool,
+) -> io::Result<()> {
+    for path in files {
+        check(stop)?;
+        let target = to.join(path.strip_prefix(from).map_err(io::Error::other)?);
+        if let Some(folder) = target.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let Some(file) = missing_is_none(held.take(path))? else {
+            continue;
+        };
+        let _gate = (!file.is_copy()).then(|| crate::region::gate(&name));
+        let at = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
+        missing_is_none(file.copy_to(&target)).map_err(at)?;
+    }
+    Ok(())
 }
 
 /// The bytes of the chunk records in the dimension folder `dir`.
@@ -138,8 +178,13 @@ mod tests {
         let (go, stop) = (AtomicBool::new(false), AtomicBool::new(true));
         let staged = crate::deleted::staging(&dir).unwrap();
         assert!(staged.starts_with(dir.join(crate::deleted::DIR)));
-        assert!(records(&from, &staged, &stop).is_err());
-        records(&from, &staged, &go).unwrap();
+        let journal = crate::journal::Journal::new(&dir, &dir);
+        let files = list_records(&from).unwrap();
+        let paths = files.iter().map(PathBuf::as_path);
+        let held = journal.hold_files(staged.join(ASIDE), paths).unwrap();
+        assert!(records(&files, &held, &from, &staged, &stop).is_err());
+        records(&files, &held, &from, &staged, &go).unwrap();
+        drop(held);
         data(&from, &staged, &go).unwrap();
         let target = dir.join("dimensions/minecraft/b");
         assert!(finish(&staged, &target, &stop).is_err() && !target.exists());

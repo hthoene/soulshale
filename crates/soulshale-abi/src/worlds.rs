@@ -896,8 +896,8 @@ interface! {
         ///
         /// The call returns at once. The event `WORLD_SNAPSHOT_FINISH` (events 1.90) tells that
         /// the copy is complete, or why there is none. An error, a stop or a crash leaves no part
-        /// of it under `name`. Until the event no world unloads (`unload` answers as during a
-        /// backup) and a save with `flush` waits for the copy.
+        /// of it under `name`. Until the event `world` does not unload (`unload` answers as during
+        /// a backup). Saves go on and wait at most for the files they change themselves.
         ///
         /// [`status::INVALID_ARGUMENT`] for an invalid name, [`status::NOT_FOUND`] for a world
         /// that is not loaded. [`status::DENIED`], with the reason in the error, for the name of

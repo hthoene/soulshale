@@ -15,6 +15,9 @@ use super::*;
 #[path = "copies_and_moves.rs"]
 mod copies_and_moves;
 
+#[path = "saves_during_copies.rs"]
+mod saves_during_copies;
+
 /// Chests in chunks of two region files.
 const CHESTS: [soulshale_abi::BlockPos; 2] = [
     soulshale_abi::BlockPos { x: 8, y: 80, z: 8 },

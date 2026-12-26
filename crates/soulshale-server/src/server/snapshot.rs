@@ -2,8 +2,8 @@
 //!
 //! All worlds are saved together between two ticks, with the world's saved data. The file writer
 //! hands the world over to the thread that copies it right after that save, before it writes
-//! anything newer: first it waits until the small files are copied, then the journal keeps later
-//! chunks out of the region files until those are copied too, as for a backup.
+//! anything newer: it waits until the small files are copied and the region files are listed. A
+//! later save copies a listed file aside before it changes it, as for a backup.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -103,7 +103,7 @@ impl Server {
             });
         };
         let gone = !dims.is_loaded(world) || dims.generation(world) != generation;
-        // An unload asked for since then is refused: a world is being copied.
+        // An unload asked for since then is refused: the world is being copied.
         if gone {
             return tell(Err("the world is not loaded any more".into()));
         }
@@ -228,7 +228,7 @@ fn copy(
     let started = soulshale_platform::time::now();
     let Saved {
         source,
-        _writer: held,
+        _writer: writer_waits,
     } = saved.recv().map_err(|_| "the server stops".to_owned())?;
     let source = source?;
     let (dir, size) = (source.dir.clone(), world_copy::records_size(&source.dir));
@@ -243,17 +243,20 @@ fn copy(
     let staged = deleted::staging(&target.level_dir).map_err(|e| e.to_string())?;
     let staged = Staged(staged);
     let journal = writer.journal().ok_or("the worlds have no common save")?;
-    journal
-        .backup(|| {
-            source
-                .write_data(target, &staged.0, stop)
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            // From here on only the chunk records have to stay as they are.
-            drop(held);
-            world_copy::records(&dir, &staged.0, stop)
-        })
-        .and_then(|()| world_copy::finish(&staged.0, &target.folder(), stop))
+    source
+        .write_data(target, &staged.0, stop)
         .map_err(|e| e.to_string())?;
+    let copied = || {
+        let files = world_copy::list_records(&dir)?;
+        let paths = files.iter().map(PathBuf::as_path);
+        let records = journal.hold_files(staged.0.join(world_copy::ASIDE), paths)?;
+        // Saves go on from here.
+        drop(writer_waits);
+        world_copy::records(&files, &records, &dir, &staged.0, stop)?;
+        drop(records);
+        world_copy::finish(&staged.0, &target.folder(), stop)
+    };
+    copied().map_err(|e: std::io::Error| e.to_string())?;
     log::info!(
         "Copied {} ({:.1}s)",
         crate::diagnostics::bytes(size),

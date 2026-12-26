@@ -632,14 +632,18 @@ impl Drop for Scratch {
     }
 }
 
-/// Deletes what a server that was killed while it read a backup left in the backup folder `dir`.
+/// Deletes what a server that was killed while it read or made a backup left in the backup folder
+/// `dir`.
 pub fn clear_unpacked(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(SCRATCH.0) && name.ends_with(SCRATCH.1) {
+        if [SCRATCH, super::ASIDE]
+            .iter()
+            .any(|(start, end)| name.starts_with(start) && name.ends_with(end))
+        {
             let _ = fs::remove_dir_all(entry.path());
         }
     }

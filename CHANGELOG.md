@@ -58,8 +58,8 @@ version shows its section.
 - **Plugins can copy a running world while players are in it.** `World::snapshot`
   (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
   reset an arena or to try something out. The copy shows a single moment of the world.
-  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. An error, a
-  stop or a crash leaves no half world. More in
+  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. The server goes
+  on saving meanwhile. An error, a stop or a crash leaves no half world. More in
   [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
 - **Plugins can give a world another name**, for example to keep a deleted world for some days and
   bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
@@ -500,6 +500,13 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 ### Fixes
 
+- **The server goes on saving while a backup runs.** Before, no world and no player reached the disk
+  until the whole backup was done, and the server needed more and more memory. After a crash everything
+  was back at the start of the backup, and a plugin that saved the players or a world meanwhile could
+  stop the server after 60 seconds. Now a save waits at most for the files it changes itself. The
+  backup still holds all worlds and players as they were at one moment. While it runs it can need more
+  space in `backup.directory`: files that change before it has read them are kept there. More in
+  [Backups](docs/worlds.md#backups).
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
 - **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is

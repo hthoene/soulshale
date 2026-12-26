@@ -316,7 +316,7 @@ It also removes what a failed creation (`WorldLoadFailed`) left in the world's f
 **Copying a running world:** a plugin can copy a loaded world to a new extra world while players are
 in it (`World::snapshot`, see [Copy a running world](plugins-worlds.md#copy-a-running-world)). All
 worlds are saved together, then the files are copied in the background to `.deleted-worlds/` in the
-default world, and at the end the finished copy moves to `dimensions/minecraft/<name>/` in one step.
+default world, while the server goes on saving as during a [backup](#backups), and at the end the finished copy moves to `dimensions/minecraft/<name>/` in one step.
 A crash or stop leaves no half world; the next start clears the rest away.
 
 **Moving a world to another name:** `World::move_to` gives a world that is not loaded another name,
@@ -675,8 +675,10 @@ before stay usable.
 
 `backup.interval` (minutes, off by default) makes backups of the world in `backup.directory`
 while the server runs: the server saves, then a background thread reads the files, so ticks
-never wait. Region files are read while no chunk is written into them, so every chunk in a
-backup is complete. `/soulshale backup [<name>]` makes one at once; a backup with a name is
+never wait. The backup holds all worlds and players as they were at one moment, its start. The server
+goes on saving meanwhile: before a save changes a file that the backup has not read yet, it copies
+that file to `backup.directory/held.<number>.tmp/`, which is removed at the end of the backup. If the
+disk has no room for such a copy, the backup fails, never the save. `/soulshale backup [<name>]` makes one at once; a backup with a name is
 never deleted by `backup.keep`, which limits the number of the others (the oldest go first).
 
 **Which worlds are in it:** the default world with everything in its folder, and every

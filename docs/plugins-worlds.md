@@ -139,8 +139,9 @@ load.on::<event::WorldSnapshotFinish>().handle(|_, _, e| {
 - **No half copies:** after an error, a stop or a crash there is no world of that name, and you can
   copy again. The event does not come when the server stops.
 - **When it starts:** at once, or when the worlds that are being unloaded have left.
-- **While it copies** no world can be unloaded, and `save(true)` waits, both as during a backup. While a
-  backup runs, `snapshot` is refused with `Denied`.
+- **While it copies** the copied world cannot be unloaded, other worlds can. Saves go on, `save(true)`
+  too: a save waits at most for the files it changes itself. While a backup runs, `snapshot` is refused
+  with `Denied`.
 - **Disk space:** the copy needs as much as the world. It fails if less than 1 GB would stay free.
 - `Unsupported` means that a plugin stores the chunks or the players' data itself. Then there is no
   common save to copy from.

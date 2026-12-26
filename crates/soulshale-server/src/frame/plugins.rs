@@ -263,7 +263,8 @@ impl PluginFrame for Frame {
             return Err(denied("a backup is running, try again later".into()));
         }
         crate::worlds::refuse_fixed(dims, level_name, name, &target.key)?;
-        let claim = dims.begin_copy(&target.key).map_err(denied)?;
+        let source = dims.name_or_overworld(world);
+        let claim = dims.begin_copy(source, &target.key).map_err(denied)?;
         target.check_free(dir)?;
         let request = crate::server::backup::snapshot::Request {
             world,

@@ -47,7 +47,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8], keep_old: bool) -> io::Result<()>
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
+    crate::journal::held::before_change(path);
     if keep_old && path.exists() {
+        crate::journal::held::before_change(&with_suffix(path, "_old"));
         keep_previous(path);
     }
     let renamed = fs::rename(&tmp, path);
