@@ -478,8 +478,8 @@ only grows within major version 1, so a plugin keeps running on every newer 1.x 
 for the interface versions it was built against, and an older server refuses the plugin with
 `this server lacks the plugin interface <name>`. Build against the SDK of the oldest Soulshale
 release you support (`soulshale-plugin` pinned to its release tag) and say which in the README.
-An optional newer function can be called anyway; an older server answers it `UNSUPPORTED`, so
-handle that answer. A project that also builds for WASM takes both dependency lines from
+Only functions of optional interfaces (the crate docs list them) and, in WebAssembly
+plugins, newer functions can meet an older server: it answers `UNSUPPORTED`, so handle that answer. A project that also builds for WASM takes both dependency lines from
 `soulshale-wasm versions --server <tag>` instead: the SDK of the release tag itself can be newer
 than the release's WASM layer, and the `.wasm` would not load (`the WebAssembly layer this plugin is
 built for (soulshale-wasm-guest) lacks the plugin interface <name>`).

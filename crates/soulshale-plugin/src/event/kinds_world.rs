@@ -1058,3 +1058,20 @@ impl EventKind for ResourcesReloadFinish {
     const KIND: u32 = abi::events::event::RESOURCES_RELOAD_FINISH;
     type Event<'a> = ReloadFinishEvent<'a>;
 }
+
+///  Since 1.106. Payments with a number are on disk
+///  (`PaymentsSavedEvent`): the economy that keeps
+///  them said so with
+///  `Services::economy_payments_saved`.
+///  Not cancellable. Every plugin gets it, also for the payments of others, so look for
+///  your own numbers. Everything an economy told since the last tick comes as one event.
+///  Runs on the global owner between the ticks. None at the server's stop, and none from
+///  an economy that does not tell: ask `services.economy_payment` at the start for the
+///  payments you still wait for.
+#[derive(Debug)]
+pub enum EconomyPaymentsSaved {}
+
+impl EventKind for EconomyPaymentsSaved {
+    const KIND: u32 = abi::events::event::ECONOMY_PAYMENTS_SAVED;
+    type Event<'a> = PaymentsSavedEvent<'a>;
+}

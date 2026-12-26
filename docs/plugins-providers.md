@@ -405,6 +405,22 @@ match Economy::payment(&economy, id)? {
 }
 ```
 
+**You need not ask again and again.** `event::EconomyPaymentsSaved` (events 1.106) tells you when
+payments are saved:
+
+```rust
+load.on::<event::EconomyPaymentsSaved>().handle(|this, _ctx, e| {
+    // The payments of every plugin come here: look for your own numbers.
+    this.forget_notes(e.economy(), e.payments());
+    Ok(())
+})?;
+```
+
+It comes once for each payment, in the tick after the economy saved it, and payments saved together come
+as one event. It can come before `withdraw_once` has returned, so write the note first. An economy that
+does not tell, or a stop of the server in between, leaves you without it: ask `payment` once at the
+start for every note that is left.
+
 The number is any UUID you choose for this one payment, a random one for example. `economy` is the id of
 the plugin whose economy pays. Only this one is asked, also when another economy answers by now: another
 one does not know the number, so it would say `No` and pay a second time.
@@ -482,6 +498,9 @@ The server keeps no numbers. What it tells other plugins is what the economy pro
   that.
 - **`Saved` means on disk:** after an `fsync`, or a commit that waits for one. A `Saved` payment is there
   after a kill or a power cut. A `Pending` one may be gone, and then the answer is `No`.
+- **Tell when payments are saved:** call `services::payments_saved(&numbers)` after the `fsync` or commit,
+  never before, once for each payment and with all payments of one write together. It works from any
+  thread.
 - **`No` is certain.** While the numbers are not loaded or cannot be read, answer `Unknown`, and an error
   to `pay`.
 - **Kind, accounts, currency and amount** (as given, before rounding) are kept with the number, **for at
@@ -493,8 +512,8 @@ The server keeps no numbers. What it tells other plugins is what the economy pro
 - **Registering again keeps the books.** Payments may still run in the old provider, so give the new one
   the same balances, numbers and lock.
 
-On a server without `soulshale.services` 1.4 `register_numbered_economy` fails with `Unsupported`;
-`register_economy` works there.
+In a WebAssembly plugin `register_numbered_economy` fails with `Unsupported` on a server before
+`soulshale.services` 1.4; `register_economy` works there.
 
 ### The block and the kind of entity
 

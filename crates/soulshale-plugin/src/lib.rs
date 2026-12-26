@@ -50,6 +50,19 @@
 //! - **Other plugins**: [`calls`], functions and events plugins of every kind offer each other;
 //!   [`plugins`], which there are, and turning them on and off.
 //! - **Everything else**: [`raw`] has one function per function of the ABI.
+//!
+//! # Older servers
+//!
+//! A native plugin loads only on a server that has every interface of this SDK at least in the
+//! version the SDK was built with: build with the SDK of the oldest Soulshale you support. What the
+//! documentation says about a server before some version therefore only matters in two cases:
+//!
+//! - **WebAssembly plugins**, which also load there.
+//! - **Optional interfaces.** A server may lack them, or have them in an older version. The plugin
+//!   loads, and every function of such an interface answers [`ErrorCode::Unsupported`]. These are
+//!   `advancements`, `audio`, `backups`, `bedrock`, `client`, `fakeplayers`, `hosting`, `interop`,
+//!   `loot`, `maps`, `menu_storage`, `menu_targets`, `raids`, `recipes`, `services`, `structures`,
+//!   `translations`, `trim` and `worldgen`.
 
 pub mod area;
 pub mod audio;

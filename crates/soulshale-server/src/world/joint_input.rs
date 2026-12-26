@@ -238,6 +238,7 @@ fn sources(kind: u32) -> InputClass {
         | event::RESOURCES_RELOADED
         | event::RESOURCES_RELOAD_FINISH
         | event::PLAYERS_SAVED
+        | event::ECONOMY_PAYMENTS_SAVED
         | event::REPORT_FINISH
         | event::PLAYERS_CARRIED
         | event::ENTITIES_MOVED

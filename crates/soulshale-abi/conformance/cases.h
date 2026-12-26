@@ -9868,6 +9868,15 @@ static SoulStatus conf_call_Services_economy_payment(ConfCall *c, const void *ta
     return conf_done(c, t->economy_payment(c->plugin, a1, a2, out));
 }
 
+static SoulStatus conf_call_Services_economy_payments_saved(ConfCall *c, const void *table) {
+    const SoulServices *t = (const SoulServices *)table;
+    SoulItems_Uuid a1;
+    { SoulUuid *e1 = (SoulUuid *)conf_alloc(c, 1 * sizeof *e1);
+    e1[0] = conf_uuid(c);
+    a1.ptr = e1; a1.len = conf_count(c, 1); }
+    return conf_done(c, t->economy_payments_saved(c->plugin, a1));
+}
+
 static SoulStatus conf_call_Audio_provider_register(ConfCall *c, const void *table) {
     const SoulAudio *t = (const SoulAudio *)table;
     const SoulAudioSpec *a1;
@@ -10970,6 +10979,7 @@ static const ConfFunction conf_functions[] = {
     {32, "economy_payments_register", offsetof(SoulServices, economy_payments_register), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_payments_register},
     {32, "economy_change_once", offsetof(SoulServices, economy_change_once), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_change_once},
     {32, "economy_payment", offsetof(SoulServices, economy_payment), CONF_TIER_COMMON, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Services_economy_payment},
+    {32, "economy_payments_saved", offsetof(SoulServices, economy_payments_saved), CONF_TIER_COMMON, CONF_OWNER_HOST, 0, conf_call_Services_economy_payments_saved},
     {33, "provider_register", offsetof(SoulAudio, provider_register), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_register},
     {33, "provider_unregister", offsetof(SoulAudio, provider_unregister), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_provider_unregister},
     {33, "distance", offsetof(SoulAudio, distance), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Audio_distance},

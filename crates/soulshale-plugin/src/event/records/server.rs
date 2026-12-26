@@ -955,3 +955,46 @@ impl<'a> ReloadFinishEvent<'a> {
         self.lent.pack_problems(self.raw.problems)
     }
 }
+
+///  `ECONOMY_PAYMENTS_SAVED`. Since 1.106.
+///
+/// The record of [`EconomyPaymentsSaved`](super::super::EconomyPaymentsSaved).
+#[derive(Debug)]
+pub struct PaymentsSavedEvent<'a> {
+    raw: &'a mut abi::events::PaymentsSavedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for PaymentsSavedEvent<'a> {
+    type Raw = abi::events::PaymentsSavedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PaymentsSavedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PaymentsSavedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PaymentsSavedEvent {
+        self.raw
+    }
+
+    ///  The id of the plugin whose economy keeps the payments. Compare it too: another
+    ///  economy may have a payment with the same number.
+    pub fn economy(&self) -> &'a str {
+        self.lent.str(self.raw.economy)
+    }
+
+    ///  The numbers of the payments, each once.
+    pub fn payments(&self) -> &'a [abi::Uuid] {
+        self.lent.items(self.raw.payments)
+    }
+}

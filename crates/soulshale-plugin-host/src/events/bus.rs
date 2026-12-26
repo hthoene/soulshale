@@ -1097,6 +1097,7 @@ const WORLDLESS: &[u32] = &[
     ev::event::RESOURCES_RELOADED,
     ev::event::RESOURCES_RELOAD_FINISH,
     ev::event::PLAYERS_SAVED,
+    ev::event::ECONOMY_PAYMENTS_SAVED,
     ev::event::REPORT_FINISH,
     ev::event::SERVER_RESTART_SCHEDULE,
     ev::event::SERVER_RESTART_CANCEL,

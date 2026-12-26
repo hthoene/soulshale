@@ -90,8 +90,8 @@ impl World {
     }
 
     /// The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`), relative to the server
-    /// folder: `world/dimensions/minecraft/overworld`. Empty before the world was first loaded and
-    /// on a server before `soulshale.worlds` 1.16.
+    /// folder: `world/dimensions/minecraft/overworld`. Empty before the world was first loaded and,
+    /// in a WebAssembly plugin, on a server before `soulshale.worlds` 1.16.
     pub fn dimension_dir(&self) -> Result<String> {
         const END: usize = std::mem::offset_of!(WorldInfo, dimension_dir) + size_of::<abi::Str>();
         self.text(|info| {

@@ -1,4 +1,4 @@
-abi 1.104
+abi 1.106
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -292,6 +292,7 @@ const event::PLAYERS_SAVED: u32 = 2578
 const event::BAN_CHANGE: u32 = 2579
 const event::REPORT_FINISH: u32 = 2580
 const event::RESOURCES_RELOAD_FINISH: u32 = 2581
+const event::ECONOMY_PAYMENTS_SAVED: u32 = 2582
 const event::FIRST_CUSTOM: u32 = 65536
 const subscribe_flag::IGNORE_CANCELLED: u32 = 1
 const subscribe_flag::NESTED: u32 = 2
@@ -2306,6 +2307,10 @@ struct ReloadFinishEvent size=48 align=8
   failed: u32 @16
   number: u64 @24
   problems: Items<PackProblem> @32
+struct PaymentsSavedEvent size=48 align=8
+  header: EventHeader @0
+  economy: Str @16
+  payments: Items<Uuid> @32
 struct Events size=88 align=8
   subscribe(plugin:PluginId,spec:In<SubscribeSpec>)->u64 [host] @8
   unsubscribe(plugin:PluginId,handler:u64) [host] @16

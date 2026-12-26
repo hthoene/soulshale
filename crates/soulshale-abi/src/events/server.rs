@@ -277,5 +277,15 @@ decl! {
             /// bytes apart.
             pub problems: Items<PackProblem>,
         }
+        /// `ECONOMY_PAYMENTS_SAVED`. Since 1.106.
+        pub struct PaymentsSavedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The id of the plugin whose economy keeps the payments. Compare it too: another
+            /// economy may have a payment with the same number.
+            pub economy: Str,
+            /// The numbers of the payments, each once.
+            pub payments: Items<Uuid>,
+        }
     }
 }

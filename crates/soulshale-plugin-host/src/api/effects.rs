@@ -194,6 +194,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "economy_payments_register",
             "economy_change_once",
             "economy_payment",
+            "economy_payments_saved",
         ],
     ),
     ("Advancements", &["list", "info", "toast"]),

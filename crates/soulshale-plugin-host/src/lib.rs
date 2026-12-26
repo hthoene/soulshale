@@ -1356,6 +1356,7 @@ impl PluginHost {
         self.inner.tick.store(tick, Ordering::Release);
         self.inner.expire_later_calls();
         self.inner.tell_handler_changes(worlds);
+        self.inner.tell_saved_payments(worlds);
         self.inner.tasks.run_global(&self.inner, tick, worlds);
     }
 

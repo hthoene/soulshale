@@ -392,6 +392,10 @@ version shows its section.
   never answers in its place. The economy plugin has to support it (`register_numbered_economy`);
   without that nothing is paid. WebAssembly plugins need a later version of their layer for it. More
   in [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+- **Plugins are told when a payment is saved.** A shop no longer has to ask again and again:
+  `event::EconomyPaymentsSaved` (`soulshale.events` 1.106) names the payments that are safely on disk.
+  Economy plugins report them with `services::payments_saved` (`soulshale.services` 1.5). More in
+  [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
 - **Shops that take items as payment can wait until the items are really saved.**
   `Player::save_soon` (plugin ABI `soulshale.players` 1.36) saves the player soon without holding up
   the game, always together with all worlds and players, so an item is never saved in two places.

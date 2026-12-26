@@ -409,6 +409,27 @@ impl crate::Plugin {
 }
 
 impl crate::Inner {
+    /// The economy of the plugin `economy` has these payments on disk (`ECONOMY_PAYMENTS_SAVED`).
+    pub(crate) fn payments_saved(&self, economy: &str, payments: &[abi::Uuid]) {
+        let kind = event::ECONOMY_PAYMENTS_SAVED;
+        self.fire_kind(
+            kind,
+            None,
+            false,
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PaymentsSavedEvent {
+                        economy: abi::Str::new(economy),
+                        payments: abi::Items::new(payments)
+                    }
+                );
+            },
+        );
+    }
+
     /// Tells the plugins for which plugin events the first armed handler of another plugin
     /// came or the last one went since the last call (`HANDLERS_CHANGED`). Runs on the global
     /// owner, once per tick; the handlers reach its `worlds`.

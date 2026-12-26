@@ -269,6 +269,7 @@ typedef struct SoulBanChangeEvent SoulBanChangeEvent;
 typedef struct SoulReportEvent SoulReportEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulReloadFinishEvent SoulReloadFinishEvent;
+typedef struct SoulPaymentsSavedEvent SoulPaymentsSavedEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
 typedef struct SoulSender SoulSender;
@@ -9449,6 +9450,25 @@ struct SoulReloadFinishEvent {
 };
 
 /**
+ * `ECONOMY_PAYMENTS_SAVED`. Since 1.106.
+ */
+struct SoulPaymentsSavedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The id of the plugin whose economy keeps the payments. Compare it too: another
+     * economy may have a payment with the same number.
+     */
+    SoulStr economy;
+    /**
+     * The numbers of the payments, each once.
+     */
+    SoulItems_Uuid payments;
+};
+
+/**
  * One node of a command tree.
  */
 struct SoulCommandNode {
@@ -16205,7 +16225,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 104
+#define SOUL_EVENTS_MINOR 106
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -21278,7 +21298,7 @@ struct SoulBackups {
 /* Tier: common. */
 #define SOUL_SERVICES_NAME "soulshale.services"
 #define SOUL_SERVICES_MAJOR 1
-#define SOUL_SERVICES_MINOR 4
+#define SOUL_SERVICES_MINOR 5
 struct SoulServices {
     uint32_t size;
     uint16_t major;
@@ -21462,6 +21482,18 @@ struct SoulServices {
      * days: do not ask for older ones.
      */
     SoulStatus (*economy_payment)(SoulPluginId plugin, SoulStr economy, SoulUuid id, uint32_t *out);
+    /**
+     * Since 1.5. The plugin's economy tells that the payments with these numbers are
+     * `payment_state::SAVED` now: only after the `fsync` or commit that wrote them, once for
+     * each payment, and those of one write in one call. Plugins hear of it with
+     * `ECONOMY_PAYMENTS_SAVED` (`soulshale.events`) in the next tick. From any thread, also
+     * under the lock of the books and inside `EconomyPaymentsSpec::pay`: it only notes them,
+     * and while nobody listens not even that.
+     *
+     * `status::DENIED` without an economy provider of the plugin, `status::LIMIT` when more
+     * than 65,536 numbers of the plugin would wait for the tick: none of these is told then.
+     */
+    SoulStatus (*economy_payments_saved)(SoulPluginId plugin, SoulItems_Uuid payments);
 };
 
 /**
@@ -22290,6 +22322,7 @@ struct SoulInterop {
 #define SOUL_EVENT_BAN_CHANGE 2579u
 #define SOUL_EVENT_REPORT_FINISH 2580u
 #define SOUL_EVENT_RESOURCES_RELOAD_FINISH 2581u
+#define SOUL_EVENT_ECONOMY_PAYMENTS_SAVED 2582u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**

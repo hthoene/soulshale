@@ -1070,6 +1070,16 @@ decl! {
             /// after `RESOURCES_RELOADED` when the new data is in use, alone when the reload
             /// failed. Not cancellable. Runs on the global owner.
             RESOURCES_RELOAD_FINISH = 0xA15,
+            /// Since 1.106. Payments with a number are on disk
+            /// ([`PaymentsSavedEvent`](crate::events::PaymentsSavedEvent)): the economy that keeps
+            /// them said so with
+            /// [`Services::economy_payments_saved`](crate::services::Services::economy_payments_saved).
+            /// Not cancellable. Every plugin gets it, also for the payments of others, so look for
+            /// your own numbers. Everything an economy told since the last tick comes as one event.
+            /// Runs on the global owner between the ticks. None at the server's stop, and none from
+            /// an economy that does not tell: ask `services.economy_payment` at the start for the
+            /// payments you still wait for.
+            ECONOMY_PAYMENTS_SAVED = 0xA16,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }
