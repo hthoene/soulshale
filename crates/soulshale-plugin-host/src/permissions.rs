@@ -1,6 +1,7 @@
 //! Permission checks: the provider slot's answer, else the default a plugin registered, else
 //! operators.
 
+use std::collections::{BTreeSet, HashMap};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
@@ -337,7 +338,7 @@ impl crate::PluginHost {
     /// `caller` grants (`value`) or denies nodes to a player until the server tick `until`
     /// (`None`: until revoked), answered before the permission provider; the grant's handle. A
     /// child plugin decides only over nodes of its own ([`check_node`]) and has at most
-    /// [`crate::quota::GRANTS`] granted nodes; one it may not have refuses them all.
+    /// [`crate::quota::GRANTS`] granted nodes for each player; one it may not have refuses them all.
     pub fn grant_permissions(
         &self,
         caller: &crate::api::Caller<'_>,
@@ -357,11 +358,11 @@ impl crate::PluginHost {
                     allowed = Some(first);
                 }
             }
-            if grants.count(caller.id()) + nodes.as_slice().len() > crate::quota::GRANTS {
+            if grants.count(caller.id(), player) + nodes.as_slice().len() > crate::quota::GRANTS {
                 return Err(Error::new(
                     status::LIMIT,
                     format!(
-                        "a sandboxed plugin has at most {} granted nodes at once",
+                        "a sandboxed plugin has at most {} granted nodes for one player",
                         crate::quota::GRANTS
                     ),
                 ));
@@ -465,7 +466,7 @@ pub(crate) fn registered_default(inner: &Inner, node: &str, operator: bool) -> O
 #[derive(Debug, Default)]
 pub struct PermissionAnnouncement {
     everybody: Option<bool>,
-    players: std::collections::HashMap<u128, bool>,
+    players: HashMap<u128, bool>,
 }
 
 impl PermissionAnnouncement {
@@ -499,8 +500,8 @@ impl Default for Announced {
 /// The longest permission node of a list in bytes.
 const MAX_NODE: usize = 256;
 
-/// The most nodes of one list: as many as a sandboxed plugin may have granted at once.
-const MAX_NODES: usize = crate::quota::GRANTS;
+/// The most nodes of one list.
+const MAX_NODES: usize = 4096;
 
 /// `INVALID` for an empty or too long list of nodes.
 pub(crate) fn check_count(nodes: usize) -> Result<()> {
@@ -553,7 +554,6 @@ impl Nodes {
 struct Grant {
     id: u64,
     plugin: String,
-    player: u128,
     nodes: Nodes,
     value: bool,
     /// The server tick it runs out at; `None`: until revoked.
@@ -561,12 +561,51 @@ struct Grant {
 }
 
 /// The plugins' grants: answered before the permission provider. Without grants a check costs
-/// one atomic load.
+/// one atomic load, else it looks only at the grants of its player.
 #[derive(Debug)]
 pub(crate) struct Grants {
     any: std::sync::atomic::AtomicBool,
-    next: std::sync::atomic::AtomicU64,
-    list: crate::lockcheck::CheckedRwLock<Vec<Grant>>,
+    table: crate::lockcheck::CheckedRwLock<Table>,
+}
+
+#[derive(Debug, Default)]
+struct Table {
+    /// The handle of the newest grant.
+    last: u64,
+    /// Each player's grants, the oldest first; no entry without one.
+    players: HashMap<u128, Vec<Grant>>,
+    /// The player of each grant.
+    player_of: HashMap<u64, u128>,
+    /// The tick and the handle of each grant that runs out.
+    ends: BTreeSet<(u64, u64)>,
+}
+
+impl Table {
+    fn of(&self, player: u128) -> &[Grant] {
+        self.players.get(&player).map_or(&[], Vec::as_slice)
+    }
+
+    /// Takes the grants of `players` that `gone` names, the oldest first.
+    fn take(&mut self, players: &[u128], gone: impl Fn(&Grant) -> bool) -> Vec<EndedGrant> {
+        let mut ended = Vec::new();
+        for player in players {
+            let Some(own) = self.players.get_mut(player) else {
+                continue;
+            };
+            for grant in own.extract_if(.., |g| gone(g)) {
+                self.player_of.remove(&grant.id);
+                if let Some(tick) = grant.until {
+                    self.ends.remove(&(tick, grant.id));
+                }
+                ended.push((grant.id, (*player, grant.nodes)));
+            }
+            if own.is_empty() {
+                self.players.remove(player);
+            }
+        }
+        ended.sort_unstable_by_key(|(id, _)| *id);
+        ended.into_iter().map(|(_, grant)| grant).collect()
+    }
 }
 
 /// A grant that ended: the player and the nodes.
@@ -576,8 +615,7 @@ impl Default for Grants {
     fn default() -> Self {
         Grants {
             any: std::sync::atomic::AtomicBool::new(false),
-            next: std::sync::atomic::AtomicU64::new(1),
-            list: crate::lockcheck::CheckedRwLock::new("host.grants", Vec::new()),
+            table: crate::lockcheck::CheckedRwLock::new("host.grants", Table::default()),
         }
     }
 }
@@ -585,15 +623,12 @@ impl Default for Grants {
 impl Grants {
     /// The newest grant's answer for a node of a player.
     pub(crate) fn answer(&self, player: u128, node: &str) -> Option<bool> {
-        use std::sync::atomic::Ordering;
         if !self.any.load(Ordering::Acquire) {
             return None;
         }
-        let list = self.list.read().unwrap_or_else(PoisonError::into_inner);
-        list.iter()
-            .rev()
-            .find(|g| g.player == player && g.nodes.contains(node))
-            .map(|g| g.value)
+        let table = self.table.read().unwrap_or_else(PoisonError::into_inner);
+        let mut newest = table.of(player).iter().rev();
+        newest.find(|g| g.nodes.contains(node)).map(|g| g.value)
     }
 
     /// [`Self::answer`] for each node of a list, without the grants of the plugin `without`.
@@ -601,22 +636,17 @@ impl Grants {
         if !self.any.load(Ordering::Acquire) {
             return vec![None; nodes.len()];
         }
-        let list = self.list.read().unwrap_or_else(PoisonError::into_inner);
-        let counts = |g: &&Grant| g.player == player && Some(g.plugin.as_str()) != without;
-        let newest: Vec<&Grant> = list.iter().rev().filter(counts).collect();
+        let table = self.table.read().unwrap_or_else(PoisonError::into_inner);
+        let counts = |g: &&Grant| Some(g.plugin.as_str()) != without;
+        let newest: Vec<&Grant> = table.of(player).iter().rev().filter(counts).collect();
         let answer = |node: &&str| newest.iter().find(|g| g.nodes.contains(node));
         nodes.iter().map(|n| answer(n).map(|g| g.value)).collect()
     }
 
-    fn changed(&self, list: &[Grant]) {
-        self.any
-            .store(!list.is_empty(), std::sync::atomic::Ordering::Release);
-    }
-
-    /// How many nodes a plugin's grants hold.
-    pub(crate) fn count(&self, plugin: &str) -> usize {
-        let list = self.list.read().unwrap_or_else(PoisonError::into_inner);
-        let own = list.iter().filter(|g| g.plugin == plugin);
+    /// How many nodes a plugin's grants for a player hold.
+    pub(crate) fn count(&self, plugin: &str, player: u128) -> usize {
+        let table = self.table.read().unwrap_or_else(PoisonError::into_inner);
+        let own = table.of(player).iter().filter(|g| g.plugin == plugin);
         own.map(|g| g.nodes.as_slice().len()).sum()
     }
 
@@ -629,57 +659,67 @@ impl Grants {
         value: bool,
         until: Option<u64>,
     ) -> u64 {
-        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut list = self.list.write().unwrap_or_else(PoisonError::into_inner);
-        list.push(Grant {
+        let mut table = self.table.write().unwrap_or_else(PoisonError::into_inner);
+        table.last += 1;
+        let id = table.last;
+        table.players.entry(player).or_default().push(Grant {
             id,
             plugin: plugin.to_owned(),
-            player,
             nodes,
             value,
             until,
         });
-        self.changed(&list);
+        table.player_of.insert(id, player);
+        if let Some(tick) = until {
+            table.ends.insert((tick, id));
+        }
+        self.any.store(true, Ordering::Release);
         id
     }
 
-    /// Removes the grants `keep` refuses; what they granted.
-    fn remove_where(&self, mut drop: impl FnMut(&Grant) -> bool) -> Vec<EndedGrant> {
-        if !self.any.load(std::sync::atomic::Ordering::Acquire) {
+    /// Changes the table while there are grants; what ended.
+    fn end(&self, take: impl FnOnce(&mut Table) -> Vec<EndedGrant>) -> Vec<EndedGrant> {
+        if !self.any.load(Ordering::Acquire) {
             return Vec::new();
         }
-        let mut list = self.list.write().unwrap_or_else(PoisonError::into_inner);
-        let mut ended = Vec::new();
-        list.retain(|g| {
-            let gone = drop(g);
-            if gone {
-                ended.push((g.player, g.nodes.clone()));
-            }
-            !gone
-        });
-        self.changed(&list);
+        let mut table = self.table.write().unwrap_or_else(PoisonError::into_inner);
+        let ended = take(&mut table);
+        self.any.store(!table.players.is_empty(), Ordering::Release);
         ended
     }
 
     /// Removes a plugin's grant by its handle.
     pub(crate) fn revoke(&self, plugin: &str, id: u64) -> Option<EndedGrant> {
-        self.remove_where(|g| g.id == id && g.plugin == plugin)
-            .into_iter()
-            .next()
+        let ended = self.end(|table| {
+            let player = table.player_of.get(&id).copied();
+            table.take(player.as_slice(), |g| g.id == id && g.plugin == plugin)
+        });
+        ended.into_iter().next()
     }
 
     /// Removes the grants that run out at or before `tick`.
     pub(crate) fn expire(&self, tick: u64) -> Vec<EndedGrant> {
-        self.remove_where(|g| g.until.is_some_and(|t| t <= tick))
+        self.end(|table| {
+            let due = table.ends.range(..=(tick, u64::MAX));
+            let mut players: Vec<u128> = due
+                .filter_map(|(_, id)| table.player_of.get(id).copied())
+                .collect();
+            players.sort_unstable();
+            players.dedup();
+            table.take(&players, |g| g.until.is_some_and(|t| t <= tick))
+        })
     }
 
     /// Removes a plugin's grants.
     pub(crate) fn drop_plugin(&self, plugin: &str) -> Vec<EndedGrant> {
-        self.remove_where(|g| g.plugin == plugin)
+        self.end(|table| {
+            let players: Vec<u128> = table.players.keys().copied().collect();
+            table.take(&players, |g| g.plugin == plugin)
+        })
     }
 
     /// Removes a player's grants (it left).
     pub(crate) fn drop_player(&self, player: u128) {
-        self.remove_where(|g| g.player == player);
+        self.end(|table| table.take(&[player], |_| true));
     }
 }

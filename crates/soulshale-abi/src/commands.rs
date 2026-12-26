@@ -635,7 +635,8 @@ interface! {
         /// [`status::INVALID`] for an empty list, one that is too long and a node that is empty,
         /// longer than 256 bytes or not UTF-8; [`status::NOT_FOUND`] for a player who is offline.
         /// For a plugin in a sandbox [`status::DENIED`] when a node belongs to somebody else and
-        /// [`status::LIMIT`] when it would have more than 4096 granted nodes.
+        /// [`status::LIMIT`] when it would have more than 1024 granted nodes for the
+        /// player.
         fn grant_many(plugin: PluginId, player: Uuid, nodes: Items<Str>, value: Bool, ticks: u32) -> u64 [global];
         /// Since 1.15. [`Commands::permission_state`] for 1 to 4096 nodes at once, on the same
         /// threads: writes the answer of `nodes[i]` to `out[i]`. With

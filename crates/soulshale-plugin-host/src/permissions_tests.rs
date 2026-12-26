@@ -254,7 +254,7 @@ fn a_list_of_nodes_is_one_grant() {
     assert_eq!(list.as_slice(), ["kit.a", "kit.b", "kit.c"]);
     let many = grants.add("kits", PLAYER, list.clone(), true, None);
     let one = grants.add("kits", PLAYER, nodes(&["kit.b"]), false, Some(5));
-    assert_eq!(grants.count("kits"), 4);
+    assert_eq!(grants.count("kits", PLAYER), 4);
     let answers = || ["kit.a", "kit.b", "kit.c", "kit"].map(|n| grants.answer(PLAYER, n));
     let yes = Some(true);
     assert_eq!(answers(), [yes, Some(false), yes, None], "the newest wins");
@@ -303,7 +303,7 @@ fn lists_and_single_grants_that_share_a_node_end_in_any_order() {
             }
             same();
         }
-        assert_eq!(lists.count("kits"), 0);
+        assert_eq!(lists.count("kits", PLAYER), 0);
         assert!(names.iter().all(|n| lists.answer(PLAYER, n).is_none()));
     }
 }

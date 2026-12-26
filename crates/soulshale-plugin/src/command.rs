@@ -1222,7 +1222,8 @@ pub fn permissions_changed(player: Option<Uuid>) -> Result<()> {
 /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a player who is offline,
 /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.14. In
 /// a sandbox also [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a node of somebody else and
-/// [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 4096 granted nodes at once.
+/// [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 1024 granted nodes of the player
+/// at once.
 pub fn grant_many(player: Uuid, nodes: &[&str], value: bool, ticks: u32) -> Result<u64> {
     let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
     // SAFETY: every string of the list is borrowed for the call.

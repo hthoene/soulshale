@@ -79,6 +79,10 @@ impl crate::world::ServerWorld {
             }
             if let Some(entry) = global.roster.players.remove(Uuid(uuid)) {
                 self.players.unlisted.push((uuid, listed));
+                // Off the list first: nobody grants it anything any more.
+                if !reconfigured {
+                    global.plugin.plugins.drop_player_grants(uuid);
+                }
                 if !reconfigured {
                     closed.push(entry);
                 }
