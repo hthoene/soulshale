@@ -662,7 +662,7 @@ impl Server {
             spawn,
         );
         let players = crate::players::WorldPlayers::new(level, self.player_store.clone());
-        self.settle_uid(id, key, &place, &dir, new_world)?;
+        let uuid_in_file = self.settle_uid(id, key, &place, &dir, new_world)?;
         let build = crate::worlds::WorldPlace {
             dir,
             root: folder.to_path_buf(),
@@ -714,25 +714,40 @@ impl Server {
                 );
             }
         }
-        let prep = WorldPrep {
-            folder: place,
-            saved_spawn: level_spawn,
-            spawn: saved_spawn.is_none().then(|| NewSpawn {
+        if saved_spawn.is_some()
+            && let Some(data) = &mut level_data
+            && data.set_uuid_in_file(uuid_in_file)
+            && folder.join("level.dat").is_file()
+            && let Err(e) = data.write(folder)
+        {
+            // Without the mark it keeps the UUID of its name if it loses the file.
+            log::warn!("World {key}: cannot save its level.dat: {e}");
+        }
+        let new_spawn = saved_spawn.is_none().then(|| {
+            let mut level_data =
+                level_data.unwrap_or_else(|| soulshale_storage::level_dat::LevelData::new(&name));
+            level_data.set_uuid_in_file(uuid_in_file);
+            NewSpawn {
                 flat_height: world_gen.flat_spawn_height_of(key),
                 plugin_generator,
                 has_ceiling: crate::dimensions::facts_of(packs.as_deref(), kind).has_ceiling,
                 key: key.to_owned(),
-                level_data: level_data
-                    .unwrap_or_else(|| soulshale_storage::level_dat::LevelData::new(&name)),
+                level_data,
                 fixed: None,
                 paper_defaults: direct.then(|| self.paper_defaults(id)),
-            }),
+            }
+        });
+        let prep = WorldPrep {
+            folder: place,
+            saved_spawn: level_spawn,
+            spawn: new_spawn,
         };
         Ok((world, prep))
     }
 
     /// Gives the extra world `id` its UUID. Refuses one a loaded world has, as Paper does: a
-    /// copied folder that kept the file. Plugins could not tell the two apart.
+    /// copied folder that kept the file. Plugins could not tell the two apart. Returns whether
+    /// the UUID is in the world's file.
     fn settle_uid(
         &self,
         id: WorldId,
@@ -740,17 +755,18 @@ impl Server {
         place: &crate::worlds::WorldFolder,
         dimension: &std::path::Path,
         new: bool,
-    ) -> Result<(), StartError> {
+    ) -> Result<bool, StartError> {
         let dims = &self.global.world.dimensions;
         let level_dir = self.dir.join(&self.config.properties.level_name);
-        let uid = crate::worlds::world_uid::of_extra_world(&level_dir, key, place, dimension, new)?;
+        let (uid, in_file) =
+            crate::worlds::world_uid::of_extra_world(&level_dir, key, place, dimension, new)?;
         dims.set_uid(id, uid);
         let other = dims
             .worlds()
             .chain(self.preparing.values().copied())
             .find(|&w| w != id && dims.uid(w) == uid);
         match other {
-            None => Ok(()),
+            None => Ok(in_file),
             Some(other) => Err(StartError::Io(format!(
                 "{key} is a copy of the world {} with the same UUID: remove \
                  data/paper/metadata.dat and uid.dat from the copy's folder to load it as a \

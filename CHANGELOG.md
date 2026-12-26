@@ -400,6 +400,18 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 - Dimensions with their own type written into them get the right height, light and rules. If older
   versions generated chunks with another height, no block is lost: the dimension then keeps its old
   height, and the log says so. More in [Worlds](docs/worlds.md).
+- **A map replaced by a fresh copy is a new world for plugins.** An extra world whose folder was
+  replaced by another map without a UUID file always got the same UUID, so plugins applied data of
+  the old map, such as undo steps, to the new one. Now it gets a random one, as on Paper. Maps last
+  loaded by an older version keep the UUID of their name; load a template once with this version to
+  change that, see [World UUIDs](docs/migration.md#world-uuids).
+- **Worlds no longer stand still on a fully loaded machine because a background thread gets no CPU
+  time.** When a plugin or a command needed a chunk at once and such a thread had already begun it,
+  the world waited for that thread, on a busy host for seconds. Now the world finishes the chunk
+  itself after 50 ms; the chunk is the same. The one exception are chunks whose structures or
+  plugins have already been worked on: the world still waits for those. Plugins that listen to
+  structure generation (`AsyncStructureSpawnEvent`, `STRUCTURE_GENERATE`) are called on a thread
+  with normal priority, so the tick no longer waits for such a thread when it needs the same plugin.
 
 ## Unreleased
 
@@ -1123,13 +1135,6 @@ The complete list follows.
   block), near a player, or that are hurt, fed, leashed, ridden or have a target tick normally, and
   so do villagers. Once the crowd breaks up, all are normal again. `1` turns it off; the `vanilla`
   profile stays exact.
-- **Worlds no longer stand still on a fully loaded machine because a background thread gets no CPU
-  time.** When a plugin or a command needed a chunk at once and such a thread had already begun it,
-  the world waited for that thread, on a busy host for seconds. Now the world finishes the chunk
-  itself after 50 ms; the chunk is the same. The one exception are chunks whose structures or
-  plugins have already been worked on: the world still waits for those. Plugins that listen to
-  structure generation (`AsyncStructureSpawnEvent`, `STRUCTURE_GENERATE`) are called on a thread
-  with normal priority, so the tick no longer waits for such a thread when it needs the same plugin.
 
 ### Fixes
 
