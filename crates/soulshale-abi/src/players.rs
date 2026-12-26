@@ -501,8 +501,9 @@ interface! {
         /// writes of it: uncompressed NBT with a named root compound. For an online player it
         /// is the last save, not the live state. That save may still be on its way to the file,
         /// so a server killed now can start with the one before: `data_on_disk` tells (since
-        /// 1.29). [`status::NOT_FOUND`] when the player has none. Reads the file on the calling
-        /// thread.
+        /// 1.29). [`status::NOT_FOUND`] only when the player has none: data that is there and
+        /// cannot be read (damaged, without a readable `.dat_old`) is [`status::ERROR`]. Reads the
+        /// file on the calling thread.
         fn saved_data(plugin: PluginId, player: Uuid) -> Bytes [global];
         /// Changes the saved data of an offline player: the top-level keys of `nbt`
         /// (uncompressed, a named root compound in this version's format) replace those of the
@@ -588,7 +589,7 @@ interface! {
         fn open_sign(ctx: Ctx, player: Uuid, pos: BlockPos, front: Bool) [write(player)];
         /// Since 1.5. When a player played, online or offline (from its saved data, read on
         /// the calling thread); [`status::NOT_FOUND`] for an offline player without saved data
-        /// (one that never played).
+        /// (one that never played), [`status::ERROR`] when it is there and cannot be read.
         fn play_times(plugin: PluginId, player: Uuid) -> PlayTimes [global];
         /// Since 1.6. Changes the player's profile name and properties (Paper's
         /// `setPlayerProfile`; `properties` a JSON array of `{"name", "value", "signature"}`,
@@ -640,7 +641,8 @@ interface! {
         /// position is corrected to it by the movement check. Nor is it told of the game mode;
         /// the other changes it learns as the server's ticks send them. Nothing changes for a
         /// player without saved data. Reads the file on the
-        /// calling thread. [`status::NOT_FOUND`] for a player not in this world.
+        /// calling thread. [`status::NOT_FOUND`] for a player not in this world,
+        /// [`status::ERROR`] for saved data that cannot be read: nothing changes then.
         fn load_data(ctx: Ctx, player: Uuid) [write(player)];
 
         /// Since 1.13. The player's own client sees the player anew (Paper's

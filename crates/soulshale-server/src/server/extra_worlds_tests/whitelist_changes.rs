@@ -47,6 +47,16 @@ impl Plugin for Hears {
                 }
                 Ok(())
             })?;
+        load.on::<event::BanChange>().nested().handle(|_, _, e| {
+            assert_eq!(e.player() == Uuid::NIL, e.list() == access_list::IP_BAN);
+            let (add, name, reason) = (e.add(), e.name(), e.reason());
+            heard(format!(
+                "ban {add} {name} '{reason}' by {} until {:?}",
+                e.source(),
+                e.expires()
+            ));
+            Ok(())
+        })?;
         load.on::<event::PlayerKick>()
             .nested()
             .handle(|_, ctx, e| {
@@ -265,6 +275,67 @@ fn the_sdk_bans_and_lists_by_name(server: &mut Server) {
     assert!(access.ops().iter().any(|o| o.name == "Emil"));
 }
 
+/// `BAN_CHANGE` for commands and calls, once per change; a changed ban keeps its date.
+fn bans_are_told_once(server: &mut Server) {
+    use soulshale_plugin::server::{self as sdk, Ban};
+    let told = |server: &mut Server| {
+        for _ in 0..3 {
+            server.step_once();
+        }
+        let mut heard = std::mem::take(&mut *HEARD.lock().unwrap());
+        heard.retain(|line| line.starts_with("ban"));
+        heard
+    };
+    let commands = [
+        ("pardon Bob", "ban false Bob '' by Server until None"),
+        ("ban Bob spam", "ban true Bob 'spam' by Server until None"),
+        ("pardon Bob", "ban false Bob 'spam' by Server until None"),
+        (
+            "ban-ip 10.0.0.7 bot",
+            "ban true 10.0.0.7 'bot' by Server until None",
+        ),
+        (
+            "pardon-ip 10.0.0.7",
+            "ban false 10.0.0.7 'bot' by Server until None",
+        ),
+    ];
+    for (line, expected) in commands {
+        server.run_console_command(line);
+        assert_eq!(told(server), [expected], "{line}");
+    }
+
+    let (carl, made, end) = (Uuid::from_u128(30), 1_500_000_000_000, 4_000_000_000_000);
+    let ban = Ban::new("spam").until(end).by("Alex").made(made);
+    for (ban, changed) in [
+        (&ban, true),
+        (&ban, false),
+        (&ban.clone().until(end + 1000), true),
+    ] {
+        server.fire_global(|_| sdk::ban(carl, "Carl", ban).unwrap());
+        assert_eq!(told(server).len(), usize::from(changed));
+        assert_eq!(sdk::ban_of(carl).unwrap().unwrap().expires, ban.expires);
+    }
+    let mut changed = sdk::ban_of(carl).unwrap().unwrap();
+    assert_eq!(changed, ban.until(end + 1000));
+    changed.reason = "sorry".to_owned();
+    server.fire_global(|_| sdk::ban(carl, "Carl", &changed).unwrap());
+    let expected = format!("ban true Carl 'sorry' by Alex until Some({})", end + 1000);
+    assert_eq!(told(server), [expected]);
+    assert_eq!(sdk::ban_of(carl).unwrap().unwrap().created, Some(made));
+    let address = Ban::new("bot").made(made).by("Alex");
+    server.fire_global(|_| sdk::ban_ip("2001:DB8::7", &address).unwrap());
+    assert_eq!(sdk::ip_ban_of("2001:db8:0::7").unwrap(), Some(address));
+    // One that is over is lifted without an event.
+    let over = Ban::default().until(1_000);
+    server.fire_global(|_| sdk::ban(carl, "Carl", &over).unwrap());
+    assert_eq!(told(server).len(), 2);
+    assert_eq!(sdk::ban_of(carl).unwrap(), None);
+    server.run_console_command("pardon Carl");
+    server.fire_global(|_| sdk::pardon_ip("2001:db8::7").unwrap());
+    let lifted = "ban false 2001:db8::7 'bot' by Alex until None";
+    assert_eq!(told(server), [lifted]);
+}
+
 /// `OfflinePlayer::may_join` answers what the login decides.
 fn the_sdk_tells_who_may_join(server: &mut Server) {
     use soulshale_plugin::OfflinePlayer;
@@ -340,7 +411,8 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         ServerGlobal::access_write(&services, &caller, &entry_of(list, 2, "Bob"), add).unwrap();
     }
     raw::server::reload_whitelist().unwrap();
-    check(&mut server, "the lists alone", &[]);
+    let bans = [true, false].map(|add| format!("ban {add} Bob '' by Server until None"));
+    check(&mut server, "the lists alone", &[&bans[0], &bans[1]]);
 
     let listed = |server: &Server| server.global.roster.access.is_whitelisted(2);
     // As a plugin's call between the ticks.
@@ -396,8 +468,14 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
         ("ban Bob", kick_cause::BANNED),
     ] {
         server.run_console_command(line);
-        check(&mut server, line, &[&format!("kick {cause} true")]);
+        let kick = format!("kick {cause} true");
+        if cause == kick_cause::BANNED {
+            check(&mut server, line, &[&bans[0], &kick]);
+        } else {
+            check(&mut server, line, &[&kick]);
+        }
     }
+    bans_are_told_once(&mut server);
 
     // The kicks of the server itself lend the world too.
     set(server_setting::IDLE_TIMEOUT, 1).unwrap();

@@ -538,7 +538,7 @@ pub fn give(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i3
         on_player(env, player, move |level, id| {
             give_to(level, id, &stack, count, max);
         });
-        tracker.track(&player.display(env.global), 1);
+        tracker.track_with(|| player.display(env.global), 1);
     }
     settle_awards(env, &players);
     tracker.feedback(source, env, true, false, None, |one, n, _| match one {

@@ -535,6 +535,13 @@ impl ItemPredicate {
         })
     }
 
+    /// The items [`Self::test`] can pass: their ids, or a tag. `None`: any.
+    pub fn items(&self) -> Option<Result<&[u16], &str>> {
+        self.items
+            .as_ref()
+            .map(|i| i.as_deref().map_err(String::as_str))
+    }
+
     /// Whether every part is evaluated.
     pub fn is_supported(&self) -> bool {
         self.exact.iter().all(|(_, v)| v.is_some())

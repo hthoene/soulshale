@@ -599,6 +599,10 @@ event_kinds! {
     /// Since 1.78. A command or a plugin is about to put a player (`entity`, its name in `text`)
     /// on the whitelist (`value` 1) or to take it off; cancellable.
     WhitelistChange = 0xA10,
+    /// Since 1.103. A ban was added or changed (`value` 1) or lifted: `cause` is the list, `entity`
+    /// the player, `text` its name or the address, `key` the reason, `other_type` who banned and
+    /// `extra` the end in Unix milliseconds (0: never).
+    BanChange = 0xA13,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

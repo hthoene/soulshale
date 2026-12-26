@@ -1419,7 +1419,7 @@ fn predicted_stacks_with_components_compare_by_hash() {
     let mut patch = soulshale_protocol::item::ComponentPatch::default();
     patch.set(DAMAGE, vec![5].into());
     patch.set(CUSTOM_NAME, name.into());
-    sword.patch = Some(Box::new(patch));
+    sword.patch = Some(patch.into());
     let predicted = |damage_hash: i32| HashedStack {
         item: Some(HashedItem {
             item: i32::from(sword.item),

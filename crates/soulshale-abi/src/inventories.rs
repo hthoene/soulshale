@@ -323,7 +323,8 @@ interface! {
         /// `35`, the armour from the feet up, the off hand), then the cursor, the 4 slots of the
         /// crafting grid and the 27 of the ender chest ([`holder::PLAYER`]); `out` may be shorter.
         /// 0 for a slot that a queued write changes (read it with `slot`).
-        /// [`status::INVALID_ARGUMENT`] for a longer `out`.
+        /// Stamps hold until the server stops: they are other ones after every start, so do not
+        /// store them. [`status::INVALID_ARGUMENT`] for a longer `out`.
         fn player_stamps(ctx: Ctx, player: Uuid, out: ItemsMut<u64>) [read(player)];
         /// Since 1.10. [`slot_contents`](Self::slot_contents) for a plugin that wants the loot
         /// too: [`status::WRONG_PHASE`] while a container of the slots still has a loot table

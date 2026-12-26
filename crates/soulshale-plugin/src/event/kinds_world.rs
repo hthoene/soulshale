@@ -1018,3 +1018,31 @@ impl EventKind for PlayersSaved {
     const KIND: u32 = abi::events::event::PLAYERS_SAVED;
     type Event<'a> = PlayersSavedEvent<'a>;
 }
+
+///  Since 1.103. A ban was added, changed or lifted
+///  (`BanChangeEvent`), by a command,
+///  `server.access_set` or `server.access_write`. Not cancellable: the list has the
+///  change already. A player who is kicked for it gets `event::PLAYER_KICK` after it.
+///  None comes when a ban runs out (`expires` tells when), for a ban that says the same
+///  as before, for one lifted after its end, and none when the server reads its lists.
+///  Runs where the command or the call runs, read-only.
+#[derive(Debug)]
+pub enum BanChange {}
+
+impl EventKind for BanChange {
+    const KIND: u32 = abi::events::event::BAN_CHANGE;
+    type Event<'a> = BanChangeEvent<'a>;
+}
+
+///  Since 1.103. A lag or profile measurement ended
+///  (`ReportEvent`), whoever started it, also when it was
+///  stopped early; not cancellable. `server.report` has its report, except when a world
+///  unloaded just then: compare the numbers. The next one may start from the handler.
+///  None at the server's stop. Runs on the global owner.
+#[derive(Debug)]
+pub enum ReportFinish {}
+
+impl EventKind for ReportFinish {
+    const KIND: u32 = abi::events::event::REPORT_FINISH;
+    type Event<'a> = ReportEvent<'a>;
+}

@@ -701,7 +701,7 @@ impl ItemsGlobal for Services {
                     new.set(*t, v.clone());
                 }
             }
-            s.patch = (!new.is_empty()).then(|| Box::new(new));
+            s.patch = (!new.is_empty()).then(|| std::sync::Arc::new(new));
             s.normalize();
             Ok(())
         })?
@@ -713,7 +713,7 @@ impl ItemsGlobal for Services {
             if s.is_empty() {
                 return Err(Error::invalid("the empty stack has no components"));
             }
-            if let Some(p) = s.patch.as_deref_mut() {
+            if let Some(p) = s.patch.as_mut().map(std::sync::Arc::make_mut) {
                 p.unset(type_id);
                 p.removed.retain(|&t| t != type_id);
                 if p.is_empty() {

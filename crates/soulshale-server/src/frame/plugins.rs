@@ -447,6 +447,22 @@ impl PluginFrame for Frame {
         self
     }
 
+    fn start_lag(&self, seconds: u32) -> ApiResult<u64> {
+        let mut source = crate::commands::CommandSource::new(
+            self.shared(),
+            crate::commands::SourceKind::Server,
+            4,
+            WorldId(0),
+            soulshale_base::Vec3::new(0.0, 0.0, 0.0),
+            (0.0, 0.0),
+            None,
+        );
+        source.silent = true;
+        let kind = crate::profiler::Kind::Lag;
+        crate::commands::start_measuring(&self.global, source, kind, seconds)
+            .ok_or_else(|| Error::new(status::LIMIT, "a measurement is running already"))
+    }
+
     fn report(&self, kind: u32) -> ApiResult<String> {
         let stats = &self.global.diagnostics.stats;
         match kind {
@@ -608,6 +624,7 @@ impl PluginPorts for ServerWorld {
     fn reload_player(&mut self, player: u128) -> std::io::Result<bool> {
         let frame = Arc::clone(ServerWorld::frame(self));
         ServerWorld::reload_player(self, &frame.global, player)
+            .inspect_err(|e| self.players.store.log_unreadable(player, e))
     }
 
     fn save_player_data(&mut self, player: u128) -> std::io::Result<bool> {

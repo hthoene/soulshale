@@ -1,5 +1,6 @@
 //! Server-wide calls: broadcasts, statistics, the server list text, access lists.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 pub use soulshale_abi::server::report_kind;
@@ -7,6 +8,7 @@ use soulshale_abi::server::{AccessEntry, ServerResources, ServerStats, access_li
 use soulshale_abi::{Str, Uuid};
 
 use crate::error::{ErrorCode, Result};
+use crate::nbt::{Compound, Nbt};
 use crate::offline::OfflinePlayer;
 use crate::raw;
 use crate::text::{Text, string};
@@ -70,6 +72,24 @@ pub fn resources() -> Result<Resources> {
 /// report, as for the first call for the memory: ask again a moment later.
 pub fn report(kind: u32) -> Result<String> {
     raw::server::report(kind)
+}
+
+/// Starts a lag measurement, as `/soulshale lag`, and returns its number. It takes `length` rounded
+/// up to seconds, 1 to 300. Nobody sees a message. [`event::ReportFinish`](crate::event::ReportFinish)
+/// tells its end; [`report`] with [`report_kind::LAG`] then gives it, with that `number`.
+///
+/// Not for permanent use: while it runs every entity, block entity and scheduled tick is timed.
+/// [`stats`] and [`raw::server::tick_window`] cost nothing.
+///
+/// # Errors
+/// [`ErrorCode::InvalidArgument`] for another length, [`ErrorCode::Limit`] while a lag or profile
+/// measurement runs or is being evaluated, whoever started it, [`ErrorCode::Denied`] while
+/// `commands.blocked` has that command.
+pub fn start_lag(length: Duration) -> Result<u64> {
+    let seconds = length
+        .as_secs()
+        .saturating_add(u64::from(length.subsec_nanos() > 0));
+    raw::server::start_lag(u32::try_from(seconds).unwrap_or(u32::MAX))
 }
 
 /// The Minecraft version and the software a server runs ([`version`]).
@@ -184,6 +204,9 @@ pub struct Ban {
     pub expires: Option<i64>,
     /// Who banned; empty: `Server`.
     pub source: String,
+    /// When it was made, in milliseconds since the Unix epoch; `None`: now. For a changed ban that
+    /// keeps its date. Servers before `soulshale.server` 1.18 always take now.
+    pub created: Option<i64>,
 }
 
 impl Ban {
@@ -208,6 +231,13 @@ impl Ban {
         self.source = source.into();
         self
     }
+
+    /// Made at `created`, in milliseconds since the Unix epoch.
+    #[must_use]
+    pub fn made(mut self, created: i64) -> Ban {
+        self.created = Some(created);
+        self
+    }
 }
 
 /// Adds a player to an access list or removes it (`access_set`). An empty name: the one the
@@ -223,20 +253,19 @@ pub(crate) fn set_access(
     } else {
         None
     };
-    let expires = match ban.expires {
-        // The record's 0 is a ban for good.
-        Some(0) => return Err(ErrorCode::InvalidArgument.into()),
-        expires => expires.unwrap_or(0),
-    };
+    // The record's 0 is a ban for good, or one made now.
+    if ban.expires == Some(0) || ban.created == Some(0) {
+        return Err(ErrorCode::InvalidArgument.into());
+    }
     let entry = AccessEntry {
         size: soulshale_abi::size_of::<AccessEntry>(),
         list,
         player,
         name: Str::new(known.as_deref().unwrap_or(name)),
         reason: Str::new(&ban.reason),
-        expires,
+        expires: ban.expires.unwrap_or(0),
         source: Str::new(&ban.source),
-        created: 0,
+        created: ban.created.unwrap_or(0),
     };
     // SAFETY: every pointer in the record is borrowed for the call.
     unsafe { raw::server::access_set(&entry, on) }
@@ -247,6 +276,89 @@ pub(crate) fn set_access(
 /// [`OfflinePlayer::pardon`] lifts the ban, a ban with an end also ends by itself.
 pub fn ban(player: Uuid, name: &str, ban: &Ban) -> Result<()> {
     set_access(access_list::BAN, (player, name), true, ban)
+}
+
+/// The ban of a player that holds now, with its date, to change a part of it and [`ban`] again;
+/// `None` for a player who is not banned. The server keeps whole seconds.
+pub fn ban_of(player: Uuid) -> Result<Option<Ban>> {
+    if !raw::server::access_get(access_list::BAN, player, "")? {
+        return Ok(None);
+    }
+    find_ban(access_list::BAN, |entry| {
+        let id = text_of(entry, "uuid").replace('-', "");
+        u128::from_str_radix(&id, 16).ok() == Some(player.to_u128())
+    })
+}
+
+/// The ban of an IP address that holds now, as [`ban_of`].
+pub fn ip_ban_of(ip: &str) -> Result<Option<Ban>> {
+    if !is_ip_banned(ip)? {
+        return Ok(None);
+    }
+    let address = |text: &str| {
+        let text = text.trim().trim_matches(['[', ']']);
+        text.parse().ok().map(|ip: IpAddr| ip.to_canonical())
+    };
+    let wanted = address(ip);
+    find_ban(access_list::IP_BAN, |entry| {
+        address(text_of(entry, "ip")) == wanted
+    })
+}
+
+fn text_of<'a>(entry: &'a Compound, name: &str) -> &'a str {
+    entry.get(name).and_then(Nbt::as_str).unwrap_or_default()
+}
+
+/// The entry of a ban list that `is` it.
+fn find_ban(list: u32, is: impl Fn(&Compound) -> bool) -> Result<Option<Ban>> {
+    let mut found = None;
+    raw::server::ban_entries(list, &mut |entry| {
+        if found.is_none()
+            && let Ok(Nbt::Compound(entry)) = Nbt::from_json(entry)
+            && is(&entry)
+        {
+            found = Some(Ban {
+                reason: text_of(&entry, "reason").to_owned(),
+                expires: date_millis(text_of(&entry, "expires")),
+                source: text_of(&entry, "source").to_owned(),
+                created: date_millis(text_of(&entry, "created")),
+            });
+        }
+    })?;
+    Ok(found)
+}
+
+/// A date of the ban lists (`2026-11-24 14:05:09 +0100`) in milliseconds since the Unix epoch;
+/// `None` for other text (`forever`).
+fn date_millis(text: &str) -> Option<i64> {
+    let mut parts = text.split(' ');
+    let (date, time, zone) = (parts.next()?, parts.next()?, parts.next()?);
+    let numbers = |text: &str, by: char| -> Option<[i64; 3]> {
+        let mut all = text.splitn(3, by).map(|n| n.parse::<i64>().ok());
+        Some([all.next()??, all.next()??, all.next()??])
+    };
+    let ([year, month, day], [hour, minute, second]) = (numbers(date, '-')?, numbers(time, ':')?);
+    let zone: i64 = zone.parse().ok()?;
+    let in_range = (0..=999_999_999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && (0..60).contains(&second)
+        && zone.abs() < 2400;
+    if !in_range {
+        return None;
+    }
+    // Days since 1970, with years that begin in March.
+    let (year, month) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let leap_days = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
+    let days = year * 365 + leap_days + (153 * month + 2) / 5 + day - 719_469;
+    let offset = zone / 100 * 60 + zone % 100;
+    Some(((days * 24 + hour) * 60 + minute - offset) * 60_000 + second * 1000)
 }
 
 /// Puts a player on the whitelist. `name` as for [`ban`].
@@ -296,6 +408,20 @@ pub fn set_whitelist_on(on: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_of_the_ban_lists() {
+        for (text, expected) in [
+            ("1970-01-01 01:00:00 +0100", Some(0)),
+            ("2024-02-29 23:59:59 +0000", Some(1_709_251_199_000)),
+            ("2017-07-13 23:10:00 -0330", Some(1_500_000_000_000)),
+            ("2096-10-02 07:06:40 +0000", Some(4_000_000_000_000)),
+            ("forever", None),
+            ("2024-13-01 00:00:00 +0000", None),
+        ] {
+            assert_eq!(date_millis(text), expected, "{text}");
+        }
+    }
 
     #[test]
     fn unavailable_figures_are_none() {

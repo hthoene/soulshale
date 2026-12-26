@@ -69,7 +69,8 @@ the end of a world's copy with `event::WorldSnapshotFinish`, pregeneration) and 
 operator tools (restarts, backups, since events 1.89 also why one failed with
 `event::ServerBackupFinish`, since 1.74 the whitelist
 turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
-cancellable `event::WhitelistChange`;
+cancellable `event::WhitelistChange`, since 1.103 bans with `event::BanChange` and the end of a lag or
+profile measurement with `event::ReportFinish`;
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30
