@@ -4,6 +4,7 @@ use crate::hooks::codes::menu_flag;
 use crate::inventory::PlayerInventory;
 use crate::item::ItemStack;
 use crate::level::Level;
+use crate::player::play::PlayContext;
 use soulshale_world::entity::EntityId;
 
 /// The open menu of a player that leaves closes before its quit event, whose handlers find it
@@ -50,6 +51,7 @@ pub fn close_on_leave(
         infinite: false,
         disconnected: true,
         dead: false,
+        drops_all: false,
         enchantment_seed: 0,
         luck: 0.0,
     };
@@ -57,7 +59,7 @@ pub fn close_on_leave(
     drop_inventory_menu(inv, who, drops);
 }
 
-/// The carried stack and the crafting grid of the inventory menu drop.
+/// `InventoryMenu.removed`: the carried stack and the crafting grid drop or go back.
 pub(crate) fn drop_inventory_menu(inv: &mut PlayerInventory, who: Opener, drops: &mut Vec<Drop>) {
     let carried = std::mem::take(&mut inv.menu.carried);
     give_back(inv, carried, who, drops);
@@ -65,5 +67,27 @@ pub(crate) fn drop_inventory_menu(inv: &mut PlayerInventory, who: Opener, drops:
     for i in 0..inv.craft.len() {
         let stack = inv.craft.get_mut(i).map(std::mem::take).unwrap_or_default();
         give_back(inv, stack, who, drops);
+    }
+}
+
+impl PlayContext<'_> {
+    pub(crate) fn is_dead(&self) -> bool {
+        (self.survival.as_ref()).is_some_and(|s| s.is_dead_or_dying())
+    }
+}
+
+impl Opener {
+    /// The player of `play` as one that closes a menu. A dead one is not `isRemoved` until it
+    /// respawns: what the menu holds goes into the emptied inventory of the body.
+    pub(crate) fn closing(play: &PlayContext<'_>, infinite: bool) -> Opener {
+        Opener {
+            spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
+            infinite,
+            disconnected: false,
+            dead: play.is_dead(),
+            drops_all: false,
+            enchantment_seed: 0,
+            luck: 0.0,
+        }
     }
 }

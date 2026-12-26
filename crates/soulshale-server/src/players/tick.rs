@@ -1194,7 +1194,8 @@ fn tick_inventory(
                 spectator: player.game_mode == GameMode::Spectator,
                 infinite: player.game_mode == GameMode::Creative,
                 disconnected: false,
-                dead,
+                dead: player.survival.is_dead_or_dying(),
+                drops_all: dead,
                 enchantment_seed: 0,
                 luck: 0.0,
             };
