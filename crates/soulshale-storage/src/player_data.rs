@@ -241,6 +241,9 @@ pub struct PlayerDataStore {
     /// nothing is written for them until a join reads them or they leave, so what the store
     /// still holds is never replaced by the state of a player that started without it.
     unreadable: Arc<Mutex<FxHashSet<u128>>>,
+    /// Players whose data could not be read and the log says so
+    /// ([`log_unreadable`](Self::log_unreadable)), until a read succeeds.
+    logged: Arc<Mutex<FxHashSet<u128>>>,
 }
 
 /// The online sessions' last player saves before recovery-only writes, including absence.
@@ -364,6 +367,7 @@ impl PlayerDataStore {
             online: Arc::default(),
             keys: PlayTimeKeys::default(),
             unreadable: Arc::default(),
+            logged: Arc::default(),
         }
     }
 
@@ -411,7 +415,24 @@ impl PlayerDataStore {
     pub fn load(&self, uuid: u128) -> io::Result<Option<PlayerData>> {
         self.wait_for_writes(uuid);
         self.merge_waiting(uuid)?;
-        read_previous(self.merger.records.as_ref(), &self.merger.unsaved, uuid)
+        let read = read_previous(self.merger.records.as_ref(), &self.merger.unsaved, uuid)?;
+        self.lock_logged().remove(&uuid);
+        Ok(read)
+    }
+
+    /// Logs why a player's data could not be read, once until it can be read again: a plugin may
+    /// ask for it every tick.
+    pub fn log_unreadable(&self, uuid: u128, error: &io::Error) {
+        if self.lock_logged().insert(uuid) {
+            log::warn!(
+                "Cannot read the data of player {}: {error}",
+                uuid_string(uuid)
+            );
+        }
+    }
+
+    fn lock_logged(&self) -> std::sync::MutexGuard<'_, FxHashSet<u128>> {
+        self.logged.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Tries a save again that waits for the player's file; an error while it cannot be done.

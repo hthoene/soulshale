@@ -128,7 +128,8 @@ impl OfflinePlayer {
             .map(|(_, n)| n))
     }
 
-    /// When it played; `None` for a player that never played.
+    /// When it played; `None` for a player that never played. Saved data that is there and cannot
+    /// be read (damaged) is an error, never `None`.
     pub fn play_times(self) -> Result<Option<PlayTimes>> {
         Ok(
             not_found_none(raw::players::play_times(self.uuid))?.map(|t| PlayTimes {
@@ -148,7 +149,8 @@ impl OfflinePlayer {
 
     /// Its saved data (`players/data/<uuid>.dat`) as uncompressed NBT with a named root
     /// compound, in this version's format; for an online player the last save. `None` for
-    /// none. The save may still be on its way to the file: whether it survives a kill of the
+    /// none; data that is there and cannot be read (damaged) is an error
+    /// ([`ErrorCode::Other`](crate::ErrorCode::Other)), never `None`. The save may still be on its way to the file: whether it survives a kill of the
     /// server tells [`OfflinePlayer::data_on_disk`].
     pub fn saved_data(self) -> Result<Option<Vec<u8>>> {
         not_found_none(raw::players::saved_data(self.uuid))

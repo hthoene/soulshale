@@ -787,3 +787,115 @@ impl<'a> PlayersSavedEvent<'a> {
         self.raw.upto
     }
 }
+
+///  `BAN_CHANGE`. Since 1.103.
+///
+/// The record of [`BanChange`](super::super::BanChange).
+#[derive(Debug)]
+pub struct BanChangeEvent<'a> {
+    raw: &'a mut abi::events::BanChangeEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for BanChangeEvent<'a> {
+    type Raw = abi::events::BanChangeEvent;
+
+    fn wrap(raw: &'a mut abi::events::BanChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> BanChangeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::BanChangeEvent {
+        self.raw
+    }
+
+    ///  `access_list::BAN` or `access_list::IP_BAN` (`soulshale.server`).
+    pub fn list(&self) -> u32 {
+        self.raw.list
+    }
+
+    ///  Added or changed (else lifted).
+    pub fn add(&self) -> bool {
+        self.raw.add != 0
+    }
+
+    ///  The player; nil for an address.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The player's name, or the address.
+    pub fn name(&self) -> &'a str {
+        self.lent.str(self.raw.name)
+    }
+
+    ///  The reason; empty for none. For a lifted ban this, `source` and `expires` are
+    ///  those it had.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
+
+    ///  Who banned, as `/banlist` shows it.
+    pub fn source(&self) -> &'a str {
+        self.lent.str(self.raw.source)
+    }
+
+    ///  When it ends, in milliseconds since the Unix epoch; 0: never.
+    ///
+    /// `None` in place of 0.
+    pub fn expires(&self) -> Option<i64> {
+        Some(self.raw.expires).filter(|end| *end != 0)
+    }
+}
+
+///  `REPORT_FINISH`. Since 1.103.
+///
+/// The record of [`ReportFinish`](super::super::ReportFinish).
+#[derive(Debug)]
+pub struct ReportEvent<'a> {
+    raw: &'a mut abi::events::ReportEvent,
+}
+
+impl<'a> Event<'a> for ReportEvent<'a> {
+    type Raw = abi::events::ReportEvent;
+
+    fn wrap(raw: &'a mut abi::events::ReportEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ReportEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ReportEvent {
+        self.raw
+    }
+
+    ///  `report_kind::LAG` or `report_kind::PROFILE` (`soulshale.server`).
+    pub fn kind(&self) -> u32 {
+        self.raw.kind
+    }
+
+    ///  The number of the measurement: what `server.start_lag` wrote, and `number` in the
+    ///  JSON of `server.report`.
+    pub fn number(&self) -> u64 {
+        self.raw.number
+    }
+}

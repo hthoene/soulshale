@@ -469,11 +469,49 @@ fn memory() -> Option<String> {
   `NotFound`.
 - The first call for the memory finds none: it has the server gather the report. Ask again a moment
   later. When the report is over ten seconds old, a call returns it and has a new one gathered.
-- Plugins cannot start a lag measurement or a profile with it, only read the last one.
+- `server::start_lag` starts a lag measurement, see below. Plugins cannot start a profile.
 - `uptime_millis` is the server's uptime (`raw::server::uptime`) when the report was made. It shows
   how old a report is and whether it is a new one.
 
-Every report has `schema` (1), `kind` and `uptime_millis`. New fields can come without a new
+Since `soulshale.server` 1.21 a plugin can start a lag measurement itself, as `/soulshale lag` does.
+`event::ReportFinish` (`soulshale.events` 1.103) tells when a measurement ended:
+
+```rust
+use std::time::Duration;
+
+use soulshale_plugin::server::{self, report_kind};
+use soulshale_plugin::{Load, Plugin, Result, event};
+
+struct Panel;
+
+impl Plugin for Panel {
+    fn load(load: &mut Load<Self>) -> Result<Self> {
+        load.on::<event::ReportFinish>().handle(|_, _, e| {
+            if e.kind() == report_kind::LAG {
+                let _json = server::report(report_kind::LAG)?;
+            }
+            Ok(())
+        })?;
+        Ok(Panel)
+    }
+}
+
+/// Measures for ten seconds; the number is in the event and in the report.
+fn measure() -> Result<u64> {
+    server::start_lag(Duration::from_secs(10))
+}
+```
+
+- It takes 1 to 300 seconds and nobody sees a message. Only one measurement runs at a time: while
+  another one does, also one of a command, the call fails with `Limit`. With `soulshale lag` in
+  `commands.blocked` it fails with `Denied`.
+- The event comes for every measurement, also for those of commands and for profiles. When a world
+  unloads just at the end there is no report: compare `number`.
+- Do not measure all the time. While a measurement runs, the server takes the time of every entity,
+  block entity and scheduled tick. `server::stats` and `tick_window` cost nothing.
+
+Every report has `schema` (1), `kind` and `uptime_millis`, and since `soulshale.server` 1.21 `LAG` and
+`PROFILE` have the `number` of the measurement. New fields can come without a new
 `schema`, so ignore what you do not know. A time or a share is a number with decimals, sizes are bytes.
 
 | Report | Fields |
@@ -523,11 +561,19 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
   Vanilla does. The entry stays in the file until the list is written the next time.
 - The functions in `server` take the name for a player who was never here, as the server cannot know
   it. An empty name means the one the server knows.
+- To change a ban and keep its date, read it with `server::ban_of` or `ip_ban_of`, change it and ban
+  again: `Ban::created` is the date, `None` means now.
+- `event::BanChange` (`soulshale.events` 1.103) tells every ban that is added, changed or lifted, by a
+  command or a plugin, with the player or the address, the reason, who banned and the end. It comes
+  after the change and cannot be cancelled. There is none when a ban runs out: `expires` tells when.
+- `OfflinePlayer::is_whitelisted` answers as Vanilla: also `true` for operators, and for everybody while
+  the whitelist is off. Who is on the list tells `OfflinePlayer::whitelisted`.
 - `OfflinePlayer::may_join` answers for an absent player too. It does not cover bans of IP addresses,
   the player limit, maintenance and plugins that refuse a login. WebAssembly plugins need no right for
   it, nor for `server::whitelist_on`.
 - They do what the commands do: a banned player is kicked, and with `enforce-whitelist` also who is not
-  whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody.
+  whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody;
+  `event::BanChange` comes for it too.
 - In C and other languages: `expires` and `source` of `AccessEntry`, `soulshale.server` 1.17. A smaller
   record is a ban for good by `Server`. `created` (1.18) is the date of the ban; 0 means now.
 

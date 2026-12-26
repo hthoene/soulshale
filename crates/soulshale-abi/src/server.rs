@@ -177,7 +177,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 20), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 21), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
@@ -192,7 +192,9 @@ interface! {
         /// whitelisted any more.
         fn access_set(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
         /// Whether a player (or address) is on an access list (0 or 1). Since 1.17 a ban that is
-        /// over does not count.
+        /// over does not count. `WHITELIST` answers as Vanilla's `isWhiteListed`, whether the
+        /// whitelist lets the player in: also 1 for operators, and for everybody while the
+        /// whitelist is off. Only [`Server::access_list`] tells who is on it.
         fn access_get(plugin: PluginId, list: u32, player: Uuid, name: Str) -> Bool [global];
         /// The players on an access list (not `IP_BAN` and `WHITELIST_ON`), since 1.17 without
         /// bans that are over.
@@ -307,7 +309,7 @@ interface! {
         fn set_setting(plugin: PluginId, setting: u32, value: i32) [global];
         /// Since 1.13. As [`Server::access_set`], but only the list changes: nobody is kicked
         /// for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
-        /// `WHITELIST_CHANGE` fires.
+        /// `WHITELIST_CHANGE` fires. `BAN_CHANGE` does (since events 1.103).
         fn access_write(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
         /// Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
         /// tells no operator and leaves `ops.json` alone.
@@ -348,12 +350,23 @@ interface! {
         /// [`Server::uptime`] was when it was made) and the figures the command shows.
         ///
         /// Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
-        /// measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+        /// measurement, of a command or [`Server::start_lag`]; its `number` tells them apart (since 1.21). `MEMORY` returns what was gathered last and, when
         /// that is over ten seconds old, has the server gather it anew: the first call of any
         /// plugin finds none, one a moment later does. [`status::NOT_FOUND`] while there is no
         /// report, [`status::INVALID_ARGUMENT`] for an unknown kind, [`status::WRONG_PHASE`]
         /// while the server does not run.
         fn report(plugin: PluginId, kind: u32) -> Str [global];
+        /// Since 1.21. Starts a lag measurement of `seconds` (1 to 300), as `/soulshale lag`,
+        /// and writes its number. `REPORT_FINISH` tells its end; [`Server::report`] with
+        /// [`report_kind::LAG`] then gives it, with that `number`. Nobody sees a message. The
+        /// report replaces the one before, also for the pages of the command.
+        ///
+        /// Not for permanent use: while it runs every entity, block entity and scheduled tick is
+        /// timed. `stats` and `tick_window` cost nothing. Nothing stops it early, and it goes on
+        /// when the plugin ends. [`status::INVALID_ARGUMENT`] for another length,
+        /// [`status::LIMIT`] while a lag or profile measurement runs or is being evaluated,
+        /// whoever started it, [`status::DENIED`] while `commands.blocked` has that command.
+        fn start_lag(plugin: PluginId, seconds: u32) -> u64 [global];
     }
 }
 

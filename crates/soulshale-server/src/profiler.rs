@@ -19,7 +19,7 @@ pub(crate) mod lag;
 use soulshale_platform::time::{Duration, Instant};
 use std::fmt::Write as _;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
@@ -246,6 +246,7 @@ pub(crate) enum Kind {
 
 /// A profile being taken.
 struct Session<S> {
+    number: u64,
     source: S,
     kind: Kind,
     until: Instant,
@@ -266,6 +267,8 @@ pub(crate) struct ServerLaps {
 
 /// A finished profile's server part, handed to the report with the worlds' parts.
 pub(crate) struct Finished<S = CommandSource> {
+    /// What [`Profiler::start`] returned for it.
+    pub(crate) number: u64,
     pub(crate) source: S,
     pub(crate) kind: Kind,
     pub(crate) wall: Duration,
@@ -280,6 +283,8 @@ pub(crate) struct Finished<S = CommandSource> {
 pub(crate) struct Profiler<S = CommandSource> {
     active: AtomicBool,
     session: Mutex<Option<Session<S>>>,
+    /// The number of the last measurement.
+    last: AtomicU64,
     /// A finished profile waits for the worlds' parts.
     collecting: AtomicBool,
 }
@@ -297,6 +302,7 @@ impl<S> Default for Profiler<S> {
         Profiler {
             active: AtomicBool::new(false),
             session: Mutex::new(None),
+            last: AtomicU64::new(0),
             collecting: AtomicBool::new(false),
         }
     }
@@ -309,17 +315,20 @@ impl<S> Profiler<S> {
         self.active.load(Ordering::Relaxed)
     }
 
-    /// Starts a measurement of `seconds`; `false` when one runs or is still being collected.
-    pub(crate) fn start(&self, source: S, kind: Kind, seconds: u32) -> bool {
+    /// Starts a measurement of `seconds` and returns its number, from 1 on; `None` when one runs
+    /// or is still being collected.
+    pub(crate) fn start(&self, source: S, kind: Kind, seconds: u32) -> Option<u64> {
         let mut session = self
             .session
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if session.is_some() || self.collecting.load(Ordering::Acquire) {
-            return false;
+            return None;
         }
+        let number = self.last.fetch_add(1, Ordering::Relaxed).saturating_add(1);
         let now = soulshale_platform::time::now();
         *session = Some(Session {
+            number,
             source,
             kind,
             until: now + Duration::from_secs(u64::from(seconds)),
@@ -329,7 +338,7 @@ impl<S> Profiler<S> {
             ticks: 0,
         });
         self.active.store(true, Ordering::Release);
-        true
+        Some(number)
     }
 
     /// Ends a running measurement of `kind` with the next server tick; `false` without one.
@@ -371,6 +380,7 @@ impl<S> Profiler<S> {
         self.collecting.store(true, Ordering::Release);
         self.active.store(false, Ordering::Release);
         Some(Finished {
+            number: session.number,
             source: session.source,
             kind: session.kind,
             wall: session.started.elapsed(),
@@ -381,7 +391,7 @@ impl<S> Profiler<S> {
         })
     }
 
-    /// The report of the last profile is out; a new one may start.
+    /// The report of the last profile is out, or there will be none; a new one may start.
     pub(crate) fn collected(&self) {
         self.collecting.store(false, Ordering::Release);
     }
@@ -401,6 +411,8 @@ pub(crate) struct Row {
 /// A finished profile in numbers.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Report {
+    /// The number of the measurement ([`Profiler::start`]).
+    pub(crate) number: u64,
     pub(crate) seconds: f64,
     pub(crate) ticks: u64,
     pub(crate) mspt: f64,
@@ -495,25 +507,27 @@ fn fold_tail(rows: &mut Vec<Row>) {
     rows.push(folded);
 }
 
+/// `part` in percent of `whole`; 0 of nothing.
+fn percent_of(part: f64, whole: f64) -> f64 {
+    if whole > 0.0 {
+        part * 100.0 / whole
+    } else {
+        0.0
+    }
+}
+
 /// Builds the report of a profile from the server's part and each world's
 /// (dimension name, profile).
 pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)]) -> Report {
     let ticks = finished.ticks.max(1);
     let per_tick = |d: Duration| d.as_secs_f64() * 1000.0 / ticks as f64;
     let tick_ms = per_tick(finished.tick_time);
-    let percent = |ms: f64| {
-        if tick_ms > 0.0 {
-            ms * 100.0 / tick_ms
-        } else {
-            0.0
-        }
-    };
     let row = |name: String, time: Duration, count: u64| {
         let ms = per_tick(time);
         Row {
             name,
             millis_per_tick: ms,
-            percent: percent(ms),
+            percent: percent_of(ms, tick_ms),
             count,
             chunk: None,
         }
@@ -634,6 +648,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         .collect();
     spawning.sort_by(by_time);
     Report {
+        number: finished.number,
         seconds: finished.wall.as_secs_f64(),
         ticks: finished.ticks,
         mspt: tick_ms,
@@ -724,6 +739,7 @@ mod tests {
 
     fn finished(ticks: u64, tick_ms: u64) -> Finished<()> {
         Finished {
+            number: 1,
             source: (),
             kind: Kind::Profile,
             wall: Duration::from_secs(1),
@@ -867,9 +883,9 @@ mod tests {
     fn one_profile_at_a_time() {
         let profiler = Profiler::<()>::default();
         assert!(!profiler.is_active());
-        assert!(profiler.start((), Kind::Profile, 0));
+        assert_eq!(profiler.start((), Kind::Profile, 0), Some(1));
         assert!(profiler.is_active());
-        assert!(!profiler.start((), Kind::Profile, 0));
+        assert_eq!(profiler.start((), Kind::Profile, 0), None);
         let laps = ServerLaps {
             before: Duration::from_millis(1),
             worlds: Duration::from_millis(2),
@@ -879,10 +895,14 @@ mod tests {
         let done = profiler
             .server_tick(laps)
             .expect("zero seconds end at once");
-        assert_eq!(done.ticks, 1);
+        assert_eq!((done.ticks, done.number), (1, 1));
         assert!(!profiler.is_active());
-        assert!(!profiler.start((), Kind::Profile, 0), "still collecting");
+        assert_eq!(
+            profiler.start((), Kind::Profile, 0),
+            None,
+            "still collecting"
+        );
         profiler.collected();
-        assert!(profiler.start((), Kind::Profile, 0));
+        assert_eq!(profiler.start((), Kind::Profile, 0), Some(2));
     }
 }

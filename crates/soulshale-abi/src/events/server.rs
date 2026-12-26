@@ -222,6 +222,36 @@ decl! {
             /// newer one is on disk. Numbers may be left out, so compare with `>=`.
             pub upto: u64,
         }
+        /// `BAN_CHANGE`. Since 1.103.
+        pub struct BanChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// `access_list::BAN` or `access_list::IP_BAN` (`soulshale.server`).
+            pub list: u32,
+            /// Added or changed (else lifted).
+            pub add: Bool,
+            /// The player; nil for an address.
+            pub player: Uuid,
+            /// The player's name, or the address.
+            pub name: Str,
+            /// The reason; empty for none. For a lifted ban this, `source` and `expires` are
+            /// those it had.
+            pub reason: Str,
+            /// Who banned, as `/banlist` shows it.
+            pub source: Str,
+            /// When it ends, in milliseconds since the Unix epoch; 0: never.
+            pub expires: i64,
+        }
+        /// `REPORT_FINISH`. Since 1.103.
+        pub struct ReportEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// `report_kind::LAG` or `report_kind::PROFILE` (`soulshale.server`).
+            pub kind: u32,
+            /// The number of the measurement: what `server.start_lag` wrote, and `number` in the
+            /// JSON of `server.report`.
+            pub number: u64,
+        }
         /// `RESOURCES_RELOADED`. Since 1.30.
         pub struct ReloadEvent {
             /// Header (not cancellable).

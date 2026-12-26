@@ -8,6 +8,7 @@ use soulshale_abi::server::{
     tick_flag,
 };
 use soulshale_abi::{Str, Uuid as AbiUuid, WorldHandle, status};
+use soulshale_command_exec::bans::{self, BanChange};
 use soulshale_command_exec::exec;
 use soulshale_plugin_host::Text;
 use soulshale_plugin_host::api::{Caller, Error, Result, ServerGlobal};
@@ -62,7 +63,7 @@ fn ban_from(entry: &AccessEntry) -> Result<Ban> {
 }
 
 /// Adds an entry to an access list or removes it; whether the list changed. `quiet`: nobody is
-/// kicked and no event is fired.
+/// kicked and the whitelist's events are not fired.
 fn access_set(
     global: &std::sync::Arc<dyn PluginFrame>,
     entry: &AccessEntry,
@@ -70,6 +71,8 @@ fn access_set(
     quiet: bool,
 ) -> Result<bool> {
     let access = &global.parts().roster.access;
+    let place = (soulshale_server_state::WorldId(0), None);
+    let change_bans = |change| bans::change_bans(access, &**global, place, change);
     let (list, player) = (entry.list, entry.player.to_u128());
     let name = super::field_str(entry, entry.name)?;
     let changed = match (list, add) {
@@ -78,17 +81,16 @@ fn access_set(
         (access_list::WHITELIST, true) if quiet => access.whitelist_add(player, name),
         (access_list::WHITELIST, false) if quiet => access.whitelist_remove(player),
         (access_list::WHITELIST, add) => {
-            let place = (soulshale_server_state::WorldId(0), None);
             exec::change_whitelist(&global.parts(), &**global, place, (player, name), add)
         }
         (access_list::BAN, true) => {
             let ban = ban_from(entry)?;
             let kicks = !quiet && !ban.expired();
-            access.ban(UserBan {
+            change_bans(BanChange::Ban(UserBan {
                 uuid: Uuid(player),
                 name: name.to_owned(),
                 ban,
-            });
+            }));
             if kicks && let Some((sink, _)) = global.parts().roster.players.connection(Uuid(player))
             {
                 sink.kick(Component::translatable(
@@ -98,7 +100,7 @@ fn access_set(
             }
             true
         }
-        (access_list::BAN, false) => access.pardon(player),
+        (access_list::BAN, false) => change_bans(BanChange::Pardon(player)),
         (access_list::IP_BAN, true) => {
             let ip = canonical_ip(name);
             if ip.parse::<std::net::IpAddr>().is_err() {
@@ -106,10 +108,10 @@ fn access_set(
             }
             let ban = ban_from(entry)?;
             let kicks = !quiet && !ban.expired();
-            access.ban_ip(IpBan {
+            change_bans(BanChange::BanIp(IpBan {
                 ip: ip.clone(),
                 ban,
-            });
+            }));
             for p in global
                 .parts()
                 .roster
@@ -125,13 +127,12 @@ fn access_set(
             }
             true
         }
-        (access_list::IP_BAN, false) => access.pardon_ip(name),
+        (access_list::IP_BAN, false) => change_bans(BanChange::PardonIp(name)),
         (access_list::WHITELIST_ON, on) => {
             let changed = access.whitelist_enabled() != on;
             if quiet {
                 access.set_whitelist_enabled(on);
             } else {
-                let place = (soulshale_server_state::WorldId(0), None);
                 exec::switch_whitelist(&global.parts(), &**global, place, on);
             }
             changed
@@ -644,6 +645,14 @@ impl ServerGlobal for Services {
             .tick_rate()
             .frozen_ticks_to_run();
         Ok(i32::try_from(steps).unwrap_or(i32::MAX))
+    }
+
+    fn start_lag(&self, caller: &Caller<'_>, seconds: u32) -> Result<u64> {
+        if !(1..=300).contains(&seconds) {
+            return Err(Error::invalid("a measurement takes 1 to 300 seconds"));
+        }
+        self.not_blocked(*caller, "soulshale lag")?;
+        self.live()?.start_lag(seconds)
     }
 
     fn report(&self, _caller: &Caller<'_>, kind: u32) -> Result<String> {

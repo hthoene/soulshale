@@ -1,10 +1,13 @@
 //! The lag, profile and memory reports as data for plugins (`soulshale.server`'s `report`).
 
+use std::sync::Mutex;
+
 use serde_json::{Value, json};
 use soulshale_abi::server::report_kind;
 use soulshale_abi::status;
 use soulshale_base::ChunkPos;
 use soulshale_platform::time::Duration;
+use soulshale_plugin::{ErrorCode, event, server as sdk};
 use soulshale_plugin_host::PluginTime;
 use soulshale_plugin_host::api::{Caller, ServerGlobal};
 
@@ -55,6 +58,7 @@ fn sample_world() -> WorldProfile {
 
 fn sample_finished(server: &crate::server::Server, kind: Kind) -> Finished {
     Finished {
+        number: 1,
         source: crate::commands::CommandSource::new(
             server.frame().shared(),
             crate::commands::SourceKind::Server,
@@ -333,4 +337,113 @@ fn a_plugin_reads_the_reports_in_a_callback_and_later() {
     assert!(lag["uptime_millis"].as_u64() >= mem["uptime_millis"].as_u64());
     server.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The measurements `REPORT_FINISH` told, and what the first one's handler started.
+static ENDED: Mutex<Vec<(u32, u64)>> = Mutex::new(Vec::new());
+static NEXT: Mutex<Option<soulshale_plugin::Result<u64>>> = Mutex::new(None);
+
+struct Panel;
+
+impl soulshale_plugin::Plugin for Panel {
+    fn load(load: &mut soulshale_plugin::Load<Self>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::TickStart>().handle(|_, _, _| Ok(()))?;
+        load.on::<event::ReportFinish>().handle(|_, _, e| {
+            ENDED.lock().unwrap().push((e.kind(), e.number()));
+            let mut next = NEXT.lock().unwrap();
+            if next.is_none() {
+                *next = Some(sdk::start_lag(Duration::from_millis(1)));
+            }
+            Ok(())
+        })?;
+        Ok(Self)
+    }
+}
+
+extern "C" fn panel() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Panel>>()
+}
+
+/// Ticks until `count` measurements ended; the last one.
+fn ended(server: &mut crate::server::Server, count: usize) -> (u32, u64) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        server.step_once();
+        let ended = ENDED.lock().unwrap();
+        if ended.len() >= count {
+            assert_eq!(ended.len(), count);
+            return ended[count - 1];
+        }
+        drop(ended);
+        assert!(Instant::now() < deadline, "the measurement ends");
+    }
+}
+
+#[test]
+fn a_plugin_measures_lag_and_hears_of_the_end() {
+    if !super::own_process::is_own(module_path!(), "a_plugin_measures_lag_and_hears_of_the_end") {
+        return;
+    }
+    let (dir, mut server) = start("plugin-start-lag", "");
+    let manifest = "id = \"panel\"\nname = \"panel\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"panel\"\n";
+    let host = server.global.plugin.plugins.clone();
+    host.load_linked(manifest, panel).expect("the plugin loads");
+    host.enable_linked("panel", &mut super::lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    let code = |seconds| {
+        let started = sdk::start_lag(Duration::from_secs(seconds));
+        started.unwrap_err().code()
+    };
+    assert_eq!(code(0), ErrorCode::InvalidArgument);
+    assert_eq!(code(301), ErrorCode::InvalidArgument);
+
+    let first = sdk::start_lag(Duration::from_secs(1)).unwrap();
+    assert_eq!(code(1), ErrorCode::Limit);
+    assert_eq!(ended(&mut server, 1), (report_kind::LAG, first));
+    // The handler already started the next one.
+    let second = NEXT.lock().unwrap().clone().unwrap().unwrap();
+    assert!(second > first);
+    let lag = report(&server, report_kind::LAG).unwrap();
+    assert_eq!(lag["number"], first);
+    assert_eq!(lag["rankings"]["plugins"][0]["name"], "panel");
+    assert_eq!(code(1), ErrorCode::Limit);
+    assert_eq!(ended(&mut server, 2), (report_kind::LAG, second));
+
+    server.run_console_command("soulshale profile 1");
+    server.step_once();
+    assert_eq!(code(1), ErrorCode::Limit);
+    let (kind, third) = ended(&mut server, 3);
+    assert_eq!(kind, report_kind::PROFILE);
+    assert_eq!(report(&server, kind).unwrap()["number"], third);
+
+    // A world that unloads drops its part, and the collecting ends without a report.
+    let profiler = &server.global.diagnostics.stats.profiler;
+    let source = sample_finished(&server, Kind::Lag).source;
+    let lost = profiler.start(source, Kind::Lag, 0).unwrap();
+    let laps = crate::profiler::ServerLaps {
+        before: Duration::ZERO,
+        worlds: Duration::ZERO,
+        after: Duration::ZERO,
+        total: Duration::ZERO,
+    };
+    assert!(profiler.server_tick(laps).is_some());
+    assert_eq!(code(1), ErrorCode::Limit);
+    let collecting = crate::server::measuring::Collecting {
+        global: std::sync::Arc::clone(&server.global),
+        handle: server.handle(),
+        kind: Kind::Lag,
+        number: lost,
+    };
+    let unrun = move |_: Vec<()>| drop(collecting);
+    drop(unrun);
+    assert_eq!(ended(&mut server, 4), (report_kind::LAG, lost));
+    assert_eq!(report(&server, report_kind::LAG).unwrap()["number"], second);
+    assert!(sdk::start_lag(Duration::from_secs(1)).is_ok());
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let blocked = "[commands]\nblocked = [\"soulshale lag\"]\n";
+    let (_dir, server) = start("plugin-start-lag-blocked", blocked);
+    let refused = ServerGlobal::start_lag(&server.services(), &Caller::server(), 5);
+    assert_eq!(refused.unwrap_err().code, status::DENIED);
 }

@@ -263,6 +263,8 @@ typedef struct SoulWhitelistChangeEvent SoulWhitelistChangeEvent;
 typedef struct SoulLogLine SoulLogLine;
 typedef struct SoulServerLogEvent SoulServerLogEvent;
 typedef struct SoulPlayersSavedEvent SoulPlayersSavedEvent;
+typedef struct SoulBanChangeEvent SoulBanChangeEvent;
+typedef struct SoulReportEvent SoulReportEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulCommandNode SoulCommandNode;
 typedef struct SoulCommandSpec SoulCommandSpec;
@@ -9266,6 +9268,64 @@ struct SoulPlayersSavedEvent {
 };
 
 /**
+ * `BAN_CHANGE`. Since 1.103.
+ */
+struct SoulBanChangeEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * `access_list::BAN` or `access_list::IP_BAN` (`soulshale.server`).
+     */
+    uint32_t list;
+    /**
+     * Added or changed (else lifted).
+     */
+    SoulBool add;
+    /**
+     * The player; nil for an address.
+     */
+    SoulUuid player;
+    /**
+     * The player's name, or the address.
+     */
+    SoulStr name;
+    /**
+     * The reason; empty for none. For a lifted ban this, `source` and `expires` are
+     * those it had.
+     */
+    SoulStr reason;
+    /**
+     * Who banned, as `/banlist` shows it.
+     */
+    SoulStr source;
+    /**
+     * When it ends, in milliseconds since the Unix epoch; 0: never.
+     */
+    int64_t expires;
+};
+
+/**
+ * `REPORT_FINISH`. Since 1.103.
+ */
+struct SoulReportEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * `report_kind::LAG` or `report_kind::PROFILE` (`soulshale.server`).
+     */
+    uint32_t kind;
+    /**
+     * The number of the measurement: what `server.start_lag` wrote, and `number` in the
+     * JSON of `server.report`.
+     */
+    uint64_t number;
+};
+
+/**
  * `RESOURCES_RELOADED`. Since 1.30.
  */
 struct SoulReloadEvent {
@@ -15914,7 +15974,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 102
+#define SOUL_EVENTS_MINOR 103
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16343,8 +16403,9 @@ struct SoulPlayers {
      * writes of it: uncompressed NBT with a named root compound. For an online player it
      * is the last save, not the live state. That save may still be on its way to the file,
      * so a server killed now can start with the one before: `data_on_disk` tells (since
-     * 1.29). `status::NOT_FOUND` when the player has none. Reads the file on the calling
-     * thread.
+     * 1.29). `status::NOT_FOUND` only when the player has none: data that is there and
+     * cannot be read (damaged, without a readable `.dat_old`) is `status::ERROR`. Reads the
+     * file on the calling thread.
      */
     SoulStatus (*saved_data)(SoulPluginId plugin, SoulUuid player, const SoulByteSink *out);
     /**
@@ -16474,7 +16535,7 @@ struct SoulPlayers {
     /**
      * Since 1.5. When a player played, online or offline (from its saved data, read on
      * the calling thread); `status::NOT_FOUND` for an offline player without saved data
-     * (one that never played).
+     * (one that never played), `status::ERROR` when it is there and cannot be read.
      */
     SoulStatus (*play_times)(SoulPluginId plugin, SoulUuid player, SoulPlayTimes *out);
     /**
@@ -16542,7 +16603,8 @@ struct SoulPlayers {
      * position is corrected to it by the movement check. Nor is it told of the game mode;
      * the other changes it learns as the server's ticks send them. Nothing changes for a
      * player without saved data. Reads the file on the
-     * calling thread. `status::NOT_FOUND` for a player not in this world.
+     * calling thread. `status::NOT_FOUND` for a player not in this world,
+     * `status::ERROR` for saved data that cannot be read: nothing changes then.
      */
     SoulStatus (*load_data)(SoulContext *ctx, SoulUuid player);
     /**
@@ -16998,7 +17060,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 20
+#define SOUL_SERVER_MINOR 21
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -17026,7 +17088,9 @@ struct SoulServer {
     SoulStatus (*access_set)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
      * Whether a player (or address) is on an access list (0 or 1). Since 1.17 a ban that is
-     * over does not count.
+     * over does not count. `WHITELIST` answers as Vanilla's `isWhiteListed`, whether the
+     * whitelist lets the player in: also 1 for operators, and for everybody while the
+     * whitelist is off. Only `Server::access_list` tells who is on it.
      */
     SoulStatus (*access_get)(SoulPluginId plugin, uint32_t list, SoulUuid player, SoulStr name, SoulBool *out);
     /**
@@ -17216,7 +17280,7 @@ struct SoulServer {
     /**
      * Since 1.13. As `Server::access_set`, but only the list changes: nobody is kicked
      * for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
-     * `WHITELIST_CHANGE` fires.
+     * `WHITELIST_CHANGE` fires. `BAN_CHANGE` does (since events 1.103).
      */
     SoulStatus (*access_write)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
@@ -17271,13 +17335,27 @@ struct SoulServer {
      * `Server::uptime` was when it was made) and the figures the command shows.
      *
      * Never waits, so it may be called anywhere. `LAG` and `PROFILE` are the last finished
-     * measurement, which a command starts. `MEMORY` returns what was gathered last and, when
+     * measurement, of a command or `Server::start_lag`; its `number` tells them apart (since 1.21). `MEMORY` returns what was gathered last and, when
      * that is over ten seconds old, has the server gather it anew: the first call of any
      * plugin finds none, one a moment later does. `status::NOT_FOUND` while there is no
      * report, `status::INVALID_ARGUMENT` for an unknown kind, `status::WRONG_PHASE`
      * while the server does not run.
      */
     SoulStatus (*report)(SoulPluginId plugin, uint32_t kind, SoulStrBuf *out);
+    /**
+     * Since 1.21. Starts a lag measurement of `seconds` (1 to 300), as `/soulshale lag`,
+     * and writes its number. `REPORT_FINISH` tells its end; `Server::report` with
+     * `report_kind::LAG` then gives it, with that `number`. Nobody sees a message. The
+     * report replaces the one before, also for the pages of the command.
+     *
+     * Not for permanent use: while it runs every entity, block entity and scheduled tick is
+     * timed. `stats` and `tick_window` cost nothing. Nothing stops it early, and it goes on
+     * when the plugin ends. `status::INVALID_ARGUMENT` for another length,
+     * `status::LIMIT` while a lag or profile measurement runs or is being evaluated,
+     * whoever started it, `status::DENIED` while `commands.blocked` has that command.
+     */
+    /* Tier: extension. */
+    SoulStatus (*start_lag)(SoulPluginId plugin, uint32_t seconds, uint64_t *out);
 };
 
 /**
@@ -19378,7 +19456,8 @@ struct SoulInventories {
      * `35`, the armour from the feet up, the off hand), then the cursor, the 4 slots of the
      * crafting grid and the 27 of the ender chest (`holder::PLAYER`); `out` may be shorter.
      * 0 for a slot that a queued write changes (read it with `slot`).
-     * `status::INVALID_ARGUMENT` for a longer `out`.
+     * Stamps hold until the server stops: they are other ones after every start, so do not
+     * store them. `status::INVALID_ARGUMENT` for a longer `out`.
      */
     SoulStatus (*player_stamps)(SoulContext *ctx, SoulUuid player, SoulItemsMut_u64 out);
     /**
@@ -21896,6 +21975,8 @@ struct SoulInterop {
 #define SOUL_EVENT_WHITELIST_CHANGE 2576u
 #define SOUL_EVENT_SERVER_LOG 2577u
 #define SOUL_EVENT_PLAYERS_SAVED 2578u
+#define SOUL_EVENT_BAN_CHANGE 2579u
+#define SOUL_EVENT_REPORT_FINISH 2580u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
 
 /**

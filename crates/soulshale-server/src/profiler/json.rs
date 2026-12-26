@@ -65,6 +65,7 @@ pub(crate) fn lag_json(uptime_millis: u64, report: &LagReport) -> String {
     json!({
         "schema": SCHEMA,
         "kind": "lag",
+        "number": report.number,
         "uptime_millis": uptime_millis,
         "seconds": report.seconds,
         "ticks": report.ticks,
@@ -82,6 +83,7 @@ pub(crate) fn profile_json(uptime_millis: u64, report: &Report) -> String {
     json!({
         "schema": SCHEMA,
         "kind": "profile",
+        "number": report.number,
         "uptime_millis": uptime_millis,
         "seconds": report.seconds,
         "ticks": report.ticks,

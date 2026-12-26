@@ -237,6 +237,7 @@ fn sources(kind: u32) -> InputClass {
         | event::SERVER_LOG
         | event::RESOURCES_RELOADED
         | event::PLAYERS_SAVED
+        | event::REPORT_FINISH
         | event::PLAYERS_CARRIED
         | event::ENTITIES_MOVED
         // Of the global owner, between the worlds' ticks.
@@ -422,6 +423,7 @@ fn acted(kind: u32) -> bool {
             | event::SERVER_RESTART_SCHEDULE
             | event::SERVER_RESTART_CANCEL
             | event::WHITELIST_CHANGE
+            | event::BAN_CHANGE
             | event::WHITELIST_TOGGLE
     )
 }

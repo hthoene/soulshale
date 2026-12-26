@@ -1050,6 +1050,20 @@ decl! {
             /// ticks, soon after the save was written. None comes for a save that failed, and
             /// none at the server's stop.
             PLAYERS_SAVED = 0xA12,
+            /// Since 1.103. A ban was added, changed or lifted
+            /// ([`BanChangeEvent`](crate::events::BanChangeEvent)), by a command,
+            /// `server.access_set` or `server.access_write`. Not cancellable: the list has the
+            /// change already. A player who is kicked for it gets [`event::PLAYER_KICK`] after it.
+            /// None comes when a ban runs out (`expires` tells when), for a ban that says the same
+            /// as before, for one lifted after its end, and none when the server reads its lists.
+            /// Runs where the command or the call runs, read-only.
+            BAN_CHANGE = 0xA13,
+            /// Since 1.103. A lag or profile measurement ended
+            /// ([`ReportEvent`](crate::events::ReportEvent)), whoever started it, also when it was
+            /// stopped early; not cancellable. `server.report` has its report, except when a world
+            /// unloaded just then: compare the numbers. The next one may start from the handler.
+            /// None at the server's stop. Runs on the global owner.
+            REPORT_FINISH = 0xA14,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

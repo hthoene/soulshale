@@ -73,6 +73,26 @@ pub(crate) fn backup_finish(server: &mut Server, archive: Result<&str, &str>) {
     );
 }
 
+/// `REPORT_FINISH`: the measurement `number` ended.
+pub(crate) fn report_finish(server: &mut Server, kind: crate::profiler::Kind, number: u64) {
+    use soulshale_abi::server::report_kind;
+    if wants(server, slot::REPORT_FINISH) {
+        let kind = match kind {
+            crate::profiler::Kind::Lag => report_kind::LAG,
+            crate::profiler::Kind::Profile => report_kind::PROFILE,
+        };
+        fire(
+            server,
+            GameEvent {
+                kind: slot::REPORT_FINISH,
+                cause: kind,
+                value: i64::try_from(number).unwrap_or(i64::MAX),
+                ..GameEvent::default()
+            },
+        );
+    }
+}
+
 /// `error`, why a world was not loaded or unloaded, as plugins may read it
 /// ([`super::failure`]).
 pub(crate) fn world_error(server: &Server, error: &str) -> String {
