@@ -12,7 +12,7 @@ pub use crate::hooks::codes::{
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
 
-use crate::hooks::{Event, GameHooks, HookWorld, Place, item_snbt};
+use crate::hooks::{Event, GameHooks, HookWorld, Place, event_item};
 use crate::item::ItemStack;
 use soulshale_item::effect::EffectInstance;
 
@@ -124,14 +124,14 @@ impl Action {
     /// The item.
     #[must_use]
     pub fn item(mut self, stack: &ItemStack) -> Action {
-        self.ev.item = item_snbt(stack);
+        self.ev.item = event_item(stack);
         self
     }
 
     /// The second item.
     #[must_use]
     pub fn other_item(mut self, stack: &ItemStack) -> Action {
-        self.ev.other_item = item_snbt(stack);
+        self.ev.other_item = event_item(stack);
         self
     }
 

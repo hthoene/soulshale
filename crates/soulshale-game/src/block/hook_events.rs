@@ -440,7 +440,7 @@ pub fn dispense_loot(
         pos,
         player,
         key: table.to_owned(),
-        item: crate::hooks::items_snbt(&*items),
+        item: crate::hooks::event_items(&*items),
         ..base
     }) else {
         return true;

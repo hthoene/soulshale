@@ -30,7 +30,7 @@ pub(super) fn drops_event(
         entity: entity.as_ref().uuid(),
         entity_type: soulshale_data::entity::ids::PLAYER.name().to_owned(),
         key: env.types.get(source.kind).id.clone(),
-        item: crate::hooks::items_snbt(&take_drops(env.data, &mut copy)),
+        item: crate::hooks::event_items(&take_drops(env.data, &mut copy)),
         to: crate::hooks::Place::at(pos),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityDrops)
     };

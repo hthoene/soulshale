@@ -362,7 +362,7 @@ impl PluginHost {
 
     /// A player uses `item` in `hand` (from [`abi::hand`]) on a block or in the air, hits a
     /// block or the air, or steps on a block; `action` is one of [`abi::interact`]. `stack` is
-    /// the whole stack as SNBT (empty: one of `item`). `refused` is whether it is cancelled and
+    /// the whole stack (`None`: one of `item`), whose handle the server owns. `refused` is whether it is cancelled and
     /// what of it is refused ([`abi::click_part`]) before the first handler; returns both after
     /// the last.
     #[allow(clippy::too_many_arguments, reason = "one parameter per field")]
@@ -374,7 +374,7 @@ impl PluginHost {
         action: u32,
         hand: u32,
         item: &str,
-        stack: &str,
+        stack: Option<soulshale_abi::ItemStack>,
         block: Option<InteractTarget<'_>>,
         refused: (bool, u32),
     ) -> (bool, u32) {
@@ -394,11 +394,7 @@ impl PluginHost {
                 access,
                 cancelled,
                 &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    let item = if stack.is_empty() {
-                        conv.item_of(item)
-                    } else {
-                        conv.item(stack)
-                    };
+                    let item = stack.unwrap_or_else(|| conv.item_of(item));
                     let record = record!(
                         h,
                         c,

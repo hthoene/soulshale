@@ -50,7 +50,7 @@ pub(super) fn entity_event(
         other: te.uuid(),
         other_type: te.kind().name().to_owned(),
         key: soulshale_game::item::item_id(&stack).name().to_owned(),
-        item: soulshale_game::hooks::item_snbt(&stack),
+        item: soulshale_game::hooks::event_item(&stack),
         cause: match hand {
             Hand::MainHand => soulshale_abi::hand::MAIN,
             Hand::OffHand => soulshale_abi::hand::OFF,

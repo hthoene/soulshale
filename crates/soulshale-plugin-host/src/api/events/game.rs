@@ -137,7 +137,7 @@ fn player(
             let item = if e.item.is_empty() {
                 conv.item_of(e.key)
             } else {
-                conv.item(e.item)
+                Conv::item(e.item)
             };
             record!(
                 h,
@@ -164,7 +164,7 @@ fn player(
             } else {
                 e.cause
             };
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             let entity = u(e.other);
             record!(
                 h,
@@ -262,7 +262,7 @@ fn player_more(
             );
         }
         k::PLAYER_SWAP_HANDS => {
-            let (main_hand, off_hand) = (conv.item(e.item), conv.item(e.other_item));
+            let (main_hand, off_hand) = (Conv::item(e.item), Conv::item(e.other_item));
             record!(
                 h,
                 c,
@@ -301,7 +301,7 @@ fn player_more(
         k::PLAYER_FISH => {
             // Since 1.4: `other` the bobber, `source` the catch, `flags` the hand, `value` the
             // experience (in and out), `item` the item caught.
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             let r = record!(
                 h,
                 c,
@@ -349,7 +349,7 @@ fn entity(
             );
         }
         k::ENTITY_DROPS => {
-            let (world, drops) = (conv.world(e.world), conv.items(e.item));
+            let (world, drops) = (conv.world(e.world), Conv::items(e.item));
             let slot = conv.items_slot();
             let r = record!(
                 h,
@@ -388,7 +388,7 @@ fn entity(
         k::ENTITY_EXPLODE => explode(e, text, c, conv, h),
         k::EXPLOSION_BLOCKS => explosion_blocks(e, c, conv, h),
         k::ENTITY_PICKUP_ITEM => {
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             let r = record!(
                 h,
                 c,
@@ -660,7 +660,7 @@ fn block_drop(
     conv: &mut Conv,
     h: Handlers<'_>,
 ) {
-    let (state, drops) = (conv.state_or(e.block_state, e.state), conv.items(e.item));
+    let (state, drops) = (conv.state_or(e.block_state, e.state), Conv::items(e.item));
     let slot = conv.items_slot();
     let entities: Vec<Uuid> = e.entities.iter().map(|&id| u(id)).collect();
     let add = vec![Cell::new(1u8); entities.len()];
@@ -905,8 +905,8 @@ fn block_more(
             }
         }
         k::BLOCK_DISPENSE => {
-            let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
-            let before = conv.snbt(item);
+            let (state, item) = (conv.state_or(e.block_state, e.state), Conv::item(e.item));
+            let before = conv.before(item);
             let r = record!(
                 h,
                 c,
@@ -923,7 +923,7 @@ fn block_more(
             if velocity.iter().all(|v| v.is_finite()) {
                 e.to.pos = velocity;
             }
-            take_item(e, conv, before.as_deref(), r.item);
+            e.item_out = conv.replaced(before, r.item);
         }
         _ => return false,
     }
@@ -1081,7 +1081,7 @@ fn inventory(
             );
         }
         k::INVENTORY_CLICK => {
-            let (item, cursor) = (conv.item(e.item), conv.item(e.other_item));
+            let (item, cursor) = (Conv::item(e.item), Conv::item(e.other_item));
             record!(
                 h,
                 c,
@@ -1100,15 +1100,15 @@ fn inventory(
             );
         }
         k::INVENTORY_DRAG => {
-            let (slots, cursor) = (json_numbers(e.text), conv.item(e.other_item));
+            let (slots, cursor) = (json_numbers(e.text), Conv::item(e.other_item));
             // The slots' stacks, then what is left on the cursor.
-            let mut results = conv.items(e.item);
+            let mut results = Conv::items(e.item);
             let rest = if results.len() > slots.len() {
                 results.pop().unwrap_or(item_stack::EMPTY)
             } else {
                 item_stack::EMPTY
             };
-            let before = conv.snbt(rest);
+            let before = conv.before(rest);
             let r = record!(
                 h,
                 c,
@@ -1124,11 +1124,11 @@ fn inventory(
                     rest,
                 }
             );
-            take_item(e, conv, before.as_deref(), r.rest);
+            e.item_out = conv.replaced(before, r.rest);
         }
         k::CRAFT_PREPARE => {
-            let result = conv.item(e.item);
-            let before = conv.snbt(result);
+            let result = Conv::item(e.item);
+            let before = conv.before(result);
             let r = record!(
                 h,
                 c,
@@ -1141,10 +1141,10 @@ fn inventory(
                     menu_type: e2_str(e.text),
                 }
             );
-            take_item(e, conv, before.as_deref(), r.result);
+            e.item_out = conv.replaced(before, r.result);
         }
         k::CRAFT_ITEM => {
-            let result = conv.item(e.item);
+            let result = Conv::item(e.item);
             record!(
                 h,
                 c,
@@ -1161,7 +1161,7 @@ fn inventory(
             );
         }
         k::ITEM_CRAFTED => {
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             record!(
                 h,
                 c,
@@ -1175,8 +1175,8 @@ fn inventory(
             );
         }
         k::ANVIL_PREPARE => {
-            let result = conv.item(e.item);
-            let before = conv.snbt(result);
+            let result = Conv::item(e.item);
+            let before = conv.before(result);
             let r = record!(
                 h,
                 c,
@@ -1189,7 +1189,7 @@ fn inventory(
                 }
             );
             e.value = i64::from(r.cost);
-            take_item(e, conv, before.as_deref(), r.result);
+            e.item_out = conv.replaced(before, r.result);
         }
         _ => return furnace(e, text, c, conv, h),
     }
@@ -1209,10 +1209,10 @@ fn furnace(
         k::FURNACE_SMELT => {
             let (state, input, result) = (
                 conv.state_or(e.block_state, e.state),
-                conv.item(e.other_item),
-                conv.item(e.item),
+                Conv::item(e.other_item),
+                Conv::item(e.item),
             );
-            let before = conv.snbt(result);
+            let before = conv.before(result);
             let r = record!(
                 h,
                 c,
@@ -1226,10 +1226,10 @@ fn furnace(
                     recipe: e2_str(e.key),
                 }
             );
-            take_item(e, conv, before.as_deref(), r.result);
+            e.item_out = conv.replaced(before, r.result);
         }
         k::FURNACE_BURN => {
-            let (state, fuel) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
+            let (state, fuel) = (conv.state_or(e.block_state, e.state), Conv::item(e.item));
             let r = record!(
                 h,
                 c,
@@ -1245,7 +1245,7 @@ fn furnace(
             e.value = i64::from(r.burn_ticks);
         }
         k::FURNACE_EXTRACT => {
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             let r = record!(
                 h,
                 c,
@@ -1274,7 +1274,7 @@ fn furnace(
             e.value = i64::from(r.experience);
         }
         k::INVENTORY_MOVE_ITEM => {
-            let (item, slot) = (e.stack, conv.items_slot());
+            let (item, slot) = (Conv::item(e.item), conv.items_slot());
             // `source`: the entity of the container that does not act (`value`: the source acts).
             let (from_entity, to_entity) = if e.value != 0 {
                 (0, e.source)
@@ -1306,12 +1306,12 @@ fn furnace(
             conv.set_item(&mut r.item, &slot);
             // Only another stack counts: hoppers fire this too often to compare stacks.
             if r.item != item {
-                e.stack_out = conv.copy(r.item);
+                e.item_out = conv.copy(r.item).map(|new| vec![new]);
             }
         }
         k::ENCHANT_ITEM => {
-            let item = conv.item(e.item);
-            let before = conv.snbt(item);
+            let item = Conv::item(e.item);
+            let before = conv.before(item);
             let r = record!(
                 h,
                 c,
@@ -1331,10 +1331,10 @@ fn furnace(
                 }
             );
             e.value = i64::from(r.cost);
-            take_item(e, conv, before.as_deref(), r.item);
+            e.item_out = conv.replaced(before, r.item);
         }
         k::BREW => {
-            let results = conv.slots(e.item);
+            let results = e.item.to_vec();
             let slot = conv.items_slot();
             record!(
                 h,
@@ -1366,21 +1366,6 @@ fn e2_str(s: &str) -> soulshale_abi::Str {
 fn take_items(e: &mut GameEvent<'_>, slot: ItemsSlot) {
     if let Some(list) = slot.take() {
         e.item_out = Some(list);
-    }
-}
-
-/// Takes back a stack a handler replaced or changed: a stack other than the one handed out, or
-/// the one handed out with other SNBT than before.
-fn take_item(
-    e: &mut GameEvent<'_>,
-    conv: &Conv,
-    before: Option<&str>,
-    after: soulshale_abi::ItemStack,
-) {
-    let now = conv.snbt(after);
-    if now.as_deref() != before {
-        // `{}` is the empty stack.
-        e.item_out = Some(now.unwrap_or_else(|| "{}".to_owned()));
     }
 }
 

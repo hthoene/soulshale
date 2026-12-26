@@ -123,8 +123,8 @@ impl Connection {
                 if !spectator
                     && !play
                         .player_event(crate::hooks::EventKind::PlayerSwapHands, |play, e| {
-                            e.item = crate::hooks::item_snbt(play.inventory.selected_item());
-                            e.other_item = crate::hooks::item_snbt(&play.inventory.offhand);
+                            e.item = crate::hooks::event_item(play.inventory.selected_item());
+                            e.other_item = crate::hooks::event_item(&play.inventory.offhand);
                         })
                         .is_some_and(|e| e.cancelled)
                 {

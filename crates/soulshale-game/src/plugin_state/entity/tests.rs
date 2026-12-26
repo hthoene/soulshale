@@ -495,7 +495,14 @@ fn a_death_listener_sees_and_changes_what_the_mob_carries() {
         }
 
         fn event_entities(&self, _: Option<&Level>, entities: &mut Entities, event: &mut Event) {
-            assert_eq!(event.item.matches("minecraft:gold_ingot").count(), 1);
+            assert_eq!(
+                event
+                    .item
+                    .iter()
+                    .filter(|s| crate::item::item_id(s).name() == "minecraft:gold_ingot")
+                    .count(),
+                1
+            );
             let id = entities.store.by_uuid(event.entity).expect("dying mob");
             let m = entities.mob_mut(id).expect("mob");
             let held = match crate::mob::inventory_mut(m) {
@@ -505,7 +512,7 @@ fn a_death_listener_sees_and_changes_what_the_mob_carries() {
             assert_eq!(held.count, 3);
             held.count = 64;
             if self.0 {
-                event.item_out = Some("[]".to_owned());
+                event.item_out = Some(Vec::new());
             }
         }
     }

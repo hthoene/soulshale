@@ -272,7 +272,7 @@ fn plugins_and_events_read_constants() {
     let facts = soulshale_plugin_host::PlaceFacts {
         against: [1, 63, 2],
         hand: 0,
-        item: "",
+        item: soulshale_abi::item_stack::EMPTY,
     };
     let pos = [1, 64, 2];
     assert!(host.block_change(None, Some(&facts), 0, 7, pos, "minecraft:stone"));

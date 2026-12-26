@@ -441,7 +441,7 @@ fn world(
 }
 
 fn loot(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
-    let (world, drops, slot) = (conv.world(e.world), conv.items(e.item), conv.items_slot());
+    let (world, drops, slot) = (conv.world(e.world), Conv::items(e.item), conv.items_slot());
     record!(
         h,
         c,
@@ -804,7 +804,7 @@ fn block_more(
     let (world, at) = (conv.world(e.world), pos(e.pos));
     match e.kind {
         s::BLOCK_DAMAGE | s::BLOCK_DAMAGE_ABORT => {
-            let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
+            let (state, item) = (conv.state_or(e.block_state, e.state), Conv::item(e.item));
             let r = record!(
                 h,
                 c,
@@ -841,10 +841,10 @@ fn block_more(
         s::BLOCK_DISPENSE_ARMOR | s::BLOCK_SHEAR_ENTITY => {
             let (state, item, drops) = (
                 conv.state_or(e.block_state, e.state),
-                conv.item(e.other_item),
-                conv.items(e.item),
+                Conv::item(e.other_item),
+                Conv::items(e.item),
             );
-            let before = conv.snbt(item);
+            let before = conv.before(item);
             let slot = conv.items_slot();
             let r = record!(
                 h,
@@ -867,10 +867,7 @@ fn block_more(
                 }
             );
             if kind == s::BLOCK_DISPENSE_ARMOR {
-                let now = conv.snbt(r.item);
-                if now != before {
-                    e.item_out = Some(now.unwrap_or_else(|| "{}".to_owned()));
-                }
+                e.item_out = conv.replaced(before, r.item);
             } else if let Some(list) = slot.take() {
                 e.item_out = Some(list);
             }
@@ -878,8 +875,8 @@ fn block_more(
         s::BLOCK_DISPENSE_LOOT => loot(e, kind, c, conv, h),
         s::SCULK_BLOOM => sculk_bloom(e, kind, c, conv, h),
         s::VAULT_DISPLAY_ITEM => {
-            let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
-            let before = conv.snbt(item);
+            let (state, item) = (conv.state_or(e.block_state, e.state), Conv::item(e.item));
+            let before = conv.before(item);
             let r = record!(
                 h,
                 c,
@@ -891,10 +888,7 @@ fn block_more(
                     item
                 }
             );
-            let now = conv.snbt(r.item);
-            if now != before {
-                e.item_out = Some(now.unwrap_or_else(|| "{}".to_owned()));
-            }
+            e.item_out = conv.replaced(before, r.item);
         }
         s::BEACON_ACTIVATE | s::BEACON_DEACTIVATE | s::BLOCK_FAILED_DISPENSE => {
             let state = conv.state_or(e.block_state, e.state);
@@ -956,7 +950,7 @@ fn block_items(
         s::BLOCK_BREAK_BLOCK => {
             let (state, drops, slot) = (
                 conv.state_or(e.block_state, e.state),
-                conv.items(e.item),
+                Conv::items(e.item),
                 conv.items_slot(),
             );
             record!(
@@ -999,7 +993,7 @@ fn block_items(
             );
         }
         s::BLOCK_PRE_DISPENSE => {
-            let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
+            let (state, item) = (conv.state_or(e.block_state, e.state), Conv::item(e.item));
             record!(
                 h,
                 c,
@@ -1016,8 +1010,8 @@ fn block_items(
         s::PLAYER_SHEAR_BLOCK => {
             let (state, item, drops) = (
                 conv.state_or(e.block_state, e.state),
-                conv.item(e.other_item),
-                conv.items(e.item),
+                Conv::item(e.other_item),
+                Conv::items(e.item),
             );
             let slot = conv.items_slot();
             record!(
@@ -1059,7 +1053,7 @@ fn block_items(
             e.value = i64::from(r.signal.clamp(0, 15));
         }
         s::COMPOST_ITEM => {
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             let r = record!(
                 h,
                 c,

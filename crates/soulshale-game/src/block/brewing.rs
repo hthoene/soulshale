@@ -280,7 +280,7 @@ pub(super) fn same_kind(now: &ItemStack, before: &ItemStack) -> bool {
 }
 
 /// `BREW` with the three bottle slots after the brew (`results`): `None` when cancelled, else
-/// the slots as plugins left them. They go to plugins as a list (`{}` for an empty one), and a
+/// the slots as plugins left them. They go to plugins as a list with the empty ones, and a
 /// replacement list fills them in that order.
 fn brew_event(
     level: &mut Level,
@@ -289,33 +289,21 @@ fn brew_event(
     state: BlockState,
     results: &[ItemStack; 3],
 ) -> Option<[ItemStack; 3]> {
-    use soulshale_nbt::List;
-    let list = results
-        .iter()
-        .map(|s| {
-            Tag::Compound(if s.is_empty() {
-                Compound::new()
-            } else {
-                soulshale_item::item_nbt::stack_to_nbt(s)
-            })
-        })
-        .collect();
     let mut ev = crate::hooks::Event {
         pos,
         state: Some(state),
-        item: soulshale_nbt::snbt::to_string(&Tag::List(List(list))),
+        item: results.iter().collect(),
         ..crate::hooks::Event::new(EventKind::Brew)
     };
     hooks.event_level(&mut LentLevel::of(level), &mut ev);
     if ev.cancelled {
         return None;
     }
-    let Some(Ok(Tag::List(list))) = ev.item_out.as_deref().map(soulshale_nbt::snbt::parse) else {
+    let Some(new) = ev.item_out else {
         return Some(results.clone());
     };
-    Some(std::array::from_fn(|slot| match list.0.get(slot) {
-        Some(Tag::Compound(c)) => soulshale_item::item_nbt::stack_from_nbt(c),
-        _ => ItemStack::EMPTY,
+    Some(std::array::from_fn(|slot| {
+        new.get(slot).cloned().unwrap_or_default()
     }))
 }
 

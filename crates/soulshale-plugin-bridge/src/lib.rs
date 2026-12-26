@@ -11,7 +11,6 @@
 use soulshale_data::names;
 use std::sync::{Arc, Weak};
 
-use soulshale_abi::item_stack;
 use soulshale_base::BlockPos;
 use soulshale_config::Config;
 use soulshale_data::block::BlockState;
@@ -182,7 +181,7 @@ pub use constants::{Constants, English};
 pub use data::registry_changes;
 pub use entities::{teleport_relatives, type_key as entity_type_key};
 pub use hosting::VanillaJar;
-pub use items::Stacks;
+pub use items::{Lent, Stacks};
 pub use last_tick::player_values;
 pub use npcs::parse_properties as profile_properties;
 pub use openbukkit::LAYER_ID as OPENBUKKIT_ID;
@@ -929,10 +928,8 @@ impl Hooks<'_> {
             return;
         }
         let mut blocks = game_codes::planned_blocks(&event.blocks);
-        // Without a free handle the handlers see the empty stack.
-        let stack = event.stack.clone().map_or(item_stack::EMPTY, |stack| {
-            self.stacks.insert(stack).unwrap_or(item_stack::EMPTY)
-        });
+        let item = Lent::new(self.stacks, &event.item);
+        let other_item = Lent::new(self.stacks, &event.other_item);
         let mut e = soulshale_plugin_host::GameEvent {
             kind,
             cancelled: event.cancelled,
@@ -952,27 +949,20 @@ impl Hooks<'_> {
             from: place(self.world, event.from),
             to: place(self.world, event.to),
             place: place(self.world, event.place),
-            item: &event.item,
-            stack,
-            other_item: &event.other_item,
+            item: &item,
+            other_item: &other_item,
             text: &event.text,
             amount: event.amount,
             value: event.value,
             extra: event.extra,
             flags: event.flags,
             item_out: None,
-            stack_out: None,
             text_out: None,
             text_sandboxed: false,
             entities: &event.entities,
             blocks: blocks.as_mut(),
         };
         self.host.game_event(world, &mut e);
-        let _ = self.stacks.take(stack);
-        if let Some(Ok(mut stack)) = e.stack_out.map(|new| self.stacks.take(new)) {
-            stack.count = stack.count.min(soulshale_game::menu::CONTAINER_MAX);
-            event.stack = Some(stack);
-        }
         event.cancelled = e.cancelled;
         event.other = e.other;
         let back = |l: soulshale_plugin_host::Location| soulshale_game::hooks::Place {
@@ -987,7 +977,7 @@ impl Hooks<'_> {
         event.value = e.value;
         event.extra = e.extra;
         event.flags = e.flags;
-        event.item_out = e.item_out;
+        event.item_out = e.item_out.map(|new| self.stacks.take_new(new));
         event.text_sandboxed = e.text_sandboxed;
         event.text_out = e.text_out.map(|t| match t {
             NewText::Plain(s) => soulshale_game::hooks::NewText::Plain(s),
@@ -1234,10 +1224,11 @@ impl GameHooks for Hooks<'_> {
     ) -> bool {
         use soulshale_abi::events::event;
         let a = placed.against;
+        let item = Lent::new(self.stacks, std::slice::from_ref(placed.item));
         let facts = soulshale_plugin_host::PlaceFacts {
             against: [a.x, a.y, a.z],
             hand: placed.hand,
-            item: &soulshale_game::hooks::item_snbt(placed.item),
+            item: item[0],
         };
         !self.host.wants(event::BLOCK_PLACE)
             || self.host.block_change(
@@ -1438,6 +1429,7 @@ impl Hooks<'_> {
             state: state.as_deref().unwrap_or(""),
             cursor: cursor.map(|c| [c.x, c.y, c.z]),
         });
+        let lent = Lent::new(self.stacks, std::slice::from_ref(stack));
         let (cancelled, refused) = self.host.player_interact(
             Some(&mut view()),
             self.world,
@@ -1445,7 +1437,7 @@ impl Hooks<'_> {
             action,
             hand,
             item,
-            &soulshale_game::hooks::item_snbt(stack),
+            lent.first().copied(),
             target,
             (click.cancelled, click.refused),
         );

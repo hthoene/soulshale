@@ -1098,11 +1098,10 @@ fn pickup_event(
         entity_type: names::entity_type::PLAYER.to_owned(),
         other: item_uuid,
         other_type: names::entity_type::ITEM.to_owned(),
-        // An attempt comes every tick: without the stack's text.
         item: if takes {
-            soulshale_game::hooks::item_snbt(&data.stack)
+            soulshale_game::hooks::event_item(&data.stack)
         } else {
-            String::new()
+            soulshale_game::hooks::EventItems::None
         },
         value: i64::from(room),
         flags: count.unsigned_abs(),
