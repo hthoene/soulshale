@@ -413,3 +413,44 @@ fn host_names_are_checked() {
         assert!(!is_dns_name(bad), "{bad:?}");
     }
 }
+
+/// The players behind a trusted proxy share its address: neither the limit per address nor the
+/// one per network holds up their signaling, and any other address keeps both.
+#[test]
+fn trusted_proxies_are_exempt_from_the_signaling_limits() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // Whether a client is answered while 40 others from its address are connected.
+    let answered = |trusted: &str| {
+        let mut shared = crate::session::tests::shared();
+        Arc::get_mut(&mut shared)
+            .unwrap()
+            .config
+            .trusted_proxies
+            .extend(soulshale_net::IpNet::parse(trusted));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let any = SocketAddr::from(([127, 0, 0, 1], 0));
+                let socket = Arc::new(soulshale_platform::net::bind_udp(any).await.unwrap());
+                let listener = soulshale_platform::net::listen(any).await.unwrap();
+                let address = listener.local_addr().unwrap();
+                let (closed, _rx) = mpsc::unbounded_channel();
+                let hub = Arc::new(Hub::new(None, closed));
+                tokio::spawn(serve(Incoming::Listener(listener), shared, hub, socket));
+                let mut held = Vec::new();
+                for _ in 0..40 {
+                    held.push(TcpStream::connect(address).await.unwrap());
+                }
+                let mut client = TcpStream::connect(address).await.unwrap();
+                let _ = client
+                    .write_all(b"GET /v1/join HTTP/1.1\r\nHost: a\r\n\r\n")
+                    .await;
+                let mut answer = [0u8; 8];
+                client.read_exact(&mut answer).await.is_ok()
+            })
+    };
+    assert!(answered("127.0.0.0/8"));
+    assert!(!answered("10.0.0.0/8"));
+}

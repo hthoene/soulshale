@@ -679,8 +679,9 @@ rules! {
             bungeeguard_tokens: Vec<String> = "bungeeguard-tokens", Setting, restart = true,
                 secret = true, vanilla = Vec::new();
             /// Addresses or networks (`"10.0.0.0/8"`) of proxies and NAT gateways: exempt from
-            /// the per-address connection limits. With `bungeecord`, forwarded data is then
-            /// only taken from them (with `velocity-secret` also set: from them or with a token).
+            /// the per-address connection limits, also those of Bedrock. With `bungeecord`,
+            /// forwarded data is then only taken from them (with `velocity-secret` also set:
+            /// from them or with a token).
             trusted_proxies: Vec<String> = "trusted-proxies", Setting, restart = true,
                 vanilla = Vec::new();
             /// Whether the proxy checks its players' accounts (its own `online-mode`), like

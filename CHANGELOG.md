@@ -857,6 +857,14 @@ The complete list follows.
   online. A player who left while riding now also arrives at the chosen place, together with the
   vehicle, its riders and its items. Before, all of them stood at the old coordinates in the new
   world. When a Java plugin chooses the place, that is still so, as on Paper.
+- **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
+  `motd` from `server.properties`. It shows the first line, up to 64 characters.
+- **More Bedrock players can join at once through a proxy or a shared address.** Addresses in
+  `proxy.trusted-proxies` are now also exempt from the Bedrock limits per address. The limits for
+  the whole server stay.
+- **When very many connections wait to log in, players behind a trusted proxy are no longer the first
+  to be dropped.** Before, all of them counted as one address. A flood through the proxy still
+  cannot lock out players who connect directly.
 
 ## 0.1.0-beta.39
 

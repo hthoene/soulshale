@@ -2865,7 +2865,7 @@
     },
     {
       "name": "Proxy: Trusted Proxies",
-      "description": "Addresses or networks (`\"10.0.0.0/8\"`) of proxies and NAT gateways: exempt from the per-address connection limits. With `bungeecord`, forwarded data is then only taken from them (with `velocity-secret` also set: from them or with a token). Empty: soulshale.toml decides, else the profile (balanced profile: []). soulshale.toml: proxy.trusted-proxies.",
+      "description": "Addresses or networks (`\"10.0.0.0/8\"`) of proxies and NAT gateways: exempt from the per-address connection limits, also those of Bedrock. With `bungeecord`, forwarded data is then only taken from them (with `velocity-secret` also set: from them or with a token). Empty: soulshale.toml decides, else the profile (balanced profile: []). soulshale.toml: proxy.trusted-proxies.",
       "env_variable": "SOULSHALE_PROXY__TRUSTED_PROXIES",
       "default_value": "",
       "user_viewable": true,
