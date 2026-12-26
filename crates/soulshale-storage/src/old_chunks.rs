@@ -167,6 +167,7 @@ pub(crate) fn check_entities(entities: &[Tag]) -> Result<(), Refusal> {
 mod tests {
     use super::*;
     use crate::chunk_nbt::{read_entities, read_poi, tests::codec};
+    use soulshale_data::block::{BlockState, STATE_COUNT};
     use soulshale_nbt::List;
 
     const POS: ChunkPos = ChunkPos { x: 3, z: -2 };
@@ -280,6 +281,62 @@ mod tests {
         let kept = upgrade(&modded);
         assert!(kept.windows(7).any(|w| w == b"mod:ore"));
         assert!(reason(codec.read(POS, &modded)).contains("mod:ore"));
+    }
+
+    /// Sections of a world with more than 1,024 states load with every block in its place, also
+    /// the 11-bit ones (1,025 to 2,048 states) that Vanilla's fixer scrambles.
+    #[test]
+    fn old_sections_of_very_many_states_load_unchanged() {
+        let codec = codec(&[]).with_old_chunks(OldChunks::upgraded([]));
+        let states: Vec<BlockState> = (0..STATE_COUNT)
+            .map(|id| BlockState(u16::try_from(id).unwrap()))
+            .filter(|state| {
+                ["minecraft:redstone_wire", "minecraft:note_block"].contains(&state.block().name())
+            })
+            .collect();
+        for (n, bits) in [(1024_usize, 10), (1025, 11), (2048, 11), (2049, 12)] {
+            let palette = states[..n].iter().map(|state| {
+                let mut properties = Compound::new();
+                for (name, value) in state.properties() {
+                    properties.insert(name, value);
+                }
+                let state = Compound::new()
+                    .with("Name", state.block().name())
+                    .with("Properties", properties);
+                Tag::Compound(state)
+            });
+            // 2731 is prime, so every state is used.
+            let index = |at: usize| (at * 2731 + 7) % n;
+            let per_long = 64 / bits;
+            let mut data = vec![0_i64; 4096_usize.div_ceil(per_long)];
+            for at in 0..4096 {
+                data[at / per_long] |= (index(at) as i64) << (at % per_long * bits);
+            }
+            let section = Compound::new()
+                .with("Y", 4_i8)
+                .with("Palette", List(palette.collect()))
+                .with("BlockStates", data);
+            let level = Compound::new()
+                .with("xPos", POS.x)
+                .with("zPos", POS.z)
+                .with("Status", "full")
+                .with("Sections", List(vec![Tag::Compound(section)]));
+            let old = Compound::new()
+                .with("DataVersion", 2730_i32)
+                .with("Level", level);
+            let read = codec
+                .read(POS, &old)
+                .unwrap_or_else(|e| panic!("{n} states: {e}"));
+            // The world starts at Y -64, so section 4 is the ninth.
+            let section = &read.chunk.sections()[8];
+            for at in 0..4096_u32 {
+                assert_eq!(
+                    section.block(at & 15, at >> 8, at >> 4 & 15),
+                    states[index(at as usize)].0,
+                    "{n} states, block {at}"
+                );
+            }
+        }
     }
 
     /// Entities of a mod refuse an old record; an old POI record gets the fixes, also without

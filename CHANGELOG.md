@@ -49,6 +49,9 @@ version shows its section.
   was slightly too dark in rare places.
 - **`/save-all flush` no longer takes twice as long now and then.** Only the chunks whose light is
   still being computed wait for it, all others are saved at once.
+- **Very detailed old builds survive the move to a new version.** A 16×16×16 section with 1,025 to
+  2,048 different block states keeps every block when a chunk from before Minecraft 1.18 is upgraded.
+  Before, such a chunk could not be loaded, and plugins got it with its blocks mixed up.
 ### Worlds and chunks for plugins
 
 - **Plugins can copy a running world while players are in it.** `World::snapshot`
