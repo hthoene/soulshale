@@ -54,6 +54,38 @@ impl Ctx<'_> {
         crate::world::WorldMut::new(self, world)
     }
 
+    /// The players that `text`, one name or selector such as `@a[distance=..5]`, selects for the
+    /// running command, as an argument of [`ArgType::Players`](crate::ArgType::Players) would: for a
+    /// command that takes its line as text. For a list such as `Kim,@a[team=red]` ask for each entry
+    /// of [`target_list`](crate::target_list).
+    ///
+    /// Nobody found gives an empty list. Players hidden from the sender are in it: to keep them
+    /// secret, leave out those [`Player::can_see`](crate::Player::can_see) denies and answer as if
+    /// nobody was found.
+    ///
+    /// # Errors
+    /// [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a selector when the sender may not use
+    /// them, [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a text that does not
+    /// parse, [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) outside the handler of a
+    /// command, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
+    /// commands 1.18.
+    pub fn select_players(&self, text: &str) -> Result<Vec<Uuid>> {
+        self.select(abi::commands::arg::PLAYERS, text)
+    }
+
+    /// The entities (players too) that `text`, one name, UUID or selector, selects for the running
+    /// command, as [`Ctx::select_players`] and with its errors. Entities other than players are found
+    /// in other worlds only when the command has these at hand, as for a declared argument.
+    pub fn select_entities(&self, text: &str) -> Result<Vec<Uuid>> {
+        self.select(abi::commands::arg::ENTITIES, text)
+    }
+
+    fn select(&self, kind: u32, text: &str) -> Result<Vec<Uuid>> {
+        let mut found = Vec::new();
+        raw::commands::select(self, kind, text, &mut |uuid: &Uuid| found.push(*uuid))?;
+        Ok(found)
+    }
+
     /// Fires a plugin event ([`crate::Load::event_kind`]) with its data to every handler;
     /// whether a handler cancelled it.
     pub fn fire(&self, kind: u32, data: &[u8]) -> Result<bool> {

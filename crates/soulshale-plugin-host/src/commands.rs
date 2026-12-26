@@ -642,6 +642,7 @@ impl PluginHost {
         let (plugin, callbacks, user) = self.inner.commands.code(&self.inner, command >> 16)?;
         let mut result = 0;
         let mut ctx = CallCtx::new(world, &plugin);
+        ctx.command = true;
         let (raw_args, _entities) = encode_args(&self.inner, args);
         let raw_sender = encode_sender(&self.inner, sender);
         let invocation = cmd::CommandInvocation {

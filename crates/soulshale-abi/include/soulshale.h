@@ -15981,7 +15981,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 17
+#define SOUL_COMMANDS_MINOR 18
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -16215,6 +16215,20 @@ struct SoulCommands {
      * closes meanwhile deny. For whom as `Commands::sender_name`.
      */
     SoulStatus (*sender_has_permission)(SoulPluginId plugin, uint64_t sender, SoulStr node, SoulBool *out);
+    /**
+     * Since 1.18. Whom `text` selects for the running command, as a declared argument of `kind`
+     * (`arg::PLAYERS` or `arg::ENTITIES`) in its place would: one name, UUID or selector such
+     * as `@a[distance=..5]`, seen from who and where the command runs as, with what
+     * `execute` changed. For a command that takes its line as text. Only in the callback of a
+     * command (`CommandSpec::execute`) with its own `ctx`, else `status::WRONG_PHASE`.
+     *
+     * Nobody found is no error: the list is empty. It has the players of all worlds, those
+     * hidden from the sender too (`players.can_see` tells), and entities of other worlds only
+     * where the command has these at hand. `status::DENIED` for a selector when the sender
+     * may not use them, `status::INVALID_ARGUMENT` for another kind and for a text that does
+     * not parse or goes on after the first entry; `last_error` has the reason.
+     */
+    SoulStatus (*select)(SoulContext *ctx, uint32_t kind, SoulStr text, const SoulListSink_Uuid *out);
 };
 
 /**

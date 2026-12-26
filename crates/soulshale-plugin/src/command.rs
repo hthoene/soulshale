@@ -1063,6 +1063,30 @@ impl SuggestRequest<'_> {
     }
 }
 
+/// The entries of a list of targets such as `Kim,@a[team=red,level=3..]`, each for
+/// [`Ctx::select_players`] or [`Ctx::select_entities`]: split at the commas outside brackets and
+/// quotes, without the spaces around an entry. An empty entry stays, which no one answers to.
+pub fn target_list(list: &str) -> impl Iterator<Item = &str> {
+    let (mut depth, mut quote, mut escaped) = (0_u32, None, false);
+    list.split(move |c| {
+        if let Some(open) = quote {
+            if !escaped && c == open {
+                quote = None;
+            }
+            escaped = !escaped && c == '\\';
+            return false;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '[' | '{' => depth = depth.saturating_add(1),
+            ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        c == ',' && depth == 0
+    })
+    .map(str::trim)
+}
+
 /// Runs a command line as the console.
 pub fn run_console(line: &str) -> Result<()> {
     raw::commands::run_console(line)
@@ -1226,6 +1250,26 @@ mod tests {
 
         assert_eq!(slot.fill(Arc::new("large"), MAX_NUMBER), 0);
         assert_eq!(slot.fill(Arc::new("next"), 1), 0);
+    }
+
+    #[test]
+    fn a_target_list_splits_outside_brackets_and_quotes() {
+        for (list, entries) in [
+            ("Kim", &["Kim"][..]),
+            ("Kim, Ben ,@a", &["Kim", "Ben", "@a"]),
+            (
+                "@a[team=red,scores={a=1,b=2..}],Kim",
+                &["@a[team=red,scores={a=1,b=2..}]", "Kim"],
+            ),
+            (
+                r#"@e[name="a],\",b"],"x,y",Ben"#,
+                &[r#"@e[name="a],\",b"]"#, r#""x,y""#, "Ben"],
+            ),
+            ("Kim,,", &["Kim", "", ""]),
+            ("@a[x,Kim", &["@a[x,Kim"]),
+        ] {
+            assert_eq!(target_list(list).collect::<Vec<_>>(), entries, "{list}");
+        }
     }
 
     /// A server that does not tell whether a line was typed gives `None`, one whose record ends
