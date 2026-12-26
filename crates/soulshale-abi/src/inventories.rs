@@ -194,7 +194,9 @@ interface! {
         fn menu_slot(ctx: Ctx, player: Uuid, slot: u32) -> ItemStack [read(player)];
         /// Puts a copy of a stack into a slot of the player's open menu.
         fn set_menu_slot(ctx: Ctx, player: Uuid, slot: u32, stack: ItemStack) [write(player)];
-        /// Closes the player's open menu.
+        /// Closes the player's open menu. Without one it closes the player's own inventory, as
+        /// Vanilla's `closeContainer` does: the stack on the cursor and the crafting grid go back
+        /// into the inventory, and what has no room there drops.
         fn close_menu(ctx: Ctx, player: Uuid) [write(player)];
         /// Since 1.1. Creates a container of `size` empty slots (at most 54) that plugin menus
         /// show (`MenuSpec::container`): every viewer's menu shows and changes the same slots,

@@ -63,6 +63,8 @@ version shows its section.
   once for every login that passed `event::PlayerPreLogin`, as on Paper, and `joined` tells whether the
   player joined. More in
   [Logins that end before the join](docs/plugins-events.md#logins-that-end-before-the-join).
+- **Plugins can set the total experience points of a player** in the Rust SDK
+  (`PlayerMut::set_xp_total`). It changes neither the level nor the progress.
 - **Changed for native plugins:** `event::PlayerConnectionClose` also comes for players who never
   joined. The same player can still be online through another connection: look at `joined` first.
 - **Block logs and map plugins hear of the blocks other plugins change in bulk.**
