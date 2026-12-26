@@ -15,6 +15,7 @@
 pub(crate) mod award;
 use soulshale_data::names;
 pub use soulshale_gamedata::advancements::predicate;
+mod inventory_criteria;
 mod listeners;
 mod progress;
 pub(crate) mod tracking;

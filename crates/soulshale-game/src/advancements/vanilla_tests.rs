@@ -200,6 +200,41 @@ fn vanilla_advancements_through_scripted_events() {
     village_events(game_data, &mut run, at);
 }
 
+/// The criteria looked up by the changed item are those a test of every criterion finds.
+#[test]
+fn inventory_criteria_by_item_miss_none() {
+    let pack = pack();
+    let set = Advancements::load(&json_files(&pack.join("data/minecraft/advancement")));
+    let tags = Tags::load(&pack);
+    let world = Overworld(&tags);
+    let player = EntityView::new("minecraft:player", Vec3::ZERO);
+    let inventory = PlayerInventory::default();
+    let ctx = TriggerContext::new(&world, &player, &inventory);
+    let mut found = 0;
+    let items = (0u16..).take_while(|&i| registry::ITEM.name(i).is_some());
+    for stack in items
+        .map(|i| ItemStack::new(i, 1))
+        .chain([ItemStack::EMPTY])
+    {
+        let event = Event::InventoryChanged(stack.clone());
+        let meets = |a: u32, c: u16| {
+            let criterion = &set.get(a).unwrap().criteria[usize::from(c)];
+            criterion.trigger == TriggerKind::INVENTORY_CHANGED
+                && criterion.conditions.matches(None, &event, &ctx)
+        };
+        let all: Vec<(u32, u16)> = set
+            .iter()
+            .flat_map(|(a, adv)| (0u16..).zip(&adv.criteria).map(move |(c, _)| (a, c)))
+            .filter(|&(a, c)| meets(a, c))
+            .collect();
+        let mut possible = set.inventory_criteria().possible(&stack, &world);
+        possible.retain(|&(a, c)| meets(a, c));
+        assert_eq!(possible, all, "{stack:?}");
+        found += all.len();
+    }
+    assert!(found > 1000, "{found}");
+}
+
 /// Combat: kills and blocked arrows.
 fn combat_events(data: Option<&soulshale_gamedata::GameData>, run: &mut Run, at: Vec3) {
     let player = || Some(entity("minecraft:player", at));

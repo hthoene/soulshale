@@ -514,7 +514,10 @@ fn cost(stack: ItemStack) -> Result<ItemCost> {
     Ok(ItemCost {
         item: stack.item,
         count: stack.count,
-        components: stack.patch.map(|p| p.added).unwrap_or_default(),
+        components: stack
+            .patch
+            .map(|p| std::sync::Arc::unwrap_or_clone(p).added)
+            .unwrap_or_default(),
     })
 }
 

@@ -305,7 +305,7 @@ fn effect_give(
                 added += i32::from(changed);
             }
         }
-        tracker.track(&target.display(env.global), added);
+        tracker.track_with(|| target.display(env.global), added);
     }
     if tracker.total() == 0 {
         return Err(effect_failed(
@@ -371,7 +371,7 @@ fn effect_clear(
     if !args.has("effect") {
         for target in &targets {
             let removed = is_living(target) && clear_on(env, target, None);
-            tracker.track(&target.display(env.global), i32::from(removed));
+            tracker.track_with(|| target.display(env.global), i32::from(removed));
         }
         return tracker.messages(
             source,
@@ -402,7 +402,7 @@ fn effect_clear(
                 removed += i32::from(clear_on(env, target, Some(effect)));
             }
         }
-        tracker.track(&target.display(env.global), removed);
+        tracker.track_with(|| target.display(env.global), removed);
     }
     if tracker.total() == 0 {
         return Err(effect_failed(

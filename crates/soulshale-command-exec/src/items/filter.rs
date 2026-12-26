@@ -464,7 +464,7 @@ pub fn clear(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i
             }
             0
         });
-        tracker.track(&player.display(env.global), count);
+        tracker.track_with(|| player.display(env.global), count);
     }
     if tracker.total() == 0 {
         return Err(match tracker.pick(true) {
