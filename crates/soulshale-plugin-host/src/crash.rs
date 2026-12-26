@@ -77,9 +77,14 @@ struct Slot {
 impl Slot {
     /// The tag of the plugin the thread is in.
     fn plugin(&self) -> Option<&'static Tag> {
-        // SAFETY: tags are leaked and never freed.
-        unsafe { self.plugin.load(Ordering::Acquire).as_ref() }
+        tag_in(&self.plugin)
     }
+}
+
+/// The tag a place of a [`Slot`] names.
+fn tag_in(place: &AtomicPtr<Tag>) -> Option<&'static Tag> {
+    // SAFETY: tags are leaked and never freed.
+    unsafe { place.load(Ordering::Acquire).as_ref() }
 }
 
 static SLOTS: CheckedMutex<Vec<&'static Slot>> = CheckedMutex::new("crash.slots", Vec::new());
@@ -174,11 +179,8 @@ pub(crate) fn in_any_sandbox() -> bool {
     let Some(slot) = SLOT.with(Cell::get) else {
         return false;
     };
-    slot.chain.iter().any(|place| {
-        // SAFETY: tags are leaked and never freed.
-        let tag = unsafe { place.load(Ordering::Relaxed).as_ref() };
-        tag.is_some_and(|tag| tag.sandboxed.load(Ordering::Relaxed))
-    })
+    let mut inside = slot.chain.iter().filter_map(tag_in);
+    inside.any(|tag| tag.sandboxed.load(Ordering::Relaxed))
 }
 
 /// Whether this thread runs a call into the plugin of `tag` right now.

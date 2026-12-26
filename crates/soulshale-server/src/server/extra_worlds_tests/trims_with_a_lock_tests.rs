@@ -15,7 +15,7 @@ const HOME: WorldHandle = WorldHandle {
     generation: 0,
 };
 /// A chunk that was never made.
-const NOWHERE: i64 = (40 << 32) | 40;
+const NOWHERE: i64 = 0x28_0000_0028;
 
 /// Its handler is needed by every tick.
 struct Trimmer;
@@ -42,6 +42,9 @@ extern "C" fn concurrent() -> *const soulshale_plugin::abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Trimmer>>()
 }
 
+/// A call by its name.
+type Call = (&'static str, fn() -> Result<()>);
+
 fn code<T>(result: Result<T>) -> std::result::Result<T, ErrorCode> {
     result.map_err(|e| e.code())
 }
@@ -49,7 +52,7 @@ fn code<T>(result: Result<T>) -> std::result::Result<T, ErrorCode> {
 /// Every call that waits, those with a time limit first: without the refusal the test then fails
 /// instead of hanging. The names of the ones that were not refused.
 fn not_refused() -> Vec<&'static str> {
-    let calls: [(&str, fn() -> Result<()>); 6] = [
+    let calls: [Call; 6] = [
         ("run_create", || raw::trim::run_create(HOME).map(drop)),
         ("places", || raw::trim::places(HOME, 1, 1, &mut |_| ())),
         ("remove", || {
