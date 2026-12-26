@@ -214,6 +214,11 @@ version shows its section.
   (`ItemMoveEvent::takes_own`, plugin ABI `soulshale.events` 1.100). In the Rust SDK `set_item` now does
   that, so a plugin built anew no longer doubles the item by accident. More in
   [Items that hoppers and droppers move](docs/plugins-events.md#items-that-hoppers-and-droppers-move).
+- **Plugins hear when a jukebox swaps its disc with the chest above, and can stop it.** The event of a
+  hopper's move (`INVENTORY_MOVE_ITEM`, plugin ABI `soulshale.events` 1.102) now also comes for the disc
+  out of the chest and for the one that goes back into it. If a plugin refuses one of them, both discs
+  stay where they are and the jukebox plays its own again, so a protection plugin can keep a jukebox
+  from emptying a chest.
 
 ### Programs, players and other plugins
 

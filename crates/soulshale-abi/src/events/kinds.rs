@@ -674,7 +674,8 @@ decl! {
             /// A player takes results out of a furnace ([`FurnaceExtractEvent`](crate::events::FurnaceExtractEvent)).
             FURNACE_EXTRACT = 0x60A,
             /// A hopper, hopper minecart or dropper moves an item, since 1.72 also a crafter what it
-            /// crafted, since 1.75 also a copper golem ([`ItemMoveEvent`](crate::events::ItemMoveEvent)); cancellable.
+            /// crafted, since 1.75 also a copper golem, since 1.102 also a jukebox that swaps its disc
+            /// with the chest above ([`ItemMoveEvent`](crate::events::ItemMoveEvent)); cancellable.
             INVENTORY_MOVE_ITEM = 0x60B,
             /// A player enchants an item at an enchanting table ([`EnchantEvent`](crate::events::EnchantEvent)); cancellable:
             /// no level or lapis lazuli is taken. Also in a menu a plugin opened.
