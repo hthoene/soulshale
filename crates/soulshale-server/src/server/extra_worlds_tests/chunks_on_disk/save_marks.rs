@@ -78,7 +78,7 @@ fn until_since(
 /// A server that starts with what is on the disk now.
 fn killed_now(name: &str, dir: &Path, toml: &str) -> (PathBuf, Server) {
     let killed = new_dir(name);
-    copy(dir, &killed);
+    copy_all(dir, &killed);
     let mut after = start_in(&killed, toml);
     after.set_pause_when_empty(0);
     hold(&mut after, PLOT, true);
