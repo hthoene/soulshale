@@ -145,6 +145,22 @@ impl<'a> NewWorld<'a> {
         self
     }
 
+    /// Only creates: an error, and nothing is touched, when there is a world or any folder under
+    /// the name ([`world_create_flag::ONLY_NEW`]). Of several calls at the same moment one creates
+    /// the world. Since `soulshale.worlds` 1.33.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// let arena = NewWorld::new("arena").generator("void").only_new().create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn only_new(mut self) -> NewWorld<'a> {
+        self.flags |= world_create_flag::ONLY_NEW;
+        self
+    }
+
     /// Further flags of [`abi::worlds::world_create_flag`] (`NO_STRUCTURES`, `EXISTING`, …).
     #[must_use]
     pub const fn flags(mut self, flags: u32) -> NewWorld<'a> {

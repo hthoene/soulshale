@@ -521,6 +521,7 @@ impl NetState {
         };
         let net = NetConfig {
             http,
+            http_tls: load_http_tls(config, dir).map_err(StartError::Io)?.into(),
             bind,
             io_threads,
             compression_level,
@@ -958,4 +959,72 @@ pub(crate) fn load_stand_ins(
         log::warn!("{w}");
     }
     warnings
+}
+
+/// The certificate for HTTPS on the game port (`network.tls-cert`, `network.tls-key`); none when
+/// neither is set.
+pub(crate) fn load_http_tls(
+    config: &Config,
+    dir: &Path,
+) -> Result<Option<soulshale_net::http::tls::HttpTls>, String> {
+    let cert = config.server.network.tls_cert.trim();
+    let key = config.server.network.tls_key.trim();
+    if cert.is_empty() && key.is_empty() {
+        return Ok(None);
+    }
+    if cert.is_empty() || key.is_empty() {
+        return Err("network.tls-cert and network.tls-key must both be set (or both empty)".into());
+    }
+    let key = dir.join(key);
+    let tls = soulshale_net::http::tls::HttpTls::load_pem(&dir.join(cert), &key)?;
+    soulshale_config::warn_if_world_readable(&key, "the private key for HTTPS");
+    let now = soulshale_platform::time::wall()
+        .duration_since(soulshale_platform::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    if let Some(ending) = tls.ending(now) {
+        log::warn!("{ending}");
+    }
+    Ok(Some(tls))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_configured_http_tls_is_rejected() {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("soulshale-http-tls-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let _cleanup = Cleanup(dir.clone());
+
+        let mut config = Config::load(&dir).expect("default config");
+        assert!(load_http_tls(&config, &dir).expect("disabled").is_none());
+
+        config.server.network.tls_cert = "cert.pem".into();
+        let err = load_http_tls(&config, &dir).expect_err("cert without key");
+        assert!(err.contains("both be set"), "{err}");
+
+        config.server.network.tls_cert.clear();
+        config.server.network.tls_key = "key.pem".into();
+        let err = load_http_tls(&config, &dir).expect_err("key without cert");
+        assert!(err.contains("both be set"), "{err}");
+
+        config.server.network.tls_cert = "missing-cert.pem".into();
+        let err = load_http_tls(&config, &dir).expect_err("missing files");
+        assert!(err.contains("missing-cert.pem"), "{err}");
+
+        // The key itself instead of its file: never quoted.
+        std::fs::write(dir.join("cert.pem"), "").expect("write");
+        config.server.network.tls_cert = "cert.pem".into();
+        config.server.network.tls_key = "MIIEvQIBADANBg".into();
+        let err = load_http_tls(&config, &dir).expect_err("no such file");
+        assert!(err.contains("tls-key") && !err.contains("MIIEv"), "{err}");
+    }
 }

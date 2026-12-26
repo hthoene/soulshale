@@ -126,6 +126,10 @@ pub(crate) struct WorldSpec {
     /// The generator `generator`, a plugin's, takes an existing world over from; empty for a
     /// missing one. `None`: the world keeps its own.
     pub(crate) replaces: Option<String>,
+    /// It is refused when there is anything under its name.
+    pub(crate) only_new: bool,
+    /// Holds the name of an `only_new` world for this creation alone ([`WorldSpec::hold_new`]).
+    pub(crate) held: Option<Arc<crate::dimensions::Reserved>>,
 }
 
 impl WorldSpec {
@@ -166,7 +170,39 @@ impl WorldSpec {
             }),
             base: world.base.to_owned(),
             replaces: world.replaces.map(str::to_owned),
+            only_new: world.only_new,
+            held: None,
         })
+    }
+
+    /// For a world that must be new: takes its key for this creation alone and refuses what is
+    /// there already, before anything reads, moves or repairs the files of its name.
+    pub(crate) fn hold_new(
+        &mut self,
+        dims: &crate::dimensions::Dimensions,
+        dir: &Path,
+        level_name: &str,
+        key: &str,
+    ) -> ApiResult<()> {
+        if !self.only_new {
+            return Ok(());
+        }
+        let held = dims.reserve_new(key).map_err(deleting::denied)?;
+        moving::check_free(dir, &dir.join(level_name), (&self.name, key), false)?;
+        self.held = Some(Arc::new(held));
+        Ok(())
+    }
+
+    /// Reserves its key ([`crate::dimensions::Dimensions::reserve`]).
+    pub(crate) fn reserve(
+        &self,
+        dims: &crate::dimensions::Dimensions,
+        key: &str,
+    ) -> Result<crate::dimensions::Reserved, String> {
+        match &self.held {
+            Some(held) => Ok(held.again()),
+            None => dims.reserve(key),
+        }
     }
 
     /// Refuses to take over a world whose files are in use.
@@ -198,6 +234,8 @@ impl WorldSpec {
             spawn: None,
             base: String::new(),
             replaces: None,
+            only_new: false,
+            held: None,
         })
     }
 

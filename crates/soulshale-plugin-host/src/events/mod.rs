@@ -479,6 +479,32 @@ impl PluginHost {
         );
     }
 
+    /// The entities of a world that are in another block than at the last tick
+    /// (`ENTITIES_MOVED`).
+    pub fn entities_moved(&self, world: &mut dyn crate::api::World, moves: &[ev::EntityMoved]) {
+        let kind = event::ENTITIES_MOVED;
+        if moves.is_empty() || !self.wants(kind) {
+            return;
+        }
+        let index = world.handle().index;
+        self.inner.fire_kind(
+            kind,
+            Some(world),
+            false,
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::EntitiesMovedEvent {
+                        world: conv.world(index),
+                        moves: abi::Items::new(moves),
+                    }
+                );
+            },
+        );
+    }
+
     /// The players of a world whose vehicles carried them this tick (`PLAYERS_CARRIED`).
     pub fn players_carried(&self, world: &mut dyn crate::api::World, moves: &[ev::CarriedMove]) {
         let kind = event::PLAYERS_CARRIED;

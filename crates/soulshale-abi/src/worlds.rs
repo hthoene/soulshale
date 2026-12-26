@@ -169,6 +169,17 @@ decl! {
             /// changed. `trim` lets no plugin remove chunks of such a world, since `generator`
             /// did not make all of them.
             REPLACE_GENERATOR = 256,
+            /// Since 1.33. Only creates: [`status::DENIED`], with the reason, when there is anything
+            /// under the name, and nothing there is read, moved or changed: a world that is loaded,
+            /// loading or unloading, a saved one, or a folder without a (finished) world, also an
+            /// empty one and one of another case. Of several calls at the same moment one creates
+            /// the world; until its files are written, every other call for the name fails. Not
+            /// with [`EXISTING`] or [`REPLACE_GENERATOR`] ([`status::INVALID_ARGUMENT`]).
+            ///
+            /// When the new world cannot be loaded after the call (`WORLD_LOAD_FAILED`), its folder
+            /// stays and counts from then on. Servers before 1.33 ignore the flag and load what is
+            /// there: check the interface's `minor`.
+            ONLY_NEW = 512,
         }
         /// Flags of [`WorldInfo`].
         pub mod world_flag: u32 {
@@ -600,7 +611,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 32), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 33), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];

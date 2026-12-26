@@ -399,6 +399,17 @@ decl! {
             /// starts. Also for the blocks an ender dragon is about to fly through, after
             /// `ENTITY_EXPLODE`.
             EXPLOSION_BLOCKS = 0x22E,
+            /// Since 1.99. The entities of a world that are in another block than at the last tick
+            /// ([`EntitiesMovedEvent`](crate::events::EntitiesMovedEvent)); batched, not
+            /// cancellable, at most once per tick, after the entities and block entities ticked.
+            /// Mobs, items, vehicles, projectiles and every other kind, whatever moved them: also a
+            /// piston, a vehicle they ride or a teleport inside the world.
+            ///
+            /// Not for players (`PLAYERS_MOVED`, `PLAYERS_CARRIED`), and not for who comes or goes:
+            /// spawns, removals, loaded and unloaded chunks and changes of world
+            /// (`ENTITY_WORLD_CHANGE`). A new entity is compared with the block it was added in. The
+            /// first tick after the first handler came, or after a rest, only notes the blocks.
+            ENTITIES_MOVED = 0x22F,
             /// A projectile is launched ([`ProjectileLaunchEvent`](crate::events::ProjectileLaunchEvent)); cancellable: it is removed.
             PROJECTILE_LAUNCH = 0x301,
             /// A projectile hits something ([`ProjectileHitEvent`](crate::events::ProjectileHitEvent)); cancellable.

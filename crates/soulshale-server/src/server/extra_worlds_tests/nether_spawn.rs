@@ -41,6 +41,8 @@ fn a_new_nether_searches_its_spawn_below_the_roof() {
         spawn: None,
         base: String::new(),
         replaces: None,
+        only_new: false,
+        held: None,
     };
     let nether = server.open_world_in_background(&spec, true).unwrap();
     server.step_until_loaded(nether);

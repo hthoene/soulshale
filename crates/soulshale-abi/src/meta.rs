@@ -370,6 +370,7 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::ENTITY_WORLD_CHANGE, "ActionEvent"),
     record(event::CLIENT_TICK_END, "ActionEvent"),
     record(event::ENTITY_MOVE, "ActionEvent"),
+    record(event::ENTITIES_MOVED, "EntitiesMovedEvent"),
     record(event::PLAYER_CHUNK_SEND, "ActionEvent"),
     record(event::ENTITY_COLLIDE, "ActionEvent"),
     record(event::ENTITY_EFFECT_TICK, "ActionEvent"),

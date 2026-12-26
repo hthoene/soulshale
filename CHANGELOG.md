@@ -66,6 +66,9 @@ version shows its section.
   is gone (`NewWorld::replace_generator`, plugin ABI `soulshale.worlds` 1.32). It has to name the
   generator the world has. The saved chunks stay as they are, and nothing changes when the new generator
   is missing or fails. More in [Take over a world](docs/plugins-worlds.md#take-over-a-world).
+- **Plugins can create a world only if it is new** (`NewWorld::only_new`, plugin ABI
+  `soulshale.worlds` 1.33). When there is already a world or a folder of that name, the call fails and
+  nothing there is touched. Of several calls at the same moment one creates the world.
 - **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
   `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
 - **A plugin can no longer trim a world of its own generator that had another generator before:** its
@@ -74,6 +77,11 @@ version shows its section.
 
 ### Events and SDK for plugins
 
+- **Plugins can follow entities from block to block.** `event::EntitiesMoved` (`soulshale.events`
+  1.99) lists the mobs, items, minecarts, projectiles and other entities of a world that entered
+  another block, once per tick. A plot plugin no longer has to search for entities that leave a plot.
+  It costs nothing while no plugin listens. More in [Entities that enter another
+  block](docs/plugins-events.md#entities-that-enter-another-block).
 - **Plugins hear when a login ends before the player joins**, such as a client that goes away while it
   loads resource packs. `event::PlayerConnectionClose` (plugin ABI `soulshale.events` 1.98) now comes
   once for every login that passed `event::PlayerPreLogin`, as on Paper, and `joined` tells whether the
@@ -224,7 +232,10 @@ version shows its section.
   of this version).
 - **Plugins can offer functions to AI agents** with one call per function (`load.offer_tools()`, Rust
   SDK 2.2.0): what it is for, what it takes and whether it changes something. The SDK writes the
-  description agents read and refuses one they could not use. Java plugins have
+  description agents read and refuses one they could not use. An agent can be bound to what a player
+  may do, to an area or to a number of blocks: a function says which of these limits it keeps to, and
+  a call with any other limit, also one of a later version, is refused before the function runs.
+  Java plugins have
   `PluginApis.offerTools`. More in
   [Functions for AI agents](docs/plugins-calls.md#functions-for-ai-agents).
 - **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel
@@ -292,6 +303,15 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   a world), `plugins.list` (all plugins, with those that do not run), `server.log` (the lines of the
   console) and, for copying and renaming worlds, `worlds.manage`. Lines about issued commands also need
   `commands.watch`, lines with an IP address `players.addresses`.
+
+### Web pages of plugins
+
+- **Plugins can offer encrypted web pages (HTTPS) on the Minecraft port**, for example a resource pack
+  or a map. This helps when your host gives you a single port. Put your own certificate in
+  `soulshale.toml` (`network.tls-cert` and `network.tls-key`); without one everything stays as it was.
+  `/soulshale reload config` loads a renewed certificate without a restart. Plugins need no change;
+  `HttpEvent::is_tls` (`soulshale.network` 1.8) tells which requests came encrypted. Not through the
+  tunnel. More in [HTTPS](docs/plugins-packets.md#https).
 
 ### Bans, restarts, recipes and texts for plugins
 

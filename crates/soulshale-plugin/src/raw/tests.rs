@@ -147,3 +147,27 @@ fn a_record_that_claims_to_be_longer_is_refused() {
     assert!(covered(&Claims(5)).is_err());
     assert!(covered(None::<&Claims>).is_ok());
 }
+
+/// A newer server's records lie further apart than this SDK's are long; shorter ones are not read.
+#[test]
+fn lent_records_are_as_far_apart_as_they_say() {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Known {
+        size: u32,
+        value: u32,
+    }
+    #[repr(C)]
+    struct Newer(Known, u32);
+    let newer = |value| Newer(Known { size: 12, value }, 0);
+    let list = [newer(7), newer(8)];
+    let values = |ptr: *const Known, len| -> Vec<u32> {
+        // SAFETY: each list below is as long as `len` and its sizes say.
+        unsafe { super::records(soulshale_abi::Items { ptr, len }) }
+            .map(|r| r.value)
+            .collect()
+    };
+    assert_eq!(values(list.as_ptr().cast(), 2), [7, 8]);
+    assert_eq!(values([Known { size: 4, value: 7 }].as_ptr(), 1), []);
+    assert_eq!(values(std::ptr::null(), 0), []);
+}

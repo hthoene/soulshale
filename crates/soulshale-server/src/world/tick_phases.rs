@@ -573,6 +573,7 @@ impl ServerWorld {
         self.level.tick_entity_manager();
         lap!(self, Entities);
         self.players_carried(ctx.global);
+        self.entities_moved(ctx.global);
     }
 
     /// The players' ticks with the portals they reach.

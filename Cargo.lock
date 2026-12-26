@@ -2217,6 +2217,7 @@ version = "0.1.0-beta.39"
 dependencies = [
  "env_logger",
  "log",
+ "rcgen",
  "ring",
  "rsa",
  "serde_json",
@@ -2234,6 +2235,7 @@ dependencies = [
  "tokio-rustls",
  "toml",
  "webpki-roots",
+ "x509-cert",
 ]
 
 [[package]]

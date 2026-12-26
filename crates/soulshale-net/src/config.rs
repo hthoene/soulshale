@@ -188,6 +188,9 @@ pub struct NetConfig {
     /// The plugins' HTTP handlers of the game port: while one is there, connections that
     /// start with a plain HTTP request go to them first ([`crate::http`]). Default none.
     pub http_plugins: Option<std::sync::Arc<crate::http::HttpPlugins>>,
+    /// The certificate for HTTPS connections to [`Self::http_plugins`]. Default none: only plain
+    /// HTTP is looked for.
+    pub http_tls: crate::http::tls::SharedHttpTls,
 }
 
 /// See [`NetConfig::http`]: an HTTP connection of the game port, its peer address and what was
@@ -365,6 +368,7 @@ impl Default for NetConfig {
             tick_gate: None,
             http: None,
             http_plugins: None,
+            http_tls: crate::http::tls::SharedHttpTls::default(),
         }
     }
 }

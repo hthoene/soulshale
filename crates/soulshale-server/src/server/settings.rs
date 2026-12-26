@@ -116,6 +116,23 @@ impl super::Server {
         warnings
     }
 
+    /// Reads the certificate for HTTPS on the game port again; the old one stays when it cannot
+    /// be used.
+    pub(super) fn reload_http_tls(&self) -> Option<Result<(), String>> {
+        let net = self.net.as_ref()?;
+        match crate::net::load_http_tls(&self.config, &self.dir) {
+            Ok(tls) => {
+                let on = tls.is_some();
+                net.network.http_tls().set(tls);
+                on.then_some(Ok(()))
+            }
+            Err(e) => {
+                log::error!("The certificate for HTTPS was not loaded, the old one stays: {e}");
+                Some(Err(e))
+            }
+        }
+    }
+
     /// Gives every world the game data a reload just installed. A world with a thread of its own
     /// takes it there, before its next message.
     pub(crate) fn share_game_data(&mut self) {

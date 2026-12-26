@@ -1030,7 +1030,28 @@ fn reload_lines(result: &Result<crate::server::ReloadReport, String>) -> Vec<Com
         &report.on_load,
     );
     keys("reload.restart", "Apply after a restart", &report.restart);
+    match &report.https {
+        Some(Ok(())) => lines.push(style::text(t(
+            "reload.https",
+            "The certificate for HTTPS was read again.",
+            vec![],
+        ))),
+        Some(Err(e)) => lines.extend(https_failed(e)),
+        None => {}
+    }
     lines
+}
+
+/// The certificate for HTTPS could not be used.
+pub(super) fn https_failed(why: &str) -> Vec<Component> {
+    vec![
+        style::error(t(
+            "reload.https_failed",
+            "The certificate for HTTPS was not loaded, the old one stays.",
+            vec![],
+        )),
+        style::text(Component::text(why.to_owned())),
+    ]
 }
 
 /// `soulshale.toml` could not be read again.
@@ -1317,6 +1338,7 @@ mod tests {
             applied: vec!["performance.tick.max-relights".into()],
             restart: vec!["network.threads".into()],
             on_load: vec!["minecraft:plots/generation.switch".into()],
+            https: None,
         };
         let lines: Vec<String> = reload_lines(&Ok(report)).iter().map(english).collect();
         assert_eq!(

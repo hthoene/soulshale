@@ -74,28 +74,41 @@
 //!
 //! Every plugin can call it, not only one that connects agents, and nobody checks the request
 //! against [`Tool::input`] for you: read and check everything first, then change something.
+//!
+//! # Limits of a call
+//!
+//! A call can be bound: to what a player may do, to an area, to a number of blocks ([`Bound`]). A
+//! tool that keeps to a bound says so with [`Tool::heeds`] and looks at it in the [`ToolCall`]. **A
+//! call with any other bound is refused before it reaches the tool**, so you cannot forget it. A
+//! tool that only reads keeps to an area and a number of blocks by itself.
 
+mod bounds;
 mod check;
 #[cfg(test)]
 mod tests;
 
 use std::ops::Deref;
 
+pub use bounds::{Area, Bound};
+
 use soulshale_abi::interop::function_access;
 
 use super::offer::Run;
 use super::{Answer, ApiHandle, ApiOffer, Call, Data, PluginKind};
+use crate::Uuid;
 use crate::ctx::{Ctx, Owner};
 use crate::data;
 use crate::entry::{Mode, Serialized};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::load::Load;
 
 /// The version of the agreement that is kept here, which is the version of the API.
-const VERSION: (u32, u32) = (1, 1);
+const VERSION: (u32, u32) = (1, 4);
 const DESCRIBE: &str = "describe";
 /// The function that follows orders, and the field an order is known by.
 const ORDER: &str = "order";
+/// The function that would tell events. It is not offered here, but no tool may have its name.
+const HAPPENED: &str = "happened";
 const REFUSED: &str = "refused";
 const ASK: &str = "ask";
 /// The field of a request that says who asks.
@@ -122,6 +135,7 @@ pub struct Tool {
     input: Option<Data>,
     output: Option<Data>,
     needs: Vec<String>,
+    heeds: Vec<Bound>,
     private: bool,
     foreign: bool,
     undo: bool,
@@ -162,6 +176,11 @@ impl Tool {
             input: None,
             output: None,
             needs: Vec::new(),
+            // What changes nothing changes nothing outside an area, either.
+            heeds: match class {
+                Class::Read => vec![Bound::Area, Bound::Blocks],
+                Class::Change | Class::Danger => Vec::new(),
+            },
             private: false,
             foreign: false,
             undo: false,
@@ -179,7 +198,8 @@ impl Tool {
 
     /// The fields of the request, as a [JSON Schema](https://json-schema.org) of the type `object`.
     /// Without it the function takes nothing. Give each field a `description` with its unit and an
-    /// example.
+    /// example. A field that names a world stands at the top and has `"format": "world"`, so that an
+    /// agent can be kept to some worlds; it may hold the name or the id of the world.
     pub fn input(mut self, schema: Data) -> Tool {
         self.input = Some(schema);
         self
@@ -232,8 +252,20 @@ impl Tool {
         self
     }
 
+    /// The function **keeps to these limits** when a call has them: it **must** look at
+    /// [`ToolCall::player`], [`ToolCall::area`] or [`ToolCall::blocks`]. A call with another limit is
+    /// refused and never reaches it. A tool that changes no blocks can name [`Bound::Blocks`]; one
+    /// that only reads has it and [`Bound::Area`] already.
+    ///
+    /// With [`Bound::Player`] the function is restricted, also when it only reads: otherwise nobody
+    /// would vouch for the player. No field of the request may be called `for` then.
+    pub fn heeds(mut self, bounds: impl IntoIterator<Item = Bound>) -> Tool {
+        self.heeds.extend(bounds);
+        self
+    }
+
     fn is_open(&self) -> bool {
-        self.class == Class::Read && !self.private
+        self.class == Class::Read && !self.private && !self.heeds.contains(&Bound::Player)
     }
 
     fn rules(&self) -> Rules {
@@ -241,6 +273,7 @@ impl Tool {
             open: self.is_open(),
             preview: self.preview,
             orders: self.orders,
+            heeds: self.heeds.clone(),
         }
     }
 
@@ -259,11 +292,14 @@ impl Tool {
             ("preview", self.preview),
         ];
         let needs = (!self.needs.is_empty()).then(|| self.needs.clone().into());
+        let heeds = Bound::words(&self.heeds);
+        let heeds = (!heeds.is_empty()).then(|| heeds.into());
         let more = [
             ("title", self.title.clone().map(Data::from)),
             ("input", self.input.clone()),
             ("output", self.output.clone()),
             ("needs", needs),
+            ("heeds", heeds),
         ];
         let mut tool = data!({ "name": &self.name, "text": &self.text, "class": class });
         if let Data::Fields(fields) = &mut tool {
@@ -279,15 +315,16 @@ impl Tool {
 }
 
 /// What holds for the calls of a function.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, Default)]
 struct Rules {
     open: bool,
     preview: bool,
     orders: bool,
+    heeds: Vec<Bound>,
 }
 
 impl Rules {
-    fn access(self) -> u32 {
+    fn access(&self) -> u32 {
         if self.open {
             function_access::OPEN
         } else {
@@ -296,7 +333,12 @@ impl Rules {
     }
 
     /// The call for the function, or the answer when it must not see it.
-    fn admit<'c>(self, call: &'c Call<'_>) -> Result<std::result::Result<ToolCall<'c>, Reply>> {
+    fn admit<'c>(&self, call: &'c Call<'_>) -> Result<std::result::Result<ToolCall<'c>, Reply>> {
+        let by = call.data.field(BY);
+        let refusal = by.map(|by| bounds::refusal(by, &self.heeds)).transpose()?;
+        if let Some(refusal) = refusal.flatten() {
+            return Ok(Err(refusal));
+        }
         let call = ToolCall::read(call, self.open)?;
         if call.preview && !self.preview {
             let text = "This function cannot say beforehand what it would do. Nothing has changed.";
@@ -313,11 +355,18 @@ pub struct ToolCall<'a> {
     agent: Option<String>,
     confirmed: bool,
     preview: bool,
+    player: Option<Uuid>,
+    area: Option<Area>,
+    blocks: Option<u64>,
 }
 
 impl<'a> ToolCall<'a> {
     fn read(call: &'a Call<'_>, open: bool) -> Result<ToolCall<'a>> {
-        let by = call.get::<Option<Data>>(BY)?.unwrap_or_default();
+        let by = call.get::<Option<Data>>(BY)?.unwrap_or_else(|| data!({}));
+        if !matches!(by, Data::Fields(_)) {
+            let why = format!("the field {BY}: it has no fields");
+            return Err(Error::new(ErrorCode::InvalidArgument, why));
+        }
         let read = |e: Error| {
             let why = e.message().unwrap_or_default();
             Error::new(e.code(), format!("the field {BY}: {why}"))
@@ -325,6 +374,9 @@ impl<'a> ToolCall<'a> {
         let agent = by.get::<Option<String>>("agent").map_err(read)?;
         let confirmed = by.get::<Option<bool>>("confirmed").map_err(read)?;
         let preview = by.get::<Option<bool>>("preview").map_err(read)?;
+        let player = by.get::<Option<Uuid>>("player").map_err(read)?;
+        let area = Area::read(&by).map_err(read)?;
+        let blocks = bounds::blocks(&by).map_err(read)?;
         let mut data = call.data.clone();
         if let Data::Fields(fields) = &mut data {
             fields.remove(BY);
@@ -342,6 +394,9 @@ impl<'a> ToolCall<'a> {
             agent: agent.filter(|_| believed),
             confirmed: confirmed.unwrap_or_default() && believed,
             preview: preview.unwrap_or_default(),
+            player,
+            area,
+            blocks,
         })
     }
 
@@ -361,6 +416,26 @@ impl<'a> ToolCall<'a> {
     /// without [`Tool::preview`].
     pub fn preview(&self) -> bool {
         self.preview
+    }
+
+    /// The player **for whom the agent asks**, as the plugin that calls says: they are in the game and
+    /// have allowed it. Do only what they could do themself ([`Bound::Player`]). `None` when the
+    /// agent asks for no player. Never set, as the next two, for a tool that does not
+    /// [heed](Tool::heeds) it: such a call is refused.
+    pub fn player(&self) -> Option<Uuid> {
+        self.player
+    }
+
+    /// The area **outside of which nothing may change**; `None` for the whole server. Say in the answer
+    /// what was left as it is.
+    pub fn area(&self) -> Option<&Area> {
+        self.area.as_ref()
+    }
+
+    /// How many blocks **may change at most**; `None` for any number. An order tells how many have
+    /// changed with [`OrderState::blocks`].
+    pub fn blocks(&self) -> Option<u64> {
+        self.blocks
     }
 }
 
@@ -460,7 +535,7 @@ impl ToolAnswer {
     /// Answers the call, from any thread.
     ///
     /// # Errors
-    /// As [`Answer::send`]: [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when nobody waits any
+    /// As [`Answer::send`]: [`ErrorCode::NotFound`] when nobody waits any
     /// more.
     pub fn send(self, reply: Result<Reply>) -> Result<()> {
         let orders = self.orders;
@@ -475,7 +550,7 @@ impl ToolAnswer {
 pub struct Follow<'a> {
     /// The id, as [`Reply::order`] gave it.
     pub id: String,
-    /// The order shall stop. It may do so later and be [`OrderState::Running`] until then.
+    /// The order shall stop. It may do so later and be [`OrderState::running`] until then.
     pub cancel: bool,
     /// Who asks.
     pub call: ToolCall<'a>,
@@ -483,36 +558,70 @@ pub struct Follow<'a> {
 
 /// How far an order is.
 #[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub enum OrderState {
-    /// There is no such order.
+pub struct OrderState {
+    kind: State,
+    blocks: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum State {
     Unknown,
-    /// It goes on.
-    Running {
-        /// What is done of it, from 0 to 1, when that is known.
-        share: Option<f64>,
-        /// What it is doing, in a few words.
-        text: Option<String>,
-    },
-    /// It is done: the answer the tool gives, as in [`Reply::done`].
+    Running(Option<f64>, Option<String>),
     Done(Data),
-    /// It has not worked or was stopped, and a part may have happened. The text says why.
     Failed(String),
 }
 
 impl OrderState {
+    fn new(kind: State) -> OrderState {
+        OrderState { kind, blocks: None }
+    }
+
+    /// There is no such order.
+    pub fn unknown() -> OrderState {
+        OrderState::new(State::Unknown)
+    }
+
+    /// It goes on. `share` is what is done of it, from 0 to 1, when that is known; `text` what it is
+    /// doing, in a few words.
+    pub fn running(share: Option<f64>, text: Option<String>) -> OrderState {
+        OrderState::new(State::Running(share, text))
+    }
+
+    /// It is done: the answer the tool gives, as in [`Reply::done`].
+    pub fn done(answer: impl Into<Data>) -> OrderState {
+        OrderState::new(State::Done(answer.into()))
+    }
+
+    /// It has not worked or was stopped, and a part may have happened. The text says why.
+    pub fn failed(why: impl Into<String>) -> OrderState {
+        OrderState::new(State::Failed(why.into()))
+    }
+
+    /// How many blocks have changed until now, for a tool that [heeds](Tool::heeds)
+    /// [`Bound::Blocks`].
+    #[must_use]
+    pub fn blocks(mut self, changed: u64) -> OrderState {
+        self.blocks = Some(changed);
+        self
+    }
+
     fn into_data(self) -> Result<Data> {
-        match self {
-            OrderState::Unknown => {
-                Reply::refused("not-found", "There is no such order.").into_data(false)
+        let mut state = match self.kind {
+            State::Unknown => {
+                return Reply::refused("not-found", "There is no such order.").into_data(false);
             }
-            OrderState::Running { share, text } => {
+            State::Running(share, text) => {
                 let share = share.filter(|share| !share.is_nan());
-                Ok(data!({ "share": share.map(|share| share.clamp(0.0, 1.0)), "text": text }))
+                data!({ "share": share.map(|share| share.clamp(0.0, 1.0)), "text": text })
             }
-            OrderState::Done(answer) => Ok(data!({ "end": "done", "answer": fields(answer)? })),
-            OrderState::Failed(why) => Ok(data!({ "end": "failed", "text": why })),
+            State::Done(answer) => data!({ "end": "done", "answer": fields(answer)? }),
+            State::Failed(why) => data!({ "end": "failed", "text": why }),
+        };
+        if let (Some(blocks), Data::Fields(fields)) = (self.blocks, &mut state) {
+            let blocks = i64::try_from(blocks).unwrap_or(i64::MAX);
+            fields.insert("blocks".to_owned(), blocks.into());
         }
+        Ok(state)
     }
 }
 
@@ -560,6 +669,7 @@ impl<P: Send + 'static, M: Mode<P>> ToolOffer<'_, P, M> {
         F: Fn(M::This<'_>, &Ctx<'_>, &ToolCall<'_>) -> Result<Reply> + Send + Sync + 'static,
     {
         let rules = tool.rules();
+        let access = rules.access();
         let run = Run::Now(Box::new(move |this, ctx, call| {
             let reply = match rules.admit(call)? {
                 Ok(call) => run(this, ctx, &call)?,
@@ -567,7 +677,7 @@ impl<P: Send + 'static, M: Mode<P>> ToolOffer<'_, P, M> {
             };
             reply.into_data(rules.orders)
         }));
-        self.offer = self.offer.add(&tool.name, rules.access(), run);
+        self.offer = self.offer.add(&tool.name, access, run);
         self.tools.push(tool);
         self
     }
@@ -582,6 +692,7 @@ impl<P: Send + 'static, M: Mode<P>> ToolOffer<'_, P, M> {
     {
         tool.later = true;
         let rules = tool.rules();
+        let access = rules.access();
         let run = Run::Later(Box::new(move |this, ctx, call, answer| {
             let answer = ToolAnswer {
                 answer,
@@ -593,20 +704,24 @@ impl<P: Send + 'static, M: Mode<P>> ToolOffer<'_, P, M> {
                 Err(e) => answer.send(Err(e)),
             }
         }));
-        self.offer = self.offer.add(&tool.name, rules.access(), run);
+        self.offer = self.offer.add(&tool.name, access, run);
         self.tools.push(tool);
         self
     }
 
     /// Tells how far the orders are that tools gave with [`Reply::order`], and stops one when
     /// [`Follow::cancel`] is set. It is asked about once a second until the order has ended, so keep
-    /// the end for some minutes. It is restricted.
+    /// the end for some minutes. It is restricted. Limits belong to the call that began the order, so
+    /// a question about it that has some is refused.
     pub fn orders<F>(mut self, run: F) -> Self
     where
         F: Fn(M::This<'_>, &Ctx<'_>, &Follow<'_>) -> Result<OrderState> + Send + Sync + 'static,
     {
         let run = Run::Now(Box::new(move |this, ctx, call| {
-            let call = ToolCall::read(call, false)?;
+            let call = match Rules::default().admit(call)? {
+                Ok(call) => call,
+                Err(refusal) => return refusal.into_data(false),
+            };
             let follow = Follow {
                 id: call.get(ORDER)?,
                 cancel: call.get::<Option<bool>>("cancel")?.unwrap_or_default(),
@@ -629,7 +744,7 @@ impl<P: Send + 'static, M: Mode<P>> ToolOffer<'_, P, M> {
     /// Offers the tools, in place of those this plugin offered before.
     ///
     /// # Errors
-    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a description agents
+    /// [`ErrorCode::InvalidArgument`] for a description agents
     /// cannot read; the text names the tool, the field and what is wrong. Return it from `load`, so
     /// that you see it at the first start. Otherwise as [`ApiOffer::register`].
     pub fn register(self) -> Result<ApiHandle> {

@@ -593,8 +593,14 @@ fn outcome(
     path: &KeyPath,
     reload: Result<crate::server::ReloadReport, String>,
 ) -> Vec<Component> {
-    if let Err(e) = reload {
-        return reload_failed(&e);
+    let report = match reload {
+        Ok(report) => report,
+        Err(e) => return reload_failed(&e),
+    };
+    if path.display().starts_with("network.tls-")
+        && let Some(Err(e)) = report.https
+    {
+        return super::soulshale_cmd::https_failed(&e);
     }
     let line = if let Some((name, _)) = edit::env_override(path) {
         let now = edit::current(server.config(), path)

@@ -172,6 +172,8 @@ pub struct WorldCreator<'a> {
     /// The generator `generator` takes an existing world over from; empty for a missing one.
     /// `None`: the world keeps its own.
     pub replaces: Option<&'a str>,
+    /// Whether it is refused when there is anything under its name.
+    pub only_new: bool,
 }
 
 /// Where an entity is.

@@ -655,6 +655,14 @@ rules! {
             /// chunk packet compressed at a slower level is kept and serves every player.
             compression_level: AutoOr<u8> = "compression-level", Performance, range = [1, 12],
                 restart = true, vanilla = AutoOr::Auto;
+            /// PEM file with the certificate chain (certbot's `fullchain.pem`) for HTTPS on the game
+            /// port: plugins that answer web requests there then also answer encrypted ones.
+            /// Needs `tls-key` too; empty: no HTTPS. A relative path starts at the server folder.
+            /// `/soulshale reload config` reads both files again, for a renewed certificate.
+            tls_cert: String = "tls-cert", Setting, vanilla = String::new();
+            /// PEM file with the private key of `tls-cert` (certbot's `privkey.pem`), without a
+            /// password. Only the server's user should be able to read it.
+            tls_key: String = "tls-key", Setting, secret = true, vanilla = String::new();
         }
         /// Player info forwarding from a proxy in front of the server: Velocity "modern"
         /// forwarding (also used by `soulshale-proxy`) or `BungeeCord` "legacy" forwarding.

@@ -1,3 +1,5 @@
+use soulshale_abi::BlockPos;
+
 use super::*;
 use crate::error::ErrorCode;
 
@@ -31,6 +33,7 @@ fn only_reading_what_is_not_private_is_open() {
         .offer_tools()
         .tool(Tool::read("read", "Reads."), done)
         .tool(Tool::read("secret", "Reads.").private(), done)
+        .tool(Tool::read("mine", "Reads.").heeds([Bound::Player]), done)
         .tool(Tool::change("change", "Changes."), done)
         .tool(Tool::danger("danger", "Destroys."), done)
         .tool_later(Tool::read("read_later", "Reads."), |_, _, _, answer| {
@@ -40,14 +43,14 @@ fn only_reading_what_is_not_private_is_open() {
             Tool::change("change_later", "Changes."),
             |_, _, _, answer| answer.send(Ok(Reply::done(()))),
         )
-        .orders(|_, _, _| Ok(OrderState::Unknown));
+        .orders(|_, _, _| Ok(OrderState::unknown()));
     let open = offer.offer.functions.iter();
     let open = open.filter(|f| f.access == function_access::OPEN);
     assert_eq!(
         open.map(|f| f.name.as_str()).collect::<Vec<_>>(),
         ["read", "read_later"]
     );
-    assert_eq!(offer.offer.functions.len(), 7);
+    assert_eq!(offer.offer.functions.len(), 8);
 }
 
 #[test]
@@ -58,6 +61,7 @@ fn a_tool_is_described_as_it_was_written() {
     let tools = [
         Tool::change("set_price", "Sets a price.")
             .undo()
+            .heeds([Bound::Blocks, Bound::Player, Bound::Blocks])
             .input(input.clone()),
         later,
     ];
@@ -68,11 +72,11 @@ fn a_tool_is_described_as_it_was_written() {
             "tools": data!([
                 data!({
                     "name": "set_price", "text": "Sets a price.", "class": "change",
-                    "undo": true, "input": input,
+                    "undo": true, "input": input, "heeds": data!(["player", "blocks"]),
                 }),
                 data!({
                     "name": "history", "text": "The last prices.", "class": "read",
-                    "foreign": true, "long": true,
+                    "foreign": true, "long": true, "heeds": data!(["area", "blocks"]),
                 }),
             ]),
         }))
@@ -83,6 +87,8 @@ fn a_tool_is_described_as_it_was_written() {
 fn a_broken_description_names_the_tool_the_field_and_the_reason() {
     let tool = || Tool::read("price", "A price.");
     let property = |one: Data| tool().input(schema(data!({ "coins": one })));
+    let world = || data!({ "type": "string", "format": "world" });
+    assert!(check::description(&[property(world())], None, false).is_ok());
     let too_deep = (0..MAX_ORDER).fold(
         data!({ "type": "string" }),
         |inner, _| data!({ "type": "array", "items": inner }),
@@ -94,7 +100,17 @@ fn a_broken_description_names_the_tool_the_field_and_the_reason() {
         ),
         (
             Tool::read("order", "An order."),
-            "name: `describe` and `order` are taken",
+            "name: `describe`, `order` and `happened` are taken",
+        ),
+        (
+            tool()
+                .heeds([Bound::Player])
+                .input(schema(data!({ "for": data!({}) }))),
+            "input.properties.for: `for` and other names",
+        ),
+        (
+            property(data!({ "type": "array", "items": world() })),
+            "input.properties.coins: a world is a text at the top",
         ),
         (
             Tool::read("price", " "),
@@ -155,7 +171,7 @@ fn a_broken_description_names_the_tool_the_field_and_the_reason() {
 
 #[test]
 fn a_sandbox_speaks_for_an_agent_only_where_the_owner_allowed_it() {
-    let by = data!({ "agent": "Claude", "confirmed": true, "later-version": 1 });
+    let by = data!({ "agent": "Claude", "confirmed": true });
     let request = data!({ "item": "diamond", "_by": by });
     for (kind, open, believed) in [
         (PluginKind::Sandboxed, true, false),
@@ -210,16 +226,100 @@ fn replies_and_orders_have_the_agreed_form() {
     assert!(sent(Reply::done(5)).is_err());
     assert!(sent(Reply::done(data!({ "order": 5 }))).is_err());
 
-    let running = OrderState::Running {
-        share: Some(7.0),
-        text: None,
+    assert_eq!(
+        OrderState::running(Some(7.0), None).blocks(5).into_data(),
+        Ok(data!({ "share": 1.0, "text": None::<String>, "blocks": 5 }))
+    );
+    assert_eq!(
+        OrderState::done(data!({ "sold": 3 })).into_data(),
+        Ok(data!({ "end": "done", "answer": data!({ "sold": 3 }) }))
+    );
+}
+
+/// The reason of the refusal, or the call as the tool gets it.
+fn admit<'c>(tool: &Tool, call: &'c Call<'_>) -> std::result::Result<ToolCall<'c>, String> {
+    let admitted = tool.rules().admit(call).expect("the request can be read");
+    admitted.map_err(|refusal| {
+        let refusal = refusal.into_data(false).expect("a refusal");
+        refusal.get("refused").expect("a reason")
+    })
+}
+
+#[test]
+fn a_limit_the_tool_does_not_heed_is_refused() {
+    let corner = |x: i32, y: i32, z: i32| data!({ "x": x, "y": y, "z": z });
+    let area = data!({ "world": "w", "from": corner(5, 0, -3), "to": corner(-5, 9, 3) });
+    let player = Uuid::from_u128(7);
+    let by = |name: &str, limit: Data| {
+        let by = Data::Fields([(name.to_owned(), limit)].into());
+        call(PluginKind::Native, data!({ "_by": by }))
     };
-    assert_eq!(
-        running.into_data(),
-        Ok(data!({ "share": 1.0, "text": None::<String> }))
+    let limits = [
+        (Bound::Player, by("player", player.into())),
+        (Bound::Area, by("area", area.clone())),
+        (Bound::Blocks, by("blocks", 64.into())),
+    ];
+    let fill = || Tool::change("fill", "Fills.");
+    let refused = |tool: &Tool, call: &Call<'_>| admit(tool, call).err();
+    let not_heeded = Some("not-heeded".to_owned());
+    for (bound, call) in &limits {
+        let others = limits.iter().map(|(other, _)| *other);
+        let others = fill().heeds(others.filter(|other| other != bound));
+        assert_eq!(refused(&fill(), call), not_heeded, "{bound:?}");
+        assert_eq!(refused(&others, call), not_heeded, "{bound:?}");
+        assert_eq!(refused(&fill().heeds([*bound]), call), None, "{bound:?}");
+        // Only a player makes a difference for what changes nothing.
+        let read = refused(&Tool::read("count", "Counts."), call);
+        assert_eq!(read.is_some(), *bound == Bound::Player, "{bound:?}");
+        // Orders have no limits of their own.
+        assert!(Rules::default().admit(call).is_ok_and(|call| call.is_err()));
+    }
+
+    // A limit of a later version is refused by every tool, also under a word that is known.
+    let all = fill().heeds([Bound::Player, Bound::Area, Bound::Blocks]);
+    let read = Tool::read("count", "Counts.");
+    for later in [data!({ "height": 5 }), data!({ "blocks": 5 })] {
+        let later = by("bounds", later);
+        assert_eq!(refused(&all, &later), not_heeded);
+        assert_eq!(refused(&read, &later), not_heeded);
+    }
+    // Every other field that is not known is information.
+    for tool in [&all, &read, &fill()] {
+        assert_eq!(refused(tool, &by("model", "x".into())), None);
+        assert_eq!(refused(tool, &by("bounds", data!({}))), None);
+    }
+    // What is not set is no limit, and one that cannot be read is an error.
+    assert_eq!(refused(&fill(), &by("area", Data::Null)), None);
+    for broken in [
+        by("blocks", (-1).into()),
+        by("area", data!({ "world": "w" })),
+        by("player", "Steve".into()),
+        by("bounds", 5.into()),
+        call(PluginKind::Native, data!({ "_by": "Claude" })),
+    ] {
+        let e = all.rules().admit(&broken).expect_err("it cannot be read");
+        assert_eq!(e.code(), ErrorCode::InvalidArgument);
+    }
+
+    let bound = call(
+        PluginKind::Sandboxed,
+        data!({ "_by": data!({ "player": player, "area": area, "blocks": 64 }) }),
     );
-    assert_eq!(
-        OrderState::Done(data!({ "blocks": 3 })).into_data(),
-        Ok(data!({ "end": "done", "answer": data!({ "blocks": 3 }) }))
-    );
+    let bound = admit(&all, &bound).expect("it heeds all of them");
+    assert_eq!((bound.player(), bound.blocks()), (Some(player), Some(64)));
+    let area = bound.area().expect("an area");
+    let has = |world, x, y, z| area.contains(world, BlockPos { x, y, z });
+    assert!(has("w", -5, 9, 0) && has("w", 5, 0, 3));
+    assert!(!has("w", 6, 0, 0) && !has("v", 0, 0, 0));
+}
+
+#[test]
+fn callers_of_earlier_versions_are_served_as_before() {
+    let old = data!({ "agent": "Claude", "confirmed": true, "preview": false });
+    for request in [data!({}), data!({ "_by": old })] {
+        let call = call(PluginKind::Hosted, request);
+        let tool = Tool::danger("reset", "Deletes all.");
+        let read = admit(&tool, &call).expect("nothing binds it");
+        assert!(read.player().is_none() && read.area().is_none() && read.blocks().is_none());
+    }
 }

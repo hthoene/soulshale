@@ -317,6 +317,27 @@ pub(crate) fn each<T>(
     check(code)
 }
 
+/// The records of a list the host lends: they begin with their size and lie that far apart, a
+/// newer server's are longer. None when they are shorter than this SDK's.
+///
+/// # Safety
+///
+/// `items` is a list of the host's, valid for `'a`, of records that begin with their size.
+pub(crate) unsafe fn records<'a, T: 'a>(
+    items: abi::Items<T>,
+) -> impl ExactSizeIterator<Item = &'a T> + use<'a, T> {
+    let step = if items.len == 0 {
+        0
+    } else {
+        // SAFETY: there is a record, and it begins with its size.
+        unsafe { items.ptr.cast::<u32>().read() as usize }
+    };
+    let whole = step >= size_of::<T>() && step.is_multiple_of(align_of::<T>());
+    let len = if whole { items.len } else { 0 };
+    // SAFETY: record `i` lies `i * step` bytes in and is at least a whole `T`.
+    (0..len).map(move |i| unsafe { &*items.ptr.byte_add(i * step) })
+}
+
 /// [`each`] for strings: hands out what the host lends for each push.
 pub(crate) fn each_str(
     out: &mut dyn FnMut(&str),

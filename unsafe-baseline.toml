@@ -146,7 +146,9 @@
 # `worldgen.structure_start`, whose record points to the structure's key (`area/structure.rs`).
 # 440: + that question in the SDK (`Populator::when`): its C callback and the read of its state and
 # records.
-"crates/soulshale-plugin" = 440
+# 443: + `raw::records` reads every list whose records begin with their size, in one place instead of
+# three, now also the chunks and block entities of generators; with its test.
+"crates/soulshale-plugin" = 443
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.

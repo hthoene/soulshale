@@ -249,6 +249,7 @@ load.offer_tools()
 - **A mistake in a description** ends `load` with an error that names the tool, the field and the reason:
   `the tool "get_price", input.properties.item.type: there is no such type`.
 - `.guide(..)` says how your tools work together.
+- **A limit your tool does not keep to is refused** before your tool runs: [Limits](#limits).
 - A WebAssembly plugin with a `permissions` list of its own must name `interop` in it.
 
 A **Paper plugin** uses `offerTools()` of the
@@ -275,10 +276,11 @@ PluginApis.of(this).offerTools()
 
 **In every other language,** and with an older SDK, you offer the same yourself:
 
-1. Offer an API with the name `<your plugin id>:tools`, version `1.1`.
+1. Offer an API with the name `<your plugin id>:tools`, version `1.4`.
 2. Its open function `describe` lists the other functions: the name, what it is for, and the fields of
    the request as a JSON Schema.
 3. Each listed function is a function of the same API, with the same name.
+4. A function refuses a call with a [limit](#limits) it does not keep to. Nothing does that for you here.
 
 [The agreement](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md#describe) shows an answer of
 `describe`.
@@ -306,7 +308,7 @@ A function without a class counts as `danger`. A function that changes something
 | `{ "order": "<id>" }` | `Reply::order`, `Reply.order` | It has begun and goes on. Only with `"long": true` |
 
 - **Who asks:** each request has a field `_by` with the name of the agent (`agent`). Ignore it if you do
-  not need it, but do not refuse it. Every plugin can write this field. Only `call.caller()` is certain.
+  not need it, except for [limits](#limits). Every plugin can write this field. Only `call.caller()` is certain.
   In Rust and Java: `call.agent()`.
 - **Ask a person first,** for example before you delete something: answer `ask`. When the person agrees,
   the same request comes again with `confirmed: true` in `_by`. Rely on it only in a restricted function,
@@ -317,11 +319,53 @@ A function without a class counts as `danger`. A function that changes something
   restricted function `order` that tells how far it is and can stop it. `describe` does not list it. In
   Rust: `.tool_later(..)` up to 30 seconds; else `Tool::gives_orders` and `.orders(..)`, which answers an
   `OrderState`.
+- **A field that names a world** has `"format": "world"` and stands at the top of `input`. Then an agent can
+  be kept to some worlds. The field may hold the name or the id of the world.
 - **Text written by players,** such as chat, signs or names of homes: set `"foreign": true` (in Rust
   `.foreign()`) and put the text into fields of its own. The agent then takes it as data and not as an
   instruction.
 
-All fields, limits and the rules for orders are in the full agreement:
+### Limits
+
+An agent may be allowed less than everything. Then the call says in `_by` what it is bound to:
+
+| Limit | In Rust and Java | Your tool |
+|---|---|---|
+| `player` | `call.player()` | Does what this player could do themself and never more: their limits, their land, their rights. A right of an operator does not count |
+| `area` | `call.area()` | Changes nothing outside of this box of blocks, and says so in the answer |
+| `blocks` | `call.blocks()` | Changes no more blocks than this. It refuses, or stops there |
+
+**Say which limits your tool keeps to,** and look at each of them in the tool:
+
+```rust
+use soulshale_plugin::calls::tools::{Bound, Tool};
+
+let fill = Tool::change("fill", "Fills a box with one block.").heeds([Bound::Area, Bound::Blocks]);
+```
+
+In Java: `.heeds(Bound.AREA, Bound.BLOCKS)`. Without the SDK: `"heeds": ["area", "blocks"]` in `describe`.
+
+- **In Rust and Java you cannot forget a limit.** A call with a limit your tool does not name, or with one of
+  a later version, is answered with `{ "refused": "not-heeded" }`. Your tool does not run.
+- **Limits of later versions** stand in `_by.bounds`, such as `"bounds": { "height": 5 }`. Without the SDK,
+  refuse with `not-heeded` when a name in it is unknown to you, also in a function that only reads. Ignore
+  every other field of `_by` you do not know: it is information.
+- **`Tool::read` keeps to `area` and `blocks` by itself,** because it changes nothing.
+- **A tool that changes no blocks,** such as `set_price`, can name `blocks`. It must not name `area` when its
+  change counts outside of the area, too.
+- **The world of an area** is its id, such as `minecraft:overworld`: `World::dimension()` in Rust,
+  `world.getKey()` in Java. `Area::contains` checks a world and a block.
+- **A tool that names `player` is restricted,** also when it only reads. No field of its request may be
+  called `for`.
+- **Orders:** say with `OrderState::blocks` how many blocks have changed. An order for a player stops when the
+  player leaves.
+
+### What the SDK leaves out
+
+The agreement also knows `resources` (things to read by an address), `prompts` (ready-made tasks) and
+`events`. No plugin has to offer them, and `offer_tools()` and `offerTools()` do not have them.
+
+All fields, sizes and the rules for orders are in the full agreement:
 [Functions for AI agents](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md). How to choose good
 functions: [Tools for AI agents](plugins-agents.md#tools-for-ai-agents).
 

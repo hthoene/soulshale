@@ -46,6 +46,13 @@ take the new one from `event::WorldLoad`.
   `lakes` and `structure_overrides`. With `generator("single_biome_surface")` they name the biome of
   the whole world: `{"biome": "desert"}`. A mistake in them is an error with its reason and creates
   nothing. The world keeps its settings: they are not needed, and not read, when it is opened again.
+- `NewWorld::only_new` creates a world only where nothing is (`soulshale.worlds` 1.33). Without it
+  `create` loads the world its folder holds. With it the call fails (`DENIED`, with the reason) for a
+  world that is loaded, loading, unloading or saved, and for any folder of that name, even an empty
+  one; nothing there is touched. When several plugins or threads ask at the same moment, one of them
+  creates the world. If the new world then cannot be loaded (`event::WorldLoadFailed`), its folder
+  stays: delete it before you try again. For the opposite, only loading, use
+  `flags(world_create_flag::EXISTING)`.
 - `NewWorld::replace_generator` lets your generator take over an existing world, for example one of a
   plugin the server no longer has (`soulshale.worlds` 1.32); see
   [Take over a world](#take-over-a-world).

@@ -193,6 +193,37 @@ load.on::<event::VehicleSteer>().handle(|this, _ctx, e| {
   left it: `from` goes on where the `to` of `PlayersMoved` ended. `vehicle` and `root` (the lowest one)
   are nil for who got off in this tick. Who changed worlds is not in it.
 
+## Entities that enter another block
+
+`EntitiesMoved` (events 1.99) lists the entities of a world that are in another block than a tick
+before: mobs, items, minecarts, arrows and everything else, in one call per world and tick. Use it to
+notice who leaves a plot or region, or to count entities per area.
+
+```rust
+load.on::<event::EntitiesMoved>().handle(|this, ctx, e| {
+    for m in e.moves() {
+        if this.plot_at(m.from) != this.plot_at(m.to) {
+            this.left_plot(ctx, m.entity)?; // m.kind is its type
+        }
+    }
+    Ok(())
+})?;
+```
+
+- **Each entity once per tick**, with the block its feet were in and the one they are in now. These can
+  be far apart: a fast arrow, a piston, a ride on a minecart and a teleport inside the world all count.
+  An entity that moves inside its block, or is back in it at the end of the tick, is not listed.
+- **It comes after the move** and cannot be cancelled. The handler may change the world, so it can
+  remove an entity or put it back.
+- **Not listed:** players (`PlayersMoved`, and `PlayersCarried` while they ride), and entities that come
+  or go: spawns, deaths, chunks that load or unload, and changes of world (`EntityWorldChange`). A new
+  entity is compared with the block it was added in.
+- **The first tick only takes notes.** After the first handler was added, or all of them rested, the list
+  starts one tick later. While nobody listens, nothing is noted and nothing is compared.
+
+To refuse the step of a mob, use `EntityMove`: it comes for each moving mob on its own and can be
+cancelled.
+
 ## Kicks
 
 `PlayerKick` comes before the server kicks a player, and `cause` says why (`kick_cause`). A handler can
