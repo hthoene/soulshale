@@ -1354,7 +1354,7 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         {
             return;
         }
-        let who = Opener::closing(play, infinite);
+        let who = play.closing(infinite);
         play.acting(|play| {
             if let Some(level) = play.level.level_mut() {
                 crate::menu::container::close(play.inventory, level, who, play.drops, None);
@@ -1392,7 +1392,7 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         // A handler that killed the player dropped its inventory: the rest goes after it.
         let who = Opener {
             drops_all: !was_dead && play.is_dead(),
-            ..Opener::closing(play, infinite)
+            ..play.closing(infinite)
         };
         if play.inventory.container.is_some() {
             // A handler opened a menu: that one closes, the inventory menu keeps what it holds.

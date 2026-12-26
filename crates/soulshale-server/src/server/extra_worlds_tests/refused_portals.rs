@@ -8,6 +8,9 @@ use super::*;
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_plugin_host::GlobalWorlds as _;
 
+#[path = "closed_dimensions.rs"]
+mod closed_dimensions;
+
 const NETHER: WorldId = WorldId(1);
 
 /// Far from the spawn chunks: nothing has loaded the other side yet.

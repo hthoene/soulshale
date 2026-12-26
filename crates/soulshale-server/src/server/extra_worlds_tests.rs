@@ -1240,9 +1240,6 @@ mod crashes;
 #[path = "extra_worlds_tests/travel.rs"]
 mod travel;
 
-#[path = "extra_worlds_tests/closed_dimensions.rs"]
-mod closed_dimensions;
-
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
 

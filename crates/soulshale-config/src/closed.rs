@@ -66,8 +66,8 @@ mod tests {
             let closed = closed_dimensions(&dir);
             closed.into_iter().map(|(d, _)| d).collect::<Vec<_>>()
         };
-        assert!(closed(&[]).is_empty());
-        assert!(
+        assert_eq!(closed(&[]), [] as [&str; 0]);
+        assert_eq!(
             closed(&[
                 (BUKKIT_YML, "settings:\n  allow-end: true\n"),
                 (
@@ -75,8 +75,8 @@ mod tests {
                     "misc:\n  enable-end: true\n  enable-nether: true\n"
                 ),
                 ("server.properties", "allow-nether=true\n"),
-            ])
-            .is_empty()
+            ]),
+            [] as [&str; 0]
         );
         assert_eq!(
             closed(&[(BUKKIT_YML, "settings:\n  allow-end: false # closed\n")]),

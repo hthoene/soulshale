@@ -229,6 +229,17 @@ pub(crate) struct WorldFlags {
     pub(crate) bonus_chest: bool,
 }
 
+/// The dimensions the server owner closed, each named in the log.
+fn closed_dimensions(dir: &Path) -> Vec<&'static str> {
+    let closed = soulshale_config::closed_dimensions(dir).into_iter();
+    closed
+        .map(|(dimension, by)| {
+            log::info!("{dimension} is closed ({by}): it is not loaded, its saved files stay");
+            dimension
+        })
+        .collect()
+}
+
 /// Selects and loads the data packs (only the Vanilla pack in safe mode) and prepares each
 /// world's players' side.
 pub(crate) fn prepare(
@@ -309,11 +320,7 @@ pub(crate) fn prepare(
     let (spawn, spawn_known) = world_spawn(level_dir, is_flat);
     phases.lap("world gen settings");
 
-    let mut closed = Vec::new();
-    for (dimension, by) in soulshale_config::closed_dimensions(dir) {
-        log::info!("{dimension} is closed ({by}): it is not loaded, its saved files stay");
-        closed.push(dimension);
-    }
+    let closed = closed_dimensions(dir);
     let dimensions = world_gen.dimensions(packs.as_ref(), &closed);
     let levels: Vec<Identifier> = dimensions
         .names()

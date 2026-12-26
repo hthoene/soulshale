@@ -1252,7 +1252,7 @@ mod damagers;
 
 mod event_names;
 
-mod explosion_ignores;
+mod explosion_ignores_tests;
 
 mod hook_reads;
 /// Containers with a loot table: what stays of it once it was rolled.

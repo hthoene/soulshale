@@ -1,8 +1,8 @@
 //! The Nether and the End closed by Paper's settings (`misc.enable-nether`, `settings.allow-end`):
 //! nothing is lost on the way there or by those who were in it, and their files stay.
 
-use super::refused_portals::{found, portal, step_until};
-use super::*;
+use super::super::*;
+use super::{found, portal, step_until};
 use soulshale_data::entity::ids;
 use soulshale_nbt::{Compound, List, Tag};
 use std::collections::BTreeMap;

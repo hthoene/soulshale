@@ -706,7 +706,7 @@ mod tests {
         let held = stats.hold_from(custom::DEATHS);
         assert_eq!(fire(&mut stats), [(killed_by, 1, 0)]);
         // Nothing unfired of the statistic: nothing is held.
-        assert!(stats.hold_from(killed_by).is_empty());
+        assert_eq!(stats.hold_from(killed_by).len(), 0);
         stats.release(held);
         assert_eq!(fire(&mut stats), [(custom::DEATHS, 1, 0)]);
         assert_eq!(

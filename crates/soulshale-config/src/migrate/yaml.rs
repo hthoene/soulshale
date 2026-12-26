@@ -1,5 +1,23 @@
 //! The YAML subset of Bukkit, Spigot, Paper and Multiverse configuration files.
 
+/// YAML paths that carry no setting, and those read at every start ([`crate::closed_dimensions`]).
+const IGNORED: &[&str] = &[
+    "_version",
+    "config-version",
+    "verbose",
+    "settings.debug",
+    "settings.allow-end",
+    "misc.enable-end",
+    "misc.enable-nether",
+];
+
+/// Whether the setting at `leaf` is one of [`IGNORED`], in whatever section.
+pub(super) fn is_ignored(leaf: &str) -> bool {
+    IGNORED
+        .iter()
+        .any(|i| leaf == *i || leaf.ends_with(&format!(".{i}")))
+}
+
 /// A YAML document as Bukkit, Spigot, Paper and Multiverse write it (block style): maps,
 /// lists of scalars and scalars. Flow collections other than lists of scalars, block scalars
 /// and anchors are read as empty values.

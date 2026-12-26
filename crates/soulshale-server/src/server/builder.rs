@@ -333,18 +333,7 @@ impl ServerBuilder {
         };
         let vanilla = (&self.vanilla_pack, vanilla, &plugins, self.world_flags);
         let (prepared, services_keys) = setup::prepare(env, vanilla, self.network, &mut phases)?;
-        // The dimensions come from the data packs and `world_gen_settings.dat`; the layout and
-        // the format are settled for all of them before a chunk is read.
-        // Closed dimensions count there too: they open again with the others' files.
-        let (pack_set, closed) = (prepared.packs.as_ref(), &prepared.closed);
-        let on_disk = prepared.world_gen.dimensions(pack_set, &[]);
-        let format_plan = adopt_layout(env, &on_disk)?;
-        let dimensions = prepared.world_gen.dimensions(pack_set, closed);
-        for (id, key, _) in dimensions.iter() {
-            if let Some(saved) = on_disk.world(key) {
-                dimensions.set_uid(id, on_disk.uid(saved));
-            }
-        }
+        let (on_disk, dimensions, format_plan) = settle_dimensions(env, &prepared)?;
         let chat = chat_settings(&config, services_keys);
         phases.lap("layout");
         let level_setup = level_setup::level_setup(env, &prepared.worlds, &dimensions, &plugins);
@@ -489,6 +478,32 @@ fn entity_tracker(slot: Slot<dyn EntityTrackerProvider>) -> Box<dyn EntityTracke
         .unwrap_or_else(|| (Box::new(ChunkTrackerProvider), Origin::BuiltIn));
     log_slot("entity-tracker", &origin);
     tracker_provider
+}
+
+/// The dimensions that have files and those of them that are open. They come from the data packs
+/// and `world_gen_settings.dat`; the layout and the format are settled for all of them before a
+/// chunk is read, also for closed ones: they open again with the others' files.
+fn settle_dimensions(
+    env: StartEnv<'_>,
+    prepared: &crate::net::Prepared,
+) -> Result<
+    (
+        crate::dimensions::Dimensions,
+        crate::dimensions::Dimensions,
+        crate::world_format::FormatPlan,
+    ),
+    StartError,
+> {
+    let packs = prepared.packs.as_ref();
+    let on_disk = prepared.world_gen.dimensions(packs, &[]);
+    let format_plan = adopt_layout(env, &on_disk)?;
+    let open = prepared.world_gen.dimensions(packs, &prepared.closed);
+    for (id, key, _) in open.iter() {
+        if let Some(saved) = on_disk.world(key) {
+            open.set_uid(id, on_disk.uid(saved));
+        }
+    }
+    Ok((on_disk, open, format_plan))
 }
 
 /// Moves the world's dimension folders to the configured layout, settles their UUIDs and plans

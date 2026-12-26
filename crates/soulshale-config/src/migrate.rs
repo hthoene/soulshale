@@ -1175,17 +1175,6 @@ const PAPER_WORLD_MAP: &[Mapping] = &[
     ),
 ];
 
-/// YAML paths that carry no setting, and those read at every start ([`crate::closed_dimensions`]).
-const IGNORED: &[&str] = &[
-    "_version",
-    "config-version",
-    "verbose",
-    "settings.debug",
-    "settings.allow-end",
-    "misc.enable-end",
-    "misc.enable-nether",
-];
-
 /// Collects the migrated values.
 struct Migrator {
     base_server: ServerRules,
@@ -1453,9 +1442,7 @@ impl Migrator {
         let used = self.used.get(file).cloned().unwrap_or_default();
         let entry = self.unmapped.entry(file.to_owned()).or_default();
         for leaf in leaves {
-            let ignored = IGNORED
-                .iter()
-                .any(|i| leaf == *i || leaf.ends_with(&format!(".{i}")));
+            let ignored = yaml::is_ignored(&leaf);
             // A section of spigot.yml for a world the server does not have stays unused.
             if !ignored && !used.contains(&leaf) {
                 entry.insert(leaf);
