@@ -310,7 +310,7 @@ mod tests {
             let per_long = 64 / bits;
             let mut data = vec![0_i64; 4096_usize.div_ceil(per_long)];
             for at in 0..4096 {
-                data[at / per_long] |= (index(at) as i64) << (at % per_long * bits);
+                data[at / per_long] |= i64::try_from(index(at)).unwrap() << (at % per_long * bits);
             }
             let section = Compound::new()
                 .with("Y", 4_i8)
