@@ -164,7 +164,7 @@ fn a_crash_keeps_the_last_save_parallel_without_a_journal() {
 /// The Nether crashes before the server's tick message, as in its input, or right after its tick,
 /// while the End takes long: the server waits for the End all the same.
 fn a_crash_waits_for_the_other_worlds(name: &str, after_tick: bool) {
-    const SLOW: std::time::Duration = std::time::Duration::from_millis(600);
+    const SLOW: Duration = Duration::from_millis(600);
     let dir = new_dir(name);
     let mut server = start_in(&dir, "[performance.tick]\nparallel-dimensions = true\n");
     server.step_once();
@@ -177,7 +177,7 @@ fn a_crash_waits_for_the_other_worlds(name: &str, after_tick: bool) {
     let first: crate::world::WorldTask = if after_tick {
         Box::new(move |_| {
             // The tick message is there by then.
-            std::thread::sleep(SLOW / 4);
+            soulshale_platform::thread::sleep(SLOW / 4);
             let _ = nether.send(WorldMsg::Task(crash));
         })
     } else {
@@ -189,7 +189,7 @@ fn a_crash_waits_for_the_other_worlds(name: &str, after_tick: bool) {
     server.run_in_world(
         WorldId(2),
         Box::new(move |_| {
-            std::thread::sleep(SLOW);
+            soulshale_platform::thread::sleep(SLOW);
             end.store(true, Ordering::Relaxed);
         }),
     );
@@ -224,7 +224,7 @@ fn a_linked_lock_file_is_not_written() {
     fs::write(&target, "keep").unwrap();
     let lock = dir.join("world/session.lock");
     fs::remove_file(&lock).unwrap();
-    std::os::unix::fs::symlink(&target, &lock).unwrap();
+    fs::symlink(&target, &lock, false).unwrap();
     assert!(start_with(&dir, true, |_| {}).is_err());
     assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
     let _ = fs::remove_dir_all(&dir);
