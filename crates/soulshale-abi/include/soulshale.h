@@ -959,7 +959,8 @@ typedef SoulStatus (*SoulSuggestFn)(void *user, SoulContext *ctx, const SoulSugg
 
 /**
  * Since 1.16. Answers a permission node for a program (`ProgramSender::permission`):
- * `ALLOW`, `DENY` or `UNDEFINED` of `permission`.
+ * `ALLOW`, `DENY` or `UNDEFINED` of `permission`; since 1.19 `UNKNOWN` counts as
+ * `UNDEFINED`. Everything else denies.
  */
 typedef uint32_t (*SoulProgramPermissionFn)(void *user, SoulStr node);
 
@@ -16155,10 +16156,10 @@ struct SoulCommands {
      * node, `has_permission` answers by a default. What an operator may do by being one and
      * the defaults of nodes (`register_permission`, `plugin.yml`) never count as set. The
      * provider answers for players who are offline as it does in `has_permission`; one that
-     * cannot tell answers `UNDEFINED`, or since 1.19 `UNKNOWN`, which is `UNDEFINED` here too
-     * (`Commands::permission_states` tells the two apart). `status::ERROR` when the provider fails (then
-     * `has_permission` denies): do not take that as `UNDEFINED`. An Open Bukkit Layer built
-     * before 1.10 reports the defaults of registered Bukkit permissions as set.
+     * cannot tell is `UNDEFINED` here too (`Commands::permission_states` tells the two
+     * apart). `status::ERROR` when the provider fails (then `has_permission` denies): do not
+     * take that as `UNDEFINED`. An Open Bukkit Layer built before 1.10 reports the defaults of
+     * registered Bukkit permissions as set.
      */
     SoulStatus (*permission_state)(SoulPluginId plugin, SoulUuid player, SoulStr node, uint32_t *out);
     /**

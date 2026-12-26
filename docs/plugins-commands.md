@@ -358,8 +358,8 @@ is offline. Its answer `Permission::Unknown` (commands 1.19) counts as `Undefine
 | `Permission::Undefined` | Nobody set it, or the permission plugin does not make the difference |
 | `Permission::Unknown` | The permission plugin cannot tell: ask again later, or do not decide on it |
 
-Grants still answer first. Without a permission plugin the answer is `Undefined`. A server before
-commands 1.19 always says `Undefined`; the SDK leaves the flag out there.
+Grants still answer first. Without a permission plugin, and on a server before commands 1.19, the
+answer is `Undefined`.
 
 After a player's permissions change, `soulshale_plugin::update(player)` sends the player its
 command tree again.

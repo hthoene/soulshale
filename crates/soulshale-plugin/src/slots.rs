@@ -1214,6 +1214,7 @@ pub fn populator(
 
 /// A permission provider's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Permission {
     /// Granted.
     Allow,
@@ -1221,32 +1222,48 @@ pub enum Permission {
     Deny,
     /// Nobody set it: the node's default decides.
     Undefined,
-    /// The provider cannot tell whether somebody set it, for example as it does not have the data
-    /// of a player who is offline. The default decides as for `Undefined`, but a plugin that asks
-    /// for the difference ([`Player::permission_states`](crate::Player::permission_states) with
-    /// [`KNOWN`](abi::commands::permission_flag::KNOWN)) sees it. A server before commands 1.19
-    /// gets `Undefined` instead.
+    /// The provider cannot tell whether somebody set it, for example because the data of an offline
+    /// player is not loaded. The default decides as for `Undefined`; only
+    /// [`Player::permission_states`](crate::Player::permission_states) with
+    /// [`KNOWN`](abi::commands::permission_flag::KNOWN) shows the difference. A server before
+    /// commands 1.19 gets `Undefined` instead.
     Unknown,
 }
 
-/// Whether the server knows [`Permission::Unknown`].
-pub(crate) fn knows_unknown() -> bool {
-    raw::host().is_ok_and(|host| host.tables.commands.minor >= 19)
+/// The minor version of the server's `soulshale.commands`; 0 before `load`.
+pub(crate) fn commands_minor() -> u16 {
+    raw::host().map_or(0, |host| host.tables.commands.minor)
 }
 
 impl Permission {
+    /// The minor version of `soulshale.commands` that `Unknown` and the flag `KNOWN` came with.
+    const UNKNOWN_SINCE: u16 = 19;
+
     /// The answer for the server.
     pub(crate) fn raw(self) -> u32 {
-        self.raw_for(knows_unknown)
+        self.raw_for(commands_minor())
     }
 
-    fn raw_for(self, knows_unknown: impl FnOnce() -> bool) -> u32 {
+    /// The answer for a server with this minor version of `soulshale.commands`.
+    fn raw_for(self, minor: u16) -> u32 {
         match self {
-            // An older server takes it as a failed check, which denies.
-            Permission::Unknown if knows_unknown() => abi::commands::permission::UNKNOWN,
             Permission::Allow => abi::commands::permission::ALLOW,
             Permission::Deny => abi::commands::permission::DENY,
-            Permission::Undefined | Permission::Unknown => abi::commands::permission::UNDEFINED,
+            Permission::Undefined => abi::commands::permission::UNDEFINED,
+            Permission::Unknown if minor >= Self::UNKNOWN_SINCE => {
+                abi::commands::permission::UNKNOWN
+            }
+            // An older server takes `UNKNOWN` as a failed check, which denies.
+            Permission::Unknown => abi::commands::permission::UNDEFINED,
+        }
+    }
+
+    /// `flags` of `permission_states` without `KNOWN` where the server would refuse it.
+    pub(crate) fn flags_for(minor: u16, flags: u32) -> u32 {
+        if minor >= Self::UNKNOWN_SINCE {
+            flags
+        } else {
+            flags & !abi::commands::permission_flag::KNOWN
         }
     }
 

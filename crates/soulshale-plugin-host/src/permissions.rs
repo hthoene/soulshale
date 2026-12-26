@@ -81,8 +81,9 @@ pub(crate) fn permission_state(inner: &Inner, player: u128, node: &str) -> Resul
 }
 
 /// [`permission_state`] of each node of a list, an error when it fails for one. The grants of the
-/// plugin `without` do not count. `known`: what the provider cannot tell is `UNKNOWN`. In a call that must not wait it is `BUSY`, and nobody was asked,
-/// when a node needs the provider and another thread holds its lock.
+/// plugin `without` do not count. With `known` a node the provider cannot tell about is `UNKNOWN`.
+/// In a call that must not wait it is `BUSY`, and nobody was asked, when a node needs the provider
+/// and another thread holds its lock.
 pub(crate) fn permission_states(
     inner: &Inner,
     player: u128,
@@ -163,7 +164,7 @@ fn asked(inner: &Inner, player: u128, node: &str, at: Option<Location>) -> Answe
         return answer;
     };
     match provider_answer_exact(inner, player, &format!("vanillite.command.{sub}"), at) {
-        // Nobody set the old name, but somebody may have set the new one.
+        // Then it stays what the new name is: nobody set it, or the provider cannot tell.
         Answer::Undefined => answer,
         old => old,
     }

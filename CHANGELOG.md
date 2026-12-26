@@ -136,9 +136,10 @@ version shows its section.
 
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a
   player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
-  node's default as before. A plugin that needs the difference asks with
-  `permission_flag::KNOWN`. A plugin that lists every `Permission` in a `match` needs a new arm once it
-  is built with this SDK. More in [Permissions](docs/plugins-commands.md#permissions).
+  node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference
+  asks with `permission_flag::KNOWN`. When you build a plugin with this SDK, a `match` on `Permission`
+  needs a `_` arm; later answers then need no change. More in
+  [Permissions](docs/plugins-commands.md#permissions).
 - **Plugins can follow entities from block to block.** `event::EntitiesMoved` (`soulshale.events`
   1.99) lists the mobs, items, minecarts, projectiles and other entities of a world that entered
   another block, once per tick. A plot plugin no longer has to search for entities that leave a plot.
@@ -182,7 +183,7 @@ version shows its section.
 - **`soulshale plugin reload` (development) no longer turns a plugin off by chance** when one of its
   handlers reads a world at that moment.
 - **The Rust SDK is version 2.2.0.** It adds functions; plugins written for 2.0 or 2.1 build with it
-  unchanged, unless they fill in records of `raw` themselves.
+  unchanged, unless they fill in records of `raw` themselves or list every `Permission` in a `match`.
 - **Extra worlds unload although a delayed plugin task of a player or mob still waits.** Before, a
   task that a plugin had planned for a player kept the world the player had left from unloading
   until it was due. Now it goes where the player goes and runs once, in the world the player is in

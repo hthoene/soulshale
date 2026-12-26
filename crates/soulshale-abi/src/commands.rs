@@ -19,7 +19,8 @@ decl! {
             sink: *const ListSink<Str>,
         ) -> Status;
         /// Since 1.16. Answers a permission node for a program ([`ProgramSender::permission`]):
-        /// `ALLOW`, `DENY` or `UNDEFINED` of [`permission`].
+        /// `ALLOW`, `DENY` or `UNDEFINED` of [`permission`]; since 1.19 `UNKNOWN` counts as
+        /// `UNDEFINED`. Everything else denies.
         pub type ProgramPermissionFn = unsafe extern "C" fn(user: *mut c_void, node: Str) -> u32;
         /// Since 1.16. Takes the output for a program ([`ProgramSender::output`]).
         pub type ProgramOutputFn = unsafe extern "C" fn(user: *mut c_void, output: *const ProgramOutput);
@@ -204,11 +205,10 @@ decl! {
             ALLOW_BY_DEFAULT = 3,
             /// Since 1.10, only from a provider: as `ALLOW_BY_DEFAULT`, but denied.
             DENY_BY_DEFAULT = 4,
-            /// Since 1.19. The provider cannot tell whether somebody set the node, for example as it
-            /// does not have the data of a player who is offline. Everything takes it as
-            /// `UNDEFINED`, only [`Commands::permission_states`] passes it on, with
-            /// [`permission_flag::KNOWN`]. A host before 1.19 takes it as a failed check, which
-            /// denies: answer `UNDEFINED` there.
+            /// Since 1.19. The provider cannot tell whether somebody set the node, for example
+            /// because the data of an offline player is not loaded. It counts as `UNDEFINED`; only
+            /// [`Commands::permission_states`] with [`permission_flag::KNOWN`] passes it on. A host
+            /// before 1.19 takes it as a failed check, which denies: answer `UNDEFINED` there.
             UNKNOWN = 5,
         }
         /// Flags of [`Commands::permission_states`]. Since 1.15.
@@ -217,9 +217,8 @@ decl! {
             /// them. Those of other plugins still do.
             WITHOUT_OWN_GRANTS = 1,
             /// Since 1.19. A node the permission provider cannot tell about is
-            /// [`permission::UNKNOWN`] instead of `UNDEFINED`, which then says that nobody set it.
-            /// A provider that does not make the difference still answers `UNDEFINED` for both. A
-            /// host before 1.19 refuses the flag.
+            /// [`permission::UNKNOWN`] instead of `UNDEFINED`. A provider that does not make the
+            /// difference answers `UNDEFINED` for both. A host before 1.19 refuses the flag.
             KNOWN = 2,
         }
         /// Flags of [`CommandSpec::flags`]. Since 1.4.
@@ -605,10 +604,10 @@ interface! {
         /// node, `has_permission` answers by a default. What an operator may do by being one and
         /// the defaults of nodes (`register_permission`, `plugin.yml`) never count as set. The
         /// provider answers for players who are offline as it does in `has_permission`; one that
-        /// cannot tell answers `UNDEFINED`, or since 1.19 `UNKNOWN`, which is `UNDEFINED` here too
-        /// ([`Commands::permission_states`] tells the two apart). [`status::ERROR`] when the provider fails (then
-        /// `has_permission` denies): do not take that as `UNDEFINED`. An Open Bukkit Layer built
-        /// before 1.10 reports the defaults of registered Bukkit permissions as set.
+        /// cannot tell is `UNDEFINED` here too ([`Commands::permission_states`] tells the two
+        /// apart). [`status::ERROR`] when the provider fails (then `has_permission` denies): do not
+        /// take that as `UNDEFINED`. An Open Bukkit Layer built before 1.10 reports the defaults of
+        /// registered Bukkit permissions as set.
         fn permission_state(plugin: PluginId, player: Uuid, node: Str) -> u32 [host];
         /// Since 1.11. The top-level names of the plugin's own commands that somebody else has,
         /// in the order they were added; none when it got them all. In `load` it knows the
