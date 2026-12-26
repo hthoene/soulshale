@@ -488,6 +488,14 @@ impl PluginPorts for ServerWorld {
         &mut self.plugin_tickets
     }
 
+    fn held_by_plugins(&self) -> &PluginTickets {
+        &self.plugin_tickets
+    }
+
+    fn held_by_travel(&self) -> usize {
+        self.travel_chunks().len()
+    }
+
     fn place_fake(
         &mut self,
         player: &soulshale_plugin_host::FakePlayer,

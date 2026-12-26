@@ -74,6 +74,10 @@ version shows its section.
 - **A plugin can no longer trim a world of its own generator that had another generator before:** its
   old chunks would not come back the same way. Where you switched the generator yourself
   (`generation.switch = true`), it still can.
+- **Plugins can tell what keeps a world loaded** (`WorldMut::chunk_holds`, plugin ABI
+  `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
+  portals and ender pearls, with the number of chunks. More in
+  [What keeps a world loaded](docs/plugins-worlds.md#what-keeps-a-world-loaded).
 
 ### Events and SDK for plugins
 

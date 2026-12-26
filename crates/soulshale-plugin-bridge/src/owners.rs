@@ -11,7 +11,7 @@ use soulshale_plugin_host::api::write_behind::{
 use soulshale_plugin_host::api::{BlocksRead, InventoriesRead, Owned, Subject, WorldRead};
 
 use super::{LevelView, PluginWorld, ReadWorld, goals};
-use crate::PluginFrame;
+use crate::{PluginFrame, PluginPorts};
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::LentPlay;
 use soulshale_game::level::Level;
@@ -298,6 +298,10 @@ impl ReadWorld for PluginWorld<'_> {
 
     fn lent_inventory(&self, player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
         self.0.entities().acting_inventory(player)
+    }
+
+    fn server_world(&self) -> Result<&dyn PluginPorts, i32> {
+        self.0.ports()
     }
 
     fn global(&self) -> Option<&dyn PluginFrame> {

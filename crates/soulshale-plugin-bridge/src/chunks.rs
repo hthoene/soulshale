@@ -1,7 +1,7 @@
 //! `soulshale.chunks` for plugins: how far chunks are loaded, loading and keeping
 //! them, snapshots for other threads and whole-section batches.
 
-use soulshale_abi::chunks::{ChunkData, SectionMask, StructureRef, chunk_limits};
+use soulshale_abi::chunks::{ChunkData, ChunkHold, SectionMask, StructureRef, chunk_limits};
 use soulshale_abi::worldgen::AreaSpec;
 use soulshale_abi::{BlockPos as AbiPos, Bool, WorldHandle, status};
 use soulshale_chunk::LightNibbles;
@@ -392,6 +392,11 @@ macro_rules! chunks_read {
                 out: &mut [Bool],
             ) -> Result<()> {
                 on_disk_since(self, mark, chunks, out)
+            }
+
+            fn holds(&self, _world: WorldHandle, out: &mut dyn FnMut(&ChunkHold)) -> Result<()> {
+                chunk_state::holds(self.server_world()?, out);
+                Ok(())
             }
 
             fn entities_loaded(&self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {

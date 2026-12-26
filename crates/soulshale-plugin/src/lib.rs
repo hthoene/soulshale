@@ -158,7 +158,7 @@ pub use text::{
 };
 pub use value::Value;
 pub use view::{EquipmentSlot, FakeEntity, PlayerView, TabEntry};
-pub use world::{BlockState, ChunkCapture, ChunkHold, SaveMark, World, WorldMut};
+pub use world::{BlockState, ChunkCapture, ChunkHold, HeldChunks, SaveMark, World, WorldMut};
 
 /// The usual imports of a plugin.
 pub mod prelude {
