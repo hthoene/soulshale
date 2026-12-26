@@ -619,6 +619,9 @@ macro_rules! shim {
     (@owner [$g:ident InventoriesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident slot ($holder:ident,$slot:ident) $ret:tt $types:tt) => {
         $crate::api::generate::shim!(@overlaid $first $out (slot $holder, $slot) InventoriesRead ($s) slot ($holder, $slot) $ret)
     };
+    (@owner [$g:ident InventoriesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident menu_cursor ($player:ident) $ret:tt $types:tt) => {
+        $crate::api::generate::shim!(@overlaid $first $out (cursor $player) InventoriesRead ($s) menu_cursor ($player) $ret)
+    };
     (@owner [$g:ident EntitiesRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident data ($entity:ident,$key:ident) $ret:tt $types:tt) => {{
         let aspect = $crate::api::write_behind::Aspect::Data($entity.to_u128(), $key.to_owned());
         $crate::api::generate::each($out, |sink| {

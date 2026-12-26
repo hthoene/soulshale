@@ -809,10 +809,13 @@ fn storage_slot(lent: &dyn LentMenu, uuid: u128, slot: &str) -> Option<usize> {
     if owner != uuid {
         return None;
     }
-    slot.strip_prefix(if ender { "enderchest." } else { "container." })?
-        .parse::<usize>()
-        .ok()
-        .filter(|&i| i < if ender { 27 } else { 36 })
+    // `/item`'s numbers: every name of a slot has the same one.
+    let &[number] = soulshale_command::slot_range(slot).as_deref()? else {
+        return None;
+    };
+    let (first, size) = if ender { (200, 27) } else { (0, 36) };
+    let i = usize::try_from(number.checked_sub(first)?).ok()?;
+    (i < size).then_some(i)
 }
 
 impl InventoriesRead for LevelView<'_> {
@@ -824,6 +827,10 @@ impl InventoriesRead for LevelView<'_> {
         }
         if let Some(inventory) = self.player_inventory(holder.to_u128()) {
             let slot = lent_slot(inventory, slot)?;
+            // The open menu that is lent has the cursor.
+            if slot == EntitySlot::Cursor && self.lent_ref(holder.to_u128()).is_some() {
+                return self.menu_cursor(holder);
+            }
             return self.stacks.insert(items::player_slot_get(inventory, slot));
         }
         slot_handle(self.stacks, self, holder, slot)
@@ -1208,9 +1215,22 @@ impl LevelView<'_> {
 
     fn event_inventory(&mut self, player: u128) -> Result<&mut PlayerInventory> {
         if self.lent.is_some() {
-            return self
-                .lent_menu(player)
-                .map(LentMenu::inventory_mut)
+            let (viewer, lent) = self.lent.as_mut().ok_or_else(Error::wrong_owner)?;
+            if *viewer == player {
+                return Ok(lent.inventory_mut());
+            }
+            // The click changes the slots of the player its menu shows next: a write that waited
+            // would come after it, when the item is elsewhere.
+            let shown = lent
+                .storage_owner()
+                .is_some_and(|(owner, _)| owner == player);
+            return lent
+                .level_mut()
+                .filter(|_| shown)
+                .and_then(|level| {
+                    let id = level.entities.player_by_uuid(player)?;
+                    Some(&mut level.entities.player_mut(id)?.inventory)
+                })
                 .ok_or_else(Error::wrong_owner);
         }
         if self.lent_play(player).is_some() {
@@ -1254,6 +1274,7 @@ impl LevelView<'_> {
             *item.ok_or_else(Error::wrong_owner)?.stack = stack;
             return Ok(());
         }
+        let data = crate::game_data_of(self);
         let uuid = holder.to_u128();
         let Some(stack) = self.set_dying_slot(uuid, slot, stack)? else {
             return Ok(());
@@ -1264,11 +1285,19 @@ impl LevelView<'_> {
         if !allow_menu_slots && matches!(slot, EntitySlot::Cursor | EntitySlot::Craft(_)) {
             return Err(Error::wrong_owner());
         }
+        if slot == EntitySlot::Cursor
+            && let Some(lent) = self.lent_menu(uuid)
+        {
+            lent.slots_mut().state().carried = stack;
+            self.stacks.link_inventory(self.id);
+            return Ok(());
+        }
+        let inventory = self.event_inventory(uuid)?;
         let marks = match slot {
             EntitySlot::Inventory(i) if kept => Some((i, inventory.slot_marks(i))),
             _ => None,
         };
-        if items::player_slot_set(inventory, slot, stack, false) {
+        if items::player_slot_write(data.as_deref(), inventory, slot, stack, false) {
             if let Some((i, marks)) = marks {
                 inventory.note_kept(i, marks, true);
             }

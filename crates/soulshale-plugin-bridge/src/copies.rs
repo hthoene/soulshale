@@ -432,7 +432,7 @@ impl api::BlocksWrite for Probe<'_> {
 
 impl api::InventoriesWrite for Probe<'_> {
     fn set_slot(&mut self, holder: Uuid, slot: &str, stack: ItemStack) -> Result<()> {
-        let aspect = Aspect::Slot(holder.to_u128(), slot.to_owned());
+        let aspect = Aspect::named(holder.to_u128(), slot);
         self.copies.touched.push(aspect);
         self.stack(stack);
         self.refused()
