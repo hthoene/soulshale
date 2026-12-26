@@ -60,7 +60,8 @@ mod initial_spawn;
 mod joining;
 mod joint_input;
 pub(crate) use joint_input::{
-    clear_shared_input, decide_shared_input, joint_classes, wait_for_joint_input,
+    clear_shared_input, decide_shared_input, hears_input_in_step, joint_classes,
+    wait_for_joint_input,
 };
 mod lead;
 mod night_skip;

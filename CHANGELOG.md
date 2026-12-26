@@ -89,6 +89,12 @@ version shows its section.
   which player an edit is for (`ChunkWrite::source`, `set_blocks_as`, plugin ABI `soulshale.chunks`
   1.14 and `soulshale.blocks` 1.20). The server does not check that player. More in
   [Bulk edits](docs/plugins-events.md#bulk-edits).
+- **CoreProtect records what native plugins change in many blocks at once,** with the player the plugin
+  names (with the Open Bukkit Layer of this version). A rollback brings chests back empty; shulker
+  boxes keep their items.
+- **WorldGuard answers world editing plugins for a whole area at once** (`services::may_area`, with the
+  Open Bukkit Layer of this version). Before, it was asked block by block. More in
+  [Protection of areas](docs/plugins-providers.md#protection-of-areas).
 - **Plugins can keep a single block as it is when a block beside it changes.** `event::BlockShape`
   (plugin ABI `soulshale.events` 1.94) asks for each block that would connect, change or break. A
   portal without a frame can stay while the fence next to it connects as always. Before, a plugin could
@@ -161,9 +167,8 @@ version shows its section.
   ender chest (`all_slots`, `set_all_slots` and `ender_chest`, holder `PLAYER` of
   `soulshale.inventories` 1.16). They can also ask which menu a player has open (`open_menu_type`).
   More in [Slots of any holder](docs/plugins-items.md#slots-of-any-holder).
-- **Items can no longer be doubled when plugins name one slot of a player in two ways,** or when a
-  plugin takes an item out of another player's inventory or ender chest while somebody clicks it in a
-  menu. A crafting result also goes when a plugin or `/item` empties the crafting grid.
+- **Items can no longer be doubled when plugins name one slot of a player by its name and by its
+  number,** or when a plugin takes an item out of a slot of a menu in an event of the world.
 - **Plugins can delete chat messages of players.** The chat event now has the message's signature
   (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs, and the time
   and salt it was signed with. It is empty for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
@@ -219,7 +224,9 @@ version shows its section.
   of this version).
 - **Plugins can offer functions to AI agents** with one call per function (`load.offer_tools()`, Rust
   SDK 2.2.0): what it is for, what it takes and whether it changes something. The SDK writes the
-  description agents read and refuses one they could not use. Java plugins have
+  description agents read and refuses one they could not use. An agent can be bound to what a player
+  may do, to an area or to a number of blocks: a function says which of these limits it keeps to, and
+  a call with any other limit is refused before the function runs. Java plugins have
   `PluginApis.offerTools`. More in
   [Functions for AI agents](docs/plugins-calls.md#functions-for-ai-agents).
 - **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel
@@ -231,6 +238,9 @@ version shows its section.
 - **`/soulshale plugins` shows more of plugins that do not run:** whether they were turned off, failed
   or start with the next start of the server, and on hover the reason and the file. A WebAssembly
   plugin that failed to load can be started again with `/soulshale plugins enable`.
+- **The console names a plugin that takes long to turn off.** While `/soulshale plugins disable` or a
+  reload waits more than 10 seconds for a plugin, the console says for which one. For a Java plugin
+  it shows the plugin's own name.
 - **Plugins can listen to the events of a plugin they find while the server runs.**
   `ctx.on_plugin_event` (Rust SDK 2.2.0) does later what `load.on_plugin_event` does at the start.
   More in
@@ -332,7 +342,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   in none. Now all worlds and players are saved together.
 - **More ways to lose or double items are closed.** A trident stays when a plugin cancels its throw.
   A full chest that a Java plugin replaces drops its items. Two plugins that change the same drops
-  no longer double them.
+  no longer double them. An item that a native or WebAssembly plugin moves from one player to another
+  when somebody clicks in a menu no longer disappears. Crafting results, the cursor and inventories
+  shown to another player stay right when a plugin or a command changes them.
 - **The server always stops.** A plugin that hangs no longer keeps it from stopping, and worlds and
   players are saved first. The same goes for a stop right after a backup has started.
 - **A player's last changes are no longer lost** when the player file cannot be read for a while.

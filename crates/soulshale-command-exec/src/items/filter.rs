@@ -428,6 +428,8 @@ fn clear_player(
     inventory.craft.iter_mut().for_each(&mut take);
     take(inventory.carried_mut());
     if !counting {
+        // `ClearInventoryCommands` calls `inventoryMenu.slotsChanged` after it.
+        soulshale_game::menu::MenuSlots::inventory_slots_changed(inventory, data);
         sync_inventory(level, id);
     }
     count

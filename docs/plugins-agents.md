@@ -166,13 +166,15 @@ manifest](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.
 Rust, native and WASM from one project (the default for a new plugin):
 
 ```sh
-cargo install --locked --git https://github.com/hthoene/soulshale-wasm soulshale-wasm-pack   # the soulshale-wasm tool
+cargo install --locked --git https://github.com/hthoene/soulshale-wasm --tag v0.1.4 soulshale-wasm-pack   # the soulshale-wasm tool
 soulshale-wasm new my-plugin                  # once; the folder's name is the id
 cd my-plugin
 soulshale-wasm build                          # dist/my-plugin.soul and dist/my-plugin.wasm
 cp dist/my-plugin.soul <server>/plugins/      # or dist/my-plugin.wasm into plugins/wasm/, never both
 ```
 
+- `--tag` names the tool that fits this Soulshale version; keep it. A tool from another version can
+  build a `.wasm` the server refuses.
 - `build --native` and `build --wasm` build one of them; `-- <arguments>` go to Cargo.
 - The local `.soul` holds the library of this system only (`build` prints which). The project's
   GitHub workflow makes one `.soul` for all five systems; release that one.
@@ -197,8 +199,9 @@ cp plugin.toml target/release/libmy_plugin.so <server>/plugins/my-plugin/
 The server loads every plugin in `plugins/` at startup; for release, package one library per
 platform in a `.soul` zip ([Packages](plugins.md#packages-and-plugintoml)). Build with
 `panic = "unwind"` (the default); the server refuses other builds. While developing, set
-`plugins.development = true` and run `soulshale plugin reload <id>` in the console to load a new
-build without a restart ([Development and operation](plugins.md#development-and-operation)).
+`plugins.development = true` (uncomment `#development = false` in the `[plugins]` section
+`soulshale.toml` already has; a second `[plugins]` stops the server with `duplicate key`) and run
+`soulshale plugin reload <id>` in the console to load a new build without a restart ([Development and operation](plugins.md#development-and-operation)).
 
 `/wasm reload <id>` loads a new file, `/wasm info <id>` shows its memory, calls and time. C, Go,
 C# and Java: see [For plugin authors](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#for-plugin-authors).
@@ -517,7 +520,7 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Chunk generator | `slots::generator(name, replace, ..)`; worlds choose it with `generator = "plugin:<name>"`; `replace = true` (the generator of worlds without one) also needs `provides = ["chunk-generator"]` (native only) | [`examples/generator`](../examples/generator), [Providers](plugins-providers.md#chunk-generators) |
 | Custom music disc or sound | A `jukebox_song` in the plugin's data pack, the `minecraft:jukebox_playable` component, the audio in a resource pack; `Player::sound` without a jukebox | [Custom music discs](plugins-items.md#custom-music-discs) |
 | Functions for other plugins | Standard contracts, else `load.offer(..)` with `.open(..)` or `.restricted(..)`; between native plugins also `provide_service` | [`examples/shop-api`](../examples/shop-api), [`examples/service`](../examples/service), [Functions other plugins call](plugins-calls.md) |
-| Tools for AI agents | `load.offer_tools()` with `Tool::read`, `Tool::change` or `Tool::danger` (0.1.0-beta.41, SDK 2.2.0; before: `load.offer("<plugin id>:tools", (1, 1))` with an open `describe`); which tools to offer: [below](#tools-for-ai-agents) | [`examples/shop-api`](../examples/shop-api), [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
+| Tools for AI agents | `load.offer_tools()` with `Tool::read`, `Tool::change` or `Tool::danger` (0.1.0-beta.41, SDK 2.2.0; before: `load.offer("<plugin id>:tools", (1, 4))` with an open `describe`, and [limits](plugins-calls.md#limits) refused by hand); which tools to offer: [below](#tools-for-ai-agents) | [`examples/shop-api`](../examples/shop-api), [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |
 | Call another plugin | `PluginApi::new("id", (1, 0))`, `call`, `call_later`; handle `Busy`, `Denied` and `Unclear` | [`examples/shop-client`](../examples/shop-client) |
 | Control panel, plugin manager | `plugins::all()`, `plugins::set_enabled(..)`, `plugins::load(..)`; the end comes to `done` after your call; not for WebAssembly plugins | [Managing other plugins](plugins-concepts.md#managing-other-plugins) |
 | C plugin | `soulshale.h`, `soulshale_plugin_abi` | [`examples/c-plugin`](../examples/c-plugin) |
@@ -548,7 +551,8 @@ reads the tools: keep the command or menu for people.
 
 In Rust use `load.offer_tools()` (0.1.0-beta.41, SDK 2.2.0, native and WebAssembly): it writes `describe`,
 makes each tool open or restricted by its class, and ends `load` with an error for a broken description.
-It does not check requests against `input`: do that in the tool.
+It does not check requests against `input`: do that in the tool. A call with a limit (a player, an area, a
+number of blocks) that the tool does not name with `Tool::heeds` is refused before the tool runs.
 
 **Choose good tools:**
 
@@ -562,6 +566,10 @@ It does not check requests against `input`: do that in the tool.
   restricted. Before something is destroyed, answer `ask`, so that a person decides.
 - **Text written by players** (chat, signs, names they choose): `"foreign": true`, in fields of its own,
   never mixed into your own sentences.
+- **Limits:** name with `.heeds([..])` only what the tool really looks at: `Bound::Player`, `Bound::Area`,
+  `Bound::Blocks`. A tool that changes blocks should keep to all three
+  ([Limits](plugins-calls.md#limits)).
+- **A field that names a world** stands at the top of `input` with `"format": "world"`.
 
 **Never offer:**
 

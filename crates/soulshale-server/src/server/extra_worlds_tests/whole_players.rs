@@ -8,22 +8,15 @@ use soulshale_data::item::ids;
 use soulshale_game::item::ItemStack as Item;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Ctx, MenuTarget, Recipe, abi, event};
-use soulshale_protocol::packets::play::serverbound::{
-    ContainerClick, ContainerClose, ContainerInput, HashedStack,
-};
-use soulshale_protocol::sets::ServerboundPlay;
-use soulshale_protocol::{Inbound, InboundSender};
 
-use super::player_commands::{PLAYER, types, with_plugin};
-use super::travel::on;
-use super::used_items::{Use, arrives, use_item};
+use super::player_commands::PLAYER;
+use super::taken_items::{OTHER, Test};
+use super::used_items::{Use, use_item};
 use super::*;
 
 /// The first slot of the crafting grid and of the ender chest in the holder `PLAYER`.
 const GRID: u32 = 42;
 const ENDER: usize = 46;
-/// Another player.
-const OTHER: u128 = 0x540a;
 
 /// What the plugin does in the next event of a name, once.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,40 +169,7 @@ extern "C" fn entry() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Keeper>>()
 }
 
-struct Test {
-    dir: PathBuf,
-    server: Server,
-    player: InboundSender,
-    other: InboundSender,
-}
-
 impl Test {
-    fn new(name: &str) -> Test {
-        let (dir, mut server, player) = with_plugin(name, "keeper", entry);
-        arrives(&mut server, &player);
-        let other = server.join_unread("Other", OTHER, None, 2);
-        server.step_until_held(WorldId(0), OTHER);
-        Test {
-            dir,
-            server,
-            player,
-            other,
-        }
-    }
-
-    /// Runs `f` with the inventory of a player.
-    fn inventory<R>(
-        &mut self,
-        player: u128,
-        f: impl FnOnce(&mut soulshale_game::inventory::PlayerInventory) -> R,
-    ) -> R {
-        on(&mut self.server, WorldId(0), |w| {
-            let entities = w.entities_mut();
-            let id = entities.player_by_uuid(player).unwrap();
-            f(&mut entities.player_mut(id).unwrap().inventory)
-        })
-    }
-
     /// Puts a diamond into some slots of every kind, one of them on the cursor.
     fn fill(&mut self) {
         *TOOK.lock().unwrap() = 0;
@@ -226,77 +186,18 @@ impl Test {
         assert_eq!(self.count(ids::DIAMOND.0), 8);
     }
 
-    /// How many of an item are in the world: with both players and lying around.
-    fn count(&mut self, item: u16) -> i32 {
-        let of = move |s: &Item| if s.item == item { s.count } else { 0 };
-        let mut all = 0;
-        for player in [PLAYER, OTHER] {
-            all += self.inventory(player, |inventory| {
-                let own = (0..=40).map(|i| of(inventory.get(i))).sum::<i32>();
-                let more = inventory.craft.iter().chain(&inventory.ender_chest);
-                own + more.map(of).sum::<i32>() + of(inventory.carried())
-            });
-        }
-        let lying = on(&mut self.server, WorldId(0), |w| {
-            let items = w.entities().all_items();
-            items.map(|(_, i)| of(&i.stack)).sum::<i32>()
-        });
-        all + lying
-    }
-
     fn result(&mut self) -> i32 {
         self.inventory(PLAYER, |i| {
             soulshale_game::menu::MenuSlots::item(i, 0).count
         })
     }
 
-    fn sends(&mut self, other: bool, packet: ServerboundPlay) {
-        let line = if other { &self.other } else { &self.player };
-        assert!(line.try_send(Inbound { seq: 0, packet }));
-        self.server.step_once();
-    }
-
-    /// A player clicks a slot of its open menu.
-    fn clicks(&mut self, other: bool, slot: i16) {
-        let player = if other { OTHER } else { PLAYER };
-        let container_id = self.inventory(player, |i| {
-            i.container.as_ref().map_or(0, |m| m.state.container_id)
-        });
-        let click = ContainerClick {
-            container_id,
-            state_id: 0,
-            slot,
-            button: 0,
-            input: ContainerInput::Pickup,
-            changed: Vec::new(),
-            carried: HashedStack { item: None },
-        };
-        self.sends(other, ServerboundPlay::ContainerClick(Box::new(click)));
-    }
-
-    fn closes(&mut self) {
-        let container_id = self.inventory(PLAYER, |i| {
-            i.container.as_ref().map_or(0, |m| m.state.container_id)
-        });
-        let close = ContainerClose { container_id };
-        self.sends(false, ServerboundPlay::ContainerClose(close));
-    }
-
-    fn command(&mut self, line: &str) {
-        types(&mut self.server, &self.player, line);
-    }
-
     /// The plugin acted and took `took` of the 8 diamonds; the others are in the world, once.
-    fn took(&mut self, took: u32) {
+    fn took_of_8(&mut self, took: u32) {
         self.server.step_once();
         assert_eq!(*ACT.lock().unwrap(), None, "the event came");
         assert_eq!(*TOOK.lock().unwrap(), took);
         assert_eq!(self.count(ids::DIAMOND.0), 8 - i32::try_from(took).unwrap());
-    }
-
-    fn ends(self) {
-        self.server.shutdown();
-        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -310,7 +211,7 @@ fn a_waiting_write_counts_under_every_name_of_its_slot() {
     ) {
         return;
     }
-    let mut test = Test::new("whole-player-names");
+    let mut test = Test::new("whole-player-names", entry);
     for how in [How::NamesThenAll, How::AllThenNames, How::CursorThenAll] {
         test.fill();
         test.inventory(PLAYER, |inventory| {
@@ -319,7 +220,7 @@ fn a_waiting_write_counts_under_every_name_of_its_slot() {
         });
         plan("consume", how);
         use_item(&mut test.server, &test.player, Use::Finish);
-        test.took(8);
+        test.took_of_8(8);
     }
     test.ends();
 }
@@ -334,7 +235,7 @@ fn an_open_ender_chest_shows_what_a_plugin_takes() {
     ) {
         return;
     }
-    let mut test = Test::new("whole-player-ender-chest");
+    let mut test = Test::new("whole-player-ender-chest", entry);
     for (other, event, how, took) in [
         (false, "click", How::NamesThenAll, 8),
         (false, "click", How::AllThenNames, 8),
@@ -349,7 +250,7 @@ fn an_open_ender_chest_shows_what_a_plugin_takes() {
             test.command("take");
         }
         test.clicks(other, 3);
-        test.took(took);
+        test.took_of_8(took);
         let menu = MENUS.lock().unwrap().pop().unwrap();
         assert_eq!(menu.as_deref(), Some("minecraft:generic_9x3"));
     }
@@ -363,7 +264,7 @@ fn another_open_menu_gives_nothing_back() {
     if !own_process::is_own(module_path!(), "another_open_menu_gives_nothing_back") {
         return;
     }
-    let mut test = Test::new("whole-player-menu");
+    let mut test = Test::new("whole-player-menu", entry);
     for (event, how) in [
         ("command", How::All),
         ("click", How::All),
@@ -382,7 +283,7 @@ fn another_open_menu_gives_nothing_back() {
             _ => {}
         }
         test.closes();
-        test.took(8);
+        test.took_of_8(8);
         let menu = MENUS.lock().unwrap().pop().unwrap();
         assert_eq!(menu.as_deref(), Some("minecraft:generic_9x1"), "{event}");
     }
@@ -390,7 +291,7 @@ fn another_open_menu_gives_nothing_back() {
     test.fill();
     plan("command", How::All);
     test.command("take");
-    test.took(8);
+    test.took_of_8(8);
     assert_eq!(MENUS.lock().unwrap().pop(), Some(None));
     test.ends();
 }
@@ -402,7 +303,7 @@ fn the_crafting_result_goes_with_its_grid() {
     if !own_process::is_own(module_path!(), "the_crafting_result_goes_with_its_grid") {
         return;
     }
-    let mut test = Test::new("whole-player-grid");
+    let mut test = Test::new("whole-player-grid", entry);
     test.command("recipe");
     test.command("grid");
     assert_eq!((test.count(ids::OAK_LOG.0), test.result()), (1, 4));
@@ -424,7 +325,7 @@ fn the_crafting_result_goes_with_its_grid() {
     });
     plan("click", How::All);
     test.clicks(false, 0);
-    test.took(8);
+    test.took_of_8(8);
     assert_eq!(
         (test.count(ids::OAK_LOG.0), test.count(ids::OAK_PLANKS.0)),
         (0, 4)

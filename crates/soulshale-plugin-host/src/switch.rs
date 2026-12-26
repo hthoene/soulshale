@@ -137,8 +137,10 @@ impl Plugin {
         }
     }
 
-    /// The plugin's `disable` on the global owner, also of a plugin that takes no calls.
+    /// The plugin's `disable` on the global owner while the server runs, also of a plugin that
+    /// takes no calls. The server waits for its end, and the console names what it waits for.
     pub(crate) fn call_disable(&self, worlds: &mut dyn GlobalWorlds) {
+        let _told = self.tell_while_disabled();
         self.call_disable_in(worlds, |disable| disable());
     }
 

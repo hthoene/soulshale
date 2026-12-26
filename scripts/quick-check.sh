@@ -384,6 +384,8 @@ fmt_log=$(mktemp)
     step python3 scripts/provenance.py headers
     step bash scripts/names.sh
     step bash scripts/release-guard.sh
+    step bash scripts/release/wasm-tool-tag.sh --test
+    step bash scripts/release/wasm-tool-tag.sh --check
     # shellcheck disable=SC2086
     step python3 scripts/ci-lint.py ${QUICK_CHECK_BASE:+--since $QUICK_CHECK_BASE}
     # shellcheck disable=SC2086
