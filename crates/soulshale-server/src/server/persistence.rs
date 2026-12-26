@@ -11,11 +11,20 @@ use soulshale_plugin_host::api::{Error, Result as ApiResult};
 
 use super::super::world_thread::WorldThread;
 use super::{LentWorlds, WorldId, Worlds};
+use crate::server::save::Taken;
 use crate::server::{Route, Routes};
 use crate::world::ServerWorld;
 
 mod leaving;
 pub(in crate::server) use leaving::Unloads;
+
+/// How a joint cut ended.
+#[derive(Clone, Copy)]
+pub(crate) struct CutEnd {
+    pub(crate) on_disk: bool,
+    /// It is on the disk with everything: a cut goes on without what cannot be saved.
+    pub(crate) whole: bool,
+}
 
 fn denied(why: &'static str) -> Error {
     Error::new(status::DENIED, why)
@@ -194,31 +203,28 @@ impl LentWorlds<'_> {
     /// Hands the cut of [`LentWorlds::begin_group`] to the writer, which publishes it once its
     /// records are encoded and tells `done`. Until then the fence keeps later records out of it.
     /// `first`: a dimension whose files come first, and who is told once they are written.
-    /// `done` gets whether the cut is on the disk, and whether as a whole: it goes on without what
-    /// cannot be saved.
     pub(crate) fn publish_group(
         &mut self,
         begun: &[WorldId],
         first: Option<soulshale_storage::journal::First>,
-        done: impl FnOnce(bool, bool) + Send + 'static,
+        done: impl FnOnce(CutEnd) + Send + 'static,
     ) {
         let fence = Arc::clone(&self.server.factory.save_fence);
         fence.hold();
-        let (drained, encoded) = (Arc::clone(&fence), Arc::clone(&fence));
+        let drained = Arc::clone(&fence);
         let writer = self.global.world.level.writer();
         let health = writer.health().clone();
-        let taken = crate::server::save::Taken::now(&self.global, begun);
+        let taken = Taken::now(&self.global, begun);
         writer.publish_when(
             move || drained.drained(),
             move || fence.release(),
             first,
-            move |ok| {
-                let encoded = !encoded.take_failed();
-                let whole = ok && encoded && health.unwritten() == 0;
+            move |encoded, on_disk| {
+                let whole = on_disk && encoded && health.unwritten() == 0;
                 if whole {
                     taken.is_saved();
                 }
-                done(ok, whole);
+                done(CutEnd { on_disk, whole });
             },
         );
         self.finish_group(begun);
@@ -258,8 +264,8 @@ impl LentWorlds<'_> {
                 let _ = told.send(ok);
             }),
         });
-        self.publish_group(&begun, first, move |ok, _| {
-            let _ = send.send(ok);
+        self.publish_group(&begun, first, move |end| {
+            let _ = send.send(end.on_disk);
         });
         self.wait_for_fence();
         if wait.recv() == Ok(true) {
@@ -278,7 +284,8 @@ impl LentWorlds<'_> {
         }
     }
 
-    /// Waits until the previous cut's records are taken (see [`LentWorlds::begin_group`]).
+    /// Waits until the previous cut's records are taken (see [`LentWorlds::begin_group`]) and has
+    /// the worlds take back what it could not save.
     pub(crate) fn wait_for_fence(&mut self) {
         for id in self.server.loaded_worlds() {
             if let Some(world) = self.world(id.index()) {
@@ -431,7 +438,7 @@ impl LentWorlds<'_> {
         if flush && !unloading {
             self.check_joint()?;
         }
-        let taken = crate::server::save::Taken::now(&global, &[id]);
+        let taken = Taken::now(&global, &[id]);
         let world = self.world(id.index()).ok_or_else(not_loaded)?;
         let data_errors = world.data.writes.failures();
         let level_errors = level.level_writes.failures();

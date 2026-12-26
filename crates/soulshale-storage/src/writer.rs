@@ -328,20 +328,21 @@ impl FileWriter {
     /// [`FileWriter::publish`] of a cut whose records are still being encoded: until `drained`
     /// holds, the records queued with [`FileWriter::submit_record`] run in this group ahead of
     /// every job queued after this call. Then `complete` runs, after which
-    /// records go to the next group again, and the group closes. `first`: a dimension whose
+    /// records go to the next group again, and the group closes; `done` gets what `complete`
+    /// returned and whether the group is on the disk. `first`: a dimension whose
     /// files are written before the others', and who is told then.
-    pub fn publish_when(
+    pub fn publish_when<T>(
         &self,
         drained: impl Fn() -> bool + Send + 'static,
-        complete: impl FnOnce() + Send + 'static,
+        complete: impl FnOnce() -> T + Send + 'static,
         first: Option<crate::journal::First>,
-        done: impl FnOnce(bool) + Send + 'static,
+        done: impl FnOnce(T, bool) + Send + 'static,
     ) {
         let sequence = self.journal().map_or(0, |j| j.sequence());
         let writer = self.clone();
         let finish = Box::new(move || {
-            complete();
-            done(writer.close_group(sequence, first));
+            let completed = complete();
+            done(completed, writer.close_group(sequence, first));
         });
         // No lock: the writer thread alone decides which records join the cut, in queue order.
         if let Err(mpsc::SendError(job)) = self.jobs.send(Job::Cut(Box::new(drained), finish)) {
@@ -648,7 +649,7 @@ mod tests {
             move || ready.load(Ordering::SeqCst),
             || {},
             None,
-            move |ok| {
+            move |(), ok| {
                 assert!(ok);
                 publish();
             },

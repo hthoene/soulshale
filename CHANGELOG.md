@@ -120,6 +120,8 @@ version shows its section.
 - **Plugins that manage worlds can offer the generators of other plugins** (`World::generators`), give
   a new world's spawn a pitch (`NewWorld::spawn_pitch`) and show when a world was last saved as a whole
   (`World::last_save`; plugin ABI `soulshale.worlds` 1.34). Players are saved separately.
+- **A plugin that asks for a save (`Player::save_soon`) no longer hears that everything is on the disk
+  while a chunk could not be saved.** That could happen when two saves followed each other closely.
 - **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
   `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
 - **A plugin can no longer trim a world of its own generator that had another generator before:** its

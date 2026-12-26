@@ -169,10 +169,11 @@ impl World {
     }
 
     /// The time of its last save that is on the disk as a whole, in milliseconds since the Unix
-    /// epoch; `None` for none since it was loaded. What its chunks and entities were then survives a crash of the server. A save that
-    /// still runs or failed does not count, and without changes the server does not save again, so
-    /// an old time does not mean that changes are missing. Players are saved separately
-    /// ([`event::PlayersSaved`](crate::event::PlayersSaved)). Since `soulshale.worlds` 1.34.
+    /// epoch; `None` for none since it was loaded. What its chunks and entities were then survives
+    /// a crash of the server. A save that still runs or failed does not count, and without changes
+    /// the server does not save again, so an old time does not mean that changes are missing.
+    /// Players are saved separately ([`event::PlayersSaved`](crate::event::PlayersSaved)). Since
+    /// `soulshale.worlds` 1.34.
     pub fn last_save(&self) -> Result<Option<i64>> {
         let millis = raw::worlds::last_save(self.0)?;
         Ok(Some(millis).filter(|&millis| millis > 0))

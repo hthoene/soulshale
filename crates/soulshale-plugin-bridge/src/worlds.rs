@@ -342,11 +342,11 @@ impl WorldsGlobal for Services {
     }
 
     fn generators(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&GeneratorEntry)) -> Result<()> {
-        for (name, plugin) in global(self)?.plugin().plugins.generators() {
+        for (name, generator) in global(self)?.plugin().plugins.generators() {
             let name = format!("plugin:{name}");
             out(&GeneratorEntry {
                 size: soulshale_abi::size_of::<GeneratorEntry>(),
-                plugin: Str::new(&plugin),
+                plugin: Str::new(generator.plugin()),
                 name: Str::new(&name),
             });
         }

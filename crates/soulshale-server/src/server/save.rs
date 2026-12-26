@@ -83,7 +83,7 @@ fn written(ok: bool) -> Result<(), NotSaved> {
     if ok { Ok(()) } else { Err(NotSaved::Failed) }
 }
 
-/// The worlds a save took and when, for [`soulshale_server_state::dimensions::Dimensions::last_save`].
+/// The worlds a save took and when, for [`crate::dimensions::Dimensions::last_save`].
 pub(super) struct Taken {
     dimensions: crate::dimensions::Dimensions,
     worlds: Vec<(WorldId, u32)>,
@@ -94,14 +94,15 @@ impl Taken {
     /// A save takes `worlds` now.
     pub(super) fn now(global: &Global, worlds: &[WorldId]) -> Self {
         let dimensions = global.world.dimensions.clone();
-        let worlds = worlds.iter();
-        let worlds = worlds.filter_map(|&id| Some((id, dimensions.generation(id)?)));
+        let generations = |&id: &WorldId| Some((id, dimensions.generation(id)?));
+        let worlds = worlds.iter().filter_map(generations).collect();
+        let millis = soulshale_platform::time::wall()
+            .duration_since(soulshale_platform::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         Taken {
-            worlds: worlds.collect(),
-            millis: soulshale_platform::time::wall()
-                .duration_since(soulshale_platform::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
             dimensions,
+            worlds,
+            millis,
         }
     }
 
@@ -343,12 +344,12 @@ impl Server {
             let points = Arc::clone(writer.save_points());
             move |whole: bool| points.ended(number, whole && !players.any_waits())
         });
-        worlds.publish_group(&begun, None, move |ok, whole| {
+        worlds.publish_group(&begun, None, move |end| {
             if let Some(answer) = answer {
-                answer(whole);
+                answer(end.whole);
             }
             for save in waiting {
-                (save.done)(written(ok));
+                (save.done)(written(end.on_disk));
             }
         });
         drop(worlds);

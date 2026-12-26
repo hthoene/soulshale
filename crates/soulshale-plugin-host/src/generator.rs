@@ -124,23 +124,17 @@ impl PluginHost {
             .collect()
     }
 
-    /// The names of the registered generators whose plugins run, in registration order, each with
-    /// the id of its plugin.
-    pub fn generators(&self) -> Vec<(String, String)> {
-        let named: Vec<(String, u32)> = self
-            .inner
+    /// The registered generators whose plugins run, by name in registration order.
+    pub fn generators(&self) -> Vec<(String, GeneratorProvider)> {
+        self.inner
             .named_generators
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .map(|(name, local, _)| (name.clone(), *local))
-            .collect();
-        named
-            .into_iter()
-            .filter_map(|(name, local)| {
-                let plugin = self.inner.plugin(local)?;
-                let runs = plugin.takes_calls() && !plugin.removed.load(Ordering::Acquire);
-                runs.then(|| (name, plugin.id().to_owned()))
+            .filter_map(|(name, local, spec)| {
+                let provider = self.provider(*local, *spec)?;
+                let runs = provider.plugin.takes_calls();
+                runs.then(|| (name.clone(), provider))
             })
             .collect()
     }

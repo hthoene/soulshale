@@ -392,12 +392,11 @@ impl Chunks {
         }
     }
 
-    /// Waits until a held [`SaveFence`] is released and starts the jobs it kept back.
+    /// Waits until a held [`SaveFence`] is released and starts the jobs it kept back. Applies what
+    /// is done also when it is not held: the next joint save point has to try the chunks again
+    /// that the previous one could not encode.
     pub fn wait_for_fence(&mut self) {
-        if self.save.fenced() {
-            self.wait_until(|chunks, _| !chunks.save.fenced());
-        }
-        self.save.release_held();
+        self.wait_until(|chunks, _| !chunks.save.fenced());
     }
 
     /// Saves every changed chunk. With `flush` everything is captured now, written and

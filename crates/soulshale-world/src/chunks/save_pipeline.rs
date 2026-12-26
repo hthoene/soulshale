@@ -71,7 +71,7 @@ impl Encoding {
 pub struct SaveFence {
     holding: AtomicBool,
     in_flight: AtomicUsize,
-    /// A chunk could not be encoded since [`SaveFence::take_failed`].
+    /// A chunk could not be encoded since the last [`SaveFence::release`].
     failed: AtomicBool,
     /// The worlds with chunks left out of their saves, how many and why; told to the owner.
     left_out: Mutex<FxHashMap<String, (usize, String)>>,
@@ -100,19 +100,17 @@ impl SaveFence {
     }
 
     /// Lets the worlds start their kept jobs again (after their records may go to the next point).
-    pub fn release(&self) {
+    /// Whether every chunk since the last call could be encoded: read while no job runs, so a
+    /// failure counts for the point its records belong to and for no other.
+    pub fn release(&self) -> bool {
+        let encoded = !self.failed.swap(false, Ordering::AcqRel);
         self.holding.store(false, Ordering::Release);
+        encoded
     }
 
     /// Whether new encode jobs are kept back.
     pub fn holding(&self) -> bool {
         self.holding.load(Ordering::Acquire)
-    }
-
-    /// Whether a chunk could not be encoded since the last call. Known once the records are
-    /// [drained](SaveFence::drained), before the worlds take the job's result.
-    pub fn take_failed(&self) -> bool {
-        self.failed.swap(false, Ordering::AcqRel)
     }
 
     /// Whether every started encode job has submitted its records.

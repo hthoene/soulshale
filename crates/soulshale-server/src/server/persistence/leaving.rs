@@ -467,6 +467,7 @@ impl LentWorlds<'_> {
         }
         let global = Arc::clone(&self.global);
         global.world.level.save_with_cut();
+        self.wait_for_fence();
         let (begun, ready) = self.cut_worlds(|_| true);
         if ready.is_err() {
             self.finish_group(&begun);
@@ -476,9 +477,9 @@ impl LentWorlds<'_> {
             return Err(denied(NO_JOINT_SAVE));
         }
         let (senders, cuts): (Vec<_>, Vec<_>) = (0..count).map(|_| mpsc::channel()).unzip();
-        self.publish_group(&begun, None, move |ok, _| {
+        self.publish_group(&begun, None, move |end| {
             for sender in senders {
-                let _ = sender.send(ok);
+                let _ = sender.send(end.on_disk);
             }
         });
         self.server.pending_world_saves.clear();
