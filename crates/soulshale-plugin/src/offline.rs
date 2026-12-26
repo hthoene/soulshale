@@ -187,7 +187,10 @@ impl OfflinePlayer {
         self.set_on(access_list::OPERATOR, op, "")
     }
 
-    /// Whether it is on the whitelist.
+    /// Whether the whitelist lets it in (`PlayerList.isWhiteListed`): also `true` for operators, and
+    /// for everybody while the whitelist is off, so it does not tell whether the whitelist is on
+    /// ([`server::whitelist_on`]) or who is on it ([`OfflinePlayer::whitelisted`]). For whether the
+    /// player could join, bans included: [`OfflinePlayer::may_join`].
     pub fn is_whitelisted(self) -> Result<bool> {
         self.on(access_list::WHITELIST)
     }
@@ -200,6 +203,14 @@ impl OfflinePlayer {
     /// Whether it is banned now; a ban that is over does not count.
     pub fn is_banned(self) -> Result<bool> {
         self.on(access_list::BAN)
+    }
+
+    /// Whether the server's lists let it join now, as the login decides it: it is not banned (a ban
+    /// that is over does not count, one of an operator does), and the whitelist is off, or it is on
+    /// it or an operator. Says nothing about what else can refuse a login: a ban of its IP address
+    /// ([`server::is_ip_banned`]), the player limit, maintenance and plugins.
+    pub fn may_join(self) -> Result<bool> {
+        Ok(!self.is_banned()? && self.is_whitelisted()?)
     }
 
     /// Bans it for good with a reason (empty: none). An online player is kicked. A ban with an
