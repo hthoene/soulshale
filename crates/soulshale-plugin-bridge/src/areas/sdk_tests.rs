@@ -199,7 +199,7 @@ fn raw_nbt(ctx: &Ctx<'_>) -> Result<()> {
     let area = || ctx.world(WORLD).copy_area(AROUND, AreaCopy::new());
     let chest = Feature::configured("minecraft:bonus_chest");
     let raw = area()?.feature_raw(&chest, CHEST, 1)?;
-    assert!(!raw.block_entities.is_empty());
+    assert_ne!(raw.block_entities.len(), 0);
     let plan = area()?.feature(&chest, CHEST, 1)?;
     let decoded = raw.decode()?;
     assert_eq!(decoded.block_entities.len(), 1);

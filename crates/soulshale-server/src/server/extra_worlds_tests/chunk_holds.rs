@@ -151,7 +151,7 @@ fn copies_of_held_chunks(server: &mut Server, world: World) {
         if held(server) == Some(1) {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        soulshale_platform::thread::sleep(std::time::Duration::from_millis(5));
     }
     panic!("holds are left: {:?}", held(server));
 }
