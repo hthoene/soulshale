@@ -411,6 +411,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
+- **`/save-all flush` waits less for light.** Only the chunks whose light is still being computed wait
+  for it, all others are saved at once.
 
 ## 0.1.0-beta.40
 

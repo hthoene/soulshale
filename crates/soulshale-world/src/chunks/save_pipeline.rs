@@ -159,8 +159,8 @@ fn run_waiting(waiting: &Waiting) {
 struct SaveRound {
     pending: VecDeque<ChunkPos>,
     waiters: Vec<SavedCallback>,
-    /// The light of blocks changed before is still computed: the round captures nothing and
-    /// does not end before it is applied ([`super::Chunks::save_with_light`]).
+    /// The light of blocks changed before is still computed: the round captures no chunk it
+    /// reaches and does not end before it is applied ([`super::Chunks::save_with_light`]).
     light: bool,
     /// Somebody waits for the round (`save-all flush`): it takes more of each tick, and its
     /// encode jobs run before generation.
@@ -410,6 +410,13 @@ impl SavePipeline {
         self.round.as_mut()?.pending.pop_front()
     }
 
+    /// Returns chunks taken by [`SavePipeline::next_in_round`] that cannot be captured yet.
+    pub(super) fn put_back(&mut self, chunks: Vec<ChunkPos>) {
+        if let Some(round) = &mut self.round {
+            round.pending.extend(chunks);
+        }
+    }
+
     /// Lets the running round end soon ([`SaveRound::prompt`]).
     pub(super) fn hurry(&mut self) {
         if let Some(round) = &mut self.round {
@@ -460,7 +467,9 @@ impl SavePipeline {
             .as_ref()
             .is_some_and(|r| r.pending.is_empty() && !r.light)
             && self.round_jobs == 0;
-        if !sealed && self.prompt() {
+        // Ahead of generation the encode jobs would hold up the light the round waits for, and
+        // the generation steps that light waits for.
+        if !sealed && self.prompt() && !self.awaits_light() {
             self.bring_forward();
         }
         if sealed {

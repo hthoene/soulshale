@@ -95,8 +95,9 @@ impl Chunks {
     }
 
     /// [`Chunks::start_save_round`] that also saves the light of every block changed so far: the
-    /// round begins once the light is computed and applied, which the ticks do not wait for. It
-    /// takes up to half of each tick's remaining time, as somebody waits for it.
+    /// chunks that light can reach are captured once it is computed and applied, which the ticks
+    /// do not wait for, the others at once. The round takes up to half of each tick's remaining
+    /// time and at least [`PROMPT_TIME`], as somebody waits for it.
     pub fn save_with_light(&mut self) {
         self.start_save_round(None);
         self.save.hurry();
@@ -106,7 +107,7 @@ impl Chunks {
         });
     }
 
-    /// Whether the running save round may capture chunks: once the light it waits for is
+    /// Whether the running save round may capture every chunk: once the light it waits for is
     /// applied, the chunks lit again join it.
     fn round_has_light(&mut self, system: &mut system::ChunkSystem) -> bool {
         if !self.save.awaits_light() {
@@ -162,21 +163,27 @@ impl Chunks {
     fn autosave_step_with(&mut self, budget: Duration, system: &mut system::ChunkSystem) {
         if self.save.round_chunks().is_some()
             && self.slots.store.backlog() <= self.settings.save.max_backlog
-            && self.round_has_light(system)
         {
+            let lit = self.round_has_light(system);
             let started = soulshale_platform::time::now();
             let save = &self.settings.save;
             let (budget, min) = if self.save.prompt() {
-                (budget / 2, save.min_chunks_per_tick.max(PROMPT_CHUNKS))
+                (
+                    (budget / 2).max(PROMPT_TIME),
+                    save.min_chunks_per_tick.max(PROMPT_CHUNKS),
+                )
             } else {
                 (budget.min(save.tick_budget), save.min_chunks_per_tick)
             };
             let per_job = self.slots.codec.chunks_per_job().max(1);
             let mut batch = Vec::with_capacity(per_job);
             let (mut captured, mut visited) = (0usize, 0usize);
+            let mut unlit = Vec::new();
             while let Some(pos) = self.save.next_in_round() {
                 visited += 1;
-                if let Some(chunk) = self.capture(pos, system) {
+                if !lit && system.awaited_light_reaches(pos) {
+                    unlit.push(pos);
+                } else if let Some(chunk) = self.capture(pos, system) {
                     batch.push(chunk);
                     captured += 1;
                     // Jobs are queued as they fill, so the budget covers queueing them too.
@@ -189,6 +196,7 @@ impl Chunks {
                 }
             }
             self.save.submit(&batch, true);
+            self.save.put_back(unlit);
         }
         self.save.seal(self.tick);
     }
@@ -532,6 +540,10 @@ pub type Fork<'a> = dyn Fn(usize, &(dyn Fn(usize) + Sync)) + Sync + 'a;
 /// manager may kill a stopping server ten seconds after it asked: the blocks and entities must be
 /// stored long before.
 const LIGHT_WAIT: Duration = Duration::from_secs(2);
+
+/// The least time a round somebody waits for takes of a tick, also of one that is late: with
+/// [`PROMPT_CHUNKS`] alone, saving many chunks on a busy server took dozens of ticks.
+const PROMPT_TIME: Duration = Duration::from_millis(5);
 
 /// Chunks a round somebody waits for captures per tick even when the tick has no time left
 /// (about a third of a millisecond).
