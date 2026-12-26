@@ -245,8 +245,9 @@ pub(crate) fn resolve(
         return Ok((configured, true));
     }
     log::warn!(
-        "World {world} keeps {}, which it was created with; the configured {} only applies to new \
-         worlds (generation.switch = true changes it, with a visible border to the old chunks)",
+        "World {world} keeps {}, which it was created with; the configuration names {}, which only \
+         applies to new worlds (generation.switch = true changes it, with a visible border to the \
+         old chunks)",
         describe(&stored),
         describe(&configured)
     );
