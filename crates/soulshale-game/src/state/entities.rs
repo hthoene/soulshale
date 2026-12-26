@@ -376,9 +376,17 @@ impl Entities {
     }
 
     /// Whether the acting player's inventory here misses its open menu, which its event's site
-    /// holds: its cursor and slots cannot be read.
+    /// holds: its slots cannot be read.
     pub fn menu_out(&self) -> bool {
-        self.acting.as_deref().is_some_and(|a| a.menu_out)
+        self.acting.as_deref().is_some_and(|a| a.menu_out.is_some())
+    }
+
+    /// The open menu that the inventory of the acting player `player` here misses
+    /// ([`Self::menu_out`]).
+    pub fn menu_out_of(&self, player: u128) -> Option<&crate::state::acting::MenuOut> {
+        let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
+        acting.inventory.as_ref()?;
+        acting.menu_out.as_ref()
     }
 
     /// Whether this is the empty set a level has while a step holds its entities

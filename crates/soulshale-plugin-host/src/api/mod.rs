@@ -316,7 +316,9 @@ impl From<&abi::inventories::Holder> for Subject {
     fn from(holder: &abi::inventories::Holder) -> Subject {
         use abi::inventories::holder;
         match holder.kind {
-            holder::ENTITY | holder::MENU | holder::OWN_MENU => Subject::Entity(holder.entity),
+            holder::ENTITY | holder::MENU | holder::OWN_MENU | holder::PLAYER => {
+                Subject::Entity(holder.entity)
+            }
             holder::BLOCK | holder::BLOCK_ENTITY => Subject::Block(holder.world, holder.pos),
             _ => Subject::Any,
         }
@@ -420,6 +422,20 @@ pub trait Owned {
     /// The stamp of an item stack's contents, as [`Self::stamp`] gives a slot holding it;
     /// `None` when this world cannot tell.
     fn stack_stamp(&self, _stack: abi::ItemStack) -> Option<u64> {
+        None
+    }
+    /// A new handle of a stack of `count` of the item of id `item` without component changes, for
+    /// a reader of a slot that a queued write by item and count changes.
+    fn content_stack(&self, _item: u32, _count: i32) -> Result<abi::ItemStack> {
+        Err(Error::unsupported())
+    }
+    /// The item id and the count of a stack; `None` when this world cannot tell.
+    fn stack_content(&self, _stack: abi::ItemStack) -> Option<(u32, i32)> {
+        None
+    }
+    /// The slot of a player that the slot `slot` of the open menu of `player` shows, as `/item`
+    /// numbers it; `None` for a slot of the menu's own or of a block.
+    fn menu_place(&self, _player: Uuid, _slot: u32) -> Option<(u128, u32)> {
         None
     }
     /// What a write takes with `take`: the items, blocks and the entity type an entity is or

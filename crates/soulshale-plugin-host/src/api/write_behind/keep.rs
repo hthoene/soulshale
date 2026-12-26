@@ -106,11 +106,17 @@ impl KeptStack {
     /// there, which is released.
     pub fn replace_reader(&self, slot: &mut abi::ItemStack) -> Result<()> {
         let copy = self.copy_for_reader()?;
-        if *slot != abi::item_stack::EMPTY {
-            let _ = ItemsGlobal::release(self.server.api(), &Caller::server(), *slot);
-        }
+        self.release_reader(slot);
         *slot = copy;
         Ok(())
+    }
+
+    /// Releases the handle the world gave a reader in `slot`.
+    pub fn release_reader(&self, slot: &mut abi::ItemStack) {
+        let given = std::mem::replace(slot, abi::item_stack::EMPTY);
+        if given != abi::item_stack::EMPTY {
+            let _ = ItemsGlobal::release(self.server.api(), &Caller::server(), given);
+        }
     }
 }
 

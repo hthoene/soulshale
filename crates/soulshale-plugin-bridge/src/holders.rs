@@ -19,11 +19,10 @@ use soulshale_plugin_host::api::{Error, Result};
 use soulshale_world::entity::EntityId;
 
 use super::items::Stacks;
-use super::{PluginWorld, ReadWorld, inventories};
+use super::player_slots::PlayerSlots;
+use super::{PluginWorld, ReadWorld, inventories, player_slots};
 use soulshale_command_exec::items::{self as slot_items, EntitySlot};
 
-/// A player's inventory as Vanilla's `Inventory` numbers it: 36 items, 4 armour, the offhand.
-const PLAYER_SLOTS: usize = 41;
 /// The most offers of a merchant a plugin sets.
 const MAX_OFFERS: usize = 1024;
 
@@ -92,7 +91,7 @@ pub(super) fn size(w: &impl ReadWorld, stacks: &Stacks, h: &Holder) -> Result<us
         holder::ENTITY => {
             let entities = w.entities()?;
             match entity(entities, h.entity)? {
-                EntityHolder::Player(_) => PLAYER_SLOTS,
+                EntityHolder::Player(_) => player_slots::INVENTORY,
                 EntityHolder::Container(id) => entity_items(entities, id).len(),
             }
         }
@@ -102,6 +101,10 @@ pub(super) fn size(w: &impl ReadWorld, stacks: &Stacks, h: &Holder) -> Result<us
         holder::MENU => menu::open_menu_size(w.entities()?, player(w.entities()?, h.entity)?)
             .ok_or_else(|| Error::not_found("no such player in this world"))?,
         holder::OWN_MENU => own_menu(w.entities()?, h)?.slot_count(),
+        holder::PLAYER => {
+            player_slots::inventory(w.entities()?, h.entity)?;
+            player_slots::SLOTS
+        }
         _ => return Err(Error::invalid("unknown holder kind")),
     })
 }
@@ -170,6 +173,10 @@ pub(super) fn read(
         holder::OWN_MENU => {
             let inventory = own_menu(w.entities()?, h)?;
             slots.map(|i| inventory.item(i).clone()).collect()
+        }
+        holder::PLAYER => {
+            let (_, inventory) = player_slots::inventory(w.entities()?, h.entity)?;
+            PlayerSlots::from(inventory).stacks(slots)?
         }
         _ => {
             let (level, entities) = (w.level()?, w.entities()?);
@@ -359,6 +366,7 @@ pub(super) fn write(
                 ContainerRef::Entity(id).set_slots(w.0.level_mut(), slots.start, new);
             }
         },
+        holder::PLAYER => player_slots::write(w, h.entity, slots.start, new)?,
         holder::CONTAINER => {
             let shared = stacks.containers.called(h.container)?;
             for (i, mut stack) in slots.zip(new) {
@@ -641,4 +649,71 @@ fn slot_contents_carry_plain_stacks_without_handles() {
         stack: item_stack::EMPTY,
     };
     assert!(content_stacks(&stacks, &[unknown]).is_err());
+}
+
+#[test]
+fn pick_writes_only_the_pickers_cursor_and_crafting_inputs() {
+    use soulshale_base::Vec3;
+    use soulshale_data::item::ids::{COAL, DIAMOND};
+    use soulshale_game::hooks::{DamageWorld, HookWorld};
+    use soulshale_game::player::PlayerData;
+    use soulshale_plugin_host::api::{InventoriesRead, InventoriesWrite};
+    use soulshale_protocol::text::Component;
+    use soulshale_world::entity::Rotation;
+
+    let mut level = crate::test_level::flat_level();
+    let ids = std::sync::Arc::clone(level.network_ids_arc());
+    let [_, second] = [1, 2].map(|uuid| {
+        level.entities.spawn_player(
+            &ids,
+            uuid,
+            Vec3::ZERO,
+            Rotation::default(),
+            PlayerData::placeholder(),
+        )
+    });
+    let stacks = Stacks::default();
+    let coal = ItemStack::new(COAL.0, 2);
+    let diamonds = ItemStack::new(DIAMOND.0, 3);
+    let cursor = stacks.insert(coal.clone()).expect("cursor");
+    let input = stacks.insert(diamonds.clone()).expect("input");
+    let picker = Uuid::from_u128(1);
+    let other = Uuid::from_u128(2);
+    {
+        let mut view = crate::LevelView::new(HookWorld::NONE, 0, 0, &stacks);
+        view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
+        view.picker = Some(1);
+        view.set_menu_cursor(picker, cursor).expect("set cursor");
+        view.set_menu_slot(picker, 1, input).expect("set input");
+        assert!(view.set_menu_cursor(other, cursor).is_err());
+        assert!(view.set_menu_slot(other, 1, input).is_err());
+        for slot in [0, 5, 36] {
+            assert!(view.set_menu_slot(picker, slot, input).is_err());
+        }
+        for slot in [
+            "horse.chest",
+            "horse.0",
+            "player.cursor",
+            "player.crafting.0",
+        ] {
+            assert!(view.set_slot(picker, slot, input).is_err());
+        }
+        let held = view.menu_cursor(picker).expect("read cursor");
+        let grid = view.menu_slot(picker, 1).expect("read input");
+        assert_eq!(stacks.get(held).expect("held"), coal);
+        assert_eq!(stacks.get(grid).expect("grid"), diamonds);
+    }
+    menu::open_plugin(
+        &mut level,
+        second,
+        menu::MenuKind::Hopper,
+        Component::text("Test"),
+        vec![],
+    )
+    .expect("open menu");
+    let mut view = crate::LevelView::new(HookWorld::NONE, 0, 0, &stacks);
+    view.damage = Some(DamageWorld::Split(None, &mut *level.entities));
+    view.picker = Some(2);
+    assert!(view.set_menu_cursor(other, cursor).is_err());
+    assert!(view.set_menu_slot(other, 1, input).is_err());
 }

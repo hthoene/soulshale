@@ -372,9 +372,10 @@ impl<'a> PlayContext<'a> {
     }
 
     fn with_inventory<R>(&mut self, f: impl FnOnce(&mut dyn PlayLevel) -> R) -> R {
-        let lent = self.level.level_mut().is_some_and(|level| {
-            crate::hooks::acting::lend_inventory(self.inventory, level, false)
-        });
+        let lent = self
+            .level
+            .level_mut()
+            .is_some_and(|level| crate::hooks::acting::lend_inventory(self.inventory, level, None));
         let result = f(self.level);
         if lent && let Some(level) = self.level.level_mut() {
             crate::hooks::acting::return_inventory(self.inventory, level);

@@ -72,6 +72,21 @@ fn held_stack_stamp(stacks: &crate::Stacks, handle: soulshale_abi::ItemStack) ->
     stacks.with(handle, |s| item_stamp(s)).ok()
 }
 
+/// A new handle of `count` of the item of id `item`.
+fn content_stack(
+    stacks: &crate::Stacks,
+    item: u32,
+    count: i32,
+) -> soulshale_plugin_host::api::Result<soulshale_abi::ItemStack> {
+    let content = SlotContent {
+        item,
+        count,
+        stack: soulshale_abi::item_stack::EMPTY,
+    };
+    let stack = crate::holders::content_stacks(stacks, &[content])?.pop();
+    stacks.insert(stack.unwrap_or_default())
+}
+
 /// The stamp of a slot that holds `stack`.
 pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
     soulshale_plugin_host::stamp::keyed(stack)
@@ -216,6 +231,26 @@ impl Owned for PluginWorld<'_> {
 
     fn carried(&self, take: &Take) -> Option<Vec<Carried>> {
         crate::copies::taken(self, &self.1.plugin().item_stacks, take)
+    }
+
+    fn content_stack(
+        &self,
+        item: u32,
+        count: i32,
+    ) -> soulshale_plugin_host::api::Result<soulshale_abi::ItemStack> {
+        content_stack(&self.1.plugin().item_stacks, item, count)
+    }
+
+    fn stack_content(&self, stack: soulshale_abi::ItemStack) -> Option<(u32, i32)> {
+        self.1
+            .plugin()
+            .item_stacks
+            .with(stack, |s| (u32::from(s.item), s.count))
+            .ok()
+    }
+
+    fn menu_place(&self, player: soulshale_abi::Uuid, slot: u32) -> Option<(u128, u32)> {
+        crate::player_slots::menu_place(self, player, slot)
     }
 
     fn carried_by(&self, content: &SlotContent) -> Vec<Carried> {
@@ -465,6 +500,24 @@ impl Owned for LevelView<'_> {
 
     fn carried(&self, take: &Take) -> Option<Vec<Carried>> {
         crate::copies::taken(self, self.stacks, take)
+    }
+
+    fn content_stack(
+        &self,
+        item: u32,
+        count: i32,
+    ) -> soulshale_plugin_host::api::Result<soulshale_abi::ItemStack> {
+        content_stack(self.stacks, item, count)
+    }
+
+    fn stack_content(&self, stack: soulshale_abi::ItemStack) -> Option<(u32, i32)> {
+        self.stacks
+            .with(stack, |s| (u32::from(s.item), s.count))
+            .ok()
+    }
+
+    fn menu_place(&self, player: soulshale_abi::Uuid, slot: u32) -> Option<(u128, u32)> {
+        crate::player_slots::menu_place(self, player, slot)
     }
 
     fn carried_by(&self, content: &SlotContent) -> Vec<Carried> {

@@ -123,6 +123,7 @@ pub mod player_data;
 mod player_events;
 mod player_profile;
 mod player_props;
+mod player_slots;
 mod player_views;
 mod players;
 pub mod plugin_run;

@@ -1183,6 +1183,9 @@ mod structure_event_tests;
 #[path = "extra_worlds_tests/used_items.rs"]
 mod used_items;
 
+#[path = "extra_worlds_tests/whole_players.rs"]
+mod whole_players;
+
 #[path = "extra_worlds_tests/unload_events.rs"]
 mod unload_events;
 

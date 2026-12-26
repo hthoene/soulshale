@@ -262,7 +262,10 @@ fn try_or_queue(
         }
         let waits = copied.as_ref().is_some_and(|(_, (_, seen, _))| {
             let behind = world.writes_to(subject);
-            behind.is_some_and(|b| seen.iter().any(|(aspect, _)| b.changed(aspect)))
+            behind.is_some_and(|b| {
+                seen.iter()
+                    .any(|(aspect, _)| b.changed(&aspect.clone().resolved(world)))
+            })
         });
         if !waits {
             match f(world) {
