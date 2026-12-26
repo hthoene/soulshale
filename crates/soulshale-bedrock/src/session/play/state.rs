@@ -366,6 +366,10 @@ impl Session {
         self.fuses.clear();
         self.world_gone();
         self.combat_world_reset();
+        if switch {
+            // Another server counts its own map ids.
+            self.maps = super::super::utility::Maps::default();
+        }
         let Some(w) = &mut self.world else {
             return;
         };

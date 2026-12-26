@@ -97,13 +97,17 @@ impl Session {
             .is_some_and(|w| w.game_mode == GameMode::Creative);
         for a in actions {
             let breaking = self.world.as_ref().and_then(|w| w.breaking);
-            let frame = self
-                .world
-                .as_ref()
-                .and_then(|w| w.frames.get(&a.pos).copied());
+            let frame = self.world.as_ref().and_then(|w| w.frames.at(a.pos));
             match a.action {
                 // Hitting a frame block hits the Java item frame.
                 action::START_BREAK if frame.is_some() => self.attack(frame.unwrap_or(0)),
+                // The client removed it; the server tells if it is really gone.
+                action::PREDICT_DESTROY_BLOCK if frame.is_some() => {
+                    if let Some(w) = &mut self.world {
+                        w.breaking = None;
+                    }
+                    self.show_frame(a.pos);
+                }
                 // Hitting a lectern with a book takes the book on Bedrock: the Java lectern
                 // menu's take button (`LecternMenu` button 3) once the menu opens.
                 action::START_BREAK
@@ -198,10 +202,7 @@ impl Session {
                 if let Ok(h) = u8::try_from(hotbar) {
                     self.select_hotbar(h);
                 }
-                let frame = self
-                    .world
-                    .as_ref()
-                    .and_then(|w| w.frames.get(&pos).copied());
+                let frame = self.world.as_ref().and_then(|w| w.frames.at(pos));
                 match action {
                     // A frame block is the Java item frame entity.
                     0 if frame.is_some() => {
@@ -213,7 +214,10 @@ impl Session {
                             using_secondary_action: sneaking,
                         });
                     }
-                    2 if frame.is_some() => self.attack(frame.unwrap_or(0)),
+                    2 if frame.is_some() => {
+                        self.attack(frame.unwrap_or(0));
+                        self.show_frame(pos);
+                    }
                     0 if (0..6).contains(&face) => {
                         self.interacted = true;
                         self.note_use(super::container::Used::Block(pos));

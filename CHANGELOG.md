@@ -536,6 +536,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   still loading at that moment.
 - **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
   Axiom and then moved or turned with it could show its item upside down.
+- **Bedrock players see what is in item frames and glow item frames:** the item or map, turned as on
+  Java. Before, every frame was empty. Walls of up to 512 maps keep their pictures.
 
 ## 0.1.0-beta.40
 

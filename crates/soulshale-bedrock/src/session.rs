@@ -11,6 +11,7 @@ mod config;
 mod container;
 mod dialog;
 mod footing;
+mod frames;
 mod heads;
 mod hud;
 mod inventory;
@@ -287,8 +288,8 @@ struct World {
     input: psb::Input,
     /// The open merchant menu.
     merchant: Option<trade::Merchant>,
-    /// Item frames by block (Java entity ids): uses and hits of the frame block go to them.
-    frames: FxHashMap<[i32; 3], i32>,
+    /// Item frames.
+    frames: frames::Frames,
     /// Lecterns holding a book: hitting one takes the book, as on Bedrock.
     lecterns: FxHashSet<[i32; 3]>,
     /// The entity data state of the own player (it is not in `entities`).
@@ -504,7 +505,7 @@ pub(crate) struct Session {
     world_clocks: Vec<String>,
     equipment: play::Equipment,
     /// The Java maps the client was sent, by map id.
-    maps: FxHashMap<i32, utility::MapCache>,
+    maps: utility::Maps,
     /// The book the client edits.
     book: utility::BookEdit,
     events_tx: mpsc::Sender<Event>,
@@ -629,7 +630,7 @@ impl Session {
             inventory_due: false,
             world_clocks: Vec::new(),
             equipment: play::Equipment::default(),
-            maps: FxHashMap::default(),
+            maps: utility::Maps::default(),
             book: utility::BookEdit::default(),
             events_tx,
             events_rx: Some(events_rx),
@@ -953,7 +954,7 @@ impl Session {
             &bp::update_block(pos, u32::from(e & !crate::data::WATERLOGGED), 0),
         );
         self.send(id::UPDATE_BLOCK, &bp::update_block(pos, water, 1));
-        if self.piston_animating(pos) {
+        if self.piston_animating(pos) || self.show_frame(pos) {
             return;
         }
         // The block actor last sent keeps what only its block entity data had (a sign's text).
@@ -1066,7 +1067,7 @@ impl Session {
             predicted_vehicle: None,
             input: psb::Input::default(),
             merchant: None,
-            frames: FxHashMap::default(),
+            frames: frames::Frames::default(),
             lecterns: FxHashSet::default(),
             me: Entity {
                 kind: Kind::Player,
