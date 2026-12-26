@@ -319,6 +319,8 @@ These apply to the whole server.
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
 | `compression-level` | performance | yes | `"auto"` | `"auto"` | `"auto"` | `"auto"` | `"auto"` | zlib level of compressed packets: 1 (fastest) to 9 (smallest) as in zlib, 10 to 12 smaller still but many times slower (a chunk packet takes about 15 times as long at 10 as at 4). "auto": level 4; while a player's connection is slower than what is sent (a slow upload), its chunk packets get the smallest of the levels 6, 9 and 10 that still compresses at least four times as fast as the connection carries the data, measured per connection: 4 to 10 % fewer bytes, and the CPU never holds the connection up. On weak hardware (`performance.hardware`) level 2 instead of 4. With a single network thread always that level. A chunk packet compressed at a slower level is kept and serves every player. Integer from 1 to 12. Also accepts `"auto"`. Environment: `SOULSHALE_NETWORK__COMPRESSION_LEVEL`. |
+| `tls-cert` | setting | yes | `""` | `""` | `""` | `""` | `""` | Path to a PEM certificate chain (fullchain) for HTTPS plugin web pages on the game port (`subscribe_http`). Relative paths are resolved against the server folder. Both `tls-cert` and `tls-key` must be set to enable TLS; empty disables it. Environment: `SOULSHALE_NETWORK__TLS_CERT`. |
+| `tls-key` | setting | yes | `""` | `""` | `""` | `""` | `""` | Path to the PEM private key matching `tls-cert` for HTTPS plugin web pages on the game port. Relative paths are resolved against the server folder. Empty disables TLS. Environment: `SOULSHALE_NETWORK__TLS_KEY`. |
 
 #### `[proxy]`
 

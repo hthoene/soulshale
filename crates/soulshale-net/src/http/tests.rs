@@ -23,6 +23,7 @@ struct Recorder {
     close: bool,
     plugins: OnceLock<Weak<HttpPlugins>>,
     seen: Mutex<Vec<(String, Vec<u8>)>>,
+    tls: Mutex<Vec<bool>>,
 }
 
 impl Recorder {
@@ -33,11 +34,22 @@ impl Recorder {
             .clone()
     }
 
-    fn note(&self, what: &str, data: &[u8]) {
+    fn tls_flags(&self) -> Vec<bool> {
+        self.tls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn note(&self, what: &str, data: &[u8], tls: bool) {
         self.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((what.to_owned(), data.to_vec()));
+        self.tls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(tls);
     }
 }
 
@@ -47,10 +59,11 @@ impl HttpHandlers for Recorder {
         connection: u64,
         _address: SocketAddr,
         head: &[u8],
+        tls: bool,
         ask: &mut dyn FnMut(u32),
     ) -> Option<HttpTaker> {
         ask(PLUGIN);
-        self.note("Request", head);
+        self.note("Request", head, tls);
         let plugins = self.plugins.get().and_then(Weak::upgrade).expect("plugins");
         if self.answer {
             assert_eq!(plugins.write(PLUGIN, connection, ANSWER), Ok(()));
@@ -71,8 +84,9 @@ impl HttpHandlers for Recorder {
         _connection: u64,
         _address: SocketAddr,
         data: &[u8],
+        tls: bool,
     ) {
-        self.note(&format!("{event:?}"), data);
+        self.note(&format!("{event:?}"), data, tls);
     }
 }
 
@@ -82,7 +96,7 @@ fn start(
     nethernet: Option<HttpSender>,
 ) -> (Network, Arc<HttpPlugins>) {
     let plugins = Arc::new(HttpPlugins::default());
-    let network = start_with(recorder, &plugins, nethernet, 1024);
+    let network = start_with_tls(recorder, &plugins, nethernet, None, 1024);
     plugins.set_wanted(wanted);
     (network, plugins)
 }
@@ -94,12 +108,24 @@ fn start_with(
     nethernet: Option<HttpSender>,
     max: usize,
 ) -> Network {
+    start_with_tls(recorder, plugins, nethernet, None, max)
+}
+
+/// Starts a network of `max` Java connections with `plugins` and optional TLS termination.
+fn start_with_tls(
+    recorder: &Arc<Recorder>,
+    plugins: &Arc<HttpPlugins>,
+    nethernet: Option<HttpSender>,
+    http_tls: Option<super::tls::HttpTls>,
+    max: usize,
+) -> Network {
     let _ = recorder.plugins.set(Arc::downgrade(plugins));
     plugins.install(Arc::<Recorder>::clone(recorder));
     plugins.set_wanted(true);
     let config = NetConfig {
         bind: ([127, 0, 0, 1], 0).into(),
         http: nethernet,
+        http_tls,
         http_plugins: Some(Arc::clone(plugins)),
         max_connections: max,
         status_timeout: Duration::from_millis(500),
@@ -177,6 +203,7 @@ fn a_taken_request_is_answered() {
             ("Closed".to_owned(), Vec::new()),
         ]
     );
+    assert_eq!(recorder.tls_flags(), [false, false, false]);
     assert_eq!(plugins.open(), 0);
     network.shutdown();
 }
@@ -406,4 +433,419 @@ fn wait_for(recorder: &Recorder, n: usize) -> Vec<(String, Vec<u8>)> {
         std::thread::sleep(Duration::from_millis(5));
     }
     recorder.seen()
+}
+
+fn to_pem(label: &str, der: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::with_capacity(der.len().div_ceil(3).saturating_mul(4));
+    for chunk in der.chunks(3) {
+        let a = usize::from(*chunk.first().unwrap_or(&0));
+        let b = usize::from(*chunk.get(1).unwrap_or(&0));
+        let c = usize::from(*chunk.get(2).unwrap_or(&0));
+        let triple = (a << 16) | (b << 8) | c;
+        let idx = |shift: usize| (triple >> shift) & 0x3f;
+        let push = |out: &mut String, i: usize| {
+            if let Some(ch) = TABLE.get(i) {
+                out.push(char::from(*ch));
+            }
+        };
+        push(&mut b64, idx(18));
+        push(&mut b64, idx(12));
+        if chunk.len() > 1 {
+            push(&mut b64, idx(6));
+        } else {
+            b64.push('=');
+        }
+        if chunk.len() > 2 {
+            push(&mut b64, idx(0));
+        } else {
+            b64.push('=');
+        }
+    }
+    let mut out = format!("-----BEGIN {label}-----\n");
+    for line in b64.as_bytes().chunks(64) {
+        if let Ok(text) = std::str::from_utf8(line) {
+            out.push_str(text);
+            out.push('\n');
+        }
+    }
+    out.push_str("-----END ");
+    out.push_str(label);
+    out.push_str("-----\n");
+    out
+}
+
+/// Builds a self-signed TLS acceptor and matching client connector for localhost tests.
+#[allow(
+    deprecated,
+    reason = "newer rustls deprecates the ring provider for lacking post-quantum key exchange"
+)]
+fn test_tls_pair() -> (super::tls::HttpTls, tokio_rustls::TlsConnector) {
+    use tokio_rustls::rustls;
+    use tokio_rustls::rustls::pki_types::CertificateDer;
+    use tokio_rustls::rustls::pki_types::pem::PemObject;
+
+    let pair = rcgen::generate_simple_self_signed(vec!["localhost".into()]).expect("self-signed");
+    let cert_pem = to_pem("CERTIFICATE", pair.cert.der());
+    let key_pem = to_pem("PRIVATE KEY", &pair.signing_key.serialize_der());
+    let server_tls =
+        super::tls::HttpTls::from_pem_slices(cert_pem.as_bytes(), key_pem.as_bytes()).expect("tls");
+    let cert_der = CertificateDer::from_pem_slice(cert_pem.as_bytes()).expect("cert der");
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert_der).expect("add root");
+    let client_cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    (
+        server_tls,
+        tokio_rustls::TlsConnector::from(Arc::new(client_cfg)),
+    )
+}
+
+async fn tls_exchange(
+    addr: SocketAddr,
+    connector: tokio_rustls::TlsConnector,
+    bytes: &[u8],
+) -> Vec<u8> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_rustls::rustls::pki_types::ServerName;
+
+    let tcp = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let name = ServerName::try_from("localhost").expect("server name");
+    let mut tls = connector.connect(name, tcp).await.expect("tls handshake");
+    tls.write_all(bytes).await.expect("send");
+    let mut got = Vec::new();
+    tls.read_to_end(&mut got).await.expect("clean tls eof");
+    got
+}
+
+/// A TLS HTTP request is decrypted, marked with `tls = true` on every event, and answered over TLS.
+#[test]
+fn a_taken_tls_request_is_answered() {
+    let (server_tls, connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        answer: true,
+        close: true,
+        ..Recorder::default()
+    });
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1024);
+    let sent = [HEAD, b"body"].concat();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    let got = rt
+        .block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                tls_exchange(network.local_addr(), connector, &sent),
+            )
+            .await
+        })
+        .expect("timeout");
+    assert_eq!(got, ANSWER);
+    let seen = wait_for(&recorder, 3);
+    assert_eq!(
+        seen,
+        [
+            ("Request".to_owned(), HEAD.to_vec()),
+            ("Data".to_owned(), b"body".to_vec()),
+            ("Closed".to_owned(), Vec::new()),
+        ]
+    );
+    assert_eq!(recorder.tls_flags(), [true, true, true]);
+    assert_eq!(plugins.open(), 0);
+    network.shutdown();
+}
+
+/// A declined TLS request closes cleanly and is never handed to plaintext `NetherNet`.
+#[test]
+fn a_declined_tls_request_closes_without_nethernet() {
+    let (server_tls, connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        answer: true,
+        ..Recorder::default()
+    });
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, Some(tx), Some(server_tls), 1024);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    let got = rt
+        .block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                tls_exchange(network.local_addr(), connector, HEAD),
+            )
+            .await
+        })
+        .expect("timeout");
+    assert_eq!(got, b"");
+    assert!(rx.try_recv().is_err(), "TLS must not go to NetherNet");
+    assert_eq!(recorder.seen().len(), 1);
+    assert_eq!(recorder.tls_flags(), [true]);
+    assert_eq!(plugins.open(), 0);
+    network.shutdown();
+}
+
+/// Without handlers, TLS `ClientHello` is left to Minecraft even when TLS certs are configured.
+#[test]
+fn tls_is_ignored_without_handlers() {
+    let (server_tls, _connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        ..Recorder::default()
+    });
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1024);
+    plugins.set_wanted(false);
+    assert_eq!(
+        exchange(&network, &[0x16, 0x03, 0x01, 0x00, 0x05, 1, 2, 3, 4, 5]),
+        b""
+    );
+    assert_eq!(recorder.seen().len(), 0);
+    network.shutdown();
+}
+
+/// A malformed TLS `ClientHello` closes cleanly and releases its Java connection slot.
+#[test]
+fn invalid_tls_handshake_closes_without_leaking_slots() {
+    let (server_tls, _connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        ..Recorder::default()
+    });
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1);
+    assert_eq!(
+        exchange(
+            &network,
+            &[0x16, 0x03, 0x01, 0x00, 0x05, 0xff, 0xff, 0xff, 0xff, 0xff]
+        ),
+        b""
+    );
+    assert_eq!(recorder.seen().len(), 0);
+    let mut client = std::net::TcpStream::connect(network.local_addr()).expect("connect");
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    client.write_all(STATUS).expect("send");
+    let mut status = [0u8; 256];
+    let n = client.read(&mut status).expect("status");
+    assert!(
+        status
+            .get(..n)
+            .is_some_and(|s| s.windows(9).any(|w| w == b"\"version\"")),
+        "{:?}",
+        status.get(..n)
+    );
+    network.shutdown();
+}
+
+/// Empty, malformed, or mismatched PEM inputs are rejected cleanly.
+#[test]
+fn invalid_or_empty_pem_is_rejected() {
+    let pair_a = rcgen::generate_simple_self_signed(vec!["a.example".into()]).expect("a");
+    let pair_b = rcgen::generate_simple_self_signed(vec!["b.example".into()]).expect("b");
+    let cert_a = to_pem("CERTIFICATE", pair_a.cert.der());
+    let key_a = to_pem("PRIVATE KEY", &pair_a.signing_key.serialize_der());
+    let key_b = to_pem("PRIVATE KEY", &pair_b.signing_key.serialize_der());
+    assert!(super::tls::HttpTls::from_pem_slices(b"", b"").is_err());
+    assert!(super::tls::HttpTls::from_pem_slices(b"not a cert", key_a.as_bytes()).is_err());
+    assert!(super::tls::HttpTls::from_pem_slices(cert_a.as_bytes(), b"not a key").is_err());
+    assert!(super::tls::HttpTls::from_pem_slices(cert_a.as_bytes(), key_b.as_bytes()).is_err());
+}
+
+/// `HttpTls::load_pem` loads valid PEM files from disk and rejects directories or oversized files.
+#[test]
+fn load_pem_reads_files_and_rejects_oversized_or_dir() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("soulshale-net-tls-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let _cleanup = Cleanup(dir.clone());
+
+    let pair = rcgen::generate_simple_self_signed(vec!["localhost".into()]).expect("self-signed");
+    let cert_path = dir.join("fullchain.pem");
+    let key_path = dir.join("privkey.pem");
+    let big_path = dir.join("big.pem");
+    std::fs::write(&cert_path, to_pem("CERTIFICATE", pair.cert.der())).expect("write cert");
+    std::fs::write(
+        &key_path,
+        to_pem("PRIVATE KEY", &pair.signing_key.serialize_der()),
+    )
+    .expect("write key");
+    std::fs::write(&big_path, vec![b'a'; super::tls::MAX_PEM_BYTES + 1]).expect("write big");
+
+    assert!(super::tls::HttpTls::load_pem(&cert_path, &key_path).is_ok());
+    assert!(super::tls::HttpTls::load_pem(&dir, &key_path).is_err());
+    assert!(super::tls::HttpTls::load_pem(&big_path, &key_path).is_err());
+}
+
+/// A stalled shutdown honors both the idle deadline and `drop_plugin` (TLS `close_notify`
+/// loops on pending writes).
+#[tokio::test]
+async fn shutdown_honors_idle_and_drop_plugin() {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct PendingWriter;
+    impl tokio::io::AsyncWrite for PendingWriter {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            Poll::Pending
+        }
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Pending
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    let conn = super::HttpConn::new();
+    let started = std::time::Instant::now();
+    let dropped =
+        super::shutdown_stream(&mut PendingWriter, &conn, Duration::from_millis(80)).await;
+    assert!(!dropped);
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    let conn = Arc::new(super::HttpConn::new());
+    let notifier = Arc::clone(&conn);
+    let wake = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        notifier.out().dropped = true;
+        notifier.wake.notify_one();
+    });
+    let started = std::time::Instant::now();
+    let dropped = super::shutdown_stream(&mut PendingWriter, &conn, Duration::from_secs(10)).await;
+    wake.await.expect("wake task");
+    assert!(dropped);
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+/// An oversized request head over TLS receives 431 before any handler runs.
+#[test]
+fn tls_head_too_long_returns_431() {
+    let (server_tls, connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        ..Recorder::default()
+    });
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1024);
+    let mut long = b"GET /".to_vec();
+    long.resize(super::MAX_HEAD + 100, b'a');
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    let got = rt
+        .block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                tls_exchange(network.local_addr(), connector, &long),
+            )
+            .await
+        })
+        .expect("timeout");
+    assert!(got.starts_with(b"HTTP/1.1 431 "), "{got:?}");
+    assert_eq!(recorder.seen().len(), 0);
+    network.shutdown();
+}
+
+/// A TLS request refused because the taken pool is full closes cleanly without forwarding to
+/// `NetherNet`.
+#[test]
+fn declined_tls_when_taken_pool_full_closes_without_nethernet() {
+    let (server_tls, connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        answer: true,
+        close: true,
+        ..Recorder::default()
+    });
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    let plugins = Arc::new(HttpPlugins::with_room(0));
+    let network = start_with_tls(&recorder, &plugins, Some(tx), Some(server_tls), 1024);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    let got = rt
+        .block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                tls_exchange(network.local_addr(), connector, HEAD),
+            )
+            .await
+        })
+        .expect("timeout");
+    assert_eq!(got, b"");
+    assert!(rx.try_recv().is_err(), "TLS must not go to NetherNet");
+    assert_eq!(recorder.seen().len(), 0);
+    network.shutdown();
+}
+
+/// A lone stalled `0x16` byte closes within the handshake timeout without leaking its Java
+/// connection slot, allowing a subsequent TLS request through.
+#[test]
+fn tls_split_first_byte_and_stalled_handshake() {
+    let (server_tls, connector) = test_tls_pair();
+    let recorder = Arc::new(Recorder {
+        take: true,
+        answer: true,
+        close: true,
+        ..Recorder::default()
+    });
+    let plugins = Arc::new(HttpPlugins::default());
+    let network = start_with_tls(&recorder, &plugins, None, Some(server_tls), 1);
+
+    let started = std::time::Instant::now();
+    assert_eq!(exchange(&network, &[0x16]), b"");
+    assert!(started.elapsed() < Duration::from_millis(950));
+    assert_eq!(recorder.seen().len(), 0);
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt");
+    let got = rt
+        .block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            use tokio_rustls::rustls::pki_types::ServerName;
+
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let tcp = tokio::net::TcpStream::connect(network.local_addr())
+                    .await
+                    .expect("connect");
+                let name = ServerName::try_from("localhost").expect("server name");
+                let mut tls = connector.connect(name, tcp).await.expect("tls handshake");
+                tls.write_all(HEAD).await.expect("send");
+                let mut out = Vec::new();
+                tls.read_to_end(&mut out).await.expect("clean tls eof");
+                out
+            })
+            .await
+        })
+        .expect("timeout");
+    assert_eq!(got, ANSWER);
+    assert_eq!(recorder.tls_flags(), [true, true]);
+    network.shutdown();
 }

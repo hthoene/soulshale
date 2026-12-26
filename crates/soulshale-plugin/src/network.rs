@@ -356,6 +356,13 @@ impl HttpEvent<'_> {
         // SAFETY: the host's bytes are valid during the handler.
         unsafe { self.raw.data.as_slice() }
     }
+
+    /// Whether the connection is encrypted with TLS (HTTPS on the game port).
+    /// Returns `false` against hosts older than `soulshale.network` 1.8.
+    pub fn is_tls(&self) -> bool {
+        self.raw.size >= abi::size_of::<abi::network::HttpEvent>()
+            && (self.raw.flags & abi::network::http_event_flag::TLS) != 0
+    }
 }
 
 type HttpHandler = dyn Fn(&HttpEvent<'_>) -> Result<bool> + Send + Sync;
@@ -416,4 +423,34 @@ pub fn on_http(f: impl Fn(&HttpEvent<'_>) -> Result<bool> + Send + Sync + 'stati
 /// Sends a player a transaction now; its id.
 pub fn send_transaction(player: Uuid) -> Result<i32> {
     raw::network::send_transaction(player)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn raw_event(size: u32, flags: u32) -> abi::network::HttpEvent {
+        abi::network::HttpEvent {
+            size,
+            kind: abi::network::http_event::REQUEST,
+            connection: 1,
+            address: abi::Str::new(""),
+            data: abi::Bytes::new(&[]),
+            flags,
+        }
+    }
+
+    #[test]
+    fn http_event_is_tls_respects_size_and_flag() {
+        let full = abi::size_of::<abi::network::HttpEvent>();
+        let with_flag = raw_event(full, abi::network::http_event_flag::TLS);
+        assert!(HttpEvent { raw: &with_flag }.is_tls());
+
+        let without_flag = raw_event(full, 0);
+        assert!(!HttpEvent { raw: &without_flag }.is_tls());
+
+        let older_size = full.saturating_sub(8);
+        let older = raw_event(older_size, abi::network::http_event_flag::TLS);
+        assert!(!HttpEvent { raw: &older }.is_tls());
+    }
 }
