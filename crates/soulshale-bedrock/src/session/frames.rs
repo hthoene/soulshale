@@ -317,7 +317,7 @@ mod tests {
         s.show_chunk_frames((0, 0));
         assert_eq!(sent(&mut s).1.len(), 1);
         s.show_chunk_frames((1, 0));
-        assert!(sent(&mut s).1.is_empty());
+        assert_eq!(sent(&mut s).1.len(), 0);
         // The second one in the block takes over.
         s.remove_entities(&[10]);
         assert_eq!(sent(&mut s).1.len(), 1);
