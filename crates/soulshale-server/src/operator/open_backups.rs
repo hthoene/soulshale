@@ -16,7 +16,7 @@ use soulshale_data::names::worldgen::chunk_generator;
 use soulshale_platform::time::{Duration, Instant};
 use soulshale_plugin_bridge::{BackupPorts, ChunkPart, StoredBackup};
 use soulshale_plugin_host::api::{Error, Result, may_use_handle};
-use soulshale_storage::backup::{self, Format, OpenBackup, Readers, StoredWorld};
+use soulshale_storage::backup::{self, Format, OpenBackup, ReadError, Readers, StoredWorld};
 use soulshale_storage::{OldChunks, WorldLayout, dimension_dir};
 
 use super::lock;
@@ -52,7 +52,24 @@ struct Entry {
 struct Opening {
     backup: OpenBackup,
     /// The worlds read so far, by dimension.
-    worlds: Mutex<FxHashMap<String, Arc<StoredWorld>>>,
+    worlds: Mutex<FxHashMap<String, CachedWorld>>,
+}
+
+struct CachedWorld {
+    /// The folder as the loaded world recorded it: another one, even of the same path, is a world
+    /// that was loaded later and can have another height or generator.
+    dir: Arc<PathBuf>,
+    stored: Arc<StoredWorld>,
+}
+
+/// A loaded world a backup is asked for.
+struct LoadedWorld {
+    id: WorldId,
+    dir: Arc<PathBuf>,
+    /// The folder of the default world.
+    level: String,
+    /// Where a backup can have it.
+    folders: Vec<PathBuf>,
 }
 
 fn not_open() -> Error {
@@ -64,6 +81,17 @@ fn io_error(e: &io::Error) -> Error {
         io::ErrorKind::NotFound => Error::not_found(e.to_string()),
         _ => Error::new(status::ERROR, e.to_string()),
     }
+}
+
+/// The status of a failed read. A file the backup lists and does not have is damage, so no
+/// [`io::ErrorKind`] becomes `NOT_FOUND` here.
+pub(crate) fn read_error(e: &ReadError) -> Error {
+    let code = match e {
+        ReadError::OldChunksOff(_) => status::UNSUPPORTED,
+        ReadError::NoSpace(_) => status::LIMIT,
+        ReadError::Failed(_) => status::ERROR,
+    };
+    Error::new(code, e.to_string())
 }
 
 /// Closes files the last holder let go of, which can take a while for large ones.
@@ -165,21 +193,39 @@ impl OpenBackups {
 }
 
 impl Frame {
+    /// The world `dimension`, which has to be loaded now.
+    fn loaded_world(&self, dimension: &str) -> Result<LoadedWorld> {
+        let dims = &self.global.world.dimensions;
+        let loaded = dims.world(dimension).and_then(|w| Some((w, dims.dir(w)?)));
+        let Some((id, dir)) = loaded else {
+            return Err(Error::new(
+                status::NOT_LOADED,
+                format!("the world {dimension} is not loaded"),
+            ));
+        };
+        let location = self.operator.backups.location();
+        let (_, level) = location.ok_or_else(Error::wrong_phase)?;
+        let folders = self.backup_folders(id, dimension, &level);
+        Ok(LoadedWorld {
+            id,
+            dir,
+            level,
+            folders,
+        })
+    }
+
     /// The world `dimension` in an open backup, as the server has it loaded now.
     fn stored_world(&self, opening: &Opening, dimension: &str) -> Result<Arc<StoredWorld>> {
-        if let Some(world) = lock(&opening.worlds).get(dimension) {
-            return Ok(Arc::clone(world));
+        let loaded = self.loaded_world(dimension)?;
+        if let Some(cached) = lock(&opening.worlds).get(dimension)
+            && Arc::ptr_eq(&cached.dir, &loaded.dir)
+        {
+            return Ok(Arc::clone(&cached.stored));
         }
+        let (world, dir) = (loaded.id, loaded.dir);
         let dims = &self.global.world.dimensions;
-        let world = dims
-            .world(dimension)
-            .ok_or_else(|| Error::not_found(format!("the world {dimension} is not loaded")))?;
-        let (Some(dir), Some(kind)) = (dims.dir(world), dims.kind(world)) else {
-            return Err(Error::not_found("the world has no files yet"));
-        };
+        let kind = dims.kind(world).ok_or_else(Error::wrong_phase)?;
         let backups = &self.operator.backups;
-        let level = backups.location().map(|(_, level)| PathBuf::from(level));
-        let level = level.ok_or_else(|| Error::not_found("the server still starts"))?;
         let packs = self.global.systems.packs.loaded();
         let info = crate::world_setup::world_info(
             packs.map(|packs| &**packs),
@@ -200,14 +246,17 @@ impl Frame {
         } else {
             OldChunks::default()
         };
-        let folders = self.backup_folders(world, dimension, &level.to_string_lossy());
         let stored = opening
             .backup
-            .world(&info, &folders, &level, old_chunks)
-            .map_err(|e| io_error(&e))?
-            .ok_or_else(|| Error::not_found(format!("the backup does not have {dimension}")))?;
+            .world(&info, &loaded.folders, loaded.level.as_ref(), old_chunks)
+            .map_err(|e| read_error(&e))?
+            .ok_or_else(|| Error::invalid(format!("the backup does not have {dimension}")))?;
         let stored = Arc::new(stored);
-        lock(&opening.worlds).insert(dimension.to_owned(), Arc::clone(&stored));
+        let cached = CachedWorld {
+            dir,
+            stored: Arc::clone(&stored),
+        };
+        lock(&opening.worlds).insert(dimension.to_owned(), cached);
         Ok(stored)
     }
 
@@ -264,14 +313,9 @@ impl BackupPorts for Frame {
         // Only a name the list has: an id never becomes a path.
         let found = backups
             .location()
-            .and_then(|(dir, level)| {
-                backup::list(&dir, &level)
-                    .into_iter()
-                    .find(|b| b.file_name() == id)
-            })
+            .and_then(|(dir, level)| backup::find(&dir, &level, id))
             .ok_or_else(|| Error::not_found(format!("there is no backup {id}")))?;
-        let backup =
-            OpenBackup::open(&found.path, &backups.open.readers).map_err(|e| io_error(&e))?;
+        let backup = OpenBackup::open(&found, &backups.open.readers).map_err(|e| io_error(&e))?;
         backups.open.insert(plugin, backup)
     }
 
@@ -301,8 +345,13 @@ impl BackupPorts for Frame {
         };
         // The time without a call counts from the end of this one.
         let _ = open.used(plugin, backup);
-        // What the backup lists and does not have is damage, not a missing chunk.
-        read.map_err(|e| Error::new(status::ERROR, e.to_string()))
+        read.map_err(|e| read_error(&e))
+    }
+
+    fn has_world(&self, plugin: Option<u32>, backup: u64, dimension: &str) -> Result<bool> {
+        let opening = self.operator.backups.open.used(plugin, backup)?;
+        let world = self.loaded_world(dimension)?;
+        Ok(opening.backup.has_world(&world.folders))
     }
 
     fn plugin_disabled(&self, plugin: u32) {

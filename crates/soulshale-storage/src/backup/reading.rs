@@ -8,7 +8,7 @@
 //! The rotation leaves a backup alone while it is open ([`Readers`]). Its manifest stays, and with
 //! it the objects it needs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use sha2::{Digest, Sha256};
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
-use soulshale_chunk::slots::{ChunkCodec, RecordMeta, WorldInfo};
+use soulshale_chunk::slots::{ChunkCodec, RecordMeta, TooOldRecord, WorldInfo};
 use soulshale_data::version::DATA_VERSION;
 use soulshale_platform::fs::{self, File};
 use zip::ZipArchive;
@@ -61,6 +61,36 @@ fn invalid(what: impl Into<String>) -> io::Error {
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// Why a backup's world or chunk cannot be read.
+#[derive(Debug)]
+pub enum ReadError {
+    /// The chunk is from before 1.20, and the world was asked for without upgrades of such chunks
+    /// ([`OldChunks`]).
+    OldChunksOff(io::Error),
+    /// Too little free disk space to unpack a file of the backup.
+    NoSpace(io::Error),
+    /// Anything else: a damaged or missing file, a record that cannot be read or upgraded.
+    Failed(io::Error),
+}
+
+impl From<io::Error> for ReadError {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => ReadError::NoSpace(e),
+            _ => ReadError::Failed(e),
+        }
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (ReadError::OldChunksOff(e) | ReadError::NoSpace(e) | ReadError::Failed(e)) = self;
+        e.fmt(f)
+    }
+}
+
+impl std::error::Error for ReadError {}
 
 /// The backups that are open, by file name and how often. The rotation deletes none of them.
 #[derive(Debug, Default)]
@@ -143,6 +173,8 @@ impl Records {
 pub struct StoredWorld {
     /// Its folder with `region/`, relative to the server folder.
     folder: String,
+    /// Chunks from before 1.20 are upgraded.
+    upgrades_old: bool,
     anvil: AnvilCodec,
     own: OwnCodec,
 }
@@ -160,6 +192,8 @@ pub struct OpenBackup {
     /// The region files and what describes own-format worlds, by path below the server folder.
     files: HashMap<String, Packed>,
     state: Mutex<State>,
+    /// Disk space unpacking leaves free ([`KEEP_FREE`]).
+    pub(super) keep_free: u64,
     hold: Hold,
 }
 
@@ -246,8 +280,30 @@ impl OpenBackup {
                 archive,
                 unpacked: Vec::new(),
             }),
+            keep_free: KEEP_FREE,
             hold,
         })
+    }
+
+    /// The first of `folders` (relative to the server folder) with region files in the backup.
+    fn world_folder(&self, folders: &[PathBuf]) -> Option<String> {
+        let regions: HashSet<&str> = self
+            .files
+            .keys()
+            .filter_map(|path| path.rsplit_once('/'))
+            .filter_map(|(folder, _)| folder.rsplit_once('/'))
+            .filter(|(_, kind)| matches!(*kind, "region" | "entities"))
+            .map(|(world, _)| world)
+            .collect();
+        folders
+            .iter()
+            .map(|f| key(f))
+            .find(|f| regions.contains(f.as_str()))
+    }
+
+    /// Whether [`Self::world`] finds a world in `folders`. Unpacks nothing.
+    pub fn has_world(&self, folders: &[PathBuf]) -> bool {
+        self.world_folder(folders).is_some()
     }
 
     /// The world `info` in the backup: the first of `folders` (relative to the server folder)
@@ -259,25 +315,14 @@ impl OpenBackup {
         folders: &[PathBuf],
         level: &Path,
         old_chunks: OldChunks,
-    ) -> io::Result<Option<StoredWorld>> {
-        let regions: Vec<&str> = self
-            .files
-            .keys()
-            .filter_map(|path| path.rsplit_once('/'))
-            .filter_map(|(folder, _)| folder.rsplit_once('/'))
-            .filter(|(_, kind)| matches!(*kind, "region" | "entities"))
-            .map(|(world, _)| world)
-            .collect();
-        let found = folders
-            .iter()
-            .map(|f| key(f))
-            .find(|f| regions.contains(&f.as_str()));
-        let Some(folder) = found else {
+    ) -> Result<Option<StoredWorld>, ReadError> {
+        let Some(folder) = self.world_folder(folders) else {
             return Ok(None);
         };
         let upgrades = self.upgrades(&folder, &key(level))?;
         Ok(Some(StoredWorld {
             folder,
+            upgrades_old: old_chunks.on(),
             anvil: AnvilCodec::new(info, Compression::None).with_old_chunks(old_chunks),
             own: OwnCodec::new(info, crate::own_codec::DEFAULT_LEVEL).with_upgrades(upgrades),
         }))
@@ -322,20 +367,35 @@ impl OpenBackup {
     /// The chunk at `pos` as the export to Anvil writes it: uncompressed named NBT of this
     /// version, whatever the backup holds. `None` for a chunk that is not in the backup; a
     /// damaged one is an error.
-    pub fn chunk_nbt(&self, world: &StoredWorld, pos: ChunkPos) -> io::Result<Option<Vec<u8>>> {
+    pub fn chunk_nbt(
+        &self,
+        world: &StoredWorld,
+        pos: ChunkPos,
+    ) -> Result<Option<Vec<u8>>, ReadError> {
         let Some((format, meta, record)) = self.record(world, Records::Terrain, pos)? else {
             return Ok(None);
         };
         let chunk: ProtoChunk = match format {
-            WorldFormat::Anvil => world.anvil.decode(pos, &meta, &record),
+            WorldFormat::Anvil => match world.anvil.decode(pos, &meta, &record) {
+                // Without upgrades this is the only reason for which an old chunk is refused.
+                Err(e) if !world.upgrades_old && TooOldRecord::of(&e).is_some() => {
+                    return Err(ReadError::OldChunksOff(e));
+                }
+                read => read,
+            },
             WorldFormat::Soulshale => world.own.decode(pos, &meta, &record),
         }?
         .value;
-        named(&world.anvil.nbt().write(&chunk)?).map(Some)
+        Ok(Some(named(&world.anvil.nbt().write(&chunk)?)?))
     }
 
     /// The entities of the chunk at `pos`, like [`Self::chunk_nbt`]. `None` where none were saved.
-    pub fn entities_nbt(&self, world: &StoredWorld, pos: ChunkPos) -> io::Result<Option<Vec<u8>>> {
+    /// Old entities have no switch, so they are never [`ReadError::OldChunksOff`].
+    pub fn entities_nbt(
+        &self,
+        world: &StoredWorld,
+        pos: ChunkPos,
+    ) -> Result<Option<Vec<u8>>, ReadError> {
         let Some((format, meta, record)) = self.record(world, Records::Entities, pos)? else {
             return Ok(None);
         };
@@ -344,7 +404,7 @@ impl OpenBackup {
             WorldFormat::Soulshale => world.own.decode_entities(pos, &meta, &record),
         }?
         .value;
-        named(&chunk_nbt::write_entities(pos, &entities)?).map(Some)
+        Ok(Some(named(&chunk_nbt::write_entities(pos, &entities)?)?))
     }
 
     /// A record as its region file holds it.
@@ -474,7 +534,8 @@ impl OpenBackup {
         if size > limit {
             return Err(invalid(format!("{size} bytes, more than {limit}")));
         }
-        if fs::free_space(&self.dir).is_some_and(|free| free < size.saturating_add(KEEP_FREE)) {
+        if fs::free_space(&self.dir).is_some_and(|free| free < size.saturating_add(self.keep_free))
+        {
             return Err(io::Error::new(
                 io::ErrorKind::StorageFull,
                 "too little free disk space to read the backup",

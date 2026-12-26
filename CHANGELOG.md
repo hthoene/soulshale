@@ -98,8 +98,9 @@ version shows its section.
   [Search for structures and biomes](docs/plugins-worlds.md#search-for-structures-and-biomes).
 - **Plugins can read single chunks out of the server's backups** while it runs, for example to bring
   back an area without restoring the whole world (`backups::list`, `backups::open`, plugin ABI
-  `soulshale.backups` 1.0). They get the chunk and its entities from incremental and zip backups, but
-  no files and no player data, and they cannot change a backup. More in
+  `soulshale.backups` 1.1). They get the chunk and its entities from incremental and zip backups, but
+  no files and no player data, and they cannot change a backup. A plugin can ask whether a backup has a
+  world (`has_world`), and each reason why a chunk cannot be read has its own error code. More in
   [Reading backups](docs/plugins-worlds.md#reading-backups).
 - A plugin can no longer read, change or free the chunk captures, containers and structure templates
   of another plugin with a handle that is not its own.

@@ -51,7 +51,7 @@ interface! {
     /// Every function but [`Backups::close`] reads the disk and works only where a plugin may
     /// wait: in a background task or on a thread of its own. Inside any other call into a plugin
     /// it answers [`status::WRONG_OWNER`]. None of them holds up a world.
-    pub interface Backups = "soulshale.backups" (1, 0), export soulshale_backups {
+    pub interface Backups = "soulshale.backups" (1, 1), export soulshale_backups {
         /// The backups of the server's worlds, newest first, as `/soulshale backup list` shows
         /// them. [`status::DENIED`] where the server's owner blocked that command, as for
         /// [`Backups::open`].
@@ -70,10 +70,15 @@ interface! {
         /// an empty name, uncompressed), brought to the server's version. Empty for a chunk that
         /// is not in the backup, because it was not generated then.
         ///
-        /// The world has to be loaded. [`status::NOT_FOUND`] when it is not, when the backup does
-        /// not hold it, and when the backup is not open (any more). [`status::ERROR`] when the
-        /// chunk cannot be read, e.g. a damaged one or with too little free disk space: it is never
-        /// taken for one that is not there.
+        /// Each failure has its own status, and none is taken for a chunk that is not there:
+        /// - [`status::NOT_FOUND`]: the backup is not open (any more). Open it again.
+        /// - [`status::NOT_LOADED`]: the world is not loaded.
+        /// - [`status::INVALID_ARGUMENT`]: the backup does not hold the world
+        ///   ([`Backups::has_world`]).
+        /// - [`status::UNSUPPORTED`]: the chunk is from before 1.20, and the server's owner turned
+        ///   `storage.upgrade-old-worlds` off.
+        /// - [`status::LIMIT`]: too little free disk space to unpack the region.
+        /// - [`status::ERROR`]: anything else, e.g. a damaged chunk or a file the backup lacks.
         ///
         /// The first chunk of a region (32 by 32 chunks) takes longest, so read chunk after chunk
         /// of one region. Calls on the same handle wait for each other.
@@ -81,7 +86,12 @@ interface! {
         /// The entities of a chunk, like [`Backups::chunk_nbt`]: NBT with `DataVersion`, `Position`
         /// and the list `Entities`. Empty where none were saved. They have the UUIDs they had, so
         /// one that is still in the world has to go before its copy comes, or it is there twice.
+        /// Old entities are always upgraded, so never [`status::UNSUPPORTED`].
         fn entities_nbt(plugin: PluginId, backup: u64, dimension: Str, x: i32, z: i32) -> Bytes [global];
+        /// Since 1.1. Whether the backup holds the world `dimension`, so that
+        /// [`Backups::chunk_nbt`] can read it. Unpacks nothing. [`status::NOT_LOADED`] when the
+        /// world is not loaded, [`status::NOT_FOUND`] when the backup is not open (any more).
+        fn has_world(plugin: PluginId, backup: u64, dimension: Str) -> Bool [global];
     }
 }
 
