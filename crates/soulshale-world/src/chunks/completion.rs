@@ -57,6 +57,10 @@ impl Chunks {
     pub(super) fn apply_done(&mut self, done: Done, system: &mut system::ChunkSystem) {
         match done {
             Done::System(done) => system.apply_done(done, self),
+            Done::Step(done, claim) if claim.is_taken_over() => {
+                self.dead.other.push(Box::new(done));
+            }
+            Done::Step(done, _) => system.apply_done(done, self),
             Done::Encoded {
                 round,
                 chunks,

@@ -1120,6 +1120,13 @@ The complete list follows.
   block), near a player, or that are hurt, fed, leashed, ridden or have a target tick normally, and
   so do villagers. Once the crowd breaks up, all are normal again. `1` turns it off; the `vanilla`
   profile stays exact.
+- **Worlds no longer stand still on a fully loaded machine because a background thread gets no CPU
+  time.** When a plugin or a command needed a chunk at once and such a thread had already begun it,
+  the world waited for that thread, on a busy host for seconds. Now the world finishes the chunk
+  itself after 50 ms; the chunk is the same. The one exception are chunks whose structures or
+  plugins have already been worked on: the world still waits for those. Plugins that listen to
+  structure generation (`AsyncStructureSpawnEvent`, `STRUCTURE_GENERATE`) are called on a thread
+  with normal priority, so the tick no longer waits for such a thread when it needs the same plugin.
 
 ### Fixes
 

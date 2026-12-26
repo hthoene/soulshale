@@ -92,7 +92,11 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   (a synchronous load, a flush; `world_setup/executor.rs`) it runs queued jobs itself, the
   tick helpers are lent to it (one queued job per urgent turn), and the workers leave the jobs
   they would start to them until the wait ends: on a host whose other processes keep every core
-  busy, idle-class workers get next to no CPU and would hold the wait up. Chunk jobs a player
+  busy, idle-class workers get next to no CPU and would hold the wait up. A job a worker had
+  begun before is taken over after 50 ms (`chunks/system/job.rs`): its step is checked and started
+  again like a skipped one, and the worker's late result is dropped. So a step must change nothing
+  but the chunks it was given, or commit itself first (`slots::commit_step`: a structure piece
+  that notes what it placed, plugin code); a committed step is waited for. Chunk jobs a player
   waits for without a blocked thread (the urgent areas of joins and of travellers arriving from
   another world or through a portal, `Executor::spawn_awaited`) go to turns on the plugin
   threads at the normal priority instead of the workers, at most one thread less than the

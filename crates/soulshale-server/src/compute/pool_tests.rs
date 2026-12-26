@@ -141,6 +141,55 @@ fn shutdown_does_not_wait_for_a_starved_worker() {
     stopping.join().expect("join");
 }
 
+/// Plugin code of a chunk job runs at the normal priority, not on the worker that may lose its core
+/// with the plugin's lock: with its chunk jobs' key and its panic, and on the worker only while no
+/// other thread takes it.
+#[test]
+fn plugin_code_of_a_lowered_worker_runs_at_the_normal_priority() {
+    let limits = crate::budget::Limits {
+        cpu: 4.0,
+        cpu_source: "test",
+        allowed_cpus: 4.0,
+        memory: None,
+        memory_source: "test",
+    };
+    let budget = Arc::new(Budget::new(limits, 0, true));
+    let pool = Arc::new(ComputePool::with_budget(1, 1, budget).expect("pool"));
+    let compute = crate::compute::Compute::new(Arc::clone(&pool) as Arc<dyn Scheduler>);
+    let (tx, rx) = mpsc::channel();
+    let ask = |compute: &crate::compute::Compute| {
+        let (worker, tx) = (compute.clone(), tx.clone());
+        compute.spawn_background(0, move || {
+            assert!(on_lowered_worker());
+            let there = soulshale_handover::as_job(7, || {
+                worker.at_normal_priority(|| (on_lowered_worker(), soulshale_handover::job()))
+            });
+            let panicked = panic::catch_unwind(AssertUnwindSafe(|| {
+                worker.at_normal_priority(|| panic!("a handler"));
+            }));
+            let _ = tx.send((there, panicked.is_err()));
+        });
+        rx.recv_timeout(Duration::from_secs(30))
+            .expect("the worker got its answers")
+    };
+    // The first call only asks for the threads: the worker cannot start them.
+    assert_eq!(ask(&compute), ((true, 7), true));
+    assert_eq!(ask(&compute), ((false, 7), true));
+    // A plugin task that does not return keeps the only thread.
+    let (gate, gated) = mpsc::channel::<()>();
+    let (started, starts) = mpsc::channel();
+    compute.spawn_plugin(0, move || {
+        let _ = started.send(());
+        let _ = gated.recv();
+    });
+    starts
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the task started");
+    assert_eq!(ask(&compute), ((true, 7), true));
+    drop(gate);
+    pool.shutdown();
+}
+
 /// A pool as a server with a budget has it (plugin threads), and one whose workers run the
 /// plugin jobs, each with one thread for them.
 fn pools() -> [ComputePool; 2] {

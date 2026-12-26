@@ -436,6 +436,7 @@ pub(crate) struct WorldFactory {
     /// The executor of worlds whose generator runs plugin code
     /// ([`soulshale_chunk::slots::ChunkGenerator::runs_plugin_code`]).
     pub(crate) plugin_executor: Arc<dyn Executor>,
+    pub(crate) compute: crate::compute::Compute,
     pub(crate) compression: Compression,
     pub(crate) own_level: i32,
     pub(crate) save: SaveSettings,
@@ -584,8 +585,10 @@ impl WorldFactory {
         let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(store);
         crate::operator::trim::open(frame, (id, dimension), &*store, watch, place.format);
         // Plugins' structure events (`STRUCTURE_GENERATE`) of this world.
-        generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook(
+        let compute = self.compute.clone();
+        generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook::new(
             global.plugin.plugins.structure_hook(u32::from(id.0)),
+            Box::new(move |question| compute.at_normal_priority(question)),
         )));
         let everything = Arc::downgrade(global);
         let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.count() == 0);
