@@ -9,7 +9,7 @@ use soulshale_world::tracking::{TrackerInput, Viewer};
 use super::ServerWorld;
 use crate::compute::Compute;
 use crate::global::Global;
-use crate::players::WorldPlayers;
+use crate::players::{SendRound, WorldPlayers};
 
 /// Whether the player left the level and waits for its respawn: `tickDeath` removed it, or the
 /// end credits roll.
@@ -185,7 +185,7 @@ impl ServerWorld {
         self.tracking_events();
         self.forget_removed();
         self.level.entities.store.clear_changes();
-        self.send_tracked(compute, global);
+        self.send_tracked(compute, global, SendRound::Tracking);
         self.survival.deliver_later(&mut self.level, global, frame);
     }
 
@@ -219,7 +219,7 @@ impl ServerWorld {
             &mut self.level.entities,
             self.entity_updates.attributes_due(),
         );
-        self.send_tracked(compute, global);
+        self.send_tracked(compute, global, SendRound::Changes);
         self.fan_out.attributes.clear();
         self.level.entities.store.clear_forced_data();
         soulshale_game::minecart::steps_sent(
@@ -290,18 +290,19 @@ impl ServerWorld {
             self.tracking_events();
             self.forget_removed();
             self.level.entities.store.clear_changes();
-            self.send_tracked(compute, global);
+            self.send_tracked(compute, global, SendRound::Pairing);
         }
     }
 
     /// Sends the tracker's updates to their viewers.
-    fn send_tracked(&mut self, compute: &Compute, global: &Global) {
+    fn send_tracked(&mut self, compute: &Compute, global: &Global, round: SendRound) {
         WorldPlayers::send_entity_updates(
             &self.level.entities,
             &self.entity_updates,
             compute,
             &mut self.fan_out,
             &global.plugin.packet_tap,
+            round,
         );
     }
 }
