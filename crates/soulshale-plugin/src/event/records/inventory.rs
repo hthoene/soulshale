@@ -595,7 +595,12 @@ impl<'a> FurnaceExtractEvent<'a> {
 ///  container in front: cancelled, the stack drops there; its ingredients are used up either
 ///  way. Since 1.75 also a copper golem (`entity`) that takes a stack out of a chest or puts
 ///  it into one: cancelled, the items stay where they are and the golem looks for another
-///  container.
+///  container. Since 1.102 also a jukebox under a chest that swaps its disc for the next
+///  one in the chest: before the swap one event for the disc from the chest into the jukebox
+///  (`pushed` 0), then, if the jukebox holds one, another for that disc into the chest
+///  (`pushed` 1). Cancelling either stops the whole swap: the jukebox goes on as if the chest
+///  had no other disc, and asks again 8 ticks later at the earliest. Nothing moves either
+///  when a handler changed one of the two places.
 ///
 /// The record of [`InventoryMoveItem`](super::super::InventoryMoveItem).
 #[derive(Debug)]
@@ -649,7 +654,7 @@ impl<'a> ItemMoveEvent<'a> {
     ///  The stack moved. Since 1.53 changeable: write another stack, which the host
     ///  copies and puts into the target. A hopper gives one item for it; a dropper keeps
     ///  its item then, so there is one item more, unless `takes_own` says otherwise. Not
-    ///  changeable for a copper golem.
+    ///  changeable for a copper golem or a jukebox.
     ///  Later handlers read what earlier ones set.
     pub fn item(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.item)
@@ -657,7 +662,7 @@ impl<'a> ItemMoveEvent<'a> {
 
     ///  Since 1.72. Whether the source moves it (a hopper, dropper or crafter that puts it
     ///  into the target), not a hopper that takes it out of the source. For a copper golem:
-    ///  it puts the items into the target.
+    ///  it puts the items into the target; for a jukebox: its own disc goes into the chest.
     pub fn pushed(&self) -> bool {
         self.raw.pushed != 0
     }

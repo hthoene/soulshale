@@ -83,6 +83,7 @@ pub(super) fn keep(old: &BlockEntity, new: &mut BlockEntity, nbt: &Compound) {
             n.shared_dirty = o.shared_dirty;
         }
         (E::Jukebox(o), E::Jukebox(n)) => {
+            n.refused_at = o.refused_at;
             // The song keeps playing for the same disc unless the data sets its progress.
             if nbt.get("ticks_since_song_started").is_none()
                 && o.song.is_some()
