@@ -45,7 +45,13 @@ fn stamp<W: ReadWorld + WorldRead + ?Sized>(
         }
         Take::Block(world, pos) => BlocksRead::get(w, *world, *pos).ok().map(u64::from),
         Take::Slot(holder, name) => {
-            let handle = InventoriesRead::slot(w, *holder, name).ok()?;
+            // The cursor is with the open menu, which an event may have.
+            let handle = if name == soulshale_plugin_host::api::write_behind::CURSOR {
+                InventoriesRead::menu_cursor(w, *holder)
+            } else {
+                InventoriesRead::slot(w, *holder, name)
+            };
+            let handle = handle.ok()?;
             stack_stamp(stacks, &[handle])
         }
         Take::Slots(holder, first, count) => {

@@ -320,10 +320,16 @@ impl WriteBehind {
         world: &dyn World,
         subject: Subject,
         call: &'static str,
-        (take, seen, write): Queued,
+        (mut take, mut seen, write): Queued,
     ) -> super::Result<()> {
         if self.removed_already(take.as_ref()) {
             return Ok(());
+        }
+        // No guard where the view cannot read the cursor.
+        if call_name(call) == "inventories::set_menu_cursor"
+            && take.as_ref().is_some_and(|t| world.stamp(t).is_none())
+        {
+            (take, seen) = (None, Vec::new());
         }
         edits::check(world, &seen)?;
         let mut unchanged = !seen.is_empty();
@@ -768,7 +774,7 @@ impl Take {
     fn aspect(&self) -> Aspect {
         match self {
             Take::Entity(uuid) => Aspect::Location(uuid.to_u128()),
-            Take::Slot(holder, name) => Aspect::Slot(holder.to_u128(), name.clone()),
+            Take::Slot(holder, name) => Aspect::named(holder.to_u128(), name),
             Take::Slots(holder, first, _) => Aspect::HolderSlot(holder.into(), *first),
             Take::Block(_, pos) => Aspect::block(*pos),
         }
@@ -792,6 +798,9 @@ impl Take {
     }
 }
 
+/// The cursor of a player as `/item` names it.
+pub const CURSOR: &str = "player.cursor";
+
 /// What the `[write]` call `$f` of trait `$w` with arguments `($p…)` takes (an
 /// `Option<Take>`): the writes that can hand out something the rest of the step consumes.
 macro_rules! take {
@@ -806,6 +815,12 @@ macro_rules! take {
     };
     (InventoriesWrite change_slot $p:tt) => {
         $crate::api::write_behind::take!(InventoriesWrite set_slot $p)
+    };
+    (InventoriesWrite set_menu_cursor ($player:ident, $stack:ident)) => {
+        Some($crate::api::write_behind::Take::Slot(
+            $player,
+            $crate::api::write_behind::CURSOR.to_owned(),
+        ))
     };
     (InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         Some($crate::api::write_behind::Take::Slots(

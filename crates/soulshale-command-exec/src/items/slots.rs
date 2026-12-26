@@ -259,11 +259,30 @@ pub fn slot_write(
         }
         return equipped;
     }
-    written(
-        entities
-            .player_mut(id)
-            .is_some_and(|p| player_slot_set(&mut p.inventory, slot, stack, armour_only)),
-    )
+    written(entities.player_mut(id).is_some_and(|p| {
+        let data = level_data.as_deref();
+        player_slot_write(data, &mut p.inventory, slot, stack, armour_only)
+    }))
+}
+
+/// [`player_slot_set`], and a slot of the crafting grid computes its result anew
+/// (`TransientCraftingContainer.setItem` calls `slotsChanged`).
+pub fn player_slot_write(
+    data: Option<&soulshale_gamedata::GameData>,
+    inventory: &mut PlayerInventory,
+    slot: EntitySlot,
+    stack: ItemStack,
+    armour_only: bool,
+) -> bool {
+    if let EntitySlot::Craft(i) = slot {
+        // The grid is menu slots 1 to 4.
+        let there = i < inventory.craft.len();
+        if there {
+            soulshale_game::menu::MenuSlots::set_item(inventory, data, i + 1, stack);
+        }
+        return there;
+    }
+    player_slot_set(inventory, slot, stack, armour_only)
 }
 
 /// A write without equip effects: nothing to emit when it took the stack.

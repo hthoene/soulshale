@@ -1283,11 +1283,12 @@ mod background_task_tests;
 #[path = "extra_worlds_tests/structure_event_tests.rs"]
 mod structure_event_tests;
 
-#[path = "extra_worlds_tests/used_items.rs"]
-mod used_items;
-
+#[path = "extra_worlds_tests/taken_items.rs"]
+mod taken_items;
 #[path = "extra_worlds_tests/unload_events.rs"]
 mod unload_events;
+#[path = "extra_worlds_tests/used_items.rs"]
+mod used_items;
 
 #[path = "extra_worlds_tests/entity_lists.rs"]
 mod entity_lists;
@@ -1307,11 +1308,10 @@ mod global_events;
 mod late_plugins;
 #[path = "extra_worlds_tests/permission_lists.rs"]
 mod permission_lists;
-#[path = "extra_worlds_tests/whitelist_changes.rs"]
-mod whitelist_changes;
-
 #[path = "extra_worlds_tests/plugin_limits.rs"]
 mod plugin_limits;
+#[path = "extra_worlds_tests/whitelist_changes.rs"]
+mod whitelist_changes;
 
 #[path = "extra_worlds_tests/player_commands.rs"]
 mod player_commands;
