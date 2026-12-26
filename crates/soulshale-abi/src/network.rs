@@ -134,6 +134,11 @@ decl! {
             /// last event of a connection.
             CLOSED = 3,
         }
+        /// Since 1.8. Flags of [`HttpEvent`].
+        pub mod http_event_flag: u32 {
+            /// The connection is encrypted with TLS (HTTPS on the game port).
+            TLS = 1,
+        }
         /// Since 1.5. Limits of HTTP connections on the game port.
         pub mod http_limits: u32 {
             /// Bytes of a request head; a longer head is answered with 431 and closed before
@@ -279,13 +284,15 @@ decl! {
             pub address: Str,
             /// [`http_event::REQUEST`]: the head; [`http_event::DATA`]: the bytes; else empty.
             pub data: Bytes,
+            /// Since 1.8. [`http_event_flag`] bits (0 on older records).
+            pub flags: u32,
         }
     }
 }
 
 interface! {
     /// Packets, plugin channels and transactions.
-    pub interface Network = "soulshale.network" (1, 7), export soulshale_network {
+    pub interface Network = "soulshale.network" (1, 8), export soulshale_network {
         /// Adds a packet listener; writes its handle. At any time and from any thread. Packet
         /// types without a listener cost the server nothing. Since 1.6
         /// [`status::INVALID_ARGUMENT`] for a filter longer than [`network_limits::MAX_FILTER`].

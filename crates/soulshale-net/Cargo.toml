@@ -32,6 +32,7 @@ webpki-roots.workspace = true
 
 [dev-dependencies]
 env_logger.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 
 # SEC-07: input-handling crate. Cargo cannot extend `[lints] workspace = true`,
 # so this repeats the workspace lints and adds the SEC-07 set.

@@ -12074,6 +12074,10 @@ struct SoulHttpEvent {
      * `http_event::REQUEST`: the head; `http_event::DATA`: the bytes; else empty.
      */
     SoulBytes data;
+    /**
+     * Since 1.8. `http_event_flag` bits (0 on older records).
+     */
+    uint32_t flags;
 };
 
 /**
@@ -18059,7 +18063,7 @@ struct SoulScheduler {
 /* Tier: common. */
 #define SOUL_NETWORK_NAME "soulshale.network"
 #define SOUL_NETWORK_MAJOR 1
-#define SOUL_NETWORK_MINOR 7
+#define SOUL_NETWORK_MINOR 8
 struct SoulNetwork {
     uint32_t size;
     uint16_t major;
@@ -21743,6 +21747,11 @@ struct SoulInterop {
 #define SOUL_HTTP_EVENT_DATA 1u
 #define SOUL_HTTP_EVENT_WRITABLE 2u
 #define SOUL_HTTP_EVENT_CLOSED 3u
+
+/**
+ * Since 1.8. Flags of `HttpEvent`.
+ */
+#define SOUL_HTTP_EVENT_FLAG_TLS 1u
 
 /**
  * Since 1.5. Limits of HTTP connections on the game port.

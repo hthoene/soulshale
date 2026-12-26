@@ -3284,6 +3284,26 @@
       "field_type": "text"
     },
     {
+      "name": "Network: Tls Cert",
+      "description": "Path to a PEM certificate chain (fullchain) for HTTPS plugin web pages on the game port (`subscribe_http`). Relative paths are resolved against the server folder. Both `tls-cert` and `tls-key` must be set to enable TLS; empty disables it. Empty: soulshale.toml decides, else the profile (balanced profile: ). soulshale.toml: network.tls-cert.",
+      "env_variable": "SOULSHALE_NETWORK__TLS_CERT",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
+      "name": "Network: Tls Key",
+      "description": "Path to the PEM private key matching `tls-cert` for HTTPS plugin web pages on the game port. Relative paths are resolved against the server folder. Empty disables TLS. Empty: soulshale.toml decides, else the profile (balanced profile: ). soulshale.toml: network.tls-key.",
+      "env_variable": "SOULSHALE_NETWORK__TLS_KEY",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
       "name": "Tunnel: Enabled",
       "description": "Connect to the relay (`/soulshale tunnel on|off`). default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: tunnel.enabled.",
       "env_variable": "SOULSHALE_TUNNEL__ENABLED",
