@@ -335,7 +335,8 @@ impl Rules {
     /// The call for the function, or the answer when it must not see it.
     fn admit<'c>(&self, call: &'c Call<'_>) -> Result<std::result::Result<ToolCall<'c>, Reply>> {
         let by = call.data.field(BY);
-        if let Some(refusal) = by.and_then(|by| bounds::refusal(by, &self.heeds, self.open)) {
+        let refusal = by.map(|by| bounds::refusal(by, &self.heeds)).transpose()?;
+        if let Some(refusal) = refusal.flatten() {
             return Ok(Err(refusal));
         }
         let call = ToolCall::read(call, self.open)?;

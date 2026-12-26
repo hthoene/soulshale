@@ -226,7 +226,8 @@ version shows its section.
   SDK 2.2.0): what it is for, what it takes and whether it changes something. The SDK writes the
   description agents read and refuses one they could not use. An agent can be bound to what a player
   may do, to an area or to a number of blocks: a function says which of these limits it keeps to, and
-  a call with any other limit is refused before the function runs. Java plugins have
+  a call with any other limit, also one of a later version, is refused before the function runs.
+  Java plugins have
   `PluginApis.offerTools`. More in
   [Functions for AI agents](docs/plugins-calls.md#functions-for-ai-agents).
 - **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel
