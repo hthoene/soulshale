@@ -826,9 +826,8 @@ fn move_entity(env: &mut Env<'_>, target: &Target, pos: Vec3) -> Result<(), Comm
             soulshale_abi::events::teleport_cause::COMMAND,
         );
     }
-    let entities = &mut env.level.entities;
-    if let Some(mut entity) = entities.store.get_mut(id) {
-        entity.set_pos(pos);
+    if let Some(rot) = env.level.entities.store.get(id).map(|e| e.rot()) {
+        exec::teleport_entity(env.level, id, pos, rot.y_rot, rot.x_rot, 0, false);
     }
     Ok(())
 }
