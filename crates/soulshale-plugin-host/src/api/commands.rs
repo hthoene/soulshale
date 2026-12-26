@@ -203,7 +203,7 @@ impl CommandsHost for HostCall<'_> {
     ) -> Result<()> {
         use crate::permissions::{check_count, check_names, permission_states};
         self.inner.server().ok_or_else(Error::wrong_phase)?;
-        if flags & !permission_flag::WITHOUT_OWN_GRANTS != 0 {
+        if flags & !(permission_flag::WITHOUT_OWN_GRANTS | permission_flag::KNOWN) != 0 {
             return Err(Error::invalid("unknown permission flags"));
         }
         check_count(nodes.len())?;
@@ -217,7 +217,8 @@ impl CommandsHost for HostCall<'_> {
             .collect::<Result<Vec<_>>>()?;
         check_names(&nodes)?;
         let without = (flags & permission_flag::WITHOUT_OWN_GRANTS != 0).then(|| self.plugin.id());
-        let states = permission_states(self.inner, player.to_u128(), &nodes, without)?;
+        let known = flags & permission_flag::KNOWN != 0;
+        let states = permission_states(self.inner, player.to_u128(), &nodes, without, known)?;
         out.copy_from_slice(&states);
         Ok(())
     }

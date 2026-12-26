@@ -961,7 +961,8 @@ typedef SoulStatus (*SoulSuggestFn)(void *user, SoulContext *ctx, const SoulSugg
 
 /**
  * Since 1.16. Answers a permission node for a program (`ProgramSender::permission`):
- * `ALLOW`, `DENY` or `UNDEFINED` of `permission`.
+ * `ALLOW`, `DENY` or `UNDEFINED` of `permission`; since 1.19 `UNKNOWN` counts as
+ * `UNDEFINED`. Everything else denies.
  */
 typedef uint32_t (*SoulProgramPermissionFn)(void *user, SoulStr node);
 
@@ -16071,7 +16072,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 18
+#define SOUL_COMMANDS_MINOR 19
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -16215,9 +16216,10 @@ struct SoulCommands {
      * node, `has_permission` answers by a default. What an operator may do by being one and
      * the defaults of nodes (`register_permission`, `plugin.yml`) never count as set. The
      * provider answers for players who are offline as it does in `has_permission`; one that
-     * cannot tell answers `UNDEFINED`. `status::ERROR` when the provider fails (then
-     * `has_permission` denies): do not take that as `UNDEFINED`. An Open Bukkit Layer built
-     * before 1.10 reports the defaults of registered Bukkit permissions as set.
+     * cannot tell is `UNDEFINED` here too (`Commands::permission_states` tells the two
+     * apart). `status::ERROR` when the provider fails (then `has_permission` denies): do not
+     * take that as `UNDEFINED`. An Open Bukkit Layer built before 1.10 reports the defaults of
+     * registered Bukkit permissions as set.
      */
     SoulStatus (*permission_state)(SoulPluginId plugin, SoulUuid player, SoulStr node, uint32_t *out);
     /**
@@ -16259,6 +16261,8 @@ struct SoulCommands {
      * threads: writes the answer of `nodes[i]` to `out[i]`. With
      * `permission_flag::WITHOUT_OWN_GRANTS` in `flags` the calling plugin's own grants are
      * left out: the newest grant of another plugin answers, else the permission provider.
+     * With `permission_flag::KNOWN` (since 1.19) a node of which the provider cannot tell
+     * whether somebody set it is `UNKNOWN`; without a provider it is `UNDEFINED`.
      * Own are the grants of the plugin that calls, also when another plugin hosts it in a
      * sandbox; those of its host are not. All or nothing, `out` is written only when the call
      * succeeds: `status::ERROR` when the provider fails for one node (do not take that as
@@ -22751,11 +22755,13 @@ struct SoulInterop {
 #define SOUL_PERMISSION_UNDEFINED 2u
 #define SOUL_PERMISSION_ALLOW_BY_DEFAULT 3u
 #define SOUL_PERMISSION_DENY_BY_DEFAULT 4u
+#define SOUL_PERMISSION_UNKNOWN 5u
 
 /**
  * Flags of `Commands::permission_states`. Since 1.15.
  */
 #define SOUL_PERMISSION_FLAG_WITHOUT_OWN_GRANTS 1u
+#define SOUL_PERMISSION_FLAG_KNOWN 2u
 
 /**
  * Flags of `CommandSpec::flags`. Since 1.4.

@@ -466,7 +466,10 @@ impl Player {
     /// [`Player::permission_state`] of 1 to 4096 nodes at once, in their order. With
     /// [`WITHOUT_OWN_GRANTS`](soulshale_abi::commands::permission_flag::WITHOUT_OWN_GRANTS) in
     /// `flags` the grants of this plugin do not count, those of others do: a plugin that grants
-    /// what nobody has set sees whether somebody has set it since.
+    /// what nobody has set sees whether somebody has set it since. With
+    /// [`KNOWN`](soulshale_abi::commands::permission_flag::KNOWN) (commands 1.19) a node of which the
+    /// permission plugin cannot tell whether somebody set it is [`Permission::Unknown`]; without the
+    /// flag, and on an older server, it is [`Permission::Undefined`] like one that nobody set.
     ///
     /// # Errors
     /// There is no answer at all then: when the permission plugin fails for one node (do not take
@@ -477,6 +480,7 @@ impl Player {
     pub fn permission_states(&self, nodes: &[&str], flags: u32) -> Result<Vec<Permission>> {
         let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
         let mut states = vec![0; nodes.len()];
+        let flags = Permission::flags_for(crate::slots::commands_minor(), flags);
         // SAFETY: every string of the list is borrowed for the call.
         unsafe { raw::commands::permission_states(self.0, &nodes, flags, &mut states) }?;
         Ok(states.into_iter().map(Permission::from_state).collect())
