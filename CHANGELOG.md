@@ -397,6 +397,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
+- Dimensions with their own type written into them get the right height, light and rules. If older
+  versions generated chunks with another height, no block is lost: the dimension then keeps its old
+  height, and the log says so. More in [Worlds](docs/worlds.md).
 
 ## Unreleased
 

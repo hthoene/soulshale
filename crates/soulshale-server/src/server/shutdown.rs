@@ -178,6 +178,15 @@ impl Server {
         }
         // Before the world's lock goes: the next server may open it at once.
         self.global.world.level.writer().close();
+        if saved {
+            self.world_gen.renew_checks(
+                |d| {
+                    self.layout
+                        .dimension_dir(&self.dir, &self.config.properties.level_name, d)
+                },
+                |key| self.extra_locks.contains_key(key),
+            );
+        }
         (package, saved)
     }
 

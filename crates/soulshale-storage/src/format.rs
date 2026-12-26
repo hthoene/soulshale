@@ -503,9 +503,9 @@ pub fn count_files(dimension_dir: &Path, format: WorldFormat) -> usize {
 
 /// The region files `r.<x>.<z>.<ext>` of a folder with their region coordinates; the own format's
 /// also with their old name (`.vwr`), which old worlds have until a server opens them.
-type RegionPath = (PathBuf, (i32, i32));
+pub(crate) type RegionPath = (PathBuf, (i32, i32));
 
-fn region_files(dir: &Path, format: WorldFormat) -> io::Result<Vec<RegionPath>> {
+pub(crate) fn region_files(dir: &Path, format: WorldFormat) -> io::Result<Vec<RegionPath>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

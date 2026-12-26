@@ -193,8 +193,18 @@ impl Server {
         let packs = self.factory.packs.clone();
         let saved = crate::worlds::saved_world(&folder, &key, spec.environment)?;
         let new_world = saved.is_none();
+        self.world_gen.forget_check(&key);
         let (kind, world_gen, files) = match saved {
-            Some(saved) => (saved.kind, saved.world_gen, saved.files),
+            Some(saved) => {
+                let dir = place.dimension_dir(&saved.files);
+                let kind = self.world_gen.extra_world_type(
+                    &key,
+                    &saved.world_gen,
+                    packs.as_deref(),
+                    &dir,
+                )?;
+                (kind, saved.world_gen, saved.files)
+            }
             None if !create => {
                 return Err(StartError::Io(format!("there is no world in {name}/")));
             }
