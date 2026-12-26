@@ -234,7 +234,7 @@ impl LentWorlds<'_> {
         });
         // Paper closes the connection right after the quit, before anything else happens.
         for entry in closed.into_iter().flatten() {
-            let closed = crate::players::closed(&entry, true);
+            let closed = crate::players::closed(&entry);
             crate::plugins::connection_close(&*frame, &closed, Some(self));
         }
     }

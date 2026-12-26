@@ -955,9 +955,6 @@ impl Server {
         if !crate::players::list_arrival(&self.global.roster.players, &arrival, world, from) {
             return;
         }
-        if let Some(connection) = &arrival.details {
-            self.global.roster.logins.arrived(connection);
-        }
         let global = Arc::clone(&self.global);
         self.run_in_world(
             world,

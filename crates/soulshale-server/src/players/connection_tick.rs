@@ -11,13 +11,13 @@ use crate::compute::Compute;
 use crate::global::Global;
 use crate::player_list::{PlayerEntry, Uuid};
 
-/// The end of the connection of a player that was in the player list; whether it had joined.
-pub(crate) fn closed(entry: &PlayerEntry, joined: bool) -> crate::plugins::ClosedConnection<'_> {
+/// The end of the connection of a player who was in the game.
+pub(crate) fn closed(entry: &PlayerEntry) -> crate::plugins::ClosedConnection<'_> {
     crate::plugins::ClosedConnection {
         player: entry.uuid.0,
         name: &entry.name,
         ip: &entry.ip,
-        joined,
+        joined: true,
     }
 }
 
@@ -46,7 +46,7 @@ impl crate::world::ServerWorld {
     ) {
         for entry in self.unlist_left(global, frame) {
             crate::plugins::holding(global, self, || {
-                crate::plugins::connection_close(&**frame, &closed(&entry, true), None);
+                crate::plugins::connection_close(&**frame, &closed(&entry), None);
             });
         }
         let players = &global.roster.players;

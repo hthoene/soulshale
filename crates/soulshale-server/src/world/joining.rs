@@ -302,13 +302,8 @@ impl ServerWorld {
                         "Your spawn area cannot be read. Please contact the server administrator.",
                     ));
                 }
-                if let Some(entry) = global.roster.players.remove(uuid) {
-                    // It never came into the world.
-                    let closed = crate::players::closed(&entry, false);
-                    crate::plugins::holding(global, self, || {
-                        crate::plugins::connection_close(&**frame, &closed, None);
-                    });
-                }
+                // It never came into the world: `Logins` tells the end of its connection.
+                global.roster.players.remove(uuid);
             }
             self.level.chunks.remove_ticket(ticket);
         }
@@ -380,6 +375,9 @@ impl ServerWorld {
         frame: &std::sync::Arc<crate::frame::Frame>,
         arrival: crate::players::Arrival,
     ) {
+        if let Some(connection) = &arrival.details {
+            global.roster.logins.arrived(connection);
+        }
         let weather = self.survival.join_weather();
         let (uuid, name) = (arrival.uuid, arrival.profile.name.clone());
         let back = arrival.resumed().is_some();

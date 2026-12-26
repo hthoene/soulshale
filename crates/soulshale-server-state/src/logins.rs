@@ -1,10 +1,9 @@
 //! The logins on their way into the game, for the event of their end (`PLAYER_CONNECTION_CLOSE`).
 //!
-//! A login is here from the end of `PLAYER_PRE_LOGIN` until its player is in the
-//! [`PlayerList`](crate::player_list::PlayerList), and again while the player is back in its
-//! configuration. So a connection that ends is either in one or in the other, and its end is told
-//! once. The server's tick looks for the ones that ended; without logins that is one look at an
-//! empty list.
+//! A login is here from the end of `PLAYER_PRE_LOGIN` until its player is placed in a world, and
+//! again while the player is back in its configuration. The end of a connection that is here is told
+//! from here, that of a player in a world when the player leaves it: once in all. The server's tick
+//! looks for the ones that ended; without logins that is one look at an empty list.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -60,7 +59,7 @@ impl Logins {
         }
     }
 
-    /// The player of `connection` is in the player list, which tells its end from now on.
+    /// The player of `connection` is placed in a world, whose leaving tells its end from now on.
     pub fn arrived(&self, connection: &Arc<ClientDetails>) {
         self.lock()
             .retain(|l| !std::ptr::eq(l.connection.as_ptr(), Arc::as_ptr(connection)));
