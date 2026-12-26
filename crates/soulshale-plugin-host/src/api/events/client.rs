@@ -105,6 +105,27 @@ fn unknown_command(
     );
 }
 
+/// `PLAYER_USE_UNKNOWN_ENTITY`.
+fn unknown_entity(e: &GameEvent<'_>, c: &mut bool, h: Handlers<'_>) {
+    let point = Vec3 {
+        x: e.to.pos[0],
+        y: e.to.pos[1],
+        z: e.to.pos[2],
+    };
+    record!(
+        h,
+        c,
+        event::PLAYER_USE_UNKNOWN_ENTITY,
+        ev::UnknownEntityEvent {
+            player: Uuid::from_u128(e.entity),
+            entity_id: i32::try_from(e.value).unwrap_or(0),
+            attack: e.flags & 1,
+            hand: e.cause,
+            point
+        }
+    );
+}
+
 /// Builds the record of `e.kind`, runs `h` on it and takes back the handlers' changes.
 pub(crate) fn fire(
     e: &mut GameEvent<'_>,
@@ -167,25 +188,7 @@ pub(crate) fn fire(
                 }
             );
         }
-        event::PLAYER_USE_UNKNOWN_ENTITY => {
-            let point = Vec3 {
-                x: e.to.pos[0],
-                y: e.to.pos[1],
-                z: e.to.pos[2],
-            };
-            record!(
-                h,
-                c,
-                event::PLAYER_USE_UNKNOWN_ENTITY,
-                ev::UnknownEntityEvent {
-                    player,
-                    entity_id: i32::try_from(e.value).unwrap_or(0),
-                    attack: e.flags & 1,
-                    hand: e.cause,
-                    point
-                }
-            );
-        }
+        event::PLAYER_USE_UNKNOWN_ENTITY => unknown_entity(e, c, h),
         event::PLAYER_RECIPE_BOOK_SETTINGS => {
             record!(
                 h,
