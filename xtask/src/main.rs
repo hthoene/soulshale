@@ -513,7 +513,7 @@ pub const USAGE: &str = "usage:
                  -- loadtest <args> | bench <scenario>... <args>
                  | pregen [--workers <n,...>] [--radius <blocks,...>] [--cpus <list>|auto] [--chunky]
                    [--chunky-working <n,...>] [--b-layer <dir>] [--generator <name>=<file.soul>]
-                   [--trace]
+                   [--profile <name,...>] [--trace]
                  | micro -p <package> --bench <name> [<filter>] [--rounds <n>]
       Before/after comparison of two server builds on the first free A/B machine
       (SOULSHALE_AB_HOST, SOULSHALE_NIGHTLY_HOST outside its reserved window,

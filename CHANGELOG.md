@@ -1125,6 +1125,8 @@ The complete list follows.
 
 ### Performance
 
+- **Pre-generating a world with the `vanilla` profile is about 10 % faster** on small
+  machines with 4 cores.
 - **Potion effects of Java plugins cost much less time** (with the Open Bukkit Layer of this
   version). Healing and teleporting cost less too. Plugins also see the weaker effect that is hidden
   behind a stronger one, as on Paper.
