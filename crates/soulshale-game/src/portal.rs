@@ -1124,7 +1124,9 @@ pub fn create_portal_by(
         let mut ev = crate::hooks::Event {
             pos: corner,
             entity,
-            text: crate::block::portal::blocks_text(&blocks),
+            blocks: (blocks.into_iter())
+                .map(|(p, state)| crate::hooks::PlannedBlock::new(p, state))
+                .collect(),
             ..crate::hooks::Event::new(crate::hooks::EventKind::PortalCreate)
         };
         let world = crate::hooks::HookWorld::of(level);

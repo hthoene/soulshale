@@ -1036,6 +1036,22 @@ impl Level {
         }
     }
 
+    /// [`Level::loaded_block`] of each of `positions`, in their order, with one chunk lookup per
+    /// chunk.
+    pub fn loaded_blocks(
+        &self,
+        positions: impl IntoIterator<Item = BlockPos>,
+    ) -> impl Iterator<Item = Option<BlockState>> {
+        let mut reader = self.chunks.block_reader();
+        positions.into_iter().map(move |pos| {
+            if self.in_height(pos.y) {
+                reader.block(pos).map(BlockState)
+            } else {
+                self.is_loaded(pos).then_some(block::VOID_AIR)
+            }
+        })
+    }
+
     /// The pure read view ([`view`]): reads without side effects for collision, path finding
     /// and code on other threads.
     #[inline]

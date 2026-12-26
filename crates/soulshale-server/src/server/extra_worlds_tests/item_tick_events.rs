@@ -15,6 +15,8 @@ use soulshale_world::entity::EntityId;
 
 #[path = "explosion_turns.rs"]
 mod explosion_turns;
+#[path = "kept_explosion_blocks.rs"]
+mod kept_explosion_blocks;
 
 /// The item of the events, which holds 10; its neighbour holds 5.
 const HURT: u128 = 0xA1;

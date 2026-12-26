@@ -203,6 +203,9 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
 - `blocks(area)` and `set_blocks(area, states)` read and write a whole box in one call (x
   fastest, then z, then y); positions outside loaded chunks read as `BlockState::NONE` and are
   skipped when written. Keep boxes moderate and split [large edits](#large-edits) into slices.
+- `blocks_at(&positions)` (`soulshale.worlds` 1.36) reads many scattered blocks in one call, such as
+  those of an explosion: one state per position, in the same order. It gives what `block` gives, but
+  `BlockState::NONE` where `block` fails with `NotLoaded`. At most 65,536 positions per call.
 - `block_entity` and `merge_block_entity` read and change a block entity's data as SNBT.
   Since `soulshale.blocks` 1.10 `entity_nbt_bytes` and `merge_entity_nbt_bytes` do the same with
   binary NBT, without formatting and parsing text.

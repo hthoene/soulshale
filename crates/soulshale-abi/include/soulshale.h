@@ -18254,7 +18254,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 35
+#define SOUL_WORLDS_MINOR 36
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18728,6 +18728,21 @@ struct SoulWorlds {
      * `total` can last a while: the files are then being written out.
      */
     SoulStatus (*snapshot_progress)(SoulPluginId plugin, SoulStr name, SoulSnapshotProgress *out);
+    /**
+     * Since 1.36. The block states at many scattered positions, in any order: `out` gets for
+     * each of `positions` what `blocks.get` answers there, much cheaper than one call each. A
+     * position above or below the world in a loaded chunk is `minecraft:void_air`. Where
+     * `blocks.get` fails with `status::NOT_LOADED` (the chunk is not loaded, or the position
+     * is outside the world's coordinate limits) it is
+     * `block_state::NONE`, and the others are read. Loads
+     * nothing. Whole boxes: `blocks.get_box`.
+     *
+     * `status::WRONG_OWNER` and `status::NOT_FOUND` for the whole call as in `blocks.get`,
+     * for a world the callback does not own and one that is not loaded. `status::LIMIT` for
+     * more than `query_limits::MAX_STATES_AT` positions, `status::INVALID_ARGUMENT` for
+     * `out` of another length; nothing is written then.
+     */
+    SoulStatus (*states_at)(SoulContext *ctx, SoulWorldHandle world, SoulItems_BlockPos positions, SoulItemsMut_BlockState out);
 };
 
 /**
@@ -24055,6 +24070,7 @@ struct SoulInterop {
  */
 #define SOUL_QUERY_LIMITS_MAX_EXTENT 64u
 #define SOUL_QUERY_LIMITS_MAX_POI_RADIUS 256u
+#define SOUL_QUERY_LIMITS_MAX_STATES_AT 65536u
 
 /**
  * How blocks are changed (`set`, `set_box`): `UPDATE` or `NO_PHYSICS`, since 1.8

@@ -6,17 +6,25 @@ use soulshale_data::block::{BlockState, ids};
 use soulshale_block::StateExt;
 
 use super::{flat_level, tick, update};
-use crate::hooks::{Event, GameHooks, HookWorld, NewText};
+use crate::hooks::{Event, GameHooks, HookWorld};
 use crate::level::explosion::BlockInteraction;
 
 /// Records per event the block at the event's position as read through the lent level
-/// and the event text; empties the block list of explosions when `keep_blocks`, cancels
+/// and its blocks as text; empties the block list of explosions when `keep_blocks`, cancels
 /// retracting pistons when `keep_extended`.
 #[derive(Default)]
 pub(super) struct Reads {
     pub(super) seen: Mutex<Vec<(crate::hooks::EventKind, Option<BlockState>, String)>>,
     pub(super) keep_blocks: bool,
     pub(super) keep_extended: bool,
+}
+
+/// Positions as `x,y,z;x,y,z`.
+pub(super) fn positions_text(positions: impl Iterator<Item = BlockPos>) -> String {
+    let texts: Vec<_> = positions
+        .map(|p| format!("{},{},{}", p.x, p.y, p.z))
+        .collect();
+    texts.join(";")
 }
 
 impl Reads {
@@ -43,12 +51,13 @@ impl GameHooks for Reads {
 
     fn event(&self, world: HookWorld<'_>, event: &mut Event) {
         let state = world.level.and_then(|l| l.loaded_block(event.pos));
-        self.seen
-            .lock()
-            .unwrap()
-            .push((event.kind, state, event.text.clone()));
+        self.seen.lock().unwrap().push((
+            event.kind,
+            state,
+            positions_text(event.blocks.iter().map(|b| b.pos)),
+        ));
         if event.kind == crate::hooks::EventKind::EntityExplode && self.keep_blocks {
-            event.text_out = Some(NewText::Plain(String::new()));
+            event.blocks.iter_mut().for_each(|b| b.keep = false);
         }
         if event.kind == crate::hooks::EventKind::BlockPiston && event.cause == 0 {
             event.cancelled = self.keep_extended;

@@ -175,19 +175,6 @@ impl NewText {
     }
 }
 
-/// Block positions as an event text (`x,y,z;x,y,z`; explosions and pistons).
-pub fn positions_text<'a>(positions: impl Iterator<Item = &'a BlockPos>) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    for p in positions {
-        if !out.is_empty() {
-            out.push(';');
-        }
-        let _ = write!(out, "{},{},{}", p.x, p.y, p.z);
-    }
-    out
-}
-
 /// Entity ids as an event text (`hex;hex`; bell raiders, raid waves).
 pub fn ids_text(ids: impl Iterator<Item = u128>) -> String {
     use std::fmt::Write as _;
@@ -205,18 +192,6 @@ pub fn ids_text(ids: impl Iterator<Item = u128>) -> String {
 pub fn parse_ids(text: &str) -> impl Iterator<Item = u128> + '_ {
     text.split(';')
         .filter_map(|p| u128::from_str_radix(p.trim(), 16).ok())
-}
-
-/// The block positions of an event text written as [`positions_text`] does; malformed entries
-/// are skipped.
-pub fn parse_positions(text: &str) -> impl Iterator<Item = BlockPos> + '_ {
-    text.split(';').filter_map(|p| {
-        let mut it = p.split(',').map(|n| n.trim().parse::<i32>());
-        match (it.next(), it.next(), it.next(), it.next()) {
-            (Some(Ok(x)), Some(Ok(y)), Some(Ok(z)), None) => Some(BlockPos::new(x, y, z)),
-            _ => None,
-        }
-    })
 }
 
 /// A block that is about to change ([`Event::blocks`]).
@@ -238,6 +213,12 @@ impl PlannedBlock {
             state,
             keep: true,
         }
+    }
+
+    /// The blocks at `positions`, for the kinds without a state for them ([`Event::blocks`]).
+    pub fn at(positions: impl IntoIterator<Item = BlockPos>) -> Vec<Self> {
+        let planned = |pos| Self::new(pos, BlockState::AIR);
+        positions.into_iter().map(planned).collect()
     }
 
     /// Takes the state id a handler gave; one that does not exist changes nothing.
@@ -309,8 +290,8 @@ pub struct Event {
     pub text_sandboxed: bool,
     /// A list of entities (UUIDs), for the kinds about many.
     pub entities: Vec<u128>,
-    /// The blocks about to change, for the kinds whose handlers decide about single ones. A
-    /// handler changes the entries, never the list.
+    /// The blocks the event is about, for the kinds about many. A handler changes the entries
+    /// where the kind lets it decide about single ones, never the list.
     pub blocks: Vec<PlannedBlock>,
 }
 
@@ -354,6 +335,12 @@ impl Event {
     pub fn new_item(&self) -> Option<ItemStack> {
         let stacks = self.item_out.as_deref()?;
         Some(stacks.last().cloned().unwrap_or_default())
+    }
+
+    /// The positions of `blocks` the handlers left, in their order; `None` when they left all.
+    pub fn left_blocks(&self) -> Option<impl Iterator<Item = BlockPos> + '_> {
+        let left = self.blocks.iter().filter(|b| b.keep).map(|b| b.pos);
+        self.blocks.iter().any(|b| !b.keep).then_some(left)
     }
 }
 
