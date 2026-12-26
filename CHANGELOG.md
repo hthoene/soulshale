@@ -134,6 +134,11 @@ version shows its section.
 
 ### Events and SDK for plugins
 
+- **Permission plugins can say that they do not know** whether somebody set a node, for example for a
+  player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
+  node's default as before. A plugin that needs the difference asks with
+  `permission_flag::KNOWN`. A plugin that lists every `Permission` in a `match` needs a new arm once it
+  is built with this SDK. More in [Permissions](docs/plugins-commands.md#permissions).
 - **Plugins can follow entities from block to block.** `event::EntitiesMoved` (`soulshale.events`
   1.99) lists the mobs, items, minecarts, projectiles and other entities of a world that entered
   another block, once per tick. A plot plugin no longer has to search for entities that leave a plot.

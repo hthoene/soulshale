@@ -1219,16 +1219,34 @@ pub enum Permission {
     Allow,
     /// Refused.
     Deny,
-    /// The node's default decides.
+    /// Nobody set it: the node's default decides.
     Undefined,
+    /// The provider cannot tell whether somebody set it, for example as it does not have the data
+    /// of a player who is offline. The default decides as for `Undefined`, but a plugin that asks
+    /// for the difference ([`Player::permission_states`](crate::Player::permission_states) with
+    /// [`KNOWN`](abi::commands::permission_flag::KNOWN)) sees it. A server before commands 1.19
+    /// gets `Undefined` instead.
+    Unknown,
+}
+
+/// Whether the server knows [`Permission::Unknown`].
+pub(crate) fn knows_unknown() -> bool {
+    raw::host().is_ok_and(|host| host.tables.commands.minor >= 19)
 }
 
 impl Permission {
+    /// The answer for the server.
     pub(crate) fn raw(self) -> u32 {
+        self.raw_for(knows_unknown)
+    }
+
+    fn raw_for(self, knows_unknown: impl FnOnce() -> bool) -> u32 {
         match self {
+            // An older server takes it as a failed check, which denies.
+            Permission::Unknown if knows_unknown() => abi::commands::permission::UNKNOWN,
             Permission::Allow => abi::commands::permission::ALLOW,
             Permission::Deny => abi::commands::permission::DENY,
-            Permission::Undefined => abi::commands::permission::UNDEFINED,
+            Permission::Undefined | Permission::Unknown => abi::commands::permission::UNDEFINED,
         }
     }
 
@@ -1237,6 +1255,7 @@ impl Permission {
         match state {
             abi::commands::permission::ALLOW => Permission::Allow,
             abi::commands::permission::DENY => Permission::Deny,
+            abi::commands::permission::UNKNOWN => Permission::Unknown,
             _ => Permission::Undefined,
         }
     }
