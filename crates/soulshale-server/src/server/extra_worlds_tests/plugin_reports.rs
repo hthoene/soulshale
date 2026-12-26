@@ -428,7 +428,7 @@ fn a_plugin_measures_lag_and_hears_of_the_end() {
     };
     assert!(profiler.server_tick(laps).is_some());
     assert_eq!(code(1), ErrorCode::Limit);
-    let collecting = crate::server::Collecting {
+    let collecting = crate::server::measuring::Collecting {
         global: std::sync::Arc::clone(&server.global),
         handle: server.handle(),
         kind: Kind::Lag,

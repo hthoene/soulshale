@@ -1369,35 +1369,6 @@ impl Server {
         }
     }
 
-    /// A server tick of a running profile ended: its laps go to the profile; a finished
-    /// profile collects the worlds' parts and reports.
-    fn profile_tick(&mut self, laps: crate::profiler::ServerLaps) {
-        let Some(mut finished) = self.global.diagnostics.stats.profiler.server_tick(laps) else {
-            return;
-        };
-        finished.plugins = self.global.plugin.plugins.stop_timings();
-        let global = Arc::clone(&self.global);
-        let dir = self.dir.join("profiles");
-        let collecting = Collecting {
-            global: Arc::clone(&self.global),
-            handle: self.handle(),
-            kind: finished.kind,
-            number: finished.number,
-        };
-        self.gather_worlds(super::world::ServerWorld::take_profile, move |worlds| {
-            let worlds: Vec<_> = worlds.into_iter().flatten().collect();
-            match finished.kind {
-                crate::profiler::Kind::Profile => {
-                    crate::commands::profile_finished(&global, &dir, &finished, &worlds);
-                }
-                crate::profiler::Kind::Lag => {
-                    crate::commands::lag_finished(&global, &finished, &worlds);
-                }
-            }
-            drop(collecting);
-        });
-    }
-
     /// The ids of the loaded worlds.
     fn loaded_worlds(&self) -> Vec<WorldId> {
         match &self.worlds {
@@ -1409,25 +1380,6 @@ impl Server {
                 .filter_map(|(i, _)| u16::try_from(i).ok().map(WorldId))
                 .collect(),
         }
-    }
-}
-
-/// Ends the collecting of a finished measurement when it is dropped: after its report, or
-/// without one when a world unloads before it gave its part. Then plugins hear of the end.
-struct Collecting {
-    global: Arc<Global>,
-    handle: ServerHandle,
-    kind: crate::profiler::Kind,
-    number: u64,
-}
-
-impl Drop for Collecting {
-    fn drop(&mut self) {
-        self.global.diagnostics.stats.profiler.collected();
-        let (kind, number) = (self.kind, self.number);
-        self.handle.run_global(move |server| {
-            crate::operator::events::report_finish(server, kind, number);
-        });
     }
 }
 
@@ -1452,6 +1404,7 @@ mod console;
 mod functions_ahead;
 #[path = "server/idle.rs"]
 mod idle;
+mod measuring;
 mod save;
 mod shutdown;
 mod status;

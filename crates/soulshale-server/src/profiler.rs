@@ -507,25 +507,27 @@ fn fold_tail(rows: &mut Vec<Row>) {
     rows.push(folded);
 }
 
+/// `part` in percent of `whole`; 0 of nothing.
+fn percent_of(part: f64, whole: f64) -> f64 {
+    if whole > 0.0 {
+        part * 100.0 / whole
+    } else {
+        0.0
+    }
+}
+
 /// Builds the report of a profile from the server's part and each world's
 /// (dimension name, profile).
 pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)]) -> Report {
     let ticks = finished.ticks.max(1);
     let per_tick = |d: Duration| d.as_secs_f64() * 1000.0 / ticks as f64;
     let tick_ms = per_tick(finished.tick_time);
-    let percent = |ms: f64| {
-        if tick_ms > 0.0 {
-            ms * 100.0 / tick_ms
-        } else {
-            0.0
-        }
-    };
     let row = |name: String, time: Duration, count: u64| {
         let ms = per_tick(time);
         Row {
             name,
             millis_per_tick: ms,
-            percent: percent(ms),
+            percent: percent_of(ms, tick_ms),
             count,
             chunk: None,
         }

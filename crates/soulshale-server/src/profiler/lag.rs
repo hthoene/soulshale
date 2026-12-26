@@ -171,11 +171,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         LagRow {
             name,
             millis_per_tick,
-            percent: if mspt > 0.0 {
-                millis_per_tick * 100.0 / mspt
-            } else {
-                0.0
-            },
+            percent: super::percent_of(millis_per_tick, mspt),
             count,
             chunk: None,
             details,
