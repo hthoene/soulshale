@@ -419,6 +419,7 @@ between two ticks.
   world's next tick has run. The 20 ms are fixed and come on top of the tick, so many queued calls
   can make the ticks of a busy server too long. For large edits use a task with your own budget, as
   above.
+- They also run while a `disable` waits for the thread, so `disable` may join it.
 
 **What players get.** Each changed section goes to the players who see it. When a write replaces most
 of a chunk, you can call `raw::chunks::refresh` right after it, in the same task: players then get the

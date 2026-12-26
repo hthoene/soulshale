@@ -1,6 +1,10 @@
 //! `soulshale.chunks`: the host side of [`soulshale_abi::chunks`].
 
-use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, PoisonError};
+
+use soulshale_handover::Refused;
+use soulshale_platform::time::Duration;
 
 use crate::events::edits::{EditSource as CheckedSource, LentCaptures};
 use crate::lockcheck::CheckedMutex;
@@ -153,7 +157,21 @@ const fn unpack(packed: i64) -> (i32, i32) {
     (packed as i32, (packed >> 32) as i32)
 }
 
-/// Runs `f` on the world's owner from a thread outside plugin callbacks, waiting for it.
+/// How often a call that waits for a world's owner looks whether the owner is in plugin code.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// The work of a queued call until the thread that runs it takes it: the world's owner or, while
+/// that is in plugin code, the caller itself. Whoever takes it runs it, so it runs once at most
+/// and never after its call returned.
+type Job<F> = Arc<CheckedMutex<Option<F>>>;
+
+fn take_job<F>(job: &Job<F>) -> Option<F> {
+    job.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// Runs `f` on the world's owner from a thread outside plugin callbacks, waiting for it. While
+/// the owner runs plugin code with its worlds open (a plugin's `disable`), which may wait for
+/// this thread, `f` runs here on the world the owner lends.
 fn run_on_owner<R: Send + 'static>(
     inner: &crate::Inner,
     world: u32,
@@ -169,21 +187,83 @@ fn run_on_owner<R: Send + 'static>(
         ));
     }
     let server = inner.server().ok_or_else(Error::wrong_phase)?;
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let task = Box::new(move |w: &mut dyn crate::api::World| {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(w)))
-            .unwrap_or_else(|_| {
-                log::error!("A batch block call panicked on the world's owner; it failed");
-                Err(Error::code(soulshale_abi::status::ERROR))
-            });
-        let _ = tx.send(result);
-    });
-    if !server.run_on_world(world, task) {
-        return Err(Error::not_found("the world is not loaded"));
+    let handover = server.handover();
+    let away = || handover.filter(|handover| handover.is_away(world));
+    let unloaded = || Error::not_found("the world was unloaded");
+    let mut f = f;
+    if let Some(handover) = away() {
+        match run_lent(handover, world, f) {
+            Ok(result) => return result,
+            Err((_, Refused::Closed)) => return Err(unloaded()),
+            Err((back, _)) => f = back,
+        }
     }
-    // The task holds the sender: it answers, or it is dropped unrun (the world unloaded).
-    rx.recv()
-        .unwrap_or_else(|_| Err(Error::not_found("the world was unloaded")))
+    loop {
+        let job: Job<_> = Arc::new(CheckedMutex::new("queued chunk call", Some(f)));
+        let queued = Arc::clone(&job);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let task = Box::new(move |w: &mut dyn crate::api::World| {
+            if let Some(f) = take_job(&queued) {
+                let _ = tx.send(caught(w, f));
+            }
+        });
+        if !server.run_on_world(world, task) {
+            return Err(Error::not_found("the world is not loaded"));
+        }
+        let (handover, back) = loop {
+            // The task holds the sender: it answers, or it is dropped unrun (the world unloaded).
+            match rx.recv_timeout(LOOK) {
+                Ok(result) => return result,
+                Err(RecvTimeoutError::Disconnected) => return Err(unloaded()),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            // Without its work the owner is at it and answers.
+            if let Some(handover) = away()
+                && let Some(back) = take_job(&job)
+            {
+                break (handover, back);
+            }
+        };
+        match run_lent(handover, world, back) {
+            Ok(result) => return result,
+            Err((_, Refused::Closed)) => return Err(unloaded()),
+            // The owner went on meanwhile and cannot lend the world: it runs the call.
+            Err((back, _)) => f = back,
+        }
+    }
+}
+
+/// Runs `f`, the work of a queued call, on the whole world handed to this thread; gives it back
+/// unrun when the world is not lent.
+fn run_lent<R, F: FnOnce(&mut dyn crate::api::World) -> crate::api::Result<R>>(
+    handover: &dyn crate::Handover,
+    world: u32,
+    f: F,
+) -> std::result::Result<crate::api::Result<R>, (F, Refused)> {
+    let mut f = Some(f);
+    let mut result = None;
+    let lent = handover.with_world(world, true, &mut |w, _| {
+        if let Some(f) = f.take() {
+            result = Some(caught(w, f));
+            w.apply_waiting();
+        }
+    });
+    match (result, f) {
+        (Some(result), _) => Ok(result),
+        (None, Some(f)) => Err((f, lent.err().unwrap_or(Refused::Reentrant))),
+        (None, None) => Ok(Err(crate::api::Error::code(soulshale_abi::status::ERROR))),
+    }
+}
+
+/// The answer of `f`; a panic in it fails the call alone.
+fn caught<R>(
+    w: &mut dyn crate::api::World,
+    f: impl FnOnce(&mut dyn crate::api::World) -> crate::api::Result<R>,
+) -> crate::api::Result<R> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(w))).unwrap_or_else(|_| {
+        log::error!("A batch block call panicked on the world's owner; it failed");
+        Err(crate::api::Error::code(soulshale_abi::status::ERROR))
+    })
 }
 
 /// Before `chunks.load` on a thread that holds no world and runs no callback (a plugin's own
@@ -269,7 +349,7 @@ fn queued_once(
             return Err(crate::api::Error::not_found("the world handle is stale"));
         }
         // SAFETY: the plugin's record is valid for its call, whose thread waits until this
-        // returns.
+        // returns or runs it itself (`Job`).
         let data = unsafe { &mut *data.0.cast::<ChunkData>() };
         // As around a host call of a callback: older writes that wait come before the batch, and
         // what the handlers of its events wrote before the next one.

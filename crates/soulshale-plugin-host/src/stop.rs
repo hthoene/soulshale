@@ -284,6 +284,7 @@ impl PluginHost {
 
     fn disable_each(&self, worlds: &mut dyn GlobalWorlds, watch: &Watch) {
         self.stopping();
+        self.inner.tasks.stopping();
         let plugins = self
             .inner
             .plugins
