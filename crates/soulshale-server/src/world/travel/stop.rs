@@ -24,12 +24,14 @@ impl ServerWorld {
     }
 
     /// Saves the world and its players as they are, without an event, while a plugin holds up the
-    /// stop. `last`: the entities that still wait for their chunks are placed first, as in
-    /// [`ServerWorld::stop`]. Whether everything of the world is in the save.
+    /// server's thread. `last`: the entities that still wait for their chunks are placed first, as
+    /// in [`ServerWorld::stop`], and the plugins' waiting writes are applied: what one takes from
+    /// a player is gone at once, the chest it goes to may wait. Whether everything of the world is in the save.
     pub(crate) fn save_held(&mut self, last: bool) -> bool {
         if last {
             let global = std::sync::Arc::clone(&self.frame.global);
             self.place_waiting_arrivals(&global);
+            self.apply_waiting_writes(&global);
         }
         self.players.save_all(&self.level);
         self.save_world_with(true, true);

@@ -111,6 +111,7 @@ impl ServerHandle {
                 if line.is_empty() {
                     return reply(error("empty command"));
                 }
+                self.note_stop(&line);
                 self.run_global(move |server| server.control_run(line, admin, colors, reply));
             }
             "suggest" => {

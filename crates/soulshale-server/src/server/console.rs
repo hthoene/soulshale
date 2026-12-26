@@ -2,6 +2,7 @@
 //! on the overworld between the ticks.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Server, ServerHandle, Worlds, lent};
 use crate::commands::{ConsoleRun, RconReply};
@@ -22,7 +23,38 @@ impl From<String> for ConsoleLine {
     }
 }
 
+/// Whether the server was asked to stop from outside its thread. A plugin whose `disable` does not
+/// return keeps that thread, so nothing handles the request itself.
+#[derive(Clone, Default)]
+pub(super) struct StopAsked(Arc<AtomicBool>);
+
+impl StopAsked {
+    pub(super) fn get(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
 impl ServerHandle {
+    /// Asks the server to stop after the current tick.
+    pub fn stop(&self) {
+        self.stop_asked.0.store(true, Ordering::Release);
+        let _ = self.sender.send(super::ServerMsg::Stop);
+    }
+
+    /// Queues a console command for the next global post-phase (after the worlds ticked).
+    pub fn console(&self, line: String) {
+        self.note_stop(&line);
+        let _ = self.sender.send(super::ServerMsg::Console(line.into()));
+    }
+
+    /// Notes a command line of the console, RCON or the control socket if it is `stop`.
+    pub(crate) fn note_stop(&self, line: &str) {
+        let command = crate::commands::command_text(line).trim();
+        if matches!(command, "stop" | "minecraft:stop") {
+            self.stop_asked.0.store(true, Ordering::Release);
+        }
+    }
+
     /// [`Self::console`] for a plugin; `sandboxed`: one of a hosting layer's sandbox.
     pub(crate) fn plugin_console(&self, text: String, sandboxed: bool) {
         let by = ConsoleRun {

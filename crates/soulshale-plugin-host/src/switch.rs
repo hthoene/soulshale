@@ -138,10 +138,16 @@ impl Plugin {
     }
 
     /// The plugin's `disable` on the global owner while the server runs, also of a plugin that
-    /// takes no calls. The server waits for its end, and the console names what it waits for.
+    /// takes no calls. The server waits for its end; what it does when there is none:
+    /// [`crate::StuckDisable`].
     pub(crate) fn call_disable(&self, worlds: &mut dyn GlobalWorlds) {
-        let _told = self.tell_while_disabled();
-        self.call_disable_in(worlds, |disable| disable());
+        worlds.settle();
+        let watched =
+            Inner::resolve_stopped(self.abi_id).map(|(inner, _)| inner.watch_disable(self, None));
+        self.call_disable_in(worlds, |disable| match &watched {
+            Some(watched) => watched.call(disable),
+            None => disable(),
+        });
     }
 
     /// [`Plugin::call_disable`] that hands the call to `run`, with the worlds open.

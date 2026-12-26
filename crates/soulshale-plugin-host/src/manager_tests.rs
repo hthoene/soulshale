@@ -314,3 +314,78 @@ fn a_plugin_hears_the_end_in_a_later_call_and_its_data_drops_once() {
     assert_eq!(HEARD.lock().expect("the list").len(), 1);
     assert_eq!(DROPPED.load(Ordering::SeqCst), 2);
 }
+
+/// Tells that the server would save and end.
+struct Ending(std::sync::mpsc::SyncSender<()>);
+
+impl crate::StuckDisable for Ending {
+    fn begins(&self) {}
+
+    fn ended(&self) {}
+
+    fn tell(&self) -> Duration {
+        Duration::from_millis(20)
+    }
+
+    fn limit(&self) -> Option<Duration> {
+        Some(Duration::from_millis(100))
+    }
+
+    fn stop_asked(&self) -> bool {
+        false
+    }
+
+    fn end(&self) {
+        let _ = self.0.send(());
+    }
+}
+
+extern "C" fn hangs(_: *mut c_void, _: abi::Ctx) -> Status {
+    loop {
+        std::thread::park();
+    }
+}
+
+/// The Java layer turns a plugin off in a task of its own: the server ends without one that
+/// never returns there, too.
+#[test]
+fn a_plugin_its_manager_cannot_turn_off_ends_the_server() {
+    let host = running();
+    let layer = offer(&host, &TABLE, REPORTS);
+    let (ending, ended) = std::sync::mpsc::sync_channel(1);
+    host.on_stuck_disable(Box::new(Ending(ending)));
+    let disable = manager_op::DISABLE;
+    assert_eq!(
+        host.manage(disable, "Hangs", &Sender::default(), None),
+        Ok(())
+    );
+    let spec = abi::scheduler::TaskSpec {
+        size: size_of::<abi::scheduler::TaskSpec>(),
+        owner: abi::Owner {
+            kind: abi::owner::EXCLUSIVE,
+            world: abi::WorldHandle::NONE,
+            pos: abi::BlockPos { x: 0, y: 0, z: 0 },
+            entity: abi::Uuid::from_u128(0),
+        },
+        delay_ticks: 0,
+        period_ticks: 0,
+        run: hangs,
+        drop: None,
+        user: std::ptr::null_mut(),
+        retired: None,
+        flags: 0,
+    };
+    let request = crate::scheduler::Request::new(&host.inner, &spec, 0).expect("a valid task");
+    let task = host.inner.tasks.schedule(&host.inner, &layer, &request);
+    assert!(task.is_ok());
+    // Stays in the task until the test's process ends.
+    let thread = soulshale_platform::thread::named("Server thread".to_owned());
+    let stuck = thread.spawn(move || {
+        for tick in 1..4 {
+            host.run_global_tasks(tick, &mut NoWorlds);
+        }
+    });
+    assert!(stuck.is_ok());
+    let ended = ended.recv_timeout(Duration::from_secs(20));
+    assert_eq!(ended, Ok(()), "the server saves and ends");
+}

@@ -6,12 +6,12 @@
 //! server ends without it. Until then nothing is cut off: a plugin may write its data for as long
 //! as it needs within that limit, and the plugins of a hosting plugin have it each.
 //!
-//! While the server runs, a `disable` that does not return is only named
-//! ([`Plugin::tell_while_disabled`]). It runs on the server's thread with every world open to it,
-//! and a thread cannot be taken out of a plugin's code: nothing can tick beside it.
+//! While the server runs, a `disable` is watched in the same way ([`Inner::watch_disable`]). It
+//! runs on the server's thread with every world open to it, and a thread cannot be taken out of a
+//! plugin's code: nothing can tick beside it. So a server that does not get it back saves and ends
+//! ([`StuckDisable`]). It saves only then: a `disable` that returns costs nothing more.
 
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use soulshale_abi::Status;
@@ -27,7 +27,8 @@ const LOCK_WAIT: Duration = Duration::from_secs(10);
 /// The same once one plugin did not come free: the worlds still wait to be saved.
 const LOCK_WAIT_NEXT: Duration = Duration::from_secs(1);
 
-/// How long a `disable` in the running server takes before the console names the plugin.
+/// How long a `disable` in the running server takes before the console names the plugin, where
+/// the server does not say.
 const TELL: Duration = if cfg!(test) {
     Duration::from_millis(100)
 } else {
@@ -65,9 +66,63 @@ impl Default for StopLimits {
     }
 }
 
+/// What the running server does while a plugin's `disable` keeps its thread.
+pub trait StuckDisable: Send + Sync {
+    /// A `disable` begins. It has its own limit until [`StuckDisable::ended`].
+    fn begins(&self);
+    /// It returned.
+    fn ended(&self);
+    /// How long it takes before the console names the plugin.
+    fn tell(&self) -> Duration;
+    /// How long the server waits for one plugin; `None`: without limit.
+    fn limit(&self) -> Option<Duration>;
+    /// Whether the server was asked to stop: it waits no longer than [`StuckDisable::tell`] then.
+    fn stop_asked(&self) -> bool;
+    /// Saves everything and ends the process, on a thread of its own. The plugin keeps the
+    /// server's thread, and no plugin is called any more.
+    fn end(&self);
+}
+
+/// Whose `disable` it is.
+#[derive(Clone)]
+struct Who {
+    local: u32,
+    id: String,
+    /// The plugin it was asked to turn off, for a plugin that manages others.
+    managed: Option<String>,
+}
+
+impl Who {
+    fn of(plugin: &Plugin) -> Who {
+        Who {
+            local: plugin.local,
+            id: plugin.id().to_owned(),
+            managed: None,
+        }
+    }
+
+    /// Who holds up the server, and how many plugins its plugin still hosts.
+    fn at(&self, inner: &Inner) -> (String, usize) {
+        match &self.managed {
+            Some(name) => (format!("Plugin {name} (run by {})", self.id), 0),
+            None => inner.being_disabled(self.local, &self.id),
+        }
+    }
+}
+
+/// When [`Watch::watch`] does something, and what it tells.
+struct Rules<'a> {
+    tell: Duration,
+    save: Option<Duration>,
+    /// Whether a plugin that takes this long is left behind.
+    over: &'a dyn Fn(Duration) -> bool,
+    /// What the server does about it, for the console.
+    then: &'a str,
+}
+
 /// A `disable` that runs.
 struct Running {
-    plugin: Arc<Plugin>,
+    who: Who,
     since: Instant,
     /// Tells the calls apart.
     call: u64,
@@ -98,45 +153,67 @@ impl Watch {
     /// Runs the `disable` of `plugin`. Does not return once the server ends without the plugin:
     /// the worlds stay open for the thread that saves them.
     fn run(&self, plugin: &Arc<Plugin>, disable: &dyn Fn() -> Status) -> Status {
+        self.begin(Who::of(plugin));
+        self.call(disable)
+    }
+
+    fn begin(&self, who: Who) {
         {
             let mut state = self.lock();
             state.calls += 1;
             state.running = Some(Running {
-                plugin: Arc::clone(plugin),
+                who,
                 since: now(),
                 call: state.calls,
                 left: false,
             });
         }
         self.changed.notify_all();
+    }
+
+    /// Runs the call of [`Watch::begin`]; also one the server left while it waited for its turn
+    /// does not begin any more.
+    fn call(&self, disable: &dyn Fn() -> Status) -> Status {
+        drop(self.unless_left());
         let result = disable();
+        self.unless_left().running = None;
+        result
+    }
+
+    /// Does not return once the server ends without the plugin.
+    fn unless_left(&self) -> MutexGuard<'_, State> {
         let mut state = self.lock();
         while state.running.as_ref().is_some_and(|running| running.left) {
             state = (self.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
         }
-        state.running = None;
-        result
+        state
+    }
+
+    fn finish(&self) {
+        self.unless_left().finished = true;
+        self.changed.notify_all();
     }
 
     /// Watches the calls until the last one is over.
-    fn watch(&self, inner: &Inner, limits: StopLimits, held_up: &mut dyn FnMut(HeldUp)) {
-        let mut next_save = now() + limits.save;
+    fn watch(&self, inner: &Inner, rules: &Rules<'_>, held_up: &mut dyn FnMut(HeldUp)) {
+        let mut next_save = rules.save.map(|save| now() + save);
+        // The hosted plugins are looked at anew.
+        let step = rules.tell.min(Duration::from_secs(1));
         // The call, how many plugins its plugin still hosts, since when, and whether it was told.
         let mut last = (0, 0, now(), false);
         let mut state = self.lock();
         while !state.finished {
             let wait = match state.running.as_ref() {
-                None => limits.save,
+                None => rules.save.unwrap_or(step),
                 Some(running) => {
-                    let (name, hosted) =
-                        inner.being_disabled(running.plugin.local, running.plugin.id());
+                    let (name, hosted) = running.who.at(inner);
                     if (running.call, hosted) != (last.0, last.1) {
                         let same = running.call == last.0;
                         let since = if same { now() } else { running.since };
                         last = (running.call, hosted, since, false);
                     }
                     let lasts = now().saturating_duration_since(last.2);
-                    if lasts >= limits.end {
+                    if (rules.over)(lasts) {
                         if let Some(running) = &mut state.running {
                             running.left = true;
                         }
@@ -144,27 +221,25 @@ impl Watch {
                         inner.leave_behind(&name, lasts);
                         return held_up(HeldUp::End);
                     }
-                    if lasts >= limits.tell && !last.3 {
+                    if lasts >= rules.tell && !last.3 {
                         last.3 = true;
                         log::warn!(
-                            "{name} is still being disabled after {} s. The server waits up to \
-                             {} s for it before it stops",
+                            "{name} is still being disabled after {} s. {}",
                             lasts.as_secs(),
-                            limits.end.as_secs()
+                            rules.then
                         );
                     }
-                    if now() >= next_save {
+                    if next_save.is_some_and(|at| now() >= at) {
                         drop(state);
                         log::info!(
                             "Saving players and worlds while {name} is still being disabled"
                         );
                         held_up(HeldUp::Save);
-                        next_save = now() + limits.save;
+                        next_save = rules.save.map(|save| now() + save);
                         state = self.lock();
                         continue;
                     }
-                    // The hosted plugins are looked at anew.
-                    limits.tell.min(Duration::from_secs(1))
+                    step
                 }
             };
             state = (self.changed.wait_timeout(state, wait))
@@ -174,42 +249,87 @@ impl Watch {
     }
 }
 
-impl Plugin {
-    /// Names the plugin, or the one it hosts that is being disabled, in the console once that
-    /// takes long, on a thread that ends when the value drops.
-    pub(crate) fn tell_while_disabled(&self) -> Option<Sender<()>> {
-        let (inner, _) = Inner::resolve_stopped(self.abi_id)?;
-        let (local, id) = (self.local, self.id().to_owned());
-        let (runs, ended) = mpsc::channel::<()>();
-        let watch = move || {
-            // How many plugins it still hosts, since when, and whether that was told.
-            let mut last = (inner.being_disabled(local, &id).1, now(), false);
-            let step = TELL.min(Duration::from_secs(1));
-            while ended.recv_timeout(step) == Err(RecvTimeoutError::Timeout) {
-                let (name, hosted) = inner.being_disabled(local, &id);
-                if hosted != last.0 {
-                    last = (hosted, now(), false);
-                }
-                let lasts = now().saturating_duration_since(last.1);
-                if lasts >= TELL && !last.2 {
-                    last.2 = true;
-                    log::warn!(
-                        "{name} is still being disabled after {} s. The server stands still \
-                         until that ends",
-                        lasts.as_secs()
-                    );
-                }
-            }
-        };
-        match soulshale_platform::thread::named("Disable watch".to_owned()).spawn(watch) {
-            Ok(_) => Some(runs),
-            Err(e) => {
-                log::warn!("Cannot watch the plugin's `disable`: {e}");
-                None
-            }
+/// The watch of a `disable` in the running server; it ends when this drops.
+pub(crate) struct Watched {
+    inner: Arc<Inner>,
+    watch: Arc<Watch>,
+}
+
+impl Watched {
+    /// Runs the `disable`, with the worlds open. Does not return once the server ends without the
+    /// plugin.
+    pub(crate) fn call(&self, disable: &dyn Fn() -> Status) -> Status {
+        self.watch.call(disable)
+    }
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        self.watch.finish();
+        if let Some(stuck) = self.inner.stuck_disable.get() {
+            stuck.ended();
         }
     }
+}
 
+impl Inner {
+    /// Watches a `disable` of `plugin` on the server's thread, on a thread that ends with the
+    /// value. `managed`: the plugin that `plugin` turns off in this call.
+    pub(crate) fn watch_disable(
+        self: &Arc<Self>,
+        plugin: &Plugin,
+        managed: Option<String>,
+    ) -> Watched {
+        let watch = Arc::new(Watch::default());
+        watch.begin(Who {
+            managed,
+            ..Who::of(plugin)
+        });
+        if let Some(stuck) = self.stuck_disable.get() {
+            stuck.begins();
+        }
+        let (inner, watching) = (Arc::clone(self), Arc::clone(&watch));
+        let run = move || {
+            let stuck = inner.stuck_disable.get();
+            let tell = stuck.map_or(TELL, |stuck| stuck.tell());
+            let limit = stuck.and_then(|stuck| stuck.limit());
+            let then = match (stuck, limit) {
+                (None, _) => "The server stands still until that ends".to_owned(),
+                (_, None) => "The server stands still until that ends; `stop` saves and ends it \
+                              without the plugin"
+                    .to_owned(),
+                (_, Some(limit)) => format!(
+                    "The server stands still until that ends. After {} s (max-tick-time), or with \
+                     `stop` at once, it saves and stops without the plugin",
+                    limit.as_secs()
+                ),
+            };
+            let rules = Rules {
+                tell,
+                save: None,
+                over: &|lasts| {
+                    limit.is_some_and(|limit| lasts >= limit)
+                        || lasts >= tell && stuck.is_some_and(|stuck| stuck.stop_asked())
+                },
+                then: &then,
+            };
+            watching.watch(&inner, &rules, &mut |_| {
+                if let Some(stuck) = stuck {
+                    stuck.end();
+                }
+            });
+        };
+        if let Err(e) = soulshale_platform::thread::named("Disable watch".to_owned()).spawn(run) {
+            log::warn!("Cannot watch the plugin's `disable`: {e}");
+        }
+        Watched {
+            inner: Arc::clone(self),
+            watch,
+        }
+    }
+}
+
+impl Plugin {
     /// Its `disable` as the server stops: left out when another call of a serialized plugin, a
     /// background task that never returns for example, keeps its lock for `wait`. Whether it was
     /// not left out.
@@ -290,6 +410,12 @@ impl Inner {
 }
 
 impl PluginHost {
+    /// Sets what the running server does while a plugin's `disable` keeps its thread; the first
+    /// one stays. Without it the console only names the plugin.
+    pub fn on_stuck_disable(&self, stuck: Box<dyn StuckDisable>) {
+        let _ = self.inner.stuck_disable.set(stuck);
+    }
+
     /// Disables every plugin in reverse load order (shutdown) and drops their tasks. As in
     /// `enable`, a plugin that asks for an exclusive lifecycle gets every world: Bukkit plugins
     /// read chunks and blocks in their `onDisable` from the main thread. Waits for a `disable`
@@ -309,12 +435,20 @@ impl PluginHost {
         let watch = Arc::new(Watch::default());
         let thread = {
             let (watch, inner) = (Arc::clone(&watch), Arc::clone(&self.inner));
-            soulshale_platform::thread::named("Stop watch".to_owned())
-                .spawn(move || watch.watch(&inner, limits, &mut held_up))
+            let run = move || {
+                let end = limits.end.as_secs();
+                let rules = Rules {
+                    tell: limits.tell,
+                    save: Some(limits.save),
+                    over: &|lasts| lasts >= limits.end,
+                    then: &format!("The server waits up to {end} s for it before it stops"),
+                };
+                watch.watch(&inner, &rules, &mut held_up);
+            };
+            soulshale_platform::thread::named("Stop watch".to_owned()).spawn(run)
         };
         self.disable_each(worlds, &watch);
-        watch.lock().finished = true;
-        watch.changed.notify_all();
+        watch.finish();
         let thread = match thread {
             Ok(thread) => thread,
             Err(e) => return log::warn!("Cannot watch the plugins' `disable`: {e}"),

@@ -239,6 +239,11 @@ version shows its section.
 - **The console names a plugin that takes long to turn off.** While `/soulshale plugins disable` or a
   reload waits more than 10 seconds for a plugin, the console says for which one. For a Java plugin
   it shows the plugin's own name.
+- **A plugin that hangs while it is turned off no longer costs you progress.** If it does not finish
+  within `max-tick-time` (60 seconds) after `/soulshale plugins disable` or a reload, the server saves
+  worlds and players first and then stops with exit code 1. Before, everything since the last save
+  could be lost. `stop` and Ctrl-C work while the server waits, and save as well. More in
+  [Turning plugins off and on](docs/plugins.md#turning-plugins-off-and-on).
 - **Plugins can listen to the events of a plugin they find while the server runs.**
   `ctx.on_plugin_event` (Rust SDK 2.2.0) does later what `load.on_plugin_event` does at the start.
   More in

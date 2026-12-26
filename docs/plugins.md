@@ -261,8 +261,13 @@ until you enable it.
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
 - The server waits until the plugin's `disable` is done; nothing else runs meanwhile. After 10
-  seconds the console names the plugin. If its `disable` never ends, `max-tick-time` in
-  `server.properties` (60 seconds) ends the server.
+  seconds the console names the plugin. After `max-tick-time` in `server.properties` (60 seconds)
+  the server **saves worlds and players and stops** without the plugin, with exit code 1, so that a
+  service manager starts it again. The same goes for `/soulshale plugins reload`, where each plugin
+  has this time, and for the development reload.
+- `stop` on the console, by RCON or as a signal (Ctrl-C, `docker stop`) works while the server waits: it
+  saves and stops as soon as the plugin has had 10 seconds. With `max-tick-time=-1` the server waits
+  until you do that.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
 - WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
   `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.

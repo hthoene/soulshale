@@ -440,6 +440,25 @@ impl GlobalWorlds for LentWorlds<'_> {
         }
     }
 
+    fn settle(&mut self) {
+        let level = &self.global.world.level;
+        let travelling = level.writer().journal().is_some_and(|j| j.in_transit());
+        // The worlds' threads did what was sent to them before they lent their world.
+        if travelling && matches!(self.server.worlds, Worlds::Sequential(_)) {
+            let queued: Vec<_> =
+                std::iter::from_fn(|| self.server.receiver.try_recv().ok()).collect();
+            for msg in queued {
+                match msg {
+                    ServerMsg::WorldTask(id, task) => {
+                        self.visit_world(id.index(), task);
+                    }
+                    other => self.server.global_queue.push_back(other),
+                }
+            }
+        }
+        self.run_held_commands();
+    }
+
     fn with_world(
         &mut self,
         world: u32,

@@ -1409,6 +1409,7 @@ impl Server {
             pre_logins: None,
             layout: parts.layout,
             player_store: parts.player_store,
+            stop_asked: super::console::StopAsked::default(),
             factory: parts.factory,
             extra_locks: soulshale_base::hash::FxHashMap::default(),
             preparing: soulshale_base::hash::FxHashMap::default(),
@@ -1458,6 +1459,7 @@ impl Server {
         self.open_extra_worlds();
         // Plugins may ask for the time left in the tick while they are enabled.
         soulshale_server_state::tick_left::enter_server_thread();
+        self.watch_disables();
         let global = Arc::clone(&self.global);
         global
             .plugin

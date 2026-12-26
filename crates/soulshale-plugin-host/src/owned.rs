@@ -76,6 +76,7 @@ impl Inner {
             packages: _,
             switches: _,
             managed: _, // `finish_managed`
+            stuck_disable: _,
             required: _,
             generator_failures: _,
             tick: _,

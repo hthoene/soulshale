@@ -33,6 +33,7 @@ use soulshale_abi::{self as abi, Status, status};
 
 use crate::api::{Error, Subject};
 use crate::context::CallCtx;
+use crate::stop::Watched;
 use crate::{GlobalWorlds, Inner, Plugin, SendPtr, Shared};
 
 /// A stop-the-world task slower than this is logged at debug level (Paper reports overload only as
@@ -768,8 +769,10 @@ impl Tasks {
             let ran = match inner.plugin(task.plugin) {
                 Some(plugin) => {
                     let start = soulshale_platform::time::now();
+                    let watched = watch_manager(inner, &plugin, worlds);
                     let mut ctx = CallCtx::global(worlds, &plugin);
-                    let ran = call_task(&plugin, &task, task.run, &mut ctx);
+                    let ran = call_task(&plugin, &task, task.run, &mut ctx, watched.as_ref());
+                    drop(watched);
                     self.log_exclusive(&plugin, start.elapsed());
                     ran
                 }
@@ -1216,14 +1219,29 @@ fn run_with(
         return status::NOT_FOUND;
     };
     let mut ctx = CallCtx::new(world, &plugin);
-    call_task(&plugin, task, f, &mut ctx)
+    call_task(&plugin, task, f, &mut ctx, None)
+}
+
+/// A plugin that was asked to turn off one it runs does so in a task on the server's thread: that
+/// one's end may never return, as a `disable`.
+fn watch_manager(inner: &Inner, plugin: &Plugin, worlds: &mut dyn GlobalWorlds) -> Option<Watched> {
+    let name = inner.managed.turning_off(plugin.local)?;
+    worlds.settle();
+    Some(inner.self_arc()?.watch_disable(plugin, Some(name)))
 }
 
 /// Runs a task of the global owner. Its thread may have worlds all the same (dimensions that tick
 /// one after another, the joint input phase): they are open for the task's calls.
 fn run_global_task(inner: &Inner, task: &Task, worlds: &mut dyn GlobalWorlds) -> Status {
+    let Some(plugin) = inner.plugin(task.plugin) else {
+        return status::NOT_FOUND;
+    };
+    let watched = watch_manager(inner, &plugin, worlds);
     let mut ran = status::NOT_FOUND;
-    worlds.open(&mut || ran = run_with(inner, task, task.run, None));
+    worlds.open(&mut || {
+        let mut ctx = CallCtx::new(None, &plugin);
+        ran = call_task(&plugin, task, task.run, &mut ctx, watched.as_ref());
+    });
     ran
 }
 
@@ -1233,12 +1251,14 @@ fn call_task(
     task: &Task,
     f: abi::scheduler::TaskFn,
     ctx: &mut CallCtx<'_, '_>,
+    watched: Option<&Watched>,
 ) -> Status {
     plugin.call_task(ctx, task.background, !task.unlocked, |ctx| {
         crate::context::open_call(ctx, |raw| {
             crate::api::run_sandboxed(task.sandboxed, || {
                 // SAFETY: the plugin's task and user data live until its drop function runs.
-                unsafe { f(task.user.0, raw) }
+                let run = || unsafe { f(task.user.0, raw) };
+                watched.map_or_else(run, |watched| watched.call(&run))
             })
         })
     })

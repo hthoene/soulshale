@@ -81,7 +81,7 @@ impl LentWorlds<'_> {
 
     /// Runs the commands that wait for their turn in another world, in their order: a save point
     /// that cannot wait for them has what they change too, like what their callers changed.
-    fn run_held_commands(&mut self) {
+    pub(super) fn run_held_commands(&mut self) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }

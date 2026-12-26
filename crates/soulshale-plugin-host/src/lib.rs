@@ -124,7 +124,7 @@ use serial_lock::SerialLock;
 pub use server::{Handover, ServerHost};
 pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
-pub use stop::{HeldUp, StopLimits};
+pub use stop::{HeldUp, StopLimits, StuckDisable};
 pub use switch::{SwitchReply, Switched, Target, TargetKind};
 
 /// A message for players.
@@ -624,6 +624,8 @@ pub(crate) struct Inner {
     switches: switch::Switches,
     /// What the managers of hosted and child plugins are asked to do.
     managed: manager::Managed,
+    /// What the running server does while a plugin's `disable` keeps its thread.
+    stuck_disable: OnceLock<Box<dyn StuckDisable>>,
     /// The plugins that asked for a service of another one (`find_service`): the calls into its
     /// table do not pass the host.
     service_users: CheckedMutex<Vec<switch::ServiceUser>>,
@@ -825,6 +827,7 @@ impl PluginHost {
             packages: CheckedMutex::new("host.packages", HashMap::new()),
             switches: switch::Switches::default(),
             managed: manager::Managed::default(),
+            stuck_disable: OnceLock::new(),
             service_users: CheckedMutex::new("host.service_users", Vec::new()),
             required,
             channels: CheckedRwLock::new("host.channels", Vec::new()),

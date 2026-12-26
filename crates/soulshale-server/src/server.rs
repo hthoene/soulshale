@@ -168,6 +168,7 @@ fn put<T>(slots: &mut Vec<Option<T>>, id: WorldId, value: T) {
 pub struct ServerHandle {
     sender: Sender<ServerMsg>,
     routes: Routes,
+    stop_asked: console::StopAsked,
 }
 
 impl fmt::Debug for ServerHandle {
@@ -177,16 +178,6 @@ impl fmt::Debug for ServerHandle {
 }
 
 impl ServerHandle {
-    /// Asks the server to stop after the current tick.
-    pub fn stop(&self) {
-        let _ = self.sender.send(ServerMsg::Stop);
-    }
-
-    /// Queues a console command for the next global post-phase (after the worlds ticked).
-    pub fn console(&self, line: String) {
-        let _ = self.sender.send(ServerMsg::Console(line.into()));
-    }
-
     /// Queues work for the next global pre-phase.
     pub fn run_global(&self, task: impl FnOnce(&mut Server) + Send + 'static) {
         let _ = self.sender.send(ServerMsg::Global(Box::new(task)));
@@ -300,6 +291,7 @@ pub struct Server {
     layout: WorldLayout,
     /// Player data files, written in the background.
     player_store: PlayerDataStore,
+    stop_asked: console::StopAsked,
     /// Builds the worlds that load while the server runs.
     factory: crate::worlds::WorldFactory,
     /// The `session.lock` of each loaded extra world's folder.
@@ -371,6 +363,7 @@ impl Server {
         ServerHandle {
             sender: self.sender.clone(),
             routes: Arc::clone(&self.routes),
+            stop_asked: self.stop_asked.clone(),
         }
     }
 

@@ -184,6 +184,20 @@ impl Managed {
         self.with(|state| state.busy(manager, name))
     }
 
+    /// The plugin that `manager` was asked to turn off or load anew and did not answer for yet;
+    /// one atomic load while nobody was asked.
+    pub(crate) fn turning_off(&self, manager: u32) -> Option<String> {
+        if !self.active.load(Ordering::Acquire) {
+            return None;
+        }
+        self.with(|state| {
+            let mut open = state.open.iter();
+            let ends = |op| op == manager_op::DISABLE || op == manager_op::RELOAD;
+            open.find(|w| w.manager == manager && ends(w.op))
+                .map(|w| w.name.clone())
+        })
+    }
+
     fn take(&self, ticket: u64) -> Option<Wait> {
         self.with(|state| {
             let at = state.open.iter().position(|w| w.ticket == ticket)?;
