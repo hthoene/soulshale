@@ -162,6 +162,8 @@ fn copied_under_load(parallel: bool) {
     // The state changes in every tick, before, during and after the copy.
     let (asked, mut n) = (5, 1);
     let mut copying = false;
+    // The count starts again at 1 when the copies take long.
+    let mut again = false;
     let deadline = Instant::now() + WAIT;
     loop {
         let done = TOLD.lock().unwrap().len() == 2;
@@ -169,6 +171,7 @@ fn copied_under_load(parallel: bool) {
             break;
         }
         assert!(Instant::now() < deadline, "the copies end");
+        again |= n == 60;
         n = n % 60 + 1;
         write_state(&mut server, gone.index, n);
         write_state(&mut server, 0, n);
@@ -203,8 +206,8 @@ fn copied_under_load(parallel: bool) {
             server.step_until_loaded(WorldId(u16::try_from(copy.index).unwrap()));
             let [state, other, border] = read_state(&mut server, copy.index);
             assert!(
-                state >= asked && state == other && state == border,
-                "{name}"
+                (state >= asked || again) && state == other && state == border,
+                "{name}: {state}, {other}, border {border}, asked at {asked}, now {last}"
             );
             let source = if restarted && of == gone {
                 open_gone(&mut server)
