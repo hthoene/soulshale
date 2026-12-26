@@ -56,6 +56,9 @@ enum Step {
     Saved(bool),
 }
 
+/// Runs its argument on every world the save has taken.
+type EachWorld<'a> = dyn FnMut(&mut dyn FnMut(&mut dyn World)) + 'a;
+
 /// What a save needs of the server, whose thread is stuck.
 #[derive(Clone)]
 struct Saver {
@@ -149,7 +152,7 @@ impl Saver {
         last: bool,
         given_up: &AtomicBool,
         tell: &Sender<Step>,
-        taken: &mut dyn FnMut(&mut dyn FnMut(&mut dyn World)),
+        taken: &mut EachWorld<'_>,
     ) {
         let Some((&id, rest)) = ids.split_first() else {
             let (mut complete, mut worlds) = (true, 0);
