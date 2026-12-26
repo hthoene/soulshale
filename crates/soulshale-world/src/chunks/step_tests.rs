@@ -692,6 +692,17 @@ fn a_save_with_light_waits_for_it_without_blocking() {
     chunks.save_with_light();
     chunks.when_saved(Box::new(move |ok| done.send(ok).unwrap()));
     chunks.autosave_step(second);
+    let left: Vec<ChunkPos> = chunks
+        .save
+        .round_chunks()
+        .unwrap()
+        .iter()
+        .copied()
+        .collect();
+    assert!(
+        !left.is_empty() && left.iter().all(|p| p.x.abs() <= 1 && p.z.abs() <= 1),
+        "only the chunks the light can reach wait for it: {left:?}"
+    );
     chunks.begin_group(&|n, job| (0..n).for_each(job));
     chunks.finish_group();
     chunks.autosave_step(second);

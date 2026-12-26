@@ -366,6 +366,12 @@ impl ChunkSystem {
         self.awaited_light.is_empty()
     }
 
+    /// Whether light noted by [`ChunkSystem::await_light`] may still change the light of `pos`.
+    pub(in crate::chunks) fn awaited_light_reaches(&self, pos: ChunkPos) -> bool {
+        !self.awaited_light.is_empty()
+            && around(pos).any(|center| self.awaited_light.contains_key(&center))
+    }
+
     /// The update of `center` is applied, or queued `again` together with its queued changes.
     fn light_applied(&mut self, center: ChunkPos, again: bool) {
         if let Some(left) = self.awaited_light.get_mut(&center)

@@ -46,6 +46,8 @@ version shows its section.
 - **Java plugins see a kill in the player's statistics before the death event**, as on Paper.
 - **The sky light below the bottom of the world is as in Vanilla**, in the End and in empty worlds. It
   was slightly too dark in rare places.
+- **`/save-all flush` no longer takes twice as long now and then.** Only the chunks whose light is
+  still being computed wait for it, all others are saved at once.
 
 ## 0.1.0-beta.40
 
