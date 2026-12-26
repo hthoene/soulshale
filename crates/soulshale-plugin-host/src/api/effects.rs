@@ -587,7 +587,14 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
     ),
     (
         "Backups",
-        &["list", "open", "close", "chunk_nbt", "entities_nbt"],
+        &[
+            "list",
+            "open",
+            "close",
+            "chunk_nbt",
+            "entities_nbt",
+            "has_world",
+        ],
     ),
     (
         "Trim",
