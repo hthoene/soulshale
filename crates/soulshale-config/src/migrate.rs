@@ -36,11 +36,11 @@ use crate::{
 };
 
 /// `bukkit.yml`.
-const BUKKIT_YML: &str = "bukkit.yml";
+pub(crate) const BUKKIT_YML: &str = "bukkit.yml";
 /// `spigot.yml`.
 const SPIGOT_YML: &str = "spigot.yml";
 /// Paper's server-wide configuration.
-const PAPER_GLOBAL: &str = "config/paper-global.yml";
+pub(crate) const PAPER_GLOBAL: &str = "config/paper-global.yml";
 /// Paper's defaults of every world.
 const PAPER_WORLD_DEFAULTS: &str = "config/paper-world-defaults.yml";
 /// Paper's per-world file, in a world's (Paper 26: a dimension's) folder.
@@ -1175,8 +1175,16 @@ const PAPER_WORLD_MAP: &[Mapping] = &[
     ),
 ];
 
-/// YAML paths that carry no setting.
-const IGNORED: &[&str] = &["_version", "config-version", "verbose", "settings.debug"];
+/// YAML paths that carry no setting, and those read at every start ([`crate::closed_dimensions`]).
+const IGNORED: &[&str] = &[
+    "_version",
+    "config-version",
+    "verbose",
+    "settings.debug",
+    "settings.allow-end",
+    "misc.enable-end",
+    "misc.enable-nether",
+];
 
 /// Collects the migrated values.
 struct Migrator {

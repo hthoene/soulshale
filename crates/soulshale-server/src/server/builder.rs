@@ -335,8 +335,16 @@ impl ServerBuilder {
         let (prepared, services_keys) = setup::prepare(env, vanilla, self.network, &mut phases)?;
         // The dimensions come from the data packs and `world_gen_settings.dat`; the layout and
         // the format are settled for all of them before a chunk is read.
-        let dimensions = prepared.world_gen.dimensions(prepared.packs.as_ref());
-        let format_plan = adopt_layout(env, &dimensions)?;
+        // Closed dimensions count there too: they open again with the others' files.
+        let (pack_set, closed) = (prepared.packs.as_ref(), &prepared.closed);
+        let on_disk = prepared.world_gen.dimensions(pack_set, &[]);
+        let format_plan = adopt_layout(env, &on_disk)?;
+        let dimensions = prepared.world_gen.dimensions(pack_set, closed);
+        for (id, key, _) in dimensions.iter() {
+            if let Some(saved) = on_disk.world(key) {
+                dimensions.set_uid(id, on_disk.uid(saved));
+            }
+        }
         let chat = chat_settings(&config, services_keys);
         phases.lap("layout");
         let level_setup = level_setup::level_setup(env, &prepared.worlds, &dimensions, &plugins);
@@ -349,7 +357,7 @@ impl ServerBuilder {
         let world_gen = prepared.world_gen.clone();
         let (behaviours, spawn_table) = behaviours_and_spawns(&config, pack_set, &mut phases);
         let (world_format, upgrades) =
-            world_format(env, format_plan, &dimensions, pack_set, &world_gen, workers)?;
+            world_format(env, format_plan, &on_disk, pack_set, &world_gen, workers)?;
         phases.lap("world format");
         let builder_slots = BuilderSlots {
             storage: self.chunk_storage,
@@ -1445,6 +1453,7 @@ impl Server {
             .worlds()
             .filter(|&w| dims.folder(w).is_none())
             .filter_map(|w| dims.name(w))
+            .chain(crate::server::VANILLA_DIMENSIONS)
             .collect();
         crate::worlds::clear_deleted(&self.dir, &self.config.properties.level_name);
         crate::worlds::uncover_own_folder_worlds(

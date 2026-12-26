@@ -49,20 +49,6 @@ pub(crate) use step::{Departure, Departures, TravelArea};
 
 /// The overworld: where players respawn and where the End's exit portal leads.
 const OVERWORLD: WorldId = WorldId(0);
-/// The Nether.
-const NETHER: WorldId = WorldId(1);
-/// The End.
-const END: WorldId = WorldId(2);
-
-/// Whether nether portals of `world` lead to the overworld: the Nether, or an extra world of
-/// the nether environment (Bukkit's `getTypeKey() == LevelStem.NETHER`).
-fn is_nether(global: &Global, world: WorldId) -> bool {
-    global
-        .world
-        .dimensions
-        .extra_environment(world)
-        .map_or(world == NETHER, |e| e == Environment::Nether)
-}
 
 /// `CraftDimensionUtil.getMainDimensionKey`: an extra world counts as the default world's
 /// dimension of its environment (Bukkit's `getTypeKey`), other worlds as their own dimension.

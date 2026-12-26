@@ -3,6 +3,16 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased after 0.1.0-beta.40
+
+- **You can close the Nether and the End, with the same settings as on Paper:** `allow-nether=false`
+  in `server.properties` and `allow-end: false` in `bukkit.yml`, or `enable-nether` and `enable-end`
+  in `config/paper-global.yml`. Players who were there join at the world spawn, and the saved worlds
+  stay as they are. More in
+  [Close the Nether or the End](docs/worlds.md#close-the-nether-or-the-end).
+- **No more error at the start because of extra files in the world folder**, such as those a mod left
+  in the world's `data` folder.
+
 ## Unreleased
 
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.

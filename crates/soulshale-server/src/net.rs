@@ -55,6 +55,8 @@ pub(crate) struct Prepared {
     pub(crate) selected: crate::packs::Selected,
     /// Seed and generators of the world.
     pub(crate) world_gen: crate::world_setup::WorldGen,
+    /// The dimensions the server owner closed.
+    pub(crate) closed: Vec<&'static str>,
     /// Vanilla's English translations (empty without the Vanilla pack).
     pub(crate) language: soulshale_protocol::text::Language,
     /// `level.dat` has a spawn; else the server searches one (`setInitialSpawn`).
@@ -307,7 +309,12 @@ pub(crate) fn prepare(
     let (spawn, spawn_known) = world_spawn(level_dir, is_flat);
     phases.lap("world gen settings");
 
-    let dimensions = world_gen.dimensions(packs.as_ref());
+    let mut closed = Vec::new();
+    for (dimension, by) in soulshale_config::closed_dimensions(dir) {
+        log::info!("{dimension} is closed ({by}): it is not loaded, its saved files stay");
+        closed.push(dimension);
+    }
+    let dimensions = world_gen.dimensions(packs.as_ref(), &closed);
     let levels: Vec<Identifier> = dimensions
         .names()
         .map(|d| Identifier::new(d).unwrap_or_else(|_| Identifier::vanilla("overworld")))
@@ -391,6 +398,7 @@ pub(crate) fn prepare(
         packs,
         selected,
         world_gen,
+        closed,
         language,
         spawn_known,
     })

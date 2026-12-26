@@ -4,7 +4,7 @@
 /// lists of scalars and scalars. Flow collections other than lists of scalars, block scalars
 /// and anchors are read as empty values.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Yaml {
+pub(crate) enum Yaml {
     Scalar(String),
     List(Vec<String>),
     Map(Vec<(String, Yaml)>),
@@ -17,7 +17,7 @@ struct Line<'a> {
 }
 
 impl Yaml {
-    pub(super) fn parse(text: &str) -> Yaml {
+    pub(crate) fn parse(text: &str) -> Yaml {
         let lines: Vec<Line<'_>> = text
             .lines()
             .filter_map(|raw| {
@@ -177,7 +177,7 @@ impl Yaml {
     }
 
     /// The value at `path`.
-    pub(super) fn at(&self, path: &[&str]) -> Option<&Yaml> {
+    pub(crate) fn at(&self, path: &[&str]) -> Option<&Yaml> {
         let mut node = self;
         for key in path {
             let Yaml::Map(entries) = node else {
@@ -188,7 +188,7 @@ impl Yaml {
         Some(node)
     }
 
-    pub(super) fn text(&self) -> Option<&str> {
+    pub(crate) fn text(&self) -> Option<&str> {
         match self {
             Yaml::Scalar(s) => Some(s),
             _ => None,

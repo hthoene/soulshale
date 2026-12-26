@@ -202,6 +202,23 @@ found in the other layout is moved into the configured one once at startup, so a
 between Soulshale and Paper or Spigot without manual moving (Anvil format, or after
 `soulshale export`).
 
+## Close the Nether or the End
+
+A closed dimension is not loaded: portals to it do nothing, `/tp` and `/execute in` do not know it,
+and players who were in it join at the world spawn, with the vehicle they rode. Its saved files stay
+as they are and are there again when you open it.
+
+| To close | Set | In |
+|---|---|---|
+| the Nether | `allow-nether=false` | `server.properties` (add the line) |
+| the End | `allow-end: false` under `settings:` | `bukkit.yml` (create the file if it is missing) |
+
+`enable-nether: false` and `enable-end: false` under `misc:` in Paper's `config/paper-global.yml` do
+the same. All of them take effect at the next start.
+
+To keep the Nether loaded and only stop its portals, use the game rule
+`/gamerule allow_entering_nether_using_portals false`. It works at once and needs no restart.
+
 ## Bonus chest
 
 To start with a chest of basic tools, food and wood near the spawn, create the world with

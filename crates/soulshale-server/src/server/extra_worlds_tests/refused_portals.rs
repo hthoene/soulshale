@@ -68,7 +68,7 @@ pub(super) fn portal(server: &mut Server, world: WorldId, x: i32) {
 
 /// The entities of `kind` in `world`: their stored data and whether they have a portal cooldown
 /// (they went into a portal).
-fn found(
+pub(super) fn found(
     server: &mut Server,
     world: WorldId,
     kind: EntityTypeId,
