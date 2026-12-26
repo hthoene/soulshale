@@ -327,6 +327,23 @@ impl StatsCounter {
         }
     }
 
+    /// Takes out the changes from the first unfired one of `stat` on, so that what Vanilla awards
+    /// before them can fire first, also for another player; [`StatsCounter::release`] gives them
+    /// back. The values stay.
+    pub fn hold_from(&mut self, stat: Stat) -> Vec<(Stat, ScoreChange)> {
+        let mut fresh = self.scores.iter().skip(self.fired);
+        match fresh.position(|&(s, _)| s == stat) {
+            Some(at) => self.scores.split_off(self.fired.saturating_add(at)),
+            None => Vec::new(),
+        }
+    }
+
+    /// Puts back the changes [`StatsCounter::hold_from`] took, after those since.
+    #[inline]
+    pub fn release(&mut self, mut held: Vec<(Stat, ScoreChange)>) {
+        self.scores.append(&mut held);
+    }
+
     /// A plugin's `setStatistic`: the value, and the scores of its criterion to it.
     #[inline]
     pub fn set_by_plugin(&mut self, stat: Stat, value: i32) {
@@ -666,6 +683,39 @@ mod tests {
         assert_eq!(
             stats.take_score_changes()[3],
             (killed_by, ScoreChange::Add(1))
+        );
+    }
+
+    #[test]
+    fn held_awards_fire_after_their_release() {
+        let killed_by = Stat::of(StatType::KilledBy, 0);
+        let mut stats = StatsCounter::default();
+        stats.award(killed_by, 1);
+        stats.award(custom::DEATHS, 1);
+        stats.reset(custom::TIME_SINCE_DEATH);
+        let fire = |stats: &mut StatsCounter| {
+            let mut fired = Vec::new();
+            let mut events = stats.prepare_new(true).unwrap();
+            events.fire_with(|stat, new, old| {
+                fired.push((stat, new, old));
+                false
+            });
+            stats.apply_new(events);
+            fired
+        };
+        let held = stats.hold_from(custom::DEATHS);
+        assert_eq!(fire(&mut stats), [(killed_by, 1, 0)]);
+        // Nothing unfired of the statistic: nothing is held.
+        assert!(stats.hold_from(killed_by).is_empty());
+        stats.release(held);
+        assert_eq!(fire(&mut stats), [(custom::DEATHS, 1, 0)]);
+        assert_eq!(
+            stats.take_score_changes(),
+            [
+                (killed_by, ScoreChange::Add(1)),
+                (custom::DEATHS, ScoreChange::Add(1)),
+                (custom::TIME_SINCE_DEATH, ScoreChange::Reset),
+            ]
         );
     }
 
