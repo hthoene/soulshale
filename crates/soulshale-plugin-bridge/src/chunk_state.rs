@@ -9,7 +9,8 @@ use super::ReadWorld;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use soulshale_abi::{chunks::chunk_state, status};
+use soulshale_abi::chunks::{ChunkHold, chunk_hold, chunk_state};
+use soulshale_abi::{Str, size_of, status};
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
@@ -238,17 +239,13 @@ impl KeptChunks {
 }
 
 /// What keeps chunks of a world loaded (`chunks.holds`).
-pub(super) fn holds(
-    world: &dyn crate::PluginPorts,
-    out: &mut dyn FnMut(&soulshale_abi::chunks::ChunkHold),
-) {
-    use soulshale_abi::chunks::chunk_hold;
+pub(super) fn holds(world: &dyn crate::PluginPorts, out: &mut dyn FnMut(&ChunkHold)) {
     let mut hold = |kind, plugin: &str, chunks: usize| {
         if chunks > 0 {
-            out(&soulshale_abi::chunks::ChunkHold {
-                size: soulshale_abi::size_of::<soulshale_abi::chunks::ChunkHold>(),
+            out(&ChunkHold {
+                size: size_of::<ChunkHold>(),
                 kind,
-                plugin: soulshale_abi::Str::new(plugin),
+                plugin: Str::new(plugin),
                 chunks: chunks as u64,
             });
         }
