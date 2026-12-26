@@ -237,13 +237,15 @@ fn broken_rules(server: &mut Server) {
     // them count, each once.
     let bob = server.join_unread("Bob", 2, None, 2);
     server.step_until_held(WorldId(0), 2);
+    // As it comes from the connection.
     let impossible = || {
-        ServerboundPlay::MovePlayerPos(MovePlayerPos {
+        let packet = ServerboundPlay::MovePlayerPos(MovePlayerPos {
             x: f64::NAN,
             y: 0.0,
             z: 0.0,
             flags: MoveFlags::default(),
-        })
+        });
+        ServerboundPlay::decode(&packet.encode_body()).unwrap()
     };
     let illegal = ServerboundPlay::ChatCommand(ChatCommand {
         command: "say \u{7}".to_owned(),

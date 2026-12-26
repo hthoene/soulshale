@@ -104,17 +104,7 @@ fn forced_chunk_has_live_block_entities_when_a_world_reopens() {
     use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksRead, ChunksWrite};
 
     let (dir, mut server) = start("forced-sign", "");
-    let creator = WorldCreator {
-        name: "Arena",
-        environment: environment::NORMAL,
-        generator: "void",
-        seed: Some(7),
-        structures: false,
-        bonus_chest: false,
-        dimension_type: "",
-        spawn: Some(([0.0, 80.0, 0.0], 0.0)),
-        base: "",
-    };
+    let creator = arena_void_creator();
     let pos = BlockPos {
         x: 16,
         y: 80,

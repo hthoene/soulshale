@@ -1113,6 +1113,10 @@ impl Movement {
                 break;
             };
             let requested = requested.unwrap_or(pos);
+            // The handling kicks for it.
+            if contains_invalid_values(requested, 0.0, 0.0) {
+                break;
+            }
             let target = Vec3::new(
                 clamp_horizontal(requested.x),
                 clamp_vertical(requested.y),
