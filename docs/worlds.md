@@ -202,6 +202,23 @@ found in the other layout is moved into the configured one once at startup, so a
 between Soulshale and Paper or Spigot without manual moving (Anvil format, or after
 `soulshale export`).
 
+## Close the Nether or the End
+
+A closed dimension is not loaded: portals to it do nothing, `/tp` and `/execute in` do not know it,
+and players who were in it join at the world spawn, with the vehicle they rode. Its saved files stay
+as they are and are there again when you open it.
+
+| To close | Set | In |
+|---|---|---|
+| the Nether | `allow-nether=false` | `server.properties` (add the line) |
+| the End | `allow-end: false` under `settings:` | `bukkit.yml` (create the file if it is missing) |
+
+`enable-nether: false` and `enable-end: false` under `misc:` in Paper's `config/paper-global.yml` do
+the same. All of them take effect at the next start.
+
+To keep the Nether loaded and only stop its portals, use the game rule
+`/gamerule allow_entering_nether_using_portals false`. It works at once and needs no restart.
+
 ## Bonus chest
 
 To start with a chest of basic tools, food and wood near the spawn, create the world with
@@ -495,10 +512,14 @@ at the start) stops the start.
   data stays as it is, and the console names the chunk and the reason. A copy of an unreadable
   chunk, entity or POI record goes to `<dimension>/unreadable/`. A damaged `level.dat`, player,
   statistics, advancements or saved data file is kept as `<file>.corrupted-<hash>`.
-- **A player file that cannot be read** (a disk error, wrong file rights): the player's changes stay in
-  memory and are written once the file can be read again. Until then the player cannot join. If the
-  server stops first, it tries for 30 seconds, then saves the player's last state in place of the
-  file and keeps the file as `<uuid>.dat.unreadable-<time>`.
+- **A player file that cannot be read** (a disk error, wrong file rights): the player's newer state
+  is saved together with the worlds in `<uuid>.dat.waiting` beside it, and goes into the file once
+  that can be read again. Until then the player cannot join. If the server stops first, it tries for
+  30 seconds, then saves the player's last state in place of the file and keeps the file as
+  `<uuid>.dat.unreadable-<time>`. After a crash or a kill the next start does the same with
+  `<uuid>.dat.waiting`. A file that can be read again by then is kept as `<uuid>.dat.replaced-<time>`.
+  Only if it was saved later than the waiting state, it stays, and the waiting state gets
+  that name. The console names the files.
 - **Fresh terrain:** to generate terrain again, stop the server and delete the `region/` folder of
   the dimension, or single files in it. As in Vanilla, the animals, items and other entities in
   `entities/` stay, and newly generated animals join them. Delete the same files in `entities/` and

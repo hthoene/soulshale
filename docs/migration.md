@@ -25,6 +25,10 @@ Newer Paper builds of 26.4 move the settings of `bukkit.yml` and `spigot.yml` in
 worlds' `paper-world.yml` and delete the two files; the settings of the table are taken from there
 too.
 
+`misc.enable-nether` and `misc.enable-end` of `config/paper-global.yml`, `allow-nether` of
+`server.properties` and `settings.allow-end` of `bukkit.yml` are not copied: Soulshale reads them at
+every start (see [Close the Nether or the End](worlds.md#close-the-nether-or-the-end)).
+
 A value is written only where it differs from the profile (for a world: from the server's
 values), with a comment naming the file, the key and the value it came from. Per-world values
 go into `[worlds."<dimension>"]`: `minecraft:overworld`, `minecraft:the_nether` and

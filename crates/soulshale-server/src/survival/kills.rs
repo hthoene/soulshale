@@ -197,10 +197,19 @@ fn award_player_kill(
     );
     crate::scoreboard::player_killed(&global.parts(), &mut level.entities, victim, killer);
     let hooks = crate::plugins::hooks(global, dimension);
+    // `ServerPlayer.die` counts the death after `awardKillScore`: its event follows the killer's.
+    let deaths = level
+        .entities
+        .player_mut(victim)
+        .map(|p| p.stats.hold_from(soulshale_game::stats::custom::DEATHS));
     for player in [victim, killer] {
         fire_stats(level, &hooks, player);
         settle(level, global, frame, dimension, player);
     }
+    if let (Some(p), Some(deaths)) = (level.entities.player_mut(victim), deaths) {
+        p.stats.release(deaths);
+    }
+    fire_stats(level, &hooks, victim);
 }
 
 /// The advancement triggers of `player` with their events and rewards, at once.

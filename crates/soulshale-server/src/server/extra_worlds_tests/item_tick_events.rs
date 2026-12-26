@@ -13,6 +13,9 @@ use soulshale_game::level::Level;
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_world::entity::EntityId;
 
+#[path = "explosion_turns.rs"]
+mod explosion_turns;
+
 /// The item of the events, which holds 10; its neighbour holds 5.
 const HURT: u128 = 0xA1;
 const NEIGHBOUR: u128 = 0xA2;

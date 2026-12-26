@@ -315,7 +315,7 @@ pub(crate) fn open_offline(dir: &Path) -> Result<Offline, StartError> {
     let world_gen = crate::world_setup::WorldGen::load(&level_dir)?
         .unwrap_or_else(crate::world_setup::WorldGen::empty)
         .bake(packs.as_ref());
-    let dimensions = world_gen.dimensions(packs.as_ref());
+    let dimensions = world_gen.dimensions(packs.as_ref(), &[]);
     let old_chunks = world_gen.old_chunks(&config, dimensions.names());
     let layout = layout(&config);
     let dimension_dirs: Vec<PathBuf> = dimensions

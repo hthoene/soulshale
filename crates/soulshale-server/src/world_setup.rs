@@ -221,11 +221,16 @@ impl WorldGen {
         self
     }
 
-    /// The dimensions the server loads, in tick order.
-    pub(crate) fn dimensions(&self, packs: Option<&LoadedPacks>) -> crate::dimensions::Dimensions {
+    /// The dimensions of the world without the `closed` ones, in tick order.
+    pub(crate) fn dimensions(
+        &self,
+        packs: Option<&LoadedPacks>,
+        closed: &[&str],
+    ) -> crate::dimensions::Dimensions {
         crate::dimensions::Dimensions::new(
             self.stems
                 .iter()
+                .filter(|s| !closed.contains(&s.id.as_str()))
                 .map(|s| (s.id.clone(), s.kind.clone(), s.seed.unwrap_or(self.seed)))
                 .collect(),
             packs,

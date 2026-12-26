@@ -278,6 +278,13 @@ impl Server {
                 sources.push(dir);
             }
         }
+        // A closed dimension with a folder of its own.
+        for key in crate::server::VANILLA_DIMENSIONS {
+            let dir = self.layout.world_dir(&self.dir, &level_name, key);
+            if dir.is_dir() && !sources.iter().any(|s| dir.starts_with(s)) {
+                sources.push(dir);
+            }
+        }
         let (saved, wait) = mpsc::channel();
         self.save_everything(
             false,

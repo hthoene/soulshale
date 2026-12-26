@@ -44,6 +44,7 @@ use soulshale_chunk::slots::{ChunkStatus, Neighbours, ProtoChunk};
 use crate::facts::LightFacts;
 use crate::lowest_source;
 
+mod below;
 mod dense;
 
 /// Marks a level that is not recomputed: the cells around the box and cells without a chunk.
@@ -323,8 +324,14 @@ pub(crate) fn update(
                 Kind::Sky => update.seed_sky(&mut queue, pos, changes),
             }
         }
-        update.seed_border(&mut queue, &border);
-        update.run(&mut queue);
+        // Only boxes are reset where sky light can be filled below the world (`incremental`).
+        if kind == Kind::Sky && !incremental && update.fill_below {
+            update.seed_border::<true>(&mut queue, &border);
+            update.run::<true>(&mut queue);
+        } else {
+            update.seed_border::<false>(&mut queue, &border);
+            update.run::<false>(&mut queue);
+        }
         update.write_back(queue);
     }
     // The layers each chunk keeps follow the sections with blocks around it.
@@ -827,8 +834,8 @@ impl<'a> Update<'a> {
     /// `LightEngine.propagateDecrease` until no cell is left, then `propagateIncrease`, highest
     /// level first. The decrease clears every neighbour darker than the cell it comes from
     /// (light that may have come through it) and lets the brighter ones light the cleared cells
-    /// again.
-    fn run(&mut self, queue: &mut Queue<'a>) {
+    /// again. `FILL`: sky light may be filled below the world (see `fill_below`).
+    fn run<const FILL: bool>(&mut self, queue: &mut Queue<'a>) {
         let block = queue.kind == Kind::Block;
         while let Some((cell, from, directions)) = queue.decrease.pop() {
             for dir in Direction::ALL {
@@ -836,6 +843,9 @@ impl<'a> Update<'a> {
                     continue;
                 }
                 let target = step(cell, dir);
+                if FILL && self.fills(cell, target) {
+                    self.clear_filled(queue, target, from);
+                }
                 let Some((slot, index)) = queue.at(self, target) else {
                     continue;
                 };
@@ -853,6 +863,9 @@ impl<'a> Update<'a> {
                     };
                     if emission < level {
                         queue.decrease.push((target, level, ALL_DIRECTIONS & !back));
+                    }
+                    if FILL {
+                        self.fill_again(queue, target);
                     }
                     if emission > 0 {
                         queue.increase[usize::from(emission)].push((target, ALL_DIRECTIONS, true));
@@ -886,6 +899,13 @@ impl<'a> Update<'a> {
                         continue;
                     };
                     let current = queue.level(slot, index);
+                    if FILL && self.fills(cell, target) {
+                        let to = queue.state(slot, index);
+                        let reached = level.saturating_sub(LightFacts::opacity(to));
+                        if reached >= current && !self.facts.occludes(from, to, dir) {
+                            self.fill(queue, target, reached);
+                        }
+                    }
                     if level - 1 <= current {
                         continue;
                     }

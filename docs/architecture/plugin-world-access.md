@@ -125,6 +125,12 @@ flowchart TD
   world's tick (`plugin_phase_end`) the queue applies on the whole world (`PluginWorld`); the
   boundary checks the `due` flag and the slot's `phase` flag (set while writes wait for the
   whole world) first, so without queued writes it costs two relaxed loads.
+  An explosion plugins listen to applies it between two of its entities, before the push of one and
+  before the damage of the next (`Level::next_explosion_hurt`, `GameHooks::turn_point`): the level
+  holds every entity there, so handlers also move and remove them at once, except the one that
+  exploded. A write that needs the world's ports (another explosion) and those after it wait as
+  ever; an entity whose removal waits is skipped. In an explosion that a queued write made, the
+  writes of its handlers wait for the end of that write.
   The whole world also applies it between two entity actions of the players
   (`WorldMobs::player_actions`): a client clicks an entity with both hands in one tick, and the
   second click must find what plugins did in the event of the first (a seat spawned and mounted).

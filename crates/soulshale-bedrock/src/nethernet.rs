@@ -50,7 +50,8 @@ const UNRELIABLE: &str = "UnreliableDataChannel";
 /// Largest request head and body (an SDP offer is a few KiB).
 const MAX_HEAD: usize = 8 << 10;
 const MAX_BODY: usize = 64 << 10;
-/// Signaling connections at the same time, in total and from one address (an IPv6 /64).
+/// Signaling connections at the same time, in total and from one address (an IPv6 /64; not for
+/// [`BedrockConfig::trusted_proxies`](crate::BedrockConfig::trusted_proxies)).
 const MAX_HTTP: usize = 256;
 const MAX_HTTP_PER_IP: u32 = 2;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -306,6 +307,7 @@ pub(crate) async fn serve(
     socket: Arc<UdpSocket>,
 ) {
     let limiter = soulshale_net::ConnectionLimiter::new(MAX_HTTP, MAX_HTTP_PER_IP);
+    limiter.set_trusted_networks(shared.config.trusted_proxies.clone());
     let mut rate = raknet::PerNetwork::new(
         HTTP_WINDOW,
         HTTP_PER_NETWORK,
@@ -323,7 +325,9 @@ pub(crate) async fn serve(
             }
         };
         retry.succeeded();
-        if !rate.allow(from.ip(), soulshale_platform::time::now()) {
+        if !shared.config.trusts(from.ip())
+            && !rate.allow(from.ip(), soulshale_platform::time::now())
+        {
             continue;
         }
         let Some(permit) = limiter.admit(from.ip()) else {
@@ -732,7 +736,7 @@ pub(crate) fn open(
     {
         let mut sessions = hub.sessions.lock().map_err(|_| (503, "poisoned".into()))?;
         let full = sessions.len() >= usize::try_from(shared.config.max_connections).unwrap_or(0);
-        let admitted = !full && hub.admit_ip(from.ip(), shared.config.max_connections_per_ip);
+        let admitted = !full && hub.admit_ip(from.ip(), shared.config.connections_of(from.ip()));
         if !admitted {
             return Err((503, "too many connections".into()));
         }

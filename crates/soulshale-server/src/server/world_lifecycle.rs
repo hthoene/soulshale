@@ -171,6 +171,9 @@ impl Server {
                 return Ok(id);
             }
         }
+        if crate::server::VANILLA_DIMENSIONS.contains(&key.as_str()) {
+            return Err(StartError::Io(format!("{key} is closed")));
+        }
         let level_name = &self.config.properties.level_name;
         let dims = &self.global.world.dimensions;
         // Before its folder is read: nobody deletes it until it is open.
@@ -179,6 +182,7 @@ impl Server {
             .worlds()
             .filter(|&w| dims.folder(w).is_none())
             .filter_map(|w| dims.name(w))
+            .chain(crate::server::VANILLA_DIMENSIONS)
             .map(|d| self.layout.world_dir(&self.dir, level_name, d))
             .chain(std::iter::once(self.dir.join(level_name)))
             .any(|d| {

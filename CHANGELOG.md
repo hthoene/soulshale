@@ -5,6 +5,49 @@ version shows its section.
 
 ## Unreleased
 
+- **You can close the Nether and the End, with the same settings as on Paper:** `allow-nether=false`
+  in `server.properties` and `allow-end: false` in `bukkit.yml`, or `enable-nether` and `enable-end`
+  in `config/paper-global.yml`. Players who were there join at the world spawn, and the saved worlds
+  stay as they are. More in
+  [Close the Nether or the End](docs/worlds.md#close-the-nether-or-the-end).
+- **No more error at the start because of extra files in the world folder**, such as those a mod left
+  in the world's `data` folder.
+- **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
+  push, then the next entity. An entity whose damage a plugin cancels is no longer pushed, and one
+  that a plugin moves away or removes in between is no longer hit. Nothing changes without a plugin
+  that listens to one of the two.
+- **Armor stands, item frames, paintings and cushions ignore the explosions they ignore in Vanilla.**
+  An invisible armor stand is no longer pushed by any explosion, and a visible one no longer by wind
+  charges, nor by creepers while `mob_griefing` is off. TNT in water no longer breaks item frames,
+  paintings and cushions. Plugins hear nothing about entities that ignore an explosion.
+- **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
+- **A crash or kill while a player's file cannot be read no longer loses the player's last changes.**
+  Until now they were only in memory during that time, so items could be missing or there twice
+  afterwards. Now they are saved together with the worlds in `<uuid>.dat.waiting`, and the next start
+  uses them; the unreadable file is kept. If a plugin stores the players and its store fails,
+  the last state is in `<world>/soulshale/unconfirmed-players-<time>/` at once, not only after
+  `stop`. More in [Worlds](docs/worlds.md).
+- **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
+  `motd` from `server.properties`. It shows the first line, up to 64 characters.
+- **More Bedrock players can join at once through a proxy or a shared address.** Addresses in
+  `proxy.trusted-proxies` are now also exempt from the Bedrock limits per address. The limits for
+  the whole server stay.
+- **When very many connections wait to log in, players behind a trusted proxy are no longer the first
+  to be dropped.** Before, all of them counted as one address. A flood through the proxy still
+  cannot lock out players who connect directly.
+- **Players with Minecraft 1.20.5 to 26.3 can join again when an experimental pack is on**
+  (`trade_rebalance`, `redstone_experiments`, `minecart_improvements`). The minecarts of
+  `minecart_improvements` also move for players with versions before 1.21.2.
+- **Dense crowds of players take less computing time**, above all with the `vanilla` profile.
+- **The proxy needs less memory with many players:** about 50 instead of 70 MiB with 500 players in
+  our test.
+- **Closing the inventory while dead works as in Vanilla:** an item on the mouse cursor goes back into
+  the inventory instead of falling to the ground.
+- **Java plugins see a kill in the player's statistics before the death event**, as on Paper.
+- **The sky light below the bottom of the world is as in Vanilla**, in the End and in empty worlds. It
+  was slightly too dark in rare places.
+- **`/save-all flush` no longer takes twice as long now and then.** Only the chunks whose light is
+  still being computed wait for it, all others are saved at once.
 ### Worlds and chunks for plugins
 
 - **Plugins can copy a running world while players are in it.** `World::snapshot`

@@ -2,15 +2,15 @@
 
 use super::super::{ServerWorld, TickContext, WorldId};
 use super::{
-    Departure, END, EntityTraveller, EntityWaiting, KEEP_MOTION_AND_ROTATION, NETHER, OVERWORLD,
-    Route, Traveller, arrival_area, is_nether, landing, placement, respawn_dimension,
+    Departure, EntityTraveller, EntityWaiting, KEEP_MOTION_AND_ROTATION, OVERWORLD, Route,
+    Traveller, arrival_area, landing, placement, respawn_dimension,
 };
-use crate::dimensions::Environment;
 use crate::global::Global;
 use crate::player_list::Uuid;
 use landing::Landing;
 use placement::{containing, size, valid_destination};
 use soulshale_base::{BlockPos, Vec3};
+use soulshale_data::names::dimension::{THE_END, THE_NETHER};
 use soulshale_game::mob;
 use soulshale_game::portal::{self, ExitSearch, PortalKind, TravelRequest};
 use soulshale_game::survival::Rule;
@@ -31,16 +31,26 @@ impl ServerWorld {
             self.enter_gateway(id, entry);
             return;
         }
-        if let Some((target, route)) = self.portal_route(ctx.global, id, kind, entry) {
-            let Some((target, route)) = self.portal_event(ctx.global, id, kind, target, route)
-            else {
-                return;
-            };
+        if let Some((target, route)) = self
+            .portal_route(ctx.global, id, kind, entry)
+            .and_then(|(target, route)| self.portal_event(ctx.global, id, kind, target, route))
+            .filter(|&(target, _)| self.may_enter(ctx.global, target))
+        {
             // Vanilla handles a player's portal in its connection tick (`ServerPlayer.doTick`),
             // after every level ticked: it arrives after the world phase.
             let departure = self.departure(id, target, route);
             self.depart(ctx.global, departure);
         }
+    }
+
+    /// `isAllowedToEnterPortal`, asked for the world the plugins' portal event left.
+    fn may_enter(&self, global: &Global, target: WorldId) -> bool {
+        global.world.dimensions.name(target) != Some(THE_NETHER)
+            || self
+                .level
+                .values
+                .rules
+                .bool(Rule::ALLOW_ENTERING_NETHER_USING_PORTALS)
     }
 
     /// The plugins' portal event (`soulshale_abi::events::event::ENTITY_PORTAL`) of `id` about to go
@@ -152,7 +162,7 @@ impl ServerWorld {
     }
 
     /// Where the entity `id` goes through the nether or end portal `kind` at `entry`
-    /// (`getPortalDestination` up to the new world): `None` if it may not.
+    /// (`getPortalDestination` up to the new world): `None` if that world is closed.
     fn portal_route(
         &self,
         global: &Global,
@@ -162,21 +172,12 @@ impl ServerWorld {
     ) -> Option<(WorldId, Route)> {
         match kind {
             PortalKind::Nether => {
-                let target = if is_nether(global, self.id) {
-                    OVERWORLD
+                let to_nether = super::main_dimension(global, self.id) != Some(THE_NETHER);
+                let target = if to_nether {
+                    global.world.dimensions.world(THE_NETHER)?
                 } else {
-                    NETHER
+                    OVERWORLD
                 };
-                // `isAllowedToEnterPortal`.
-                if target == NETHER
-                    && !self
-                        .level
-                        .values
-                        .rules
-                        .bool(Rule::ALLOW_ENTERING_NETHER_USING_PORTALS)
-                {
-                    return None;
-                }
                 let entity = self.level.entities.store.get(id)?;
                 let (pos, (width, height)) = (entity.pos(), size(&entity.aabb()));
                 let mut entry = portal::entry_portal(&self.level, entry, pos, width, height);
@@ -197,7 +198,7 @@ impl ServerWorld {
                 let route = Route::NetherPortal {
                     scaled: Vec3::new(pos.x * scale, pos.y, pos.z * scale),
                     approx: BlockPos::new(0, 0, 0),
-                    search: ExitSearch::vanilla(target == NETHER),
+                    search: ExitSearch::vanilla(to_nether),
                     entry,
                 };
                 Some((target, route))
@@ -205,13 +206,7 @@ impl ServerWorld {
             // `EndPortalBlock.getPortalDestination`: out of the End to the respawn dimension,
             // else into the End. Extra worlds lead to the default world's dimensions by their
             // environment (Bukkit's `getTypeKey`).
-            PortalKind::End
-                if global
-                    .world
-                    .dimensions
-                    .extra_environment(self.id)
-                    .map_or(self.id == END, |e| e == Environment::TheEnd) =>
-            {
+            PortalKind::End if super::main_dimension(global, self.id) == Some(THE_END) => {
                 // `ServerPlayer.findRespawnPositionAndUseSpawnBlock`: a player goes to the world
                 // of its respawn position; others (and players without one) to the dimension of
                 // the world's respawn data (`findRespawnDimension`).
@@ -224,7 +219,10 @@ impl ServerWorld {
                     .unwrap_or_else(|| respawn_dimension(global).0);
                 Some((target, Route::Spawn))
             }
-            PortalKind::End => Some((END, Route::EndPlatform)),
+            PortalKind::End => {
+                let end = global.world.dimensions.world(THE_END)?;
+                Some((end, Route::EndPlatform))
+            }
             PortalKind::Gateway => None,
         }
     }
@@ -246,8 +244,7 @@ impl ServerWorld {
         };
         // `ThrownEnderpearl.canTeleport`: out of the End to the overworld (Bukkit's
         // `getTypeKey`) only once its player owner has seen the credits.
-        if super::main_dimension(ctx.global, self.id)
-            == Some(soulshale_data::names::dimension::THE_END)
+        if super::main_dimension(ctx.global, self.id) == Some(THE_END)
             && super::main_dimension(ctx.global, target)
                 == Some(soulshale_data::names::dimension::OVERWORLD)
         {
@@ -261,7 +258,10 @@ impl ServerWorld {
                 return;
             }
         }
-        let Some((target, route)) = self.portal_event(ctx.global, id, kind, target, route) else {
+        let Some((target, route)) = self
+            .portal_event(ctx.global, id, kind, target, route)
+            .filter(|&(target, _)| self.may_enter(ctx.global, target))
+        else {
             return;
         };
         // A stack, and what hangs on a lead, leaves in the hand-over step, all of it at once

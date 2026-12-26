@@ -61,8 +61,12 @@ in the order the server made them; reads run where Vanilla reads (a join on the 
 A join whose read fails is refused with a message, and nothing is written for that player
 until a join reads it: a player never plays without its saved data and then saves over it.
 Changes of a player whose record cannot be read wait in their order (`player_data/waiting.rs`) and
-are merged into it together once it can; joins are refused until then. At the end of a stop a
-waiting live state replaces the unreadable record, which is kept aside.
+are merged into it together once it can; joins are refused until then. Meanwhile the whole state
+they make of `<uuid>.dat_old` is in `<uuid>.dat.waiting`, a record of the same journal group as the
+worlds; the group with the player's next record deletes it, so while the file is there, it is the
+newest state. At the end of a stop, or at the start after a kill (`journal::recover`), it replaces the
+unreadable record, which is kept aside. The journal does not cover a plugin's store: what such a
+store fails to take goes to `soulshale/unconfirmed-players-<time>/` at once and is never read back.
 Damaged data of which the store kept a copy starts the player anew, like Vanilla. At shutdown
 the plugins are disabled, the players saved, the writes flushed, and only then the store is
 closed.
