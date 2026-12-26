@@ -10,6 +10,7 @@ use soulshale_platform::time::{Duration, Instant};
 
 use super::Server;
 use super::backup::{BackupDone, NotStarted};
+use super::world_convert::Converting;
 use crate::dimensions::Dimensions;
 
 /// How long a backup waits for worlds that are being opened.
@@ -56,12 +57,12 @@ impl Server {
         if !late {
             return !self.preparing.is_empty();
         }
-        self.files_move() || !self.converting.values().all(|c| c.keep_files())
+        self.files_move() || !self.converting.values().all(Converting::keep_files)
     }
 
     /// Whether the files of a world are being converted.
     fn files_move(&self) -> bool {
-        self.converting.values().any(|c| c.moving())
+        self.converting.values().any(Converting::moving)
     }
 
     /// Whether a backup keeps the worlds from being unloaded or copied. One that waits does so too,

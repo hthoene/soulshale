@@ -309,7 +309,9 @@ fn load_beside_a_held_worker(at: ChunkStatus, commits: bool) -> bool {
                     assert_eq!(chests, [(x - 1) << 4, x << 4], "chunk {x}, {z}");
                     if commits {
                         // The step of the held worker is the one that counts.
-                        mobs.iter_mut().for_each(|m| *m %= LATE);
+                        for m in &mut mobs {
+                            *m %= LATE;
+                        }
                         mobs.sort_unstable();
                     }
                     assert_eq!(mobs, [mob(x - 1), mob(x)], "chunk {x}, {z}");
