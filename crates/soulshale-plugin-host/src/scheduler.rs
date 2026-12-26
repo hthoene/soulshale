@@ -37,6 +37,9 @@ use crate::{GlobalWorlds, Inner, Plugin, SendPtr, Shared};
 /// A stop-the-world task slower than this is logged at debug level (Paper reports overload only as
 /// "Can't keep up!").
 const SLOW_EXCLUSIVE: Duration = Duration::from_millis(50);
+/// How long a thread that waits for a chunk lets the world's owner run plugin code: a plugin's
+/// `disable` may wait for that thread, and the chunk is not made meanwhile.
+const AWAY: Duration = Duration::from_millis(200);
 /// After a plugin's slow stop-the-world task is logged, its further ones are counted for this
 /// long and logged as one line (#763).
 const SLOW_REPORT: Duration = Duration::from_secs(30);
@@ -342,6 +345,8 @@ pub(crate) struct Tasks {
     /// The chunk requests threads wait for, by token ([`Tasks::await_chunk`]): set and woken
     /// once the request ended.
     chunk_waits: CheckedMutex<HashMap<u64, ChunkWait>>,
+    /// The server stops: no world ticks any more, so no requested chunk is made.
+    stopping: AtomicBool,
     /// Slow stop-the-world tasks per plugin id since its last log line ([`SLOW_REPORT`]).
     slow: CheckedMutex<HashMap<String, SlowTasks>>,
     /// Tasks wait on the queues between ticks and the server was woken for them.
@@ -1009,13 +1014,19 @@ impl Tasks {
         }
     }
 
+    /// From now on no thread waits for a requested chunk ([`Tasks::await_chunk`]).
+    pub(crate) fn stopping(&self) {
+        self.stopping.store(true, Ordering::Release);
+    }
+
     /// Loads chunk `x`/`z` of `world` for `plugin` (generating it when it never was) and waits
     /// until it is full, from a thread that holds no world and runs no callback, as Paper's
     /// off-main `getChunk` waits for its chunk system while the main thread ticks on. The chunk
     /// is loaded by the world's parallel chunk pipeline, so the world keeps ticking meanwhile
     /// instead of being lent to this thread for the whole load. Returns early when the world
-    /// unloads, the plugin is disabled or the request is refused; the caller's own load then
-    /// finds the chunk or makes it.
+    /// unloads, the plugin is disabled, the server stops, the request is refused or the world's
+    /// owner stays in plugin code ([`AWAY`]); the caller's own load then finds the chunk or
+    /// makes it.
     pub(crate) fn await_chunk(
         &self,
         inner: &Inner,
@@ -1048,14 +1059,19 @@ impl Tasks {
         };
         soulshale_handover::refused();
         if server.request_chunk(request).is_ok() {
+            let mut away_since = None;
             soulshale_handover::owner_wait(soulshale_handover::Wait::ChunkRequest, || {
                 let gone = server
                     .current_handle(world.index)
                     .is_none_or(|h| h.generation != world.generation);
                 // A structure of the chunk needs a call this thread cannot make while it waits.
                 let refused = soulshale_handover::refused();
-                let off = !plugin.enabled.load(Ordering::Relaxed);
-                (done.load(Ordering::Acquire) || gone || refused || off).then_some(())
+                let off = !plugin.enabled.load(Ordering::Relaxed)
+                    || self.stopping.load(Ordering::Acquire);
+                let away = (server.handover()).is_some_and(|h| h.is_away(world.index));
+                away_since = away.then(|| away_since.unwrap_or_else(soulshale_platform::time::now));
+                let kept = away_since.is_some_and(|since| since.elapsed() >= AWAY);
+                (done.load(Ordering::Acquire) || gone || refused || off || kept).then_some(())
             });
         }
         self.chunk_waits
