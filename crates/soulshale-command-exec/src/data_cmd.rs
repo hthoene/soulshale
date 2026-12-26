@@ -556,7 +556,7 @@ pub fn run_tag(
                         all.push(tag.clone());
                     }
                 }
-                tracker.track(&target.display(env.global), len_int(tags.len()));
+                tracker.track_with(|| target.display(env.global), len_int(tags.len()));
             }
             if all.is_empty() {
                 tracker.feedback(source, env, false, false, None, |one, n, _| match one {

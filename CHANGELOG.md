@@ -400,6 +400,9 @@ These need the WebAssembly layer of this version. Plugins built for an older one
 
 ### Performance
 
+- **Changing whole inventories of many players at once takes much less time,** for example when a
+  plugin or a function hands out kits. For each changed slot the server checks only the advancements
+  and recipes its item can unlock, not all of them, and copies of an item share its components.
 - **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
   dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
   it as text and read it again for each event. Plugins work as before.

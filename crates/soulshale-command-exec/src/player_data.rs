@@ -180,7 +180,7 @@ pub fn experience(
                 true
             })
         };
-        tracker.track(&player.display(env.global), i32::from(changed));
+        tracker.track_with(|| player.display(env.global), i32::from(changed));
     }
     let (action, on_zero) = match op {
         ExperienceOp::Add => ("add", None),

@@ -490,7 +490,7 @@ pub fn item_with_source(
                     .transpose()
             })?;
             if let Some(changed) = changed {
-                tracker.track(&target.display(env.global), changed);
+                tracker.track_with(|| target.display(env.global), changed);
             }
         }
         if sel.selected() == 0 {
@@ -528,7 +528,7 @@ pub fn item_with_source(
                 .transpose()
         })?;
         if let Some(changed) = changed {
-            tracker.track(&target.display(env.global), changed);
+            tracker.track_with(|| target.display(env.global), changed);
         }
     }
     if sel.selected() == 0 {

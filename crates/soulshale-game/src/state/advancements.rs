@@ -81,6 +81,8 @@ pub struct Advancements {
     /// The listeners of a player without progress, made at the first load: players whose
     /// listeners of a trigger are these share them instead of holding a copy each.
     pub(crate) fresh_listeners: std::sync::OnceLock<Vec<progress::Listeners>>,
+    /// The `inventory_changed` criteria by the item they ask for, made at the first such event.
+    pub(crate) inventory_criteria: std::sync::OnceLock<progress::InventoryCriteria>,
 }
 pub(crate) mod award;
 pub(crate) mod progress;
