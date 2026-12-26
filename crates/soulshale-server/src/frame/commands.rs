@@ -177,7 +177,8 @@ impl CommandFrame for Frame {
             return kick(None);
         };
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
-        let mut view = hooks.command_view(level, self);
+        let call = crate::plugins::CommandCall::new(self, None);
+        let mut view = hooks.command_view(level, &call);
         kick(Some(&mut view))
     }
 
@@ -261,19 +262,20 @@ impl CommandFrame for Frame {
 
     fn plugin_command(
         &self,
-        level: &mut Level,
-        world: WorldId,
+        env: &mut Env<'_>,
+        source: &CommandSource,
         command: u64,
-        sender: &soulshale_plugin_host::Sender,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
     ) -> Option<i32> {
-        let hooks = crate::plugins::hooks_of_world(&self.global, world);
-        let mut view = hooks.command_view(level, self);
+        let hooks = crate::plugins::hooks_of_world(&self.global, env.world);
+        let call = crate::plugins::CommandCall::new(self, Some((source, env.others)));
+        let mut view = hooks.command_view(env.level, &call);
+        let sender = source.plugin_sender();
         self.global
             .plugin
             .plugins
-            .execute_command(command, sender, input, args, Some(&mut view))
+            .execute_command(command, &sender, input, args, Some(&mut view))
     }
 
     fn has_permission(

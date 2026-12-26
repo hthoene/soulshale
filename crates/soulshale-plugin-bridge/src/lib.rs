@@ -158,6 +158,7 @@ mod trim;
 mod vehicle_props;
 mod wasm_layer;
 mod whole;
+pub use whole::CommandCall;
 mod world_broadcast;
 mod world_effects;
 mod world_extras;
@@ -638,8 +639,8 @@ pub struct LevelView<'a> {
     hooks: Option<&'a Hooks<'a>>,
     /// The entity the game takes after the event ([`soulshale_plugin_host::api::Owned::taking`]).
     taking: Option<u128>,
-    /// The server's frame when a plugin's command has the view ([`Hooks::command_view`]).
-    command: Option<&'a dyn PluginFrame>,
+    /// The plugin's command that has the view ([`Hooks::command_view`]).
+    command: Option<&'a CommandCall<'a>>,
 }
 
 impl<'a> LevelView<'a> {

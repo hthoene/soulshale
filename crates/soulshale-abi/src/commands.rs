@@ -487,7 +487,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 17), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 18), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
@@ -667,6 +667,19 @@ interface! {
         /// node's default, as [`Commands::has_permission`] for a player. A failed answer and a sender that
         /// closes meanwhile deny. For whom as [`Commands::sender_name`].
         fn sender_has_permission(plugin: PluginId, sender: u64, node: Str) -> Bool [host];
+        /// Since 1.18. Whom `text` selects for the running command, as a declared argument of `kind`
+        /// ([`arg::PLAYERS`] or [`arg::ENTITIES`]) in its place would: one name, UUID or selector such
+        /// as `@a[distance=..5]`, seen from who and where the command runs as, with what
+        /// `execute` changed. For a command that takes its line as text. Only in the callback of a
+        /// command ([`CommandSpec::execute`]) with its own `ctx`, else [`status::WRONG_PHASE`].
+        ///
+        /// Nobody found is no error: the list is empty. It has the players of all worlds, those
+        /// hidden from the sender too (`players.can_see` tells), and entities of other worlds only
+        /// where the command has these at hand. [`status::DENIED`] for a selector when the sender
+        /// may not use them, [`status::INVALID_ARGUMENT`] for another kind and for a text that does
+        /// not parse, goes on after the first entry or is longer than a command line may be;
+        /// `last_error` has the reason.
+        fn select(ctx: Ctx, kind: u32, text: Str) -> Each<Uuid> [host];
     }
 }
 

@@ -264,14 +264,13 @@ pub trait CommandFrame: Send + Sync + 'static {
         false
     }
 
-    /// Runs the plugin command `command` with the command's world lent whole: its result,
-    /// `None` when it failed.
+    /// Runs the plugin command `command` of `source` with the command's world lent whole: its
+    /// result, `None` when it failed.
     fn plugin_command(
         &self,
-        level: &mut Level,
-        world: WorldId,
+        env: &mut crate::Env<'_>,
+        source: &crate::source::CommandSource,
         command: u64,
-        sender: &soulshale_plugin_host::Sender,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
     ) -> Option<i32>;

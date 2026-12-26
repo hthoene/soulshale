@@ -371,6 +371,15 @@ pub trait Owned {
     fn save_held(&mut self, _last: bool) -> bool {
         false
     }
+    /// The players or entities `text` selects for the plugin's command this view is of, as an
+    /// argument of the command would (`commands.select`).
+    fn select(&mut self, _players: bool, _text: &str) -> Result<Vec<u128>> {
+        Err(Error::wrong_phase())
+    }
+    /// The server's level behind a world lent whole, for the server's own code.
+    fn level_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        None
+    }
     /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
     /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
     fn missing_write(&self) -> Error {

@@ -290,6 +290,11 @@ version shows its section.
   and with `/execute as`. It reaches commands of plugins that allow programs, and those of Java
   plugins (with the Open Bukkit Layer of this version) when it has `soulshale.program.<command>`.
   More in [Commands for programs](docs/plugins-commands.md#commands-for-programs).
+- **Commands of plugins that read their line as text can use selectors** such as `@a[distance=..5]`,
+  with the position and rights of whoever runs them (`Ctx::select_players`, `Ctx::select_entities`,
+  plugin ABI `soulshale.commands` 1.18). More in
+  [Select players from text](docs/plugins-commands.md#select-players-from-text). WebAssembly plugins
+  get this with a later version of their layer.
 - **Plugins can tell whether a command was typed at the server console** or only runs as the console,
   such as from RCON, a scheduled task, a function or another plugin (`Invocation::attended` and
   `ServerCommandEvent::attended`, plugin ABI `soulshale.commands` 1.17 and `soulshale.events` 1.95). More in
@@ -466,6 +471,14 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   its time.
 - **`/save-all flush` waits less for light.** Only the chunks whose light is still being computed wait
   for it, all others are saved at once.
+- **A broken data pack no longer stays enabled when two reloads overlap.** If both failed, the broken
+  pack stayed in `level.dat` and the next start stopped. Now the server goes back to the packs it
+  loaded last.
+- **Structures of a data pack stay available after a failed reload.** When the zip file of a pack had
+  changed and the reload failed, structures the server had not read yet were gone until the next
+  start.
+- **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
+  Axiom and then moved or turned with it could show its item upside down.
 
 ## 0.1.0-beta.40
 
