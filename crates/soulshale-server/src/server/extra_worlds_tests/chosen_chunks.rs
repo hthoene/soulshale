@@ -43,13 +43,29 @@ pub(super) fn aside<T: Send + 'static>(
     }
 }
 
-/// Removes `chunks` for the editor: how many went and what became of each. The ticket of a load
-/// right before keeps its chunk for two ticks, and a paused server unloads nothing.
+/// Ticks until no ticket keeps `chunks`, but not for long: some are kept on purpose. The ticket
+/// of a load right before lasts two ticks, and one more for each in which the server reads the
+/// chunk, as it does to send its changed blocks.
+pub(super) fn let_go(server: &mut Server, world: WorldId, chunks: &[ChunkPos]) {
+    for _ in 0..20 {
+        server.step_once();
+        let chunks = chunks.to_vec();
+        let free = on(server, world, move |w| {
+            let level = |&pos: &ChunkPos| w.chunks().holder_level(pos);
+            let kept = |level| level <= soulshale_world::chunks::MAX_LEVEL;
+            !chunks.iter().filter_map(level).any(kept)
+        });
+        if free {
+            break;
+        }
+    }
+}
+
+/// Removes `chunks` for the editor: how many went and what became of each. A paused server
+/// unloads nothing.
 pub(super) fn choose(server: &mut Server, run: &str, chunks: &[ChunkPos]) -> (u64, Vec<u32>) {
     server.set_pause_when_empty(0);
-    for _ in 0..2 {
-        server.step_once();
-    }
+    let_go(server, HOME, chunks);
     let (run, chunks) = (run.to_owned(), chunks.to_vec());
     aside(server, move |trim| {
         let region = (chunks[0].x >> 5, chunks[0].z >> 5);

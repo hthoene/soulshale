@@ -7,7 +7,7 @@ use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite};
 use soulshale_storage::level_dat::LevelData;
 use soulshale_storage::trim::{DIR, trash};
 
-use super::super::chosen_chunks::aside;
+use super::super::chosen_chunks::{aside, let_go};
 use super::*;
 
 const EDITOR: &str = "editor";
@@ -127,17 +127,14 @@ impl Moved {
         for pos in [TRIMMED, KEPT] {
             assert_eq!(block(server, world, pos, Some(gold())), gold());
         }
-        // The ticket of a load right before keeps its chunk for two ticks.
-        for _ in 0..2 {
-            server.step_once();
-        }
+        let trimmed = ChunkPos::new(TRIMMED.x >> 4, TRIMMED.z >> 4);
+        let_go(server, id(world), &[trimmed]);
         moved.run = aside(server, move |trim| {
             let run = trim.run_create(EDITOR, id(world)).unwrap();
             let mut results = [u32::MAX];
-            let chunk = ChunkPos::new(TRIMMED.x >> 4, TRIMMED.z >> 4);
-            let region = (chunk.x >> 5, chunk.z >> 5);
+            let region = (trimmed.x >> 5, trimmed.z >> 5);
             let done = trim
-                .remove_chosen(EDITOR, id(world), &run, region, &[chunk], &mut results)
+                .remove_chosen(EDITOR, id(world), &run, region, &[trimmed], &mut results)
                 .unwrap();
             assert_eq!(done.removed, 1, "{results:?}");
             run
