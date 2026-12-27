@@ -11,6 +11,7 @@
 //! Every backup is a complete snapshot: [`restore`] puts it back, [`export`] writes an
 //! incremental one as a zip archive, and [`remote`] mirrors the backups to S3-compatible storage.
 
+mod handing_over;
 mod reading;
 #[cfg(test)]
 mod reading_tests;
@@ -31,6 +32,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 use crate::disk_space::DiskSpace;
 use crate::journal::{HeldFiles, Taken};
 
+pub use handing_over::{begin_export, clear_unfinished, end_export, hand_over};
 pub use reading::{OpenBackup, ReadError, Readers, StoredWorld, clear_unpacked};
 pub use restore::{
     PENDING_RESTORE, RestoreStats, UNFINISHED_RESTORE, apply_pending, cancel_pending, export,

@@ -201,7 +201,11 @@ fn clear(dir: &Path, keep: Option<&Path>) -> io::Result<()> {
 }
 
 /// Writes `content` into `path` through a temp file; returns the bytes and their SHA-256.
-fn write_file(path: &Path, content: &mut dyn Read, buf: &mut [u8]) -> io::Result<(u64, String)> {
+fn write_file(
+    path: &Path,
+    content: &mut dyn Read,
+    (buf, space): (&mut [u8], &mut DiskSpace),
+) -> io::Result<(u64, String)> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -222,6 +226,7 @@ fn write_file(path: &Path, content: &mut dyn Read, buf: &mut [u8]) -> io::Result
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e),
             };
+            space.take(&tmp, n as u64)?;
             hasher.update(&buf[..n]);
             out.write_all(&buf[..n])?;
             len = len.saturating_add(n as u64);
@@ -244,14 +249,29 @@ fn write_file(path: &Path, content: &mut dyn Read, buf: &mut [u8]) -> io::Result
 /// Restores the backup `backup` (a manifest or zip archive in the backup folder) below `base`:
 /// every folder of the backup to its place relative to `base`. With `replace` the folders are
 /// emptied first (their `session.lock` stays), once the whole backup was read without an
-/// error; without, they must not exist or be empty. Incremental backups are checked against
+/// error; without, they must not exist or be empty, [`KEEP_FREE`](super::KEEP_FREE) bytes of the disk
+/// stay free as a server may run, and a failure leaves nothing of them. Incremental backups are checked against
 /// their hashes while written.
 pub fn restore(backup: &Path, base: &Path, replace: bool) -> io::Result<RestoreStats> {
     let targets = targets(backup, base)?;
     if replace {
         verify(backup, base, &targets)?;
+    } else if let Some(dir) = targets
+        .values()
+        .find(|dir| fs::read_dir(dir).is_ok_and(|mut e| e.next().is_some()))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} is not empty", dir.display()),
+        ));
     }
-    write_out(backup, &targets, replace)
+    let restored = write_out(backup, &targets, replace);
+    if restored.is_err() && !replace {
+        for dir in targets.values() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+    restored
 }
 
 /// [`restore`] into `targets`, without reading the backup first.
@@ -273,11 +293,6 @@ fn write_out(
                     .as_bytes(),
             )?;
             clear(dir, backup_dir.as_deref())?;
-        } else if fs::read_dir(dir).is_ok_and(|mut e| e.next().is_some()) {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("{} is not empty", dir.display()),
-            ));
         }
         fs::create_dir_all(dir)?;
     }
@@ -286,13 +301,14 @@ fn write_out(
         ..RestoreStats::default()
     };
     let mut buf = vec![0u8; 256 * 1024];
+    let mut space = DiskSpace::new(if replace { 0 } else { super::KEEP_FREE });
     match format_of(&backup.to_string_lossy()) {
         Format::Incremental => {
             let dir = backup.parent().unwrap_or(Path::new("."));
             for file in store::read(backup)?.files {
                 let path = target(targets, &file.path)?;
                 let mut content = store::open_object(dir, &file.hash)?;
-                let (len, hash) = write_file(&path, &mut content, &mut buf)?;
+                let (len, hash) = write_file(&path, &mut content, (&mut buf, &mut space))?;
                 if hash != file.hash || len != file.size {
                     return Err(invalid(format!("{} is damaged in the backup", file.path)));
                 }
@@ -308,7 +324,7 @@ fn write_out(
                     continue;
                 }
                 let path = target(targets, &entry.name().map_err(io::Error::other)?)?;
-                let (len, _) = write_file(&path, &mut entry, &mut buf)?;
+                let (len, _) = write_file(&path, &mut entry, (&mut buf, &mut space))?;
                 stats.files = stats.files.saturating_add(1);
                 stats.bytes = stats.bytes.saturating_add(len);
             }
@@ -469,8 +485,8 @@ pub fn apply_pending(
             .collect();
         if !folders.is_empty() {
             let files = super::Files::list(base, &folders, settings, &|_| false)?;
-            let path =
-                super::write_backup(name, Some(BEFORE_RESTORE), (&files, None), settings, 0)?;
+            let path = super::write_backup(name, Some(BEFORE_RESTORE), (&files, None), settings, 0)
+                .inspect_err(|_| super::delete_unused(settings))?;
             log::info!("Saved the worlds before the restore as {}", path.display());
             saved = Some(path);
         }

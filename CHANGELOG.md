@@ -11,7 +11,10 @@ version shows its section.
   world needs. Before, they stayed until the next backup that worked.
 - **A backup stops before the disk is full.** It leaves at least 256 MiB free for the worlds and
   players, a copy of a running world 1 GiB, also when something else fills the disk meanwhile.
-  `/soulshale backup export` leaves 256 MiB free, too.
+  `/soulshale backup export`, an export over the control socket and `soulshale backup restore --to`
+  leave 256 MiB free, too.
+- **An export over the control socket no longer leaves its backup behind** when it fails or the server is
+  killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
   counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
   now never gets the number of a map that exists, even if the counter is missing, damaged or too low.

@@ -386,6 +386,70 @@ fn a_backup_stops_before_the_disk_is_full() {
     }
 }
 
+/// The backup of an export goes, also after a kill, and never one that somebody named; an archive
+/// that does not fit on another disk and a restore that does not fit into a folder leave nothing.
+#[test]
+fn exports_leave_only_what_was_asked_for() {
+    use crate::disk_space::tests::FREE;
+    for format in [Format::Incremental, Format::Zip] {
+        let root = temp("handed-over");
+        let world = root.join("world");
+        fs::create_dir_all(&world).unwrap();
+        fs::write(world.join("a"), region(1, 12 << 20)).unwrap();
+        let settings = BackupSettings {
+            compression_level: 0,
+            ..settings_in(&root, format)
+        };
+        let dir = &settings.directory;
+        let readers = Readers::default();
+        let backup = |label: &str| {
+            let sources = [world.clone()];
+            create_backup("world", Some(label), &root, &sources, &settings, &readers).unwrap()
+        };
+        let named = backup("export-1");
+        let before = files(dir);
+
+        fs::write(world.join("b"), region(2, 12 << 20)).unwrap();
+        let made = backup(&begin_export("world", &settings).unwrap());
+        let out = root.join("out/world.zip");
+        if format == Format::Zip {
+            fs::create_dir_all(root.join("out")).unwrap();
+            FREE.set(Some(KEEP_FREE + (20 << 20)));
+            let error = handing_over::copy_archive(&made, &out).unwrap_err();
+            assert!(FREE.replace(None).unwrap() >= KEEP_FREE);
+            assert!(error.to_string().contains("MiB are free"), "{error}");
+            assert!(files(&root.join("out")).is_empty());
+            handing_over::copy_archive(&made, &out).unwrap();
+        } else {
+            hand_over(&made, &out, 0).unwrap();
+        }
+        assert_eq!(
+            zip::ZipArchive::new(File::open(&out).unwrap())
+                .unwrap()
+                .len(),
+            2
+        );
+        FREE.set(Some(KEEP_FREE + (20 << 20)));
+        let copy = root.join("copy");
+        assert!(restore(&made, &copy, false).is_err());
+        assert!(FREE.replace(None).unwrap() >= KEEP_FREE);
+        assert!(files(&copy).is_empty());
+
+        // Its restore is scheduled: it stays until that is done.
+        schedule(&root, &made.file_name().unwrap().to_string_lossy()).unwrap();
+        end_export(&root, &settings, &readers).unwrap();
+        assert!(made.exists());
+        cancel_pending(&root).unwrap();
+        // As after a kill.
+        fs::write(dir.join("world-2026-12-27_10-00-00.zip.tmp"), "half").unwrap();
+        fs::write(dir.join("notes.tmp"), "not ours").unwrap();
+        clear_unfinished(&root, "world", &settings, &readers);
+        fs::remove_file(dir.join("notes.tmp")).unwrap();
+        assert!(named.exists() && files(dir) == before, "{format:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
 #[test]
 fn scheduled_restore_keeps_the_replaced_world() {
     let root = temp("backup-pending");
