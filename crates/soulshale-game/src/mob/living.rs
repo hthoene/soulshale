@@ -334,7 +334,17 @@ fn base_tick(t: &mut Tick<'_, '_>) {
 #[inline]
 fn tick_air(t: &mut Tick<'_, '_>) {
     let level_data = t.level.game_data();
-    let (eye_in_water, max_air) = (t.mob_ref().fluids.eye_in_water, t.ents.max_air(t.id, 300));
+    let kind = t.mob_ref().kind;
+    let eye_in_water = t.mob_ref().fluids.eye_in_water;
+    let max_air = t
+        .ents
+        .max_air(t.id, crate::mob_kind::default_max_air(kind.type_id()));
+    // `increaseAirSupply`: a dolphin gets all its air at once.
+    let refilled = if kind == super::Kind::Dolphin {
+        max_air
+    } else {
+        m_air(t).saturating_add(4).min(max_air)
+    };
     let bubble = {
         let p = t.pos();
         t.env
@@ -350,6 +360,7 @@ fn tick_air(t: &mut Tick<'_, '_>) {
             || (t.mob_ref().kind == super::Kind::HappyGhast && t.mob_ref().baby);
         if !breathes && !t.mob_ref().effects.has_water_breathing() {
             // `decreaseAirSupply`: Respiration (`OXYGEN_BONUS`) may keep the air.
+            // An iron golem keeps it.
             let m = t.mob();
             let bonus = crate::mob::equipment::attribute(
                 level_data,
@@ -357,7 +368,9 @@ fn tick_air(t: &mut Tick<'_, '_>) {
                 names::attribute::OXYGEN_BONUS,
                 0.0,
             );
-            if !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0)) {
+            if kind != super::Kind::IronGolem
+                && !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0))
+            {
                 set_air(t, m_air(t) - 1);
             }
             if t.mob_ref().air <= -20 {
@@ -368,14 +381,14 @@ fn tick_air(t: &mut Tick<'_, '_>) {
                 hurt_self(t, source, 2.0);
             }
         } else if t.mob_ref().air < max_air && t.mob_ref().effects.refills_air() {
-            set_air(t, (m_air(t) + 4).min(max_air));
+            set_air(t, refilled);
         }
         if t.exists() {
             let id = t.id;
             Game::dismount_underwater(t.ents, t.env, id);
         }
     } else if t.mob_ref().air < max_air {
-        set_air(t, (m_air(t) + 4).min(max_air));
+        set_air(t, refilled);
     }
 }
 

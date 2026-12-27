@@ -674,15 +674,6 @@ impl FamilyHooks for Hooks {
         if is_fish(kind) || matches!(kind, Kind::Squid | Kind::GlowSquid) {
             let (wet, drown) = (t.mob_ref().fluids.in_water(), t.env.types.drown);
             crate::mob::living::dry_out(t, pre_air, wet, 300, drown);
-        } else if kind == Kind::Dolphin {
-            // `increaseAirSupply` gives the full 4800 at once.
-            if t.mob_ref().air > pre_air {
-                t.mob().air = t.ents.max_air(t.id, 4800);
-            }
-        } else if kind == Kind::IronGolem {
-            // `decreaseAirSupply` keeps the air.
-            let m = t.mob();
-            m.air = m.air.max(pre_air);
         }
     }
 
