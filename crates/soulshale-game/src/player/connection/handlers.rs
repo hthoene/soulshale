@@ -227,6 +227,10 @@ impl Connection {
         } = play;
         let hooks = *hooks;
         let level = level.level_mut()?;
+        crate::menu::container::roll_before_click(inventory, level);
+        if inventory.container.as_ref()?.state.container_id != p.container_id {
+            return None;
+        }
         if actor.game_mode == soulshale_config::GameMode::Spectator || actor.dead {
             crate::menu::container::with_view(inventory, level, actor.pos, None, None, |view| {
                 crate::menu::send_all(view, sink);

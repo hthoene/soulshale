@@ -1350,3 +1350,94 @@ fn taking_a_result_prepares_once_per_input() {
         });
     }
 }
+
+/// A loot table that containers get while two players have them open rolls with the next
+/// `broadcastChanges`, once and into the free slots: both halves of a double chest, a chest
+/// minecart; not a crafter, whose `getItem` rolls none.
+#[test]
+fn loot_set_under_open_menus_rolls_once_into_the_free_slots() {
+    use crate::block::chest_loot::{entity_has_loot, has_loot};
+    use crate::block::spawner_tests::add_player;
+    use soulshale_config::GameMode;
+    use soulshale_protocol::text::Component;
+    const OTHER: BlockPos = BlockPos::new(1, 0, 0);
+    let parse = |s: &str| soulshale_nbt::snbt::parse_compound(s).expect("snbt");
+    let table = "LootTable:\"minecraft:chests/simple_dungeon\",LootTableSeed:7L";
+    let count = |items: &[crate::item::ItemStack]| items.iter().map(|s| s.count).sum::<i32>();
+    let set_loot = |level: &mut Level, pos: BlockPos| {
+        let entity = level.block_entity_mut(pos).expect("a block entity");
+        *crate::block::loot_mut(entity).expect("can have loot") =
+            crate::state::block::loot::Loot::of("minecraft:chests/simple_dungeon".into(), 7);
+    };
+    let world = || {
+        let mut level = crate::map::search::tests::world(false);
+        level.set_block(CHEST, blocks::CHEST.default_state(), update::ALL);
+        level
+    };
+    let mut plain = world();
+    set_loot(&mut plain, CHEST);
+    crate::block::ContainerRef::Block(CHEST).roll_read(&mut plain, &(0..1));
+    let loot = count(items_mut(&mut plain, CHEST).expect("chest"));
+    assert!(loot > 0);
+
+    let mut level = world();
+    items_mut(&mut level, CHEST).expect("chest")[0] = stack("diamond", 3);
+    level.set_block(OTHER, blocks::CHEST.default_state(), update::ALL);
+    let spawn = Vec3::new(0.5, 0.0, 1.5);
+    let viewers = [1, 2].map(|_| add_player(&mut level, spawn, GameMode::Survival));
+    let open_on = |level: &mut Level, kind, storage, block| {
+        let requests = viewers.map(|player| super::container::MenuRequest {
+            player: Some(player),
+            ..request(kind, storage, CHEST, block)
+        });
+        super::open_requests(level, requests.into());
+    };
+    let double = Storage::Double(CHEST, OTHER);
+    let kind = MenuKind::Generic { rows: 6 };
+    open_on(&mut level, kind, double, blocks::CHEST);
+    super::set_cursor(&mut level, viewers[0], stack("emerald", 5)).expect("open");
+    set_loot(&mut level, CHEST);
+    set_loot(&mut level, OTHER);
+    for _ in 0..2 {
+        for viewer in viewers {
+            super::broadcast_container_slots(&mut level, viewer);
+            assert!(!has_loot(&level, CHEST) && !has_loot(&level, OTHER));
+            let first = items_mut(&mut level, CHEST).expect("chest");
+            assert_eq!((&first[0], count(first)), (&stack("diamond", 3), 3 + loot));
+            assert_eq!(count(items_mut(&mut level, OTHER).expect("chest")), loot);
+        }
+    }
+    let cursor = super::cursor(&level.entities, viewers[0]);
+    assert_eq!(cursor, Some(stack("emerald", 5)));
+
+    // Another chest at the place of the one the menus show keeps its table.
+    level.set_block(OTHER, blocks::AIR.default_state(), update::ALL);
+    level.set_block(OTHER, blocks::CHEST.default_state(), update::ALL);
+    set_loot(&mut level, OTHER);
+    super::broadcast_container_slots(&mut level, viewers[0]);
+    assert!(has_loot(&level, OTHER));
+
+    assert!(level.load_entity(parse(
+        "{id:\"minecraft:chest_minecart\",UUID:[I;0,0,0,9],Pos:[1.5d,0.0d,1.5d]}"
+    )));
+    let cart = level.entities.store.by_uuid(9).expect("cart");
+    for viewer in viewers {
+        let title = Component::text("cart");
+        assert!(super::open_entity(&mut level, viewer, cart, false, title).is_some());
+    }
+    let minecart = level.entities.minecart_mut(cart).expect("cart");
+    crate::mob::apply_minecart(minecart, &parse(&format!("{{{table}}}")));
+    assert!(entity_has_loot(&level, cart));
+    for viewer in viewers {
+        super::broadcast_container_slots(&mut level, viewer);
+        let items = level.entities.container_items(cart).expect("cart");
+        assert_eq!(count(items), loot);
+    }
+
+    level.set_block(CHEST, blocks::CRAFTER.default_state(), update::ALL);
+    let shown = Storage::Block(CHEST);
+    open_on(&mut level, MenuKind::Crafter, shown, blocks::CRAFTER);
+    set_loot(&mut level, CHEST);
+    super::broadcast_container_slots(&mut level, viewers[0]);
+    assert!(has_loot(&level, CHEST));
+}

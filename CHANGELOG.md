@@ -31,6 +31,10 @@ version shows its section.
 - **Villagers decide in the same order as in Vanilla what to do first.** During work time they walk
   to an item they want before they choose their next work, and at night a villager without a bed
   looks for a village before it walks to an item. Before, it was the other way round.
+- **Loot set for an open container appears at once, as in Vanilla.** When a plugin or `/data` gives a
+  chest, barrel, shulker box, dispenser, dropper, hopper or a minecart or boat with a chest a loot
+  table while a player has it open, the free slots fill right away. Before, that happened with the
+  next opening.
 - **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
 - **A crash or kill while a player's file cannot be read no longer loses the player's last changes.**
   Until now they were only in memory during that time, so items could be missing or there twice
