@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use super::{Rests, TURN, Window, lock};
+use super::{Rests, SHARED, TURN, Window, lock};
 use crate::{Lend, Slot, away, back};
 
 /// A world of the tests: how often it was read.
@@ -139,16 +139,39 @@ fn a_caller_not_served_yet_gets_its_call_while_others_rest() {
 fn callers_rest_for_a_multiple_of_the_time_they_had() {
     let mut window = Window::default();
     window.served(1, [100, 110], 9);
-    assert_eq!(window.ready_at(1, 150), 200);
-    assert_eq!(window.ready_at(2, 150), 0);
+    assert_eq!(window.ready_at(1, 150, SHARED), 200);
+    assert_eq!(window.ready_at(2, 150, SHARED), 0);
     // The rests of one window add up, so many callers get no more of the tick than one.
     window.served(2, [150, 160], 9);
-    assert_eq!(window.ready_at(1, 200), 290);
-    assert_eq!(window.ready_at(2, 200), 290);
-    assert_eq!(window.ready_at(1, 290), 0);
+    assert_eq!(window.ready_at(1, 200, SHARED), 290);
+    assert_eq!(window.ready_at(2, 200, SHARED), 290);
+    assert_eq!(window.ready_at(1, 290, SHARED), 0);
     window.served(1, [300, 310], 9);
-    assert_eq!(window.ready_at(2, 320), 0);
-    assert_eq!(window.ready_at(1, 320), 400);
+    assert_eq!(window.ready_at(2, 320, SHARED), 0);
+    assert_eq!(window.ready_at(1, 320, SHARED), 400);
+}
+
+/// Forty threads that ask once at the same moment hold a tick up for a few milliseconds, not until
+/// each of them had its call.
+#[test]
+fn many_callers_share_the_time_of_their_first_calls() {
+    let mut window = Window::default();
+    let ms = 1_000_000;
+    let mut now = 100;
+    let mut first_calls = 0;
+    for caller in 1..=40 {
+        if window.ready_at(caller, now, SHARED) <= now {
+            window.served(caller, [now, now + ms], 9);
+            now += ms;
+            first_calls += 1;
+        }
+    }
+    assert_eq!(first_calls, 2);
+    // After the rest the next ones get theirs, those not served yet among them.
+    assert_eq!(window.ready_at(40, now, SHARED), 100 + 19 * ms);
+    assert_eq!(window.ready_at(40, 100 + 19 * ms, SHARED), 0);
+    window.served(40, [100 + 19 * ms, 100 + 19 * ms + 10], 9);
+    assert_eq!(window.ready_at(39, 100 + 19 * ms + 20, SHARED), 0);
 }
 
 #[test]
@@ -157,6 +180,7 @@ fn a_new_turn_between_ticks_ends_the_rests() {
     lock(&slot.core.state).rests = Rests {
         plain: Window {
             until: u64::MAX,
+            lent: 0,
             served: vec![1],
         },
         awaited: Window::default(),

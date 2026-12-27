@@ -6,9 +6,11 @@
 //!   withdrawn on time alone (`lend`, liveness).
 //! - Inside a tick ([`Point::Tick`]) the callers a world served rest afterwards, a multiple of
 //!   the time it was lent ([`Window`]), so the tick keeps most of its time. A caller not served
-//!   in the window yet gets its call at the next safe point: a rest never makes a single call
-//!   wait. Between ticks ([`Point::Between`]) and in the owner's waits ([`Point::Wait`]) nobody
-//!   rests: the owner looks at its own work after each turn.
+//!   in the window yet gets its call at the next safe point: a rest makes no single call wait,
+//!   unless the window lent the world for [`SHARED`] already: many threads at once share it, or
+//!   the tick stood still for each of them until it got a processor. Between ticks
+//!   ([`Point::Between`]) and in the owner's waits ([`Point::Wait`]) nobody rests: the owner looks
+//!   at its own work after each turn.
 
 use super::{Arc, Core, Doorbell, Duration, Frame, Ordering, Request, lock, now};
 
@@ -18,6 +20,10 @@ pub(super) const TURN: Duration = Duration::from_millis(1);
 /// How often the time a world was lent inside a tick its callers rest: a tenth of the tick is
 /// theirs at most.
 const REST: u64 = 9;
+
+/// How long, in nanoseconds, the first calls of all callers together get the world before those
+/// not served in the window yet rest too.
+const SHARED: u64 = 2_000_000;
 
 /// [`REST`] of the callers others wait for ([`Request::is_awaited`]): half of the tick.
 const REST_AWAITED: u64 = 1;
@@ -40,13 +46,16 @@ pub(super) enum Point {
 #[derive(Debug, Default)]
 struct Window {
     until: u64,
+    /// How long it lent the world.
+    lent: u64,
     served: Vec<u64>,
 }
 
 impl Window {
-    /// When the caller `rank` may have the world: 0 for at once.
-    fn ready_at(&self, rank: u64, now: u64) -> u64 {
-        if self.until > now && self.served.contains(&rank) {
+    /// When the caller `rank` may have the world: 0 for at once. `shared`: how long the window lends
+    /// it before callers it has not served yet rest too.
+    fn ready_at(&self, rank: u64, now: u64, shared: u64) -> u64 {
+        if self.until > now && (self.lent >= shared || self.served.contains(&rank)) {
             self.until
         } else {
             0
@@ -57,11 +66,14 @@ impl Window {
     fn served(&mut self, rank: u64, [from, to]: [u64; 2], rest: u64) {
         if self.until <= from {
             self.served.clear();
+            self.lent = 0;
         }
         if !self.served.contains(&rank) {
             self.served.push(rank);
         }
-        let rest = to.saturating_sub(from).saturating_mul(rest);
+        let lent = to.saturating_sub(from);
+        self.lent = self.lent.saturating_add(lent);
+        let rest = lent.saturating_mul(rest);
         self.until = self.until.max(to).saturating_add(rest);
     }
 }
@@ -75,12 +87,12 @@ pub(super) struct Rests {
 
 impl Rests {
     fn ready_at(&self, request: &Request, now: u64) -> u64 {
-        let window = if request.is_awaited() {
-            &self.awaited
+        let (window, shared) = if request.is_awaited() {
+            (&self.awaited, NEVER)
         } else {
-            &self.plain
+            (&self.plain, SHARED)
         };
-        window.ready_at(request.caller.rank, now)
+        window.ready_at(request.caller.rank, now, shared)
     }
 }
 

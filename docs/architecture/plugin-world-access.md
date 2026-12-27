@@ -449,7 +449,8 @@ flowchart TD
   nine times as long as they had the world, so they get a tenth of the tick at most. For callers
   others wait for (threads that own worlds, the server's thread, chunk jobs, holders of a plugin's
   lock another thread waits for) it is as long as they had it. A caller not served yet in that time
-  gets its call at the next safe point. In an owner's waits a turn is as long and nobody rests: the
+  gets its call at the next safe point, until the first calls of all of them took two milliseconds
+  together: then it rests too, so forty threads that ask at once do not stop the tick one after another. In an owner's waits a turn is as long and nobody rests: the
   wait looks at its own condition after it. A host call that waits for its open worlds goes before
   the threads that take them.
 - **Chunk loads that wait.** While a synchronous chunk load of the level waits for its chunk
