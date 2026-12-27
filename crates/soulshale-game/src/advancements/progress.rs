@@ -2,7 +2,7 @@
 //! `AdvancementVisibilityEvaluator`): criterion progress, the trigger listeners of the
 //! unfinished criteria indexed by trigger type, visibility and the `update_advancements` deltas.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -363,6 +363,39 @@ impl PlayerAdvancements {
             self.mark_for_visibility_update(index);
         }
         result
+    }
+
+    /// Replaces the whole progress by `json`, as [`write_members`](Self::write_members) writes
+    /// its object, without rewards, events and announcements; unknown advancements and criteria
+    /// are left out. What is open now listens for its triggers, what is obtained no longer.
+    /// Completions whose rewards are due stay due. An error for other JSON: nothing changed.
+    pub fn replace_progress(&mut self, json: &str) -> Result<(), String> {
+        type Saved = BTreeMap<String, BTreeMap<String, i64>>;
+        let saved: Saved = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let set = Arc::clone(&self.set);
+        let mut progress = FxHashMap::default();
+        for (id, obtained) in saved {
+            let Some((index, a)) = set.index(&id).and_then(|i| Some((i, set.get(i)?))) else {
+                continue;
+            };
+            let times: Box<[Option<i64>]> = { a.criteria.iter() }
+                .map(|c| obtained.get(&c.name).copied())
+                .collect();
+            if times.iter().any(Option::is_some) {
+                progress.insert(index, times);
+            }
+        }
+        let before = std::mem::replace(&mut self.progress, progress);
+        let touched: BTreeSet<u32> = before.keys().chain(self.progress.keys()).copied().collect();
+        for index in touched {
+            if before.get(&index) != self.progress.get(&index) {
+                self.unregister_listeners(index);
+                self.register_listeners(index);
+                self.changed.insert(index);
+                self.mark_for_visibility_update(index);
+            }
+        }
+        Ok(())
     }
 
     /// `AdvancementCommands.Action.perform`: grants the remaining or revokes the completed
@@ -1044,8 +1077,6 @@ fn push_json_string(out: &mut String, s: &str) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use super::*;
 
     fn set() -> Arc<Advancements> {
@@ -1105,6 +1136,53 @@ mod tests {
             &back.listeners.get(impossible).unwrap().shared,
             &b.listeners.get(impossible).unwrap().shared
         ));
+    }
+
+    /// Two stores of progress in turn, as for two groups of worlds: nothing is due twice, nothing
+    /// is lost, and what the other store lacks can be earned there.
+    #[test]
+    fn replaced_progress_gives_no_rewards() {
+        let set = set();
+        let index = |id: &str| set.index(id).unwrap();
+        let (root, child) = (index("minecraft:root"), index("minecraft:child"));
+        let mut p = PlayerAdvancements::load(Arc::clone(&set), None);
+        assert!(p.award(root, 0) && p.award(child, 1));
+        assert_eq!(p.take_completed(), vec![root]);
+        p.flush(true);
+        let object = |p: &PlayerAdvancements| {
+            let mut out = String::from("{");
+            p.write_members(&mut out);
+            out + "}"
+        };
+        let first = object(&p);
+        for json in ["", "[]", r#"{"minecraft:root": {"x": "now"}}"#] {
+            assert!(p.replace_progress(json).is_err());
+        }
+        assert_eq!(object(&p), first);
+
+        p.replace_progress("{}").unwrap();
+        assert!(p.listens(TriggerKind::TICK) && !p.has_progress(child));
+        let gone = p.flush(false).unwrap();
+        assert!(!gone.show_advancements && gone.removed.len() == 2);
+        assert!(p.award(root, 0));
+        assert_eq!(p.take_completed(), vec![root]);
+        let second = object(&p);
+        for _ in 0..2 {
+            p.replace_progress(&first).unwrap();
+            assert_eq!(p.criterion_time(child, 1), {
+                let saved: serde_json::Value = serde_json::from_str(&first).unwrap();
+                saved
+                    .pointer("/minecraft:child/b")
+                    .and_then(serde_json::Value::as_i64)
+            });
+            assert!(p.is_done(root) && !p.listens(TriggerKind::TICK));
+            assert!(!p.award(root, 0) && !p.has_completed());
+            p.replace_progress(&second).unwrap();
+            assert!(p.is_done(root) && !p.has_progress(child) && !p.has_completed());
+        }
+        let unknown = r#"{"minecraft:gone": {"x": 1}, "minecraft:root": {"gone": 1}}"#;
+        p.replace_progress(unknown).unwrap();
+        assert_eq!(object(&p), "{}");
     }
 
     #[test]

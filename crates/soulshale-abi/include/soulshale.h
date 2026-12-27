@@ -16680,7 +16680,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 36
+#define SOUL_PLAYERS_MINOR 37
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -17233,6 +17233,20 @@ struct SoulPlayers {
      * at the next start.
      */
     SoulStatus (*save_soon)(SoulPluginId plugin, SoulUuid player, uint64_t *out);
+    /**
+     * Since 1.37. Replaces the player's whole advancement progress without its effects, for
+     * plugins that keep a player's progress more than once, e.g. for each group of worlds:
+     * no rewards (experience, items, recipes, functions), no chat message, no toast and no
+     * event. `progress` is the `advancements` object of `records`:
+     * `{"minecraft:story/root": {"crafting_table": 1766456000000}}`, with when each
+     * criterion was obtained (epoch milliseconds). What it does not name the player no
+     * longer has; `{}` takes everything. Advancements and criteria the server does not
+     * know are left out. The client gets the changes at once, and what the player lacks
+     * now it can earn from now on, with its rewards. Rewards it had already earned at the
+     * call and not yet got still come. `status::INVALID_ARGUMENT` for other JSON, and
+     * then nothing changes; `status::WRONG_PHASE` as in `records`.
+     */
+    SoulStatus (*set_advancements)(SoulContext *ctx, SoulUuid player, SoulStr progress);
 };
 
 /**

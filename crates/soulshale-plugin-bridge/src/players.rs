@@ -1286,6 +1286,10 @@ impl PlayersWrite for PluginWorld<'_> {
         set_advancement(self, player.to_u128(), advancement, criterion, granted)
     }
 
+    fn set_advancements(&mut self, player: AbiUuid, progress: &str) -> Result<()> {
+        super::advancements::set_progress(self, player.to_u128(), progress)
+    }
+
     fn set_profile(&mut self, player: AbiUuid, name: &str, properties: &str) -> Result<()> {
         super::player_profile::set_profile(self, player.to_u128(), name, properties)
     }
