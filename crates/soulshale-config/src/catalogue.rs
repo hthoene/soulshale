@@ -614,7 +614,9 @@ rules! {
             /// by tick. When the first player joins, every dimension is saved and its chunks are
             /// copied (each dimension's tick waits for its copy); then every tick the players'
             /// serverbound play packets and their changes of dimension are written, until the
-            /// last player has left. Chat,
+            /// last player has left. The recording ends by itself before less than 256 MiB of the
+            /// disk are free, what it has so far can be replayed, and the next one starts once
+            /// 1 GiB is free. Chat,
             /// commands other than the game commands of game masters, signs, books and plugin
             /// messages are left out, and players get anonymous ids instead of their names,
             /// addresses and UUIDs. Where a command of the console, RCON or the server, an own

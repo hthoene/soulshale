@@ -66,6 +66,46 @@ fn backups_hold_worlds_that_were_never_loaded() {
     }
 }
 
+/// An export over the control socket leaves only its archive, one that fails nothing; the backup
+/// somebody named stays.
+#[test]
+fn exports_leave_no_backup() {
+    for format in ["incremental", "zip"] {
+        let toml = format!("backup.format = \"{format}\"\n");
+        let (dir, mut server) = start(&format!("exported-{format}"), &toml);
+        let backups = dir.join("backups");
+        let mut ask = |request: serde_json::Value| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let reply = Box::new(move |answer| drop(tx.send(answer)));
+            server.handle().control(&request, reply);
+            let deadline = Instant::now() + WAIT;
+            loop {
+                server.step_once();
+                if let Ok(answer) = rx.try_recv() {
+                    while server.backup_running() {
+                        server.step_once();
+                    }
+                    return answer["ok"].as_bool().unwrap();
+                }
+                assert!(Instant::now() < deadline, "the answer comes");
+            }
+        };
+        assert!(ask(serde_json::json!({"op": "backup", "name": "export-1"})));
+        fs::write(dir.join("in-the-way"), "").unwrap();
+        for (path, works) in [("in-the-way/world.zip", false), ("out/world.zip", true)] {
+            let path = dir.join(path);
+            let done = ask(serde_json::json!({"op": "export", "path": path.to_str().unwrap()}));
+            assert_eq!((done, path.exists()), (works, works), "{format}");
+            let left = backup::list(&backups, "world");
+            let left: Vec<_> = left.iter().map(|b| b.label.as_deref()).collect();
+            assert_eq!(left, [Some("export-1")], "{format}");
+            assert!(!backups.join("exports-running.txt").exists());
+        }
+        server.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 /// While a backup copies the worlds, one that was never loaded is not deleted, and its files move
 /// to no other place: one that needs that is loaded afterwards.
 #[test]

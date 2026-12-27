@@ -169,7 +169,9 @@ impl Worlds {
     pub(super) async fn settle_folder(&self, owner: Uuid) {
         let making = self.lock().making.get(&owner).cloned();
         if let Some(making) = making {
-            making.get_or_init(|| async { false }).await;
+            making
+                .get_or_init(|| async { Err("the world is being deleted") })
+                .await;
         }
     }
 

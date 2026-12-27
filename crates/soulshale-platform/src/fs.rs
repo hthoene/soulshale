@@ -153,6 +153,33 @@ pub fn clone_file(from: &File, to: &File) -> io::Result<()> {
     <Current as Files>::clone_file(from, to)
 }
 
+/// Syncs the content of the file `path`; a file system that has no sync goes without it.
+pub fn sync_file(path: &Path) -> io::Result<()> {
+    // Windows syncs only a file that is open for writing; a read-only one stays with the system.
+    let file = match OpenOptions::new().write(true).open(path) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && cfg!(windows) => return Ok(()),
+        Err(_) => File::open(path)?,
+        Ok(file) => file,
+    };
+    sync(&file)
+}
+
+/// Syncs the folder `dir`, where the target can: the files made, renamed or removed in it are on
+/// the disk then.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        sync(&File::open(dir)?)?;
+    }
+    Ok(())
+}
+
+fn sync(file: &File) -> io::Result<()> {
+    match file.sync_all() {
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+        other => other,
+    }
+}
+
 /// Writes that fail on purpose, for tests of what a full disk or quota does (feature
 /// `fault-injection`, never in a release build): while set, [`write_all_at`] fails with the
 /// chosen error before it writes anything. The setting is for the whole process, so a test

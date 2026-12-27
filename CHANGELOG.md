@@ -5,6 +5,30 @@ version shows its section.
 
 ## Unreleased
 
+- **Scores, command storage and other data of the world are saved at the same moment as blocks and
+  players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
+- **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the
+  world needs. Before, they stayed until the next backup that worked.
+- **A backup stops before the disk is full.** It leaves at least 256 MiB free for the worlds and
+  players, a copy of a running world 1 GiB, also when something else fills the disk meanwhile.
+  `/soulshale backup export`, an export over the control socket and `soulshale backup restore --to`
+  leave 256 MiB free, too.
+- **A trim, a session recording and a new personal world of the proxy stop before the disk is full.**
+  They leave 256 MiB free and say why they stopped. A trim keeps every chunk whose undo copy does not
+  fit, and `/trim undo` still works. What a recording has so far can be replayed. A world whose
+  template does not fit is not started, and its unfinished folder is removed.
+- **A personal world of the proxy is never started from half a template.** If the proxy was killed
+  while it copied the template, the half-copied folder was used as the world. Now the copy gets the
+  world's name only once it is complete, and the next start removes unfinished copies.
+- **An aborted `soulshale export` no longer leaves half a world behind.** The export is written into
+  a folder named `.soulshale-unfinished-export…` and gets its place only once it is complete.
+  A failed export removes this folder, and the next export to the same place removes what a killed
+  one left. `soulshale export` and `soulshale backup restore --to` refuse a target inside the world
+  folder; before, an export there copied itself again and again.
+- **On Windows, too, backups, copies and trims stop before the disk is full.** Before, the server did
+  not know the free space there.
+- **An export over the control socket no longer leaves its backup behind** when it fails or the server is
+  killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
   counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
   now never gets the number of a map that exists, even if the counter is missing, damaged or too low.

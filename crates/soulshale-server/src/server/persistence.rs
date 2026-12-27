@@ -208,6 +208,19 @@ impl LentWorlds<'_> {
         (begun, ready)
     }
 
+    /// Queues the saved data of the server and of every world as it is at the cut: scores and
+    /// command storage must not be older than the chunks and players they belong to.
+    pub(crate) fn save_all_data(&mut self) {
+        let global = Arc::clone(&self.global);
+        global.systems.game.save(&global.world.level);
+        global.world.level.save();
+        for id in self.server.loaded_worlds() {
+            if let Some(world) = self.world(id.index()) {
+                world.save_data();
+            }
+        }
+    }
+
     /// Hands the cut of [`LentWorlds::begin_group`] to the writer, which publishes it once its
     /// records are encoded and tells `done`. Until then the fence keeps later records out of it.
     /// `first`: a dimension whose files come first, and who is told once they are written.

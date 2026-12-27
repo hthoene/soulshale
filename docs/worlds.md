@@ -63,7 +63,7 @@ lost.
 |---|---|
 | `soulshale convert [--to soulshale\|anvil]` | Converts a stopped world into the given format (default: `storage.world-format`). |
 | `storage.convert-world = true` | The same before a world loads: at startup, and for an [extra world](#extra-worlds) that a plugin loads later while the other worlds go on. |
-| `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. |
+| `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. The copy appears in `<folder>` only once it is complete: until then it is in `.soulshale-unfinished-export-<folder>` beside it, or in `.soulshale-unfinished-export` inside if `<folder>` exists already. If an export was killed, run it again: it removes the unfinished copy and starts anew. `<folder>` must be outside the world folder. With `storage.layout = "spigot"` and a `<folder>` that exists already, the world folders are moved into it one after the other, the main world last: if the export is killed just then, delete the ones that are there before you run it again. |
 | `soulshale upgrade-world` | Rewrites every chunk of an own-format world that an older Minecraft version wrote (otherwise chunks are upgraded when they are saved). |
 
 A conversion never risks the original: the new files are written next to the old ones, read
@@ -665,7 +665,9 @@ removed chunks the same way again.
 - An undo store belongs to the world it was made in, by the world's UUID. When another world gets
   the name, or folders were exchanged by hand, the trims of the old one are not offered there; the
   console names them when the world opens, and they work again when the old world is back.
-- The trim refuses to start when the disk has too little free space for the undo store. Before
+- The trim refuses to start when the disk has too little free space for the undo store. It also
+  looks before each region and stops before less than 256 MiB of the disk are free: the chunks of that
+  region stay in the world, and `/trim undo` still puts back what was removed before. Before
   the first trim of a world a named backup `pre-trim` is made when backups are set up
   (`backup.interval`, the plugin's `backup-first`).
 - The world must stay in its format between a trim and its undo.
@@ -682,7 +684,8 @@ while the server runs: the server saves, then a background thread reads the file
 never wait. The backup holds all worlds and players as they were at one moment, its start. The server
 goes on saving meanwhile: before a save changes a file that the backup has not read yet, it copies
 that file to `backup.directory/held.<number>.tmp/`, which is removed at the end of the backup. If the
-disk would have less than 256 MiB left after such a copy, the backup fails, never the save.
+backup would leave less than 256 MiB of the disk free, it fails, never the save.
+What a failed backup has written is removed.
 `/soulshale backup [<name>]` makes one at once; a backup with a name is
 never deleted by `backup.keep`, which limits the number of the others (the oldest go first).
 
@@ -764,12 +767,14 @@ From the command line, with the server stopped:
 ```sh
 soulshale backup list
 soulshale backup restore latest                # in place; the worlds are kept as before-restore
-soulshale backup restore 2026-12-05_15-00-00 --to /srv/copy   # into a new folder
+soulshale backup restore 2026-12-05_15-00-00 --to /srv/copy   # into a new folder outside the world
 soulshale backup export latest --to world.zip  # an incremental backup as one zip archive
 ```
 
 Restoring an incremental backup checks every file against its hash. `/soulshale backup export
 <backup>` writes the zip archive into `backup.directory/exports/` while the server runs.
+An export and a restore with `--to` stop before less than 256 MiB of the disk are free; `--to` can
+name a folder on another disk.
 
 **Remote copies** (`backup.remote`): with an `endpoint`, each backup is uploaded in the
 background to an S3-compatible bucket (AWS S3, MinIO, Backblaze B2, Cloudflare R2), objects

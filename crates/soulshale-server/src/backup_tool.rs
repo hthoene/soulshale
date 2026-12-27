@@ -41,6 +41,13 @@ pub fn backup_restore(
     let entry = find(dir, &config, backup)?;
     let error = |e: std::io::Error| StartError::Io(format!("{}: {e}", entry.path.display()));
     if let Some(to) = to {
+        // A server could take a world in its world's folder for a dimension, and a restore in
+        // place would delete it.
+        let mut worlds = vec![dir.join(&config.properties.level_name)];
+        let folders = storage::folders(&entry.path).map_err(error)?;
+        worlds.extend(folders.iter().map(|folder| dir.join(folder)));
+        soulshale_storage::files::refuse_inside(to, &worlds)
+            .map_err(|e| StartError::Io(e.to_string()))?;
         return storage::restore(&entry.path, to, false).map_err(error);
     }
     let level = &config.properties.level_name;

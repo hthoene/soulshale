@@ -300,3 +300,95 @@ fn old_name_invites_are_bound_on_load() {
     assert_eq!(invited.first().unwrap().uuid, Some(Uuid(2)));
     assert!(invited.iter().skip(1).all(|f| f.uuid.is_none()));
 }
+
+/// A template that does not fit is refused, before the copy or in the middle of it, and leaves
+/// neither a half-made world nor a change to the template or another world.
+#[test]
+fn a_template_copy_leaves_disk_space_free() {
+    use soulshale_platform::disk_space::{KEEP_FREE, simulated::FREE};
+    let dir = std::env::temp_dir().join(format!("soulshale-worlds-s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (template, other, new) = (dir.join("template"), dir.join("w/other"), dir.join("w/new"));
+    std::fs::create_dir_all(template.join("world")).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("level.dat"), "other").unwrap();
+    std::fs::write(template.join("a"), [1; 1000]).unwrap();
+    std::fs::write(template.join("world/b"), [2; 1000]).unwrap();
+    // The simulated disk takes what is asked for first as well: 3000 bytes end in the middle.
+    for room in [1999, 3000] {
+        FREE.set(Some(KEEP_FREE + room));
+        assert_eq!(
+            super::folder::make(Some(&template), &new),
+            Err(super::NO_SPACE)
+        );
+        assert!(FREE.get().unwrap() >= KEEP_FREE);
+        assert!(!new.exists());
+        assert!(unfinished(&dir.join("w")).is_empty());
+        assert_eq!(std::fs::read(other.join("level.dat")).unwrap(), b"other");
+    }
+    FREE.set(None);
+    assert_eq!(super::folder::make(Some(&template), &new), Ok(()));
+    for name in ["a", "world/b"] {
+        let read = |from: &std::path::Path| std::fs::read(from.join(name)).unwrap();
+        assert_eq!(read(&new), read(&template));
+        assert_eq!(read(&new).len(), 1000);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The names of the unfinished folders in `folder`.
+fn unfinished(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(".unfinished-"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A proxy killed while it copied the template: the next start removes the unfinished folder and
+/// the world is copied again. Worlds that are there and folders of others stay, and nothing is
+/// removed while another process copies (`proxy upgrade`).
+#[tokio::test]
+async fn an_aborted_template_copy_is_no_world() {
+    let dir = std::env::temp_dir().join(format!("soulshale-worlds-a-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let folder = dir.join("worlds");
+    let settings = settings(&dir);
+    let write = |name: &str, text: &str| {
+        let file = folder.join(name).join("server.properties");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let read =
+        |name: &str| std::fs::read_to_string(folder.join(name).join("server.properties")).unwrap();
+    let (new, old) = (Uuid(1).simple(), Uuid(2).simple());
+    write(&old, "played");
+    let worlds = Worlds::open(&settings, &dir).unwrap();
+    worlds.home(me(1, "One"));
+    worlds.home(me(2, "Two"));
+    worlds.flush();
+    let aborted = format!(".unfinished-{new}-0");
+    let foreign = ".unfinished-notes-0".to_owned();
+    write(&aborted, "half");
+    write(&foreign, "foreign");
+
+    let lock = std::fs::File::create(folder.join(".unfinished.lock")).unwrap();
+    lock.lock_shared().unwrap();
+    drop(Worlds::open(&settings, &dir).unwrap());
+    assert_eq!(unfinished(&folder), [aborted, foreign.clone()]);
+    drop(lock);
+
+    let worlds = Arc::new(Worlds::open(&settings, &dir).unwrap());
+    assert_eq!(unfinished(&folder), [foreign.clone()]);
+    assert!(!folder.join(&new).exists());
+    for owner in [1, 2] {
+        Arc::clone(&worlds).prepare(Uuid(owner)).await.unwrap();
+    }
+    assert_eq!(read(&new), "x=1\n");
+    assert_eq!(read(&old), "played");
+    assert_eq!(read(&foreign), "foreign");
+    assert_eq!(unfinished(&folder), [foreign]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

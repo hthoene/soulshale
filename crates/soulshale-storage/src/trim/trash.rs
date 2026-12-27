@@ -59,13 +59,18 @@ fn invalid(path: &Path, what: &str) -> io::Error {
     )
 }
 
-/// Encodes a batch.
-fn encode(entries: &[Entry]) -> Vec<u8> {
+/// Bytes of the batch file of `entries`.
+pub(crate) fn batch_len(entries: &[Entry]) -> usize {
     let size = entries
         .iter()
         .map(|e| ENTRY_HEAD.saturating_add(e.bytes.len()))
         .sum::<usize>();
-    let mut out = Vec::with_capacity(size.saturating_add(MAGIC.len()).saturating_add(16));
+    size.saturating_add(MAGIC.len()).saturating_add(16)
+}
+
+/// Encodes a batch.
+fn encode(entries: &[Entry]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(batch_len(entries));
     out.extend_from_slice(MAGIC);
     for e in entries {
         out.push(e.stream as u8);

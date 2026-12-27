@@ -31,6 +31,7 @@
 //! locked and is never converted: which copy is right only the operator knows.
 
 use soulshale_base::jcast;
+use soulshale_platform::disk_space::DiskSpace;
 use soulshale_platform::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -56,6 +57,7 @@ use crate::{AnvilCodec, OldChunks, files};
 mod light;
 mod names;
 mod remaining;
+mod unfinished;
 
 pub use light::{LightChunk, MakeLight, OfflineLight};
 pub use names::{adopt_names, has_old_names};
@@ -645,6 +647,8 @@ pub struct ConvertSettings {
     /// What is done with Anvil chunks from before 1.20; one that is refused fails the
     /// conversion.
     pub old_chunks: OldChunks,
+    /// Bytes of the disk [`run_jobs`] leaves free, beside a running server; 0 asks for nothing.
+    pub keep_free: u64,
 }
 
 /// What a conversion did.
@@ -824,7 +828,7 @@ pub fn convert_world(
 /// data, data packs and every other file are copied, chunks, entities and POI converted and
 /// verified, chunks of older data versions upgraded. The world is only read. To Anvil this is
 /// the export of an own-format world for Vanilla; to the own format a converted copy of an
-/// Anvil world.
+/// Anvil world. It is written into an unfinished folder first ([`unfinished`]).
 pub fn export_world(
     server_dir: &Path,
     level_dirs: &[PathBuf],
@@ -833,6 +837,7 @@ pub fn export_world(
     to: WorldFormat,
     settings: &ConvertSettings,
 ) -> io::Result<ConvertStats> {
+    files::refuse_inside(target, level_dirs)?;
     let from = to.other();
     let relative = |path: &Path| path.strip_prefix(server_dir).unwrap_or(path).to_path_buf();
     for level in level_dirs {
@@ -856,13 +861,15 @@ pub fn export_world(
     // Worlds of their own in the default world's dimension folders stay out, as those in
     // folders beside it.
     let separate = separate_worlds(level_dirs, dimensions);
+    let unfinished = unfinished::Unfinished::new(target)?;
+    let copy = unfinished.folder();
     for level in level_dirs {
-        copy_tree(level, &target.join(relative(level)), from, &separate)?;
+        copy_tree(level, &copy.join(relative(level)), from, &separate)?;
     }
     let mut jobs = Vec::new();
     for (index, info) in dimensions.iter().enumerate() {
         for (stream, folder) in STREAMS {
-            let out = target.join(relative(&info.dir)).join(folder);
+            let out = copy.join(relative(&info.dir)).join(folder);
             for (source, region) in region_files(&info.dir.join(folder), from)? {
                 fs::create_dir_all(&out)?;
                 let target = out.join(format!("r.{}.{}.{}", region.0, region.1, to.extension()));
@@ -885,8 +892,10 @@ pub fn export_world(
     if to == WorldFormat::Soulshale
         && let Some(level) = level_dirs.first()
     {
-        mark_own_format(&target.join(relative(level)))?;
+        mark_own_format(&copy.join(relative(level)))?;
     }
+    let levels: Vec<PathBuf> = level_dirs.iter().map(|l| relative(l)).collect();
+    unfinished.place(&levels)?;
     log::info!(
         "Wrote {} chunks and {} entity and POI records in the {} format to {} in {:.1} s",
         stats.chunks,
@@ -1093,31 +1102,42 @@ fn run_jobs(
     order.sort_unstable_by(|a, b| b.cmp(a));
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
+    let space = Mutex::new(DiskSpace::new(settings.keep_free));
     let result: Mutex<io::Result<ConvertStats>> = Mutex::new(Ok(ConvertStats::default()));
     let failed = || result.lock().map_or(true, |r| r.is_err());
     std::thread::scope(|scope| {
         for _ in 0..settings.threads.clamp(1, jobs.len().max(1)) {
             scope.spawn(|| {
                 while !failed() {
-                    let Some(&(_, index)) = order.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                    let Some(&(size, index)) = order.get(next.fetch_add(1, Ordering::Relaxed))
+                    else {
                         return;
                     };
                     let job = &jobs[index];
-                    let outcome = match journal {
-                        Some((file, root)) => journal::staged(
-                            job,
-                            &codecs[job.dimension],
-                            from,
-                            to,
-                            settings,
-                            file,
-                            root,
-                        ),
-                        None => convert_file(job, &codecs[job.dimension], from, to, settings),
-                    }
-                    .map_err(|e| {
-                        io::Error::new(e.kind(), format!("{}: {e}", job.source.display()))
-                    });
+                    let room = match settings.keep_free {
+                        0 => Ok(()),
+                        // The other format may take more space than the source.
+                        _ => space
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .take(&job.target, size.saturating_mul(2)),
+                    };
+                    let outcome = room
+                        .and_then(|()| match journal {
+                            Some((file, root)) => journal::staged(
+                                job,
+                                &codecs[job.dimension],
+                                from,
+                                to,
+                                settings,
+                                file,
+                                root,
+                            ),
+                            None => convert_file(job, &codecs[job.dimension], from, to, settings),
+                        })
+                        .map_err(|e| {
+                            io::Error::new(e.kind(), format!("{}: {e}", job.source.display()))
+                        });
                     let mut result = result
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);

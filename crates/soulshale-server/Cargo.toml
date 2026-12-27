@@ -58,6 +58,8 @@ test-support = ["soulshale-command-exec/test-support"]
 nix = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+# A simulated full disk.
+soulshale-platform = { workspace = true, features = ["fault-injection"] }
 # Signs the test releases of the updater's tests.
 soulshale-release = { workspace = true, features = ["test-support"] }
 # The command entry points of the server's own command tests.

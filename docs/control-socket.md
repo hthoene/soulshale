@@ -25,7 +25,7 @@ answer. Answers have `"ok": true` or `"ok": false` with an `error`.
 | `{"op":"query","what":"ops"}` | `data`: `ops` `[{"name","level"}]`, `whitelist` `{"enabled","names"}`, `bans` (names), `difficulty` (`"normal"`), `gamerules` (`{"keep_inventory":false,...}`), both of the main world |
 | `{"op":"save"}` | once everything is saved and written |
 | `{"op":"backup","name":"last-sleep"}` | `path`: the backup once written (with `backup.format = "zip"`: `backups/<level-name>-<time>-<name>.zip`, entries `world/...`). The name is optional (letters, digits, `-`, `_`); named backups are not rotated |
-| `{"op":"export","path":"/abs/world.zip"}` | `path`: the whole world (`world/level.dat`, `world/region/`, `world/DIM-1/`, `world/playerdata/`, ...) as one zip archive, after a save, while players stay online. With `storage.world-format = "anvil"` it is a world Vanilla opens as it is |
+| `{"op":"export","path":"/abs/world.zip"}` | `path`: the whole world (`world/level.dat`, `world/region/`, `world/DIM-1/`, `world/playerdata/`, ...) as one zip archive, after a save, while players stay online. The backup it is made from is deleted again. It fails before less than 256 MiB of the disk are free. With `storage.world-format = "anvil"` it is a world Vanilla opens as it is |
 | `{"op":"move_out"}` | `transferred`: every player was sent to the address they joined with (Vanilla's transfer; a proxy or router there takes them to where the server runs next), then the server stops |
 | `{"op":"stop"}` | the server stops like `/stop` |
 | `{"op":"log_tail","lines":500}` | `lines`: the last console lines (at most 1000) |

@@ -16,6 +16,7 @@ use soulshale_platform::time::{Duration, Instant, now};
 
 use crate::files;
 use crate::journal::{HeldFiles, Taken};
+use soulshale_platform::disk_space::DiskSpace;
 
 /// The folders of a dimension's chunk records, with that of the values too large for them.
 const RECORDS: [&str; 4] = ["region", "entities", "poi", "set-aside"];
@@ -72,8 +73,7 @@ pub const KEEP_FREE: u64 = 1 << 30;
 pub struct Pace {
     /// Bytes per second; 0: as fast as the disk allows.
     limit: u64,
-    /// Disk space that a copy with a limit, which can take hours, always leaves, in bytes.
-    keep_free: u64,
+    space: DiskSpace,
     /// Whether the file system may still turn out to share blocks between files.
     clones: bool,
     /// When the next piece may be written.
@@ -81,11 +81,12 @@ pub struct Pace {
 }
 
 impl Pace {
-    /// At most `limit` bytes per second on average, 0 for no limit.
+    /// At most `limit` bytes per second on average, 0 for no limit, as long as `keep_free` bytes of
+    /// the disk stay free.
     pub fn new(limit: u64, keep_free: u64) -> Pace {
         Pace {
             limit,
-            keep_free,
+            space: DiskSpace::new(keep_free),
             clones: true,
             due: now(),
         }
@@ -135,13 +136,6 @@ impl Pace {
             }
             self.clones = false;
         }
-        let free = fs::free_space(to).unwrap_or(u64::MAX);
-        if free < from.metadata()?.len().saturating_add(self.keep_free) {
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                format!("too little disk space: {} MiB free", free >> 20),
-            ));
-        }
         let mut piece = Vec::new();
         loop {
             piece.clear();
@@ -150,6 +144,7 @@ impl Pace {
                 return Ok(());
             }
             self.wait(stop, || file.is_wanted())?;
+            self.space.take(to, piece.len() as u64)?;
             out.write_all(&piece)?;
             self.wrote(piece.len() as u64);
             wrote(piece.len() as u64);
@@ -158,7 +153,7 @@ impl Pace {
 }
 
 /// Copies the files below `from`, without links and temporary files.
-fn copy_tree(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
+fn copy_tree(from: &Path, to: &Path, space: &mut DiskSpace, stop: &AtomicBool) -> io::Result<()> {
     let at = |path: &Path| {
         let path = path.to_path_buf();
         move |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()))
@@ -173,8 +168,12 @@ fn copy_tree(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
         let (path, name) = (entry.path(), entry.file_name());
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            copy_tree(&path, &to.join(&name), stop)?;
+            copy_tree(&path, &to.join(&name), space, stop)?;
         } else if kind.is_file() && path.extension().is_none_or(|ext| ext != "tmp") {
+            let Some(meta) = missing_is_none(entry.metadata()).map_err(at(&path))? else {
+                continue;
+            };
+            space.take(to, meta.len()).map_err(at(&path))?;
             fs::copy(&path, to.join(&name)).map_err(at(&path))?;
         }
     }
@@ -183,7 +182,8 @@ fn copy_tree(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
 
 /// Copies the saved data (`data/`) of the dimension folder `from` to `to`, all but its UUID.
 pub fn data(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
-    copy_tree(&from.join("data"), &to.join("data"), stop)?;
+    let mut space = DiskSpace::new(KEEP_FREE);
+    copy_tree(&from.join("data"), &to.join("data"), &mut space, stop)?;
     missing_is_none(fs::remove_file(to.join(UUID_FILE))).map(drop)
 }
 
@@ -237,6 +237,9 @@ pub fn records(
         };
         let at = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
         if pace.limit == 0 {
+            if !file.is_copy() {
+                pace.space.take(&target, *len).map_err(at)?;
+            }
             let _gate = (!file.is_copy()).then(|| crate::region::gate(&name));
             missing_is_none(file.copy_to(&target)).map_err(at)?;
         } else {
@@ -354,6 +357,48 @@ mod tests {
             assert_eq!(fs::read_to_string(target.join(file)).unwrap(), file);
         }
         assert_eq!(records_size(&target), 16);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A copy ends before less than its limit is free, though something else fills the disk since it
+    /// began.
+    #[test]
+    fn a_copy_stops_before_the_disk_is_full() {
+        use soulshale_platform::disk_space::simulated::FREE;
+        let dir = std::env::temp_dir().join(format!("soulshale-copy-full-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let from = dir.join("world");
+        for folder in ["region", "data"] {
+            fs::create_dir_all(from.join(folder)).unwrap();
+        }
+        for file in ["region/r.0.0.swr", "region/r.1.0.swr", "data/maps.dat"] {
+            fs::write(from.join(file), vec![7; 12 << 20]).unwrap();
+        }
+        let journal = crate::journal::Journal::new(&dir, &dir);
+        let files = list_records(&from).unwrap();
+        let go = AtomicBool::new(false);
+        for (n, limit) in [0, u64::MAX].into_iter().enumerate() {
+            let to = dir.join(n.to_string());
+            let copy = |free| {
+                let paths = files.iter().map(|(path, _)| &**path);
+                let held = journal
+                    .hold_files(dir.join(ASIDE), KEEP_FREE, paths)
+                    .unwrap();
+                let mut pace = Pace::new(limit, KEEP_FREE);
+                pace.clones = false;
+                FREE.set(free);
+                let copied = records(&files, &held, (&from, &to), pace, &Progress::default(), &go);
+                assert!(FREE.replace(None).is_none_or(|free| free >= KEEP_FREE));
+                copied
+            };
+            let error = copy(Some(KEEP_FREE + (20 << 20))).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::StorageFull, "{error}");
+            copy(None).unwrap();
+        }
+        FREE.set(Some(KEEP_FREE));
+        let error = data(&from, &dir.join("data-only"), &go).unwrap_err();
+        FREE.set(None);
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull, "{error}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

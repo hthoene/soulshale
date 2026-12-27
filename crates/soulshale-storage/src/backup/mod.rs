@@ -11,6 +11,7 @@
 //! Every backup is a complete snapshot: [`restore`] puts it back, [`export`] writes an
 //! incremental one as a zip archive, and [`remote`] mirrors the backups to S3-compatible storage.
 
+mod handing_over;
 mod reading;
 #[cfg(test)]
 mod reading_tests;
@@ -29,7 +30,9 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
 use crate::journal::{HeldFiles, Taken};
+use soulshale_platform::disk_space::DiskSpace;
 
+pub use handing_over::{begin_export, clear_unfinished, end_export, hand_over};
 pub use reading::{OpenBackup, ReadError, Readers, StoredWorld, clear_unpacked};
 pub use restore::{
     PENDING_RESTORE, RestoreStats, UNFINISHED_RESTORE, apply_pending, cancel_pending, export,
@@ -294,9 +297,9 @@ fn zip_comment<'a>(roots: impl Iterator<Item = &'a Root> + Clone) -> Option<Stri
 /// running backup read them.
 const ASIDE: (&str, &str) = ("held.", ".tmp");
 
-/// Disk space that those files leave to the server, in bytes. Less than a copy of a world leaves
+/// Disk space that a backup and those files leave to the server, in bytes. Less than a copy of a world leaves
 /// ([`world_copy::KEEP_FREE`](crate::world_copy::KEEP_FREE)): small servers need backups too.
-pub const KEEP_FREE: u64 = 256 << 20;
+pub const KEEP_FREE: u64 = soulshale_platform::disk_space::KEEP_FREE;
 
 /// The files of a backup, listed at one moment.
 #[derive(Debug)]
@@ -384,7 +387,8 @@ pub fn create_backup(
 /// `<directory>/<name>-<UTC date and time>[-<label>]` in the configured format, then deletes the
 /// oldest unnamed backups of `name` beyond `keep` and the objects no backup needs any more; named
 /// backups (with a label) and the one whose restore is scheduled in the server folder `base` are
-/// never deleted, nor are those `readers` has open. Returns the backup's file.
+/// never deleted, nor are those `readers` has open. A backup that fails leaves nothing behind.
+/// Returns the backup's file.
 pub fn create_backup_of(
     name: &str,
     label: Option<&str>,
@@ -393,9 +397,14 @@ pub fn create_backup_of(
     settings: &BackupSettings,
     readers: &Readers,
 ) -> io::Result<PathBuf> {
-    let path = write_backup(name, label, files, held.as_ref(), settings)?;
+    let written = write_backup(name, label, (files, held.as_ref()), settings, KEEP_FREE);
     // Saves have no more to do with this backup.
     drop(held);
+    if written.is_err() {
+        // What it stored so far would fill the disk that may have stopped it.
+        delete_unused(settings);
+    }
+    let path = written?;
     prune(
         &settings.directory,
         name,
@@ -403,21 +412,26 @@ pub fn create_backup_of(
         pending(base).as_deref(),
         readers,
     )?;
+    delete_unused(settings);
+    Ok(path)
+}
+
+/// Deletes the objects that no backup needs.
+fn delete_unused(settings: &BackupSettings) {
     if (settings.format == Format::Incremental || store::has_objects(&settings.directory))
         && let Err(e) = store::collect_garbage(&settings.directory)
     {
         log::warn!("Cannot delete unused backup data: {e}");
     }
-    Ok(path)
 }
 
-/// Writes a backup without deleting old ones.
+/// Writes a backup without deleting old ones, as long as `keep_free` bytes of the disk stay free.
 fn write_backup(
     name: &str,
     label: Option<&str>,
-    files: &Files,
-    held: Option<&HeldFiles>,
+    (files, held): (&Files, Option<&HeldFiles>),
     settings: &BackupSettings,
+    keep_free: u64,
 ) -> io::Result<PathBuf> {
     if label.is_some_and(|l| !valid_label(l)) {
         return Err(io::Error::new(
@@ -435,18 +449,19 @@ fn write_backup(
     let file_name = format!("{name}-{stamp}{label}{suffix}");
     let path = settings.directory.join(&file_name);
     let tmp = settings.directory.join(format!("{file_name}.tmp"));
+    let mut space = DiskSpace::new(keep_free);
     let result = match settings.format {
-        Format::Zip => write_zip(&tmp, files, held, settings),
+        Format::Zip => write_zip(&tmp, (files, held), settings, &mut space),
         Format::Incremental => {
             let previous = list(&settings.directory, name)
                 .into_iter()
                 .find(|b| b.format == Format::Incremental);
             store::create(
                 &tmp,
-                files,
-                held,
+                (files, held),
                 settings,
                 previous.as_ref().map(|b| b.path.as_path()),
+                &mut space,
             )
         }
     };
@@ -478,13 +493,13 @@ fn free_stamp(dir: &Path, name: &str) -> io::Result<String> {
 
 fn write_zip(
     tmp: &Path,
-    files: &Files,
-    held: Option<&HeldFiles>,
+    (files, held): (&Files, Option<&HeldFiles>),
     settings: &BackupSettings,
+    space: &mut DiskSpace,
 ) -> io::Result<()> {
     let mut zip = ZipWriter::new(io::BufWriter::new(File::create(tmp)?));
     for file in &files.listed {
-        add_file(&mut zip, file, held, settings)?;
+        add_file(&mut zip, (file, held), settings, space)?;
     }
     if let Some(comment) = zip_comment(files.roots.iter().map(|(r, _)| r)) {
         zip.set_comment(comment).map_err(io::Error::other)?;
@@ -600,8 +615,14 @@ impl<'a> Source<'a> {
 
     /// Opens the file; `None` if it is gone. A region file changes in place: it is first copied
     /// aside on the disk, so saves wait for that copy only, and no file is in memory as a whole.
-    fn open(self, settings: &BackupSettings) -> io::Result<Option<Content<'a>>> {
-        let Source { file, taken, .. } = self;
+    fn open(
+        self,
+        settings: &BackupSettings,
+        space: &mut DiskSpace,
+    ) -> io::Result<Option<Content<'a>>> {
+        let Source {
+            file, taken, len, ..
+        } = self;
         if let Some(aside) = taken.as_ref().filter(|taken| taken.is_copy()) {
             let opened = missing_is_none(File::open(aside.path()))?;
             return Ok(opened.map(|file| Content {
@@ -615,6 +636,7 @@ impl<'a> Source<'a> {
             let id = soulshale_platform::process::id();
             let name = format!("{}.{id}.copy.tmp", file.name());
             let to = TempCopy(settings.directory.join(name));
+            space.take(&settings.directory, len)?;
             let _gate = crate::region::gate(file.name());
             if missing_is_none(fs::copy(&file.path, &to.0))?.is_none() {
                 return Ok(None);
@@ -634,22 +656,23 @@ impl<'a> Source<'a> {
 
 fn add_file<W: Write + io::Seek>(
     zip: &mut ZipWriter<W>,
-    file: &Listed,
-    held: Option<&HeldFiles>,
+    (file, held): (&Listed, Option<&HeldFiles>),
     settings: &BackupSettings,
+    space: &mut DiskSpace,
 ) -> io::Result<()> {
     let Some(source) = Source::find(file, held)? else {
         return Ok(());
     };
     let modified = source.modified;
-    let Some(mut content) = source.open(settings)? else {
+    let Some(mut content) = source.open(settings, space)? else {
         return Ok(());
     };
     let len = content.file.metadata()?.len();
     let options = zip_options(settings.compression_level, len, modified);
     zip.start_file(&*file.inner, options)
         .map_err(io::Error::other)?;
-    io::copy(&mut content.file, zip).map(drop)
+    let mut content = space.taken_by(&settings.directory, &mut content.file);
+    io::copy(&mut content, zip).map(drop)
 }
 
 /// The options of a zip entry of `len` bytes.

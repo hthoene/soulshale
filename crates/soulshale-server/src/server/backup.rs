@@ -228,6 +228,12 @@ impl Server {
         }
         soulshale_storage::backup::clear_unpacked(&backups);
         let operator = &self.frame.operator.backups;
+        soulshale_storage::backup::clear_unfinished(
+            &self.dir,
+            &level,
+            &settings(&self.config, &self.dir),
+            &operator.open.readers,
+        );
         let upgrade_old = self.config.server.storage.upgrade_old_worlds;
         operator.open.set_upgrade_old(upgrade_old);
         operator.set_location(backups, level);
