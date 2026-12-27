@@ -558,8 +558,8 @@ extern "C" fn hear(user: *mut c_void, _: Ctx, header: *mut EventHeader) -> Statu
 /// it, and a kill during the event keeps the payment.
 #[test]
 fn saved_payments_are_told_once_they_are_on_disk() {
-    let host = PluginHost::empty();
     let (bank, other) = (Bank::new(), Bank::new());
+    let host = PluginHost::empty();
     let plugins = ["bank", "other", "shop"].map(|id| plugin_named(&host, id, None));
     let [on_bank, on_other, on_shop] = plugins.each_ref().map(|plugin| on(&host, plugin));
     let ids = |ids: &[u128]| {
@@ -631,7 +631,8 @@ fn saved_payments_are_told_once_they_are_on_disk() {
     std::fs::remove_file(&shop.file).unwrap();
 
     // The server is killed during the event and starts again with that file.
-    let (host, bank) = (PluginHost::empty(), Bank::new());
+    let bank = Bank::new();
+    let host = PluginHost::empty();
     for id in told[0].2.split(' ') {
         let made = (WITHDRAW, ANNA, Uuid::from_u128(0), String::new(), 0, true);
         let id = Uuid::from_u128(id.parse().unwrap());
