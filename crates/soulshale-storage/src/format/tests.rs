@@ -11,6 +11,7 @@ use crate::chunk_nbt::tests::{codec, diff, golden, without};
 use crate::region::RegionFile;
 use soulshale_nbt::{Budget, Tag};
 
+mod export;
 mod names;
 
 fn temp(name: &str) -> PathBuf {

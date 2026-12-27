@@ -57,6 +57,7 @@ use crate::{AnvilCodec, OldChunks, files};
 mod light;
 mod names;
 mod remaining;
+mod unfinished;
 
 pub use light::{LightChunk, MakeLight, OfflineLight};
 pub use names::{adopt_names, has_old_names};
@@ -827,7 +828,7 @@ pub fn convert_world(
 /// data, data packs and every other file are copied, chunks, entities and POI converted and
 /// verified, chunks of older data versions upgraded. The world is only read. To Anvil this is
 /// the export of an own-format world for Vanilla; to the own format a converted copy of an
-/// Anvil world.
+/// Anvil world. It is written into an unfinished folder first ([`unfinished`]).
 pub fn export_world(
     server_dir: &Path,
     level_dirs: &[PathBuf],
@@ -859,13 +860,15 @@ pub fn export_world(
     // Worlds of their own in the default world's dimension folders stay out, as those in
     // folders beside it.
     let separate = separate_worlds(level_dirs, dimensions);
+    let unfinished = unfinished::Unfinished::new(target)?;
+    let copy = unfinished.folder();
     for level in level_dirs {
-        copy_tree(level, &target.join(relative(level)), from, &separate)?;
+        copy_tree(level, &copy.join(relative(level)), from, &separate)?;
     }
     let mut jobs = Vec::new();
     for (index, info) in dimensions.iter().enumerate() {
         for (stream, folder) in STREAMS {
-            let out = target.join(relative(&info.dir)).join(folder);
+            let out = copy.join(relative(&info.dir)).join(folder);
             for (source, region) in region_files(&info.dir.join(folder), from)? {
                 fs::create_dir_all(&out)?;
                 let target = out.join(format!("r.{}.{}.{}", region.0, region.1, to.extension()));
@@ -888,8 +891,10 @@ pub fn export_world(
     if to == WorldFormat::Soulshale
         && let Some(level) = level_dirs.first()
     {
-        mark_own_format(&target.join(relative(level)))?;
+        mark_own_format(&copy.join(relative(level)))?;
     }
+    let levels: Vec<PathBuf> = level_dirs.iter().map(|l| relative(l)).collect();
+    unfinished.place(&levels)?;
     log::info!(
         "Wrote {} chunks and {} entity and POI records in the {} format to {} in {:.1} s",
         stats.chunks,

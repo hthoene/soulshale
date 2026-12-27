@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use soulshale_platform::disk_space::{DiskSpace, KEEP_FREE};
+use soulshale_platform::fs::{sync_dir, sync_file};
 use soulshale_protocol::types::Uuid;
 
 use super::{NO_SPACE, NOT_CREATED};
@@ -162,29 +163,4 @@ fn copy_tree(from: &Path, to: &Path, space: &mut DiskSpace) -> io::Result<()> {
         }
     }
     sync_dir(to)
-}
-
-fn sync_file(path: &Path) -> io::Result<()> {
-    // Windows syncs only a file that is open for writing; a read-only one stays with the system.
-    let file = match OpenOptions::new().write(true).open(path) {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && cfg!(windows) => return Ok(()),
-        Err(_) => File::open(path)?,
-        Ok(file) => file,
-    };
-    sync(&file)
-}
-
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    if cfg!(unix) {
-        sync(&File::open(dir)?)?;
-    }
-    Ok(())
-}
-
-/// Syncs `file`; a file system that has no sync goes without it.
-fn sync(file: &File) -> io::Result<()> {
-    match file.sync_all() {
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
-        other => other,
-    }
 }
