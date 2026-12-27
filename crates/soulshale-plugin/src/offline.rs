@@ -7,10 +7,13 @@ use soulshale_abi::Uuid;
 use soulshale_abi::players::KnownPlayer;
 use soulshale_abi::server::access_list;
 
+use crate::ctx::Ctx;
 use crate::error::{ErrorCode, Result};
 use crate::player::Player;
 use crate::raw;
 use crate::server::{self, Ban};
+
+mod lookup;
 
 /// When a player played, in milliseconds since the Unix epoch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -104,6 +107,33 @@ impl OfflinePlayer {
     /// online mode the account service resolves a name the server does not know.
     pub fn lookup(name: &str, flags: u32) -> Result<String> {
         raw::players::lookup_profile(name, Uuid::from_u128(0), flags)
+    }
+
+    /// [`OfflinePlayer::profile`] that does not wait, from any place: `done` gets the profile on the
+    /// global owner, once, unless this plugin or the server stops before. WebAssembly plugins use
+    /// this one: while they wait for `profile`, the server can have to wait for them.
+    ///
+    /// # Errors
+    /// [`ErrorCode::Limit`] while 32 lookups of the plugin have not ended, and for unknown flags.
+    /// `done` does not run then; what else goes wrong it gets as its result.
+    pub fn begin_profile(
+        &self,
+        flags: u32,
+        done: impl FnOnce(&Ctx<'_>, Result<String>) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        lookup::begin("", self.uuid, flags, Box::new(done))
+    }
+
+    /// [`OfflinePlayer::lookup`] that does not wait, as [`OfflinePlayer::begin_profile`].
+    ///
+    /// # Errors
+    /// As [`OfflinePlayer::begin_profile`], and for a name no player can have.
+    pub fn begin_lookup(
+        name: &str,
+        flags: u32,
+        done: impl FnOnce(&Ctx<'_>, Result<String>) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        lookup::begin(name, Uuid::from_u128(0), flags, Box::new(done))
     }
 
     /// The online player, if it is online.

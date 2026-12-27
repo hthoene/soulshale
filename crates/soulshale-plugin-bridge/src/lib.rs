@@ -129,6 +129,7 @@ mod players;
 pub mod plugin_run;
 mod populators;
 mod prepared;
+mod profile_lookups;
 mod profiles;
 mod projectile_acts;
 mod prop_tags;
@@ -193,6 +194,7 @@ pub use player_events::{
     plugin_game_mode, virtual_host,
 };
 pub use populators::with_populators;
+pub use profile_lookups::ProfileLookups;
 pub use state_text::{parse_state, state_text};
 pub use trim::{StoredRun, TrimPorts, TrimTo};
 pub use world_hooks::WorldHooks;
@@ -375,8 +377,6 @@ pub struct Services {
     batches: chunk_batch::Queues,
     /// The item stacks plugins hold ([`PluginParts::item_stacks`]).
     stacks: Arc<Stacks>,
-    /// Cached, rate-limited profile lookups (`lookup_profile`).
-    profiles: soulshale_net::profiles::ProfileLookup,
 }
 
 impl Services {
@@ -397,7 +397,6 @@ impl Services {
             level_name: config.properties.level_name.clone(),
             player_store: player_store.clone(),
             batches: chunk_batch::Queues::default(),
-            profiles: soulshale_net::profiles::ProfileLookup::default(),
             stacks,
         }
     }

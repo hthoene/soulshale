@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use soulshale_abi::players::{
     BlockChange, ChatSpec, ClientInfo, ClientMod, EquipmentItem, KnownPlayer, ParticleSpec,
-    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ResourcePackSpec, RespawnPoint, SignSpec,
-    SoundSpec, TitleSpec, client_edition, client_flag, input_key, player_flag, position_flag,
-    sound_source,
+    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ProfileLookupSpec, ResourcePackSpec,
+    RespawnPoint, SignSpec, SoundSpec, TitleSpec, client_edition, client_flag, input_key,
+    player_flag, position_flag, sound_source,
 };
 use soulshale_abi::{
     Aabb, BlockPos as AbiPos, ItemStack as Handle, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3,
@@ -722,6 +722,17 @@ impl PlayersGlobal for Services {
         flags: u32,
     ) -> Result<String> {
         super::profiles::lookup_profile(self, caller.may_wait(), name, id, flags)
+    }
+
+    fn begin_lookup_profile(
+        &self,
+        caller: &Caller<'_>,
+        name: &str,
+        id: AbiUuid,
+        flags: u32,
+        spec: &ProfileLookupSpec,
+    ) -> Result<()> {
+        super::profiles::begin_lookup_profile(self, *caller, (name, id, flags), spec)
     }
 
     fn compass_target(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<Location> {

@@ -394,6 +394,12 @@ static SoulStatus conf_cb_PopulatorAppliesFn(void *user, const SoulGenWorld *wor
     conf_callback(user, "PopulatorAppliesFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_ProfileLookupDoneFn(void *user, SoulContext *ctx, const SoulProfileLookupDone *done) {
+    (void)ctx;
+    (void)done;
+    conf_callback(user, "ProfileLookupDoneFn");
+    return SOUL_STATUS_OK;
+}
 static void conf_cb_ProgramOutputFn(void *user, const SoulProgramOutput *output) {
     (void)output;
     conf_callback(user, "ProgramOutputFn");
@@ -610,6 +616,7 @@ static void conf_fill_PlaceSpec(ConfCall *c, SoulPlaceSpec *r);
 static void conf_fill_PlaceholderSpec(ConfCall *c, SoulPlaceholderSpec *r);
 static void conf_fill_PlayerDataSpec(ConfCall *c, SoulPlayerDataSpec *r);
 static void conf_fill_PopulatorSpec(ConfCall *c, SoulPopulatorSpec *r);
+static void conf_fill_ProfileLookupSpec(ConfCall *c, SoulProfileLookupSpec *r);
 static void conf_fill_ProgramSender(ConfCall *c, SoulProgramSender *r);
 static void conf_fill_ProtectionAreaQuery(ConfCall *c, SoulProtectionAreaQuery *r);
 static void conf_fill_ProtectionAreaSpec(ConfCall *c, SoulProtectionAreaSpec *r);
@@ -1468,6 +1475,13 @@ static void conf_fill_PopulatorSpec(ConfCall *c, SoulPopulatorSpec *r) {
     r->populate = conf_cb_PopulateFn;
     r->applies = conf_cb_PopulatorAppliesFn;
     r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
+}
+static void conf_fill_ProfileLookupSpec(ConfCall *c, SoulProfileLookupSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->done = conf_cb_ProfileLookupDoneFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
 }
 static void conf_fill_ProgramSender(ConfCall *c, SoulProgramSender *r) {
     memset(r, 0, sizeof *r);
@@ -3309,6 +3323,21 @@ static SoulStatus conf_call_Players_set_advancements(ConfCall *c, const void *ta
     SoulStr a2;
     a2 = conf_str(c);
     return conf_done(c, t->set_advancements(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Players_begin_lookup_profile(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulStr a1;
+    a1 = conf_str(c);
+    SoulUuid a2;
+    a2 = conf_uuid(c);
+    uint32_t a3;
+    a3 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    const SoulProfileLookupSpec *a4;
+    { SoulProfileLookupSpec *p7 = (SoulProfileLookupSpec *)conf_alloc(c, sizeof *p7);
+    conf_fill_ProfileLookupSpec(c, &(*p7));
+    a4 = p7; }
+    return conf_done(c, t->begin_lookup_profile(c->plugin, a1, a2, a3, a4));
 }
 
 static SoulStatus conf_call_Scoreboard_objective_add(ConfCall *c, const void *table) {
@@ -10474,6 +10503,7 @@ static const ConfFunction conf_functions[] = {
     {4, "locale", offsetof(SoulPlayers, locale), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Players_locale},
     {4, "save_soon", offsetof(SoulPlayers, save_soon), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_save_soon},
     {4, "set_advancements", offsetof(SoulPlayers, set_advancements), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_STR_IN, conf_call_Players_set_advancements},
+    {4, "begin_lookup_profile", offsetof(SoulPlayers, begin_lookup_profile), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Players_begin_lookup_profile},
     {5, "objective_add", offsetof(SoulScoreboard, objective_add), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_add},
     {5, "objective_remove", offsetof(SoulScoreboard, objective_remove), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_remove},
     {5, "objective_display", offsetof(SoulScoreboard, objective_display), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_display},

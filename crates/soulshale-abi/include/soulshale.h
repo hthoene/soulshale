@@ -302,6 +302,8 @@ typedef struct SoulPlayerPosition SoulPlayerPosition;
 typedef struct SoulClickCallbackSpec SoulClickCallbackSpec;
 typedef struct SoulKnownPlayer SoulKnownPlayer;
 typedef struct SoulRespawnPoint SoulRespawnPoint;
+typedef struct SoulProfileLookupDone SoulProfileLookupDone;
+typedef struct SoulProfileLookupSpec SoulProfileLookupSpec;
 typedef struct SoulTeamInfo SoulTeamInfo;
 typedef struct SoulObjectiveInfo SoulObjectiveInfo;
 typedef struct SoulScoreInfo SoulScoreInfo;
@@ -1010,6 +1012,11 @@ typedef void (*SoulProgramOutputFn)(void *user, const SoulProgramOutput *output)
  * without one.
  */
 typedef SoulStatus (*SoulClickCallbackFn)(void *user, SoulContext *ctx, SoulUuid player, SoulStr payload);
+
+/**
+ * Since 1.38. Takes how a lookup ended (`ProfileLookupSpec::done`), on the global owner.
+ */
+typedef SoulStatus (*SoulProfileLookupDoneFn)(void *user, SoulContext *ctx, const SoulProfileLookupDone *done);
 
 /**
  * Asks a plugin goal whether it should run (non-zero: yes).
@@ -10531,6 +10538,51 @@ struct SoulRespawnPoint {
 };
 
 /**
+ * Since 1.38. How a lookup of `Players::begin_lookup_profile` ended.
+ */
+struct SoulProfileLookupDone {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `status::OK`, else why there is no profile, as `lookup_profile` answers it:
+     * `status::NOT_FOUND`, `status::LIMIT` or `status::ERROR`.
+     */
+    SoulStatus status;
+    /**
+     * The reason beside `status`; empty when it is OK.
+     */
+    SoulStr message;
+    /**
+     * The JSON object `lookup_profile` answers; empty unless `status` is OK.
+     */
+    SoulStr profile;
+};
+
+/**
+ * Since 1.38. Who gets the end of a lookup (`Players::begin_lookup_profile`).
+ */
+struct SoulProfileLookupSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the end; not when the calling plugin or the server stops before.
+     */
+    SoulProfileLookupDoneFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
+};
+
+/**
  * A team of the main scoreboard (`team`): its options as `/team modify` takes them.
  */
 struct SoulTeamInfo {
@@ -16755,7 +16807,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 37
+#define SOUL_PLAYERS_MINOR 38
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -17123,6 +17175,8 @@ struct SoulPlayers {
      * `properties` as `profile_properties` gives them, the format `set_profile` takes.
      * Waits for the services: call it from a background task or the plugin's own threads;
      * `status::WRONG_OWNER` from another callback unless `profile_flag::CACHED`.
+     * `begin_lookup_profile` does not wait: the better one in
+     * a sandbox, where a plugin that waits can hold the server.
      * `status::NOT_FOUND` for an unknown account (or, cached only, one the server does
      * not know), `status::LIMIT` when rate-limited, `status::ERROR` when the services
      * do not answer, `status::INVALID_ARGUMENT` without name and UUID, for an invalid
@@ -17322,6 +17376,17 @@ struct SoulPlayers {
      * then nothing changes; `status::WRONG_PHASE` as in `records`.
      */
     SoulStatus (*set_advancements)(SoulContext *ctx, SoulUuid player, SoulStr progress);
+    /**
+     * Since 1.38. `lookup_profile` that does not wait: `done` of `spec` gets the profile, as a
+     * task on the global owner, also when the server knew the answer already. Any thread, also
+     * in a callback. A thread of the server's own asks the services.
+     *
+     * Refused at once, without a call of `done` or `drop`: `status::INVALID_ARGUMENT` as in
+     * `lookup_profile`, and `status::LIMIT` while 32 lookups of the plugin have not ended
+     * (one ends when its `done` returned). Everything else `done` hears, also the
+     * `status::LIMIT` of the requests of all plugins.
+     */
+    SoulStatus (*begin_lookup_profile)(SoulPluginId plugin, SoulStr name, SoulUuid id, uint32_t flags, const SoulProfileLookupSpec *spec);
 };
 
 /**
@@ -23492,7 +23557,8 @@ struct SoulInterop {
 #define SOUL_EQUIPMENT_SLOT_SADDLE 7u
 
 /**
- * Since 1.21. Bits of the `flags` of `Players::lookup_profile`.
+ * Since 1.21. Bits of the `flags` of `Players::lookup_profile` and
+ * `Players::begin_lookup_profile`.
  */
 #define SOUL_PROFILE_FLAG_TEXTURES 1u
 #define SOUL_PROFILE_FLAG_CACHED 2u

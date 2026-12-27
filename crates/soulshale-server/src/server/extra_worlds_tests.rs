@@ -1109,6 +1109,9 @@ mod plugin_data_packs_tests;
 #[path = "extra_worlds_tests/plugin_reloads_tests.rs"]
 mod plugin_reloads_tests;
 
+#[path = "extra_worlds_tests/profile_lookups_tests.rs"]
+mod profile_lookups_tests;
+
 #[path = "extra_worlds_tests/failed_reloads.rs"]
 mod failed_reloads;
 
