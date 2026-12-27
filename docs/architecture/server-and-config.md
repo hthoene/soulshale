@@ -192,7 +192,8 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   asks for its files itself (`Copies::change`). A file that was not read yet is copied aside first,
   one that is being read is waited for, and every other one changes at once. So a save waits at most
   for the files it changes itself, and it is in the redo log before it waits. A file that cannot be
-  copied aside ends the backup or copy, never the save. A copy with a limit (`world_copy::Pace`) pauses
+  copied aside ends the backup or copy, never the save. Both also look at the free space every 8 MiB they
+  write (`disk_space.rs`) and end before less than 256 MiB (backup) or 1 GiB (copy) is left. A copy with a limit (`world_copy::Pace`) pauses
   between files and pieces of 1 MiB, but not while a save waits. While nothing is copied, a save asks one
   atomic flag for each region file and small file.
 - Plugins ask for a joint save with `players.save_soon`. `SavePoints` (`soulshale-storage`, with the

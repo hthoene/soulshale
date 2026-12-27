@@ -333,6 +333,48 @@ fn a_failed_backup_leaves_no_objects() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// A backup looks at the free space while it writes, also when no save needs a copy: it ends with
+/// the limit still free and takes back what it wrote; the one before stays.
+#[test]
+fn a_backup_stops_before_the_disk_is_full() {
+    use crate::disk_space::tests::FREE;
+    for format in [Format::Incremental, Format::Zip] {
+        let root = temp("nearly-full");
+        let world = root.join("world");
+        fs::create_dir_all(world.join("region")).unwrap();
+        fs::write(world.join("a"), "one").unwrap();
+        let settings = BackupSettings {
+            compression_level: 0,
+            ..settings_in(&root, format)
+        };
+        let sources = [world.clone()];
+        let backup = || {
+            let readers = Readers::default();
+            create_backup("world", None, &root, &sources, &settings, &readers)
+        };
+        backup().unwrap();
+        let before = files(&settings.directory);
+
+        for (seed, name) in [(1, "b"), (2, "c"), (3, "region/r.0.0.mca")] {
+            fs::write(world.join(name), region(seed, 12 << 20)).unwrap();
+        }
+        // Less than a file, and enough for the first of them.
+        for room in [1 << 20, 20 << 20] {
+            FREE.set(Some(KEEP_FREE + room));
+            let error = backup().unwrap_err().to_string();
+            assert!(
+                error.contains("only 2") && error.contains("MiB are free"),
+                "{error}"
+            );
+            assert!(FREE.get().unwrap() >= KEEP_FREE, "{format:?}");
+            assert!(files(&settings.directory) == before, "{format:?} {room}");
+        }
+        FREE.set(None);
+        backup().unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
 #[test]
 fn scheduled_restore_keeps_the_replaced_world() {
     let root = temp("backup-pending");

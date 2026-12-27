@@ -248,10 +248,7 @@ impl Held {
         fs::create_dir_all(&self.aside)?;
         let free = fs::free_space(&self.aside).unwrap_or(u64::MAX);
         if !self.has_room(free, meta.len()) {
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                format!("only {} MiB are free", free >> 20),
-            ));
+            return Err(crate::disk_space::too_little(free));
         }
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         let to = self.aside.join(format!("{n}.tmp"));

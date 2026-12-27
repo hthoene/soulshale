@@ -464,7 +464,8 @@ pub fn apply_pending(
             .collect();
         if !folders.is_empty() {
             let files = super::Files::list(base, &folders, settings, &|_| false)?;
-            let path = super::write_backup(name, Some(BEFORE_RESTORE), &files, None, settings)?;
+            let path =
+                super::write_backup(name, Some(BEFORE_RESTORE), (&files, None), settings, 0)?;
             log::info!("Saved the worlds before the restore as {}", path.display());
             saved = Some(path);
         }

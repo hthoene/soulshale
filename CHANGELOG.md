@@ -9,6 +9,8 @@ version shows its section.
   players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
 - **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the
   world needs. Before, they stayed until the next backup that worked.
+- **A backup stops before the disk is full.** It leaves at least 256 MiB free for the worlds and
+  players, a copy of a running world 1 GiB, also when something else fills the disk meanwhile.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
   counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
   now never gets the number of a map that exists, even if the counter is missing, damaged or too low.

@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{BackupSettings, Files, Root, Source};
+use crate::disk_space::DiskSpace;
 use crate::journal::HeldFiles;
 
 /// The folder of the objects in the backup folder.
@@ -266,10 +267,10 @@ fn nanos(time: Option<SystemTime>) -> u64 {
 /// manifest of the same name: files unchanged since then are not read again.
 pub(super) fn create(
     tmp: &Path,
-    files: &Files,
-    held: Option<&HeldFiles>,
+    (files, held): (&Files, Option<&HeldFiles>),
     settings: &BackupSettings,
     previous: Option<&Path>,
+    space: &mut DiskSpace,
 ) -> io::Result<()> {
     let dir = &settings.directory;
     let previous = previous.and_then(|p| match read(p) {
@@ -304,7 +305,7 @@ pub(super) fn create(
         let Some(source) = Source::find(file, held)? else {
             continue;
         };
-        if let Some((entry, added)) = add_file(source, reused, settings, &mut buf)? {
+        if let Some((entry, added)) = add_file(source, reused, settings, (&mut buf, space))? {
             manifest.head.size = manifest.head.size.saturating_add(entry.size);
             if let Some(bytes) = added {
                 manifest.head.added_objects = manifest.head.added_objects.saturating_add(1);
@@ -322,14 +323,14 @@ fn add_file(
     source: Source<'_>,
     reused: Option<&FileEntry>,
     settings: &BackupSettings,
-    buf: &mut [u8],
+    (buf, space): (&mut [u8], &mut DiskSpace),
 ) -> io::Result<Option<(FileEntry, Option<u64>)>> {
     let modified = nanos(source.modified);
     if let Some(old) = reused.filter(|old| old.size == source.len && old.modified == modified) {
         return Ok(Some((old.clone(), None)));
     }
     let path = source.file.inner.clone();
-    let Some(mut content) = source.open(settings)? else {
+    let Some(mut content) = source.open(settings, space)? else {
         return Ok(None);
     };
     let file = &mut content.file;
@@ -340,7 +341,13 @@ fn add_file(
     } else {
         file.rewind()?;
         let level = settings.compression_level;
-        Some(store_object(&settings.directory, &hash, file, level)?)
+        let mut content = space.taken_by(&settings.directory, file);
+        Some(store_object(
+            &settings.directory,
+            &hash,
+            &mut content,
+            level,
+        )?)
     };
     let entry = FileEntry {
         hash,
