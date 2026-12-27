@@ -63,7 +63,7 @@ lost.
 |---|---|
 | `soulshale convert [--to soulshale\|anvil]` | Converts a stopped world into the given format (default: `storage.world-format`). |
 | `storage.convert-world = true` | The same before a world loads: at startup, and for an [extra world](#extra-worlds) that a plugin loads later while the other worlds go on. |
-| `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. The copy appears in `<folder>` only once it is complete: until then it is in `.soulshale-unfinished-export-<folder>` beside it, or in `.soulshale-unfinished-export` inside if `<folder>` exists already. If an export was killed, run it again: it removes the unfinished copy and starts anew. |
+| `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. The copy appears in `<folder>` only once it is complete: until then it is in `.soulshale-unfinished-export-<folder>` beside it, or in `.soulshale-unfinished-export` inside if `<folder>` exists already. If an export was killed, run it again: it removes the unfinished copy and starts anew. `<folder>` must be outside the world folder. With `storage.layout = "spigot"` and a `<folder>` that exists already, the world folders are moved into it one after the other, the main world last: if the export is killed just then, delete the ones that are there before you run it again. |
 | `soulshale upgrade-world` | Rewrites every chunk of an own-format world that an older Minecraft version wrote (otherwise chunks are upgraded when they are saved). |
 
 A conversion never risks the original: the new files are written next to the old ones, read
@@ -767,7 +767,7 @@ From the command line, with the server stopped:
 ```sh
 soulshale backup list
 soulshale backup restore latest                # in place; the worlds are kept as before-restore
-soulshale backup restore 2026-12-05_15-00-00 --to /srv/copy   # into a new folder
+soulshale backup restore 2026-12-05_15-00-00 --to /srv/copy   # into a new folder outside the world
 soulshale backup export latest --to world.zip  # an incremental backup as one zip archive
 ```
 

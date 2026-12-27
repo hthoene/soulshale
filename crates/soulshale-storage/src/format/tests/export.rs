@@ -78,3 +78,45 @@ fn an_aborted_export_leaves_no_world() {
     assert_same_as_vanilla(&level, &chunks, &info);
     fs::remove_dir_all(server).unwrap();
 }
+
+/// A target in the world folder would be copied into itself: refused before anything is written,
+/// whatever way the path takes.
+#[test]
+fn an_export_into_the_world_is_refused() {
+    let server = temp("export-inside");
+    let level = server.join("world");
+    let (info, _) = anvil_world(&level);
+    let before = names(&level);
+    let export = |target: &Path| {
+        export_world(
+            &server,
+            std::slice::from_ref(&level),
+            std::slice::from_ref(&info),
+            target,
+            WorldFormat::Soulshale,
+            &settings(None),
+        )
+    };
+    fs::create_dir(server.join("other")).unwrap();
+    let mut targets = vec![
+        level.clone(),
+        level.join("new/copy"),
+        level.join("region"),
+        server.join("other/../world/copy"),
+        server.join("missing/../world/copy"),
+    ];
+    if cfg!(unix) {
+        fs::symlink(&level, &server.join("link"), true).unwrap();
+        targets.push(server.join("link/copy"));
+    }
+    for target in &targets {
+        let error = export(target).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
+    }
+    assert_eq!(names(&level), before);
+    assert!(!server.join("missing").exists());
+    // Beside the world, also with a name that starts like the world's.
+    export(&level.join("../world-copy")).unwrap();
+    assert!(server.join("world-copy/world/level.dat").exists());
+    fs::remove_dir_all(server).unwrap();
+}

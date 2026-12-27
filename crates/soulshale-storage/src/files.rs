@@ -7,7 +7,7 @@
 
 use soulshale_platform::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use soulshale_nbt::Compound;
@@ -269,6 +269,52 @@ pub fn read_gzip_nbt_or_old(path: &Path) -> io::Result<Option<Compound>> {
         }
         _ => err.map_or(Ok(None), Err),
     }
+}
+
+/// Refuses `target`, which need not exist yet, if it is one of the world folders `worlds` or lies
+/// inside one, also by way of `..` or a symbolic link.
+pub fn refuse_inside(target: &Path, worlds: &[PathBuf]) -> io::Result<()> {
+    let real = resolve(target)?;
+    for world in worlds {
+        if fs::canonicalize(world).is_ok_and(|world| real.starts_with(world)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "{} is inside the world folder {}; choose a folder outside of it",
+                    target.display(),
+                    world.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The real path of `path`, whose last parts may be missing.
+fn resolve(path: &Path) -> io::Result<PathBuf> {
+    let mut real = if path.is_absolute() {
+        PathBuf::new()
+    } else {
+        fs::canonicalize(".")?
+    };
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                real.pop();
+            }
+            Component::Prefix(_) | Component::RootDir => real.push(part),
+            Component::Normal(name) => {
+                real.push(name);
+                match fs::canonicalize(&real) {
+                    Ok(found) => real = found,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    Ok(real)
 }
 
 /// Syncs the folder of `path`: a file created, renamed or removed there is on the disk then.

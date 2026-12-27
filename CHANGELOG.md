@@ -23,7 +23,8 @@ version shows its section.
 - **An aborted `soulshale export` no longer leaves half a world behind.** The export is written into
   a folder named `.soulshale-unfinished-export…` and gets its place only once it is complete.
   A failed export removes this folder, and the next export to the same place removes what a killed
-  one left.
+  one left. `soulshale export` and `soulshale backup restore --to` refuse a target inside the world
+  folder; before, an export there copied itself again and again.
 - **On Windows, too, backups, copies and trims stop before the disk is full.** Before, the server did
   not know the free space there.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is

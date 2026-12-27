@@ -837,6 +837,7 @@ pub fn export_world(
     to: WorldFormat,
     settings: &ConvertSettings,
 ) -> io::Result<ConvertStats> {
+    files::refuse_inside(target, level_dirs)?;
     let from = to.other();
     let relative = |path: &Path| path.strip_prefix(server_dir).unwrap_or(path).to_path_buf();
     for level in level_dirs {
