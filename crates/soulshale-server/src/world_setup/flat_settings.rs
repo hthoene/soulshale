@@ -9,10 +9,10 @@ use soulshale_data::registry::{HolderSetRef, split_identifier};
 use soulshale_datapack::LoadedPacks;
 
 /// `DimensionType.Y_SIZE`: the most block rows a layer list may have.
-const Y_SIZE: u64 = 4064;
+pub(super) const Y_SIZE: u64 = 4064;
 
 /// The longest settings a plugin gives a new world, in bytes: far more than [`Y_SIZE`] layers.
-const MAX_OWN: usize = 1 << 20;
+pub(super) const MAX_OWN: usize = 1 << 20;
 
 /// The longest reason a plugin is told, in characters: it quotes the settings.
 const MAX_REASON: usize = 300;
@@ -60,13 +60,16 @@ pub(crate) fn own(
     raw: &str,
     packs: Option<&LoadedPacks>,
 ) -> Result<Option<OwnSettings>, String> {
-    own_with(base, raw, &|registry, id| registry_has(packs, registry, id)).map_err(|mut reason| {
-        if let Some((end, _)) = reason.char_indices().nth(MAX_REASON) {
-            reason.truncate(end);
-            reason.push('…');
-        }
-        reason
-    })
+    own_with(base, raw, &|registry, id| registry_has(packs, registry, id)).map_err(shortened)
+}
+
+/// `reason` with at most [`MAX_REASON`] characters.
+pub(super) fn shortened(mut reason: String) -> String {
+    if let Some((end, _)) = reason.char_indices().nth(MAX_REASON) {
+        reason.truncate(end);
+        reason.push('…');
+    }
+    reason
 }
 
 fn own_with(

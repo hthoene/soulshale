@@ -12,6 +12,7 @@ use soulshale_storage::world_copy;
 use super::world_uid;
 use crate::dimensions::Environment;
 use crate::server::StartError;
+use crate::world_setup::pattern;
 
 /// Where the copy goes.
 #[derive(Clone, Debug)]
@@ -68,6 +69,10 @@ impl Source {
         let error = |e: std::io::Error| StartError::Io(e.to_string());
         world_copy::data(&self.dir, to, stop).map_err(error)?;
         soulshale_storage::format::copy_marker(&self.root, to).map_err(error)?;
+        if pattern::is_record(&self.generator) {
+            let from = if self.extra { &self.root } else { &self.dir };
+            pattern::copy(from, to).map_err(error)?;
+        }
         let environment = Environment::of_kind(&self.kind);
         crate::world_setup::WorldGen::create_single(
             to,

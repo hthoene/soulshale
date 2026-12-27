@@ -306,9 +306,10 @@ decl! {
             /// One of [`environment`] (not `CUSTOM`).
             pub environment: u32,
             /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
-            /// `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
-            /// dimension whose generator it takes, or a named plugin generator
-            /// (`plugin:<name>[:<id>]`); empty for `normal`.
+            /// `single_biome_surface` (Vanilla's preset: plains in the overworld), since 1.37
+            /// `pattern` (columns of blocks that repeat endlessly, described by
+            /// `generator_settings`), the key of a dimension whose generator it takes, or a named
+            /// plugin generator (`plugin:<name>[:<id>]`); empty for `normal`.
             pub generator: Str,
             /// The seed with [`world_create_flag::SEED`].
             pub seed: i64,
@@ -335,10 +336,32 @@ decl! {
             /// `environment` with this biome everywhere. As on Paper, a plugin generator leaves
             /// `structure_overrides` out.
             ///
+            /// With `pattern` (since 1.37) they are needed and describe a cell that repeats along X
+            /// and Z:
+            ///
+            /// - `size`: its blocks along X and Z, `[39, 39]`, each 1 to 1024.
+            /// - `offset`: the block, X and Z, where a cell begins; `[0, 0]` without it.
+            /// - `columns`: the different columns, 65,536 at most, each with its `biome` (else
+            ///   plains) and its `layers` from the bottom of the world up, 4064 blocks at most:
+            ///   `{"block": "minecraft:oak_stairs[facing=east]", "height": 1}`. What is above the
+            ///   top of the world is left out. A block with a block entity (a chest, a sign) is a
+            ///   mistake. Instead of `block` a layer may have
+            ///   `"mix": [["minecraft:stone", 50], ["minecraft:andesite", 30]], "seed": 7`: a fixed
+            ///   hash of the seed (else 0) and the position chooses the block by the weights, which
+            ///   make 1,000,000 together at most (`docs/plugins-worlds.md` has the hash).
+            /// - `rows`: along Z, `{"repeat": 7, "columns": [[7, 1], [32, 0]]}`: `repeat` (else 1)
+            ///   times the same row, which along X has 7 blocks of the column 1 (the second), then
+            ///   32 of the column 0. Rows and runs have to fill `size` exactly.
+            ///
+            /// The server keeps the description in the world's folder and makes the chunks alone:
+            /// the plugin is not needed any more. A world whose description is missing or damaged
+            /// does not open, and servers without 1.37 refuse the world.
+            ///
             /// Any mistake in them is [`status::INVALID_ARGUMENT`] with the reason before a file
             /// is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
             /// structure set, a wrong type or height, or a generator without settings. The world
-            /// keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+            /// keeps them in its `world_gen_settings.dat` as Vanilla does (a `pattern` in a file of
+            /// its own). A world created before
             /// keeps its own; they are not read then.
             pub generator_settings: Str,
             /// Since 1.32. With [`world_create_flag::REPLACE_GENERATOR`] the generator the world
@@ -641,7 +664,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 36), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 37), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];

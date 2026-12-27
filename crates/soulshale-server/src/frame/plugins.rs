@@ -181,7 +181,14 @@ impl PluginFrame for Frame {
         let saved = crate::worlds::saved_world(&folder.path, &key, spec.environment)
             .map_err(|e| refused(&e))?;
         let kind = match &saved {
-            Some(saved) => saved.kind.clone(),
+            Some(saved) => {
+                let biomes = crate::world_setup::biome_names(
+                    global.systems.packs.loaded().map(|packs| &**packs),
+                );
+                crate::world_setup::pattern::of_saved(&folder.path, (&key, &saved.files), &biomes)
+                    .map_err(|e| refused(&e))?;
+                saved.kind.clone()
+            }
             None if !create => {
                 return Err(Error::not_found(format!("there is no world {}", spec.name)));
             }

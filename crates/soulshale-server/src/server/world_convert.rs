@@ -21,6 +21,7 @@ use soulshale_storage::upgrade::Upgrades;
 
 use super::{Server, StartError, WorldId, WorldLock, world_prep};
 use crate::dimensions::Reserved;
+use crate::world_setup::pattern::Pattern;
 use crate::world_setup::{BuiltInGenerators, MadeAhead};
 
 /// An extra world that is being opened.
@@ -51,6 +52,8 @@ pub(super) struct WorldFiles {
     pub(super) kind: String,
     pub(super) packs: Option<Arc<LoadedPacks>>,
     pub(super) world_gen: crate::world_setup::WorldGen,
+    /// Its pattern, if it was created with one.
+    pub(super) pattern: Option<Arc<Pattern>>,
     pub(super) threads: usize,
     /// A backup copies the worlds' folders now: no file changes its place.
     pub(super) copied: bool,
@@ -79,6 +82,8 @@ pub(super) struct MakeAhead {
     pub(super) built_in: Arc<BuiltInGenerators>,
     /// The default world's tree features, when those of the world have another seed.
     pub(super) trees: Option<Arc<soulshale_game::block::TreeFeatures>>,
+    /// The world has a pattern: only its trees are made.
+    pub(super) pattern: bool,
 }
 
 /// The slow part of opening a world that a preparation thread does next.
@@ -200,7 +205,7 @@ impl MakeAhead {
         let info =
             crate::world_setup::world_info(packs, dir, &files.key, &files.kind, seed).ok()?;
         let trees = (self.trees).and_then(|t| crate::world_setup::trees_with_seed(&t, packs, seed));
-        let mut made = MadeAhead::new(self.built_in, &info);
+        let mut made = MadeAhead::new(self.built_in, &info, self.pattern);
         made.trees = trees;
         Some(made)
     }

@@ -21,6 +21,7 @@ soulshale-config.workspace = true
 soulshale-data.workspace = true
 soulshale-datapack.workspace = true
 log.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tokio.workspace = true
 soulshale-game.workspace = true

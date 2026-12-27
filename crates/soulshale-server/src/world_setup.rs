@@ -26,6 +26,7 @@ mod debug_generator;
 mod executor;
 pub(crate) mod flat_settings;
 mod inline_types;
+pub(crate) mod pattern;
 mod spawn_table;
 use crate::server::StartError;
 use debug_generator::DebugGenerator;
@@ -909,13 +910,13 @@ pub(crate) struct MadeAhead {
 }
 
 impl MadeAhead {
-    /// Makes the built-in generator of `world`.
-    pub(crate) fn new(built_in: Arc<BuiltInGenerators>, world: &WorldInfo) -> Self {
-        let made = built_in.make(world, &BuiltInChanges::default());
+    /// Makes the built-in generator of `world`, unless the world has a `pattern`.
+    pub(crate) fn new(built_in: Arc<BuiltInGenerators>, world: &WorldInfo, pattern: bool) -> Self {
+        let made = (!pattern).then(|| built_in.make(world, &BuiltInChanges::default()));
         Self {
             built_in,
             dimension: world.dimension.clone(),
-            generator: std::sync::Mutex::new(Some(made)),
+            generator: std::sync::Mutex::new(made),
             trees: None,
         }
     }
@@ -1013,6 +1014,15 @@ fn flat_generator(world: &WorldInfo, settings: Option<&serde_json::Value>) -> Fl
     FlatGenerator::new(&info, &states)
 }
 
+/// The biomes by their id in chunks; only plains without data packs.
+pub(crate) fn biome_names(packs: Option<&LoadedPacks>) -> Arc<[String]> {
+    let registry = packs.and_then(|p| p.registry(names::registry::WORLDGEN_BIOME));
+    registry.map_or_else(
+        || Arc::from([names::worldgen::biome::PLAINS.to_owned()]),
+        |r| r.entries().iter().map(|e| e.id.clone()).collect(),
+    )
+}
+
 /// The [`WorldInfo`] of a dimension stored in `dir`; its height and sky light come from its
 /// dimension type `kind` (Vanilla's overworld values without data packs).
 pub(crate) fn world_info(
@@ -1048,11 +1058,7 @@ pub(crate) fn world_info(
         .get("has_skylight")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
-    let biome_registry = packs.and_then(|p| p.registry(names::registry::WORLDGEN_BIOME));
-    let biomes: Arc<[String]> = biome_registry.map_or_else(
-        || Arc::from([names::worldgen::biome::PLAINS.to_owned()]),
-        |r| r.entries().iter().map(|e| e.id.clone()).collect(),
-    );
+    let biomes = biome_names(packs);
     let default_biome = biomes
         .iter()
         .position(|b| b == names::worldgen::biome::PLAINS)

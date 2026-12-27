@@ -17,6 +17,8 @@ use soulshale_config::{GenerationRules, GeneratorEngine, plugin_generator};
 use soulshale_plugin_host::PluginHost;
 use soulshale_storage::level_dat::GeneratorRecord;
 
+use crate::world_setup::pattern;
+
 /// The stored generator choice of the default world's `dimension`: in its `level.dat`, else
 /// (a plugin world created at runtime, loaded by its data pack dimension now) in the
 /// `level.dat` of its own folder below `level_dir`.
@@ -234,6 +236,10 @@ pub(crate) fn resolve(
     if stored.generator == configured.generator && stored.engine == configured.engine {
         return Ok((stored, false));
     }
+    if pattern::is_record(&stored) && configured.generator.is_empty() {
+        // The configuration cannot name it, so it says nothing about this world.
+        return Ok((stored, false));
+    }
     if switch {
         log::warn!(
             "World {world} switches from {} to {} (generation.switch): new chunks come from the \
@@ -256,7 +262,12 @@ pub(crate) fn resolve(
 
 /// Refuses a world with an engine this server does not have.
 fn known_engine(world: &str, stored: &GeneratorRecord) -> Result<(), String> {
-    if GeneratorEngine::parse(&stored.engine).is_some() {
+    engine_of(world, stored, &[pattern::ENGINE])
+}
+
+/// [`known_engine`] of a server with the engines of `generation.engine` and `more`.
+fn engine_of(world: &str, stored: &GeneratorRecord, more: &[&str]) -> Result<(), String> {
+    if GeneratorEngine::parse(&stored.engine).is_some() || more.contains(&&*stored.engine) {
         return Ok(());
     }
     Err(format!(
@@ -315,8 +326,8 @@ pub(crate) fn take_over(
 }
 
 /// The generator of the world `name` with the choice `record`: the named plugin generator, or
-/// `built_in` (the `chunk-generator` slot) with the record's engine; the plugins' chunk
-/// populators run after its steps. The world is never generated with another one: when the
+/// `built_in` (the `chunk-generator` slot, or the world's pattern) with the record's engine; the
+/// plugins' chunk populators run after its steps. The world is never generated with another one: when the
 /// plugin generator is missing or creates none, an error, or with `keep` (an existing world
 /// loading at the start) a generator that generates nothing
 /// ([`PluginHost::missing_generator`]), so the server starts and the world loads its saved
@@ -384,6 +395,7 @@ fn create_strict(
             "unknown generator {:?} in level.dat",
             record.generator
         )),
+        // Of a world with a pattern, `built_in` is that pattern.
         None => match GeneratorEngine::parse(&record.engine).unwrap_or_default() {
             // A faster engine that is not bit-exact docks here: the built-in generator then
             // gets the engine to build its terrain with.
@@ -408,6 +420,25 @@ mod tests {
     fn new_worlds_take_the_configuration() {
         let (choice, store) = resolve("w", None, record("plugin:terra"), true, false).unwrap();
         assert_eq!((choice, store), (record("plugin:terra"), true));
+    }
+
+    /// A server that does not have the engine `pattern` refuses the world: its other settings name
+    /// a void world. No configuration takes a pattern away from its world but a plugin's generator.
+    #[test]
+    fn a_pattern_opens_only_where_it_is_known() {
+        let stored = pattern::record();
+        let refused = engine_of("w", &stored, &[]).unwrap_err();
+        assert!(refused.contains("\"pattern\""), "{refused}");
+        engine_of("w", &stored, &[pattern::ENGINE]).unwrap();
+        for switch in [false, true] {
+            let kept = resolve("w", Some(stored.clone()), record(""), false, switch);
+            assert_eq!(kept.unwrap(), (stored.clone(), false));
+        }
+        let terra = record("plugin:terra");
+        let kept = resolve("w", Some(stored.clone()), terra.clone(), false, false);
+        assert_eq!(kept.unwrap(), (stored.clone(), false));
+        let switched = resolve("w", Some(stored), terra.clone(), false, true);
+        assert_eq!(switched.unwrap(), (terra, true));
     }
 
     #[test]
