@@ -326,6 +326,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "data_pack_dir",
             "data_packs",
             "check_packs",
+            "begin_check_packs",
             "block_type",
             "item_type",
             "block_state_info",

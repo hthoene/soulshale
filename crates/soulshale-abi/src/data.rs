@@ -16,6 +16,9 @@ decl! {
             json: Str,
             out: *const TextOut,
         ) -> Status;
+        /// Since 1.15. Takes how a check ended ([`PackCheckSpec::done`]), on the global owner.
+        pub type PackCheckDoneFn =
+            unsafe extern "C" fn(user: *mut c_void, ctx: Ctx, done: *const PackCheckDone) -> Status;
     }
     consts {
         /// Since 1.14. What a [`PackChange`] does to the selected data packs.
@@ -31,8 +34,8 @@ decl! {
         }
         /// Since 1.14. Flags of [`PackChange`].
         pub mod pack_flag: u32 {
-            /// `pack` is the path of a folder or zip file, not an id. Only for `check_packs` with
-            /// `ENABLE`. The pack is checked as if it were in the world's `datapacks` folder; one
+            /// `pack` is the path of a folder or zip file, not an id. Only for `check_packs` and
+            /// `begin_check_packs`, with `ENABLE`. The pack is checked as if it were in the world's `datapacks` folder; one
             /// there with the same file name is not used.
             PATH = 1,
         }
@@ -361,6 +364,28 @@ decl! {
             /// Why, in English; at most 1 KiB.
             pub message: Str,
         }
+        /// Since 1.15. What a check of [`Data::begin_check_packs`] found.
+        pub struct PackCheckDone {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// [`status::OK`], or why the check found nothing out ([`status::ERROR`]).
+            pub status: Status,
+            /// The reason beside `status`; empty when it is OK.
+            pub message: Str,
+            /// What `check_packs` lists. The records are `size` bytes apart.
+            pub problems: Items<PackProblem>,
+        }
+        /// Since 1.15. Who gets the end of a check ([`Data::begin_check_packs`]).
+        pub struct PackCheckSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once with the end; not when the calling plugin or the server stops before.
+            pub done: PackCheckDoneFn,
+            /// Frees `user` after `done`, or without it.
+            pub drop: Option<DropFn>,
+            /// Passed to `done` and `drop`.
+            pub user: *mut c_void,
+        }
     }
 }
 
@@ -374,7 +399,7 @@ output_by_pointer!(
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (1, 14), export soulshale_data {
+    pub interface Data = "soulshale.data" (1, 15), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -601,6 +626,13 @@ interface! {
         /// `RESOURCES_RELOAD_FINISH`.
         /// [`status::WRONG_PHASE`]: the server is not running.
         fn reload_packs(plugin: PluginId, change: In<PackChange>) -> u64 [global];
+        /// Since 1.15. `check_packs` that does not wait: the check runs on a thread of the server's
+        /// own, and `done` of `spec` gets what it found, as a task on the global owner. Any thread,
+        /// also in a callback.
+        ///
+        /// Refused at once, without a call of `done` or `drop`: as `check_packs`, but never
+        /// [`status::WRONG_OWNER`]. [`status::LIMIT`] while a check runs, of whoever began it.
+        fn begin_check_packs(plugin: PluginId, change: In<PackChange>, spec: In<PackCheckSpec>) [global];
     }
 }
 

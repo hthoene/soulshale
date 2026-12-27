@@ -1,10 +1,14 @@
 //! The server's data packs: checking them, reloading and switching them.
 
+use std::ffi::c_void;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use soulshale_abi::data::{self, pack_action, pack_effect, pack_flag};
-use soulshale_abi::{self as abi, Str};
+use soulshale_abi::{self as abi, Status, Str, status};
 
+use crate::ctx::Ctx;
+use crate::entry::{Handover, drop_box, guard, report};
 use crate::{Error, ErrorCode, Result, raw};
 
 /// A change of the selected data packs ([`reload_packs`], [`check_packs`]). Each also takes the
@@ -17,7 +21,7 @@ pub enum PackChange<'a> {
     Enable(&'a str),
     /// Without the pack of this id.
     Disable(&'a str),
-    /// [`check_packs`] only: with the folder or zip file at this path, as if it were in the
+    /// [`check_packs`] and [`begin_check_packs`] only: with the folder or zip file at this path, as if it were in the
     /// world's `datapacks` folder. One there with the same file name is not used.
     EnableFile(&'a Path),
 }
@@ -99,7 +103,8 @@ impl PackProblem {
 /// Takes about as long as a `/reload`, much longer with packs that have biomes, dimensions or other
 /// data only a start reads, and memory for a second set of game data. Call it in
 /// [`scheduler::run_concurrent`](crate::scheduler::run_concurrent) or on a thread of the plugin; it
-/// refuses to run in an event or a command ([`ErrorCode::WrongOwner`]). For each dimension only the first mistake of its generator is
+/// refuses to run in an event or a command ([`ErrorCode::WrongOwner`]): [`begin_check_packs`] does not
+/// wait. WebAssembly plugins have only that one. For each dimension only the first mistake of its generator is
 /// found: fix it, then check again.
 ///
 /// # Errors
@@ -114,6 +119,62 @@ pub fn check_packs(change: PackChange<'_>) -> Result<Vec<PackProblem>> {
         unsafe { raw::data::check_packs(change, &mut |p| out.push(PackProblem::read(p))) }
     })?;
     Ok(out)
+}
+
+/// [`check_packs`] that does not wait, from any place: `done` gets the problems on the global owner,
+/// once, unless this plugin or the server stops before.
+///
+/// # Errors
+/// As [`check_packs`], without [`ErrorCode::WrongOwner`]. `done` does not run then.
+pub fn begin_check_packs(
+    change: PackChange<'_>,
+    done: impl FnOnce(&Ctx<'_>, Result<Vec<PackProblem>>) -> Result<()> + Send + 'static,
+) -> Result<()> {
+    let done: Done = Box::new(done);
+    let user = Handover::<User>::new(Mutex::new(Some(done)));
+    let spec = data::PackCheckSpec {
+        size: abi::size_of::<data::PackCheckSpec>(),
+        done: run_done,
+        drop: Some(drop_box::<User>),
+        user: user.user(),
+    };
+    let asked = change.with(|change| {
+        // SAFETY: every pointer in the records is borrowed for the call; the functions match `user`,
+        // which stays valid until the host drops it.
+        unsafe { raw::data::begin_check_packs(change, &spec) }
+    });
+    user.settle(asked)
+}
+
+type Done = Box<dyn FnOnce(&Ctx<'_>, Result<Vec<PackProblem>>) -> Result<()> + Send>;
+type User = Mutex<Option<Done>>;
+
+unsafe extern "C" fn run_done(
+    user: *mut c_void,
+    ctx: abi::Ctx,
+    end: *const data::PackCheckDone,
+) -> Status {
+    guard(|| {
+        // SAFETY: `user` is the box of `begin_check_packs`, alive until the host drops it; the record
+        // is valid for the call.
+        let (Some(done), Some(end)) = (unsafe { (user.cast::<User>().as_ref(), end.as_ref()) })
+        else {
+            return status::INVALID_ARGUMENT;
+        };
+        // SAFETY: the list and its strings are valid for the call.
+        let (message, problems) = unsafe {
+            let problems = raw::records(end.problems).map(|p| PackProblem::read(p));
+            (crate::text::str(end.message), problems.collect())
+        };
+        let found = if end.status == status::OK {
+            Ok(problems)
+        } else {
+            Err(Error::new(ErrorCode::from_status(end.status), message))
+        };
+        let done = done.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let ctx = Ctx::new(ctx);
+        report("the end of a data pack check", done.map(|f| f(&ctx, found)))
+    })
 }
 
 /// Starts a reload of the data packs with `change`, as `/reload` and `/datapack` do, and returns its

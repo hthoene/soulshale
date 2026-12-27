@@ -4,7 +4,9 @@
 use std::sync::Mutex;
 
 use soulshale_plugin::prelude::*;
-use soulshale_plugin::{ErrorCode, PackChange, PackProblem, abi, check_packs, reload_packs};
+use soulshale_plugin::{
+    ErrorCode, PackChange, PackProblem, abi, begin_check_packs, check_packs, reload_packs,
+};
 
 use super::failed_reloads::{
     BROKEN, finish_reloads, selected, start_reloading, write_folder, write_zip,
@@ -151,6 +153,28 @@ fn a_check_finds_what_fails_and_changes_nothing() {
     let switched = dir.join("used.zip");
     write_zip(&switched, &files);
     let problems = check_packs(PackChange::EnableFile(&switched)).unwrap();
+    let begin = |tell: std::sync::mpsc::Sender<_>| {
+        begin_check_packs(PackChange::EnableFile(&switched), move |_, found| {
+            tell.send(found.unwrap()).unwrap();
+            Ok(())
+        })
+    };
+    let (tell, told) = std::sync::mpsc::channel();
+    let running = server.global.systems.packs.start_check().unwrap();
+    assert_eq!(begin(tell.clone()).unwrap_err().code(), ErrorCode::Limit);
+    drop(running);
+    begin(tell).unwrap();
+    let deadline = Instant::now() + WAIT;
+    let found: Vec<PackProblem> = loop {
+        // The ticks go on, and one of them tells the end.
+        server.step_once();
+        if let Ok(found) = told.try_recv() {
+            break found;
+        }
+        assert!(Instant::now() < deadline, "the check ends");
+    };
+    assert_eq!(found, problems);
+    assert!(told.recv().is_err(), "once");
     let of = |id: &str, registry: &str| {
         let mut found = problems.iter();
         let found = found.find(|p| p.id == id && p.registry == registry);

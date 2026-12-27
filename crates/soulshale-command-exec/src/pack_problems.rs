@@ -70,6 +70,12 @@ impl PackProblem {
     }
 }
 
+impl soulshale_plugin_host::Problem for PackProblem {
+    fn record(&self) -> data::PackProblem {
+        PackProblem::record(self)
+    }
+}
+
 /// Adds `more` to `problems`; one that is there already gets the effects of both.
 pub fn merge(problems: &mut Vec<PackProblem>, more: Vec<PackProblem>) {
     let mut known: std::collections::HashMap<_, usize> = problems

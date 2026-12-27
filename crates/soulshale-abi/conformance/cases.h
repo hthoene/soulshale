@@ -321,6 +321,12 @@ static SoulBool conf_cb_JoinGateFn(void *user) {
 static void conf_cb_NoWaitFn(void *user) {
     conf_callback(user, "NoWaitFn");
 }
+static SoulStatus conf_cb_PackCheckDoneFn(void *user, SoulContext *ctx, const SoulPackCheckDone *done) {
+    (void)ctx;
+    (void)done;
+    conf_callback(user, "PackCheckDoneFn");
+    return SOUL_STATUS_OK;
+}
 static SoulStatus conf_cb_PacketFn(void *user, SoulContext *ctx, SoulPacketEvent *event) {
     (void)ctx;
     (void)event;
@@ -596,6 +602,7 @@ static void conf_fill_NpcSpec(ConfCall *c, SoulNpcSpec *r);
 static void conf_fill_ObjectiveSpec(ConfCall *c, SoulObjectiveSpec *r);
 static void conf_fill_Owner(ConfCall *c, SoulOwner *r);
 static void conf_fill_PackChange(ConfCall *c, SoulPackChange *r);
+static void conf_fill_PackCheckSpec(ConfCall *c, SoulPackCheckSpec *r);
 static void conf_fill_PacketSpec(ConfCall *c, SoulPacketSpec *r);
 static void conf_fill_ParticleSpec(ConfCall *c, SoulParticleSpec *r);
 static void conf_fill_PatternKey(ConfCall *c, SoulPatternKey *r);
@@ -1388,6 +1395,13 @@ static void conf_fill_PackChange(ConfCall *c, SoulPackChange *r) {
     r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
     r->pack = conf_str(c);
 }
+static void conf_fill_PackCheckSpec(ConfCall *c, SoulPackCheckSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->done = conf_cb_PackCheckDoneFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
+}
 static void conf_fill_PacketSpec(ConfCall *c, SoulPacketSpec *r) {
     memset(r, 0, sizeof *r);
     r->size = (uint32_t)sizeof *r;
@@ -2153,6 +2167,19 @@ static SoulStatus conf_call_Data_reload_packs(ConfCall *c, const void *table) {
     uint64_t *out = &o.v;
     conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
     return conf_done(c, t->reload_packs(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Data_begin_check_packs(ConfCall *c, const void *table) {
+    const SoulData *t = (const SoulData *)table;
+    const SoulPackChange *a1;
+    { SoulPackChange *p1 = (SoulPackChange *)conf_alloc(c, sizeof *p1);
+    conf_fill_PackChange(c, &(*p1));
+    a1 = p1; }
+    const SoulPackCheckSpec *a2;
+    { SoulPackCheckSpec *p5 = (SoulPackCheckSpec *)conf_alloc(c, sizeof *p5);
+    conf_fill_PackCheckSpec(c, &(*p5));
+    a2 = p5; }
+    return conf_done(c, t->begin_check_packs(c->plugin, a1, a2));
 }
 
 static SoulStatus conf_call_Events_subscribe(ConfCall *c, const void *table) {
@@ -10323,6 +10350,7 @@ static const ConfFunction conf_functions[] = {
     {1, "set_attribute_max", offsetof(SoulData, set_attribute_max), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Data_set_attribute_max},
     {1, "check_packs", offsetof(SoulData, check_packs), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Data_check_packs},
     {1, "reload_packs", offsetof(SoulData, reload_packs), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Data_reload_packs},
+    {1, "begin_check_packs", offsetof(SoulData, begin_check_packs), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Data_begin_check_packs},
     {2, "subscribe", offsetof(SoulEvents, subscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_subscribe},
     {2, "unsubscribe", offsetof(SoulEvents, unsubscribe), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_unsubscribe},
     {2, "kind_of", offsetof(SoulEvents, kind_of), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Events_kind_of},

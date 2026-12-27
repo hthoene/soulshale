@@ -41,7 +41,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/soulshale-server/src/packs/check.rs",
-        ".join()",
+        "end.recv()",
         "the bridge refuses a check of data packs on a thread that owns a world (`may_wait`)",
     ),
     (

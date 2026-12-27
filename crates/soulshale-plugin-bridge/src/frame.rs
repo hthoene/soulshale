@@ -355,9 +355,26 @@ pub trait PluginFrame: CommandFrame {
         packs: PackSelection<'_>,
     ) -> soulshale_plugin_host::api::Result<Vec<soulshale_command_exec::pack_problems::PackProblem>>;
 
+    /// [`Self::check_packs`] that does not wait; `reply` gets the end unless this fails
+    /// (`soulshale.data`'s `begin_check_packs`).
+    fn begin_check_packs(
+        &self,
+        packs: PackSelection<'_>,
+        reply: PackProblems,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
     fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
 }
+
+/// Gets what a check of data packs found, on any thread ([`PluginFrame::begin_check_packs`]).
+pub type PackProblems = Box<
+    dyn FnOnce(
+            soulshale_plugin_host::api::Result<
+                Vec<soulshale_command_exec::pack_problems::PackProblem>,
+            >,
+        ) + Send,
+>;
 
 /// The data packs of a check ([`PluginFrame::check_packs`]).
 #[derive(Clone, Copy, Debug)]

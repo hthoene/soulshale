@@ -46,7 +46,7 @@ pub struct DataPacks {
     /// how fast a worker loads); they are still applied at the next global pre-phase.
     synchronous: bool,
     /// Whether a check of data packs runs ([`DataPacks::start_check`]).
-    checking: AtomicBool,
+    checking: Arc<AtomicBool>,
     /// The recipes plugins added (`soulshale.recipes`), loaded with the packs' recipes.
     pub plugin_recipes: crate::plugin_recipes::PluginRecipes,
 }
@@ -268,7 +268,7 @@ pub fn select(
             reloads: CheckedMutex::new("packs.reloads", reloads),
             applied: AtomicU64::new(0),
             synchronous: false,
-            checking: AtomicBool::new(false),
+            checking: Arc::default(),
             plugin_recipes: crate::plugin_recipes::PluginRecipes::default(),
         },
         config,
@@ -435,12 +435,12 @@ impl DataPacks {
     }
 
     /// Starts a check of data packs; `None` while another one runs.
-    pub fn start_check(&self) -> Option<PackCheck<'_>> {
+    pub fn start_check(&self) -> Option<PackCheck> {
         if self.checking.swap(true, Ordering::AcqRel) {
             return None;
         }
         Some(PackCheck {
-            packs: self,
+            checking: Arc::clone(&self.checking),
             folder: self.check_folder(),
         })
     }
@@ -511,21 +511,21 @@ fn start(reloads: &mut Reloads, repo: &mut PackRepository, ids: &[String]) -> (R
 
 /// A running check of data packs ([`DataPacks::start_check`]).
 #[derive(Debug)]
-pub struct PackCheck<'a> {
-    packs: &'a DataPacks,
+pub struct PackCheck {
+    checking: Arc<AtomicBool>,
     folder: PathBuf,
 }
 
-impl PackCheck<'_> {
+impl PackCheck {
     /// Opens `packs` with a zip cache of its own, which goes with the check.
     pub fn open(&self, packs: &[Pack]) -> Opened {
         open(packs, &self.folder)
     }
 }
 
-impl Drop for PackCheck<'_> {
+impl Drop for PackCheck {
     fn drop(&mut self) {
         let _ = soulshale_platform::fs::remove_dir_all(&self.folder);
-        self.packs.checking.store(false, Ordering::Release);
+        self.checking.store(false, Ordering::Release);
     }
 }

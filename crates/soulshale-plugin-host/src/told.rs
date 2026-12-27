@@ -6,7 +6,7 @@ use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::{self as abi, Status, status};
 
-use crate::api::Result;
+use crate::api::{Caller, Error, Result};
 use crate::interop::{contained, global_owner, schedule};
 use crate::lockcheck::CheckedMutex;
 use crate::user::UserData;
@@ -100,4 +100,18 @@ pub(crate) fn asked<E: End>(
         asker.user.refuse();
     }
     asked
+}
+
+/// [`asked`] for the calling plugin, with the data of its record: `user`, its `drop` and what a
+/// failure of that is called.
+pub(crate) fn begun<E: End>(
+    caller: Caller<'_>,
+    done: E::Done,
+    (user, drop, what): (*mut c_void, Option<abi::DropFn>, &'static str),
+    begin: impl FnOnce(Box<dyn FnOnce(E) + Send>) -> Result<()>,
+) -> Result<()> {
+    let caller = caller.plugin().ok_or_else(Error::wrong_phase)?;
+    let (inner, plugin) = Inner::resolve_stopped(caller.abi_id).ok_or_else(Error::wrong_phase)?;
+    let user = UserData::new(&plugin, user, drop, what);
+    asked((&inner, &plugin), (done, user), begin)
 }

@@ -231,7 +231,8 @@ version shows its section.
 - **Plugins can check data packs before they switch to them, and learn how a reload ended.**
   `check_packs` lists what a reload or the next start would fail for, with the pack, the file and the
   reason, and changes nothing. It also finds mistakes in biomes, dimensions and world generation, which
-  only a start reads. `reload_packs` reloads, enables or disables packs and returns a number;
+  only a start reads. `begin_check_packs` does the same without waiting and tells the result later
+  (`soulshale.data` 1.15). `reload_packs` reloads, enables or disables packs and returns a number;
   `event::ResourcesReloadFinish` has the result (`soulshale.data` 1.14, `soulshale.events` 1.104). More
   in [Plugins](docs/plugins.md#check-reload-and-switch-data-packs).
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a

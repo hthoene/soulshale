@@ -29,6 +29,7 @@ mod commands;
 mod console;
 mod context;
 mod density;
+mod pack_check;
 mod told;
 mod trim_end;
 pub use context::{PlayerWorlds, with_player_worlds};
@@ -116,6 +117,7 @@ pub use manager::{
     CHILD_MANAGER_SERVICE, MANAGER_SERVICE, ManagedPlugin, ManagerEnd, ManagerRequest,
     ManagerTable, PushManaged, manager_end, manager_op,
 };
+pub use pack_check::{PackCheckEnd, PackCheckReply, Problem};
 pub use packets::{
     Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Sent, Verdict, packet_id,
 };

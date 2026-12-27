@@ -18,7 +18,7 @@ use soulshale_data::dynamic_registries::{DIMENSION, WORLD};
 use soulshale_data::names::registry;
 use soulshale_datapack::repository::{Pack, PackSource};
 use soulshale_datapack::{LoadedPacks, elements_dir, files, filter::PackFilter};
-use soulshale_plugin_bridge::PackSelection;
+use soulshale_plugin_bridge::{PackProblems, PackSelection};
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 use soulshale_worldgen::parts::SharedParts;
 use soulshale_worldgen::template::StructureTemplateManager;
@@ -68,34 +68,63 @@ pub(crate) fn refused(why: &Refused) -> Error {
     }
 }
 
-/// The problems of the packs `selection` selects.
+/// The problems of the packs `selection` selects; waits for them.
 ///
 /// # Errors
-/// When the change is refused, while another check runs, or when the system starts no thread.
+/// As [`begin`], and when the check panicked.
 pub(crate) fn check(
     frame: &Arc<Frame>,
     selection: PackSelection<'_>,
 ) -> ApiResult<Vec<PackProblem>> {
-    let settings = frame.pack_check.get().ok_or_else(Error::wrong_phase)?;
+    let (tell, end) = std::sync::mpsc::channel();
+    let reply = Box::new(move |found| tell.send(found).unwrap_or_default());
+    begin(frame, selection, reply)?;
+    end.recv().unwrap_or_else(|_| {
+        Err(Error::new(
+            status::ERROR,
+            "the check ended without an answer",
+        ))
+    })
+}
+
+/// Finds the problems of the packs `selection` selects on a thread of its own; `reply` gets them.
+///
+/// # Errors
+/// When the change is refused, while another check runs, or when the system starts no thread.
+pub(crate) fn begin(
+    frame: &Arc<Frame>,
+    selection: PackSelection<'_>,
+    reply: PackProblems,
+) -> ApiResult<()> {
+    frame.pack_check.get().ok_or_else(Error::wrong_phase)?;
     frame.handle.get().ok_or_else(Error::wrong_phase)?;
-    let data_packs = &frame.global.systems.packs;
-    let running = data_packs
+    let running = (frame.global.systems.packs)
         .start_check()
         .ok_or_else(|| Error::new(status::LIMIT, "another check of data packs is running"))?;
     let (packs, unusable) = select(frame, selection)?;
+    let frame = Arc::clone(frame);
     // The caller's stack may be small, and a panic must not reach it.
-    let problems = std::thread::scope(|scope| {
-        soulshale_platform::thread::named("Data pack check".to_owned())
-            .spawn_scoped(scope, || problems(frame, settings, &running, &packs))
-            .map_err(|e| Error::new(status::ERROR, format!("no thread for the check: {e}")))?
-            .join()
-            .map_err(|_| Error::new(status::ERROR, "the check panicked, see the log"))
-    });
-    drop(running);
-    frame.on_server(|server| server.release_memory_soon());
-    let mut problems = problems?;
-    problems.extend(unusable);
-    Ok(limited(problems))
+    let work = move || {
+        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let settings = frame.pack_check.get()?;
+            Some(problems(&frame, settings, &running, &packs))
+        }));
+        // Another one may begin when the plugin hears of it.
+        drop(running);
+        frame.on_server(|server| server.release_memory_soon());
+        reply(match found {
+            Ok(Some(mut problems)) => {
+                problems.extend(unusable);
+                Ok(limited(problems))
+            }
+            Ok(None) => Err(Error::wrong_phase()),
+            Err(_) => Err(Error::new(status::ERROR, "the check panicked, see the log")),
+        });
+    };
+    soulshale_platform::thread::named("Data pack check".to_owned())
+        .spawn(work)
+        .map_err(|e| Error::new(status::ERROR, format!("no thread for the check: {e}")))?;
+    Ok(())
 }
 
 /// The packs `selection` selects, and those that cannot be used.
@@ -137,7 +166,7 @@ fn select(frame: &Frame, selection: PackSelection<'_>) -> ApiResult<(Vec<Pack>, 
 fn problems(
     frame: &Arc<Frame>,
     settings: &CheckSettings,
-    running: &PackCheck<'_>,
+    running: &PackCheck,
     packs: &[Pack],
 ) -> Vec<PackProblem> {
     let global = &frame.global;

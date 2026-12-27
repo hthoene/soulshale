@@ -171,11 +171,12 @@ is enabled at its first start and can be turned off with `/datapack disable "plu
 ### Check, reload and switch data packs
 
 A plugin can do what `/reload` and `/datapack` do, and it learns how that ended. It can also ask
-first what would go wrong (`soulshale.data` 1.14, events 1.104).
+first what would go wrong (`soulshale.data` 1.14 and 1.15, events 1.104).
 
 | Step | Call | What you get |
 | --- | --- | --- |
 | Check | `check_packs(change)` | a list of problems, empty when all is well. Nothing on the server changes. |
+| Check without waiting | `begin_check_packs(change, done)` | the same list, later, as the argument of `done` (1.15). The only one for WebAssembly plugins. |
 | Reload or switch | `reload_packs(change)` | the number of the reload, at once. It loads beside the ticks. |
 | Result | `event::ResourcesReloadFinish` | the same number, whether the reload failed, and the problems |
 
@@ -197,7 +198,13 @@ load.on::<event::ResourcesReloadFinish>().handle(|_, _, e| {
     Ok(())
 })?;
 
-// In `scheduler::run_concurrent`: a check takes seconds.
+// From any place: the check runs on a thread of the server's own.
+begin_check_packs(PackChange::Reload, |_ctx, problems| {
+    log::info!("{} problems", problems?.len());
+    Ok(())
+})?;
+
+// Or in `scheduler::run_concurrent`: this one waits, and a check takes seconds.
 let problems = check_packs(PackChange::EnableFile(&new_pack))?;
 if problems.iter().any(|p| p.fails_reload() || p.fails_start()) {
     return Ok(()); // keep the old pack
@@ -220,7 +227,7 @@ it leads to:
   biomes, dimensions or world generation it takes as long as the start needs for them. Meanwhile there
   is a second set of game data in memory. Run it with
   [`scheduler::run_concurrent`](plugins-scheduler.md#background-tasks) or on a thread of your plugin; in
-  an event or a command it is refused with `WrongOwner`. One check runs at a time, a second one gets `Limit`.
+  an event or a command it is refused with `WrongOwner`; `begin_check_packs` works there. One check runs at a time, a second one gets `Limit`.
 - **Not checked:** what plugins change in the registries at the start, generators of plugins, worlds
   that are not dimensions of the main world, and saved chunks with a biome of a pack you turn off.
 - **The event can be faster than the call** when the call comes from your own thread. Hold a lock over

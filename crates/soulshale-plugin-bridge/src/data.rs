@@ -5,8 +5,9 @@ use std::borrow::Cow;
 
 use soulshale_abi::data::{
     AttributeInfo, BlockStateFacts, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo,
-    PackChange, PackProblem, block_state_flag, block_type_flag, chunk_generator, entity_type_flag,
-    item_type_flag, map_rgb, mob_category, pack_action, pack_flag, push_reaction, upgrade_kind,
+    PackChange, PackCheckSpec, PackProblem, block_state_flag, block_type_flag, chunk_generator,
+    entity_type_flag, item_type_flag, map_rgb, mob_category, pack_action, pack_flag, push_reaction,
+    upgrade_kind,
 };
 use soulshale_abi::{BlockState, ItemsMut, Key, Str, status};
 use soulshale_command_exec::systems::RegistryTags;
@@ -14,8 +15,8 @@ use soulshale_config::{RuleSet as _, ServerRules, WorldRules};
 use soulshale_data::block::{BlockId, BlockKind, PushReaction, STATE_COUNT, flags, ids};
 use soulshale_data::item::{ItemId, Rarity};
 use soulshale_data::names;
-use soulshale_plugin_host::PluginHost;
 use soulshale_plugin_host::api::{Caller, DataGlobal, Error, Result, keys};
+use soulshale_plugin_host::{PackCheckEnd, PluginHost};
 use soulshale_storage::datafix::{self, RecordError, RecordKind};
 
 use super::{Constants, PackSelection, Services};
@@ -234,6 +235,19 @@ impl DataGlobal for Services {
             out(&problem.record());
         }
         Ok(())
+    }
+
+    fn begin_check_packs(
+        &self,
+        caller: &Caller<'_>,
+        change: &PackChange,
+        spec: &PackCheckSpec,
+    ) -> Result<()> {
+        let (packs, _) = pack_selection(change)?;
+        let frame = self.live()?;
+        caller.pack_check(spec, |reply| {
+            frame.begin_check_packs(packs, Box::new(|end| reply(PackCheckEnd(end))))
+        })
     }
 
     fn reload_packs(&self, caller: &Caller<'_>, change: &PackChange) -> Result<u64> {

@@ -11,8 +11,8 @@ use soulshale_command_exec::packs::PackChange;
 use soulshale_game::boss_bar::BossBar;
 use soulshale_game::level::{Level, VoidDamage};
 use soulshale_plugin_bridge::{
-    GlobalTask, MobPorts, PackSelection, PluginFrame, PluginLevel, PluginParts, PluginPorts,
-    PluginTask, PluginTickets,
+    GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
+    PluginPorts, PluginTask, PluginTickets,
 };
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime};
@@ -488,6 +488,10 @@ impl PluginFrame for Frame {
 
     fn check_packs(&self, packs: PackSelection<'_>) -> ApiResult<Vec<PackProblem>> {
         crate::packs::check::check(&self.shared(), packs)
+    }
+
+    fn begin_check_packs(&self, packs: PackSelection<'_>, reply: PackProblems) -> ApiResult<()> {
+        crate::packs::check::begin(&self.shared(), packs, reply)
     }
 
     fn report(&self, kind: u32) -> ApiResult<String> {

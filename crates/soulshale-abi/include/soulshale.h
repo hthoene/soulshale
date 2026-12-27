@@ -48,6 +48,8 @@ typedef struct SoulBlockStateInfo SoulBlockStateInfo;
 typedef struct SoulBlockStateFacts SoulBlockStateFacts;
 typedef struct SoulPackChange SoulPackChange;
 typedef struct SoulPackProblem SoulPackProblem;
+typedef struct SoulPackCheckDone SoulPackCheckDone;
+typedef struct SoulPackCheckSpec SoulPackCheckSpec;
 typedef struct SoulSubscribeSpec SoulSubscribeSpec;
 typedef struct SoulCustomEvent SoulCustomEvent;
 typedef struct SoulPlayerJoinEvent SoulPlayerJoinEvent;
@@ -936,6 +938,11 @@ typedef SoulStatus (*SoulChangeFn)(void *user, SoulContext *ctx, const SoulPlugi
  * the entry.
  */
 typedef SoulStatus (*SoulRegistryEntryFn)(void *user, SoulStr registry, SoulStr entry, SoulStr json, const SoulTextOut *out);
+
+/**
+ * Since 1.15. Takes how a check ended (`PackCheckSpec::done`), on the global owner.
+ */
+typedef SoulStatus (*SoulPackCheckDoneFn)(void *user, SoulContext *ctx, const SoulPackCheckDone *done);
 
 /**
  * An event handler; `event` points to the record of the event's kind.
@@ -2340,6 +2347,50 @@ struct SoulPackProblem {
      * Why, in English; at most 1 KiB.
      */
     SoulStr message;
+};
+
+/**
+ * Since 1.15. What a check of `Data::begin_check_packs` found.
+ */
+struct SoulPackCheckDone {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `status::OK`, or why the check found nothing out (`status::ERROR`).
+     */
+    SoulStatus status;
+    /**
+     * The reason beside `status`; empty when it is OK.
+     */
+    SoulStr message;
+    /**
+     * What `check_packs` lists. The records are `size` bytes apart.
+     */
+    SoulItems_PackProblem problems;
+};
+
+/**
+ * Since 1.15. Who gets the end of a check (`Data::begin_check_packs`).
+ */
+struct SoulPackCheckSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the end; not when the calling plugin or the server stops before.
+     */
+    SoulPackCheckDoneFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
 };
 
 /**
@@ -16014,7 +16065,7 @@ struct SoulLifecycle {
 /* Tier: core. */
 #define SOUL_DATA_NAME "soulshale.data"
 #define SOUL_DATA_MAJOR 1
-#define SOUL_DATA_MINOR 14
+#define SOUL_DATA_MINOR 15
 struct SoulData {
     uint32_t size;
     uint16_t major;
@@ -16312,6 +16363,16 @@ struct SoulData {
      */
     /* Tier: extension. */
     SoulStatus (*reload_packs)(SoulPluginId plugin, const SoulPackChange *change, uint64_t *out);
+    /**
+     * Since 1.15. `check_packs` that does not wait: the check runs on a thread of the server's
+     * own, and `done` of `spec` gets what it found, as a task on the global owner. Any thread,
+     * also in a callback.
+     *
+     * Refused at once, without a call of `done` or `drop`: as `check_packs`, but never
+     * `status::WRONG_OWNER`. `status::LIMIT` while a check runs, of whoever began it.
+     */
+    /* Tier: extension. */
+    SoulStatus (*begin_check_packs)(SoulPluginId plugin, const SoulPackChange *change, const SoulPackCheckSpec *spec);
 };
 
 /**

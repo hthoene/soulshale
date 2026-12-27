@@ -322,8 +322,8 @@ conditions! {
     kept {
         ApiSpec AudioSpec ChangeSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
         DensityFunctionSpec EconomyPaymentsSpec EconomySpec GeneratorSpec GoalSpec GroupsListener
-        GroupsSpec HangReport HttpSpec JoinGate PacketSpec PermissionFn PermissionWithLocationFn
-        PlaceholderSpec PlayerDataSpec PopulatorSpec ProgramSender ProtectionAreaSpec
+        GroupsSpec HangReport HttpSpec JoinGate PackCheckSpec PacketSpec PermissionFn
+        PermissionWithLocationFn PlaceholderSpec PlayerDataSpec PopulatorSpec ProgramSender ProtectionAreaSpec
         ProtectionSpec RegistryModifierSpec ReplySpec StructureTransformer SubscribeSpec TaskSpec
         TransactionSpec TrimJobSpec
     }

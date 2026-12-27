@@ -5,10 +5,8 @@ use std::ffi::c_void;
 use soulshale_abi::trim::{TrimDone, TrimDoneFn, TrimJobSpec};
 use soulshale_abi::{self as abi, Items, Status, Str, status};
 
-use crate::Inner;
 use crate::api::{Caller, Error, Result};
 use crate::told::{self, End};
-use crate::user::UserData;
 
 /// The end of a job ([`TrimDone`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -71,10 +69,7 @@ impl Caller<'_> {
         if (spec.size as usize) < size_of::<TrimJobSpec>() {
             return Err(Error::invalid("the job record is too small"));
         }
-        let caller = self.plugin().ok_or_else(Error::wrong_phase)?;
-        let (inner, plugin) =
-            Inner::resolve_stopped(caller.abi_id).ok_or_else(Error::wrong_phase)?;
-        let user = UserData::new(&plugin, spec.user, spec.drop, "dropping a trim job's data");
-        told::asked((&inner, &plugin), (spec.done, user), begin)
+        let data = (spec.user, spec.drop, "dropping a trim job's data");
+        told::begun(*self, spec.done, data, begin)
     }
 }
