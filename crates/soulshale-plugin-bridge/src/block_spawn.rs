@@ -10,6 +10,7 @@ use super::ReadWorld;
 
 use soulshale_abi::status;
 use soulshale_base::{BlockPos, Vec3};
+use soulshale_command_exec::world_cmd::{TellSpawn, set_respawn};
 use soulshale_config::ExtraData;
 use soulshale_game::hooks::Place;
 use soulshale_nbt::{Compound, Tag};
@@ -144,8 +145,15 @@ pub(super) fn spawn(
 }
 
 /// Sets the world's spawn: an extra world's own; the Nether's or End's own, kept in its
-/// [`LEVEL_OVERRIDES`] like Paper (or Soulshale's own place, `storage.extra-data`); else the server's (`/setworldspawn`).
-pub fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch: f32) -> Result<()> {
+/// [`LEVEL_OVERRIDES`] like Paper (or Soulshale's own place, `storage.extra-data`); else the server's (`/setworldspawn`),
+/// which `tell` says to the clients.
+pub fn set_spawn(
+    w: &mut PluginWorld<'_>,
+    pos: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+    tell: TellSpawn,
+) -> Result<()> {
     w.0.ports()?;
     let id = w.0.id();
     let block = BlockPos::new(
@@ -156,14 +164,14 @@ pub fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch: f32) -
     let dimensions = &w.1.parts().world.dimensions;
     let dimension = dimensions.name_or_overworld(id);
     if id == WorldId(0) {
-        soulshale_command_exec::world_cmd::set_respawn(
+        set_respawn(
             &w.1.parts(),
             (w.0.frame(), Some(w.0.level())),
             dimension,
             block,
             yaw,
             pitch,
-            true,
+            tell,
         );
     } else {
         let spawn = Spawn {

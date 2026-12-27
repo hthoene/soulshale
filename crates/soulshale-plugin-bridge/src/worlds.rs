@@ -2,6 +2,7 @@
 //! their time, weather and game rules (as `/time`, `/weather` and `/gamerule` change them),
 //! spawn, border, explosions, ray traces and the physics queries of the movement checks.
 
+use soulshale_command_exec::world_cmd::TellSpawn;
 use soulshale_data::names;
 use std::path::Path;
 use std::sync::Arc;
@@ -45,6 +46,22 @@ fn current(global: &dyn PluginFrame, world: WorldHandle) -> Result<WorldId> {
     world_of(global, world)
         .filter(|&id| global.parts().world.dimensions.name(id).is_some())
         .ok_or_else(|| Error::not_found("no such world (or it was unloaded since)"))
+}
+
+/// `worlds.set_spawn` and `set_spawn_silently`.
+fn set_spawn(world: &mut PluginWorld<'_>, to: &Location, tell: TellSpawn) -> Result<()> {
+    // Any block position, as Paper's `setSpawnLocation` takes it (`BlockPos` of ints).
+    let block = [to.pos.x, to.pos.y, to.pos.z].iter().all(|c| {
+        c.is_finite() && c.floor() >= f64::from(i32::MIN) && c.floor() <= f64::from(i32::MAX)
+    });
+    if !block || !to.yaw.is_finite() || !to.pitch.is_finite() {
+        return Err(Error::invalid(
+            "the spawn is not finite or outside the world",
+        ));
+    }
+    let pos = [to.pos.x, to.pos.y, to.pos.z];
+    block_spawn::set_spawn(world, pos, to.yaw, to.pitch, tell)?;
+    Ok(())
 }
 
 /// `worlds.states_at`: `blocks.get` at each of `positions`, none where it is not loaded.
@@ -899,17 +916,11 @@ impl WorldsWrite for PluginWorld<'_> {
     }
 
     fn set_spawn(&mut self, _world: WorldHandle, to: &Location) -> Result<()> {
-        // Any block position, as Paper's `setSpawnLocation` takes it (`BlockPos` of ints).
-        let block = [to.pos.x, to.pos.y, to.pos.z].iter().all(|c| {
-            c.is_finite() && c.floor() >= f64::from(i32::MIN) && c.floor() <= f64::from(i32::MAX)
-        });
-        if !block || !to.yaw.is_finite() || !to.pitch.is_finite() {
-            return Err(Error::invalid(
-                "the spawn is not finite or outside the world",
-            ));
-        }
-        block_spawn::set_spawn(self, [to.pos.x, to.pos.y, to.pos.z], to.yaw, to.pitch)?;
-        Ok(())
+        set_spawn(self, to, TellSpawn::KeepOwn)
+    }
+
+    fn set_spawn_silently(&mut self, _world: WorldHandle, to: &Location) -> Result<()> {
+        set_spawn(self, to, TellSpawn::Nobody)
     }
 
     fn set_border(&mut self, _world: WorldHandle, b: &BorderInfo) -> Result<()> {
