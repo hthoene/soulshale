@@ -98,6 +98,22 @@ fn a_plugin_gets_the_result_of_its_reload() {
     assert_eq!(refused(PackChange::Enable("file/no")), ErrorCode::NotFound);
     let file = PackChange::EnableFile(&packs);
     assert_eq!(refused(file), ErrorCode::InvalidArgument);
+
+    // Four wait on what loads now, a fifth is refused.
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    let packs = &server.global.systems.packs;
+    packs.spawn(move || held.recv().unwrap()).unwrap();
+    let four: Vec<u64> = (0..4)
+        .map(|_| reload_packs(PackChange::Reload).unwrap())
+        .collect();
+    assert_eq!(refused(PackChange::Reload), ErrorCode::Limit);
+    go.send(()).unwrap();
+    finish_reloads(&mut server);
+    let ended = std::mem::take(&mut *ENDED.lock().unwrap());
+    let numbers: Vec<u64> = ended.iter().map(|e| e.0).collect();
+    assert_eq!(numbers, four);
+    reload_packs(PackChange::Reload).unwrap();
+    finish_reloads(&mut server);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

@@ -61,6 +61,10 @@ pub(crate) fn refused(why: &Refused) -> Error {
             "the data pack needs features the world does not have: {missing}"
         )),
         Refused::FeaturePack => Error::invalid("a feature pack cannot be disabled"),
+        Refused::TooMany => Error::new(
+            soulshale_abi::status::LIMIT,
+            "4 reloads of the data packs have not ended yet",
+        ),
     }
 }
 

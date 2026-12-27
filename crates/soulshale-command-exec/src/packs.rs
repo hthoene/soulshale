@@ -21,6 +21,10 @@ fn lock<T>(m: &CheckedMutex<T>) -> CheckedMutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The most reloads that have not ended when a plugin starts another one: each waits on a thread of
+/// its own. Commands may start more, as in Vanilla.
+const MAX_RELOADS: usize = 4;
+
 /// The pack repository and what reloads need.
 #[derive(Debug)]
 pub struct DataPacks {
@@ -63,6 +67,8 @@ struct Reloads {
     /// The selection that was loaded last, at the start or by a reload: what a failed reload
     /// falls back to.
     loaded: Selection,
+    /// Shared with each [`Reload`] that has not ended.
+    running: Arc<()>,
     /// The selection in the repository: that of the last reload that was started, or of the one
     /// a failed reload fell back to. `level.dat` gets it once it is loaded.
     current: Selection,
@@ -77,6 +83,7 @@ pub struct Reload {
     selection: Selection,
     /// What the folder has that cannot be used.
     pub unusable: Vec<PackProblem>,
+    _running: Arc<()>,
 }
 
 impl Reload {
@@ -108,6 +115,8 @@ pub enum Refused {
     Features(String),
     /// Feature packs cannot be disabled.
     FeaturePack,
+    /// [`MAX_RELOADS`] reloads have not ended.
+    TooMany,
 }
 
 /// `ReloadCommand.discoverNewPacks`: the selected packs of `repo` and every new one that is not
@@ -244,6 +253,7 @@ pub fn select(
     let reloads = Reloads {
         generation: 0,
         loaded: selection.clone(),
+        running: Arc::new(()),
         current: selection,
         roots: VecDeque::from([layers(&opened)]),
     };
@@ -376,6 +386,9 @@ impl DataPacks {
     pub fn begin_change(&self, change: PackChange<'_>) -> Result<(Reload, Vec<Pack>), Refused> {
         // Held from the choice on: the change of another thread does not get lost.
         let mut reloads = lock(&self.reloads);
+        if Arc::strong_count(&reloads.running) > MAX_RELOADS {
+            return Err(Refused::TooMany);
+        }
         let mut repo = self.repository();
         repo.reload();
         let disabled = &reloads.current.config.disabled;
@@ -491,6 +504,7 @@ fn start(reloads: &mut Reloads, repo: &mut PackRepository, ids: &[String]) -> (R
         unusable: unusable
             .map(|(id, reason)| PackProblem::of_pack(pack_effect::LEFT_OUT, id, reason))
             .collect(),
+        _running: Arc::clone(&reloads.running),
     };
     (reload, repo.packs(repo.selected()))
 }

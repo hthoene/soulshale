@@ -127,7 +127,8 @@ pub fn check_packs(change: PackChange<'_>) -> Result<Vec<PackProblem>> {
 /// # Errors
 /// [`ErrorCode::NotFound`] for an unknown or unusable pack, [`ErrorCode::InvalidArgument`] for a pack
 /// that needs features the world lacks, a feature pack to disable or [`PackChange::EnableFile`],
-/// [`ErrorCode::Denied`] while `commands.blocked` has the command that does the same.
+/// [`ErrorCode::Denied`] while `commands.blocked` has the command that does the same,
+/// [`ErrorCode::Limit`] while 4 reloads have not ended: try again after the next event.
 pub fn reload_packs(change: PackChange<'_>) -> Result<u64> {
     change.with(|change| {
         // SAFETY: every pointer in the record is borrowed for the call.

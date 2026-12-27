@@ -226,6 +226,8 @@ it leads to:
 - **The event can be faster than the call** when the call comes from your own thread. Hold a lock over
   the call that the handler takes too, or call `reload_packs` on `Owner::Global`.
 - `reload_packs` is refused with `Denied` while `commands.blocked` has the command that does the same.
+- **At most 4 reloads at a time.** While 4 have not ended, whoever started them, the next call gets
+  `Limit` and nothing happens. Try again after the next `ResourcesReloadFinish`.
 - A reload the server's stop cuts off has no event. The selection from before it stays.
 
 ### Plugin translations
