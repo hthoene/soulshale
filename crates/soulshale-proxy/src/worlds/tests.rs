@@ -323,7 +323,7 @@ fn a_template_copy_leaves_disk_space_free() {
         );
         assert!(FREE.get().unwrap() >= KEEP_FREE);
         assert!(!new.exists());
-        assert!(unfinished(&dir.join("w")).is_empty());
+        assert_eq!(unfinished(&dir.join("w")), Vec::<String>::new());
         assert_eq!(std::fs::read(other.join("level.dat")).unwrap(), b"other");
     }
     FREE.set(None);
@@ -381,7 +381,7 @@ async fn an_aborted_template_copy_is_no_world() {
     drop(lock);
 
     let worlds = Arc::new(Worlds::open(&settings, &dir).unwrap());
-    assert_eq!(unfinished(&folder), [foreign.clone()]);
+    assert_eq!(unfinished(&folder), std::slice::from_ref(&foreign));
     assert!(!folder.join(&new).exists());
     for owner in [1, 2] {
         Arc::clone(&worlds).prepare(Uuid(owner)).await.unwrap();
