@@ -31,6 +31,7 @@
 //! locked and is never converted: which copy is right only the operator knows.
 
 use soulshale_base::jcast;
+use soulshale_platform::disk_space::DiskSpace;
 use soulshale_platform::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -645,6 +646,8 @@ pub struct ConvertSettings {
     /// What is done with Anvil chunks from before 1.20; one that is refused fails the
     /// conversion.
     pub old_chunks: OldChunks,
+    /// Bytes of the disk [`run_jobs`] leaves free, beside a running server; 0 asks for nothing.
+    pub keep_free: u64,
 }
 
 /// What a conversion did.
@@ -1093,31 +1096,42 @@ fn run_jobs(
     order.sort_unstable_by(|a, b| b.cmp(a));
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
+    let space = Mutex::new(DiskSpace::new(settings.keep_free));
     let result: Mutex<io::Result<ConvertStats>> = Mutex::new(Ok(ConvertStats::default()));
     let failed = || result.lock().map_or(true, |r| r.is_err());
     std::thread::scope(|scope| {
         for _ in 0..settings.threads.clamp(1, jobs.len().max(1)) {
             scope.spawn(|| {
                 while !failed() {
-                    let Some(&(_, index)) = order.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                    let Some(&(size, index)) = order.get(next.fetch_add(1, Ordering::Relaxed))
+                    else {
                         return;
                     };
                     let job = &jobs[index];
-                    let outcome = match journal {
-                        Some((file, root)) => journal::staged(
-                            job,
-                            &codecs[job.dimension],
-                            from,
-                            to,
-                            settings,
-                            file,
-                            root,
-                        ),
-                        None => convert_file(job, &codecs[job.dimension], from, to, settings),
-                    }
-                    .map_err(|e| {
-                        io::Error::new(e.kind(), format!("{}: {e}", job.source.display()))
-                    });
+                    let room = match settings.keep_free {
+                        0 => Ok(()),
+                        // The other format may take more space than the source.
+                        _ => space
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .take(&job.target, size.saturating_mul(2)),
+                    };
+                    let outcome = room
+                        .and_then(|()| match journal {
+                            Some((file, root)) => journal::staged(
+                                job,
+                                &codecs[job.dimension],
+                                from,
+                                to,
+                                settings,
+                                file,
+                                root,
+                            ),
+                            None => convert_file(job, &codecs[job.dimension], from, to, settings),
+                        })
+                        .map_err(|e| {
+                            io::Error::new(e.kind(), format!("{}: {e}", job.source.display()))
+                        });
                     let mut result = result
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);

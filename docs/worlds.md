@@ -665,7 +665,9 @@ removed chunks the same way again.
 - An undo store belongs to the world it was made in, by the world's UUID. When another world gets
   the name, or folders were exchanged by hand, the trims of the old one are not offered there; the
   console names them when the world opens, and they work again when the old world is back.
-- The trim refuses to start when the disk has too little free space for the undo store. Before
+- The trim refuses to start when the disk has too little free space for the undo store. It also
+  looks before each region and stops before less than 256 MiB of the disk are free: the chunks of that
+  region stay in the world, and `/trim undo` still puts back what was removed before. Before
   the first trim of a world a named backup `pre-trim` is made when backups are set up
   (`backup.interval`, the plugin's `backup-first`).
 - The world must stay in its format between a trim and its undo.

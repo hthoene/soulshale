@@ -1,9 +1,13 @@
-//! Disk space that backups and copies of worlds leave to the saves of the running server.
+//! Disk space that backups, copies of worlds and other large writes leave to the saves of the
+//! running server.
 
 use std::io::{self, Read};
 use std::path::Path;
 
-use soulshale_platform::fs;
+use crate::fs;
+
+/// Disk space that large writes leave free, in bytes, where they have no higher limit of their own.
+pub const KEEP_FREE: u64 = 256 << 20;
 
 /// How much may be written before the free space is asked for again, in bytes: the server and
 /// other programs fill the disk meanwhile.
@@ -11,14 +15,16 @@ const STEP: u64 = 8 << 20;
 
 /// Counts what is written and ends it before the disk has less than `keep_free` bytes left.
 #[derive(Debug)]
-pub(crate) struct DiskSpace {
+pub struct DiskSpace {
     keep_free: u64,
     /// Bytes that may be written before the next look.
     allowed: u64,
 }
 
 impl DiskSpace {
-    pub(crate) fn new(keep_free: u64) -> DiskSpace {
+    /// A count that leaves `keep_free` bytes of the disk free.
+    #[must_use]
+    pub fn new(keep_free: u64) -> DiskSpace {
         DiskSpace {
             keep_free,
             allowed: 0,
@@ -26,7 +32,10 @@ impl DiskSpace {
     }
 
     /// Before `bytes` are written to the disk of `path`.
-    pub(crate) fn take(&mut self, path: &Path, bytes: u64) -> io::Result<()> {
+    ///
+    /// # Errors
+    /// [`io::ErrorKind::StorageFull`] when less than the limit would be left.
+    pub fn take(&mut self, path: &Path, bytes: u64) -> io::Result<()> {
         if bytes > self.allowed {
             let free = free(path);
             let room = free.saturating_sub(self.keep_free);
@@ -36,13 +45,13 @@ impl DiskSpace {
             self.allowed = room.min(STEP.max(bytes));
         }
         self.allowed = self.allowed.saturating_sub(bytes);
-        #[cfg(test)]
-        tests::wrote(bytes);
+        #[cfg(any(test, feature = "fault-injection"))]
+        simulated::wrote(bytes);
         Ok(())
     }
 
     /// `content`, of which every byte read is about to be written to the disk of `path`.
-    pub(crate) fn taken_by<'a>(&'a mut self, path: &'a Path, content: impl Read + 'a) -> impl Read {
+    pub fn taken_by<'a>(&'a mut self, path: &'a Path, content: impl Read + 'a) -> impl Read {
         Counted {
             content,
             path,
@@ -66,7 +75,8 @@ impl<R: Read> Read for Counted<'_, R> {
 }
 
 /// The error of what stops with `free` bytes of the disk free.
-pub(crate) fn too_little(free: u64) -> io::Error {
+#[must_use]
+pub fn too_little(free: u64) -> io::Error {
     io::Error::new(
         io::ErrorKind::StorageFull,
         format!("too little disk space: only {} MiB are free", free >> 20),
@@ -75,26 +85,32 @@ pub(crate) fn too_little(free: u64) -> io::Error {
 
 /// Bytes free on the disk of `path`; no limit where the target does not tell.
 fn free(path: &Path) -> u64 {
-    #[cfg(test)]
-    if let Some(free) = tests::FREE.get() {
+    #[cfg(any(test, feature = "fault-injection"))]
+    if let Some(free) = simulated::FREE.get() {
         return free;
     }
     fs::free_space(path).unwrap_or(u64::MAX)
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
+/// A disk of a chosen size, for tests (feature `fault-injection`, never in a release build).
+#[cfg(any(test, feature = "fault-injection"))]
+pub mod simulated {
     use std::cell::Cell;
 
     thread_local! {
         /// The free space this thread finds instead of the real one; what it writes takes it.
-        pub(crate) static FREE: Cell<Option<u64>> = const { Cell::new(None) };
+        pub static FREE: Cell<Option<u64>> = const { Cell::new(None) };
     }
 
     pub(super) fn wrote(bytes: u64) {
         FREE.set(FREE.get().map(|free| free.saturating_sub(bytes)));
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::simulated::FREE;
+    use super::*;
 
     /// The limit holds to the byte, also when something else fills the disk between two looks.
     #[test]

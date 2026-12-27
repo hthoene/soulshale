@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
+use soulshale_platform::disk_space::{DiskSpace, KEEP_FREE};
 use soulshale_protocol::types::Uuid;
 
 use crate::config::{Action, OnDemand, Worlds as Settings};
@@ -47,9 +48,13 @@ pub(crate) struct Target {
     pub(crate) settings: Arc<OnDemand>,
 }
 
-/// The folder of a new world, made once by the first connection that needs it: `true` once
-/// it is there.
-type Making = Arc<tokio::sync::OnceCell<bool>>;
+/// The folder of a new world, made once by the first connection that needs it: `Ok` once it is
+/// there, else why it is not, for the player.
+type Making = Arc<tokio::sync::OnceCell<Result<(), &'static str>>>;
+
+const NOT_CREATED: &str = "the world could not be created, please try again later";
+const NO_SPACE: &str = "the world could not be created: the server has too little disk space. \
+                        Please tell an admin";
 
 /// A world's state in memory besides what is saved.
 #[derive(Debug, Clone, Copy)]
@@ -445,7 +450,7 @@ impl Worlds {
                 async move {
                     tokio::task::spawn_blocking(move || make_folder(template.as_deref(), &dir))
                         .await
-                        .unwrap_or(false)
+                        .unwrap_or(Err(NOT_CREATED))
                 }
             })
             .await;
@@ -455,17 +460,17 @@ impl Worlds {
             .making
             .get(&owner)
             .is_some_and(|m| Arc::ptr_eq(m, &making));
-        if made {
+        let Err(why) = made else {
             if current {
                 state.making.remove(&owner);
             }
             return Ok(());
-        }
+        };
         if current {
             // The next connection tries again.
             state.making.insert(owner, Making::default());
         }
-        Err("the world could not be created, please try again later".to_owned())
+        Err(why.to_owned())
     }
 
     /// Every few seconds: players on a world who are neither its owner nor invited (any
@@ -532,22 +537,30 @@ fn port_free(host: &str, port: u16) -> bool {
 }
 
 /// Makes a new world's folder from `template` (or empty); a folder that is already there is
-/// kept. `false` if it failed (a half-copied folder is removed).
-fn make_folder(template: Option<&Path>, dir: &Path) -> bool {
+/// kept. If it failed (a half-copied folder is removed), why, for the player: a copy leaves
+/// [`KEEP_FREE`] bytes of the disk to the running servers.
+fn make_folder(template: Option<&Path>, dir: &Path) -> Result<(), &'static str> {
     if dir.exists() {
-        return true;
+        return Ok(());
     }
     let made = match template {
-        Some(t) => copy_tree(t, dir),
+        // Asked for all of it first, then again while other programs fill the disk.
+        Some(t) => tree_size(t)
+            .and_then(|size| DiskSpace::new(KEEP_FREE).take(dir, size))
+            .and_then(|()| copy_tree(t, dir, &mut DiskSpace::new(KEEP_FREE))),
         None => std::fs::create_dir_all(dir),
     };
     if let Err(e) = made {
         log::warn!("Cannot create the world folder {}: {e}", dir.display());
         // A half-copied folder would be taken as the world next time.
         let _ = std::fs::remove_dir_all(dir);
-        return false;
+        return Err(if e.kind() == std::io::ErrorKind::StorageFull {
+            NO_SPACE
+        } else {
+            NOT_CREATED
+        });
     }
-    true
+    Ok(())
 }
 
 /// Deletes a world's folder: renamed first, so what a failed removal leaves behind is never
@@ -572,9 +585,25 @@ fn discard(dir: &Path) -> bool {
     true
 }
 
+/// Bytes of the files [`copy_tree`] copies from `dir`.
+fn tree_size(dir: &Path) -> std::io::Result<u64> {
+    let mut size = 0_u64;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        // Of the entry itself: a link stays a link.
+        let meta = entry.metadata()?;
+        size = size.saturating_add(if meta.is_dir() {
+            tree_size(&entry.path())?
+        } else {
+            meta.len()
+        });
+    }
+    Ok(size)
+}
+
 /// Copies the template folder into a new world's folder; symbolic links stay links (a shared
 /// data cache, for example).
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+fn copy_tree(from: &Path, to: &Path, space: &mut DiskSpace) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -586,8 +615,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
             #[cfg(not(unix))]
             std::fs::copy(entry.path(), &target)?;
         } else if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
+            copy_tree(&entry.path(), &target, space)?;
         } else {
+            space.take(&target, entry.metadata()?.len())?;
             std::fs::copy(entry.path(), &target)?;
         }
     }

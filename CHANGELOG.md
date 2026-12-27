@@ -13,6 +13,10 @@ version shows its section.
   players, a copy of a running world 1 GiB, also when something else fills the disk meanwhile.
   `/soulshale backup export`, an export over the control socket and `soulshale backup restore --to`
   leave 256 MiB free, too.
+- **A trim, a session recording and a new personal world of the proxy stop before the disk is full.**
+  They leave 256 MiB free and say why they stopped. A trim keeps every chunk whose undo copy does not
+  fit, and `/trim undo` still works. What a recording has so far can be replayed. A world whose
+  template does not fit is not started, and its unfinished folder is removed.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map

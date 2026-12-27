@@ -15,7 +15,7 @@ use super::{
     BackupSettings, Format, KEEP_FREE, Readers, archive_parts, delete_unused, export, format_of,
     has_ext, list, pending, unix_now, valid_label,
 };
-use crate::disk_space::DiskSpace;
+use soulshale_platform::disk_space::DiskSpace;
 
 /// In the backup folder: a line with the label and the name of each backup made for an export.
 const NOTE: &str = "exports-running.txt";

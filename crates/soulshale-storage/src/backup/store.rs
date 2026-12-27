@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{BackupSettings, Files, Root, Source};
-use crate::disk_space::DiskSpace;
 use crate::journal::HeldFiles;
+use soulshale_platform::disk_space::DiskSpace;
 
 /// The folder of the objects in the backup folder.
 pub const OBJECTS: &str = "objects";

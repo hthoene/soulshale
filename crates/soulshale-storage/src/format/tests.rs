@@ -55,6 +55,7 @@ fn settings(backup: Option<PathBuf>) -> ConvertSettings {
         backup,
         light: None,
         old_chunks: crate::OldChunks::default(),
+        keep_free: 0,
     }
 }
 

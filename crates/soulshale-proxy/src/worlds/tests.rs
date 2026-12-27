@@ -300,3 +300,37 @@ fn old_name_invites_are_bound_on_load() {
     assert_eq!(invited.first().unwrap().uuid, Some(Uuid(2)));
     assert!(invited.iter().skip(1).all(|f| f.uuid.is_none()));
 }
+
+/// A template that does not fit is refused, before the copy or in the middle of it, and leaves
+/// neither a half-made world nor a change to the template or another world.
+#[test]
+fn a_template_copy_leaves_disk_space_free() {
+    use soulshale_platform::disk_space::{KEEP_FREE, simulated::FREE};
+    let dir = std::env::temp_dir().join(format!("soulshale-worlds-s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (template, other, new) = (dir.join("template"), dir.join("w/other"), dir.join("w/new"));
+    std::fs::create_dir_all(template.join("world")).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("level.dat"), "other").unwrap();
+    std::fs::write(template.join("a"), [1; 1000]).unwrap();
+    std::fs::write(template.join("world/b"), [2; 1000]).unwrap();
+    // The simulated disk takes what is asked for first as well: 3000 bytes end in the middle.
+    for room in [1999, 3000] {
+        FREE.set(Some(KEEP_FREE + room));
+        assert_eq!(
+            super::make_folder(Some(&template), &new),
+            Err(super::NO_SPACE)
+        );
+        assert!(FREE.get().unwrap() >= KEEP_FREE);
+        assert!(!new.exists());
+        assert_eq!(std::fs::read(other.join("level.dat")).unwrap(), b"other");
+    }
+    FREE.set(None);
+    assert_eq!(super::make_folder(Some(&template), &new), Ok(()));
+    for name in ["a", "world/b"] {
+        let read = |from: &std::path::Path| std::fs::read(from.join(name)).unwrap();
+        assert_eq!(read(&new), read(&template));
+        assert_eq!(read(&new).len(), 1000);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

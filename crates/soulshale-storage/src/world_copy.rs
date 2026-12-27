@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::time::{Duration, Instant, now};
 
-use crate::disk_space::DiskSpace;
 use crate::files;
 use crate::journal::{HeldFiles, Taken};
+use soulshale_platform::disk_space::DiskSpace;
 
 /// The folders of a dimension's chunk records, with that of the values too large for them.
 const RECORDS: [&str; 4] = ["region", "entities", "poi", "set-aside"];
@@ -364,7 +364,7 @@ mod tests {
     /// began.
     #[test]
     fn a_copy_stops_before_the_disk_is_full() {
-        use crate::disk_space::tests::FREE;
+        use soulshale_platform::disk_space::simulated::FREE;
         let dir = std::env::temp_dir().join(format!("soulshale-copy-full-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let from = dir.join("world");

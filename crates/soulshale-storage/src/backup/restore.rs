@@ -15,7 +15,7 @@ use zip::ZipWriter;
 
 use super::store::{self, hex};
 use super::{BEFORE_RESTORE, BackupSettings, Format, Root, format_of};
-use crate::disk_space::DiskSpace;
+use soulshale_platform::disk_space::DiskSpace;
 
 /// The file in the server folder naming the backup restored at the next start.
 pub const PENDING_RESTORE: &str = "restore-pending.txt";

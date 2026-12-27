@@ -894,3 +894,45 @@ fn a_closed_world_keeps_its_chunks() {
     assert_eq!(World::trashed(&run), []);
     world.check_nothing_lost();
 }
+
+/// A nearly full disk stops a trim before the next region: its chunks stay in the world, nothing
+/// of it is in the undo store, and what was removed before comes back although the disk is full.
+#[test]
+fn a_trim_stops_before_the_disk_is_full() {
+    use soulshale_platform::disk_space::{KEEP_FREE, simulated::FREE};
+    let world = World::new("disk-full");
+    let plan = world.plan(&[]);
+    let run = world.start();
+    world.trim(&plan[..1], &run, 0, &Offline).unwrap();
+    let first: Vec<ChunkPos> = plan[0].1.iter().map(|&(pos, _)| pos).collect();
+    let files = soulshale_platform::fs::read_dir(&run.path).unwrap().count();
+
+    FREE.set(Some(KEEP_FREE + 100));
+    let (region, chunks) = &plan[1];
+    let positions: Vec<ChunkPos> = chunks.iter().map(|&(pos, _)| pos).collect();
+    let errors = [
+        remove_region(&world.target, RULES, (*region, chunks), &run, &Offline).unwrap_err(),
+        remove_chosen(&world.target, (*region, &positions), &run, &Offline).unwrap_err(),
+    ];
+    for e in errors {
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull);
+        assert!(e.to_string().starts_with("too little disk space"), "{e}");
+    }
+    for pos in &positions {
+        assert_eq!(world.chunk(*pos).as_ref(), Some(&world.records[pos].0));
+    }
+    let left = soulshale_platform::fs::read_dir(&run.path).unwrap().count();
+    assert_eq!(left, files);
+    world.check_nothing_lost();
+
+    // A compaction does not fit either: the file stays as it is.
+    let compacted = world.target.store.compact(Stream::Chunk, *region);
+    assert_eq!(compacted.unwrap_err().kind(), io::ErrorKind::StorageFull);
+    assert_eq!(FREE.get(), Some(KEEP_FREE + 100));
+
+    assert_eq!(world.undo(&run), (first.len() as u64, 0));
+    FREE.set(None);
+    for (pos, (bytes, _)) in &world.records {
+        assert_eq!(world.chunk(*pos).as_ref(), Some(bytes), "{pos:?}");
+    }
+}

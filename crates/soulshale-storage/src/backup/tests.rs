@@ -338,7 +338,7 @@ fn a_failed_backup_leaves_no_objects() {
 /// The export of one does the same.
 #[test]
 fn a_backup_stops_before_the_disk_is_full() {
-    use crate::disk_space::tests::FREE;
+    use soulshale_platform::disk_space::simulated::FREE;
     for format in [Format::Incremental, Format::Zip] {
         let root = temp("nearly-full");
         let world = root.join("world");
@@ -390,7 +390,7 @@ fn a_backup_stops_before_the_disk_is_full() {
 /// that does not fit on another disk and a restore that does not fit into a folder leave nothing.
 #[test]
 fn exports_leave_only_what_was_asked_for() {
-    use crate::disk_space::tests::FREE;
+    use soulshale_platform::disk_space::simulated::FREE;
     for format in [Format::Incremental, Format::Zip] {
         let root = temp("handed-over");
         let world = root.join("world");

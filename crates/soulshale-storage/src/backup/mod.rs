@@ -29,8 +29,8 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-use crate::disk_space::DiskSpace;
 use crate::journal::{HeldFiles, Taken};
+use soulshale_platform::disk_space::DiskSpace;
 
 pub use handing_over::{begin_export, clear_unfinished, end_export, hand_over};
 pub use reading::{OpenBackup, ReadError, Readers, StoredWorld, clear_unpacked};
@@ -299,7 +299,7 @@ const ASIDE: (&str, &str) = ("held.", ".tmp");
 
 /// Disk space that a backup and those files leave to the server, in bytes. Less than a copy of a world leaves
 /// ([`world_copy::KEEP_FREE`](crate::world_copy::KEEP_FREE)): small servers need backups too.
-pub const KEEP_FREE: u64 = 256 << 20;
+pub const KEEP_FREE: u64 = soulshale_platform::disk_space::KEEP_FREE;
 
 /// The files of a backup, listed at one moment.
 #[derive(Debug)]

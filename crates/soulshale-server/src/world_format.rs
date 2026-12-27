@@ -233,6 +233,7 @@ fn convert_settings(
         backup: backup_dir(config, dir),
         light: Some(offline_light()),
         old_chunks,
+        keep_free: 0,
     }
 }
 
