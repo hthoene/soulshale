@@ -290,6 +290,7 @@ impl Connection {
             taken_ahead: None,
             kick_ahead: None,
             waiting: false,
+            between_ticks: 0,
             packet_at: 0,
             movement: Movement::new(pos),
             chunks: PlayerChunks::new(memory_connection),

@@ -76,7 +76,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/soulshale-server/src/server.rs",
-        ".recv_timeout(Duration::from_nanos(self.next_tick - now));",
+        "(self.receiver).recv_timeout(Duration::from_nanos(until - now));",
         "between ticks a waiting thread's request reaches the server thread as a message",
     ),
     (

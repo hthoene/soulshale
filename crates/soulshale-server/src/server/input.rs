@@ -119,7 +119,7 @@ pub(in crate::server) fn visit<S: Slot, R>(
 }
 
 impl LentWorlds<'_> {
-    pub(super) fn visit_world<R>(
+    pub(in crate::server) fn visit_world<R>(
         &mut self,
         index: usize,
         f: impl FnOnce(&mut ServerWorld) -> R,
@@ -160,6 +160,8 @@ impl LentWorlds<'_> {
             self.input_part(index, outbox, ServerWorld::shared_input_rest);
             self.run_joint(index);
         }
+        // Of every world: the input of one also answers players of the others.
+        self.global.roster.players.flush_answers();
     }
 
     /// One part of world `index`'s input in the joint input phase.

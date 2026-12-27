@@ -138,7 +138,8 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   `task_flag::BETWEEN_TICKS` (Vanilla's `server.execute`, e.g. the layer's chunk futures) run
   there: the scheduler sets one pending flag and sends one `ServerMsg::PluginTasks`, the server
   drains them in its wait (worlds lent only when exclusive ones wait), and at the latest at the
-  start of the wait and before G1 when the server has no time to wait.
+  start of the wait and before G1 when the server has no time to wait. Chat, commands and tab
+  completion of players run there too, in [input rounds](README.md#one-tick-step-by-step).
 - **Server tick**: G1 (global tasks, `&mut Server`) → joint input (when
   the tick has it) → the plugins' global tasks → clocks → joins → world phase → cross-world
   hand-offs in world order → G2 (console commands, as Vanilla's after the levels; player list,

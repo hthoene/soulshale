@@ -315,6 +315,15 @@ impl Outbound {
         }
     }
 
+    /// Writes what is queued before the tick's [`Self::flush`]: the answers to the player's
+    /// input. Nothing on a connection that writes at once (before its first flush).
+    pub fn flush_answers(&self) {
+        if self.queued.load(Ordering::Relaxed) > 0 && self.flushes.deferred.load(Ordering::Relaxed)
+        {
+            self.flushes.wake();
+        }
+    }
+
     /// Queues a typed packet. Returns false if the connection is closed or overloaded.
     pub fn send<P: Packet>(&self, packet: &P) -> bool {
         let body = encode_body(packet);

@@ -172,6 +172,9 @@ pub struct Connection {
     /// `taken` holds packets of this tick that wait for the queued entity actions
     /// ([`Connection::waits_for_actions`]); [`Connection::resume_packets`] handles them.
     pub(crate) waiting: bool,
+    /// The packets handled between the ticks since the last tick took its packets
+    /// ([`Connection::handle_between_ticks`]): they count towards the next tick's.
+    pub(crate) between_ticks: usize,
     /// When the packet that is handled arrived ([`Inbound::seq`]).
     pub(crate) packet_at: u64,
     /// Movement validation and teleports.
@@ -285,6 +288,8 @@ pub(crate) mod chat_state {
         pub command_spam: TickThrottler,
         /// The latest tab completion request (Vanilla answers the latest one, one per tick).
         pub suggestion: Option<(i32, String)>,
+        /// One was answered since the last tick answered them.
+        pub suggested: bool,
         /// Requests of this tick, in packet order.
         pub requests: Vec<ChatRequest>,
     }

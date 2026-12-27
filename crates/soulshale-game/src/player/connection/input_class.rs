@@ -75,6 +75,18 @@ pub fn class_of(packet: &ServerboundPlay) -> InputClass {
     }
 }
 
+/// The classes of `packet` when it is answered between the ticks
+/// ([`answered_between_ticks`](soulshale_protocol::answered_between_ticks)), else 0. Also 0 for
+/// tab completion: its answer reads the player's own world only.
+pub fn between_ticks_class(packet: &ServerboundPlay) -> InputClass {
+    match packet {
+        ServerboundPlay::Chat(_)
+        | ServerboundPlay::ChatCommand(_)
+        | ServerboundPlay::ChatCommandSigned(_) => class_of(packet),
+        _ => 0,
+    }
+}
+
 impl Connection {
     /// Puts the first of this tick's packets of `classes` and all after it back for the next
     /// tick: such a packet came after the server decided this tick's joint input phase, and

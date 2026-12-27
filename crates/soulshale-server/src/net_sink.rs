@@ -159,6 +159,10 @@ impl PacketSink for NetSink {
         self.out.flush();
     }
 
+    fn flush_answers(&self) {
+        self.out.flush_answers();
+    }
+
     fn close(&self) {
         self.out.close();
     }

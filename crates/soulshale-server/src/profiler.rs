@@ -73,11 +73,14 @@ pub(crate) enum Phase {
     /// Not part of a tick: the chunk system's work between ticks (finished generation, light
     /// and load jobs applied, next steps started, chunks a player waits for sent at once).
     ChunksBetweenTicks,
+    /// Not part of a tick: chat, commands and tab completion between ticks, with the plugins
+    /// that hear of them.
+    InputBetweenTicks,
 }
 
 impl Phase {
     /// Every phase.
-    pub(crate) const ALL: [Phase; 19] = [
+    pub(crate) const ALL: [Phase; 20] = [
         Phase::NetworkIn,
         Phase::Plugins,
         Phase::Players,
@@ -97,6 +100,7 @@ impl Phase {
         Phase::NetworkOut,
         Phase::Saving,
         Phase::ChunksBetweenTicks,
+        Phase::InputBetweenTicks,
     ];
 
     fn index(self) -> usize {
@@ -125,6 +129,7 @@ impl Phase {
             Phase::NetworkOut => "network out (flush)",
             Phase::Saving => "saving",
             Phase::ChunksBetweenTicks => "chunk system between ticks (not in tick time)",
+            Phase::InputBetweenTicks => "chat and commands between ticks (not in tick time)",
         }
     }
 }

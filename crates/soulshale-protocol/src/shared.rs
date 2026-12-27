@@ -306,6 +306,36 @@ struct InboundState {
     position_dropped: bool,
     sender_gone: bool,
     receiver_gone: bool,
+    /// Who hears of packets answered between ticks ([`InboundReceiver::wake`]).
+    waker: Option<Waker>,
+    /// It heard of one the world has not looked for since.
+    woken: bool,
+}
+
+/// The owner of an [`inbound_queue`]'s player, and what tells it that a packet waits which is
+/// answered between ticks.
+struct Waker {
+    player: u128,
+    wake: Arc<dyn Fn(u128) + Send + Sync>,
+}
+
+impl std::fmt::Debug for Waker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Waker").field(&self.player).finish()
+    }
+}
+
+/// Whether the server answers `packet` between its ticks when it has time then: chat messages,
+/// commands and tab completion, which Vanilla does not queue for the next tick either
+/// (`tryHandleChat`, `handleCustomCommandSuggestions`).
+pub fn answered_between_ticks(packet: &ServerboundPlay) -> bool {
+    matches!(
+        packet,
+        ServerboundPlay::Chat(_)
+            | ServerboundPlay::ChatCommand(_)
+            | ServerboundPlay::ChatCommandSigned(_)
+            | ServerboundPlay::CommandSuggestion(_)
+    )
 }
 
 /// Capacity an empty queue keeps after a burst; larger ones are released.
@@ -353,7 +383,20 @@ impl InboundSender {
             {
                 queue.position_dropped = false;
             }
+            let waker = (!queue.woken && answered_between_ticks(&inbound.packet))
+                .then(|| {
+                    queue
+                        .waker
+                        .as_ref()
+                        .map(|w| (w.player, Arc::clone(&w.wake)))
+                })
+                .flatten();
+            queue.woken |= waker.is_some();
             queue.packets.push_back(inbound);
+            drop(queue);
+            if let Some((player, wake)) = waker {
+                wake(player);
+            }
             Offer::Queued
         }
     }
@@ -407,6 +450,48 @@ impl InboundReceiver {
         }
     }
 
+    /// Calls `wake` with `player`, on the network side's thread, when a packet arrives that is
+    /// answered between ticks ([`answered_between_ticks`]): once until the world looks for them.
+    pub fn wake(&self, player: u128, wake: Arc<dyn Fn(u128) + Send + Sync>) {
+        lock(&self.queue).waker = Some(Waker { player, wake });
+    }
+
+    /// Moves the waiting packets that are answered between ticks to `out` in their order, at
+    /// most `max` and none from the first on that `hold` keeps for the tick. The
+    /// acknowledgements between them come along: they belong to the messages after them.
+    pub fn take_between_ticks(
+        &self,
+        max: usize,
+        mut hold: impl FnMut(&ServerboundPlay) -> bool,
+        out: &mut Vec<Inbound>,
+    ) {
+        let mut queue = lock(&self.queue);
+        queue.woken = false;
+        if !(queue.packets.iter()).any(|i| answered_between_ticks(&i.packet)) {
+            return;
+        }
+        let mut left = max;
+        let packets = std::mem::take(&mut queue.packets);
+        queue.packets = packets
+            .into_iter()
+            .filter_map(|inbound| {
+                let packet = &inbound.packet;
+                let wanted =
+                    answered_between_ticks(packet) || matches!(packet, ServerboundPlay::ChatAck(_));
+                if left == 0 || !wanted {
+                    return Some(inbound);
+                }
+                if hold(packet) {
+                    left = 0;
+                    return Some(inbound);
+                }
+                left = left.saturating_sub(1);
+                out.push(inbound);
+                None
+            })
+            .collect();
+    }
+
     /// The next packet, like [`std::sync::mpsc::Receiver::try_recv`].
     pub fn try_recv(&self) -> Result<Inbound, TryRecvError> {
         let mut queue = lock(&self.queue);
@@ -440,6 +525,7 @@ impl InboundReceiver {
         out: &mut Vec<Inbound>,
     ) -> Result<bool, TryRecvError> {
         let mut queue = lock(&self.queue);
+        queue.woken = false;
         let n = queue.packets.len().min(max);
         out.extend(queue.packets.drain(..n));
         if queue.packets.is_empty() && queue.packets.capacity() > IDLE_CAPACITY {

@@ -77,6 +77,8 @@ enum ServerMsg {
     /// Plugin tasks wait to run between ticks (`task_flag::BETWEEN_TICKS`), like Vanilla's
     /// `server.execute`.
     PluginTasks,
+    /// Chat, a command or tab completion waits in a player's queue ([`input_rounds`]).
+    Input,
 }
 
 enum Route {
@@ -238,6 +240,7 @@ pub struct Server {
     console_lines: VecDeque<console::ConsoleLine>,
     remote_menus: Vec<lent::RemoteMenu>,
     menu_clicks: Receiver<(u32, u128)>,
+    input_rounds: input_rounds::InputRounds,
     tick_count: u64,
     next_tick: u64,
     empty_ticks: u64,
@@ -955,6 +958,7 @@ impl Server {
         if !crate::players::list_arrival(&self.global.roster.players, &arrival, world, from) {
             return;
         }
+        self.input_rounds.listen(arrival.uuid, &arrival.inbound);
         let global = Arc::clone(&self.global);
         self.run_in_world(
             world,
@@ -1132,6 +1136,7 @@ impl Server {
             }
             return idle;
         }
+        self.input_rounds.open(clock.now(), self.next_tick);
         let task_deadline = (clock.now() + this_tick).max(self.next_tick);
         let mut may_have_delayed = true;
         while self.running {
@@ -1144,6 +1149,9 @@ impl Server {
             if now >= limit {
                 break;
             }
+            if self.run_input_round(now) {
+                continue;
+            }
             match self.receiver.try_recv() {
                 Ok(msg) => self.dispatch(msg),
                 Err(TryRecvError::Disconnected) => break,
@@ -1152,13 +1160,14 @@ impl Server {
                     if now >= self.next_tick {
                         break;
                     }
-                    let received = self
-                        .receiver
-                        .recv_timeout(Duration::from_nanos(self.next_tick - now));
+                    let until = (self.input_rounds.next()).map_or(self.next_tick, |at| at.max(now));
+                    let received = (self.receiver).recv_timeout(Duration::from_nanos(until - now));
                     idle = idle.saturating_add(clock.now().saturating_sub(now));
                     match received {
                         Ok(msg) => self.dispatch(msg),
-                        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+                        // An input round is due, or the next tick.
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
                     }
                 }
             }
@@ -1211,11 +1220,12 @@ impl Server {
             }
             ServerMsg::Arrivals => self.accept_joins(),
             ServerMsg::PluginTasks => self.run_plugin_tasks_between_ticks(),
+            ServerMsg::Input => self.input_rounds.woken(self.global.ticking.clock.now()),
         }
     }
 
     /// Runs the plugin tasks waiting to run between ticks, with every world lent to the
-    /// exclusive ones; nothing when none wait.
+    /// exclusive ones, and shows the players what they did; nothing when none wait.
     fn run_plugin_tasks_between_ticks(&mut self) {
         if !self.global.plugin.plugins.between_ticks_pending() {
             return;
@@ -1223,6 +1233,7 @@ impl Server {
         let global = Arc::clone(&self.global);
         let mut worlds = lent::LentWorlds::new(self);
         global.plugin.plugins.run_between_ticks(&mut worlds);
+        worlds.show_changes();
     }
 
     /// Runs a wake-up ([`ServerMsg::WorldWake`]); nothing when the world is unloaded.
@@ -1412,6 +1423,7 @@ mod console;
 mod functions_ahead;
 #[path = "server/idle.rs"]
 mod idle;
+mod input_rounds;
 mod measuring;
 mod save;
 mod shutdown;

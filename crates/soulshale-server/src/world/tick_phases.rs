@@ -34,9 +34,18 @@ impl ServerWorld {
             self.prepare_generator();
         }
         let plugins = ctx.global.plugin.plugins.clone();
+        let moved = std::mem::take(&mut self.noted.before_ticks);
         let positions = plugins
             .wants(soulshale_abi::events::event::PLAYERS_MOVED)
-            .then(|| self.player_positions());
+            .then(|| {
+                let mut positions = self.player_positions();
+                for (uuid, from) in moved {
+                    if let Some(at) = positions.iter_mut().find(|(player, _)| *player == uuid) {
+                        at.1 = from;
+                    }
+                }
+                positions
+            });
         self.profiling = ctx.global.diagnostics.stats.profiler.is_active();
         self.mobs.profiling = self.profiling;
         if self.profiling || self.level.timings.is_some() {
@@ -353,6 +362,7 @@ impl ServerWorld {
         let started = self.tick_network_in(ctx);
         self.tick_actions(ctx);
         self.plugin_phase_end(ctx);
+        self.flush_answers();
         started
     }
 
@@ -731,7 +741,7 @@ pub(crate) fn republish(
 
 /// The players of `now`, in its order, that are not where `before` has them: `(player, from,
 /// to)`. Who is not in `before` came during the packets and did not move.
-fn moves(
+pub(super) fn moves(
     before: &[(u128, [f64; 3])],
     now: Vec<(u128, [f64; 3])>,
 ) -> Vec<(u128, [f64; 3], [f64; 3])> {

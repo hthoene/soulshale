@@ -15,7 +15,7 @@ use super::*;
 
 /// The unchanged example, so its command stays true.
 #[path = "../../../../../examples/shop-menu/src/lib.rs"]
-mod shop_menu;
+pub(super) mod shop_menu;
 
 pub(super) const PLAYER: u128 = 0x5409;
 
@@ -51,7 +51,7 @@ pub(super) fn types(server: &mut Server, inbound: &InboundSender, command: &str)
 }
 
 /// Runs `f` with the player's level.
-fn at_player<R>(
+pub(super) fn at_player<R>(
     server: &mut Server,
     f: impl FnOnce(&mut soulshale_game::level::Level, soulshale_world::entity::EntityId) -> R,
 ) -> R {
@@ -63,7 +63,7 @@ fn at_player<R>(
 }
 
 /// The window of the player's open menu.
-fn window(server: &mut Server) -> Option<i32> {
+pub(super) fn window(server: &mut Server) -> Option<i32> {
     at_player(server, |level, id| {
         let inventory = &level.entities.player(id).unwrap().inventory;
         inventory

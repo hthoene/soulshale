@@ -1056,6 +1056,8 @@ mod respawn_points;
 #[path = "extra_worlds_tests/world_init.rs"]
 mod world_init;
 
+#[path = "extra_worlds_tests/input_rounds.rs"]
+mod input_rounds;
 #[path = "extra_worlds_tests/leaving_worlds.rs"]
 pub(super) mod leaving_worlds;
 #[path = "extra_worlds_tests/remote_menus.rs"]

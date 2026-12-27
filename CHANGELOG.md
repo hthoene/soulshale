@@ -5,6 +5,11 @@ version shows its section.
 
 ## Unreleased
 
+- **Chat, commands and tab completion answer faster.** They no longer wait for the next tick (up to
+  50 ms) but run as soon as the server has a moment, as in Vanilla and on Paper. The answer to a
+  click also goes out earlier: right after the server handled it, not at the end of the tick. For
+  plugin developers: commands and chat events can now run between two ticks, on the same thread as
+  before. More in [Commands and permissions](docs/plugins-commands.md).
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
   counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
   now never gets the number of a map that exists, even if the counter is missing, damaged or too low.

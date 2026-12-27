@@ -630,6 +630,13 @@ impl PlayerList {
         })
     }
 
+    /// Writes what waits for the online players ([`PacketSink::flush_answers`]).
+    pub fn flush_answers(&self) {
+        for player in self.lock().iter() {
+            player.sink.flush_answers();
+        }
+    }
+
     /// The world an online player is in.
     pub fn world_of(&self, uuid: Uuid) -> Option<WorldId> {
         self.lock().iter().find(|p| p.uuid == uuid).map(|p| p.world)

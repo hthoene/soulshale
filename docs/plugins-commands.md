@@ -39,6 +39,12 @@ load.command(
   all worlds soon. Keep the stack and its receipt, and make the call again with the same receipt,
   best in a task of the world, which can save the world itself. For a dead player it answers `false`
   (no room) everywhere: the player would lose the stack at the respawn.
+- Commands and tab completions of players, and chat, usually run between two ticks, a few
+  milliseconds after the player pressed Enter, on the thread that owns the player's world. On a busy
+  server they run at the start of the next tick. So the tick number and the world's time are still
+  those of the last tick, and several commands of a player can run in the same tick. A task
+  scheduled for the next tick runs in the tick that follows. Do not count on a click and a
+  command sent right after it to run in that order: chat and commands come first, as in Vanilla.
 - Arguments: `inv.string`, `int`, `float`, `bool`, `players`, `entities`, `block_pos`, `vec3`;
   `inv.sender()` tells who runs it (console, player, command block, entity,
   [program](#commands-for-programs)), `inv.player()` fails for anything but a player. A kind of sender that is newer than the SDK is

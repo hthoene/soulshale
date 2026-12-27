@@ -9,6 +9,7 @@ use soulshale_protocol::sets::ServerboundPlay;
 
 use soulshale_protocol::Inbound;
 
+use super::input_class::{InputClass, between_ticks_class};
 use super::{ChatContext, Connection, EntityAction, Handled, PlayerState};
 use crate::hooks::ItemUse;
 use crate::player::movement::MoveContext;
@@ -195,6 +196,7 @@ impl Connection {
         if self.taken_ahead.is_none() {
             self.put_back_waiting();
             self.taken.clear();
+            let budget = budget.saturating_sub(std::mem::take(&mut self.between_ticks));
             let before = &mut self.movement.before_moves;
             before.clear();
             if before.capacity() > 2 * TAKEN_KEEP {
@@ -236,20 +238,53 @@ impl Connection {
             if let Some(recorded) = &mut self.recorded {
                 recorded.packets.push(inbound.packet.clone());
             }
-            // `resetLastActionTime` of `tryHandleChat`, as in [`Connection::handle`].
-            let acts = match inbound.packet {
-                ServerboundPlay::ChatAck(_) => false,
-                ServerboundPlay::Chat(_) => self.chat.inbox().visibility != ChatVisibility::Hidden,
-                _ => true,
-            };
-            if acts {
-                self.last_action = soulshale_platform::time::now();
-            }
-            if let Err(kick) = self.handle_chat(inbound.packet, chat) {
-                self.kick_ahead = Some(kick);
-            }
+            self.handle_chat_now(inbound.packet, chat);
         }
         self.taken = rest;
+    }
+
+    /// A chat message, command or chat ack ahead of the tick's other packets; one that breaks
+    /// the rules kicks the player with them.
+    fn handle_chat_now(&mut self, packet: ServerboundPlay, chat: ChatContext<'_>) {
+        // `resetLastActionTime` of `tryHandleChat`, as in [`Connection::handle`].
+        let acts = match packet {
+            ServerboundPlay::ChatAck(_) => false,
+            ServerboundPlay::Chat(_) => self.chat.inbox().visibility != ChatVisibility::Hidden,
+            _ => true,
+        };
+        if acts {
+            self.last_action = soulshale_platform::time::now();
+        }
+        if let Err(kick) = self.handle_chat(packet, chat) {
+            self.kick_ahead = Some(kick);
+        }
+    }
+
+    /// [`Connection::handle_chat_ahead`] between the ticks, with the tab completion request:
+    /// only these packets leave the queue, the others wait for the next tick. `budget` counts
+    /// from one tick to the next; what is over it waits too, and so does the first packet of
+    /// `held` with those after it.
+    pub fn handle_between_ticks(&mut self, budget: usize, held: InputClass, chat: ChatContext<'_>) {
+        if self.kick_ahead.is_some() {
+            return;
+        }
+        let mut taken = Vec::new();
+        self.inbound.take_between_ticks(
+            budget.saturating_sub(self.between_ticks),
+            |packet| between_ticks_class(packet) & held != 0,
+            &mut taken,
+        );
+        self.between_ticks = self.between_ticks.saturating_add(taken.len());
+        for inbound in taken {
+            match inbound.packet {
+                ServerboundPlay::CommandSuggestion(p) => {
+                    self.chat.suggestion = Some((p.id, p.command));
+                }
+                // As in the tick: nothing after a packet that kicks is handled.
+                packet if self.kick_ahead.is_none() => self.handle_chat_now(packet, chat),
+                _ => {}
+            }
+        }
     }
 
     /// The packets of this tick that waited for the queued entity actions, once the world ran
@@ -541,6 +576,74 @@ mod tests {
             }]
         ));
         assert_eq!(conn.taken_ahead, Some(false));
+    }
+
+    /// Between the ticks only chat, commands and tab completion leave the queue, and they count
+    /// towards the packets of the next tick.
+    #[test]
+    fn packets_between_the_ticks_count_for_the_next_tick() {
+        use crate::player::input_class::ACT;
+        use soulshale_protocol::packets::play::serverbound::{ClientTickEnd, CommandSuggestion};
+        let (tx, inbound) = inbound_queue(16);
+        let woken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let wakes = std::sync::Arc::clone(&woken);
+        inbound.wake(
+            7,
+            std::sync::Arc::new(move |player| wakes.lock().unwrap().push(player)),
+        );
+        let settings = ChatSettings::default();
+        let mut conn = Connection::new(
+            std::sync::Arc::new(crate::player::NoSink),
+            inbound,
+            soulshale_base::Vec3::ZERO,
+            true,
+            true,
+            &settings,
+            std::sync::Arc::default(),
+        );
+        let chat = ChatContext {
+            uuid: 7,
+            name: "Typist",
+            settings: &settings,
+        };
+        let end = || ServerboundPlay::ClientTickEnd(ClientTickEnd);
+        let command = |n: usize| {
+            let command = format!("say {n}");
+            ServerboundPlay::ChatCommand(ChatCommand { command })
+        };
+        let tab = ServerboundPlay::CommandSuggestion(CommandSuggestion {
+            id: 1,
+            command: "/sa".to_owned(),
+        });
+        let send = |packet| assert!(tx.try_send(Inbound { seq: 0, packet }));
+        [end(), command(1), end(), command(2), tab, command(3)]
+            .into_iter()
+            .for_each(send);
+        assert_eq!(
+            *woken.lock().unwrap(),
+            [7],
+            "one wake until the world looks"
+        );
+        conn.handle_between_ticks(4, 0, chat);
+        assert_eq!(conn.chat.requests.len(), 3);
+        assert!(conn.chat.suggestion.is_some());
+        // The limit is reached: the next one waits, though another round looks.
+        send(command(4));
+        assert_eq!(*woken.lock().unwrap(), [7, 7]);
+        conn.handle_between_ticks(4, 0, chat);
+        assert_eq!(conn.chat.requests.len(), 3);
+        conn.take_tick(5);
+        assert_eq!(conn.taken.len(), 1, "one of the five is left for the tick");
+        conn.taken_ahead = None;
+        conn.take_tick(5);
+        assert_eq!(conn.taken.len(), 2, "the count starts again");
+        // What plugins listen to waits for the tick, with the commands after it.
+        send(command(5));
+        conn.handle_between_ticks(4, ACT, chat);
+        assert_eq!(conn.chat.requests.len(), 3);
+        conn.taken_ahead = None;
+        conn.take_tick(5);
+        assert_eq!(conn.taken.len(), 1);
     }
 
     /// Packets that came after the server decided the tick's joint input phase: the first that

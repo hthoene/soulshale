@@ -22,13 +22,44 @@ pub fn answer_suggestions(
     let pending: Vec<(EntityId, i32, String)> = entities
         .all_players_mut()
         .filter_map(|(id, p)| {
-            p.connection
-                .chat
-                .suggestion
-                .take()
-                .map(|(rid, cmd)| (id, rid, cmd))
+            let chat = &mut p.connection.chat;
+            let asked = chat.suggestion.take();
+            chat.suggested = asked.is_some();
+            asked.map(|(rid, cmd)| (id, rid, cmd))
         })
         .collect();
+    answer(entities, global, frame, world, pending);
+}
+
+/// [`answer_suggestions`] for the player `id` between the ticks: nothing when it got an answer
+/// since the last tick, so there is still one per tick; the tick answers then.
+pub fn answer_suggestion_between_ticks(
+    entities: &mut Entities,
+    global: &Parts<'_>,
+    frame: &dyn crate::CommandFrame,
+    world: WorldId,
+    id: EntityId,
+) {
+    let Some(player) = entities.player_mut(id) else {
+        return;
+    };
+    let chat = &mut player.connection.chat;
+    if !chat.suggested
+        && let Some((request, line)) = chat.suggestion.take()
+    {
+        chat.suggested = true;
+        answer(entities, global, frame, world, vec![(id, request, line)]);
+    }
+}
+
+/// Answers these requests of the players of `world`.
+fn answer(
+    entities: &mut Entities,
+    global: &Parts<'_>,
+    frame: &dyn crate::CommandFrame,
+    world: WorldId,
+    pending: Vec<(EntityId, i32, String)>,
+) {
     if pending.is_empty() {
         return;
     }
@@ -46,6 +77,9 @@ pub fn answer_suggestions(
                 let found =
                     found.unwrap_or_else(|| global.systems.commands().suggest(&line, &source));
                 answer_suggestion(&global, &source, request, &line, found);
+                if let SourceKind::Player { sink, .. } = &source.kind {
+                    sink.flush_answers();
+                }
             };
             frame.run_in_background(Box::new(job));
             continue;

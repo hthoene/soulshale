@@ -31,6 +31,12 @@ impl Carried {
         self.0.len()
     }
 
+    /// Whom teleports of their vehicles took along since `mark`.
+    pub fn since(&self, mark: usize) -> impl Iterator<Item = EntityId> + '_ {
+        let steps = self.0.get(mark..).unwrap_or_default().iter();
+        steps.filter(|(_, way)| way.is_some()).map(|&(id, _)| id)
+    }
+
     /// Takes all: for each player where its first one took it from and its last one to, of all
     /// and of those since `mark`.
     pub fn take(&mut self, mark: usize) -> [FxHashMap<EntityId, (Vec3, Vec3)>; 2] {

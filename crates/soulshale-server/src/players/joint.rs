@@ -7,7 +7,8 @@ use std::collections::VecDeque;
 
 use soulshale_abi::events::event;
 use soulshale_game::level::Level;
-use soulshale_game::player::{AdminRequest, ChatRequest};
+use soulshale_game::player::input_class::InputClass;
+use soulshale_game::player::{AdminRequest, ChatContext, ChatRequest};
 use soulshale_world::entity::EntityId;
 
 use super::WorldPlayers;
@@ -114,6 +115,47 @@ impl WorldPlayers {
         if !queued {
             self.queue_joint(JointInput::Requests(uuid));
         }
+    }
+
+    /// The chat messages, commands and tab completion the player `id` of `world` sent, between
+    /// the ticks ([`soulshale_game::player::Connection::handle_between_ticks`]).
+    pub(crate) fn player_round(
+        &mut self,
+        level: &mut Level,
+        global: &Global,
+        frame: &std::sync::Arc<crate::frame::Frame>,
+        (id, world): (EntityId, crate::world::WorldId),
+        held: InputClass,
+    ) {
+        let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
+            return;
+        };
+        let Some(player) = level.entities.player_mut(id) else {
+            return;
+        };
+        let chat = ChatContext {
+            uuid,
+            name: &player.profile.name,
+            settings: &global.roster.chat,
+        };
+        (player.connection).handle_between_ticks(super::PACKETS_PER_TICK, held, chat);
+        if !player.connection.chat.requests.is_empty() {
+            self.chat_requests(level, global, frame, id, world);
+        }
+        // The next tick takes them out of the world, as those whose connection ended.
+        for (id, reason) in std::mem::take(&mut self.leaving) {
+            if let (Some(reason), Some(player)) = (reason, level.entities.player_mut(id)) {
+                player.connection.kick_next_tick(reason);
+            }
+        }
+        let entities = &mut level.entities;
+        crate::commands::answer_suggestion_between_ticks(
+            entities,
+            &global.parts(),
+            &**frame,
+            world,
+            id,
+        );
     }
 
     /// The player `id` leaves. Where a plugin listens to its quit event, that event runs in the

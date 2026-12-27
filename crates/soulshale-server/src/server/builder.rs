@@ -1224,6 +1224,7 @@ impl Server {
         let _ = global.plugin.item_stacks.containers.clicks.set(clicks);
         let mut server = Server {
             menu_clicks,
+            input_rounds: super::input_rounds::InputRounds::new(sender.clone()),
             backup_due: super::backup_due::BackupDue::new(&parts.dir),
             dir: parts.dir,
             config: parts.config,

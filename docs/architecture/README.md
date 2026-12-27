@@ -291,10 +291,31 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    damage of its entity phase, and other worlds are reached as from there. The same goes for the
    chunk and entity load and unload events of a step that enters another chunk: they are those of
    the chunk source.
+   When a world's input is done, what it answered the players is written at once
+   (`ServerWorld::flush_answers`); all other packets go out with the write at the end of the tick.
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket
    run as global tasks in step 2, as Vanilla runs them as server tasks between the ticks.
+
+**Input rounds between ticks** (`server/input_rounds.rs`, `world/input_rounds.rs`): chat,
+commands and tab completion do not wait for the next tick, as in Vanilla (`tryHandleChat`). A round
+is the start of the next tick's input, run earlier: the same handlers on the same owner, in the
+same order for each player, with the clocks of the last tick. All other packets stay in the players'
+queues for the tick.
+
+- The network thread that queues such a packet notes the player and wakes the server once
+  (`ServerMsg::Input`); moves and clicks wake nobody, so without chat a round costs nothing.
+- A round takes the noted players only. If a plugin listens to their input, it runs on the server
+  thread with every world lent, as the joint input phase; else on the owner of each world.
+- Rounds use free time only: at least 5 ms apart, none in the last 2 ms before a tick, none while
+  sprinting, paused, stopping, during a plugin reload or a session recording. What finds no time is
+  the first thing in the next tick.
+- Limits count per tick, not per round: the packets of a player, the chat and command spam
+  counters, one tab completion. A kick decided in a round removes the player in the next tick.
+- Plugin tasks with `task_flag::BETWEEN_TICKS` that a handler schedules in a round or in the joint
+  input phase run right after its input. A layer runs its commands that way: they see every world and
+  their answer goes out with the round's.
 
 One world tick (`ServerWorld::tick`, the phases in `soulshale-server/src/world/tick_phases.rs`),
 on the world's owner thread:

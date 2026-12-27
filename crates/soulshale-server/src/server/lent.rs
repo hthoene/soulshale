@@ -102,6 +102,19 @@ pub(crate) struct LentWorlds<'a> {
 }
 
 impl<'a> LentWorlds<'a> {
+    /// What tasks changed between the ticks reaches the players at once
+    /// ([`ServerWorld::show_changes`]); nothing if no world was lent.
+    pub(super) fn show_changes(&mut self) {
+        if !self.lent_all {
+            return;
+        }
+        let global = Arc::clone(&self.global);
+        for index in 0..global.world.dimensions.len() {
+            self.visit_world(index, |w| w.show_changes(&global));
+        }
+        global.roster.players.flush_answers();
+    }
+
     pub(crate) fn new(server: &'a mut Server) -> LentWorlds<'a> {
         let global = Arc::clone(&server.global);
         let owned = match &server.worlds {

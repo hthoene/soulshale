@@ -43,7 +43,7 @@ pub mod select;
 pub mod slot_source;
 pub mod suggest;
 mod summon_load;
-pub use suggest::answer_suggestions;
+pub use suggest::{answer_suggestion_between_ticks, answer_suggestions};
 pub mod soulshale_help;
 pub mod sound;
 pub mod source;

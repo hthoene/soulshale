@@ -93,6 +93,9 @@ pub trait PacketSink: Send + Sync {
     /// Writes what is queued. The world calls this once per tick after the tick's packets;
     /// a sink may hold packets back until then (one write per tick). The default does nothing.
     fn flush(&self) {}
+    /// Writes what is queued before the tick's end: the answers to the player's input. The
+    /// default does nothing.
+    fn flush_answers(&self) {}
     /// Flushes what is queued and closes the connection.
     fn close(&self);
     /// Whether the connection is closed.

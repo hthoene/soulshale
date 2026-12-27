@@ -57,11 +57,12 @@ mod fake_players;
 pub(crate) mod idle;
 pub(crate) use idle::LentOthers;
 mod initial_spawn;
+mod input_rounds;
 mod joining;
 mod joint_input;
 pub(crate) use joint_input::{
-    clear_shared_input, decide_shared_input, hears_input_in_step, joint_classes,
-    wait_for_joint_input,
+    clear_shared_input, decide_shared_input, heard_between_ticks, hears_input_in_step,
+    joint_classes, wait_for_joint_input,
 };
 mod lead;
 mod night_skip;

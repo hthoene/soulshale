@@ -16,6 +16,7 @@ impl Server {
     /// runs the tasks before the tick is held, as held ticks run them. Returns the cross-world
     /// work the input queued, for the world phase.
     pub(super) fn input_and_plugin_tasks(&mut self, input: bool) -> Vec<Vec<(WorldId, WorldTask)>> {
+        self.input_rounds.close();
         let global = Arc::clone(&self.global);
         let tick = self.tick_count;
         let mut outboxes = self.new_outboxes();
@@ -29,6 +30,9 @@ impl Server {
             let mut worlds = LentWorlds::new(self);
             if joint > 0 {
                 worlds.input(&mut outboxes, joint);
+                // What a packet's handler queued for between the ticks comes before the tasks of
+                // this tick, as the packet did.
+                global.plugin.plugins.run_between_ticks(&mut worlds);
             }
             if global
                 .plugin

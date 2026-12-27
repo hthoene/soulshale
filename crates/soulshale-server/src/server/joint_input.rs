@@ -16,7 +16,7 @@ use crate::plugins::asked_kicks::AskedKick;
 
 impl LentWorlds<'_> {
     /// Runs what world `index` queued for the server's part of the joint input phase.
-    pub(super) fn run_joint(&mut self, index: usize) {
+    pub(in crate::server) fn run_joint(&mut self, index: usize) {
         while let Some(input) = self
             .visit_world(index, crate::world::ServerWorld::take_joint)
             .flatten()
@@ -33,7 +33,7 @@ impl LentWorlds<'_> {
     }
 
     /// The world the player `uuid` is in.
-    fn world_holding(&mut self, uuid: u128) -> Option<usize> {
+    pub(in crate::server) fn world_holding(&mut self, uuid: u128) -> Option<usize> {
         let listed = self
             .global
             .roster

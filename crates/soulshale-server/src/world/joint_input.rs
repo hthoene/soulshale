@@ -128,6 +128,14 @@ pub(crate) fn decide_shared_input(global: &Global) -> usize {
     last.map_or(0, |world| world.index() + 1)
 }
 
+/// The packets answered between the ticks that need every world lent there, because plugins listen
+/// to an event they can fire (`server/input_rounds.rs`).
+pub(crate) fn heard_between_ticks(global: &Global) -> InputClass {
+    let plugins = &global.plugin.plugins;
+    listened_classes(|kind| plugins.wants(kind), || plugins.wanted_kinds())
+        & (input_class::CHAT | input_class::ACT | input_class::ALWAYS)
+}
+
 /// Whether plugins listen to an event of a join: players are placed in the joint input phase only,
 /// where the handlers reach every world without waiting for its tick.
 pub(super) fn joins_in_joint_phase(global: &Global) -> bool {

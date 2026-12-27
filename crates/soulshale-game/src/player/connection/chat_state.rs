@@ -18,6 +18,7 @@ impl PlayerChatState {
             chat_spam: TickThrottler::new(20, settings.chat_spam_threshold),
             command_spam: TickThrottler::new(20, settings.command_spam_threshold),
             suggestion: None,
+            suggested: false,
             requests: Vec::new(),
         }
     }

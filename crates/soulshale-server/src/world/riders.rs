@@ -21,6 +21,11 @@ pub(super) struct Noted {
     pub(super) carried_before: usize,
     /// After them, for `PLAYERS_CARRIED`.
     pub(super) riders: Option<Vec<Rider>>,
+    /// Where the players were whom commands moved between the ticks: from there they moved in
+    /// the next tick's `PLAYERS_MOVED`.
+    pub(super) before_ticks: Vec<(u128, [f64; 3])>,
+    /// The input round that runs (`world/input_rounds.rs`).
+    pub(super) round: Option<super::input_rounds::Round>,
     /// The room of the last `ENTITIES_MOVED`, for the next; `None` while no plugin listens.
     entities: Option<Vec<EntityMoved>>,
 }
