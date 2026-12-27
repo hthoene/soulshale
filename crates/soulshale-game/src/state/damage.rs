@@ -49,7 +49,7 @@ pub struct DamageSource {
     /// conduit). Nothing else reads it.
     pub event_block: Option<DamagingBlock>,
     /// Paper's `knownCause`: what the plugins' damage and death events add to the damage type
-    /// ([`damage_origin`](crate::hooks::codes::damage_origin)). Nothing else reads it.
+    /// ([`damage_origin`](crate::event::codes::damage_origin)). Nothing else reads it.
     pub event_origin: u32,
 }
 
@@ -98,12 +98,13 @@ impl DamageSource {
             cause_creative_player: false,
             event_damager: None,
             event_block: None,
-            event_origin: crate::hooks::codes::damage_origin::TYPE,
+            event_origin: crate::event::codes::damage_origin::TYPE,
         }
     }
 
     /// The same source, whose events tell its `origin`
-    /// ([`damage_origin`](crate::hooks::codes::damage_origin)).
+    /// ([`damage_origin`](crate::event::codes::damage_origin)).
+    #[must_use]
     pub fn from_origin(self, origin: u32) -> DamageSource {
         DamageSource {
             event_origin: origin,
