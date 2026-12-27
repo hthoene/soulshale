@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -528,7 +528,7 @@ const SCENARIOS: &[Scenario] = &[
 struct Ctx<'a> {
     host: String,
     root: &'a Path,
-    bin_dir: std::path::PathBuf,
+    bin_dir: PathBuf,
     /// Version strings from the status pings.
     versions: BTreeMap<String, String>,
     /// The reference servers' jars (`soulshale-bench jar`): file name, channel, version.
@@ -608,7 +608,7 @@ fn checkout_revision(root: &Path) -> Result<(String, String, bool)> {
 
 fn probe_references(ctx: &mut Ctx, scenarios: &[&Scenario]) -> Result<()> {
     check_references(ctx, &["paper", "vanilla"])?;
-    prepare(ctx, scenarios, true)?;
+    prepare(ctx, scenarios, true, None)?;
     let ping = measure::fresh_start(ctx, "velocity", loadtest::Target::Velocity, None);
     let proxy = bench_cmd(&ctx.host, &["stop", "velocity"]);
     let backend = bench_cmd(&ctx.host, &["stop", "soulshale"]);
@@ -625,6 +625,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
     let mut only_servers: Option<Vec<String>> = None;
     let mut publish = false;
     let mut deploy = true;
+    let mut binary: Option<PathBuf> = None;
     let mut repeat = 1;
     let mut profile = loadtest::LIMITS.to_owned();
     let mut it = args.iter();
@@ -641,6 +642,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
             }
             "--publish" => publish = true,
             "--no-deploy" => deploy = false,
+            "--binary" => binary = Some(it.next().ok_or("--binary needs a file")?.into()),
             "--repeat" => {
                 repeat = it
                     .next()
@@ -662,6 +664,11 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         .filter(|s| names.contains(&s.name))
         .collect();
 
+    if binary.is_some() && (publish || names.iter().any(|n| ["pregen", "proxy"].contains(n))) {
+        return Err(
+            "--binary measures another server: not with --publish, pregen or proxy".to_owned(),
+        );
+    }
     let (commit, code_commit, dirty) = checkout_revision(root)?;
     if publish && profile != loadtest::LIMITS {
         return Err(format!(
@@ -695,7 +702,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
     }
     let servers = measured(&scenarios, only_servers.as_deref());
     check_references(&mut ctx, &servers)?;
-    prepare(&ctx, &scenarios, deploy)?;
+    prepare(&ctx, &scenarios, deploy, binary.as_deref())?;
     software::read_soulshale(&mut ctx, &servers);
 
     let record = !dirty && std::env::var_os("SOULSHALE_DIAGNOSE").is_none();
@@ -715,7 +722,9 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         for server in run {
             println!("== {} on {}", scenario.name, server);
             let mut result = measure(&mut ctx, scenario, server, repeat);
-            if let Some(software) = software::software(&ctx, server) {
+            if let Some(software) =
+                software::software(&ctx, server, matches!(scenario.kind, Kind::Pregen))
+            {
                 result["software"] = software;
             }
             if record {
@@ -1288,7 +1297,7 @@ fn environment(ctx: &Ctx) -> Value {
         ),
         "settings": "seed -578941029922802438, normal world, peaceful, view distance 10, simulation distance 10, offline mode, pause-when-empty off, a new world per scenario",
         "servers": {
-            "soulshale": format!("Soulshale dev {}, release-fast build, rule profile vanilla (game behaviour like Vanilla)", ctx.versions.get("soulshale").map_or("", String::as_str)),
+            "soulshale": format!("Soulshale dev {}, release-fast build with the memory allocator of the releases, rule profile vanilla (game behaviour like Vanilla)", ctx.versions.get("soulshale").map_or("", String::as_str)),
             "soulshale-paper": "the same Soulshale build with the rule profile balanced (faster than Vanilla without changes players notice: activation range, spawning and the like)",
             "paper": software::paper_text(ctx.jars.get("paper").unwrap_or(&Value::Null), ctx.versions.get("paper").map(String::as_str), heap),
             "vanilla": software::vanilla_text(ctx.jars.get("vanilla").unwrap_or(&Value::Null), ctx.versions.get("vanilla").map(String::as_str), heap),

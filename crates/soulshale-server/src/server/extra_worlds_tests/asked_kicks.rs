@@ -234,6 +234,7 @@ fn plugins_hear_of_kicks_the_server_decides() {
 
     broken_rules(&mut server);
     invalid_attacks(&mut server);
+    commanded(&mut server);
 
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
@@ -364,6 +365,45 @@ fn invalid_attacks(server: &mut Server) {
     send(attack(item_at_dora(server, 99)));
     until(server, "Dora leaves", |s| !s.holds_player(WorldId(0), 4));
     assert_eq!(heard(), [(kick_cause::INVALID_ENTITY_ATTACKED, true)]);
+}
+
+/// `/kick` answers the same whether or not a plugin keeps the player, as on Paper.
+fn commanded(server: &mut Server) {
+    /// A connection that only remembers whether it was closed.
+    #[derive(Default)]
+    struct Closes(AtomicBool);
+
+    impl soulshale_game::player::PacketSink for Closes {
+        fn send_body(&self, _: Vec<u8>) -> bool {
+            true
+        }
+        fn send_shared(&self, _: &Arc<soulshale_protocol::SharedPacket>) -> bool {
+            true
+        }
+        fn close(&self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+        fn is_closed(&self) -> bool {
+            self.0.load(Ordering::Relaxed)
+        }
+        fn latency_ms(&self) -> u32 {
+            0
+        }
+    }
+
+    let connection = Arc::new(Closes::default());
+    let _erin = server.join_unread("Erin", 5, Some(connection.clone()), 2);
+    server.step_until_held(WorldId(0), 5);
+    let mut kick = |keep| {
+        KEEP.store(keep, Ordering::Relaxed);
+        let answer = super::kills::rcon(server, "kick Erin enough");
+        assert_eq!(heard(), [(kick_cause::COMMAND, true)]);
+        assert_eq!(connection.0.load(Ordering::Relaxed), !keep);
+        answer
+    };
+    // The tests run without Vanilla's language file: the answer is its key.
+    assert_eq!(kick(true), "commands.kick.success");
+    assert_eq!(kick(false), "commands.kick.success");
 }
 
 /// The network id of a new item at Dora, which falls out of reach soon.

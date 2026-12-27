@@ -1,6 +1,6 @@
 //! The Markdown report with its charts.
 
-use super::earlier::{method_change, method_of};
+use super::earlier::{Way, method_change, method_of};
 use super::{
     BASE_RUNS, Change, NOISE, RESULTS, SCENARIOS, baseline, changes, comparison_base,
     current_baseline, first_join, servers, unreliable, unreliable_result,
@@ -84,6 +84,21 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
             } else {
                 baseline(first)
             },
+        );
+    }
+    if let Some((first, _)) = current
+        .iter()
+        .zip(current.iter().skip(1))
+        .map(|(before, first)| (first, before))
+        .find(|(first, before)| first["allocator"] == "jemalloc" && before["allocator"].is_null())
+    {
+        let _ = write!(
+            s,
+            "Since {}, Soulshale is measured with the memory allocator of its releases, so \
+             its numbers are not compared with earlier ones.\n\n",
+            pretty_date(first["date"].as_str().unwrap_or("?"))
+                .get(..10)
+                .unwrap_or("?"),
         );
     }
     changes_section(&mut s, latest, history);
@@ -262,9 +277,9 @@ fn summary_table(s: &mut String, ordered: &[(&str, &Value)], columns: &[&str], c
                 .iter()
                 .rev()
                 .filter(|h| {
-                    h["date"]
-                        .as_str()
-                        .is_some_and(|d| d < date && method_change(name, c, d, date).is_none())
+                    h["date"].as_str().is_some_and(|d| d < date)
+                        && method_change(name, c, Way::of_entry(h), Way::of_result(r, date))
+                            .is_none()
                 })
                 .filter(|h| !unreliable(h, name, c))
                 .filter_map(|h| h["headline"][*name][*c].as_f64())
@@ -945,8 +960,8 @@ fn history_chart(name: &str, sc: &Value, history: &[Value]) -> String {
         .iter()
         .filter(|h| h["headline"][name][*first].is_number())
         .filter(|h| {
-            let date = |v: &Value| v["date"].as_str().unwrap_or("").to_owned();
-            method_change(name, first, &date(h), &date(sc)).is_none()
+            let now = Way::of_result(&sc["results"][*first], sc["date"].as_str().unwrap_or(""));
+            method_change(name, first, Way::of_entry(h), now).is_none()
         })
         .collect();
     let runs = &runs[runs.len().saturating_sub(30)..];

@@ -42,6 +42,13 @@ tikv-jemallocator = "0.6"
 [target.'cfg(all(target_env = "musl", not(target_arch = "x86_64")))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }
 
+[target.'cfg(all(unix, target_arch = "x86_64"))'.dependencies]
+tikv-jemallocator = { version = "0.6", optional = true }
+
+[features]
+# The allocator of the static build in a glibc build, for measurements (x86-64 only).
+release-allocator = ["dep:tikv-jemallocator"]
+
 [dev-dependencies]
 # A simulated full disk.
 soulshale-platform = { workspace = true, features = ["fault-injection"] }

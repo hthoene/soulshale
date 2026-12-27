@@ -1130,10 +1130,11 @@ pub fn kick(
     let global = env.global;
     for target in targets {
         if let Some((sink, _)) = global.roster.players.connection(Uuid(target.uuid)) {
-            match ask_kick(env, target.world, target.uuid, reason, kick_cause::COMMAND) {
-                Some(reason) => sink.kick(reason),
-                // A plugin kept the player (Bukkit's cancelled `PlayerKickEvent`).
-                None => continue,
+            // A cancelled `PlayerKickEvent` keeps the player; the answer is the same, as on Paper.
+            if let Some(reason) =
+                ask_kick(env, target.world, target.uuid, reason, kick_cause::COMMAND)
+            {
+                sink.kick(reason);
             }
         }
         source.send_success(

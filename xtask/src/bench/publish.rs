@@ -1,6 +1,6 @@
 //! Publishing results and finding changes against the history.
 
-use super::earlier::method_change;
+use super::earlier::{Way, method_change, run_allocator};
 use super::{
     Better, Ctx, HISTORY_MAX, REMOTE_RESULTS, RESULTS, SCENARIOS, Scenario, environment,
     highest_p99, median, num, report, servers, software, unreliable_result,
@@ -381,6 +381,9 @@ pub(super) fn publish_results(root: &Path, run: &Value) -> Result<()> {
     if let Some(b) = run["hardware"]["baseline"].as_str() {
         entry["baseline"] = json!(b);
     }
+    if let Some(allocator) = run_allocator(run) {
+        entry["allocator"] = json!(allocator);
+    }
     if !overloaded.is_empty() {
         entry["unreliable"] = json!(overloaded);
     }
@@ -482,7 +485,6 @@ pub(super) fn changes(latest: &Value, history: &[Value]) -> Vec<Change> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let date = |h: &Value| h["date"].as_str().unwrap_or("").to_owned();
     for sc_def in SCENARIOS {
         let name = sc_def.name;
         let Some(sc) = latest["scenarios"].get(name) else {
@@ -517,7 +519,10 @@ pub(super) fn changes(latest: &Value, history: &[Value]) -> Vec<Change> {
                     .iter()
                     .rev()
                     .filter(|h| !unreliable(h, name, server))
-                    .filter(|h| method_change(name, server, &date(h), &date(newest)).is_none())
+                    .filter(|h| {
+                        let (h, newest) = (Way::of_entry(h), Way::of_entry(newest));
+                        method_change(name, server, h, newest).is_none()
+                    })
                     .filter_map(|h| value_in(h, key))
                     .take(10)
                     .collect();

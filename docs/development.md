@@ -232,10 +232,11 @@ with `cargo xtask ab`. An optional second machine, `SOULSHALE_NIGHTLY_HOST`, par
 outside its reserved window. Set `SOULSHALE_AB_NOISE` and `SOULSHALE_NIGHTLY_NOISE` to
 describe the measured spread of repeated runs of the same binary on each machine.
 
-`cargo xtask ab <A> <B> --rounds 3 -- loadtest <args>` also compares RAM. Both servers use the
-allocator of the published builds (feature `release-allocator`: jemalloc on x86-64), and the
-summary names it. Runs load different amounts of chunks by chance, so its section "RAM at equal
-loaded chunks" shows the change three ways, each with its 95 % interval:
+`cargo xtask ab` builds both servers with the allocator of the published builds (feature
+`release-allocator`: jemalloc on x86-64), as `cargo xtask bench` and `loadtest` do, and the
+summary names it. `cargo xtask ab <A> <B> --rounds 3 -- loadtest <args>` also compares RAM. Runs
+load different amounts of chunks by chance, so its section "RAM at equal loaded chunks" shows
+the change three ways, each with its 95 % interval:
 
 | Column | Meaning |
 |---|---|

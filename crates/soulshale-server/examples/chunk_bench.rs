@@ -26,7 +26,8 @@
 //! `--areas N` generates areas of 16×16 chunks far away, apart from the world, on N threads of
 //! their own meanwhile, as plugins do (`soulshale.worldgen`, `area_generate`), and reports how
 //! many chunks they made.
-//! Output is one JSON object per phase on stdout.
+//! Output is one JSON object per phase on stdout. The feature `release-allocator` measures with the
+//! allocator of the published builds.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -50,6 +51,15 @@ use soulshale_server::{Compute, ComputePool};
 use soulshale_world::area::ChunkArea;
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, Executor, FULL_LEVEL};
 use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator};
+
+#[cfg(all(feature = "release-allocator", unix, target_arch = "x86_64"))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+/// jemalloc's options of the server (`crates/soulshale/src/alloc.rs`).
+#[cfg(all(feature = "release-allocator", unix, target_arch = "x86_64"))]
+#[unsafe(export_name = "_rjem_malloc_conf")]
+static JEMALLOC_CONF: &u8 = &b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0\0"[0];
 
 /// CPU nanoseconds and calls per status (index = `ChunkStatus::index`), plus load and save.
 #[derive(Default)]

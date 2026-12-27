@@ -11,6 +11,7 @@ use crate::loadtest::{
 };
 use serde_json::{Value, json};
 use servers::target_of;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -298,21 +299,40 @@ pub(super) fn unreliable_result(r: &Value) -> bool {
     r["load"]["unreliable"] == true || r["repeats"]["noisy"] == true
 }
 
-/// Builds and installs what the scenarios need.
-pub(super) fn prepare(ctx: &Ctx, scenarios: &[&Scenario], deploy: bool) -> Result<()> {
+/// Builds and installs what the scenarios need; `binary`: this server instead of the checkout's.
+pub(super) fn prepare(
+    ctx: &Ctx,
+    scenarios: &[&Scenario],
+    deploy: bool,
+    binary: Option<&Path>,
+) -> Result<()> {
+    let own = deploy && binary.is_none();
     let mut build = vec!["-p", "loadbot"];
     let mut programs = vec!["loadbot"];
-    if deploy {
-        build.extend(["-p", "soulshale", "-p", "soulshale-proxy"]);
+    if own {
+        build.extend(loadtest::SERVER_BUILD);
+        build.extend([
+            "-p",
+            "soulshale-proxy",
+            "--features",
+            "soulshale-proxy/release-allocator",
+        ]);
         programs.extend(["soulshale", "soulshale-proxy"]);
     }
     crate::devenv::build_programs(ctx.root, "release-fast", &build, &programs)?;
     install(&ctx.host, "loadbot", &ctx.bin_dir.join("loadbot"))?;
-    if deploy && scenarios.iter().any(|s| matches!(s.kind, Kind::Pregen)) {
+    if own && scenarios.iter().any(|s| matches!(s.kind, Kind::Pregen)) {
         crate::devenv::build_programs(
             ctx.root,
             "release-fast",
-            &["-p", "soulshale-server", "--example", "chunk_bench"],
+            &[
+                "-p",
+                "soulshale-server",
+                "--features",
+                "release-allocator",
+                "--example",
+                "chunk_bench",
+            ],
             &["examples/chunk_bench"],
         )?;
         install(
@@ -324,12 +344,14 @@ pub(super) fn prepare(ctx: &Ctx, scenarios: &[&Scenario], deploy: bool) -> Resul
     if !deploy {
         return Ok(());
     }
-    install(
-        &ctx.host,
-        "soulshale-proxy",
-        &ctx.bin_dir.join("soulshale-proxy"),
-    )?;
-    let binary = ctx.bin_dir.join("soulshale");
+    if own {
+        install(
+            &ctx.host,
+            "soulshale-proxy",
+            &ctx.bin_dir.join("soulshale-proxy"),
+        )?;
+    }
+    let binary = binary.map_or_else(|| ctx.bin_dir.join("soulshale"), Path::to_path_buf);
     let file = std::fs::File::open(&binary).map_err(|e| format!("{}: {e}", binary.display()))?;
     crate::devenv::run(
         Command::new("ssh")

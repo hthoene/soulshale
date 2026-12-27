@@ -282,7 +282,8 @@
 # call (`server/extra_worlds_tests/waiting_joins.rs`).
 # 25: + a test plugin that hosts a busy child (`server/extra_worlds_tests/busy_commands_tests.rs`):
 # the raw `hosting.add_child` and `commands.register`, and the C functions of both ends.
-"crates/soulshale-server" = 25
+# 26: + the allocator setting jemalloc reads by symbol name, in the chunk benchmark.
+"crates/soulshale-server" = 26
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

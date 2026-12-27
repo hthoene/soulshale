@@ -485,7 +485,7 @@ pub const USAGE: &str = "usage:
       it, or the memory the server holds itself (its
       cgroup's anon + shmem) went above --max-owned-mib; the smallest machines: --small --memory-mib 128
       --expect-view-distance 4.
-  cargo xtask bench all|<scenario>... [--servers <server,...>] [--publish] [--no-deploy]
+  cargo xtask bench all|<scenario>... [--servers <server,...>] [--publish] [--no-deploy | --binary <file>]
                                      [--limits 4c8g|1c1g] [--repeat <n>]
       Benchmark suite (`bench list` shows the scenarios): every scenario against Soulshale
       (soulshale@30901, deployed from this checkout) with the vanilla and with the paper rule
@@ -500,6 +500,7 @@ pub const USAGE: &str = "usage:
       benchmarks/results/ (latest.json, history.json, runs/<time>.json) and regenerates
       benchmarks/README.md with regressions and improvements against the previous run.
       --servers limits the run to these servers; --no-deploy uses the binaries installed there.
+      --binary <file> measures that server instead of the checkout's (e.g. an older release).
       --limits runs every scenario under that hardware profile instead (e.g. 1c1g for the weak
       hardware numbers of startup, redstone, mobs, flight); such runs cannot be published.
       Every server runs under the same fixed hardware profile (4c8g; the weak scenario 1c1g),
@@ -521,7 +522,7 @@ pub const USAGE: &str = "usage:
       (SOULSHALE_AB_HOST, SOULSHALE_NIGHTLY_HOST outside its reserved window,
       or just the machine selected by --host). A and B always run on the
       same machine; the summary names it and its noise (A/A spread). <A> and <B> are git
-      revisions (built with release-fast, for a loadtest with the published allocator
+      revisions (built with release-fast and the published allocator
       (release-allocator), in the worktree target/ab/tree on the build box through
       buildbox-run, here when the box is not available, or taken from soulshale-bin, the
       machine's store of finished programs, where it exists; cached per commit in target/ab/bin) or

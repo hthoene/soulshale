@@ -302,13 +302,45 @@ fn parse(args: &[&str]) -> Result<Options> {
     Ok(o)
 }
 
+/// The cargo arguments of the server every measurement runs: with the allocator of the published
+/// builds, so that its memory and tick times are those of the server users run.
+pub(crate) const SERVER_BUILD: [&str; 4] = [
+    "-p",
+    "soulshale",
+    "--features",
+    "soulshale/release-allocator",
+];
+
+/// Where the server under test is on the benchmark machine.
+pub(crate) const SERVER_FILE: &str = "/opt/soulshale/30901/soulshale";
+
+/// The allocator built into a program on the benchmark machine, told by its messages: `system`
+/// when it brings none, `unknown` when the program cannot be read.
+pub(crate) fn allocator(host: &str, file: &str) -> String {
+    let out = command_output(Command::new("ssh").args([
+        host,
+        &format!(
+            "if grep -qaF '<jemalloc>' {file}; then echo jemalloc; \
+             elif grep -qaF 'mimalloc: ' {file}; then echo mimalloc; \
+             elif [ -r {file} ]; then echo system; else echo unknown; fi"
+        ),
+    ]));
+    out.map_or_else(|_| "unknown".to_owned(), |name| name.trim().to_owned())
+}
+
+/// The allocator recorded with a result or a history entry; those from before it was recorded
+/// measured builds with the system's.
+pub(crate) fn recorded_allocator(allocator: &Value) -> &str {
+    allocator.as_str().unwrap_or("system")
+}
+
 /// Builds the load bot, the server unless one is given, and the plugins that are crates; returns
 /// where they are.
 fn build_all(root: &Path, o: &Options) -> Result<PathBuf> {
     let mut build = vec!["-p", "loadbot"];
     let mut programs = vec!["loadbot".to_owned()];
     if o.deploy && o.binary.is_none() && o.targets.contains(&Target::Soulshale) {
-        build.extend(["-p", "soulshale"]);
+        build.extend(SERVER_BUILD);
         programs.push("soulshale".to_owned());
     }
     let packages = o
@@ -410,6 +442,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
             "max_players_under_50ms": max_players_under(&steps, 50.0, hw["bots"]["cpus"].as_f64()),
             "steps": steps,
         });
+        if target == Target::Soulshale {
+            run["allocator"] = json!(allocator(&host, SERVER_FILE));
+        }
         if load["unreliable"] == true {
             println!(
                 "   host overloaded during the run (load {} on {} CPUs): unreliable",
@@ -1192,6 +1227,7 @@ fn gate(host: &str, run: &Value, planned: &[(u64, String)]) -> Result<Vec<String
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter(|h| h["settings"] == run["settings"])
+        .filter(|h| recorded_allocator(&h["allocator"]) == recorded_allocator(&run["allocator"]))
         // Only runs on the same hardware with the same limits, measured on a quiet host.
         .filter(|h| {
             h["hardware"]["baseline"] == run["hardware"]["baseline"]
@@ -1205,7 +1241,7 @@ fn gate(host: &str, run: &Value, planned: &[(u64, String)]) -> Result<Vec<String
     }
     if history.is_empty() {
         return Err(format!(
-            "no earlier reliable {server} run with these settings, hardware and limits to \
+            "no earlier reliable {server} run with these settings, hardware, limits and allocator to \
              compare with (a clean run is kept as the baseline for the next one)"
         ));
     }

@@ -694,6 +694,8 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   rolled back.
 - **Plugins that save player data on their own threads, such as HuskSync, no longer skip a save**
   because the server was busy with that player at that moment.
+- **`/kick` answers as on Paper when a plugin keeps the player:** it says "Kicked …" then, too.
+  Before, it said nothing. The player still stays.
 
 ## 0.1.0-beta.40
 

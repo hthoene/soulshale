@@ -1,7 +1,7 @@
 //! The publish gate of the nightly series (#762): whether a finished run is normal enough to be
 //! published without anyone looking at it. Thresholds in `benchmarks/gate.toml`.
 
-use super::earlier::{Earlier, SpanLimits, keyed, method_change, step_value};
+use super::earlier::{Earlier, SpanLimits, Way, keyed, method_change, step_value, without_values};
 use super::{
     BASE_RUNS, Better, RESULTS, SCENARIOS, baseline, comparison_base, judged, metrics_of,
     storm_invalid,
@@ -441,7 +441,7 @@ fn check(
 }
 
 /// The base of a result whose published values (`old`) were measured with another method: `old`
-/// with the headline of the earlier runs with the method of this one, `None` when the method is
+/// without its values, with the headline of the earlier runs with the method of this one, `None` when the method is
 /// the same. Without enough of them the first run of the method is decided by hand.
 fn other_method(
     at: (&str, &str),
@@ -453,14 +453,13 @@ fn other_method(
     if !old.is_object() {
         return None;
     }
-    let change = method_change(at.0, at.1, published, date)?;
-    let headline = earlier.base(at, &r["limits"]["profile"], date, |r| {
-        r["headline"].as_f64()
-    });
+    let way = Way::of_result(r, date);
+    let change = method_change(at.0, at.1, Way::of_result(old, published), way)?;
+    let headline = earlier.base(at, &r["limits"]["profile"], way, |r| r["headline"].as_f64());
     let why = format!(
-        "{}/{}: the measuring method changed on {}, not compared with the published run {published} \
-         from before it",
-        at.0, at.1, change.since
+        "{}/{}: the measuring method changed {change}, not compared with the published run \
+         {published} from before it",
+        at.0, at.1
     );
     if headline.is_some() {
         println!(
@@ -473,7 +472,7 @@ fn other_method(
              publish the first run of the new method by hand with a note"
         ));
     }
-    let mut base = old.clone();
+    let mut base = without_values(old);
     base["headline"] = headline.into();
     Some(base)
 }
@@ -775,7 +774,8 @@ fn chunk_steps(
             let was = old_step.and_then(|s| step_value(s, path));
             let span = if limits.span.metrics.contains(path) {
                 let profile = &r["limits"]["profile"];
-                let past = earlier.step_values((name, server), profile, date, &step, path);
+                let way = Way::of_result(r, date);
+                let past = earlier.step_values((name, server), profile, way, &step, path);
                 limits.span.of(&past, was.map(|v| (published, v)))
             } else {
                 None
@@ -905,9 +905,9 @@ fn regressions(
                         h["metrics"][name][*server][key].as_f64()
                     }
                 };
-                let other = |h: &Value| {
-                    method_change(name, server, h["date"].as_str().unwrap_or(""), date).is_some()
-                };
+                let way = Way::of_result(r, date);
+                let other =
+                    |h: &Value| method_change(name, server, Way::of_entry(h), way).is_some();
                 let (other_method, same_method): (Vec<&Value>, Vec<&Value>) = same_hardware
                     .iter()
                     .copied()
@@ -919,7 +919,7 @@ fn regressions(
                     .take(BASE_RUNS)
                     .collect();
                 let (base, runs) = if past.is_empty() && !other_method.is_empty() {
-                    let base = earlier.base((name, server), &r["limits"]["profile"], date, |r| {
+                    let base = earlier.base((name, server), &r["limits"]["profile"], way, |r| {
                         keyed(r, key, &all_metrics)
                     });
                     (base, format!("{BASE_RUNS} runs with this measuring method"))

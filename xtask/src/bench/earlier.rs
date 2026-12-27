@@ -5,6 +5,7 @@
 use super::gate::number;
 use super::{BASE_RUNS, Metric, comparison_base, median};
 use crate::Result;
+use crate::loadtest::recorded_allocator;
 use serde_json::Value;
 
 /// A change of how the benchmark machine measures. Values from before and after it are never
@@ -54,21 +55,63 @@ const METHOD_CHANGES: &[MethodChange] = &[
     },
 ];
 
-/// The newest change of the method for this scenario and server between two runs (their dates,
-/// in any order).
-pub(super) fn method_change(
-    scenario: &str,
-    server: &str,
-    a: &str,
-    b: &str,
-) -> Option<&'static MethodChange> {
-    let (first, last) = if a <= b { (a, b) } else { (b, a) };
-    METHOD_CHANGES.iter().rev().find(|c| {
-        c.scenarios.contains(&scenario)
-            && c.servers.contains(&server)
-            && first < c.since
-            && c.since <= last
-    })
+/// How a value was measured: when, and the allocator of Soulshale's program.
+#[derive(Clone, Copy)]
+pub(super) struct Way<'a> {
+    date: &'a str,
+    allocator: &'a str,
+}
+
+impl<'a> Way<'a> {
+    /// The way of a server's result measured at `date`.
+    pub(super) fn of_result(r: &'a Value, date: &'a str) -> Way<'a> {
+        let allocator = recorded_allocator(&r["software"]["allocator"]);
+        Way { date, allocator }
+    }
+
+    /// The way of an entry of the published history.
+    pub(super) fn of_entry(h: &'a Value) -> Way<'a> {
+        Way {
+            date: h["date"].as_str().unwrap_or(""),
+            allocator: recorded_allocator(&h["allocator"]),
+        }
+    }
+}
+
+/// How the method for this scenario and server differs between two values, in any order: another
+/// allocator, else the newest change of the method between them.
+pub(super) fn method_change(scenario: &str, server: &str, a: Way, b: Way) -> Option<String> {
+    let (first, last) = if a.date <= b.date { (a, b) } else { (b, a) };
+    if server.starts_with("soulshale") && first.allocator != last.allocator {
+        return Some(format!(
+            "from the memory allocator {} to {}",
+            first.allocator, last.allocator
+        ));
+    }
+    METHOD_CHANGES
+        .iter()
+        .rev()
+        .find(|c| {
+            c.scenarios.contains(&scenario)
+                && c.servers.contains(&server)
+                && first.date < c.since
+                && c.since <= last.date
+        })
+        .map(|c| format!("on {}", c.since))
+}
+
+/// The allocator of Soulshale's programs in a run, for its history entry.
+pub(super) fn run_allocator(run: &Value) -> Option<String> {
+    let mut names: Vec<&str> = run["scenarios"]
+        .as_object()?
+        .values()
+        .filter_map(|sc| sc["results"].as_object())
+        .flatten()
+        .filter_map(|(_, r)| r["software"]["allocator"].as_str())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| names.join("+"))
 }
 
 /// The change of the method that results of this scenario measured at `date` already contain.
@@ -98,13 +141,13 @@ impl Earlier {
         Earlier(files)
     }
 
-    /// The reliable results of a server in a scenario under a hardware profile, measured with the
-    /// method in use at `date`: (time, result), oldest first.
+    /// The reliable results of a server in a scenario under a hardware profile, measured the same
+    /// `way`: (time, result), oldest first.
     fn results<'a>(
         &'a self,
         (scenario, server): (&'a str, &'a str),
         profile: &'a Value,
-        date: &'a str,
+        way: Way<'a>,
     ) -> impl DoubleEndedIterator<Item = (&'a str, &'a Value)> {
         self.0.iter().filter_map(move |f| {
             let at = f["date"].as_str()?;
@@ -113,7 +156,7 @@ impl Earlier {
                 && r["load"]["unreliable"] != true
                 && r["repeats"]["noisy"] != true
                 && r["limits"]["profile"] == *profile
-                && method_change(scenario, server, at, date).is_none())
+                && method_change(scenario, server, Way::of_result(r, at), way).is_none())
             .then_some((at, r))
         })
     }
@@ -124,11 +167,11 @@ impl Earlier {
         &self,
         at: (&str, &str),
         profile: &Value,
-        date: &str,
+        way: Way,
         value: impl Fn(&Value) -> Option<f64>,
     ) -> Option<f64> {
         let past: Vec<f64> = self
-            .results(at, profile, date)
+            .results(at, profile, way)
             .rev()
             .filter_map(|(_, r)| value(r))
             .take(BASE_RUNS)
@@ -144,11 +187,11 @@ impl Earlier {
         &'a self,
         at: (&'a str, &'a str),
         profile: &'a Value,
-        date: &'a str,
+        way: Way<'a>,
         step: &Value,
         path: &str,
     ) -> Vec<(&'a str, f64)> {
-        self.results(at, profile, date)
+        self.results(at, profile, way)
             .filter_map(|(date, r)| {
                 let same = r["steps"]
                     .as_array()?
@@ -266,16 +309,75 @@ impl SpanLimits {
     }
 }
 
+/// The published `old` as the base of a result of another method: what the server reached, without
+/// the values measured on the way.
+pub(super) fn without_values(old: &Value) -> Value {
+    let mut base = old.clone();
+    base["headline"] = Value::Null;
+    if let Some(repeats) = base["repeats"].as_object_mut() {
+        repeats.remove("p99");
+    }
+    for step in base["steps"].as_array_mut().into_iter().flatten() {
+        if let Some(step) = step.as_object_mut() {
+            step.retain(|k, _| {
+                ["target", "movement", "players", "failed", "server_stopped"].contains(&k.as_str())
+            });
+        }
+    }
+    base
+}
+
+#[test]
+fn values_of_another_allocator_are_no_base() {
+    use serde_json::json;
+    let result = |allocator: Value, p95: f64| {
+        json!({"status": "ok", "headline": p95, "limits": {"profile": "4c8g"},
+            "software": {"allocator": allocator},
+            "steps": [{"target": 100, "movement": "random", "mspt": {"p95": p95}}]})
+    };
+    let (old, new) = (result(Value::Null, 9.0), result(json!("jemalloc"), 5.0));
+    let way = |r, date| Way::of_result(r, date);
+    let (a, b) = ("20261227T020000Z", "20261228T020000Z");
+    for server in ["soulshale", "soulshale-paper", "soulshale-proxy"] {
+        assert!(method_change("dense", server, way(&old, a), way(&new, b)).is_some());
+        assert!(method_change("dense", server, way(&new, a), way(&new, b)).is_none());
+    }
+    assert!(method_change("dense", "paper", way(&old, a), way(&new, b)).is_none());
+    let run = |date: &str, r: &Value| json!({"date": date, "scenarios": {"dense": {"results": {"soulshale": r}}}});
+    assert_eq!(run_allocator(&run(b, &new)).as_deref(), Some("jemalloc"));
+    assert_eq!(run_allocator(&run(a, &old)), None);
+    let mixed = Earlier::new(
+        ["20261225", "20261226", "20261227"]
+            .map(|d| run(&format!("{d}T020000Z"), &old))
+            .into(),
+        &run(b, &new),
+    );
+    let base = |r| {
+        let profile = json!("4c8g");
+        mixed.base(("dense", "soulshale"), &profile, way(r, b), |r| {
+            r["headline"].as_f64()
+        })
+    };
+    assert_eq!((base(&new), base(&old)), (None, Some(9.0)));
+    let base = without_values(&old);
+    assert!(base["headline"].is_null() && base["steps"][0]["mspt"].is_null());
+    assert_eq!(base["steps"][0]["target"], 100);
+}
+
 #[test]
 fn runs_of_another_method_are_no_base() {
-    let (old, new) = ("20261218T171640Z", "20261221T213659Z");
+    let way = |date| Way {
+        date,
+        allocator: "jemalloc",
+    };
+    let (old, new) = (way("20261218T171640Z"), way("20261221T213659Z"));
     for (a, b) in [(old, new), (new, old)] {
         assert!(method_change("farm", "soulshale", a, b).is_some());
     }
     // The references were always measured this way, and ramps build nothing.
     assert!(method_change("farm", "paper", old, new).is_none());
     assert!(method_change("flight", "soulshale", old, new).is_none());
-    assert!(method_change("farm", "soulshale", new, "20261223T020005Z").is_none());
+    assert!(method_change("farm", "soulshale", new, way("20261223T020005Z")).is_none());
     for c in METHOD_CHANGES {
         for name in c.scenarios {
             assert!(super::SCENARIOS.iter().any(|s| s.name == *name), "{name}");
