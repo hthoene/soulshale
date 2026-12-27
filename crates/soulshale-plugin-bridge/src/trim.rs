@@ -214,6 +214,19 @@ fn each_once(chunks: &[ChunkPos]) -> Result<()> {
     }
 }
 
+/// The chunks of a background job: 1 to [`JOB_CHUNKS`], each once and inside the world.
+fn job_chunks(chunks: &[i64]) -> Result<Vec<ChunkPos>> {
+    if chunks.is_empty() || chunks.len() > JOB_CHUNKS {
+        return Err(Error::invalid("a job has 1 to 16384 chunks"));
+    }
+    let chunks: Vec<ChunkPos> = chunks.iter().map(|&c| ChunkPos::from_long(c)).collect();
+    for c in &chunks {
+        super::bounds::valid_chunk(c.x, c.z)?;
+    }
+    each_once(&chunks)?;
+    Ok(chunks)
+}
+
 /// The chunks a plugin passes, checked: all of one region, at most a region's worth.
 fn region_chunks(chunks: &[i64]) -> Result<RegionChunks> {
     if chunks.len() > REGION_CHUNKS {
@@ -443,11 +456,7 @@ impl TrimGlobal for Services {
             (run, []) => TrimTo::Run(run_id(run)?.to_owned()),
             _ => return Err(Error::invalid("run.json is only for a new trim")),
         };
-        if chunks.is_empty() || chunks.len() > JOB_CHUNKS {
-            return Err(Error::invalid("a job has 1 to 16384 chunks"));
-        }
-        let chunks: Vec<ChunkPos> = chunks.iter().map(|&c| ChunkPos::from_long(c)).collect();
-        each_once(&chunks)?;
+        let chunks = job_chunks(chunks)?;
         let (frame, world) = self.trim_world(world)?;
         caller.trim_job(spec, |reply| {
             (frame.trim()).begin_remove_chosen(caller.id(), world, to, chunks, reply)
@@ -516,6 +525,22 @@ mod tests {
         assert!(run_id("20261213-155700").is_ok());
         for bad in ["", "..", "../x", "a/b", "a\\b", "a.b", &"x".repeat(65)] {
             assert!(run_id(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_job_takes_chunks_of_the_world_once() {
+        let pack = |x: i32, z: i32| ChunkPos::new(x, z).as_long();
+        let code = |chunks: &[i64]| job_chunks(chunks).map_err(|e| e.code);
+        let edges = [pack(-1_875_000, 1_874_999), pack(1_874_999, -1_875_000)];
+        assert_eq!(code(&edges).map(|c| c.len()), Ok(2));
+        for outside in [(-1_875_001, 0), (0, 1_875_000), (i32::MIN, i32::MAX)] {
+            let chunks = [pack(0, 0), pack(outside.0, outside.1)];
+            assert_eq!(code(&chunks), Err(status::INVALID_ARGUMENT), "{outside:?}");
+        }
+        let many: Vec<i64> = (0..=16_384).map(|x| pack(x, 0)).collect();
+        for bad in [&[], &many[..], &[pack(1, 1); 2]] {
+            assert_eq!(code(bad), Err(status::INVALID_ARGUMENT));
         }
     }
 

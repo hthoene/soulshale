@@ -1611,7 +1611,8 @@ trims::remove_chosen(world, TrimTo::New("{}"), &[(40, 40), (41, 40)], |_ctx, end
 
 - `remove_chosen` takes up to 16384 chunks of any regions. They go into a new trim (`TrimTo::New` with
   its `run.json`) or into one the plugin has (`TrimTo::Run`). `end.results` has the answer for each
-  chunk, as in the table above.
+  chunk, as in the table above. A list with a chunk outside the world's limits (30,000,000 blocks from
+  0) is refused with `InvalidArgument`, and nothing is removed.
 - `trims::restore(world, run, done)` puts all chunks of a trim back where the world has none now.
 - `done` runs once, on the global owner. It does not run when the plugin or the server stops before.
   The chunks go all the same when only the plugin stops: look for the trim with `runs` afterwards.
