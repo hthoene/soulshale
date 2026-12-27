@@ -600,10 +600,32 @@ user cache answer first. In online mode the account service resolves an unknown 
 session server an unknown UUID and, with `profile_flag::TEXTURES`, the skin (`textures`). In
 offline mode a name gets its offline UUID and nothing is requested. The server caches the answers
 (six hours, ten minutes for unknown accounts) and rate-limits the requests of all plugins
-together (`LIMIT` when exceeded). A lookup waits for Mojang, so it is called from a background
-task or a plugin's own thread; elsewhere it fails with `WRONG_OWNER`, unless
-`profile_flag::CACHED` restricts it to what the server knows already. In the Rust SDK:
-`OfflinePlayer::lookup(name, flags)` and `OfflinePlayer::profile(flags)`.
+together (`LIMIT` when exceeded).
+
+| | `begin_lookup_profile` (1.38) | `lookup_profile` |
+|---|---|---|
+| Waits for Mojang | No: it returns at once | Yes, for up to 10 seconds |
+| Works in | any place, also events and commands | a background task or a plugin's own thread; elsewhere it fails with `WRONG_OWNER`, unless `profile_flag::CACHED` restricts it to what the server knows already |
+| The profile | comes later in `done`, on the global owner, once and also when the server knew it already | is the return value |
+| Rust SDK | `OfflinePlayer::begin_lookup(name, flags, done)`, `OfflinePlayer::begin_profile(flags, done)` | `OfflinePlayer::lookup(name, flags)`, `OfflinePlayer::profile(flags)` |
+
+```rust
+use soulshale_plugin::abi::players::profile_flag;
+use soulshale_plugin::{OfflinePlayer, Result, log};
+
+fn show_skin(name: &str) -> Result<()> {
+    OfflinePlayer::begin_lookup(name, profile_flag::TEXTURES, |_ctx, profile| {
+        log::info!("{}", profile?);
+        Ok(())
+    })
+}
+```
+
+- **WebAssembly plugins use `begin_lookup_profile`.** A plugin that waits in `lookup_profile` is busy.
+  When a player leaves or a mob dies meanwhile and the plugin listens to it, the whole server waits too.
+- At most 32 lookups of a plugin run or wait at once; the next one gets `LIMIT` at once. One ends when
+  its `done` returned. The limit of all plugins together comes as the result in `done`.
+- A plugin that is reloaded or turned off meanwhile hears nothing of its lookups.
 
 ## When players played
 

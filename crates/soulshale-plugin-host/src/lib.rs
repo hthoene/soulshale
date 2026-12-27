@@ -30,6 +30,7 @@ mod console;
 mod context;
 mod density;
 mod pack_check;
+mod profile_lookup;
 mod told;
 mod trim_end;
 pub use context::{PlayerWorlds, with_player_worlds};
@@ -123,6 +124,7 @@ pub use packets::{
 };
 pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
+pub use profile_lookup::{ProfileLookupEnd, ProfileLookupReply};
 pub use programs::{ProgramLine, is_program};
 pub use required::{Admission, MissingPlugin};
 pub use restart::RestartDone;

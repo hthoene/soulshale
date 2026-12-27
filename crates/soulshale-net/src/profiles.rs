@@ -141,7 +141,8 @@ struct State {
 
 /// Profile lookups with a cache and a rate limit, shared by all plugins.
 pub struct ProfileLookup {
-    source: Box<dyn ProfileSource>,
+    /// Mojang's services unless another one was given before the first request.
+    source: OnceLock<Box<dyn ProfileSource>>,
     state: Mutex<State>,
 }
 
@@ -153,15 +154,8 @@ impl std::fmt::Debug for ProfileLookup {
 
 impl Default for ProfileLookup {
     fn default() -> Self {
-        Self::new(Box::new(Mojang::default()))
-    }
-}
-
-impl ProfileLookup {
-    /// Lookups from `source`.
-    pub fn new(source: Box<dyn ProfileSource>) -> Self {
         Self {
-            source,
+            source: OnceLock::new(),
             state: Mutex::new(State {
                 names: HashMap::new(),
                 profiles: HashMap::new(),
@@ -170,6 +164,20 @@ impl ProfileLookup {
                 blocked_until: None,
             }),
         }
+    }
+}
+
+impl ProfileLookup {
+    /// Lookups from `source`.
+    pub fn new(source: Box<dyn ProfileSource>) -> Self {
+        let lookup = Self::default();
+        lookup.use_source(source);
+        lookup
+    }
+
+    /// Asks `source` instead of Mojang's services (tests); too late after the first request.
+    pub fn use_source(&self, source: Box<dyn ProfileSource>) {
+        let _ = self.source.set(source);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -209,7 +217,8 @@ impl ProfileLookup {
             }
         }
         // The request runs without the lock: other lookups go on meanwhile.
-        let fetched = fetch(&*self.source);
+        let source = self.source.get_or_init(|| Box::new(Mojang::default()));
+        let fetched = fetch(&**source);
         let now = soulshale_platform::time::now();
         let mut state = self.lock();
         let value = match &fetched {

@@ -34,6 +34,8 @@ pub struct PluginParts {
     pub http: Arc<soulshale_net::http::HttpPlugins>,
     /// The item stacks plugins hold (`soulshale.items`).
     pub item_stacks: Arc<crate::Stacks>,
+    /// Profile lookups of all plugins (`lookup_profile`, `begin_lookup_profile`).
+    pub profiles: Arc<crate::ProfileLookups>,
     /// What only some clients see (`soulshale.client`), per viewer.
     pub client_views: crate::client_views::ClientViews,
     /// A plugin asked for chunks since the last tick (a chunk ticket or request): an empty
@@ -74,6 +76,7 @@ impl PluginParts {
             packet_tap: hooks.tap,
             http: hooks.http,
             item_stacks: Arc::new(crate::Stacks::new(journal)),
+            profiles: Arc::default(),
             client_views: crate::client_views::ClientViews::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),

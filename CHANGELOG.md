@@ -235,6 +235,11 @@ version shows its section.
   (`soulshale.data` 1.15). `reload_packs` reloads, enables or disables packs and returns a number;
   `event::ResourcesReloadFinish` has the result (`soulshale.data` 1.14, `soulshale.events` 1.104). More
   in [Plugins](docs/plugins.md#check-reload-and-switch-data-packs).
+- **Plugins can look up a profile or skin without waiting for Mojang.** `OfflinePlayer::begin_lookup` and
+  `begin_profile` (`begin_lookup_profile`, plugin ABI `soulshale.players` 1.38) return at once and give
+  the profile to a function of the plugin later. WebAssembly plugins should use them: while one waits
+  in `lookup_profile`, a slow answer can hold the whole server. More in [Profiles and
+  skins](docs/plugins-items.md#profiles-and-skins).
 - **Permission plugins can say that they do not know** whether somebody set a node, for example for a
   player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
   node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference
