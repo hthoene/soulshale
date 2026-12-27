@@ -251,12 +251,13 @@ pub(super) fn keep_fast_motion(
     ));
 }
 
-/// The answer to a plugin whose spawn failed: apart from one a listener cancelled, for `why`.
-pub(super) fn spawn_error(e: &soulshale_command::CommandError, why: &'static str) -> Error {
+/// The answer to a plugin whose spawn failed: apart from one a listener cancelled, for `why` with
+/// the key of the command's message.
+pub(super) fn spawn_error(e: &soulshale_command::CommandError, why: &str) -> Error {
     if e.key == soulshale_command_exec::SPAWN_CANCELLED {
         Error::cancelled("a listener cancelled the spawn")
     } else {
-        Error::invalid(why)
+        Error::invalid(format!("{why}: {}", e.key))
     }
 }
 

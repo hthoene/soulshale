@@ -26,6 +26,9 @@ version shows its section.
   An invisible armor stand is no longer pushed by any explosion, and a visible one no longer by wind
   charges, nor by creepers while `mob_griefing` is off. TNT in water no longer breaks item frames,
   paintings and cushions. Plugins hear nothing about entities that ignore an explosion.
+- **Villagers decide in the same order as in Vanilla what to do first.** During work time they walk
+  to an item they want before they choose their next work, and at night a villager without a bed
+  looks for a village before it walks to an item. Before, it was the other way round.
 - **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
 - **A crash or kill while a player's file cannot be read no longer loses the player's last changes.**
   Until now they were only in memory during that time, so items could be missing or there twice
@@ -646,6 +649,11 @@ These need the WebAssembly layer of this version. Plugins built for an older one
   update order. Now dust, and everything it drives, updates in the order of the experiment. Worlds
   without it stay the same. `performance.redstone.implementation = "alternate-current"` still
   replaces the dust in these worlds too.
+- **Plugins bring killed mobs back with their data:** a rollback with Prism, for example, failed with
+  "Could not spawn VILLAGER". The mob comes back as it was, and only once, however often its death is
+  rolled back.
+- **Plugins that save player data on their own threads, such as HuskSync, no longer skip a save**
+  because the server was busy with that player at that moment.
 
 ## 0.1.0-beta.40
 

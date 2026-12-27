@@ -357,6 +357,9 @@ pub trait CommandFrame: Send + Sync + 'static {
     /// outside the tick (commands acting on any entity); delivers the effects.
     fn with_survival(&self, level: &mut Level, dimension: &str, action: SurvivalAction<'_>);
 
+    /// Runs the explosion that waits in `level` to its end: damage, pushes and blocks.
+    fn settle_explosion(&self, level: &mut Level, dimension: &str);
+
     /// `ServerPlayer.hurtServer` of player `id` of `level` by a command: whether it took damage.
     fn hurt_player(
         &self,

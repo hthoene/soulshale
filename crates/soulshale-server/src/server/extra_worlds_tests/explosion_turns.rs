@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use soulshale_abi::{Uuid, Vec3};
 use soulshale_plugin::event::Event as _;
-use soulshale_plugin::{Concurrent, ConcurrentPlugin, Ctx, Load, event};
+use soulshale_plugin::{Concurrent, ConcurrentPlugin, Ctx, Damage, Key, Load, event};
 
 use super::super::travel::on;
 use super::super::*;
@@ -27,9 +27,21 @@ const BOX: u128 = 8;
 const BOMBER: u128 = 9;
 const LAST: u128 = 10;
 const FAR: u128 = 11;
-/// Destroyed after the others: it hurts and pushes [`NEAR`].
+/// Explodes after the others: it hurts and pushes [`NEAR`].
 const CRYSTAL: u128 = 12;
 const NEAR: [u128; 2] = [13, 14];
+/// As [`CRYSTAL`]; the handler of its explosion makes another one at [`FAR`] and hurts the
+/// crystals [`HURT`].
+const SECOND: u128 = 15;
+const NESTED: [u128; 2] = [16, 17];
+const HURT: [u128; 2] = [19, 20];
+/// What stands beside each of [`HURT`].
+const BESIDE: [[u128; 2]; 2] = [[21, 22], [23, 24]];
+/// As [`HURT`], by two commands of a function.
+const BY_COMMAND: [u128; 2] = [25, 26];
+const ASIDE: [[u128; 2]; 2] = [[27, 28], [29, 30]];
+/// Stands in [`SEEN`] for the blocks of an explosion.
+const BLOCKS: u128 = 18;
 
 /// The damage (`true`) and push events, in order.
 static SEEN: Mutex<Vec<(bool, u128)>> = Mutex::new(Vec::new());
@@ -46,16 +58,18 @@ fn hurt(ctx: &Ctx<'_>, uuid: u128) -> soulshale_plugin::Result<()> {
             entity(MOVED).teleport(&to)
         }
         LEAVER => entity(LEAVER).remove(),
-        BOMBER => {
-            let at = entity(FAR).location()?;
-            let at = Vec3 {
-                y: at.pos.y + 3.0,
-                ..at.pos
-            };
-            ctx.world(at_world(ctx)?).explode(at, 2.0, 0, Uuid::NIL)
-        }
+        BOMBER => explode_far(ctx),
         _ => Ok(()),
     }
+}
+
+fn explode_far(ctx: &Ctx<'_>) -> soulshale_plugin::Result<()> {
+    let at = ctx.entity(Uuid::from_u128(FAR)).location()?;
+    let at = Vec3 {
+        y: at.pos.y + 3.0,
+        ..at.pos
+    };
+    ctx.world(at_world(ctx)?).explode(at, 2.0, 0, Uuid::NIL)
 }
 
 fn at_world(ctx: &Ctx<'_>) -> soulshale_plugin::Result<WorldHandle> {
@@ -87,6 +101,25 @@ impl ConcurrentPlugin for Meddler {
                 SOURCES.lock().unwrap().push(e.other().to_u128());
                 Ok(())
             })?;
+        load.on::<event::EntityExplode>()
+            .nested()
+            .handle(|_, ctx, e| {
+                if e.source().to_u128() == SECOND {
+                    explode_far(ctx)?;
+                    let generic = Damage::of(Key::of("generic")?);
+                    for crystal in HURT {
+                        ctx.entity(Uuid::from_u128(crystal)).damage(1.0, &generic)?;
+                    }
+                }
+                Ok(())
+            })?;
+        load.on::<event::ExplosionBlocks>()
+            .nested()
+            .handle(|_, _, e| {
+                SEEN.lock().unwrap().push((false, BLOCKS));
+                SOURCES.lock().unwrap().push(e.source().to_u128());
+                Ok(())
+            })?;
         Ok(Self)
     }
 }
@@ -103,7 +136,15 @@ fn each_entity_of_an_explosion_is_hurt_and_pushed_before_the_next() {
     ) {
         return;
     }
-    let (dir, mut server) = start("explosion-turns", "");
+    let dir = new_dir("explosion-turns");
+    let functions = dir.join("world/datapacks/trial/data/trial/function");
+    fs::create_dir_all(&functions).unwrap();
+    let meta = r#"{"pack": {"description": "T", "min_format": 100, "max_format": 9999}}"#;
+    fs::write(dir.join("world/datapacks/trial/pack.mcmeta"), meta).unwrap();
+    let damage = |uuid: &u128| format!("damage 00000000-0000-0000-0000-{uuid:012x} 1\n");
+    let both: String = BY_COMMAND.iter().map(damage).collect();
+    fs::write(functions.join("both.mcfunction"), both).unwrap();
+    let mut server = start_in(&dir, "");
     let player = 0x52;
     let _inbound = server.join_unread("Watcher", player, None, 2);
     server.step_until_held(WorldId(0), player);
@@ -197,26 +238,32 @@ fn each_entity_of_an_explosion_is_hurt_and_pushed_before_the_next() {
         assert!(!w.level_mut().explosion_waits());
     });
     crystal_is_named_to_the_last(&mut server, player);
+    // Until FAR takes damage again.
+    for _ in 0..20 {
+        server.step_once();
+    }
+    explosions_of_a_handler_come_one_by_one(&mut server, player);
+    explosions_of_a_function_come_one_by_one(&mut server, player);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A crystal is gone once it explodes, but every damage and push of its explosion names it.
-fn crystal_is_named_to_the_last(server: &mut Server, player: u128) {
+/// A crystal at `up` over the player and two golems beside it.
+fn place_crystal(server: &mut Server, player: u128, up: f64, crystal: u128, near: [u128; 2]) {
     on(server, WorldId(0), |w| {
         let level = w.level_mut();
         let id = level.entities.player_by_uuid(player).unwrap();
         let at = level.entities.store.get(id).unwrap().pos();
-        let near = "id:\"minecraft:iron_golem\",NoAI:1b";
+        let golem = "id:\"minecraft:iron_golem\",NoAI:1b";
         for (uuid, data) in [
-            (CRYSTAL, "id:\"minecraft:end_crystal\""),
-            (NEAR[0], near),
-            (NEAR[1], near),
+            (crystal, "id:\"minecraft:end_crystal\""),
+            (near[0], golem),
+            (near[1], golem),
         ] {
             let data = format!(
                 "{{{data},NoGravity:1b,Pos:[{}d,{}d,{}d]}}",
                 at.x + 2.0,
-                at.y + 130.0,
+                at.y + up,
                 at.z
             );
             let data = soulshale_nbt::snbt::parse_compound(&data).unwrap();
@@ -225,15 +272,69 @@ fn crystal_is_named_to_the_last(server: &mut Server, player: u128) {
     });
     SEEN.lock().unwrap().clear();
     SOURCES.lock().unwrap().clear();
-    server.run_console_command("damage 00000000-0000-0000-0000-00000000000c 1");
-    server.step_once();
+}
+
+/// The events since [`place_crystal`], each with what it names as exploded.
+fn events() -> Vec<((bool, u128), u128)> {
     let seen = std::mem::take(&mut *SEEN.lock().unwrap());
     let sources = std::mem::take(&mut *SOURCES.lock().unwrap());
-    let blast = |uuid| [(true, uuid), (false, uuid)];
-    let expected = [vec![(true, CRYSTAL)], NEAR.map(blast).concat()].concat();
-    assert_eq!(seen, expected);
-    assert_eq!(sources, [0, CRYSTAL, CRYSTAL, CRYSTAL, CRYSTAL]);
+    seen.into_iter().zip(sources).collect()
+}
+
+/// A crystal is gone once it explodes, but every damage and push of its explosion names it.
+fn crystal_is_named_to_the_last(server: &mut Server, player: u128) {
+    place_crystal(server, player, 130.0, CRYSTAL, NEAR);
+    server.run_console_command("damage 00000000-0000-0000-0000-00000000000c 1");
+    server.step_once();
+    let blast = |uuid| [((true, uuid), CRYSTAL), ((false, uuid), CRYSTAL)];
+    let expected = [
+        vec![((true, CRYSTAL), 0)],
+        NEAR.map(blast).concat(),
+        vec![((false, BLOCKS), CRYSTAL)],
+    ];
+    assert_eq!(events(), expected.concat());
     on(server, WorldId(0), |w| {
         assert_eq!(w.entities().store.by_uuid(CRYSTAL), None);
     });
+}
+
+/// The explosions a handler sets off leave the running one alone, and each is over before the
+/// next: every damage and push names its source, and the push comes after the damage.
+fn explosions_of_a_handler_come_one_by_one(server: &mut Server, player: u128) {
+    place_crystal(server, player, 160.0, SECOND, NESTED);
+    place_crystal(server, player, 190.0, HURT[0], BESIDE[0]);
+    place_crystal(server, player, 220.0, HURT[1], BESIDE[1]);
+    server.run_console_command("damage 00000000-0000-0000-0000-00000000000f 1");
+    server.step_once();
+    let expected = [
+        crystal(SECOND, NESTED),
+        vec![((true, FAR), 0), ((false, FAR), 0)],
+        crystal(HURT[0], BESIDE[0]),
+        crystal(HURT[1], BESIDE[1]),
+    ];
+    assert_eq!(events(), expected.concat());
+}
+
+/// Each command of a function ends the explosion it sets off before the next one runs.
+fn explosions_of_a_function_come_one_by_one(server: &mut Server, player: u128) {
+    place_crystal(server, player, 250.0, BY_COMMAND[0], ASIDE[0]);
+    place_crystal(server, player, 280.0, BY_COMMAND[1], ASIDE[1]);
+    server.run_console_command("function trial:both");
+    server.step_once();
+    let expected = [
+        crystal(BY_COMMAND[0], ASIDE[0]),
+        crystal(BY_COMMAND[1], ASIDE[1]),
+    ];
+    assert_eq!(events(), expected.concat());
+}
+
+/// The events of a crystal's explosion beside `near`.
+fn crystal(source: u128, near: [u128; 2]) -> Vec<((bool, u128), u128)> {
+    let pair = |uuid| [((true, uuid), source), ((false, uuid), source)];
+    [
+        vec![((true, source), 0)],
+        near.map(pair).concat(),
+        vec![((false, BLOCKS), source)],
+    ]
+    .concat()
 }

@@ -433,6 +433,10 @@ impl CommandFrame for Frame {
         );
     }
 
+    fn settle_explosion(&self, level: &mut Level, dimension: &str) {
+        WorldSurvival::settle_explosion(level, &self.global, &self.shared(), dimension);
+    }
+
     fn hurt_player(
         &self,
         level: &mut Level,

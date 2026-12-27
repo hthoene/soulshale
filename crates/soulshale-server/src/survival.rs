@@ -37,6 +37,7 @@ use crate::global::Global;
 use crate::level::LevelState;
 
 mod deliver;
+mod explosions;
 mod kills;
 mod player_ticks;
 pub(crate) mod use_site;

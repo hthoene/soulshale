@@ -613,8 +613,26 @@ pub fn dismount(
 }
 
 /// `hurtServer` of a player, a mob, a boss part, a decoration or a vehicle; other entities
-/// take no damage here.
+/// take no damage here. While plugins listen to explosions, one it sets off is over before
+/// this returns, as in Vanilla: the next would end it early, with every push before its damage
+/// and the damage without its source.
 pub fn hurt_any(
+    level: &mut soulshale_game::level::Level,
+    frame: &dyn crate::CommandFrame,
+    dimension: &str,
+    id: EntityId,
+    source: DamageSource,
+    amount: f32,
+) -> bool {
+    let hurt = hurt_one(level, frame, dimension, id, source, amount);
+    if level.explosion_walks() {
+        frame.settle_explosion(level, dimension);
+    }
+    hurt
+}
+
+/// [`hurt_any`] without the explosion it sets off.
+fn hurt_one(
     level: &mut soulshale_game::level::Level,
     frame: &dyn crate::CommandFrame,
     dimension: &str,

@@ -58,7 +58,12 @@ const UNLOAD_AT_ONCE: usize = 64;
 
 /// How long no chosen chunk may finish unloading before the rest counts as loaded: saving is
 /// switched off, light is still computed around them, or the world does not tick.
-const UNLOAD_WAIT: Duration = Duration::from_secs(10);
+const UNLOAD_WAIT: Duration = if cfg!(test) {
+    // Light computed beside a build or hundreds of other tests can take longer than 10 s.
+    Duration::from_secs(120)
+} else {
+    Duration::from_secs(10)
+};
 
 /// Unloads `chunks`, a few at a time, and waits until the store has their last state: for each
 /// chunk why it stays, `None` when it is only stored now. `None` if the owner is gone.

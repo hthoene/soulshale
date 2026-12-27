@@ -763,8 +763,10 @@ fn handover<R>(
 /// and a read the view does not have (`UNSUPPORTED`). In the world of another thread's event
 /// handler ([`soulshale_handover::in_event_world`]) the subject may be out of the view until the
 /// step ends: a player then answers as its last tick left it, anything else waits for the whole
-/// world too. Without the data of a player ([`super::Owned::lacks_data`]) the world refuses: a view
-/// that lends it may answer instead. What the world really lost is not found at once.
+/// world too. A view without the data of a player ([`super::Owned::lacks_data`]), whose own action
+/// runs, has no answer: another thread waits for the whole world, the action's own thread is refused
+/// it ([`Refused::Reentrant`]), and a view that lends the data may answer instead. What the world
+/// really lost is not found at once.
 fn on_world<R>(
     handover: &dyn crate::Handover,
     index: u32,
@@ -785,17 +787,20 @@ fn on_world<R>(
                 let answer = f(world, step);
                 let missing =
                     |e: &Error| e.may_lack_subject() && online_in(handover, subject).is_some();
-                lacks = event && answer.as_ref().is_err_and(missing);
-                out = !event && answer.is_err() && world.lacks_data(subject);
+                out = answer.is_err() && world.lacks_data(subject);
+                lacks = event && (out || answer.as_ref().is_err_and(missing));
                 result = Some(answer);
             } else {
                 lacks = event
                     && (world.may_lack(subject) || online_in(handover, subject) == Some(index));
             }
         })?;
-        // This thread is in the action that has the player's data: it is no answer of the world.
-        if out {
-            return Err(Refused::Reentrant);
+        if out && !lacks {
+            if !step {
+                return Err(Refused::Reentrant);
+            }
+            whole = true;
+            continue;
         }
         if lacks {
             if !write {

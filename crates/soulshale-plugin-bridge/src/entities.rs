@@ -824,9 +824,11 @@ impl EntitiesWrite for PluginWorld<'_> {
             return r.map_err(err);
         }
         if let Some(r) = super::entity_gap_acts::act(self, entity.to_u128(), spec) {
+            super::world_effects::settle_explosion(self);
             return r.map_err(err);
         }
         if let Some(r) = super::projectile_acts::act(self, entity.to_u128(), spec) {
+            super::world_effects::settle_explosion(self);
             return r.map_err(err);
         }
         if spec.action == soulshale_abi::entities::entity_action::COMMAND_BLOCK_NAME {
@@ -836,11 +838,15 @@ impl EntitiesWrite for PluginWorld<'_> {
         if spec.action == soulshale_abi::entities::entity_action::COLLIDABLE_EXEMPT {
             return super::paper_props::exempt(self, entity.to_u128(), spec).map_err(err);
         }
-        entity_actions::act(self, entity.to_u128(), spec).map_err(err)
+        let done = entity_actions::act(self, entity.to_u128(), spec).map_err(err);
+        super::world_effects::settle_explosion(self);
+        done
     }
 
     fn damage(&mut self, entity: Uuid, amount: f32, source: &DamageSpec) -> Result<bool> {
-        super::hurt_props::damage(self, entity.to_u128(), amount, source)
+        let hurt = super::hurt_props::damage(self, entity.to_u128(), amount, source);
+        super::world_effects::settle_explosion(self);
+        hurt
     }
 
     fn act_text(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<String> {

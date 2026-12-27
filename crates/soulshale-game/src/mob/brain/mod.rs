@@ -44,6 +44,62 @@ impl Activity {
     fn bit(self) -> u32 {
         1 << (self as u32)
     }
+
+    /// Vanilla's name of the activity (its registry key and `hashCode`).
+    fn name(self) -> &'static str {
+        match self {
+            Activity::Core => "core",
+            Activity::Idle => "idle",
+            Activity::Work => "work",
+            Activity::Play => "play",
+            Activity::Rest => "rest",
+            Activity::Meet => "meet",
+            Activity::Panic => "panic",
+            Activity::Raid => "raid",
+            Activity::PreRaid => "pre_raid",
+            Activity::Hide => "hide",
+            Activity::Fight => "fight",
+            Activity::Celebrate => "celebrate",
+            Activity::AdmireItem => "admire_item",
+            Activity::Avoid => "avoid",
+            Activity::Ride => "ride",
+            Activity::PlayDead => "play_dead",
+            Activity::LongJump => "long_jump",
+            Activity::Ram => "ram",
+            Activity::Tongue => "tongue",
+            Activity::Swim => "swim",
+            Activity::LaySpawn => "lay_spawn",
+            Activity::Sniff => "sniff",
+            Activity::Investigate => "investigate",
+            Activity::Roar => "roar",
+            Activity::Emerge => "emerge",
+            Activity::Dig => "dig",
+        }
+    }
+
+    /// The bucket of the activity in a `HashMap` of up to 12 activities.
+    fn bucket(self) -> u32 {
+        let h = soulshale_base::math::java_string_hash(self.name()).cast_unsigned();
+        (h ^ (h >> 16)) & 15
+    }
+}
+
+/// Sorts behaviours in the order they were added into the order Vanilla visits them: by
+/// priority, then by activity as the `HashMap` of the priority iterates, then as added.
+/// `computeIfAbsent` puts a new key in front of the others of its bucket, so of two
+/// activities that share one (`core` and `rest`) the one added last comes first.
+fn sort_by_priority(entries: &mut [(i32, Activity, u16)]) {
+    let mut added: Vec<Activity> = Vec::new();
+    for &(_, activity, _) in &*entries {
+        if !added.contains(&activity) {
+            added.push(activity);
+        }
+    }
+    let rank = |a: Activity| {
+        let at = added.iter().position(|&x| x == a);
+        (a.bucket(), std::cmp::Reverse(at))
+    };
+    entries.sort_by_cached_key(|&(priority, activity, _)| (priority, rank(activity)));
 }
 
 impl Schedule {
@@ -222,7 +278,7 @@ impl Brain {
                 b.activities.push(data);
             }
         }
-        b.by_priority.sort_by_key(|e| e.0);
+        sort_by_priority(&mut b.by_priority);
         let all: Vec<MemoryType> = b
             .nodes
             .iter()

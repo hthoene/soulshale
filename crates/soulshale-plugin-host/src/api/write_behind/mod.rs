@@ -626,9 +626,14 @@ impl WriteBehind {
                     waiting.push(write);
                 }
                 // On Paper a write to an entity that is gone changes only the object the plugin holds.
-                Err(e) if e.code == abi::status::NOT_FOUND && gone(&*world, &write.subject) => {
+                // So does a mount whose vehicle is gone.
+                Err(e)
+                    if e.code == abi::status::NOT_FOUND
+                        && (gone(&*world, &write.subject)
+                            || call_name(write.call) == "entities::mount") =>
+                {
                     log::debug!(
-                        "Plugin {}: the entity of a write made in an event is gone; the write was \
+                        "Plugin {}: an entity of a write made in an event is gone; the write was \
                          dropped",
                         plugin_name(write.plugin())
                     );
