@@ -1275,8 +1275,8 @@ criterion in one call, as JSON.
 `set_advancements` (since `soulshale.players` 1.37) replaces a player's whole advancement progress by
 the `advancements` object of such a JSON text, for a plugin that keeps separate progress, e.g. for each
 group of worlds. The player gets no rewards, message or toast for it, and no events fire. What the new
-progress lacks, the player can earn again, with its rewards. So save the old progress first. The call is
-not available to WebAssembly plugins for now.
+progress lacks, the player can earn again, with its rewards. So save the old progress first. Native and
+WebAssembly plugins have this call.
 
 ### Players without a client
 

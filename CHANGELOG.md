@@ -376,7 +376,7 @@ version shows its section.
   [the plugin guide](docs/plugins-items.md).
 - **Plugins can keep separate advancements for each group of worlds.** `set_advancements` replaces a
   player's whole advancement progress without giving the rewards again, without a message or toast and
-  without events (plugin ABI `soulshale.players` 1.37). WebAssembly plugins do not have it yet. More in
+  without events (plugin ABI `soulshale.players` 1.37). More in
   [the plugin guide](docs/plugins-worlds.md).
 - **Java plugins get `PlayerUseUnknownEntityEvent` only where Paper has it:** for entities the server
   does not know, no longer for a click on an item, an arrow or an experience orb, nor from players who
