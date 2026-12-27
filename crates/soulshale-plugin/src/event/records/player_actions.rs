@@ -221,6 +221,12 @@ impl<'a> PlayerDeathEvent<'a> {
     pub fn screen_message(&self) -> &'a str {
         self.lent.str(self.raw.screen_message)
     }
+
+    ///  Since 1.107. One of `damage_origin`, as for
+    ///  `EntityDamageEvent::origin`.
+    pub fn origin(&self) -> u32 {
+        self.raw.origin
+    }
 }
 
 ///  `PLAYER_RESPAWN` and `PLAYER_CHANGE_WORLD`.

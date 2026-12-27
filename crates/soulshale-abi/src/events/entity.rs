@@ -151,6 +151,21 @@ decl! {
             /// Anything else (golems repaired, plugins).
             CUSTOM = 8,
         }
+        /// Since 1.107. What dealt damage where its type names something wider ([`EntityDamageEvent::origin`]).
+        pub mod damage_origin: u32 {
+            /// Nothing more is known than the damage type says.
+            TYPE = 0,
+            /// The Poison effect (type `magic`).
+            POISON = 1,
+            /// A snow golem melts (type `on_fire`).
+            MELTING = 2,
+            /// A sweep attack hits an entity beside its target (type `player_attack`).
+            SWEEP_ATTACK = 3,
+            /// A water animal is out of the water (type `drown`).
+            DRY_OUT = 4,
+            /// The touch of a sulfur cube (the type its archetype names).
+            TOUCH = 5,
+        }
         /// What sets an entity on fire ([`CombustEvent::cause`]).
         pub mod combust_cause: u32 {
             /// Neither a block nor an entity (sunlight, lightning).
@@ -227,6 +242,9 @@ decl! {
             /// Since 1.73. The type of `direct`, which can be gone, as an end crystal is;
             /// [`key::NONE`] for none.
             pub direct_kind: Key,
+            /// Since 1.107. One of [`damage_origin`]: what dealt the damage where `damage_type`
+            /// names something wider, as `magic` for poison.
+            pub origin: u32,
         }
         /// `ENTITY_DEATH`.
         pub struct EntityDeathEvent {
@@ -281,6 +299,8 @@ decl! {
             /// The health it lives on with when a handler cancels the event (its maximum health);
             /// changeable.
             pub revive_health: f64,
+            /// Since 1.107. One of [`damage_origin`], as for [`EntityDamageEvent::origin`].
+            pub origin: u32,
         }
         /// `ENTITY_SPAWN`.
         pub struct EntitySpawnEvent {

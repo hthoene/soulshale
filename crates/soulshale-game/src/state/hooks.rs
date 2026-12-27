@@ -365,6 +365,8 @@ pub struct DamagedBy {
     /// The block that hurts (a cactus, lava, a conduit), and its state: as it was for a bed or
     /// respawn anchor that exploded, `None` where the blocks are not at hand.
     pub block: Option<(BlockPos, Option<BlockState>)>,
+    /// What the damage type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
 }
 
 impl DamagedBy {
@@ -386,6 +388,7 @@ impl DamagedBy {
             direct: direct.map(|(uuid, _)| uuid),
             direct_kind: direct.map(|(_, kind)| kind),
             block,
+            origin: source.event_origin,
         }
     }
 }

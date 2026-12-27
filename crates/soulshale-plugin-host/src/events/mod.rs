@@ -621,6 +621,7 @@ impl PluginHost {
                             .and_then(|(_, state)| state)
                             .map_or(abi::block_state::NONE, u32::from),
                         direct_kind: by.direct_kind.map_or(abi::key::NONE, Conv::key),
+                        origin: by.origin,
                     }
                 );
                 amount.set(r.amount);
@@ -742,6 +743,8 @@ pub struct DamagedBy {
     pub direct_kind: Option<&'static str>,
     /// The block that hurts and its state, `None` when unknown.
     pub block: Option<([i32; 3], Option<u16>)>,
+    /// What its type does not tell ([`damage_origin`](soulshale_abi::events::damage_origin)).
+    pub origin: u32,
 }
 
 /// How a player places a block (`BLOCK_PLACE`).

@@ -105,6 +105,7 @@ pub(super) fn die_start(
     entity: &EntityMut<'_>,
     player: &PlayerData,
     env: &Env<'_>,
+    source: &DamageSource,
     loud: bool,
 ) -> crate::hooks::Death {
     let uuid = entity.as_ref().uuid();
@@ -153,6 +154,7 @@ pub(super) fn die_start(
             plays: loud && !(asked && player.survival.silent),
         },
         revive_health: f64::from(player.survival.max_health()),
+        origin: source.event_origin,
     }
 }
 

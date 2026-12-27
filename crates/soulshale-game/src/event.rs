@@ -82,6 +82,8 @@ pub struct Death {
     pub sound: DeathSound,
     /// The health of a player that lives on.
     pub revive_health: f64,
+    /// What the damage type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
 }
 
 /// The death of a mob or armor stand, before anything of it happens.
@@ -97,6 +99,8 @@ pub struct Dying {
     pub killer: u128,
     /// The damage type that kills it.
     pub damage_type: String,
+    /// What the type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
     /// What it drops; a hook may replace it.
     pub drops: Vec<crate::item::ItemStack>,
     /// Whether a hook replaced the drops.

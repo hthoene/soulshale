@@ -5,6 +5,10 @@ version shows its section.
 
 ## Unreleased
 
+- **Plugins can tell poison, melting and sweep attacks apart.** The damage event and the events of a
+  death (`soulshale.events` 1.107) have `origin`: poison, a melting snow golem, an entity beside the
+  target of a sweep attack, a water animal on land or the touch of a sulfur cube. The damage type stays
+  the same as before.
 - **Scores, command storage and other data of the world are saved at the same moment as blocks and
   players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
 - **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the

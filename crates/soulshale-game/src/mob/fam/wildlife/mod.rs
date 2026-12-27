@@ -1276,7 +1276,8 @@ fn handle_air_supply(t: &mut Tick<'_, '_>) {
         t.mob().air = pre - 1;
         if t.mob_ref().air <= -20 {
             t.mob().air = 0;
-            let source = DamageSource::of(t.env.types.drown);
+            let source = DamageSource::of(t.env.types.drown)
+                .from_origin(crate::hooks::codes::damage_origin::DRY_OUT);
             crate::mob::living::hurt_self(t, source, 2.0);
         }
     } else {

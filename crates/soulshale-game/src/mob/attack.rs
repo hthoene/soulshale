@@ -1043,6 +1043,7 @@ fn sweep_attack(
         .unwrap_or_default();
     let combat = combat_data(env.data);
     let (enchants, tags): (&Enchantments, &dyn EntityTags) = (&combat.enchants, combat);
+    let swept = source.from_origin(crate::hooks::codes::damage_origin::SWEEP_ATTACK);
     for id in near {
         if id == attacker || id == target || !is_alive(ents, id) {
             continue;
@@ -1066,7 +1067,7 @@ fn sweep_attack(
             let ecx = damage_context(&world, env.data, env.types, tags, id, source);
             enchants.modify_damage(env.data, &weapon, &ecx, env.random, sweep_damage) * scale
         };
-        if combat::hurt(level, ents, env, cx, id, *source, damage) {
+        if combat::hurt(level, ents, env, cx, id, swept, damage) {
             let rad = f64::from(y_rot * super::DEG_TO_RAD);
             combat::knock_living(
                 ents,

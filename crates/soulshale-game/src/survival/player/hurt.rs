@@ -296,7 +296,7 @@ impl PlayerHurt {
                     let later = env
                         .packet_at
                         .and_then(|at| take_back_moves(entity, player, at));
-                    let death = Box::new(die_start(entity, player, env, took_full));
+                    let death = Box::new(die_start(entity, player, env, &source, took_full));
                     self.stage = HurtStage::Death { tail, death, later };
                     if env.hooks.wants(crate::hooks::EventKind::PlayerDeath) {
                         return None;

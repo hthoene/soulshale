@@ -436,7 +436,8 @@ pub fn tadpole_ai_step(t: &mut Tick<'_, '_>) {
                 t.env,
                 t.cx,
                 id,
-                crate::state::damage::DamageSource::of(kind),
+                crate::state::damage::DamageSource::of(kind)
+                    .from_origin(crate::hooks::codes::damage_origin::DRY_OUT),
                 2.0,
             );
             if !t.exists() {
