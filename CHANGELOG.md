@@ -7,6 +7,8 @@ version shows its section.
 
 - **Scores, command storage and other data of the world are saved at the same moment as blocks and
   players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
+- **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the
+  world needs. Before, they stayed until the next backup that worked.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
   counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
   now never gets the number of a map that exists, even if the counter is missing, damaged or too low.

@@ -252,15 +252,9 @@ impl Server {
         self.publish_for(done.map(WaitingSave::new).into_iter().collect());
     }
 
-    /// [`Server::publish_worlds`] that does not wait for a cut still being written: its turn
-    /// comes in a later tick then.
-    pub(super) fn publish_after_cut(&mut self, done: AfterSave) {
-        self.publish_when_free(WaitingSave::new(done));
-    }
-
     /// [`Server::publish_worlds`] that runs `at_cut` with the cut, but not while a backup or the
     /// copy of a world may slow down the previous cut, which first copies the files it changes:
-    /// the ticks must not wait for it ([`Server::publish_after_cut`]).
+    /// the ticks must not wait for it.
     pub(crate) fn publish_soon(&mut self, at_cut: Option<AtCut>, done: AfterSave) {
         let save = WaitingSave {
             at_cut,
@@ -273,7 +267,8 @@ impl Server {
         }
     }
 
-    /// [`Server::publish_after_cut`] that runs `at_cut` with the cut.
+    /// [`Server::publish_worlds`] that runs `at_cut` with the cut and does not wait for one still
+    /// being written: its turn comes in a later tick then.
     pub(crate) fn publish_with(&mut self, at_cut: AtCut, done: AfterSave) {
         self.publish_when_free(WaitingSave {
             at_cut: Some(at_cut),

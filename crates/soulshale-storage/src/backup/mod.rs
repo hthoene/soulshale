@@ -384,7 +384,8 @@ pub fn create_backup(
 /// `<directory>/<name>-<UTC date and time>[-<label>]` in the configured format, then deletes the
 /// oldest unnamed backups of `name` beyond `keep` and the objects no backup needs any more; named
 /// backups (with a label) and the one whose restore is scheduled in the server folder `base` are
-/// never deleted, nor are those `readers` has open. Returns the backup's file.
+/// never deleted, nor are those `readers` has open. A backup that fails leaves nothing behind.
+/// Returns the backup's file.
 pub fn create_backup_of(
     name: &str,
     label: Option<&str>,
@@ -393,9 +394,14 @@ pub fn create_backup_of(
     settings: &BackupSettings,
     readers: &Readers,
 ) -> io::Result<PathBuf> {
-    let path = write_backup(name, label, files, held.as_ref(), settings)?;
+    let written = write_backup(name, label, files, held.as_ref(), settings);
     // Saves have no more to do with this backup.
     drop(held);
+    if written.is_err() {
+        // What it stored so far would fill the disk that may have stopped it.
+        delete_unused(settings);
+    }
+    let path = written?;
     prune(
         &settings.directory,
         name,
@@ -403,12 +409,17 @@ pub fn create_backup_of(
         pending(base).as_deref(),
         readers,
     )?;
+    delete_unused(settings);
+    Ok(path)
+}
+
+/// Deletes the objects that no backup needs.
+fn delete_unused(settings: &BackupSettings) {
     if (settings.format == Format::Incremental || store::has_objects(&settings.directory))
         && let Err(e) = store::collect_garbage(&settings.directory)
     {
         log::warn!("Cannot delete unused backup data: {e}");
     }
-    Ok(path)
 }
 
 /// Writes a backup without deleting old ones.

@@ -297,6 +297,42 @@ fn incremental_backups_store_unchanged_files_once_and_restore() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// A backup that fails takes back what it stored; what other backups need stays.
+#[test]
+fn a_failed_backup_leaves_no_objects() {
+    let root = temp("failed");
+    let world = root.join("world");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("a"), "one").unwrap();
+    let settings = settings_in(&root, Format::Incremental);
+    let sources = [world.clone()];
+    let backup = || {
+        create_backup(
+            "world",
+            None,
+            &root,
+            &sources,
+            &settings,
+            &Readers::default(),
+        )
+    };
+    backup().unwrap();
+    assert_eq!(objects(&settings.directory), 1);
+
+    fs::write(world.join("b"), "two").unwrap();
+    fs::write(world.join("c"), "three").unwrap();
+    let hash = hash_reader(&mut &b"three"[..], &mut [0; 64]).unwrap();
+    let blocked = settings.directory.join(OBJECTS).join(&hash[..2]);
+    fs::write(&blocked, "").unwrap();
+    assert!(backup().is_err());
+    fs::remove_file(&blocked).unwrap();
+    assert_eq!(objects(&settings.directory), 1);
+    assert_eq!(list(&settings.directory, "world").len(), 1);
+    backup().unwrap();
+    assert_eq!(objects(&settings.directory), 3);
+    fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn scheduled_restore_keeps_the_replaced_world() {
     let root = temp("backup-pending");
