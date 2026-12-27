@@ -46,6 +46,7 @@ take the new one from `event::WorldLoad`.
   `lakes` and `structure_overrides`. With `generator("single_biome_surface")` they name the biome of
   the whole world: `{"biome": "desert"}`. A mistake in them is an error with its reason and creates
   nothing. The world keeps its settings: they are not needed, and not read, when it is opened again.
+  With `generator("pattern")` they describe [a repeating world](#repeat-a-pattern).
 - `NewWorld::only_new` creates a world only where nothing is (`soulshale.worlds` 1.33). Without it
   `create` loads the world its folder holds. With it the call fails (`DENIED`, with the reason) for a
   world that is loaded, loading, unloading or saved, and for any folder of that name, even an empty
@@ -83,6 +84,103 @@ take the new one from `event::WorldLoad`.
   place of an unloaded one.
 
 On the world's owner, `ctx.world(world)` reaches its blocks, entities and chunks.
+
+### Repeat a pattern
+
+A world of plots and roads needs no generator of your own. Describe one piece of it, and the server
+repeats it endlessly in all directions (`soulshale.worlds` 1.37, native and WebAssembly plugins):
+
+```rust
+let pattern = include_str!("plots.json");
+NewWorld::new("plots").generator("pattern").generator_settings(pattern).create()?;
+```
+
+`plots.json`, plots of 32 by 32 blocks with roads of 7 blocks between them:
+
+```json
+{
+  "size": [39, 39],
+  "columns": [
+    { "layers": [ { "block": "bedrock", "height": 1 },
+                  { "block": "dirt", "height": 62 },
+                  { "block": "grass_block", "height": 1 } ] },
+    { "layers": [ { "block": "bedrock", "height": 1 },
+                  { "block": "stone", "height": 62 },
+                  { "block": "stone_bricks", "height": 1 } ] }
+  ],
+  "rows": [ { "repeat": 7, "columns": [[39, 1]] },
+            { "repeat": 32, "columns": [[7, 1], [32, 0]] } ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `size` | The blocks of the piece along X and Z, each 1 to 1024 |
+| `offset` | The block (X and Z) where a piece begins; `[0, 0]` without it |
+| `columns` | The different columns of blocks, up to 65,536. The first is number 0: here the plot, number 1 is the road |
+| `layers` | The blocks of a column from the bottom of the world up, also with a state such as `oak_stairs[facing=east]` |
+| `mix`, `seed` | In a layer instead of `block`: [several blocks mixed](#mix-blocks-in-a-layer) |
+| `biome` | The biome of a column; `plains` without it |
+| `rows` | The piece seen from above, row by row along Z. `[7, 1], [32, 0]` is 7 blocks of column 1, then 32 of column 0. `repeat` uses a row several times |
+
+- **The world does not need your plugin.** The server keeps the pattern in the world's folder
+  (`soulshale-pattern.json.gz`) and makes new chunks alone, always the same, also while your plugin is
+  missing or off. Copies, moves and backups contain it.
+- **The pattern cannot be changed later.** The old chunks would not fit the new ones. Create a new
+  world instead.
+- **If the file is missing or damaged, the world does not open** and nothing is changed. Put the file
+  back from a backup. Older servers do not open the world either.
+- **A mistake creates nothing.** The error (`InvalidArgument`) says what is wrong, for example a row
+  that does not fill `size`, or an unknown block.
+- **Blocks with data of their own are not possible**, such as chests, signs and beds.
+- **Water and lava stay where they are** until a block beside them changes.
+- **Every column has exactly its own biome.** Clients older than 26.4 show biomes in cells of 4 by 4
+  blocks.
+- There are no trees, structures or first animals, and `/locate` and
+  [structure plans](#planning-structures) find nothing. Layers above the top of the world are left out.
+- **To clear a plot**, read the untouched blocks from an
+  [area](#generating-chunks-apart-from-a-world) opened with `without_populators`: it has exactly the
+  pattern, with the same mixed blocks as the world had. Or remove whole chunks with
+  [`remove_chosen`](#removing-chosen-chunks): the same ones come back. `remove` is refused.
+
+#### Mix blocks in a layer
+
+A layer can be made of several blocks. Give each one a weight:
+
+```json
+{ "mix": [ ["stone", 50], ["andesite", 30], ["gravel", 20] ], "seed": 7, "height": 10 }
+```
+
+Here about 50 of 100 blocks are stone. `seed` is a whole number of your choice, 0 without it. The same
+position always gets the same block, on every system and in every version. Two layers with the same
+`mix` and `seed` have the same block at the same position. The weights may make 1,000,000 together at
+most, and none may be 0.
+
+A plugin can compute the block itself. All numbers are whole, have 64 bits and wrap around when they
+get too large; negative ones are in two's complement:
+
+```text
+scramble(v):  v = v + 0x9e3779b97f4a7c15
+              v = (v xor (v >> 30)) * 0xbf58476d1ce4e5b9
+              v = (v xor (v >> 27)) * 0x94d049bb133111eb
+              v xor (v >> 31)
+
+hash = scramble(scramble(scramble(scramble(seed) xor x) xor z) xor y)
+place = ((hash >> 32) * sum of all weights) >> 32
+```
+
+The shifts fill with zeros. `x`, `y` and `z` are the block's position in the world. Go through the list
+and add up the weights: the block is the first one whose sum is greater than `place`. Examples for
+the `mix` above:
+
+| `seed` | x, y, z | Block | `hash` |
+| --- | --- | --- | --- |
+| 7 | 0, 0, 0 | `stone` | `2bf6f81349ecc50e` |
+| 7 | 1, 0, 0 | `stone` | `328b43dc0bf159e5` |
+| 7 | 0, 8, 0 | `andesite` | `c9487c1307ba1262` |
+| 7 | -1, -53, -1 | `gravel` | `e5042759437c041e` |
+| 7 | 29999999, 200, -29999999 | `stone` | `07c7a2de7d9b805e` |
+| -3 | 100, 64, -250 | `gravel` | `d15ed8dd5cfca873` |
 
 ### Take over a world
 
@@ -1026,8 +1124,8 @@ let plan = area.structure(start, seed, 0)?;
 - **Large ones:** a copy has at most 400 chunks, which every structure of the game fits into; one of a
   data pack may not (`Limit`). `area.place_structure` gives no lists: `area.read_chunk` and
   `area.entities` then have the result, which is quicker for a mansion.
-- **Worlds:** those with a built-in generator, also flat and void ones. Debug worlds and plugins'
-  generators without built-in parts answer `WorldUnsupported`. Where a plugin's generator gives the
+- **Worlds:** those with a built-in generator, also flat and void ones. Debug worlds, those of a
+  [pattern](#repeat-a-pattern) and plugins' generators without built-in parts answer `WorldUnsupported`. Where a plugin's generator gives the
   biomes or heights, it takes part if it allows [areas](plugins-providers.md), and then only on a thread of your own.
 - **Place a plan once,** as a feature's: every write gives new loot, new villagers and another elytra.
   To undo one, remove the entities it spawned too; what players took from its chests stays with them.
@@ -1443,7 +1541,8 @@ ticks are slow. A trim belongs to the plugin that made it: no other plugin sees,
 deletes it. It also belongs to the world with the UUID it was made in: another world that gets the
 name later does not see it (trims of older servers note no UUID and go by the name).
 Worlds of plugin generators are refused, except for
-[the generator's own plugin](#worlds-of-your-own-generator).
+[the generator's own plugin](#worlds-of-your-own-generator). In worlds of a
+[pattern](#repeat-a-pattern) only `remove` is refused.
 
 **Where you may call it.** These functions read files and wait for the world. A plugin that holds its
 lock at that moment and a tick that needs the plugin would wait for each other, so the server refuses

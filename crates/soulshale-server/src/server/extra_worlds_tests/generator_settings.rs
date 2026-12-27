@@ -93,6 +93,12 @@ fn wrong_settings_create_nothing() {
             r#"{"layers":[{"block":"no_such_block","height":1}]}"#,
         ),
         ("void", LAYERS),
+        ("pattern", ""),
+        ("pattern", LAYERS),
+        (
+            "pattern",
+            r#"{"size":[2,1],"columns":[{"layers":[]}],"rows":[{"columns":[[1,0]]}]}"#,
+        ),
         ("", LAYERS),
     ] {
         let creator = WorldCreator {

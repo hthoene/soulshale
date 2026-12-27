@@ -148,6 +148,11 @@ version shows its section.
   is gone (`NewWorld::replace_generator`, plugin ABI `soulshale.worlds` 1.32). It has to name the
   generator the world has. The saved chunks stay as they are, and nothing changes when the new generator
   is missing or fails. More in [Take over a world](docs/plugins-worlds.md#take-over-a-world).
+- **Plugins can create worlds of a repeating pattern**, such as plots with roads
+  (`NewWorld::generator("pattern")`, plugin ABI `soulshale.worlds` 1.37). The server keeps the pattern
+  with the world and makes all chunks alone, so the world stays the same when the plugin is missing.
+  Older servers do not open such a world. More in
+  [Repeat a pattern](docs/plugins-worlds.md#repeat-a-pattern).
 - **Plugins can create a world only if it is new** (`NewWorld::only_new`, plugin ABI
   `soulshale.worlds` 1.33). When there is already a world or a folder of that name, the call fails and
   nothing there is touched. Of several calls at the same moment one creates the world.

@@ -108,7 +108,8 @@ decl! {
             pub view_distance: i32,
             /// Non-zero when a plugin generator makes its chunks ([`Trim::generator`]): it may not
             /// make removed chunks the same way again, so the server removes none, except the ones
-            /// the generator's own plugin chooses ([`Trim::remove_chosen`]).
+            /// the generator's own plugin chooses ([`Trim::remove_chosen`]). Also in a world of the
+            /// server's generator `pattern`, where any plugin may choose them.
             pub plugin_generator: Bool,
             /// Bytes free on the disk of the undo stores; `u64::MAX` when the system does not
             /// tell.
@@ -221,14 +222,16 @@ interface! {
     /// [`status::UNSUPPORTED`] for worlds whose chunks a plugin generator makes. Since 1.2 the
     /// plugin that registered the generator, by name or in the `chunk-generator` slot, may use
     /// the first and the last there, while the generator is neither missing nor failed;
-    /// `bukkit:` generators stay refused.
+    /// `bukkit:` generators stay refused. In worlds of the server's generator `pattern`
+    /// (`soulshale.worlds` 1.37) the first and the last work for every plugin, [`Trim::remove`]
+    /// for none.
     pub interface Trim = "soulshale.trim" (1, 3), export soulshale_trim {
         /// Facts about a world for a trim.
         fn world(plugin: PluginId, world: WorldHandle) -> TrimWorld [global];
         /// The id of the plugin generator that makes the world's chunks; empty for the
         /// server's own generation. `chunk-generator:<plugin id>` for the plugin that fills the
         /// `chunk-generator` slot, in the worlds it generates; servers up to 0.1.0-beta.39 answer
-        /// empty there.
+        /// empty there. `pattern` in a world of the server's generator of that name.
         fn generator(plugin: PluginId, world: WorldHandle) -> Str [global];
         /// The world's dimension key, e.g. `minecraft:overworld` (it names the world's undo
         /// stores).

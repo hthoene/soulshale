@@ -35,6 +35,7 @@ use soulshale_storage::trim::{self, Keep, Rules, Target, Watch};
 use super::lock;
 use crate::frame::Frame;
 use crate::world::WorldId;
+use crate::world_setup::pattern;
 use soulshale_chunk::slots::ChunkCodec;
 use soulshale_chunk::store::{ChunkStore, DimensionId};
 
@@ -243,6 +244,17 @@ impl Frame {
         chooser: Option<&str>,
     ) -> Result<(Target, String)> {
         let generator = self.trim_generator(world);
+        if generator == pattern::NAME {
+            // The same chunks always come back, but the rules do not tell a building of plain
+            // blocks from the pattern.
+            return match chooser {
+                Some(_) => self.trim_target(world),
+                None => Err(Error::new(
+                    status::UNSUPPORTED,
+                    "the world has a pattern, whose chunks only a plugin that chooses them removes",
+                )),
+            };
+        }
         if !generator.is_empty() {
             let plugins = &self.global.plugin.plugins;
             if chooser.is_some_and(|p| crate::generator_choice::provides(plugins, p, &generator)) {
@@ -286,10 +298,17 @@ impl Frame {
         self.trim_target(world)
     }
 
-    /// The plugin generator that makes the world's chunks; empty for the server's own.
+    /// The plugin generator that makes the world's chunks, or `pattern`; empty for the server's
+    /// others.
     fn trim_generator(&self, world: WorldId) -> String {
         let generator = self.global.world.dimensions.generator(world);
-        generator.map_or_else(String::new, |g| g.generator.clone())
+        generator.map_or_else(String::new, |g| {
+            if pattern::is_record(&g) {
+                pattern::NAME.to_owned()
+            } else {
+                g.generator.clone()
+            }
+        })
     }
 
     /// Trim `run` of a world, if `plugin` may use it.

@@ -74,7 +74,8 @@ impl<'a> NewWorld<'a> {
 
     /// The settings of its generator as JSON ([`WorldCreate::generator_settings`]): the layers
     /// and the biome of a `flat` world in the form of Vanilla's `generator-settings`, the biome
-    /// of a `single_biome_surface` one. A mistake in them is an error with its reason, and no
+    /// of a `single_biome_surface` one, the repeating columns of a `pattern` one (since
+    /// `soulshale.worlds` 1.37; older servers answer `INVALID_ARGUMENT`). A mistake in them is an error with its reason, and no
     /// world is created. Since `soulshale.worlds` 1.28; in a WebAssembly plugin older servers
     /// ignore it.
     ///

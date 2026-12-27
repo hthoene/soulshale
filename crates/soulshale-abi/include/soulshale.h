@@ -11448,9 +11448,10 @@ struct SoulWorldCreate {
     uint32_t environment;
     /**
      * `normal`, `flat`, `void`, `amplified`, `large_biomes`, since 1.28
-     * `single_biome_surface` (Vanilla's preset: plains in the overworld), the key of a
-     * dimension whose generator it takes, or a named plugin generator
-     * (`plugin:<name>[:<id>]`); empty for `normal`.
+     * `single_biome_surface` (Vanilla's preset: plains in the overworld), since 1.37
+     * `pattern` (columns of blocks that repeat endlessly, described by
+     * `generator_settings`), the key of a dimension whose generator it takes, or a named
+     * plugin generator (`plugin:<name>[:<id>]`); empty for `normal`.
      */
     SoulStr generator;
     /**
@@ -11489,10 +11490,32 @@ struct SoulWorldCreate {
      * `environment` with this biome everywhere. As on Paper, a plugin generator leaves
      * `structure_overrides` out.
      *
+     * With `pattern` (since 1.37) they are needed and describe a cell that repeats along X
+     * and Z:
+     *
+     * - `size`: its blocks along X and Z, `[39, 39]`, each 1 to 1024.
+     * - `offset`: the block, X and Z, where a cell begins; `[0, 0]` without it.
+     * - `columns`: the different columns, 65,536 at most, each with its `biome` (else
+     *   plains) and its `layers` from the bottom of the world up, 4064 blocks at most:
+     *   `{"block": "minecraft:oak_stairs[facing=east]", "height": 1}`. What is above the
+     *   top of the world is left out. A block with a block entity (a chest, a sign) is a
+     *   mistake. Instead of `block` a layer may have
+     *   `"mix": [["minecraft:stone", 50], ["minecraft:andesite", 30]], "seed": 7`: a fixed
+     *   hash of the seed (else 0) and the position chooses the block by the weights, which
+     *   make 1,000,000 together at most (`docs/plugins-worlds.md` has the hash).
+     * - `rows`: along Z, `{"repeat": 7, "columns": [[7, 1], [32, 0]]}`: `repeat` (else 1)
+     *   times the same row, which along X has 7 blocks of the column 1 (the second), then
+     *   32 of the column 0. Rows and runs have to fill `size` exactly.
+     *
+     * The server keeps the description in the world's folder and makes the chunks alone:
+     * the plugin is not needed any more. A world whose description is missing or damaged
+     * does not open, and servers without 1.37 refuse the world.
+     *
      * Any mistake in them is `status::INVALID_ARGUMENT` with the reason before a file
      * is written: no JSON object or more than 1 MiB, an unknown field, block, biome or
      * structure set, a wrong type or height, or a generator without settings. The world
-     * keeps them in its `world_gen_settings.dat` as Vanilla does. A world created before
+     * keeps them in its `world_gen_settings.dat` as Vanilla does (a `pattern` in a file of
+     * its own). A world created before
      * keeps its own; they are not read then.
      */
     SoulStr generator_settings;
@@ -14845,7 +14868,8 @@ struct SoulTrimWorld {
     /**
      * Non-zero when a plugin generator makes its chunks (`Trim::generator`): it may not
      * make removed chunks the same way again, so the server removes none, except the ones
-     * the generator's own plugin chooses (`Trim::remove_chosen`).
+     * the generator's own plugin chooses (`Trim::remove_chosen`). Also in a world of the
+     * server's generator `pattern`, where any plugin may choose them.
      */
     SoulBool plugin_generator;
     /**
@@ -18254,7 +18278,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 36
+#define SOUL_WORLDS_MINOR 37
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -21187,7 +21211,9 @@ struct SoulStructures {
  * `status::UNSUPPORTED` for worlds whose chunks a plugin generator makes. Since 1.2 the
  * plugin that registered the generator, by name or in the `chunk-generator` slot, may use
  * the first and the last there, while the generator is neither missing nor failed;
- * `bukkit:` generators stay refused.
+ * `bukkit:` generators stay refused. In worlds of the server's generator `pattern`
+ * (`soulshale.worlds` 1.37) the first and the last work for every plugin, `Trim::remove`
+ * for none.
  */
 /* Tier: extension. */
 #define SOUL_TRIM_NAME "soulshale.trim"
@@ -21205,7 +21231,7 @@ struct SoulTrim {
      * The id of the plugin generator that makes the world's chunks; empty for the
      * server's own generation. `chunk-generator:<plugin id>` for the plugin that fills the
      * `chunk-generator` slot, in the worlds it generates; servers up to 0.1.0-beta.39 answer
-     * empty there.
+     * empty there. `pattern` in a world of the server's generator of that name.
      */
     SoulStatus (*generator)(SoulPluginId plugin, SoulWorldHandle world, SoulStrBuf *out);
     /**
