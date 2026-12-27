@@ -288,8 +288,9 @@ The Open Bukkit Layer starts a Java virtual machine inside the server process. I
 - Block states: a block type's states have consecutive ids, starting at
   `BlockTypeInfo.first_state` (data 1.8). WorldEdit relies on it through the layer.
 - Files: the Open Bukkit Layer reads `server.properties` and writes `bukkit.yml`, `commands.yml` and
-  `config/` in the working directory. Run the server with its server folder as the working
-  directory.
+  `config/` in the working directory, and Java plugins use paths relative to it. Make the server
+  folder the working directory before plugins load. Soulshale does so itself when it is started
+  with `--dir` from another folder.
 
 ## Check a host: the conformance kit
 
