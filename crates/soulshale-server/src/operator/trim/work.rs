@@ -193,9 +193,12 @@ impl Guard for Online {
         };
         let (tx, rx) = mpsc::channel();
         handle.run_global(move |server| {
-            server.publish_soon(Box::new(move |saved| {
-                let _ = tx.send(saved.is_ok());
-            }));
+            server.publish_soon(
+                None,
+                Box::new(move |saved| {
+                    let _ = tx.send(saved.is_ok());
+                }),
+            );
         });
         answer(&rx, &self.frame).unwrap_or(false)
     }

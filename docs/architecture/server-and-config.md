@@ -180,6 +180,9 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   captures what changed since; their records join the group like any earlier record. The writer syncs and
   publishes the checksummed log before applying targets and retires it after all commits.
   Startup repeats interrupted installs before opening storage.
+- A save of everything (autosave, `save-all`, backup) queues the scoreboard, command storage and
+  every other saved data with its joint cut (`LentWorlds::save_all_data`), not when it begins: the
+  rounds before the cut take many ticks.
 - A backup or a copy of a world reads the files of one moment while saves go on
   (`soulshale-storage`, `journal/held.rs`). `FileWriter::pause` stops the writer while the files are
   listed; the journal keeps the list (`Journal::hold_files`), which has no staging files, as the log
