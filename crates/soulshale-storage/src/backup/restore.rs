@@ -15,6 +15,7 @@ use zip::ZipWriter;
 
 use super::store::{self, hex};
 use super::{BEFORE_RESTORE, BackupSettings, Format, Root, format_of};
+use crate::disk_space::DiskSpace;
 
 /// The file in the server folder naming the backup restored at the next start.
 pub const PENDING_RESTORE: &str = "restore-pending.txt";
@@ -322,7 +323,9 @@ fn write_out(
 }
 
 /// Writes the incremental backup `backup` as the zip archive `out` (deflate `level`, 0:
-/// stored), with the same entries a zip backup has. Returns the archive's bytes.
+/// stored), with the same entries a zip backup has. Returns the archive's bytes. Fails before less
+/// than [`KEEP_FREE`](super::KEEP_FREE) bytes of the disk are free, also for the command line: a
+/// server may run beside it.
 pub fn export(backup: &Path, out: &Path, level: u8) -> io::Result<u64> {
     if format_of(&backup.to_string_lossy()) == Format::Zip {
         return Err(io::Error::new(
@@ -336,6 +339,7 @@ pub fn export(backup: &Path, out: &Path, level: u8) -> io::Result<u64> {
         fs::create_dir_all(parent)?;
     }
     let tmp = out.with_extension("zip.tmp");
+    let mut space = DiskSpace::new(super::KEEP_FREE);
     let result = (|| {
         let mut zip = ZipWriter::new(io::BufWriter::new(File::create(&tmp)?));
         for file in &manifest.files {
@@ -344,7 +348,8 @@ pub fn export(backup: &Path, out: &Path, level: u8) -> io::Result<u64> {
             let options = super::zip_options(level, file.size, modified);
             zip.start_file(file.path.as_str(), options)
                 .map_err(io::Error::other)?;
-            io::copy(&mut store::open_object(dir, &file.hash)?, &mut zip)?;
+            let content = store::open_object(dir, &file.hash)?;
+            io::copy(&mut space.taken_by(&tmp, content), &mut zip)?;
         }
         if let Some(comment) = super::zip_comment(manifest.roots.iter()) {
             zip.set_comment(comment).map_err(io::Error::other)?;

@@ -771,6 +771,7 @@ soulshale backup export latest --to world.zip  # an incremental backup as one zi
 
 Restoring an incremental backup checks every file against its hash. `/soulshale backup export
 <backup>` writes the zip archive into `backup.directory/exports/` while the server runs.
+An export stops before less than 256 MiB of the disk are free; `--to` can write to another disk.
 
 **Remote copies** (`backup.remote`): with an `endpoint`, each backup is uploaded in the
 background to an S3-compatible bucket (AWS S3, MinIO, Backblaze B2, Cloudflare R2), objects

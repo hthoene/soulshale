@@ -335,6 +335,7 @@ fn a_failed_backup_leaves_no_objects() {
 
 /// A backup looks at the free space while it writes, also when no save needs a copy: it ends with
 /// the limit still free and takes back what it wrote; the one before stays.
+/// The export of one does the same.
 #[test]
 fn a_backup_stops_before_the_disk_is_full() {
     use crate::disk_space::tests::FREE;
@@ -370,7 +371,17 @@ fn a_backup_stops_before_the_disk_is_full() {
             assert!(files(&settings.directory) == before, "{format:?} {room}");
         }
         FREE.set(None);
-        backup().unwrap();
+        let last = backup().unwrap();
+        if format == Format::Incremental {
+            let before = files(&settings.directory);
+            let out = settings.directory.join("exports/world.zip");
+            FREE.set(Some(KEEP_FREE + (20 << 20)));
+            let error = export(&last, &out, 0).unwrap_err().to_string();
+            assert!(error.contains("MiB are free"), "{error}");
+            assert!(FREE.replace(None).unwrap() >= KEEP_FREE);
+            assert!(files(&settings.directory) == before, "export");
+            export(&last, &out, 0).unwrap();
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }
