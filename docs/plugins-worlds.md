@@ -1272,6 +1272,11 @@ advancements, inventories and menus; `Player::new(uuid)` works from any thread f
 titles, sounds, particles, kicks, transfers and moves to other worlds (`move_to`).
 `records` (since `soulshale.players` 1.26) reads every statistic and obtained advancement
 criterion in one call, as JSON.
+`set_advancements` (since `soulshale.players` 1.37) replaces a player's whole advancement progress by
+the `advancements` object of such a JSON text, for a plugin that keeps separate progress, e.g. for each
+group of worlds. The player gets no rewards, message or toast for it, and no events fire. What the new
+progress lacks, the player can earn again, with its rewards. So save the old progress first. The call is
+not available to WebAssembly plugins for now.
 
 ### Players without a client
 

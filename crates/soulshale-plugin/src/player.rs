@@ -729,6 +729,13 @@ impl<'c> PlayerMut<'c> {
         raw::players::set_advancement(self.ctx, self.uuid, advancement, criterion, granted)
     }
 
+    /// Replaces its whole advancement progress by `progress`, the `advancements` object of
+    /// [`records`](Self::records), without rewards, messages, toasts and events (since
+    /// `soulshale.players` 1.37): `{}` takes everything.
+    pub fn set_advancements(&self, progress: &str) -> Result<()> {
+        raw::players::set_advancements(self.ctx, self.uuid, progress)
+    }
+
     /// Gives it a copy of a stack (dropped when the inventory is full).
     ///
     /// A dead player loses it at the respawn, unless it keeps its inventory: check `health()` first

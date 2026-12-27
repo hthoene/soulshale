@@ -249,6 +249,27 @@ fn progress(
     Ok(())
 }
 
+/// `players.set_advancements`: the player's whole progress anew, without rewards and events.
+pub(super) fn set_progress(w: &mut PluginWorld<'_>, player: u128, progress: &str) -> Result<()> {
+    let entities = w.0.entities_mut();
+    let id = entities
+        .player_by_uuid(player)
+        .ok_or_else(|| Error::not_found("no such player in this world"))?;
+    let p = entities.player_mut(id).ok_or_else(|| {
+        Error::new(
+            soulshale_abi::status::WRONG_PHASE,
+            "the player's own packet is being handled",
+        )
+    })?;
+    p.advancements
+        .replace_progress(progress)
+        .map_err(Error::invalid)?;
+    if let Some(packet) = p.advancements.flush(false) {
+        p.connection.sink.send(&packet);
+    }
+    Ok(())
+}
+
 impl AdvancementsRead for PluginWorld<'_> {
     fn progress(
         &self,

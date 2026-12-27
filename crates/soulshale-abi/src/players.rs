@@ -462,7 +462,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 36), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 37), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -860,6 +860,18 @@ interface! {
         /// before the change, a mark with the player (its persistent data), and compare both
         /// at the next start.
         fn save_soon(plugin: PluginId, player: Uuid) -> u64 [global];
+        /// Since 1.37. Replaces the player's whole advancement progress without its effects, for
+        /// plugins that keep a player's progress more than once, e.g. for each group of worlds:
+        /// no rewards (experience, items, recipes, functions), no chat message, no toast and no
+        /// event. `progress` is the `advancements` object of [`records`](Self::records):
+        /// `{"minecraft:story/root": {"crafting_table": 1766456000000}}`, with when each
+        /// criterion was obtained (epoch milliseconds). What it does not name the player no
+        /// longer has; `{}` takes everything. Advancements and criteria the server does not
+        /// know are left out. The client gets the changes at once, and what the player lacks
+        /// now it can earn from now on, with its rewards. Rewards it had already earned at the
+        /// call and not yet got still come. [`status::INVALID_ARGUMENT`] for other JSON, and
+        /// then nothing changes; [`status::WRONG_PHASE`] as in `records`.
+        fn set_advancements(ctx: Ctx, player: Uuid, progress: Str) [write(player)];
     }
 }
 
