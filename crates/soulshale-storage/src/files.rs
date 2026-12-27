@@ -190,15 +190,37 @@ pub fn read_limited(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The first bytes of a gzip file.
+pub(crate) const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+
 /// Reads a gzip-compressed named NBT file; `None` if it does not exist. A damaged file is an
 /// error and is kept as a copy ([`keep_damaged`]).
 pub fn read_gzip_nbt(path: &Path) -> io::Result<Option<Compound>> {
+    read_nbt(path, |_| Compression::Gzip)
+}
+
+/// Reads a saved data file like [`read_gzip_nbt`], also one that is not compressed, as
+/// `SavedDataStorage.readTagFromDisk` does (`idcounts.dat` before 1.14).
+pub fn read_saved_nbt(path: &Path) -> io::Result<Option<Compound>> {
+    read_nbt(path, |bytes| {
+        if bytes.starts_with(&GZIP_MAGIC) {
+            Compression::Gzip
+        } else {
+            Compression::None
+        }
+    })
+}
+
+fn read_nbt(
+    path: &Path,
+    compression: impl Fn(&[u8]) -> Compression,
+) -> io::Result<Option<Compound>> {
     let bytes = match read_limited(path, MAX_FILE) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    match decode_gzip_nbt(path, &bytes) {
+    match decode_nbt(path, &bytes, compression(&bytes)) {
         Ok(root) => Ok(Some(root)),
         Err(e) => {
             keep_damaged(path, &bytes);
@@ -209,7 +231,11 @@ pub fn read_gzip_nbt(path: &Path) -> io::Result<Option<Compound>> {
 
 /// Decodes the bytes of a gzip-compressed named NBT file read from `path`.
 pub fn decode_gzip_nbt(path: &Path, bytes: &[u8]) -> io::Result<Compound> {
-    Compression::Gzip.decompress(bytes).and_then(|raw| {
+    decode_nbt(path, bytes, Compression::Gzip)
+}
+
+fn decode_nbt(path: &Path, bytes: &[u8], compression: Compression) -> io::Result<Compound> {
+    compression.decompress(bytes).and_then(|raw| {
         soulshale_nbt::read::read_named(&mut raw.as_slice(), &mut record_budget(&raw)?).map_err(
             |e| {
                 io::Error::new(

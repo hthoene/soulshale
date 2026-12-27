@@ -677,10 +677,14 @@ impl Level {
             return push;
         };
         let velocity = ents.store.get(id).map_or(Vec3::ZERO, |e| e.velocity());
-        let by = blast.indirect.or(blast.source);
+        // Also of a crystal that left the level before its explosion.
+        let by = ents.damager(blast.indirect.or(blast.source));
+        let a = match blast.source.and_then(|s| ents.damager_ident(s)) {
+            Some((uuid, kind)) => a.other(uuid, kind.name()),
+            None => a,
+        };
         let fired = a
-            .other_of(ents, blast.source)
-            .holder(by.and_then(|b| ents.store.get(b)).map_or(0, |e| e.uuid()))
+            .holder(by.unwrap_or_default())
             .cause(knockback_cause::EXPLOSION)
             .amount(power)
             .from(velocity, 0.0, 0.0)

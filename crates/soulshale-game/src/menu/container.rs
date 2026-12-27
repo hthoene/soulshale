@@ -1171,7 +1171,9 @@ fn with_player_dyn(level: &mut Level, player: EntityId, f: &mut OnPlayer<'_>) {
 
 /// Bukkit's `PrepareItemCraftEvent` of the open crafter menus whose slots changed
 /// (`CrafterMenu.slotChanged`), ahead of the broadcast that takes the players out of the level:
-/// its handlers read and change them all. `only`: these players, all without.
+/// its handlers read and change them all. A result that a plugin wrote asks again once it is
+/// computed anew: the broadcast itself asks nobody ([`ContainerView::asked`]). `only`: these
+/// players, all without.
 pub fn prepare_crafters(level: &mut Level, only: Option<&[EntityId]>) {
     if !level.wants_hook(crate::hooks::EventKind::CraftPrepare) {
         return;
@@ -1195,6 +1197,7 @@ pub fn prepare_crafters(level: &mut Level, only: Option<&[EntityId]>) {
     for player in open {
         with_player(level, player, |inv, level, _, pos, _, _| {
             with_view(inv, level, pos, None, None, |view| {
+                view.trigger_slot_listeners();
                 view.trigger_slot_listeners();
             });
         });
@@ -1226,8 +1229,10 @@ pub fn broadcast_container_slots(level: &mut Level, player: EntityId) {
             Some(random),
             |view| {
                 let kind = view.menu.kind;
-                super::broadcast_slot_changes(view, sink.as_ref(), |slot| {
-                    shows_container(kind, slot)
+                view.asked(|view| {
+                    super::broadcast_slot_changes(view, sink.as_ref(), |slot| {
+                        shows_container(kind, slot)
+                    });
                 });
             },
         );

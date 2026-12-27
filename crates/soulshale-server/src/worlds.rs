@@ -1259,7 +1259,7 @@ pub(crate) fn write_level_overrides(
 ) -> std::io::Result<()> {
     use soulshale_storage::files;
     let path = soulshale_storage::saved_data_path(folder, LEVEL_OVERRIDES);
-    let Some(mut root) = files::read_gzip_nbt(&path)? else {
+    let Some(mut root) = files::read_saved_nbt(&path)? else {
         let mut data = defaults.clone();
         merge_spawn(&mut data, spawn, false)?;
         return soulshale_storage::write_saved_data(folder, LEVEL_OVERRIDES, data);

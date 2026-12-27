@@ -27,9 +27,14 @@ const BOX: u128 = 8;
 const BOMBER: u128 = 9;
 const LAST: u128 = 10;
 const FAR: u128 = 11;
+/// Destroyed after the others: it hurts and pushes [`NEAR`].
+const CRYSTAL: u128 = 12;
+const NEAR: [u128; 2] = [13, 14];
 
 /// The damage (`true`) and push events, in order.
 static SEEN: Mutex<Vec<(bool, u128)>> = Mutex::new(Vec::new());
+/// Which entity each of these events names as what exploded.
+static SOURCES: Mutex<Vec<u128>> = Mutex::new(Vec::new());
 
 fn hurt(ctx: &Ctx<'_>, uuid: u128) -> soulshale_plugin::Result<()> {
     let entity = |uuid| ctx.entity(Uuid::from_u128(uuid));
@@ -69,6 +74,7 @@ impl ConcurrentPlugin for Meddler {
             .handle(|_, ctx, e| {
                 let uuid = e.entity().to_u128();
                 SEEN.lock().unwrap().push((true, uuid));
+                SOURCES.lock().unwrap().push(e.direct().to_u128());
                 if uuid == REFUSED {
                     e.cancel();
                 }
@@ -78,6 +84,7 @@ impl ConcurrentPlugin for Meddler {
             .nested()
             .handle(|_, _, e| {
                 SEEN.lock().unwrap().push((false, e.entity().to_u128()));
+                SOURCES.lock().unwrap().push(e.other().to_u128());
                 Ok(())
             })?;
         Ok(Self)
@@ -189,6 +196,44 @@ fn each_entity_of_an_explosion_is_hurt_and_pushed_before_the_next() {
         assert_eq!(diamonds, [5, 7], "every item drops once");
         assert!(!w.level_mut().explosion_waits());
     });
+    crystal_is_named_to_the_last(&mut server, player);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// A crystal is gone once it explodes, but every damage and push of its explosion names it.
+fn crystal_is_named_to_the_last(server: &mut Server, player: u128) {
+    on(server, WorldId(0), |w| {
+        let level = w.level_mut();
+        let id = level.entities.player_by_uuid(player).unwrap();
+        let at = level.entities.store.get(id).unwrap().pos();
+        let near = "id:\"minecraft:iron_golem\",NoAI:1b";
+        for (uuid, data) in [
+            (CRYSTAL, "id:\"minecraft:end_crystal\""),
+            (NEAR[0], near),
+            (NEAR[1], near),
+        ] {
+            let data = format!(
+                "{{{data},NoGravity:1b,Pos:[{}d,{}d,{}d]}}",
+                at.x + 2.0,
+                at.y + 130.0,
+                at.z
+            );
+            let data = soulshale_nbt::snbt::parse_compound(&data).unwrap();
+            assert!(level.load_entity(data.with("UUID", soulshale_nbt::Tag::uuid(uuid))));
+        }
+    });
+    SEEN.lock().unwrap().clear();
+    SOURCES.lock().unwrap().clear();
+    server.run_console_command("damage 00000000-0000-0000-0000-00000000000c 1");
+    server.step_once();
+    let seen = std::mem::take(&mut *SEEN.lock().unwrap());
+    let sources = std::mem::take(&mut *SOURCES.lock().unwrap());
+    let blast = |uuid| [(true, uuid), (false, uuid)];
+    let expected = [vec![(true, CRYSTAL)], NEAR.map(blast).concat()].concat();
+    assert_eq!(seen, expected);
+    assert_eq!(sources, [0, CRYSTAL, CRYSTAL, CRYSTAL, CRYSTAL]);
+    on(server, WorldId(0), |w| {
+        assert_eq!(w.entities().store.by_uuid(CRYSTAL), None);
+    });
 }

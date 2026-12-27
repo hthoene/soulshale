@@ -274,7 +274,7 @@ fn banner(name: &str, layers: &[(u32, i32)], count: i32) -> ItemStack {
 
 /// A store with one fresh map; returns its id.
 fn with_map(level: &mut Level) -> i32 {
-    let maps = Arc::new(crate::map::Maps::new(Box::new(|_| None)));
+    let maps = Arc::new(crate::map::Maps::new(Box::new(())));
     let id = maps.free_id();
     maps.set(
         id,

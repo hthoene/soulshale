@@ -1266,7 +1266,7 @@ fn broadcast_menus(
                     pos,
                     Some(&mut player.survival.xp),
                     Some(&mut player.survival.random),
-                    |view| container(view, sink.as_ref()),
+                    |view| view.asked(|view| container(view, sink.as_ref())),
                 );
             } else {
                 player.inventory.broadcast_changes(sink.as_ref());

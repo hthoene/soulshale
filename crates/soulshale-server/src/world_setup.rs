@@ -170,7 +170,7 @@ impl WorldGen {
         let overworld = soulshale_storage::dimension_dir(level_dir, names::dimension::OVERWORLD);
         for dir in [level_dir, overworld.as_path()] {
             let path = soulshale_storage::saved_data_path(dir, WORLD_GEN_SETTINGS);
-            let Some(mut root) = files::read_gzip_nbt(&path)? else {
+            let Some(mut root) = files::read_saved_nbt(&path)? else {
                 continue;
             };
             if let Some(Tag::Compound(data)) = root.get_mut("data")

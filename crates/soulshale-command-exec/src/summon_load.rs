@@ -134,7 +134,7 @@ pub fn load_plain(
     nbt: &soulshale_nbt::Compound,
     fresh_seed: Option<i64>,
 ) -> Result<EntityId, CommandError> {
-    use soulshale_game::entities::{FallingBlockData, PrimedTntData};
+    use soulshale_game::entities::{FallingBlockData, PrimedTntData, SupportingBlock};
     let level_data = level.game_data_arc().cloned();
     let seeds = level.seeds.clone();
     let duplicate = || CommandError::new("commands.summon.failed.uuid", vec![]);
@@ -230,6 +230,7 @@ pub fn load_plain(
                 _ => 0.0,
             },
             stuck: soulshale_base::Vec3::ZERO,
+            supporting: SupportingBlock::default(),
             used_portal: false,
             tick_count: 0,
         };

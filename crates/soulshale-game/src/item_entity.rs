@@ -1059,15 +1059,12 @@ fn bounce_y(
     moved: &Moved,
     delta: Vec3,
     vy: f64,
-    block: &dyn crate::mob::physics::Blocks,
+    (block, supporting): (&dyn crate::mob::physics::Blocks, Option<BlockPos>),
     burn: &mut Burn,
 ) -> f64 {
     let gravity = 0.04;
-    let effect = block.state(BlockPos::containing(
-        moved.pos.x,
-        moved.pos.y - f64::from(0.2_f32),
-        moved.pos.z,
-    ));
+    // `getOnPosLegacy`.
+    let effect = block.state(on_pos(block, moved.pos, supporting, 0.2));
     let restitution = if delta.y < 0.0
         && -vy > gravity
         && !crate::block::block_tags()
@@ -1221,7 +1218,7 @@ pub fn tick(
         } else {
             0.0
         };
-        v = restitute(&moved, delta, v, block, burn);
+        v = restitute(&moved, delta, v, (block, data.supporting), burn);
         // `applyEffectsFromBlocks`: `SlimeBlock.stepOn` slows a resting item.
         if !no_physics {
             v = slime_step(block, &out, data.supporting, v);
@@ -1420,7 +1417,7 @@ fn restitute(
     moved: &Moved,
     delta: Vec3,
     mut v: Vec3,
-    block: &dyn crate::mob::physics::Blocks,
+    block: (&dyn crate::mob::physics::Blocks, Option<BlockPos>),
     burn: &mut Burn,
 ) -> Vec3 {
     if moved.hit_x {

@@ -30,6 +30,7 @@ pub use crate::state::entities::{
     Entities, EntityExtra, FallingBlockData, KnotData, PrimedTntData,
 };
 use crate::state::hooks::EntityHooks;
+pub use crate::state::motion::SupportingBlock;
 
 impl KnotData {
     /// A new knot on the fence at `pos`.
@@ -58,6 +59,7 @@ impl FallingBlockData {
             fall_distance: 0.0,
             water_touched: false,
             stuck: soulshale_base::Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
             seed,
             block_data: crate::state::cut::Tracked::new(None),
         }

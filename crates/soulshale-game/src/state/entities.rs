@@ -72,6 +72,8 @@ pub struct FallingBlockData {
     pub water_touched: bool,
     /// `stuckSpeedMultiplier`: cobwebs and powder snow slow the next move.
     pub stuck: soulshale_base::Vec3,
+    /// `mainSupportingBlockPos` after the last move (not saved).
+    pub supporting: crate::state::motion::SupportingBlock,
     /// The seed of the entity's own random (`Entity.random`), drawn once by an anvil's chip
     /// roll.
     pub seed: i64,
@@ -96,6 +98,8 @@ pub struct PrimedTntData {
     pub fluid_tracked: bool,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
+    /// `mainSupportingBlockPos` after the last move (not saved).
+    pub supporting: crate::state::motion::SupportingBlock,
     /// `usedPortal`: it came through a portal (not saved), so its explosion spares nether
     /// portal blocks.
     pub used_portal: bool,

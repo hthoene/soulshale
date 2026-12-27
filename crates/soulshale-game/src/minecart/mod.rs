@@ -172,6 +172,7 @@ impl MinecartData {
             steps: crate::state::motion::StepDistance::default(),
             fire_ticks: 0,
             stuck: Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
             custom_name: None,
             tick_count: 0,
             random: LegacyRandom::new(seed),

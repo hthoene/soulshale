@@ -73,6 +73,8 @@ pub struct BoatData {
     pub fire_ticks: i32,
     /// `stuckSpeedMultiplier` of cobweb and powder snow for the next move the server makes.
     pub(crate) stuck: Vec3,
+    /// `mainSupportingBlockPos` after the last move (not saved).
+    pub supporting: crate::state::motion::SupportingBlock,
     /// `Entity.firstTick`: true until the end of the first `baseTick` of this entity object
     /// (also after a load).
     pub first_tick: bool,

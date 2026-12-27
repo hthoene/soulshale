@@ -832,11 +832,14 @@ pub(super) fn move_cart(
         super::hooks::block_collision(c.env.hooks, c.level, c.ents, c.id, new_pos, delta, movement);
     }
     // `getOnPosLegacy`.
-    let effect_pos = BlockPos::new(
-        floor(new_pos.x),
-        floor(new_pos.y - f64::from(0.2_f32)),
-        floor(new_pos.z),
-    );
+    let mut supporting = c.data().supporting;
+    if let Some(e) = c.ents.store.get(c.id) {
+        let snow = physics::SnowCollision::None;
+        let view = c.level.view();
+        supporting.check(&view, below, &e.aabb(), new_pos, Some(movement), snow);
+    }
+    c.data_mut().supporting = supporting;
+    let effect_pos = supporting.on_pos(&c.level.view(), new_pos, 0.2);
     let effect_state = c.level.block(effect_pos);
     let g = gravity(no_gravity, c.data());
     if vertical || horizontal {
@@ -900,7 +903,7 @@ pub(super) fn move_cart(
         // `AbstractMinecart.move`: `applyEffectsFromBlocks()`, then the fall of the move.
         let water_visited = apply_effects_from_blocks(c);
         let p = c.pos();
-        let effect_pos = BlockPos::new(floor(p.x), floor(p.y - f64::from(0.2_f32)), floor(p.z));
+        let effect_pos = c.data().supporting.on_pos(&c.level.view(), p, 0.2);
         let effect_state = c.level.block(effect_pos);
         check_fall(c, p.y - pos.y, water_visited, effect_state);
     }
@@ -999,11 +1002,8 @@ fn block_speed_factor(c: &Cart<'_, '_>, new_pos: Vec3, here: BlockState) -> f32 
     } else {
         let mut f = here.block().info().speed_factor;
         if f == 1.0 && !here.is(block_ids::WATER) && !here.is(block_ids::BUBBLE_COLUMN) {
-            let below_pos = BlockPos::new(
-                floor(new_pos.x),
-                floor(new_pos.y - f64::from(0.500_001_f32)),
-                floor(new_pos.z),
-            );
+            let supporting = c.data().supporting;
+            let below_pos = supporting.on_pos(&c.level.view(), new_pos, 0.500_001);
             f = c.level.block(below_pos).block().info().speed_factor;
         }
         f
@@ -1043,11 +1043,7 @@ pub(super) fn apply_effects_along(c: &mut Cart<'_, '_>, movements: &[Movement]) 
     };
     // `getOnPosLegacy` and its state before `stepOn`.
     let pos = e.pos();
-    let on = BlockPos::new(
-        floor(pos.x),
-        floor(pos.y - f64::from(0.2_f32)),
-        floor(pos.z),
-    );
+    let on = c.data().supporting.on_pos(&c.level.view(), pos, 0.2);
     let on_state = c.level.block(on);
     // `stepOn` of the block below.
     if e.flags().contains(EntityFlags::ON_GROUND) {

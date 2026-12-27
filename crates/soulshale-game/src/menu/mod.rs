@@ -26,6 +26,8 @@ pub use crate::slots::{
 };
 
 #[cfg(test)]
+mod crafter_event_tests;
+#[cfg(test)]
 mod crafting_tests;
 #[cfg(test)]
 mod event_change_tests;

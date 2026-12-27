@@ -128,9 +128,11 @@ impl Drop for Test {
 
 /// Waits until `done`.
 fn until(what: &str, done: impl Fn() -> bool) {
+    // The interpreter takes minutes for a full batch.
+    let limit = Duration::from_secs(if cfg!(miri) { 600 } else { 20 });
     let start = time::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        assert!(start.elapsed() < limit, "{what}");
         soulshale_platform::thread::sleep(Duration::from_millis(2));
     }
 }

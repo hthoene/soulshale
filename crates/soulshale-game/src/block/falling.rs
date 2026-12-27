@@ -403,7 +403,11 @@ fn tick_move(level: &mut Level, id: EntityId) -> Option<Resume> {
         entity.set_flags(EntityFlags::ON_GROUND, on_ground);
     }
     // `getOnPosLegacy` and its state before `stepOn`.
-    let on_pos = BlockPos::containing(new_pos.x, new_pos.y - f64::from(0.2_f32), new_pos.z);
+    let supporting = stand(level, id, on_ground, moved, snow).unwrap_or_default();
+    if let Some(d) = level.entities.falling_block_mut(id) {
+        d.supporting = supporting;
+    }
+    let on_pos = supporting.on_pos(&level.view(), new_pos, 0.2);
     let on_state = level.block(on_pos);
     // `Mth.equal`: within the float 1.0E-5F.
     let equal = |a: f64, b: f64| (b - a).abs() < f64::from(1.0e-5_f32);
@@ -424,7 +428,7 @@ fn tick_move(level: &mut Level, id: EntityId) -> Option<Resume> {
     let factor = f64::from(Game::block_speed_factor(
         &level.view(),
         new_pos,
-        None,
+        supporting.pos,
         0.500_001,
     ));
     velocity = Vec3::new(velocity.x * factor, velocity.y, velocity.z * factor);
@@ -933,6 +937,26 @@ pub(crate) fn collide(level: &LevelView<'_>, aabb: Aabb, movement: Vec3, solid: 
         crate::physics::SnowCollision::None,
         solid,
     )
+}
+
+/// `checkSupportingBlock(onGround, movement)` of a falling block or TNT that just moved: the
+/// block it stands on now.
+pub(super) fn stand(
+    level: &Level,
+    id: EntityId,
+    on_ground: bool,
+    movement: Vec3,
+    snow: crate::physics::SnowCollision,
+) -> Option<crate::state::motion::SupportingBlock> {
+    let ents = &level.entities;
+    let mut supporting = match ents.primed_tnt(id) {
+        Some(d) => d.supporting,
+        None => ents.falling_block(id)?.supporting,
+    };
+    let e = ents.store.get(id)?;
+    let (pos, movement) = (e.pos(), Some(movement));
+    supporting.check(&level.view(), on_ground, &e.aabb(), pos, movement, snow);
+    Some(supporting)
 }
 
 /// `getEntityCollisions(entity, box.expandTowards(movement))` of the entity `id` of `level`

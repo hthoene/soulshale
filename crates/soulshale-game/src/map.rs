@@ -18,6 +18,7 @@ use soulshale_base::session::fixed as session;
 use soulshale_data::names;
 
 use soulshale_base::jcast;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use soulshale_base::BlockPos;
@@ -125,7 +126,7 @@ const DYE_COLORS: [&str; 16] = [
     "black",
 ];
 
-pub use crate::state::map::{Banner, Carrier, Decoration, Frame, Loader, MapData, Maps};
+pub use crate::state::map::{Banner, Carrier, Decoration, Frame, MapData, MapFiles, Maps};
 use crate::state::map::{Holder, Inner};
 
 impl Banner {
@@ -276,10 +277,10 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Maps {
-    /// A store that reads stored data with `loader`.
-    pub fn new(loader: Loader) -> Maps {
+    /// A store that reads stored data from `files`.
+    pub fn new(files: Box<dyn MapFiles>) -> Maps {
         Maps {
-            loader,
+            files,
             inner: Mutex::new(Inner::default()),
         }
     }
@@ -289,7 +290,9 @@ impl Maps {
         if let Some(entry) = inner.maps.get(&id) {
             return entry.clone();
         }
-        let data = (self.loader)(&data_id(id))
+        let data = self
+            .files
+            .load(&data_id(id))
             .and_then(|c| MapData::load(&c))
             .map(|d| Arc::new(Mutex::new(d)));
         inner.maps.insert(id, data.clone());
@@ -316,22 +319,37 @@ impl Maps {
             .insert(id, Some(Arc::new(Mutex::new(data))));
     }
 
-    /// `getFreeMapId()`.
+    /// `getFreeMapId()`, but never the id of a map that exists: with an index that is missing,
+    /// unreadable or too low, the numbering goes on after the highest existing map.
     pub fn free_id(&self) -> i32 {
         let mut inner = lock(&self.inner);
-        let last = match inner.last_id {
-            Some(v) => v,
-            None => (self.loader)(INDEX_ID)
-                .and_then(|c| match c.get("map") {
-                    Some(Tag::Int(v)) => Some(*v),
-                    _ => None,
-                })
-                .unwrap_or(-1),
+        let last = inner.last_id.or_else(|| {
+            let index = self.files.load(INDEX_ID)?;
+            i32::try_from(index.get("map")?.as_i64()?).ok()
+        });
+        let next = last.unwrap_or(-1).saturating_add(1);
+        let exists = matches!(inner.maps.get(&next), Some(Some(_))) || self.files.is_stored(next);
+        let id = if last.is_none() || exists {
+            self.id_after_all(&inner, next)
+        } else {
+            next
         };
-        let id = last.saturating_add(1);
         inner.last_id = Some(id);
         inner.index_dirty = true;
         id
+    }
+
+    /// The first id from `next` on that is higher than that of every existing map; the lowest
+    /// free one when the highest possible id is in use.
+    fn id_after_all(&self, inner: &Inner, next: i32) -> i32 {
+        let loaded = inner.maps.iter().filter(|(_, map)| map.is_some());
+        let mut ids: BTreeSet<i32> = loaded.map(|(id, _)| *id).collect();
+        ids.extend(self.files.stored_ids());
+        match ids.last().copied() {
+            None => next,
+            Some(i32::MAX) => (0..i32::MAX).find(|id| !ids.contains(id)).unwrap_or(next),
+            Some(highest) => next.max(highest + 1),
+        }
     }
 
     /// The saved data to write: changed maps and the index.

@@ -43,7 +43,8 @@ struct Bank {
 }
 
 fn bank<'a>(user: *mut c_void) -> &'a Bank {
-    // SAFETY: the bank of the test, which outlives its host.
+    // SAFETY: the bank of the test, which outlives its host: each test makes it first, as the
+    // host frees the data of the payments when it is dropped.
     unsafe { &*user.cast::<Bank>() }
 }
 
@@ -284,8 +285,9 @@ fn state_of(on: &HostCall<'_>, id: u128) -> std::result::Result<u32, Status> {
 /// provider's disk.
 #[test]
 fn the_same_number_is_paid_once() {
+    let bank = Bank::new();
     let host = PluginHost::empty();
-    let (bank, plugin) = (Bank::new(), plugin_named(&host, "bank", None));
+    let plugin = plugin_named(&host, "bank", None);
     let on = on(&host, &plugin);
     bank.open(&on);
     for (id, kind, after) in [
@@ -322,8 +324,9 @@ fn the_same_number_is_paid_once() {
 
 #[test]
 fn a_number_from_two_threads_at_once_is_paid_once() {
+    let bank = Bank::new();
     let host = PluginHost::empty();
-    let (bank, plugin) = (Bank::new(), plugin_named(&host, "bank", None));
+    let plugin = plugin_named(&host, "bank", None);
     bank.open(&on(&host, &plugin));
     let shops = ["shop", "market"].map(|id| plugin_named(&host, id, None));
     let start = std::sync::Barrier::new(2);
@@ -352,8 +355,9 @@ fn a_number_from_two_threads_at_once_is_paid_once() {
 /// A refused payment moves nothing, also half way through a transfer, and its number stays free.
 #[test]
 fn a_refused_payment_leaves_its_number_free() {
+    let bank = Bank::new();
     let host = PluginHost::empty();
-    let (bank, plugin) = (Bank::new(), plugin_named(&host, "bank", None));
+    let plugin = plugin_named(&host, "bank", None);
     let on = on(&host, &plugin);
     bank.open(&on);
     let too_much = Ok(economy_reason::INSUFFICIENT_FUNDS);
@@ -377,8 +381,8 @@ fn a_refused_payment_leaves_its_number_free() {
 /// Without support for numbers nothing is paid, by no other way and by no other provider.
 #[test]
 fn an_economy_without_numbers_pays_nothing() {
-    let host = PluginHost::empty();
     let (bank, other) = (Bank::new(), Bank::new());
+    let host = PluginHost::empty();
     let (plugin, second) = (
         plugin_named(&host, "bank", None),
         plugin_named(&host, "other", None),
@@ -418,8 +422,8 @@ fn an_economy_without_numbers_pays_nothing() {
 /// The provider goes away while it pays, or fails after it has: the payer learns it later.
 #[test]
 fn a_payment_survives_a_provider_that_goes_away() {
-    let host = Arc::new(PluginHost::empty());
     let bank = Arc::new(Bank::new());
+    let host = Arc::new(PluginHost::empty());
     let plugin = plugin_named(&host, "bank", None);
     let on = on(&host, &plugin);
     bank.open(&on);
@@ -474,8 +478,8 @@ fn a_payment_survives_a_provider_that_goes_away() {
 /// one the payer named.
 #[test]
 fn another_economy_never_answers_for_the_named_one() {
-    let host = PluginHost::empty();
     let (bank, other) = (Bank::new(), Bank::new());
+    let host = PluginHost::empty();
     let (plugin, second) = (
         plugin_named(&host, "bank", None),
         plugin_named(&host, "other", None),
@@ -504,8 +508,9 @@ fn another_economy_never_answers_for_the_named_one() {
 /// Only a sure answer of the provider counts.
 #[test]
 fn a_provider_that_cannot_say_leaves_a_payment_unknown() {
+    let bank = Bank::new();
     let host = PluginHost::empty();
-    let (bank, plugin) = (Bank::new(), plugin_named(&host, "bank", None));
+    let plugin = plugin_named(&host, "bank", None);
     let on = on(&host, &plugin);
     bank.open(&on);
     for (says, answer) in [

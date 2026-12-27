@@ -431,14 +431,14 @@ impl Job {
         .iter()
         .flat_map(|d| LegacyStructures::files(d))
         .any(|(_, file)| *file == id);
-        let root = match files::read_gzip_nbt(from) {
+        let root = match files::read_saved_nbt(from) {
             Ok(Some(root))
                 if !structure_file && matches!(root.get("data"), Some(Tag::Compound(_))) =>
             {
                 root
             }
             // Files of other kinds and the legacy structure files stay as they are, and so do
-            // files that are not gzip (`idcounts.dat` before 1.14, which Vanilla only moves).
+            // `idcounts.dat` before 1.14 (which Vanilla only moves) and files that are not NBT.
             Ok(_) => {
                 fs::copy(from, to)?;
                 return Ok(());
@@ -629,7 +629,7 @@ fn is_gzip(path: &Path) -> io::Result<bool> {
     let mut magic = [0u8; 2];
     let mut file = fs::File::open(path)?;
     match std::io::Read::read_exact(&mut file, &mut magic) {
-        Ok(()) => Ok(magic == [0x1f, 0x8b]),
+        Ok(()) => Ok(magic == files::GZIP_MAGIC),
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
         Err(e) => Err(e),
     }

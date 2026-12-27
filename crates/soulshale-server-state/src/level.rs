@@ -341,15 +341,9 @@ impl LevelState {
             block_facts,
             spawn_reader: SpawnReader(Arc::clone(&level_data)),
             level_data,
-            maps: {
-                let dir = data.dir().to_owned();
-                Arc::new(soulshale_game::map::Maps::new(Box::new(move |id| {
-                    soulshale_storage::saved_data::read_saved_data(&dir, id).unwrap_or_else(|e| {
-                        log::error!("Cannot read {id}: {e}");
-                        None
-                    })
-                })))
-            },
+            maps: Arc::new(soulshale_game::map::Maps::new(Box::new(
+                crate::map_files::WorldMaps::new(data.dir()),
+            ))),
             data,
             loaded,
             auto_save: AtomicBool::new(true),

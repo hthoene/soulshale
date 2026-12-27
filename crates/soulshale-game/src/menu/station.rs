@@ -553,6 +553,16 @@ impl ContainerView<'_> {
         self.crafter_ask(&*hooks, 0);
     }
 
+    /// Runs `f`, a broadcast with the players out of the level, after [`super::prepare_crafters`]:
+    /// a crafter does not ask plugins there, whose handlers could not read the player.
+    pub fn asked<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let asked = self.menu.kind == MenuKind::Crafter && self.crafter_hooks().is_some();
+        let preparing = std::mem::replace(&mut self.menu.preparing, asked);
+        let result = f(self);
+        self.menu.preparing = preparing;
+        result
+    }
+
     /// `triggerSlotListeners`: [`Self::crafter_prepare`] once for every slot that changed.
     fn crafter_ask(&mut self, hooks: &dyn crate::hooks::GameHooks, flags: u32) {
         for slot in 0..self.menu.slot_count() {

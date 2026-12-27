@@ -308,6 +308,13 @@ fn take(
     if let Some(m) = ents.mob_mut(vehicle) {
         m.y_body_rot = to.yaw;
     }
+    // `setOnGroundWithMovement(packet.onGround(), clientDeltaMovement)`.
+    let body = ents.store.get(vehicle).map(|e| e.aabb());
+    if let (Some(b), Some(body)) = (ents.boat_mut(vehicle), body) {
+        let snow = physics::SnowCollision::None;
+        b.supporting
+            .check(&level.view(), on_ground, &body, target, Some(delta), snow);
+    }
     if let Some(p) = ents.player_mut(player) {
         p.connection.movement.chunk_move = true;
     }

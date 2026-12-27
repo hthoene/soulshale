@@ -10,6 +10,7 @@ pub mod dimensions;
 pub mod host;
 pub mod level;
 pub mod logins;
+mod map_files;
 pub mod parts;
 pub mod player_list;
 pub mod tick_left;

@@ -28,8 +28,8 @@ const LOCK_WAIT: Duration = Duration::from_secs(10);
 const LOCK_WAIT_NEXT: Duration = Duration::from_secs(1);
 
 /// How long a `disable` in the running server takes before the console names the plugin, where
-/// the server does not say.
-const TELL: Duration = if cfg!(test) {
+/// the server does not say. Under Miri even a quick `disable` takes longer than the tests' time.
+const TELL: Duration = if cfg!(all(test, not(miri))) {
     Duration::from_millis(100)
 } else {
     Duration::from_secs(10)
@@ -551,7 +551,7 @@ mod tests {
     extern "C" fn hangs(_: abi::Ctx) -> Status {
         let since = now();
         while !CONSOLE.says(NAMED) {
-            if since.elapsed() > Duration::from_secs(20) {
+            if since.elapsed() > TELL + Duration::from_secs(20) {
                 return status::ERROR;
             }
             soulshale_platform::thread::sleep(Duration::from_millis(5));

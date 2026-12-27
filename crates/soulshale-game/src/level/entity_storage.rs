@@ -1446,6 +1446,7 @@ fn create_entity_in(
             fall_distance: crate::entity_nbt::get_double(&nbt, "fall_distance").unwrap_or(0.0),
             fluid_tracked: false,
             stuck: soulshale_base::Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
             used_portal: false,
             tick_count: 0,
         };

@@ -259,7 +259,7 @@ fn upgrade_saved_in(
             continue;
         };
         let id = format!("minecraft:{prefix}{stem}");
-        let read = files::read_gzip_nbt(&path).and_then(|root| match root {
+        let read = files::read_saved_nbt(&path).and_then(|root| match root {
             Some(root) if crate::datafix::is_old(data_version(&root)) => {
                 crate::saved_data::read_saved_data(dir, &id)
             }
@@ -575,6 +575,20 @@ mod tests {
             .unwrap()
     }
 
+    /// The map index of 1.13: not compressed, without `data` and version.
+    fn old_map_index(world: &Path) {
+        let mut bytes = Vec::new();
+        soulshale_nbt::write::write_named("", &snbt("{map:7}"), &mut bytes).unwrap();
+        fs::write(world.join("data/idcounts.dat"), bytes).unwrap();
+    }
+
+    fn assert_map_index_upgraded(world: &Path) {
+        let index = files::read_gzip_nbt(&world.join("data/minecraft/maps/last_id.dat"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(index.get("data"), Some(&Tag::Compound(snbt("{map:7}"))));
+    }
+
     /// A Paper 1.21.4 world: `level.dat` with the parts 26.1 moved into saved data, old saved
     /// data files, the overworld at the root and the nether next to the world.
     #[test]
@@ -617,6 +631,7 @@ mod tests {
         old_saved("command_storage_test.dat", "{contents:{s:{v:1}}}", 4189);
         old_saved("chunks.dat", "{Forced:[L;8589934593L]}", 4189);
         old_saved("modtest_thing.dat", "{v:1}", 4189);
+        old_map_index(&world);
         for dir in [
             world.join("region"),
             world.join("playerdata"),
@@ -672,6 +687,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(data_version(&board_file), i64::from(DATA_VERSION));
+        assert_map_index_upgraded(&world);
         let board = saved(&world, "minecraft:scoreboard");
         assert_eq!(
             board.get("DisplaySlots"),

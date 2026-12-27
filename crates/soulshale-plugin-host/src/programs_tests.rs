@@ -498,6 +498,14 @@ fn a_spec_is_checked_and_opens_only_while_the_plugin_runs() {
     let another = open(&good).expect("there is room again");
     assert!(!ids.contains(&another));
 
+    if cfg!(miri) {
+        // The interpreter cannot deliver them all within `CLOSE_WAIT`: most go before.
+        let early = MAX_SENDERS - 16;
+        for id in ids.iter().filter(|id| **id != first).take(early) {
+            programs.close(&plugin, *id).expect("it closes");
+        }
+        recorder.wait(early + 1);
+    }
     programs.close_all(&plugin);
     assert_eq!(recorder.got().len(), MAX_SENDERS + 1, "each its `CLOSED`");
     assert_eq!(open(&good), Err(status::WRONG_PHASE), "while it stops");
