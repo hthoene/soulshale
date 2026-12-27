@@ -38,7 +38,6 @@ use crate::mob::missile::{MissileData, MissileKind, MissileTick};
 use crate::mob::path::{MalusTable, PathType};
 use crate::mob::{Environment, MobData, Tick};
 use crate::state::Level;
-use crate::state::damage::DamageSource;
 use soulshale_item::effect::EffectInstance;
 
 /// The family's hooks.
@@ -49,7 +48,6 @@ pub use crate::state::mob::fam::wildlife::{Goal, State};
 
 impl State {
     const EMPTY: State = State {
-        pre_air: 300,
         was_baby: false,
         from_bucket: false,
         leader: None,
@@ -664,8 +662,6 @@ impl FamilyHooks for Hooks {
     }
 
     fn before_tick(t: &mut Tick<'_, '_>) {
-        let air = t.mob_ref().air;
-        st_mut(t.mob()).pre_air = air;
         match t.mob_ref().kind {
             Kind::Pufferfish => fish::puffer_tick(t),
             Kind::Strider => strider::before_tick(t),
@@ -673,20 +669,20 @@ impl FamilyHooks for Hooks {
         }
     }
 
-    fn after_base_tick(t: &mut Tick<'_, '_>) {
+    fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
         let kind = t.mob_ref().kind;
         if is_fish(kind) || matches!(kind, Kind::Squid | Kind::GlowSquid) {
-            handle_air_supply(t);
+            let (wet, drown) = (t.mob_ref().fluids.in_water(), t.env.types.drown);
+            crate::mob::living::dry_out(t, pre_air, wet, 300, drown);
         } else if kind == Kind::Dolphin {
-            // `increaseAirSupply` gives the full 4800 out of water.
-            if !t.mob_ref().fluids.eye_in_water {
+            // `increaseAirSupply` gives the full 4800 at once.
+            if t.mob_ref().air > pre_air {
                 t.mob().air = t.ents.max_air(t.id, 4800);
             }
         } else if kind == Kind::IronGolem {
             // `decreaseAirSupply` keeps the air.
-            let pre = st(t.mob_ref()).pre_air;
             let m = t.mob();
-            m.air = m.air.max(pre);
+            m.air = m.air.max(pre_air);
         }
     }
 
@@ -1266,22 +1262,6 @@ pub(crate) fn ageable_group_baby(
     if ctx.group_index > 0 && random.next_float() <= chance {
         m.age = crate::mob::age_lock::baby_start_age(m.kind);
         m.baby = true;
-    }
-}
-
-/// `WaterAnimal.handleAirSupply`: out of water the air runs out, in water it refills.
-fn handle_air_supply(t: &mut Tick<'_, '_>) {
-    let pre = st(t.mob_ref()).pre_air;
-    if t.mob_ref().is_alive() && !t.mob_ref().fluids.in_water() {
-        t.mob().air = pre - 1;
-        if t.mob_ref().air <= -20 {
-            t.mob().air = 0;
-            let source = DamageSource::of(t.env.types.drown)
-                .from_origin(crate::hooks::codes::damage_origin::DRY_OUT);
-            crate::mob::living::hurt_self(t, source, 2.0);
-        }
-    } else {
-        t.mob().air = 300;
     }
 }
 

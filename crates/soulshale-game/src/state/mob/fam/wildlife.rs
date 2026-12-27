@@ -6,8 +6,6 @@ use soulshale_world::entity::EntityId;
 /// kind uses its own fields.
 #[derive(Clone, Debug, soulshale_macros::CutTracked)]
 pub struct State {
-    /// The air supply before `baseTick` (`WaterAnimal.handleAirSupply`).
-    pub pre_air: i32,
     /// Was a baby last tick (turtles drop a scute when they grow up).
     pub was_baby: bool,
     // Fish.

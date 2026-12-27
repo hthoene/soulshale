@@ -668,10 +668,21 @@ impl FamilyHooks for Hooks {
 
     fn before_tick(t: &mut Tick<'_, '_>) {
         match t.mob_ref().kind {
-            Kind::Axolotl => axolotl::before_tick(t),
             Kind::Armadillo => armadillo::before_tick(t),
             Kind::Sniffer => sniffer::before_tick(t),
             Kind::Piglin => piglin::before_tick(t),
+            _ => {}
+        }
+    }
+
+    fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
+        match t.mob_ref().kind {
+            Kind::Axolotl => axolotl::after_base_tick(t, pre_air),
+            // `WaterAnimal.handleAirSupply`.
+            Kind::Tadpole => {
+                let (wet, drown) = (t.mob_ref().fluids.in_water(), t.env.types.drown);
+                crate::mob::living::dry_out(t, pre_air, wet, 300, drown);
+            }
             _ => {}
         }
     }

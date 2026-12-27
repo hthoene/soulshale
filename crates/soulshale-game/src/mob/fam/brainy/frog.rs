@@ -421,32 +421,8 @@ pub fn tadpole_flop(t: &mut Tick<'_, '_>) {
     }
 }
 
-/// The tadpole's air supply and ageing (`aiStep`).
+/// The tadpole's ageing (`aiStep`).
 pub fn tadpole_ai_step(t: &mut Tick<'_, '_>) {
-    // `WaterAnimal.handleAirSupply`.
-    if t.mob_ref().is_alive() && !t.mob_ref().fluids.in_water() {
-        t.mob().air -= 1;
-        if t.mob_ref().air <= -20 {
-            t.mob().air = 0;
-            let kind = t.env.types.drown;
-            let id = t.id;
-            crate::mob::combat::hurt(
-                t.level,
-                t.ents,
-                t.env,
-                t.cx,
-                id,
-                crate::state::damage::DamageSource::of(kind)
-                    .from_origin(crate::hooks::codes::damage_origin::DRY_OUT),
-                2.0,
-            );
-            if !t.exists() {
-                return;
-            }
-        }
-    } else {
-        t.mob().air = 300;
-    }
     if !t.mob_ref().age_locked {
         let age = state(t.mob_ref()).tadpole_age + 1;
         set_tadpole_age(t, age);

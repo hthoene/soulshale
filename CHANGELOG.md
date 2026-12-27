@@ -56,6 +56,8 @@ version shows its section.
   An invisible armor stand is no longer pushed by any explosion, and a visible one no longer by wind
   charges, nor by creepers while `mob_griefing` is off. TNT in water no longer breaks item frames,
   paintings and cushions. Plugins hear nothing about entities that ignore an explosion.
+- **Tadpoles and nautiluses dry out on land, as in Vanilla.** Before, they got their air back faster
+  than they lost it and lived on land forever.
 - **Villagers decide in the same order as in Vanilla what to do first.** During work time they walk
   to an item they want before they choose their next work, and at night a villager without a bed
   looks for a village before it walks to an item. Before, it was the other way round.

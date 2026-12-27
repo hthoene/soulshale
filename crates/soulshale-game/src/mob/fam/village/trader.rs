@@ -309,7 +309,7 @@ impl FamilyHooks for Hooks {
         _random: &mut crate::mob::fam::SpawnRandom,
     ) {
     }
-    fn after_base_tick(t: &mut Tick<'_, '_>) {
+    fn after_base_tick(t: &mut Tick<'_, '_>, _pre_air: i32) {
         update_drinking(t);
     }
     /// `aiStep`: `maybeDespawn`.

@@ -18,3 +18,29 @@ pub(super) fn set_air(t: &mut Tick<'_, '_>, new: i32) {
         t.core_mut().mark_data_dirty();
     }
 }
+
+/// `handleAirSupply` of the animals that dry out (`WaterAnimal`, `AgeableWaterCreature`,
+/// `Axolotl`, `Nautilus`), after `baseTick`: the air counts down from `pre_air`, the one before
+/// `baseTick`, which gives air back out of water. A `wet` animal has the `full` air.
+pub(in crate::mob) fn dry_out(
+    t: &mut Tick<'_, '_>,
+    pre_air: i32,
+    wet: bool,
+    full: i32,
+    damage: crate::state::damage::DamageKind,
+) {
+    if !t.mob_ref().is_alive() || wet {
+        t.mob().air = full;
+        return;
+    }
+    t.mob().air = pre_air - 1;
+    if t.mob_ref().air <= -20 {
+        t.mob().air = 0;
+        let mut source = DamageSource::of(damage);
+        // Drowning is wider than this; the type `dry_out` says it itself.
+        if damage == t.env.types.drown {
+            source = source.from_origin(crate::hooks::codes::damage_origin::DRY_OUT);
+        }
+        hurt_self(t, source, 2.0);
+    }
+}

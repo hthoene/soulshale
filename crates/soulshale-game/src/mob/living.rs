@@ -29,6 +29,7 @@ use crate::survival::blocks::{Landing, is_in_wall};
 mod wear;
 pub use wear::hurt_equipment;
 mod air;
+pub(super) use air::dry_out;
 use air::{m_air, set_air};
 
 mod block_effects;
@@ -193,6 +194,7 @@ fn update_control_flags(t: &mut Tick<'_, '_>) {
 
 /// `Entity.baseTick` + `LivingEntity.baseTick` + `Mob.baseTick`.
 fn base_tick(t: &mut Tick<'_, '_>) {
+    let pre_air = t.mob_ref().air;
     // `LivingEntity.baseTick` starts with `EnchantmentHelper.tickEffects`.
     Game::mob_tick_effects(t);
     if !t.exists() {
@@ -323,7 +325,7 @@ fn base_tick(t: &mut Tick<'_, '_>) {
         }
     }
     if t.exists() && t.mob_ref().kind.family() != super::Family::Classic {
-        super::fam::after_base_tick(t);
+        super::fam::after_base_tick(t, pre_air);
     }
 }
 

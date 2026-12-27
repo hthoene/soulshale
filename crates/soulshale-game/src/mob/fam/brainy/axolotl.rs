@@ -26,7 +26,6 @@ use crate::mob::fam::Interact;
 use crate::mob::nav::{LookKind, MoveKind, NavKind};
 use crate::mob::path::{MalusTable, PathType};
 use crate::mob::{MobData, Tick};
-use crate::state::damage::DamageSource;
 
 /// Water is no obstacle.
 pub const MALUS: &MalusTable = &[(PathType::Water, 0.0)];
@@ -335,13 +334,7 @@ pub fn breed_offspring(
     child.persistent = true;
 }
 
-/// `before_tick`: remembers the air before `baseTick` (`handleAirSupply`).
-pub fn before_tick(t: &mut Tick<'_, '_>) {
-    state_mut(t.mob()).pre_air = t.mob_ref().air;
-}
-
-/// `Axolotl.handleAirSupply` after `baseTick` and the playing dead flag
-/// (`customServerAiStep`).
+/// The activity and the playing dead flag (`customServerAiStep`).
 pub fn update_activity(t: &mut Tick<'_, '_>) {
     let old = brain_ref(t).active_non_core();
     if old != Some(Activity::PlayDead) {
@@ -360,34 +353,19 @@ pub fn update_activity(t: &mut Tick<'_, '_>) {
             state_mut(t.mob()).playing_dead = playing;
             t.core_mut().mark_data_dirty();
         }
-        dry_out(t);
     }
 }
 
-/// `handleAirSupply`: out of water and rain the air runs out, then it dries out.
-fn dry_out(t: &mut Tick<'_, '_>) {
-    let pre = state(t.mob_ref()).pre_air;
-    let p = t.pos();
-    let rain = (t.env.raining_at)(BlockPos::containing(p.x, p.y, p.z));
-    if t.mob_ref().is_alive() && !(t.mob_ref().fluids.in_water() || rain) {
-        t.mob().air = pre - 1;
-        if t.mob_ref().air <= -20 {
-            t.mob().air = 0;
-            let kind = t.env.types.dry_out;
-            let id = t.id;
-            crate::mob::combat::hurt(
-                t.level,
-                t.ents,
-                t.env,
-                t.cx,
-                id,
-                DamageSource::of(kind),
-                2.0,
-            );
-        }
-    } else {
-        t.mob().air = t.ents.max_air(t.id, 6000);
+/// `Axolotl.baseTick`: it dries out where neither water nor rain wets it.
+pub fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
+    if t.mob_ref().no_ai {
+        return;
     }
+    let p = t.pos();
+    let wet =
+        t.mob_ref().fluids.in_water() || (t.env.raining_at)(BlockPos::containing(p.x, p.y, p.z));
+    let (full, damage) = (t.ents.max_air(t.id, 6000), t.env.types.dry_out);
+    crate::mob::living::dry_out(t, pre_air, wet, full, damage);
 }
 
 /// `hurtServer`: a third of hits in water start playing dead.
