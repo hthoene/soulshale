@@ -317,6 +317,9 @@ pub(super) fn connecting_shape(
             result
         }
         Class::ChorusPlant => {
+            if level.kept_states().chorus_plant {
+                return state;
+            }
             if !can_survive(level, state, pos) {
                 level.schedule_block_tick(pos, state.block(), 1);
                 return state;
@@ -464,7 +467,7 @@ pub(super) fn other_shape(
             state.set(TIP, !below.is(state.block()))
         }
         Class::HugeMushroom => {
-            if neighbour.block() == state.block() {
+            if neighbour.block() == state.block() && !level.kept_states().mushroom_block {
                 state.set(direction_property(dir), false)
             } else {
                 state
@@ -542,7 +545,7 @@ pub(super) fn face_shape(
             state
         }
         Class::NoteBlock => {
-            if axis(dir) == Axis::Y {
+            if axis(dir) == Axis::Y && !level.kept_states().note_block {
                 note_block_instrument(level, state, pos)
             } else {
                 state
@@ -559,7 +562,7 @@ pub(super) fn face_shape(
         }
         Class::Speleothem => speleothem(level, state, pos, dir),
         Class::TripWire => {
-            if !is_horizontal(dir) {
+            if !is_horizontal(dir) || level.kept_states().tripwire {
                 return state;
             }
             let connect = if neighbour.is(ids::TRIPWIRE_HOOK) {

@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod attributes;
+mod block_updates;
 mod catalogue;
 mod closed;
 pub mod edit;
@@ -597,12 +598,13 @@ impl Config {
                 warn_if_world_readable(&dir.join(PROPERTIES_FILE), "rcon.password");
             }
         }
-        Self::from_parts(properties, table, &EnvOverrides::from_process()).map_err(|message| {
-            ConfigError {
+        let mut config = Self::from_parts(properties, table, &EnvOverrides::from_process())
+            .map_err(|message| ConfigError {
                 path: toml_path,
                 message: located(&text, message),
-            }
-        })
+            })?;
+        block_updates::take_from_paper(&mut config, dir);
+        Ok(config)
     }
 
     /// Writes `profile = "vanilla"` into a `soulshale.toml` that sets no profile.

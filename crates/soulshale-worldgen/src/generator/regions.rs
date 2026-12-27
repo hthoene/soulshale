@@ -50,6 +50,11 @@ impl TerrainGenerator {
         &mut self.features
     }
 
+    /// Sets the blocks whose state neither their neighbours nor a turned template change.
+    pub fn set_kept_states(&mut self, kept: soulshale_block::KeptStates) {
+        self.kept_states = kept;
+    }
+
     /// Makes the carvers that `rules` name start as often as their scale says, times the
     /// per-chunk factor of `factors` a rule names in the chunk a carver starts in, a later
     /// rule overriding an earlier one ([`CarverRules::new`]).
@@ -93,6 +98,7 @@ impl TerrainGenerator {
     fn set_up<'a>(&self, mut region: WorldGenRegion<'a>) -> WorldGenRegion<'a> {
         region.set_generation_context(self.features.env.context);
         region.set_has_sky_light(self.has_sky_light);
+        region.set_kept_states(self.kept_states);
         region
     }
 

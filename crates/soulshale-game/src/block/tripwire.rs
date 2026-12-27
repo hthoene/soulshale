@@ -48,7 +48,7 @@ fn wire_on_place(
     old: BlockState,
     _moved: bool,
 ) {
-    if !old.is(state.block()) {
+    if !old.is(state.block()) && !level.settings.kept_states.tripwire {
         update_source(level, pos, state);
     }
 }
@@ -60,7 +60,7 @@ fn wire_affect_neighbors_after_removal(
     pos: BlockPos,
     moved: bool,
 ) {
-    if !moved {
+    if !moved && !level.settings.kept_states.tripwire {
         update_source(level, pos, state.set(POWERED, true));
     }
 }
@@ -75,7 +75,7 @@ pub fn wire_player_will_destroy(
     holding_shears: bool,
     player: Option<EntityId>,
 ) {
-    if holding_shears && state.is(ids::TRIPWIRE) {
+    if holding_shears && state.is(ids::TRIPWIRE) && !level.settings.kept_states.tripwire {
         level.set_block(
             pos,
             state.set(DISARMED, true),
@@ -118,7 +118,7 @@ fn wire_entity_inside(level: &mut Level, state: BlockState, pos: BlockPos, entit
 
 /// `tick`.
 fn wire_tick(level: &mut Level, _state: BlockState, pos: BlockPos) {
-    if powered(level.block(pos)) {
+    if !level.settings.kept_states.tripwire && powered(level.block(pos)) {
         // `checkPressed(level, pos)`: the entities in the string's shape bounds.
         let state = level.block(pos);
         let aabb = wire_bounds(pos, state.flag(ATTACHED));
@@ -262,7 +262,8 @@ fn calculate_state(
             // string is duplicated; the `string-duplication` rule (D1) keeps that Vanilla's.
             let over_hook =
                 current.is(ids::TRIPWIRE_HOOK) && level.settings.exploits.string_duplication;
-            if current.is(ids::TRIPWIRE) || over_hook {
+            let string = current.is(ids::TRIPWIRE) && !level.settings.kept_states.tripwire;
+            if string || over_hook {
                 level.set_block_and_update(test, wire.set(ATTACHED, attached));
             }
         }

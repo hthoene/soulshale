@@ -96,6 +96,7 @@ pub(super) fn state_for_placement(
         K::LecternBlock => default
             .set(FACING, ctx.horizontal_direction().opposite())
             .set(HAS_BOOK, false),
+        K::NoteBlock if level.kept_states().note_block => default,
         K::NoteBlock => note_block_instrument(default, pos, level),
         K::RedstoneLampBlock => default.set(LIT, signal::has_neighbor_signal(level, pos)),
         K::JigsawBlock => {

@@ -153,6 +153,7 @@ fn state_for_placement_more(
                 can_survive(data, state, pos, level).then_some(state)
             })
         }
+        K::TripWireBlock if level.kept_states().tripwire => Some(default),
         K::TripWireBlock => {
             let mut state = default;
             for direction in HORIZONTAL {

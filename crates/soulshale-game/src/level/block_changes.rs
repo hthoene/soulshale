@@ -557,13 +557,16 @@ impl Level {
     /// Whether the block of `state` reacts to entities inside it (`entityInside`).
     pub fn has_entity_inside(&self, state: BlockState) -> bool {
         self.behaviours.get(state.block()).entity_inside.is_some()
+            && !(state.is(soulshale_data::block::ids::TRIPWIRE)
+                && self.settings.kept_states.tripwire)
     }
 
     /// `state.entityInside(level, pos, entity, ...)` of the block at `pos`, behind Paper's
     /// `EntityInsideBlockEvent`.
     pub fn entity_inside(&mut self, pos: BlockPos, entity: EntityId) {
         let state = self.block(pos);
-        if let Some(f) = self.behaviours.get(state.block()).entity_inside
+        if self.has_entity_inside(state)
+            && let Some(f) = self.behaviours.get(state.block()).entity_inside
             && crate::gameplay_actions::allowed_in(
                 self,
                 crate::gameplay_actions::action::INSIDE_BLOCK,

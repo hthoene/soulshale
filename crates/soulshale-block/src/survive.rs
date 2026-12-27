@@ -176,7 +176,9 @@ fn attached_can_survive(
             SupportType::Center,
         ),
         Class::ChorusFlower => chorus_flower_can_survive(level, pos),
-        Class::ChorusPlant => chorus_plant_can_survive(level, pos),
+        Class::ChorusPlant => {
+            level.kept_states().chorus_plant || chorus_plant_can_survive(level, pos)
+        }
         Class::Cocoa => match state.get(FACING) {
             Some(facing) => t.supports_cocoa.contains(level.block(pos.relative(facing))),
             None => true,

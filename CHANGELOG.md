@@ -13,6 +13,10 @@ version shows its section.
   in `config/paper-global.yml`. Players who were there join at the world spawn, and the saved worlds
   stay as they are. More in
   [Close the Nether or the End](docs/worlds.md#close-the-nether-or-the-end).
+- **Paper's `block-updates` settings work.** Servers with plugins that add their own blocks can switch
+  off automatic changes of note blocks, mushroom blocks, tripwire and chorus plants, in
+  `config/paper-global.yml` as on Paper or in `soulshale.toml`. More in the
+  [configuration reference](docs/configuration.md#block-updates).
 - **No more error at the start because of extra files in the world folder**, such as those a mod left
   in the world's `data` folder.
 - **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
