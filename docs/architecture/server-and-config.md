@@ -171,7 +171,9 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   `SaveFence` keeps the worlds' new encode jobs back, so no later record joins the group;
   synchronous saves wait for it. Save rounds encode behind chunk generation; the cut brings
   their jobs still waiting in the pool forward to its own priority, so exploring players
-  never hold up its publication. The cut serializes the block entities and entities whose
+  never hold up its publication. The saves of chunks somebody waits for (`Chunks::await_stored`, a
+  plugin that removes chosen chunks) run before generation, too, and at the normal OS priority.
+  The cut serializes the block entities and entities whose
   items, chunk membership or riding changed on the compute pool and writes them back in order;
   record rounds before it write the rest ([journal cut](journal-cut.md)). Chunks still being
   generated hold nothing

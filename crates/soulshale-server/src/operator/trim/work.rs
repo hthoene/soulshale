@@ -113,6 +113,7 @@ fn unload_step(w: &mut ServerWorld, chunks: Vec<(usize, ChunkPos)>) -> Unloading
     let margin = player_margin(w);
     let players = player_chunks(w);
     let (mut done, mut left) = (Vec::new(), Vec::new());
+    let mut unloading = Vec::new();
     for (index, pos) in chunks {
         if left.len() >= UNLOAD_AT_ONCE {
             left.push((index, pos));
@@ -122,10 +123,12 @@ fn unload_step(w: &mut ServerWorld, chunks: Vec<(usize, ChunkPos)>) -> Unloading
             done.push((index, None));
         } else if w.level_mut().chunks.request_unload(pos, true) {
             left.push((index, pos));
+            unloading.push(pos);
         } else {
             done.push((index, Some(Keep::Loaded)));
         }
     }
+    w.level_mut().chunks.await_stored(&unloading);
     (done, left)
 }
 

@@ -27,6 +27,8 @@ version shows its section.
   folder; before, an export there copied itself again and again.
 - **On Windows, too, backups, copies and trims stop before the disk is full.** Before, the server did
   not know the free space there.
+- **Plugins can remove chunks reliably on busy servers.** On a very busy machine, a chunk that nothing
+  used could stay in the world until the plugin tried again. Nothing was lost.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map

@@ -21,6 +21,10 @@ const COMPACT_PER_TICK: usize = 32;
 /// palettes of all its sections, so a few per tick keep the round well under a millisecond.
 const PACK_PER_TICK: usize = 4;
 
+/// How long [`Chunks::await_stored`] counts: longer than a tick and the pause between two looks of
+/// whoever waits.
+const AWAITED_TICKS: u64 = 40;
+
 /// The idle state of a world's chunks.
 #[derive(Debug, Default)]
 pub(super) struct Idle {
@@ -153,6 +157,13 @@ impl Chunks {
     /// save of it is still to be handed to the store.
     pub fn is_only_stored(&self, pos: ChunkPos) -> bool {
         self.holder_level(pos).is_none() && self.save.encoding(pos).is_none()
+    }
+
+    /// Somebody waits for `chunks` to be only stored ([`Chunks::is_only_stored`]): for the next
+    /// [`AWAITED_TICKS`] their saves are encoded first, also on a host whose cores are all busy.
+    /// Whoever waits longer calls it again.
+    pub fn await_stored(&mut self, chunks: &[ChunkPos]) {
+        self.save.await_saved(chunks, self.tick + AWAITED_TICKS);
     }
 
     /// Frees the job buffers of the generator and the light engine once no job has been in
