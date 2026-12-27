@@ -24,8 +24,10 @@ pub use crate::gameplay_actions::{EffectChange, EffectVerdict, effect_action, ef
 /// The damage an effect deals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HurtKind {
-    /// `damageSources().magic()` (poison, instant damage without a source).
+    /// `damageSources().magic()` (instant damage without a source).
     Magic,
+    /// `damageSources().magic()` of the Poison effect.
+    Poison,
     /// `damageSources().wither()`.
     Wither,
     /// `damageSources().indirectMagic(source, owner)` (splash and lingering potions,
@@ -774,7 +776,7 @@ pub fn apply_tick(
         }
         MobEffect::POISON => {
             if host.health() > 1.0 {
-                host.hurt(HurtKind::Magic, 1.0);
+                host.hurt(HurtKind::Poison, 1.0);
             }
             true
         }

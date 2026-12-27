@@ -1,4 +1,4 @@
-abi 1.106
+abi 1.107
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 type ChatRenderFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constChatRenderRequest,out:*constTextOut,)->Status
 type ChatRendererSetFn = unsafeextern"C"fn(state:*mutc_void,ctx:Ctx,render:Option<ChatRenderFn>,user:*mutc_void,)
@@ -451,6 +451,12 @@ const regain_reason::MAGIC_REGEN: u32 = 5
 const regain_reason::WITHER_SPAWN: u32 = 6
 const regain_reason::WITHER: u32 = 7
 const regain_reason::CUSTOM: u32 = 8
+const damage_origin::TYPE: u32 = 0
+const damage_origin::POISON: u32 = 1
+const damage_origin::MELTING: u32 = 2
+const damage_origin::SWEEP_ATTACK: u32 = 3
+const damage_origin::DRY_OUT: u32 = 4
+const damage_origin::TOUCH: u32 = 5
 const combust_cause::OTHER: u32 = 0
 const combust_cause::ENTITY: u32 = 1
 const combust_cause::BLOCK: u32 = 2
@@ -927,7 +933,7 @@ struct PlayerBlockEvent size=160 align=8
   spawn: Location @104
   spawn_message_out: *constTextOut @144
   spawn_cleared: Bool @152
-struct PlayerDeathEvent size=208 align=8
+struct PlayerDeathEvent size=216 align=8
   header: EventHeader @0
   world: WorldHandle @12
   player: Uuid @24
@@ -952,6 +958,7 @@ struct PlayerDeathEvent size=208 align=8
   full_message: Str @168
   screen_message_out: *constTextOut @184
   screen_message: Str @192
+  origin: u32 @208
 struct PlayerWorldEvent size=80 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -1110,6 +1117,7 @@ struct EntityDamageEvent size=144 align=8
   source: BlockPos @120
   source_state: BlockState @132
   direct_kind: Key @136
+  origin: u32 @140
 struct EntityDeathEvent size=64 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -1117,7 +1125,7 @@ struct EntityDeathEvent size=64 align=8
   kind: Key @40
   damage_type: Key @44
   killer: Uuid @48
-struct EntityDyingEvent size=128 align=8
+struct EntityDyingEvent size=136 align=8
   header: EventHeader @0
   world: WorldHandle @12
   entity: Uuid @24
@@ -1133,6 +1141,7 @@ struct EntityDyingEvent size=128 align=8
   sound_pitch: f32 @112
   play_sound: Bool @116
   revive_health: f64 @120
+  origin: u32 @128
 struct EntitySpawnEvent size=96 align=8
   header: EventHeader @0
   entity: Uuid @16

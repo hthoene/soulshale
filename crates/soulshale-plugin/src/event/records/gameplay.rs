@@ -873,6 +873,11 @@ impl<'a> EntityDyingEvent<'a> {
     pub fn set_revive_health(&mut self, value: f64) {
         self.raw.revive_health = value;
     }
+
+    ///  Since 1.107. One of `damage_origin`, as for `EntityDamageEvent::origin`.
+    pub fn origin(&self) -> u32 {
+        self.raw.origin
+    }
 }
 
 ///  `ENTITY_LOAD_CROSSBOW`. Since 1.52.

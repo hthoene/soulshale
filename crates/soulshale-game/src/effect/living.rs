@@ -24,6 +24,7 @@ use soulshale_world::entity::{EntityFlags, EntityId, EntityMut};
 
 use super::attribute::{self, Attribute};
 use super::{ActiveEffects, EffectEvent, EffectHost, EffectInstance, HurtKind, MobEffect, active};
+use crate::hooks::codes::damage_origin;
 use crate::state::Entities;
 use crate::state::Level;
 use crate::state::PlayerData;
@@ -61,6 +62,7 @@ pub(super) use state_modifiers::state_modifier;
 fn source_of(env: &Env<'_>, kind: HurtKind) -> DamageSource {
     match kind {
         HurtKind::Magic => DamageSource::of(env.types.magic),
+        HurtKind::Poison => DamageSource::of(env.types.magic).from_origin(damage_origin::POISON),
         HurtKind::Wither => DamageSource::of(env.types.wither),
         HurtKind::IndirectMagic { direct, owner } => DamageSource {
             cause: owner,

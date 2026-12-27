@@ -1204,6 +1204,7 @@ impl GameHooks for Hooks<'_> {
                 block: by
                     .block
                     .map(|(pos, state)| ([pos.x, pos.y, pos.z], state.map(|s| s.0))),
+                origin: by.origin,
             },
         )
     }
@@ -1316,6 +1317,8 @@ impl GameHooks for Hooks<'_> {
                 entity,
                 kind: entity_type,
                 damage_type,
+                // ENTITY_DEATH does not tell it.
+                origin: 0,
                 killer,
             },
         );

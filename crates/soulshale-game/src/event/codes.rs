@@ -22,6 +22,21 @@ macro_rules! codes {
 }
 
 codes! {
+    /// What dealt damage where its type names something wider (`DamageSource::event_origin`).
+    pub mod damage_origin {
+        /// Nothing more is known than the damage type says.
+        TYPE = 0,
+        /// The Poison effect (type `magic`).
+        POISON = 1,
+        /// A snow golem melts (type `on_fire`).
+        MELTING = 2,
+        /// A sweep attack hits an entity beside its target (type `player_attack`).
+        SWEEP_ATTACK = 3,
+        /// A water animal is out of the water (type `drown`).
+        DRY_OUT = 4,
+        /// The touch of a sulfur cube (the type its archetype names).
+        TOUCH = 5,
+    }
     /// What the water of a breaking potion does to an entity besides hurting it.
     pub mod potion_water {
         /// It puts out the burning entity.

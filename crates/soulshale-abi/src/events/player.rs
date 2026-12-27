@@ -819,6 +819,9 @@ decl! {
             /// Since 1.86. The text an earlier handler set for the death screen, as a JSON text
             /// component; empty when none did: the screen shows `full_message` then.
             pub screen_message: Str,
+            /// Since 1.107. One of [`damage_origin`](crate::events::damage_origin), as for
+            /// [`EntityDamageEvent::origin`](crate::events::EntityDamageEvent::origin).
+            pub origin: u32,
         }
         /// `PLAYER_RESPAWN` and `PLAYER_CHANGE_WORLD`.
         pub struct PlayerWorldEvent {

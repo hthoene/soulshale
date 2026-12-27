@@ -49,6 +49,7 @@ pub fn ask(
             .or(source.remote.map(|r| r.uuid))
             .unwrap_or(0),
         damage_type: env.types.get(source.kind).id.clone(),
+        origin: source.event_origin,
         drops,
         drops_changed: false,
         experience,

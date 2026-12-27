@@ -74,6 +74,7 @@ impl Hooks<'_> {
             entity: player,
             kind: "",
             damage_type,
+            origin: death.origin,
             killer,
         };
         let lent = items::Lent::new(self.stacks, &death.drops);
@@ -138,6 +139,7 @@ impl Hooks<'_> {
             entity: dying.entity,
             kind: dying.entity_type,
             damage_type: &dying.damage_type,
+            origin: dying.origin,
             killer: Some(dying.killer).filter(|&k| k != 0),
         };
         let lent = items::Lent::new(self.stacks, &dying.drops);

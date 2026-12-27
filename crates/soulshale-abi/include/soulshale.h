@@ -3428,6 +3428,11 @@ struct SoulPlayerDeathEvent {
      * component; empty when none did: the screen shows `full_message` then.
      */
     SoulStr screen_message;
+    /**
+     * Since 1.107. One of `damage_origin`, as for
+     * `EntityDamageEvent::origin`.
+     */
+    uint32_t origin;
 };
 
 /**
@@ -4145,6 +4150,11 @@ struct SoulEntityDamageEvent {
      * `key::NONE` for none.
      */
     SoulKey direct_kind;
+    /**
+     * Since 1.107. One of `damage_origin`: what dealt the damage where `damage_type`
+     * names something wider, as `magic` for poison.
+     */
+    uint32_t origin;
 };
 
 /**
@@ -4247,6 +4257,10 @@ struct SoulEntityDyingEvent {
      * changeable.
      */
     double revive_health;
+    /**
+     * Since 1.107. One of `damage_origin`, as for `EntityDamageEvent::origin`.
+     */
+    uint32_t origin;
 };
 
 /**
@@ -16381,7 +16395,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 106
+#define SOUL_EVENTS_MINOR 107
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -22807,6 +22821,16 @@ struct SoulInterop {
 #define SOUL_REGAIN_REASON_WITHER_SPAWN 6u
 #define SOUL_REGAIN_REASON_WITHER 7u
 #define SOUL_REGAIN_REASON_CUSTOM 8u
+
+/**
+ * Since 1.107. What dealt damage where its type names something wider (`EntityDamageEvent::origin`).
+ */
+#define SOUL_DAMAGE_ORIGIN_TYPE 0u
+#define SOUL_DAMAGE_ORIGIN_POISON 1u
+#define SOUL_DAMAGE_ORIGIN_MELTING 2u
+#define SOUL_DAMAGE_ORIGIN_SWEEP_ATTACK 3u
+#define SOUL_DAMAGE_ORIGIN_DRY_OUT 4u
+#define SOUL_DAMAGE_ORIGIN_TOUCH 5u
 
 /**
  * What sets an entity on fire (`CombustEvent::cause`).
