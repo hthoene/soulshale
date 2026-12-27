@@ -17,6 +17,11 @@ version shows its section.
   They leave 256 MiB free and say why they stopped. A trim keeps every chunk whose undo copy does not
   fit, and `/trim undo` still works. What a recording has so far can be replayed. A world whose
   template does not fit is not started, and its unfinished folder is removed.
+- **A personal world of the proxy is never started from half a template.** If the proxy was killed
+  while it copied the template, the half-copied folder was used as the world. Now the copy gets the
+  world's name only once it is complete, and the next start removes unfinished copies.
+- **On Windows, too, backups, copies and trims stop before the disk is full.** Before, the server did
+  not know the free space there.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map

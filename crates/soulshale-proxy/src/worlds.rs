@@ -9,6 +9,7 @@
 
 mod command;
 mod delete;
+mod folder;
 mod limit;
 mod saver;
 mod store;
@@ -20,7 +21,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
-use soulshale_platform::disk_space::{DiskSpace, KEEP_FREE};
 use soulshale_protocol::types::Uuid;
 
 use crate::config::{Action, OnDemand, Worlds as Settings};
@@ -133,6 +133,7 @@ impl Worlds {
         let folder = dir.join(&settings.folder);
         std::fs::create_dir_all(&folder)
             .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+        folder::remove_unfinished(&folder);
         let file = folder.join("worlds.json");
         let (mut worlds, changes) = store::load(&file)?;
         let bound = store::bind_names(&mut worlds);
@@ -448,7 +449,7 @@ impl Worlds {
             .get_or_init(|| {
                 let (template, dir) = (self.template(), self.world_dir(owner));
                 async move {
-                    tokio::task::spawn_blocking(move || make_folder(template.as_deref(), &dir))
+                    tokio::task::spawn_blocking(move || folder::make(template.as_deref(), &dir))
                         .await
                         .unwrap_or(Err(NOT_CREATED))
                 }
@@ -536,33 +537,6 @@ fn port_free(host: &str, port: u16) -> bool {
     }
 }
 
-/// Makes a new world's folder from `template` (or empty); a folder that is already there is
-/// kept. If it failed (a half-copied folder is removed), why, for the player: a copy leaves
-/// [`KEEP_FREE`] bytes of the disk to the running servers.
-fn make_folder(template: Option<&Path>, dir: &Path) -> Result<(), &'static str> {
-    if dir.exists() {
-        return Ok(());
-    }
-    let made = match template {
-        // Asked for all of it first, then again while other programs fill the disk.
-        Some(t) => tree_size(t)
-            .and_then(|size| DiskSpace::new(KEEP_FREE).take(dir, size))
-            .and_then(|()| copy_tree(t, dir, &mut DiskSpace::new(KEEP_FREE))),
-        None => std::fs::create_dir_all(dir),
-    };
-    if let Err(e) = made {
-        log::warn!("Cannot create the world folder {}: {e}", dir.display());
-        // A half-copied folder would be taken as the world next time.
-        let _ = std::fs::remove_dir_all(dir);
-        return Err(if e.kind() == std::io::ErrorKind::StorageFull {
-            NO_SPACE
-        } else {
-            NOT_CREATED
-        });
-    }
-    Ok(())
-}
-
 /// Deletes a world's folder: renamed first, so what a failed removal leaves behind is never
 /// taken as the next world of the same owner. `false` if the folder is still in place.
 fn discard(dir: &Path) -> bool {
@@ -583,45 +557,6 @@ fn discard(dir: &Path) -> bool {
         log::warn!("Cannot delete {} completely: {e}", trash.display());
     }
     true
-}
-
-/// Bytes of the files [`copy_tree`] copies from `dir`.
-fn tree_size(dir: &Path) -> std::io::Result<u64> {
-    let mut size = 0_u64;
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        // Of the entry itself: a link stays a link.
-        let meta = entry.metadata()?;
-        size = size.saturating_add(if meta.is_dir() {
-            tree_size(&entry.path())?
-        } else {
-            meta.len()
-        });
-    }
-    Ok(size)
-}
-
-/// Copies the template folder into a new world's folder; symbolic links stay links (a shared
-/// data cache, for example).
-fn copy_tree(from: &Path, to: &Path, space: &mut DiskSpace) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let target = to.join(entry.file_name());
-        if kind.is_symlink() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &target)?;
-            #[cfg(not(unix))]
-            std::fs::copy(entry.path(), &target)?;
-        } else if kind.is_dir() {
-            copy_tree(&entry.path(), &target, space)?;
-        } else {
-            space.take(&target, entry.metadata()?.len())?;
-            std::fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

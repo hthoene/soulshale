@@ -134,4 +134,15 @@ mod tests {
         );
         FREE.set(None);
     }
+
+    /// Every system tells the free space, for a folder and for a path that is not there yet.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn the_free_space_is_plausible() {
+        let dir = std::env::temp_dir();
+        for path in [dir.join("soulshale-not-there/a"), dir] {
+            let free = fs::free_space(&path).unwrap();
+            assert!((1 << 10..1 << 60).contains(&free), "{free} bytes free");
+        }
+    }
 }
