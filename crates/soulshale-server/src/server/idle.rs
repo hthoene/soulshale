@@ -134,8 +134,9 @@ impl Server {
         if self.memory_settle_ticks > 0 {
             self.memory_settle_ticks -= 1;
             if self.memory_settle_ticks == 0 {
-                // On this thread: nobody is online to notice, and the workers stay untouched.
-                self.budget.release_idle_memory();
+                let budget = std::sync::Arc::clone(&self.budget);
+                let writer = self.global.world.level.writer();
+                writer.submit_aside(move || budget.release_idle_memory());
             }
         }
         let Some(seconds) = self.config.server.memory.release_when_empty.get() else {

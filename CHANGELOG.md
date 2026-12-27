@@ -5,6 +5,11 @@ version shows its section.
 
 ## Unreleased
 
+- **Fewer short freezes on busy machines (Linux):** when other programs kept the processor busy, a
+  tick could wait up to some hundred milliseconds for a background thread that was returning freed
+  memory to the system and got no processor time. This now runs on a thread with normal priority.
+  The threads for plugins' background work start before the first tick instead of during a tick two
+  seconds later.
 - **You can close the Nether and the End, with the same settings as on Paper:** `allow-nether=false`
   in `server.properties` and `allow-end: false` in `bukkit.yml`, or `enable-nether` and `enable-end`
   in `config/paper-global.yml`. Players who were there join at the world spawn, and the saved worlds
