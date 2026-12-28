@@ -1,5 +1,6 @@
 use crate::item::ItemStack;
 use soulshale_data::block::BlockState;
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_nbt::Tag;
 
 /// A player action on an interaction (`Interaction.PlayerAction`).
@@ -70,4 +71,10 @@ pub struct Display {
     pub height: f32,
     pub glow_color: i32,
     pub shown: Shown,
+}
+
+/// Whether `kind` is a display entity.
+#[inline]
+pub fn is_display_kind(kind: EntityTypeId) -> bool {
+    kind == ids::BLOCK_DISPLAY || kind == ids::ITEM_DISPLAY || kind == ids::TEXT_DISPLAY
 }

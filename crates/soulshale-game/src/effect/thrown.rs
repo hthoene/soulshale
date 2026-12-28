@@ -36,12 +36,7 @@ use crate::state::context::SpecialTick;
 use crate::state::mob::boss::special::SpecialData;
 use crate::state::mob::world_action::WorldAction;
 
-pub use crate::state::effect::thrown::ThrownPotion;
-
-/// Whether `kind` is a thrown potion.
-pub fn is_thrown_potion(kind: EntityTypeId) -> bool {
-    kind == ids::SPLASH_POTION || kind == ids::LINGERING_POTION
-}
+pub use crate::state::effect::thrown::{ThrownPotion, is_thrown_potion};
 
 /// The entity type a potion item is thrown as, if it is throwable.
 pub fn kind_of(stack: &ItemStack) -> Option<EntityTypeId> {

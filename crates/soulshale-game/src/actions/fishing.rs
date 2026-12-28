@@ -11,4 +11,5 @@ pub(crate) trait FishingActions {
     fn fishing_load(d: &mut MissileData, tag: &Compound);
     fn fishing_save(d: &MissileData, out: &mut Compound);
     fn fishing_tick(t: &mut MissileTick<'_, '_>);
+    fn drop_player_bobber(ents: &mut Entities, player: EntityId);
 }

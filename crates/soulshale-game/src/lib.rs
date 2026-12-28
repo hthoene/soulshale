@@ -5,7 +5,7 @@
 //! - [`block`]: block behaviours: fluids, falling blocks, growth and spreading; placement rules.
 //! - [`level`]: the game state of a world and Vanilla's level operations (`setBlock`, neighbour
 //!   and shape updates, scheduled and random ticks).
-//! - [`entities`]: the entities of a world, the core store plus one kind store per kind.
+//! - [`entities`]: the entities of a world: how they enter and leave it.
 //! - [`player`]: the player kind, its connection and packet handlers.
 //! - [`survival`]: health, damage, hunger, death, clocks, weather and game rules.
 //! - [`mob`]: mobs and animals: physics, path finding, goals, combat and spawning.
@@ -40,6 +40,7 @@ pub mod effect;
 pub mod elytra;
 pub mod enchant;
 pub mod entities;
+pub mod entity_tick;
 pub mod equip;
 mod event;
 pub mod experience_orb;

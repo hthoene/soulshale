@@ -19,7 +19,7 @@ use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_world::entity::{EntityFlags, EntityId, NewEntity, Rotation};
 
 use super::{MobContext, Tick, atan2_deg};
-use crate::hook_events::Shot;
+use crate::entities::Shot;
 use crate::output::play_sound;
 use crate::state::Entities;
 use crate::state::Level;
@@ -36,24 +36,7 @@ mod arrow_tick;
 pub use arrow_tick::*;
 pub mod plugin_hit;
 
-/// Whether `kind` is an arrow (`Arrow` or `SpectralArrow`).
-pub fn is_arrow_kind(kind: soulshale_data::entity::EntityTypeId) -> bool {
-    kind == entity_ids::ARROW || kind == entity_ids::SPECTRAL_ARROW
-}
-
-/// Whether `kind` is a `Projectile` (arrows, tridents, thrown items and potions, fireballs,
-/// skulls, wind charges, llama spit, shulker bullets, fishing hooks, fireworks): Paper fires
-/// `ProjectileLaunchEvent` when one is added to the world.
-pub fn is_projectile_kind(kind: soulshale_data::entity::EntityTypeId) -> bool {
-    use crate::mob::missile::MissileKind;
-    is_arrow_kind(kind)
-        || kind == entity_ids::WITHER_SKULL
-        || kind == entity_ids::DRAGON_FIREBALL
-        || MissileKind::of(kind)
-            .is_some_and(|k| !matches!(k, MissileKind::EvokerFangs | MissileKind::EyeOfEnder))
-}
-
-pub use crate::state::mob::projectile::{ArrowData, StuckArrows};
+pub use crate::state::mob::projectile::{ArrowData, StuckArrows, is_arrow_kind};
 
 impl ArrowData {
     /// An arrow that was just shot.
@@ -271,7 +254,7 @@ pub(crate) fn shoot_made(
     ammo: &crate::item::ItemStack,
 ) -> Shot {
     if let (Some(owner), Some((weapon, force))) = (owner, weapon) {
-        let shot = crate::hook_events::shoot_bow_of(ents, level, owner, weapon, ammo, id, force);
+        let shot = crate::entities::shoot_bow_of(ents, level, owner, weapon, ammo, id, force);
         if shot != Shot::Flies(id) {
             return shot;
         }

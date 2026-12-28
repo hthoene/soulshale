@@ -13,9 +13,10 @@ use crate::state::damage::{DamageSource, DamageTypes};
 use crate::state::effect::cloud::CloudData;
 use crate::state::environment::Environment;
 use crate::state::experience_orb::ExperienceOrbData;
-use crate::state::game_event::EntityListener;
+use crate::state::game_event::{EntityListener, Listener};
 use crate::state::minecart::MinecartData;
 use crate::state::mob::boss::special::SpecialData;
+use crate::state::mob::brain::Brain;
 use crate::state::mob::entity_nbt::{LoadedEntity, LoadedMob, NbtAttribute};
 use crate::state::mob::fam::mount::copper_golem::CopperGolem;
 use crate::state::mob::fam::mount::creaking::Creaking;
@@ -94,6 +95,7 @@ pub(crate) trait MobActions {
         player: Option<EntityId>,
     ) -> bool;
     fn mob_view_vector(x_rot: f32, y_rot: f32) -> Vec3;
+    fn item_left(brain: &mut Brain, item: EntityId, pos: Vec3);
 }
 
 pub(crate) trait MobAnimal {
@@ -153,6 +155,11 @@ pub(crate) trait MobBoss {
         seed: i64,
     ) -> Option<EntityId>;
     fn skull_block_resistance(dangerous: bool, state: BlockState, resistance: f32) -> f32;
+    fn warden_move_listener(
+        m: &mut MobData,
+        id: EntityId,
+        pos: Vec3,
+    ) -> Option<(Option<Listener>, Listener)>;
 }
 
 pub(crate) trait MobBrainy {
@@ -306,6 +313,11 @@ pub(crate) trait MobMount {
     fn new_ghastling(seed: i64) -> MobData;
     fn on_still_timeout(m: &MobData) -> bool;
     fn new_charge(kind: MissileKind) -> MissileData;
+    fn allay_move_listeners(
+        m: &mut MobData,
+        id: EntityId,
+        pos: Vec3,
+    ) -> Option<[(Option<Listener>, Listener); 2]>;
 }
 
 pub(crate) trait MobNbt {

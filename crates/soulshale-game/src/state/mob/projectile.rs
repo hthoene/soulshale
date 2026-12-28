@@ -1,5 +1,6 @@
 use soulshale_base::Vec3;
 use soulshale_data::block::BlockState;
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::EntityId;
 
 /// The kind data of an arrow or spectral arrow.
@@ -73,4 +74,21 @@ pub enum BubbleDrag {
     Projectile,
     /// `Entity.handleOnAbove/InsideBubbleColumn` (ender pearls): capped like any entity's.
     Entity,
+}
+
+/// Whether `kind` is an arrow (`Arrow` or `SpectralArrow`).
+pub fn is_arrow_kind(kind: EntityTypeId) -> bool {
+    kind == ids::ARROW || kind == ids::SPECTRAL_ARROW
+}
+
+/// Whether `kind` is a `Projectile` (arrows, tridents, thrown items and potions, fireballs,
+/// skulls, wind charges, llama spit, shulker bullets, fishing hooks, fireworks): Paper fires
+/// `ProjectileLaunchEvent` when one is added to the world.
+pub fn is_projectile_kind(kind: EntityTypeId) -> bool {
+    use crate::state::mob::missile::MissileKind;
+    is_arrow_kind(kind)
+        || kind == ids::WITHER_SKULL
+        || kind == ids::DRAGON_FIREBALL
+        || MissileKind::of(kind)
+            .is_some_and(|k| !matches!(k, MissileKind::EvokerFangs | MissileKind::EyeOfEnder))
 }

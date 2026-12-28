@@ -24,7 +24,7 @@ use soulshale_protocol::components::ids;
 use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_world::entity::{EntityId, NetworkIds};
 
-use crate::hook_events::Shot;
+use crate::entities::Shot;
 use crate::item::{self, ItemStack};
 use crate::output::Effect;
 use crate::state::Entities;

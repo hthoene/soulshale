@@ -1,11 +1,39 @@
+//! The kind data and side state of the entities ([`KindData`]).
+
+use crate::mob_kind::is_mob_kind;
 use crate::state::entities::{EntityExtra, FallingBlockData, KnotData, PrimedTntData};
 use crate::state::experience_orb::ExperienceOrbData;
 use crate::state::item_entity::ItemData;
-use crate::state::mob::boss::special::SpecialData;
+use crate::state::mob::boss::special::{SpecialData, is_special_kind};
 use crate::state::mob::projectile::ArrowData;
 use crate::state::{MobData, PlayerData};
 use soulshale_base::hash::{FxHashMap, FxHashSet};
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::{Dense, EntityId};
+
+/// Calls `$m!` with every kind store as `Variant => field`, in the order kinds are matched
+/// ([`KindStore::of`]).
+macro_rules! kind_stores {
+    ($m:ident) => {
+        $m!(
+            Players => players,
+            Items => items,
+            FallingBlocks => falling_blocks,
+            Arrows => arrows,
+            Mobs => mobs,
+            Missiles => missiles,
+            Clouds => clouds,
+            Specials => specials,
+            Tnts => primed_tnts,
+            Orbs => experience_orbs,
+            Boats => boats,
+            Knots => knots,
+            Minecarts => minecarts,
+            Bolts => bolts,
+            Decor => decor
+        )
+    };
+}
 
 /// The kind stores and the side state of the entities of [`super::Entities`]: everything of an
 /// entity besides its core columns. Side maps are keyed by the entity and hold only the
@@ -102,4 +130,122 @@ pub struct KindData {
     /// The item entities brains remember, with those mobs: their memories keep the item's final
     /// position when it leaves the world, as Vanilla's keep the removed `ItemEntity`.
     pub(crate) wanted_items: FxHashMap<EntityId, Vec<EntityId>>,
+}
+
+/// The kind stores: one per group of kinds with own data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KindStore {
+    Players,
+    Items,
+    FallingBlocks,
+    Arrows,
+    Mobs,
+    Missiles,
+    Clouds,
+    Specials,
+    Tnts,
+    Orbs,
+    Boats,
+    Knots,
+    Minecarts,
+    Bolts,
+    Decor,
+}
+
+impl KindStore {
+    /// The kind store of `kind`; `None` for kinds without own data.
+    pub(crate) fn of(kind: EntityTypeId) -> Option<KindStore> {
+        Some(if kind == ids::PLAYER {
+            KindStore::Players
+        } else if kind == ids::ITEM {
+            KindStore::Items
+        } else if kind == ids::FALLING_BLOCK {
+            KindStore::FallingBlocks
+        } else if crate::state::mob::projectile::is_arrow_kind(kind) {
+            KindStore::Arrows
+        } else if is_mob_kind(kind) {
+            KindStore::Mobs
+        } else if crate::state::mob::missile::is_missile_kind(kind) {
+            KindStore::Missiles
+        } else if kind == ids::AREA_EFFECT_CLOUD {
+            KindStore::Clouds
+        } else if is_special_kind(kind) {
+            KindStore::Specials
+        } else if kind == ids::TNT {
+            KindStore::Tnts
+        } else if kind == ids::EXPERIENCE_ORB {
+            KindStore::Orbs
+        } else if crate::state::vehicle::BoatKind::of(kind).is_some() {
+            KindStore::Boats
+        } else if kind == ids::LEASH_KNOT {
+            KindStore::Knots
+        } else if crate::state::minecart::MinecartKind::of(kind).is_some() {
+            KindStore::Minecarts
+        } else if kind == ids::LIGHTNING_BOLT {
+            KindStore::Bolts
+        } else if crate::state::decoration::is_decor_kind(kind) {
+            KindStore::Decor
+        } else {
+            return None;
+        })
+    }
+}
+
+impl KindData {
+    /// Removes a kind store row; returns the entity that moved into it.
+    pub(crate) fn remove_kind_row(&mut self, kind: EntityTypeId, row: u32) -> Option<EntityId> {
+        let store = KindStore::of(kind)?;
+        macro_rules! remove {
+            ($($v:ident => $f:ident),*) => {
+                match store {
+                    $(KindStore::$v => self.$f.swap_remove(row).and_then(|(_, moved)| moved),)*
+                }
+            };
+        }
+        kind_stores!(remove)
+    }
+
+    /// Drops the side state of a removed entity.
+    pub(crate) fn forget(&mut self, id: EntityId) {
+        if !self.portals.is_empty() {
+            self.portals.remove(&id);
+        }
+        if !self.fires.is_empty() {
+            self.fires.remove(&id);
+        }
+        if !self.max_damage_cooldown.is_empty() {
+            self.max_damage_cooldown.remove(&id);
+        }
+        if !self.equipment_seen.is_empty() {
+            self.equipment_seen.remove(&id);
+        }
+        if !self.registered_attributes.is_empty() {
+            self.registered_attributes.remove(&id);
+        }
+        self.forget_player(id);
+        if !self.combat.is_empty() {
+            self.combat.remove(&id);
+        }
+        if !self.pathing.is_empty() {
+            self.pathing.remove(&id);
+        }
+    }
+
+    /// Drops the side state a removed player has.
+    pub(crate) fn forget_player(&mut self, id: EntityId) {
+        self.tags.forget(&id);
+        self.persistent.forget(&id);
+        self.foreign.forget(&id);
+        self.paper.forget(&id);
+        if !self.spawn_info.is_empty() {
+            self.spawn_info.remove(&id);
+        }
+        if !self.orb_info.is_empty() {
+            self.orb_info.remove(&id);
+        }
+        self.extras.forget(&id);
+        if !self.stuck_arrows.is_empty() {
+            self.stuck_arrows.remove(&id);
+        }
+    }
 }

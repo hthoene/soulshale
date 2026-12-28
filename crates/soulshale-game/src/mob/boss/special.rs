@@ -14,16 +14,7 @@ use crate::state::Level;
 use crate::state::context::Env;
 use crate::state::motion::FluidTracking;
 
-pub use crate::state::mob::boss::special::SpecialData;
-
-/// Whether entities of `kind` carry [`SpecialData`].
-pub fn is_special_kind(kind: EntityTypeId) -> bool {
-    kind == ids::WITHER_SKULL
-        || kind == ids::END_CRYSTAL
-        || kind == ids::DRAGON_FIREBALL
-        || crate::effect::thrown::is_thrown_potion(kind)
-        || kind == ids::OMINOUS_ITEM_SPAWNER
-}
+pub use crate::state::mob::boss::special::{SpecialData, is_special_kind};
 
 pub use crate::state::context::SpecialTick;
 

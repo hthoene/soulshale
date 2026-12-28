@@ -25,10 +25,10 @@ Changes are captured where the state is stored, so a new write path cannot bypas
 |---|---|---|
 | An item field of an entity (stack, equipment, inventory, offers, carried block, sheared) | `Tracked<T>`: `DerefMut` sets the field's bit; reads through `Deref` do not | `soulshale_game::state::cut` |
 | Every field of an entity's kind data | `#[derive(CutTracked)]`: a field takes part by its type. An untracked `ItemStack` or `Compound` counts as always changed. A field of any other type compiles only if the type is `Copy`, `CutTracked` or `CutState` (a promise that it holds no stack, written next to the trait); leaving a field out needs `#[cut(state = "why")]` | `soulshale-macros` `cut.rs` |
-| A kind store without `CutTracked` | does not compile (`CutRows for Dense<T: CutTracked>`) | `soulshale_game::entities::cut` |
+| A kind store without `CutTracked` | does not compile (`CutRows for Dense<T: CutTracked>`) | `state::entities::cut` in `soulshale-game` |
 | Tags, persistent and Paper data, foreign keys, kept keys, leashes | `TrackedMap` notes every inserted, removed or mutably reached key | `soulshale_game::state::cut::TrackedMap` |
 | An entity entering or leaving a chunk (spawn, despawn, move, UUID change) | the section index marks the chunk; moves inside the chunk do not | `soulshale_world::entity::SectionIndex` |
-| Riding | `add_passenger` / `remove_passenger` mark the records of both roots | `soulshale_game::entities::access` |
+| Riding | `add_passenger` / `remove_passenger` mark the records of both roots | `state::entities::riding` in `soulshale-game` |
 | State that goes with items without being one (a chicken's egg timer, a goat's horns, an allay's duplication cooldown) | the mob tick's watch marks a mob whose tick spawned or removed an entity or emitted an item-relevant effect or world action (exhaustive matches) | `TickWatch`, `effect_changes_items`, `action_changes_items` |
 | Player interactions with an entity, NBT merges, experience orb merges | explicit `Entities::cut_mark` | `entity_action.rs`, `apply_entity_nbt`, `experience_orb.rs` |
 | Block entities | the change sequence of every entry (`get_mut`, `mark_changed`, insert, remove, kept data) against the sequence its chunk was last written at. `get_mut_unchanged` is only for timers whose ticks change no item | `BlockEntities::cut_chunks` |

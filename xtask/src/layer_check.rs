@@ -148,6 +148,7 @@ const GAME_LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     ("contracts", &["actions"]),
+    ("entity lifecycle", &["entities"]),
     ("world queries", &["entity_nbt", "level_view"]),
     (
         "simulation",
@@ -182,7 +183,7 @@ const GAME_LAYERS: &[(&str, &[&str])] = &[
     ),
     (
         "integration",
-        &["entities", "integration", "plugin_state", "presence"],
+        &["entity_tick", "integration", "plugin_state", "presence"],
     ),
 ];
 

@@ -71,4 +71,13 @@ impl RidingActions for Game {
     fn stop_riding_lent(ents: &mut Entities, level: &Level, passenger: EntityId) {
         crate::riding::stop_riding_lent(ents, level, passenger);
     }
+    #[inline(always)]
+    fn eject_from_removed(
+        ents: &mut Entities,
+        level: Option<&Level>,
+        vehicle: EntityId,
+        destroyed: bool,
+    ) {
+        crate::riding::eject_from_removed(ents, level, vehicle, destroyed);
+    }
 }

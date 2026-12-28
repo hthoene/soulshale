@@ -16,7 +16,7 @@ use super::{
     player_game_event, random, spyglass_stop, stop, stop_quietly, use_vibrations,
 };
 use crate::crossbow::Volley;
-use crate::hook_events::Shot;
+use crate::entities::Shot;
 use crate::item::{self, ItemStack};
 use crate::loot::EffectLevel;
 use crate::output::play_sound;

@@ -2,7 +2,7 @@
 //! `docs/architecture/journal-cut.md`).
 //!
 //! A cut writes only the records whose item-relevant content changed since they were last
-//! written ([`crate::entities::cut`] for entities, the change sequence for block entities). A
+//! written ([`crate::state::entities::cut`] for entities, the change sequence for block entities). A
 //! save round between the ticks ([`Level::start_record_round`]) writes every other record
 //! from the time left in the ticks, so positions and timers in the journal are at most one
 //! round older than the cut. Every record keeps a state its items had at the cut: no copy and

@@ -16,6 +16,7 @@ mod menu;
 mod minecart;
 mod mob;
 mod player;
+mod plugin_state;
 mod portal;
 mod raid;
 mod riding;

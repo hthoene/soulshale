@@ -35,7 +35,7 @@ use crate::state::Level;
 use crate::state::context::Env;
 use crate::state::damage::{DamageSource, tag};
 
-pub use crate::state::decoration::{Decor, DecorData};
+pub use crate::state::decoration::{Decor, DecorData, is_decor_kind};
 
 impl Decor {
     /// A decoration with the `Entity` defaults (`new Entity`: a fresh random).
@@ -92,18 +92,6 @@ pub(crate) fn spawn_item(
         pickup_delay: 10,
         stack,
     });
-}
-
-/// Whether entities of `kind` keep their data in the decor store.
-#[inline]
-pub fn is_decor_kind(kind: EntityTypeId) -> bool {
-    kind == ids::ITEM_FRAME
-        || kind == ids::GLOW_ITEM_FRAME
-        || kind == ids::PAINTING
-        || kind == ids::CUSHION
-        || kind == ids::MARKER
-        || kind == ids::INTERACTION
-        || display::is_display_kind(kind)
 }
 
 /// Whether the decor entities of `kind` tick (block-attached entities check their support).

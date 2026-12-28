@@ -27,4 +27,8 @@ impl FishingActions for Game {
     fn fishing_tick(t: &mut MissileTick<'_, '_>) {
         crate::fishing::tick(t);
     }
+    #[inline(always)]
+    fn drop_player_bobber(ents: &mut Entities, player: EntityId) {
+        crate::fishing::drop_player_bobber(ents, player);
+    }
 }

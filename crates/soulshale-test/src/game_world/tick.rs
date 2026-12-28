@@ -109,7 +109,7 @@ impl GameWorld {
                 continue;
             }
             if kind == ids::TNT {
-                soulshale_game::entities::tick_entity(&mut self.level, id, kind);
+                soulshale_game::entity_tick::tick_entity(&mut self.level, id, kind);
                 self.explosion_hurts();
                 continue;
             }
@@ -260,7 +260,7 @@ impl GameWorld {
             }
         }
         if kind == ids::EXPERIENCE_ORB {
-            soulshale_game::entities::tick_entity(&mut self.level, id, kind);
+            soulshale_game::entity_tick::tick_entity(&mut self.level, id, kind);
             self.enter_portals(id);
             return;
         }

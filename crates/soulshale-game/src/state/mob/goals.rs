@@ -235,4 +235,29 @@ pub(crate) mod plugin {
         /// The last goal id handed out.
         pub(crate) next_id: u64,
     }
+
+    impl PluginGoals {
+        /// Whether no mob has plugin goals.
+        #[inline]
+        pub fn is_empty(&self) -> bool {
+            self.mobs.is_empty()
+        }
+
+        /// The mobs with plugin goals.
+        pub fn mobs(&self) -> impl Iterator<Item = EntityId> + '_ {
+            self.mobs.keys().copied()
+        }
+
+        /// Drops the plugin goals of a removed mob.
+        pub fn remove_mob(&mut self, id: EntityId) {
+            self.mobs.remove(&id);
+        }
+
+        /// How many plugin goals a mob has.
+        pub fn count(&self, id: EntityId) -> usize {
+            self.mobs
+                .get(&id)
+                .map_or(0, |g| g.goals.len() + g.targets.len())
+        }
+    }
 }

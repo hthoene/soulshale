@@ -27,14 +27,8 @@ use crate::state::Entities;
 use crate::state::Level;
 use crate::state::context::Env;
 
-/// Whether `kind` is a display entity.
-#[inline]
-pub fn is_display_kind(kind: EntityTypeId) -> bool {
-    kind == ids::BLOCK_DISPLAY || kind == ids::ITEM_DISPLAY || kind == ids::TEXT_DISPLAY
-}
-
 pub use crate::state::decoration::display::{
-    Display, Interaction, PlayerAction, Shown, Transformation,
+    Display, Interaction, PlayerAction, Shown, Transformation, is_display_kind,
 };
 
 impl Default for Interaction {

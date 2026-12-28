@@ -59,4 +59,5 @@ pub(crate) trait MinecartActions {
         rot: Rotation,
         data: MinecartData,
     ) -> EntityId;
+    fn spill_contents(ents: &mut Entities, id: EntityId);
 }

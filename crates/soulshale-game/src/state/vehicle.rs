@@ -80,3 +80,19 @@ pub struct BoatData {
     pub first_tick: bool,
     pub steps: crate::state::motion::StepDistance,
 }
+
+impl BoatKind {
+    /// The boat kind of an entity type (`*_boat`, `*_chest_boat`, `*_raft`, `*_chest_raft`).
+    pub fn of(kind: EntityTypeId) -> Option<BoatKind> {
+        let name = kind.info().name;
+        let raft = name.ends_with("_raft");
+        if !raft && !name.ends_with("_boat") {
+            return None;
+        }
+        Some(BoatKind {
+            kind,
+            raft,
+            chest: name.ends_with("_chest_boat") || name.ends_with("_chest_raft"),
+        })
+    }
+}

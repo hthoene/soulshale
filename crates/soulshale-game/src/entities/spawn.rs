@@ -3,16 +3,79 @@
 
 use soulshale_base::Vec3;
 use soulshale_data::entity::ids;
-use soulshale_world::entity::{EntityId, NetworkId, NewEntity, Rotation};
+use soulshale_world::entity::{EntityFlags, EntityId, NetworkId, NetworkIds, NewEntity, Rotation};
 
-use super::{FallingBlockData, PrimedTntData};
-use crate::experience_orb::ExperienceOrbData;
-use crate::item_entity::ItemData;
-use crate::mob::boss::special::SpecialData;
-use crate::mob::projectile::ArrowData;
-use crate::state::{Entities, MobData};
+use crate::actions::{EffectActions, Game};
+use crate::mob_kind::Kind;
+use crate::state::entities::kinds::KindData;
+use crate::state::entities::{FallingBlockData, PrimedTntData};
+use crate::state::experience_orb::ExperienceOrbData;
+use crate::state::item_entity::ItemData;
+use crate::state::mob::boss::special::SpecialData;
+use crate::state::mob::projectile::ArrowData;
+use crate::state::{Entities, MobData, PlayerData};
+use soulshale_item::effect::attribute::Attribute;
 
 impl Entities {
+    /// Adds an entity (`store.spawn`) with its kind data: `kind_row` pushes the data into its
+    /// kind store and returns the row.
+    #[inline]
+    pub fn spawn_with(
+        &mut self,
+        new: NewEntity,
+        kind_row: impl FnOnce(&mut KindData, EntityId) -> u32,
+    ) -> EntityId {
+        let kinds = &mut self.kinds;
+        let id = self.store.spawn(new, |id| kind_row(kinds, id));
+        self.entered(id);
+        id
+    }
+
+    /// Adds a player entity.
+    pub fn spawn_player(
+        &mut self,
+        network_ids: &NetworkIds,
+        uuid: u128,
+        pos: Vec3,
+        rot: Rotation,
+        data: PlayerData,
+    ) -> EntityId {
+        self.spawn_player_as(network_ids.next(), uuid, pos, rot, data)
+    }
+
+    /// Adds a player entity with a given network id (a respawned player keeps its id).
+    pub fn spawn_player_as(
+        &mut self,
+        network_id: soulshale_world::entity::NetworkId,
+        uuid: u128,
+        pos: Vec3,
+        rot: Rotation,
+        mut data: PlayerData,
+    ) -> EntityId {
+        let survival = &mut data.survival;
+        survival.effects.modifiers.set_limits(&self.limits);
+        survival.health = survival.health.min(survival.max_health());
+        let mut new = NewEntity::new(ids::PLAYER, network_id, uuid, pos);
+        new.rot = rot;
+        new.flags.set(
+            EntityFlags::HIDDEN_BY_DEFAULT,
+            data.connection.presence.hidden_by_default(),
+        );
+        let id = self.spawn_with(new, |kinds, id| kinds.players.push(id, data));
+        self.by_network_id.insert(network_id.0, id);
+        self.players_by_uuid.insert(uuid, id);
+        id
+    }
+
+    /// Adds a lightning bolt; [`crate::gameplay_actions::added_to_world`] is the caller's.
+    pub fn spawn_bolt(
+        &mut self,
+        new: NewEntity,
+        data: crate::state::lightning::LightningData,
+    ) -> EntityId {
+        self.spawn_with(new, |kinds, id| kinds.bolts.push(id, data))
+    }
+
     /// Adds an item entity (`new ItemEntity`): a random yaw like Vanilla's constructor.
     #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
     pub fn spawn_item<'a>(
@@ -86,14 +149,10 @@ impl Entities {
     /// [`Self::spawn_mob`] before it is announced as added to the world
     /// ([`crate::state::Level::added`]).
     pub fn make_mob(&mut self, new: NewEntity, mut data: MobData) -> EntityId {
-        crate::effect::living::enter_world(&mut data, &self.limits);
+        Game::mob_enters_world(&mut data, &self.limits);
         let network_id = new.network_id.0;
-        let parts = if data.kind == crate::mob::Kind::EnderDragon {
-            8
-        } else {
-            0
-        };
-        let waypoint = crate::effect::living::has_waypoint_range(&data);
+        let parts = if data.kind == Kind::EnderDragon { 8 } else { 0 };
+        let waypoint = has_waypoint_range(&data);
         let id = self.spawn_with(new, |kinds, id| kinds.mobs.push(id, data));
         if waypoint {
             self.waypoint_mobs.insert(id);
@@ -129,7 +188,7 @@ impl Entities {
         &mut self,
         level: impl Into<Option<&'a crate::state::Level>>,
         new: NewEntity,
-        data: crate::mob::missile::MissileData,
+        data: crate::state::mob::missile::MissileData,
     ) -> EntityId {
         let level = level.into();
         let id = self.make_missile(new, data);
@@ -142,7 +201,7 @@ impl Entities {
     pub fn make_missile(
         &mut self,
         new: NewEntity,
-        data: crate::mob::missile::MissileData,
+        data: crate::state::mob::missile::MissileData,
     ) -> EntityId {
         let network_id = new.network_id.0;
         let id = self.spawn_with(new, |kinds, id| kinds.missiles.push(id, data));
@@ -198,7 +257,7 @@ impl Entities {
         &mut self,
         level: impl Into<Option<&'a crate::state::Level>>,
         new: NewEntity,
-        data: crate::effect::cloud::CloudData,
+        data: crate::state::effect::cloud::CloudData,
     ) -> EntityId {
         let level = level.into();
         let id = self.make_cloud(new, data);
@@ -211,7 +270,7 @@ impl Entities {
     pub fn make_cloud(
         &mut self,
         new: NewEntity,
-        data: crate::effect::cloud::CloudData,
+        data: crate::state::effect::cloud::CloudData,
     ) -> EntityId {
         self.spawn_with(new, |kinds, id| kinds.clouds.push(id, data))
     }
@@ -240,7 +299,7 @@ impl Entities {
         &mut self,
         level: impl Into<Option<&'a crate::state::Level>>,
         new: NewEntity,
-        data: crate::decoration::Decor,
+        data: crate::state::decoration::Decor,
     ) -> EntityId {
         let level = level.into();
         let id = self.make_decor(new, data);
@@ -250,10 +309,25 @@ impl Entities {
 
     /// [`Self::spawn_decor`] before it is announced as added to the world
     /// ([`crate::state::Level::added`]).
-    pub fn make_decor(&mut self, new: NewEntity, data: crate::decoration::Decor) -> EntityId {
+    pub fn make_decor(
+        &mut self,
+        new: NewEntity,
+        data: crate::state::decoration::Decor,
+    ) -> EntityId {
         let network_id = new.network_id.0;
         let id = self.spawn_with(new, |kinds, id| kinds.decor.push(id, data));
         self.by_network_id.insert(network_id, id);
         id
     }
+}
+
+/// Whether a mob was given a `waypoint_transmit_range` of its own (a base value or a
+/// modifier): only then may it transmit a waypoint (its type's default is 0).
+fn has_waypoint_range(m: &MobData) -> bool {
+    let modifiers = &m.effects.modifiers;
+    modifiers.base(Attribute::WAYPOINT_TRANSMIT_RANGE).is_some()
+        || modifiers
+            .of(Attribute::WAYPOINT_TRANSMIT_RANGE)
+            .next()
+            .is_some()
 }
