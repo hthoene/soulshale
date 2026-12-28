@@ -5,11 +5,6 @@ use soulshale_storage::backup;
 use super::super::unload_transfers::{killed, open as open_gone};
 use super::*;
 
-/// The first region file a copy or backup comes to. No server opens it: whoever holds its gate
-/// stops them before the files with the chests. No file of the test shares that gate (that of
-/// `r.-99.-99.swr` is also that of `r.1.-1.swr`): the saves would wait for the test.
-const FIRST: &str = "r.-98.-98.swr";
-
 /// Saves everything in the background, as an autosave does.
 fn saved(server: &mut Server) -> bool {
     let (told, wait) = std::sync::mpsc::channel();
@@ -95,8 +90,8 @@ fn saves_go_on(format: Option<&str>) {
     let other = open_in(&server.services(), "other", 0, environment::NORMAL).unwrap();
     server.step_until_loaded(id(other));
     let region = folder(&dir, "gone/region");
-    fs::write(region.join(FIRST), "held").unwrap();
-    let gate = soulshale_storage::region::gate(FIRST);
+    fs::write(region.join(HELD), "held").unwrap();
+    let gate = soulshale_storage::region::gate(HELD);
     let backups = dir.join("backups");
     if format.is_some() {
         assert!(server.start_backup(None).is_ok());
