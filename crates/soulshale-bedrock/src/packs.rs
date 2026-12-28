@@ -10,12 +10,12 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use soulshale_net::ConnectionLimiter;
 use soulshale_platform::fs::{self, File};
+use soulshale_platform::time::{Instant, SystemTime};
 use soulshale_protocol::types::Uuid;
 
 use crate::budget::Budget;
@@ -286,7 +286,7 @@ impl Packs {
     }
 
     /// Whether `bytes` may be sent now, as far as all players together are concerned.
-    pub fn take_upload(&self, bytes: usize, now: soulshale_platform::time::Instant) -> bool {
+    pub fn take_upload(&self, bytes: usize, now: Instant) -> bool {
         self.upload.lock().is_ok_and(|mut upload| {
             upload.refill(now);
             upload.take(bytes)
