@@ -21,6 +21,7 @@ use soulshale_world::entity::{EntityFlags, EntityId, Rotation};
 
 use crate::entity_data::DataWriter;
 use crate::item::ItemStack;
+use crate::loot::EffectLevel;
 use crate::mob::missile::{MissileData, MissileKind, MissileTick};
 use crate::mob::physics::{self, Blocks};
 use crate::mob::projectile::{lerp_rotation, segment_box, shoot};
@@ -29,13 +30,20 @@ use crate::output::play_sound;
 
 const DEALT: i32 = 1;
 pub(crate) const RETURNING: i32 = 2;
+/// `ints[3]` of a loaded trident until its first tick when its loyalty has conditions on the level.
+const UNREAD_LOYALTY: i32 = -1;
 
 /// Throws a trident from `start` along `dir` (`spawnProjectileUsingShoot` with power 1.6).
 pub fn throw(t: &mut Tick<'_, '_>, start: Vec3, dir: Vec3, item: ItemStack, uncertainty: f32) {
     let mut own = crate::mob::missile::new_projectile_random(&t.level.seeds);
     let (velocity, rot) = shoot(&mut own, dir, 1.6, uncertainty);
     let mut d = MissileData::new(MissileKind::Trident);
-    d.ints[3] = loyalty(&t.level.seeds, t.level.game_data(), &item);
+    d.ints[3] = loyalty(
+        &t.level.seeds,
+        t.level.game_data(),
+        &item,
+        &being_made(Some(t.level), start),
+    );
     d.foil = has_foil(&item);
     *d.item = item;
     d.random_state = own.state();
@@ -51,18 +59,33 @@ pub fn has_foil(item: &ItemStack) -> bool {
     }
 }
 
-/// The return acceleration of a trident (`getTridentReturnToOwnerAcceleration`: Loyalty).
+/// A trident in its constructor at `start`, as the holder of its item ([`loyalty`]).
+pub(crate) fn being_made(level: Option<&crate::state::Level>, start: Vec3) -> EffectLevel<'_> {
+    EffectLevel::new_entity(level, soulshale_data::entity::ids::TRIDENT, start)
+}
+
+/// The return acceleration of a `trident` (`getTridentReturnToOwnerAcceleration`: Loyalty).
 pub fn loyalty(
     seeds: &crate::seeds::Seeds,
     data: Option<&soulshale_gamedata::GameData>,
     item: &ItemStack,
+    trident: &EffectLevel<'_>,
 ) -> i32 {
     let combat = crate::mob::attack::combat_data(data);
     let enchants = &combat.enchants;
     Game::with_entity_random(seeds, |r| {
-        enchants.trident_return_acceleration(data, item, r)
+        enchants.trident_return_acceleration(data, item, trident, r)
     })
     .clamp(0, 127)
+}
+
+/// The loyalty a loaded trident waited for the level with, at its position `pos`.
+fn read_loyalty(t: &mut MissileTick<'_, '_>, d: &mut MissileData, pos: Vec3) {
+    let trident = being_made(Some(t.level), pos);
+    d.ints[3] = loyalty(&t.level.seeds, t.level.game_data(), &d.item, &trident);
+    if let Some(mut e) = t.ents.store.get_mut(t.id) {
+        e.mark_data_dirty();
+    }
 }
 
 fn in_ground_time(d: &MissileData) -> i32 {
@@ -247,6 +270,9 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         d.ints[2] |= DEALT;
     }
     // Loyalty: return to the owner once it hit something.
+    if d.ints[3] == UNREAD_LOYALTY {
+        read_loyalty(t, &mut d, start);
+    }
     let loyalty = d.ints[3];
     let owner = d.owner.filter(|&o| t.ents.store.contains(o));
     // `getOwner()`: the owner here, else a player owner in another world
@@ -710,7 +736,13 @@ pub fn load(
             _ => crate::mob::equipment::stack(names::entity_type::TRIDENT),
         };
     }
-    d.ints[3] = loyalty(seeds, data, &d.item);
+    // The level is not at hand here: a loyalty that depends on it waits for the first tick.
+    let waits = data.is_some_and(|g| g.enchants.trident_return_reads_level(&d.item));
+    d.ints[3] = if waits {
+        UNREAD_LOYALTY
+    } else {
+        loyalty(seeds, data, &d.item, &EffectLevel::item(None))
+    };
 }
 
 /// `AbstractArrow` (flags, pierce level, in ground) and `ThrownTrident` (loyalty, foil) data.

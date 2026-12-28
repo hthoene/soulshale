@@ -73,6 +73,46 @@ impl ContextWorld for Level {
             },
         )
     }
+    fn enchantment_level(&self, _: &GameData, _: EntityId, name: &str) -> i32 {
+        i32::from(name == "minecraft:looting") * 3
+    }
+}
+
+/// An effect of an item on the level; with a holder in `entityContext`.
+struct Around<'a> {
+    level: &'a Level,
+    holder: bool,
+    asked: std::cell::Cell<u32>,
+}
+
+impl EffectWorld for Around<'_> {
+    fn with_context(&self, f: &mut dyn FnMut(&EnchantContext<'_>)) {
+        self.asked.set(self.asked.get() + 1);
+        let id = soulshale_base::slot_map::RawKey::from_bits(1 << 32)
+            .map(soulshale_base::slot_map::SlotKey::from_raw);
+        f(&EnchantContext {
+            types: &DamageTypes::built_in(),
+            tags: &GameData::default(),
+            this: self.holder.then(|| EntityFacts {
+                on_fire: true,
+                ..EntityFacts::default()
+            }),
+            attacker: None,
+            direct_attacker: None,
+            attacking_player: None,
+            source: None,
+            raining: false,
+            thundering: false,
+            location: self.holder.then_some((Vec3::ZERO, self.level)),
+            entities: ContextEntities {
+                this: id.filter(|_| self.holder),
+                world: Some(self.level),
+                ..ContextEntities::default()
+            },
+            enchantment_active: None,
+            block_state: None,
+        });
+    }
 }
 
 impl LocationWorld for Level {
@@ -90,7 +130,8 @@ impl LocationWorld for Level {
 }
 
 fn level(ticks: i64) -> Level {
-    let overworld = json!({"attributes": {"minecraft:visual/cloud_color": "#ccffffff"}});
+    let overworld = json!({"attributes": {"minecraft:visual/cloud_color": "#ccffffff",
+        "minecraft:gameplay/fast_lava": true}});
     Level {
         ticks,
         environment: EnvironmentAttributes::load(
@@ -234,8 +275,7 @@ fn requirements_know_own_damage_tags_and_types() {
     }
 }
 
-/// An item effect tests the whole item predicate; one that asks for the level never holds, also
-/// not inverted.
+/// An item effect tests the whole item predicate; without a level one that asks for it fails.
 #[test]
 fn item_effects_test_the_whole_tool() {
     let data = data();
@@ -251,13 +291,126 @@ fn item_effects_test_the_whole_tool() {
             .requirements
             .as_ref()
             .expect("requirements");
-        r.test_item(Some(&data), Some(&elytra), 1, &mut random)
+        r.test_item(Some(&data), Some(&elytra), &NoWorld, 1, &mut random)
     };
     assert!(test(&worn, 428));
     assert!(!test(&worn, 429));
-    let time = json!({"type": "minecraft:inverted", "term": {"type": "minecraft:time_check",
-        "clock": "minecraft:overworld", "value": 0}});
+    let time = json!({"type": "minecraft:time_check", "clock": "minecraft:overworld", "value": 0});
     assert!(!test(&time, 0));
+}
+
+/// Runs an effect of the item in a [`Around`] and tells its value from 10.
+type Run = fn(&Enchantments, &GameData, &ItemStack, &Around<'_>) -> f32;
+
+const EFFECTS: [(&str, bool, Run); 9] = [
+    ("item_damage", false, |e, d, s, w| {
+        e.durability_change(Some(d), s, w, &mut MetChances, 10) as f32
+    }),
+    ("ammo_use", false, |e, d, s, w| {
+        e.ammo_use(Some(d), s, s, w, &mut MetChances, 10) as f32
+    }),
+    ("projectile_piercing", false, |e, d, s, w| {
+        10.0 + e.piercing_count(Some(d), s, s, w, &mut MetChances) as f32
+    }),
+    ("block_experience", false, |e, d, s, w| {
+        e.block_experience(Some(d), s, w, &mut MetChances, 10) as f32
+    }),
+    ("projectile_count", true, |e, d, s, w| {
+        e.projectile_count(Some(d), s, w, &mut MetChances, 10) as f32
+    }),
+    ("projectile_spread", true, |e, d, s, w| {
+        e.projectile_spread(Some(d), s, w, &mut MetChances, 10.0)
+    }),
+    ("trident_return_acceleration", true, |e, d, s, w| {
+        10.0 + e.trident_return_acceleration(Some(d), s, w, &mut MetChances) as f32
+    }),
+    ("fishing_time_reduction", true, |e, d, s, w| {
+        10.0 + e.fishing_time_reduction(Some(d), s, w, &mut MetChances)
+    }),
+    ("fishing_luck_bonus", true, |e, d, s, w| {
+        10.0 + e.fishing_luck_bonus(Some(d), s, w, &mut MetChances) as f32
+    }),
+];
+
+/// Every effect on an item follows conditions on the level, and those with a holder on it, and
+/// asks the level for no other condition.
+#[test]
+fn effects_on_items_ask_the_level_and_the_holder() {
+    let data = data();
+    let attribute = |name: &str, value: Value| {
+        json!({"type": "minecraft:environment_attribute_check",
+            "attribute": format!("minecraft:{name}"), "value": value})
+    };
+    // Read at a position, which only a holder has.
+    let clouds = attribute("visual/cloud_color", json!("#ccffffff"));
+    let score = json!({"type": "minecraft:entity_scores", "entity": "this",
+        "scores": {"health": 3}});
+    let burning = json!({"type": "minecraft:entity_properties", "entity": "this",
+        "predicate": {"minecraft:flags": {"is_on_fire": true}}});
+    let inverted = |term: Value| json!({"type": "minecraft:inverted", "term": term});
+    let dry = json!({"type": "minecraft:weather_check", "raining": false});
+    let chance = json!({"type": "minecraft:random_chance", "chance": 0.5});
+    // The requirement, whether it holds, and whether it asks the level.
+    let of_level = [
+        (json!("test:night"), true, true),
+        (inverted(json!("test:night")), false, true),
+        (dry.clone(), true, true),
+        (inverted(dry), false, true),
+        (attribute("gameplay/fast_lava", json!(true)), true, true),
+        (attribute("gameplay/fast_lava", json!(false)), false, true),
+        (chance, true, false),
+    ];
+    let of_holder = [
+        (score, true, true),
+        (burning, true, true),
+        (clouds, true, true),
+    ];
+    let level = level(42000);
+    let mut item = ItemStack::new(soulshale_data::item::ids::TRIDENT.0, 1);
+    crate::enchant::set_crafting_enchantments(&mut item, &[(0, 1)]);
+    for (name, holder, run) in EFFECTS {
+        let held = of_holder.iter().filter(|_| holder);
+        for (requirement, holds, asks) in of_level.iter().chain(held) {
+            let effects = json!({format!("minecraft:{name}"): [{"requirements": requirement,
+                "effect": {"type": "minecraft:add", "value": 2}}]});
+            let types = DamageTypes::built_in();
+            let enchantment = Enchantment::parse_in(
+                "test:it",
+                &json!({"slots": ["any"], "effects": effects}),
+                EnchantmentSources {
+                    loot: &data.loot,
+                    damage_types: &damage_types(&types),
+                },
+            );
+            let around = Around {
+                level: &level,
+                holder,
+                asked: std::cell::Cell::new(0),
+            };
+            let value = run(&Enchantments::new(vec![enchantment]), &data, &item, &around);
+            let expected = if *holds { 12.0 } else { 10.0 };
+            assert!((value - expected).abs() < 1e-6, "{name}: {requirement}");
+            assert_eq!(
+                around.asked.get(),
+                u32::from(*asks),
+                "{name}: {requirement}"
+            );
+        }
+    }
+}
+
+/// `random_chance_with_enchanted_bonus` counts the attacker's level of the enchantment.
+#[test]
+fn chances_grow_with_the_attackers_enchantment() {
+    let fall = |t: &DamageTypes| t.fall;
+    let of = |enchantment: &str| {
+        json!({"type": "minecraft:random_chance_with_enchanted_bonus",
+            "enchantment": enchantment, "unenchanted_chance": 0.0,
+            "enchanted_chance": {"type": "minecraft:linear", "base": 0.0,
+                "per_level_above_first": 0.5}})
+    };
+    assert!(holds(&of("minecraft:looting"), 0, fall));
+    assert!(!holds(&of("minecraft:sharpness"), 0, fall));
 }
 
 /// Advancements read the same `id` holder sets: a single type or a list, not only tags.

@@ -18,6 +18,7 @@ use super::{
 use crate::crossbow::Volley;
 use crate::hook_events::Shot;
 use crate::item::{self, ItemStack};
+use crate::loot::EffectLevel;
 use crate::output::play_sound;
 use crate::state::Entities;
 use crate::state::context::Env;
@@ -54,9 +55,10 @@ pub(super) fn crossbow_shoot(
             source: SoundSource::Players,
         };
         // The player's own random (`getRandom`).
-        let volley = random(ents, player, |r| {
-            Volley::new(env.data, &weapon, projectiles.len(), r)
-        })?;
+        let mut own = ents.player(player)?.survival.random.clone();
+        let holder = EffectLevel::held(env.level, ents, player);
+        let volley = Volley::new(env.data, &weapon, projectiles.len(), &holder, &mut own);
+        random(ents, player, |r| *r = own);
         Some((i, shooter, volley))
     });
     let Some((i, shooter, mut volley)) = started else {
@@ -74,6 +76,7 @@ pub(super) fn crossbow_shoot(
                 env.seeds,
                 env.data,
                 ents,
+                env.level,
                 network_ids,
                 &mut own,
                 shooter,
@@ -140,7 +143,10 @@ pub(super) fn crossbow_shoot(
 fn hurt_held(
     data: Option<&GameData>,
     ents: &mut Entities,
-    random: &mut soulshale_base::random::LegacyRandom,
+    (level, random): (
+        Option<&crate::state::Level>,
+        &mut soulshale_base::random::LegacyRandom,
+    ),
     (hooks, world): (&dyn crate::hooks::GameHooks, crate::hooks::HookWorld<'_>),
     player: EntityId,
     (i, used): (usize, &ItemStack),
@@ -152,7 +158,15 @@ fn hurt_held(
         .is_none_or(|p| p.inventory.is_another(i));
     let mut stack = used_stack(ents, player, i, used);
     let owner = crate::gameplay_events::ItemOwner::of(ents, hooks, world, player);
-    let points = crate::durability::change_by(data, &stack, amount, false, random, owner);
+    let points = crate::durability::change_by(
+        data,
+        &stack,
+        amount,
+        false,
+        &EffectLevel::item(level),
+        random,
+        owner,
+    );
     if points == 0 {
         return false;
     }
@@ -188,8 +202,8 @@ fn wear(
             .player(player)
             .is_none_or(|p| p.game_mode == GameMode::Creative);
         let hooks = (env.hooks, env.hook_world);
-        let broke =
-            !creative && hurt_held(env.data, ents, env.random, hooks, player, weapon, amount);
+        let draws = (env.level, &mut *env.random);
+        let broke = !creative && hurt_held(env.data, ents, draws, hooks, player, weapon, amount);
         if broke {
             // `onEquippedItemBroken` of the weapon's hand.
             crate::durability::broken_in_env(ents, env, player, hand_slot(hand));
@@ -232,7 +246,9 @@ fn draw_bow(
         0
     } else {
         env.data.map_or(1, |d| {
-            d.enchants.ammo_use(env.data, stack, &ammo, env.random, 1)
+            let world = EffectLevel::item(env.level);
+            d.enchants
+                .ammo_use(env.data, stack, &ammo, &world, env.random, 1)
         })
     };
     if ammo_count > ammo.count {

@@ -135,10 +135,11 @@ pub fn use_rod(
     );
     let combat = crate::mob::attack::combat_data(env.data);
     let enchants = &combat.enchants;
+    let world = crate::loot::EffectLevel::held(Some(level), ents, player);
     let (lure, luck) = crate::experience_orb::with_entity_random(env.seeds, |r| {
         (
-            enchants.fishing_time_reduction(env.data, stack, r),
-            enchants.fishing_luck_bonus(env.data, stack, r),
+            enchants.fishing_time_reduction(env.data, stack, &world, r),
+            enchants.fishing_luck_bonus(env.data, stack, &world, r),
         )
     });
     let lure_speed = (lure * 20.0) as i32;
@@ -236,7 +237,15 @@ fn hurt_rod(
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
     let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-    let points = crate::durability::change_by(env.data, rod, damage, creative, env.random, owner);
+    let points = crate::durability::change_by(
+        env.data,
+        rod,
+        damage,
+        creative,
+        &crate::loot::EffectLevel::item(env.level),
+        env.random,
+        owner,
+    );
     if points == 0 {
         return;
     }

@@ -664,8 +664,15 @@ impl ItemsGlobal for Services {
                 i64::from(d.subsec_nanos()) ^ i64::try_from(d.as_secs()).unwrap_or(0)
             });
         let mut random = soulshale_base::random::LegacyRandom::new(seed);
-        let change =
-            soulshale_game::durability::change(game_data, &item, amount, infinite, &mut random);
+        // The call names no world: conditions on one do not hold.
+        let change = soulshale_game::durability::change(
+            game_data,
+            &item,
+            amount,
+            infinite,
+            &soulshale_game::enchant::NoWorld,
+            &mut random,
+        );
         if change != 0 {
             let damage = soulshale_game::item::damage(&item).saturating_add(change);
             soulshale_game::durability::apply(&mut item, damage);

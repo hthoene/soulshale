@@ -3,6 +3,24 @@
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
 
+/// [`crate::durability::change`] from the level's random.
+pub(super) fn durability_change(
+    level: &mut dyn PlayLevel,
+    data: &soulshale_gamedata::GameData,
+    stack: &ItemStack,
+    amount: i32,
+    infinite: bool,
+) -> i32 {
+    if let Some(level) = level.level_mut() {
+        return crate::loot::durability_change(level, stack, amount, infinite);
+    }
+    let (world, random) = (
+        soulshale_gamedata::enchant::NoWorld,
+        &mut LevelRandom(level),
+    );
+    crate::durability::change(Some(data), stack, amount, infinite, &world, random)
+}
+
 /// `ItemStack.hurtAndBreak(amount, player, hand)`: the item in `hand` loses durability (the
 /// unbreaking enchantment may save each point); creative players' items do not.
 pub(super) fn hurt_and_break(ctx: &mut PlayContext<'_>, hand: Hand, amount: i32) {
@@ -10,12 +28,12 @@ pub(super) fn hurt_and_break(ctx: &mut PlayContext<'_>, hand: Hand, amount: i32)
         Hand::MainHand => ctx.inventory.selected_item().clone(),
         Hand::OffHand => ctx.inventory.offhand.clone(),
     };
-    let damage = crate::durability::change(
-        Some(ctx.data),
+    let damage = durability_change(
+        &mut *ctx.level,
+        ctx.data,
         &stack,
         amount,
         ctx.actor.creative(),
-        &mut LevelRandom(&mut *ctx.level),
     );
     let creative = ctx.actor.creative();
     let damage = item_damage_event(ctx, &stack, damage, amount, creative);

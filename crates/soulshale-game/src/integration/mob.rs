@@ -58,6 +58,20 @@ impl MobActions for Game {
         crate::mob::attack::damage_context(world, data, types, tags, victim, source)
     }
     #[inline(always)]
+    fn entity_context<'a>(
+        world: &'a EnchantWorld<'a>,
+        data: Option<&GameData>,
+        types: &'a DamageTypes,
+        tags: &'a dyn EntityTags,
+        id: EntityId,
+    ) -> EnchantContext<'a> {
+        crate::mob::attack::entity_context(world, data, types, tags, id)
+    }
+    #[inline(always)]
+    fn enchanted_equipment(ents: &Entities, id: EntityId) -> Vec<(EquipmentSlot, ItemStack)> {
+        crate::mob::attack::equipment(ents, id)
+    }
+    #[inline(always)]
     fn baby_start_age(kind: Kind) -> i32 {
         crate::mob::age_lock::baby_start_age(kind)
     }

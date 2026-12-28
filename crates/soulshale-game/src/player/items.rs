@@ -396,6 +396,7 @@ fn use_instrument(
             &held,
             instrument.durability_damage,
             creative,
+            &crate::loot::EffectLevel::item(env.level),
             env.random,
             owner,
         )

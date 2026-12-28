@@ -162,9 +162,7 @@ pub(crate) fn transform_unheld(
         }
     }
     if !item::is_stackable(stack) {
-        let data = level.game_data_arc().cloned();
-        let damage = t.item_damage_per_use;
-        crate::durability::hurt_and_break(data.as_deref(), stack, damage, level.random());
+        crate::loot::hurt_and_break(level, stack, t.item_damage_per_use);
     } else if t.consume_on_use {
         stack.shrink(1);
     }
