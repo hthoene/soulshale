@@ -13,8 +13,8 @@ use crate::budget::Budget;
 use crate::packets::{self as bp, PackResponse, id};
 use crate::packs::Pack;
 
-/// Time the player has to answer whether to download the packs, and the client to ask for the
-/// next chunk and to load what it got.
+/// Time the player has to answer whether to download the packs, the client to begin and to go on
+/// after its last chunk, and to load the packs. Each is given once, not for every pack.
 const PATIENCE: Duration = Duration::from_secs(120);
 /// Bytes per second a download must reach on average, or it uses up [`PATIENCE`].
 const MIN_RATE: u32 = 128 << 10;
@@ -68,7 +68,7 @@ fn after(now: Instant, wait: Duration) -> Instant {
 impl Session {
     /// Tells the client which packs the server has.
     pub(super) fn offer_packs(&mut self, now: Instant) {
-        let offered = self.shared.packs.intact();
+        let offered = soulshale_net::off_worker(|| self.shared.packs.intact());
         if !offered.is_empty() {
             // The place among the logins is free again.
             self.pending = self.shared.packs.places.admit(self.peer.ip());
@@ -123,6 +123,14 @@ impl Session {
             PackResponse::Download(names) => {
                 if t.stack_sent {
                     self.kick("Resource packs asked for too late");
+                    return Ok(());
+                }
+                if names.len() > t.offered.len() {
+                    self.kick("Too many resource packs asked for");
+                    return Ok(());
+                }
+                if !t.wanted.is_empty() {
+                    // The client names all packs it needs at once; again is a repetition.
                     return Ok(());
                 }
                 for name in names {
@@ -186,11 +194,13 @@ impl Session {
         let Some(pack) = t.wanted.get(t.announced) else {
             return;
         };
+        if t.announced == 0 {
+            self.login_deadline = after(now, PATIENCE);
+        }
         t.announced = t.announced.saturating_add(1);
         t.left = usize::try_from(pack.chunks()).unwrap_or(0);
         t.asked = vec![false; t.left];
         let info = bp::resource_pack_data_info(pack);
-        self.login_deadline = after(now, PATIENCE);
         self.send(id::RESOURCE_PACK_DATA_INFO, &info);
     }
 
@@ -237,7 +247,7 @@ impl Session {
             }
             t.due.pop_front();
             t.left = t.left.saturating_sub(1);
-            let sent_all = t.left == 0;
+            let sent_all = t.left == 0 && t.announced == t.wanted.len();
             // The disk may be slow: the other players of this thread do not wait for it.
             let Some(data) = soulshale_net::off_worker(|| pack.chunk_data(index)) else {
                 self.kick("A resource pack of the server changed. Please join again");
@@ -378,9 +388,10 @@ mod tests {
         let dir = Dir::new("bedrock-packs-wrong");
         dir.pack("a.zip", IDS[0], 10);
         dir.pack("b.zip", IDS[1], 10);
-        let wrong: [fn(&mut Session, Instant); 7] = [
+        let wrong: [fn(&mut Session, Instant); 8] = [
             |s, now| answer(s, 3, &[], now),
             |s, now| answer(s, 1, &["x"], now),
+            |s, now| answer(s, 1, &[IDS[0]; 3], now),
             |s, _| ask(s, IDS[0], 0),
             |s, now| {
                 answer(s, 1, &IDS, now);
@@ -416,8 +427,9 @@ mod tests {
         dir.pack("b.zip", IDS[1], 10);
         let start = now();
         let mut s = session(dir.load(), false, start);
-        // Twice the same pack: it is sent once.
-        answer(&mut s, 1, &[IDS[0], IDS[0], IDS[1]], start);
+        // The client repeats itself: each pack is sent once.
+        answer(&mut s, 1, &IDS, start);
+        answer(&mut s, 1, &IDS, start);
         assert_eq!((transfer(&s).wanted.len(), transfer(&s).left), (2, 10));
         for index in (0..10).chain(0..10) {
             ask(&mut s, IDS[0], index);
@@ -474,6 +486,32 @@ mod tests {
             time += Duration::from_secs(10);
         }
         assert!((12..20).contains(&sent), "{sent}");
+    }
+
+    #[test]
+    fn many_small_packs_give_no_more_time_than_one() {
+        let dir = Dir::new("bedrock-packs-many");
+        let ids: Vec<_> = (10..30).map(|n| format!("{n}{}", &IDS[0][2..])).collect();
+        for id in &ids {
+            dir.pack(&format!("{id}.zip"), id, 10);
+        }
+        let names: Vec<_> = ids.iter().map(String::as_str).collect();
+        let start = now();
+        let mut s = session(dir.load(), false, start);
+        answer(&mut s, 1, &names, start);
+        // The chunk of each pack is asked for as late as one pack would allow.
+        let mut time = start;
+        for name in &names {
+            time += PATIENCE.saturating_sub(Duration::from_secs(1));
+            if s.check_link_limits(time).is_none() {
+                break;
+            }
+            confirm(&mut s, time);
+            ask(&mut s, name, 0);
+            s.send_pack_chunks(time);
+        }
+        assert_eq!(transfer(&s).announced, 2);
+        assert!(s.closing.is_some());
     }
 
     #[test]

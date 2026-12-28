@@ -40,7 +40,12 @@ impl Budget {
             .min(Duration::from_secs(60));
         let millis = usize::try_from(waited.as_millis()).unwrap_or(0);
         if millis > 0 {
-            self.refilled = now;
+            // The rest below a millisecond counts the next time.
+            self.refilled = now
+                .checked_sub(Duration::from_nanos(u64::from(
+                    waited.subsec_nanos() % 1_000_000,
+                )))
+                .unwrap_or(now);
             self.add(self.per_second.saturating_mul(millis) / 1000);
         }
     }
@@ -54,5 +59,22 @@ impl Budget {
             }
             None => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_steps_give_back_as_much_as_long_ones() {
+        let start = soulshale_platform::time::now();
+        let mut budget = Budget::new((10_000, 1000), start);
+        assert!(budget.take(10_000));
+        for step in 1..=1000 {
+            budget.refill(start + Duration::from_micros(1500) * step);
+        }
+        assert!(budget.take(1500));
+        assert!(!budget.take(1));
     }
 }

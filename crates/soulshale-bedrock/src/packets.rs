@@ -648,7 +648,7 @@ pub fn resource_pack_stack(packs: &[Arc<Pack>], require: bool) -> Vec<u8> {
     let mut out = vec![u8::from(require && !packs.is_empty())];
     io::write_len(&mut out, packs.len());
     for pack in packs {
-        io::write_str(&mut out, &pack.id());
+        io::write_str(&mut out, &pack.id);
         io::write_str(&mut out, &pack.version);
         io::write_str(&mut out, "");
     }

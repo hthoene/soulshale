@@ -38,6 +38,8 @@ const UPLOAD: (usize, usize) = (1 << 20, 4 << 20);
 #[derive(Debug)]
 pub struct Pack {
     pub uuid: u128,
+    /// The UUID as text.
+    pub id: String,
     pub version: String,
     /// `<uuid>_<version>`: how requests name the pack.
     pub name: String,
@@ -69,6 +71,7 @@ impl Pack {
         let manifest = Manifest::read(&file)?;
         let mut pack = Self {
             uuid: manifest.uuid.0,
+            id: manifest.uuid.to_string(),
             name: format!("{}_{}", manifest.uuid, manifest.version),
             version: manifest.version,
             size: meta.len(),
@@ -90,14 +93,9 @@ impl Pack {
         Ok(pack)
     }
 
-    /// The pack's UUID as text.
-    pub fn id(&self) -> String {
-        Uuid(self.uuid).to_string()
-    }
-
     /// Whether a request with `name` means this pack: its UUID, with or without the version.
     pub fn is(&self, name: &str) -> bool {
-        name.eq_ignore_ascii_case(&self.name) || name.eq_ignore_ascii_case(&self.id())
+        name.eq_ignore_ascii_case(&self.name) || name.eq_ignore_ascii_case(&self.id)
     }
 
     pub fn chunks(&self) -> u32 {
