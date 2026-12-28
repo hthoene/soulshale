@@ -155,15 +155,6 @@ fn reach(
         Ok(result) => return result,
         Err(f) => f,
     };
-    if ctx.thread {
-        let mut result = None;
-        crate::context::visit_around(&mut |around| {
-            result = Some(reach(around, subject, f, queue.take()));
-        });
-        if let Some(result) = result {
-            return result;
-        }
-    }
     handover(ctx, subject, true, |w, step| {
         try_on(w, step, subject, plugin, f, queue.as_deref_mut())
     })
@@ -565,13 +556,7 @@ fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>
         }
     }
     let since = now();
-    let mut result = None;
-    if ctx.thread {
-        crate::context::visit_around(&mut |around| {
-            result = Some(handover(around, subject, false, |w, _| f(w)));
-        });
-    }
-    let result = result.unwrap_or_else(|| handover(ctx, subject, false, |w, _| f(w)));
+    let result = handover(ctx, subject, false, |w, _| f(w));
     waited(ctx, subject, since);
     or_published(ctx, subject, f, result)
 }
