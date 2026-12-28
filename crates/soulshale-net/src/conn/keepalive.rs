@@ -1,5 +1,6 @@
 //! The keepalive of a connection: the client's answer, and the kick of one that gives none.
 
+use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -50,7 +51,9 @@ impl std::fmt::Display for Late {
 pub(super) struct KeepAlive {
     pub(super) enabled: bool,
     pub(super) next: Instant,
-    pub(super) pending: Option<(i64, Instant)>,
+    /// The keepalives without an answer and when they were sent, the oldest first. Its wait
+    /// ends the connection, and none is sent after that, so they are few.
+    pub(super) pending: VecDeque<(i64, Instant)>,
     /// The wait for the answer began anew after the server stood still ([`Conn::stalled`]).
     pub(super) restarted: bool,
     /// The game was asked about the kick for a missing answer and may ask plugins
@@ -60,6 +63,24 @@ pub(super) struct KeepAlive {
     /// In play until the game wrote its first packet: the `SentLog::written` count on
     /// entering play.
     pub(super) login_mark: Option<usize>,
+}
+
+impl KeepAlive {
+    /// Whether the client still has to answer the keepalive `id`.
+    pub(super) fn awaits(&self, id: i64) -> bool {
+        self.pending.iter().any(|&(sent, _)| sent == id)
+    }
+
+    /// When the read loop has to look again: the next keepalive or the end of the wait for the
+    /// oldest answer; only when to ask again once that is over and the game keeps the player.
+    pub(super) fn wake(&self, timeout: Duration) -> Instant {
+        self.ask_again.unwrap_or_else(|| {
+            self.pending
+                .front()
+                .and_then(|(_, sent)| sent.checked_add(timeout))
+                .map_or(self.next, |due| due.min(self.next))
+        })
+    }
 }
 
 impl Conn {
@@ -97,45 +118,53 @@ impl Conn {
             }
             self.keepalive.login_mark = None;
         }
-        match self.keepalive.pending {
-            Some((_, sent))
-                if now.saturating_duration_since(sent) >= self.shared.config.keepalive_interval =>
-            {
-                self.keepalive_missed(now)
-            }
-            None if now >= self.keepalive.next => {
-                let id = i64::try_from(
-                    soulshale_platform::time::wall()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis(),
-                )
-                .unwrap_or_default();
-                self.keepalive.pending = Some((id, now));
-                self.keepalive.restarted = false;
-                self.keepalive.next = now
-                    .checked_add(self.shared.config.keepalive_interval)
-                    .unwrap_or(now);
-                if self.state == State::Play {
-                    self.out.send(&play::clientbound::KeepAlive { id });
-                } else {
-                    self.out.send(&cfg::clientbound::KeepAlive { id });
-                }
-                Ok(())
-            }
-            Some(_) | None => Ok(()),
+        let oldest = self.keepalive.pending.front();
+        if oldest.is_some_and(|&(_, sent)| {
+            now.saturating_duration_since(sent) >= self.shared.config.keepalive_timeout
+        }) {
+            return self.keepalive_missed(now);
+        }
+        if now >= self.keepalive.next {
+            self.send_keepalive(now);
+        }
+        Ok(())
+    }
+
+    fn send_keepalive(&mut self, now: Instant) {
+        let id = i64::try_from(
+            soulshale_platform::time::wall()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis(),
+        )
+        .unwrap_or_default();
+        if self.keepalive.pending.is_empty() {
+            self.keepalive.restarted = false;
+        }
+        self.keepalive.pending.push_back((id, now));
+        self.keepalive.next = now
+            .checked_add(self.shared.config.keepalive_interval)
+            .unwrap_or(now);
+        if self.state == State::Play {
+            self.out.send(&play::clientbound::KeepAlive { id });
+        } else {
+            self.out.send(&cfg::clientbound::KeepAlive { id });
         }
     }
 
     /// Whether the client's time ran out while the server stood still (a machine without CPU
     /// time, a paused container): what the client sent meanwhile is not read yet, and it may not
-    /// have got the keepalive. Its time begins anew, once per keepalive.
+    /// have got the keepalive. Its time begins anew, once until it answers.
     fn stalled(&mut self, now: Instant) -> bool {
         let config = &self.shared.config;
-        let answer = self.keepalive.pending.filter(|_| self.keepalive.enabled);
+        let answer = self
+            .keepalive
+            .pending
+            .front()
+            .filter(|_| self.keepalive.enabled && !self.back_to_configuration());
         let due = [
             self.last_read.checked_add(config.read_timeout),
-            answer.and_then(|(_, sent)| sent.checked_add(config.keepalive_interval)),
+            answer.and_then(|(_, sent)| sent.checked_add(config.keepalive_timeout)),
         ];
         let Some(due) = due.into_iter().flatten().min() else {
             return false;
@@ -148,7 +177,7 @@ impl Conn {
         }
         self.keepalive.restarted = true;
         self.last_read = now;
-        if let Some((_, sent)) = &mut self.keepalive.pending {
+        for (_, sent) in &mut self.keepalive.pending {
             *sent = now;
         }
         true
@@ -170,13 +199,17 @@ impl Conn {
             return Ok(());
         }
         let silent = now.saturating_duration_since(self.last_read);
-        if silent >= self.shared.config.keepalive_interval {
+        if silent >= self.shared.config.keepalive_timeout {
             return Err(self.timed_out(Late::Silent(silent)));
         }
         if !self.game_kicks(&timed_out(), KickCause::Timeout) {
-            let waited = self.keepalive.pending.map_or(Duration::ZERO, |(_, sent)| {
-                now.saturating_duration_since(sent)
-            });
+            let waited = self
+                .keepalive
+                .pending
+                .front()
+                .map_or(Duration::ZERO, |&(_, sent)| {
+                    now.saturating_duration_since(sent)
+                });
             return Err(self.timed_out(Late::Unanswered(waited)));
         }
         self.keepalive.ask_again = now.checked_add(ASK_AGAIN);
@@ -192,8 +225,8 @@ impl Conn {
     }
 
     pub(super) fn keepalive_answer(&mut self, id: i64) -> Result<()> {
-        match self.keepalive.pending {
-            Some((expected, sent)) if expected == id => {
+        match self.keepalive.pending.front() {
+            Some(&(expected, sent)) if expected == id => {
                 let rtt = u32::try_from(Instant::now().saturating_duration_since(sent).as_millis())
                     .unwrap_or(u32::MAX);
                 let old = self.keepalive.latency.0.load(Ordering::Relaxed);
@@ -205,11 +238,17 @@ impl Conn {
                     u32::try_from(smoothed).unwrap_or(u32::MAX),
                     Ordering::Relaxed,
                 );
-                self.keepalive.pending = None;
+                self.keepalive.pending.pop_front();
+                self.keepalive.restarted = false;
                 self.keepalive.ask_again = None;
                 Ok(())
             }
-            // The challenge that waits, if any, still wants its answer.
+            // Like on Paper: a later one counts as answered, the oldest still wants its answer.
+            _ if self.keepalive.awaits(id) => {
+                self.keepalive.pending.retain(|&(sent, _)| sent != id);
+                Ok(())
+            }
+            // The challenges that wait, if any, still want their answers.
             _ if self.game_kicks(&timed_out(), KickCause::Timeout) => Ok(()),
             _ => Err(self.timed_out(Late::WrongAnswer)),
         }

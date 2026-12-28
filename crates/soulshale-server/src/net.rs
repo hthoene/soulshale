@@ -603,6 +603,7 @@ impl NetState {
             max_new_connections_per_ip: security.max_new_connections_per_ip,
             max_inbound_bytes_per_second: security.max_inbound_bytes_per_second,
             write_timeout: std::time::Duration::from_secs(u64::from(security.write_timeout)),
+            keepalive_timeout: keepalive_timeout(config.profile),
             log_ips: p.log_ips,
             resource_pack: crate::admin::resource_pack(p),
             resource_packs: resource_packs.clone(),
@@ -623,12 +624,7 @@ impl NetState {
         };
         warn_unprotected_bungee(&net);
         let trusted = net.trusted_proxies.clone();
-        if direct_players_unverified(&net) {
-            log::warn!(
-                "proxy.allow-direct-connections is on while online-mode=false: players who \
-                 connect directly can join under any name"
-            );
-        }
+        warn_unverified_direct_players(&net);
         let status = StatusInfo {
             description: Component::text(p.motd.clone()),
             max_players: p.max_players,
@@ -1030,9 +1026,34 @@ pub(crate) fn load_http_tls(
     Ok(Some(tls))
 }
 
+fn warn_unverified_direct_players(net: &NetConfig) {
+    if direct_players_unverified(net) {
+        log::warn!(
+            "proxy.allow-direct-connections is on while online-mode=false: players who \
+             connect directly can join under any name"
+        );
+    }
+}
+
+/// How long a player may leave a keepalive unanswered. Vanilla and Spigot wait 15 s; the other
+/// profiles wait 30 s like Paper, so a short outage of a player's line drops nobody.
+fn keepalive_timeout(profile: soulshale_config::Profile) -> std::time::Duration {
+    use soulshale_config::Profile;
+    std::time::Duration::from_secs(match profile {
+        Profile::Vanilla | Profile::Spigot => 15,
+        Profile::Balanced | Profile::Performance | Profile::Crowd => 30,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_vanilla_like_profiles_give_up_after_15_s() {
+        let secs = soulshale_config::Profile::ALL.map(|p| keepalive_timeout(p).as_secs());
+        assert_eq!(secs, [15, 30, 15, 30, 30]);
+    }
 
     #[test]
     fn half_configured_http_tls_is_rejected() {

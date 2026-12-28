@@ -22,6 +22,7 @@ use soulshale_protocol::tap::{PacketTap, Peer, Verdict};
 use soulshale_protocol::text::{Component, JsonComponent, style};
 use soulshale_protocol::types::{GameProfile, Identifier, RawBytes, Uuid};
 use soulshale_protocol::{Bucket, Direction, Error, InboundSender, State};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::AsyncReadExt;
@@ -346,7 +347,7 @@ impl Conn {
             keepalive: KeepAlive {
                 enabled: false,
                 next: now,
-                pending: None,
+                pending: VecDeque::new(),
                 restarted: false,
                 ask_again: None,
                 latency: Latency::default(),
@@ -564,7 +565,7 @@ impl Conn {
         // its network thread; one sent at once can arrive before the client switched its
         // outbound protocol, and the client then disconnects with "Pipeline has no outbound
         // protocol configured" (#135).
-        self.keepalive.pending = None;
+        self.keepalive.pending.clear();
         self.keepalive.ask_again = None;
         self.keepalive.restarted = false;
         // Vanilla sends `login` right when the play listener is created; here the game sends
@@ -712,14 +713,9 @@ impl Conn {
             }
             let read_deadline = self.last_read.checked_add(self.shared.config.read_timeout);
             let mut wake = [self.deadline, read_deadline].into_iter().flatten().min();
-            if self.keepalive.enabled {
-                let ka = match self.keepalive.pending {
-                    Some((_, sent)) => sent
-                        .checked_add(self.shared.config.keepalive_interval)
-                        .max(self.keepalive.ask_again),
-                    None => Some(self.keepalive.next),
-                };
-                wake = [wake, ka].into_iter().flatten().min();
+            if self.keepalive.enabled && !self.back_to_configuration() {
+                let ka = self.keepalive.wake(self.shared.config.keepalive_timeout);
+                wake = wake.map_or(Some(ka), |w| Some(w.min(ka)));
             }
             let wake = wake.unwrap_or_else(Instant::now);
             tokio::select! {

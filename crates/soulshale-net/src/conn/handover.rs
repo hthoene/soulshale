@@ -283,7 +283,7 @@ impl Conn {
         };
         // A play keepalive after `start_configuration` would reach the client in configuration.
         self.keepalive.enabled = false;
-        self.keepalive.pending = None;
+        self.keepalive.pending.clear();
         self.deadline =
             tokio::time::Instant::now().checked_add(self.shared.config.configuration_timeout);
         self.out.send(&play::clientbound::StartConfiguration);
@@ -308,7 +308,7 @@ impl Conn {
     fn waiting(&mut self, packet: &ServerboundPlay) -> Result<()> {
         self.rate(packet.cost())?;
         if let ServerboundPlay::KeepAlive(k) = packet
-            && self.keepalive.pending.is_some_and(|(id, _)| id == k.id)
+            && self.keepalive.awaits(k.id)
         {
             self.keepalive_answer(k.id)?;
         }
