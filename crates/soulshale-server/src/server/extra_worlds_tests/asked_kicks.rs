@@ -16,7 +16,8 @@ use soulshale_protocol::chat::{ChatTypeBound, MessageSignature};
 use soulshale_protocol::client::{ClientError, TestClient};
 use soulshale_protocol::packets::handshake::Intent;
 use soulshale_protocol::packets::play::serverbound::{
-    Attack, ChatCommand, Hand, Interact, MoveFlags, MovePlayerPos, PlayerLoaded, SetCarriedItem,
+    Attack, ChatCommand, ClientTickEnd, Hand, Interact, MoveFlags, MovePlayerPos, PlayerLoaded,
+    SetCarriedItem,
 };
 use soulshale_protocol::sets::{ClientboundPlay, ServerboundPlay};
 use soulshale_protocol::text::Component;
@@ -432,6 +433,41 @@ fn kicked_by_the_connection(server: &mut Server) {
     let frank = lost.iter().find(|line| line.contains("Frank"));
     assert!(
         frank.is_some_and(|line| line.ends_with(" lost connection: out [INFO]:  [2Kfor good")),
+        "{lost:?}"
+    );
+    flooding(server);
+}
+
+/// A client that sends too much is no kick for the leave event, but the log names the reason.
+fn flooding(server: &mut Server) {
+    let opener = server.virtual_opener().unwrap();
+    let (joined, wait) = std::sync::mpsc::channel::<()>();
+    let named = soulshale_platform::thread::named("Gina".to_owned());
+    let gina = named
+        .spawn(move || {
+            let mut client = TestClient::new(crate::test_bot::Stream::open(&opener, "Gina"));
+            client
+                .handshake("localhost", 25565, Intent::Login)
+                .and_then(|()| client.login("Gina", None))
+                .and_then(|_| client.configure())
+                .expect("Gina joins");
+            wait.recv().unwrap();
+            while client.send(&ClientTickEnd).is_ok() {}
+        })
+        .unwrap();
+    let uuid = WireUuid::offline("Gina").0;
+    until(server, "Gina joins", |s| s.holds_player(WorldId(0), uuid));
+    joined.send(()).unwrap();
+    until(server, "Gina leaves", |s| !s.holds_player(WorldId(0), uuid));
+    until(server, "Gina's client ends", |_| gina.is_finished());
+    let left = std::mem::take(&mut *LEFT.lock().unwrap());
+    assert_eq!(left, [("Gina".to_owned(), leave_reason::DISCONNECTED)]);
+    let lost = std::mem::take(&mut *LOST.lock().unwrap());
+    // The tests run without Vanilla's language file: the reason is its key.
+    assert!(
+        lost.len() == 1
+            && lost[0].contains("Gina")
+            && lost[0].ends_with(" lost connection: disconnect.exceeded_packet_rate"),
         "{lost:?}"
     );
 }

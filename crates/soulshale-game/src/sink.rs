@@ -17,8 +17,12 @@ pub enum Ended {
     TimedOut,
     /// The client still sent, but did not answer the keepalive.
     KeepAliveMissed,
-    /// A packet could not be read, or reading from the socket failed.
+    /// Reading from the socket failed.
     Failed,
+    /// A packet could not be read; what the client was told.
+    Unreadable(Box<Component>),
+    /// The client sent too much; what it was told. No kick for the leave event, as on Paper.
+    Flooded(Box<Component>),
     /// The server kicked the player for this reason ([`PacketSink::set_kicked`]).
     Kicked(Box<Component>),
 }
