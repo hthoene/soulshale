@@ -144,6 +144,10 @@ The complete list follows.
   table while a player has it open, the free slots fill right away. Before, that happened with the
   next opening.
 - **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
+- **An explosion that breaks a boat or minecart also hits its passengers, as in Vanilla.** They get off
+  first, are hurt where they stand and are pushed away. Before, they were not pushed.
+- **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
+  too little fall damage.
 - **A crash or kill while a player's file cannot be read no longer loses the player's last changes.**
   Until now they were only in memory during that time, so items could be missing or there twice
   afterwards. Now they are saved together with the worlds in `<uuid>.dat.waiting`, and the next start
@@ -240,6 +244,9 @@ The complete list follows.
 
 ### Fixes
 
+- **Java plugins find their files when the server is started from another folder with `--dir`.** The
+  server now works in its own folder, so relative paths of plugins lead there. If plugins left files
+  in the folder the server was started from before, the console names them.
 - **Two backups in the same second no longer replace each other.** The second one gets the next second as
   its time.
 - **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is
