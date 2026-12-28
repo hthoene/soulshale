@@ -207,15 +207,52 @@ fn try_on(
 pub(crate) fn on_owner_or_queue<R>(
     ctx: &mut CallCtx<'_, '_>,
     subject: &Subject,
+    f: impl FnMut(&mut dyn World) -> Result<R>,
+    queue: impl FnOnce(&CallArgs, &dyn World) -> Result<(R, write_behind::Queued)>,
+) -> Result<R> {
+    answered(f, queue, |call, f, queue| {
+        write_or_queue_on(ctx, subject, call, f, queue)
+    })
+}
+
+/// [`on_owner_or_queue`] through the context `raw` names, counted as a `[write]` call of the
+/// plugin. Taking the context is compiled once, not for every host function.
+pub(super) fn count_write_or_queue<R>(
+    raw: abi::Ctx,
+    subject: &Subject,
+    f: impl FnMut(&mut dyn World) -> Result<R>,
+    queue: impl FnOnce(&CallArgs, &dyn World) -> Result<(R, write_behind::Queued)>,
+) -> Result<R> {
+    answered(f, queue, |call, f, queue| {
+        count_write_or_queue_on(raw, subject, call, f, queue)
+    })
+}
+
+/// [`count_write_or_queue`] for the call `call` that keeps its answer itself.
+fn count_write_or_queue_on(
+    raw: abi::Ctx,
+    subject: &Subject,
+    call: &'static str,
+    f: &mut Call<'_>,
+    queue: &mut Queue<'_>,
+) -> Result<()> {
+    super::with_context(raw, |ctx| {
+        ctx.plugin.writes.fetch_add(1, Ordering::Relaxed);
+        write_or_queue_on(ctx, subject, call, f, queue)
+    })
+}
+
+/// The answer the write `f` or its `queue` gives in `run`, which gets both as calls that keep
+/// their answer themselves, with the name of the write.
+fn answered<R>(
     mut f: impl FnMut(&mut dyn World) -> Result<R>,
     queue: impl FnOnce(&CallArgs, &dyn World) -> Result<(R, write_behind::Queued)>,
+    run: impl FnOnce(&'static str, &mut Call<'_>, &mut Queue<'_>) -> Result<()>,
 ) -> Result<R> {
     let answer = Cell::new(None);
     let call = std::any::type_name_of_val(&f);
     let mut queue = Some(queue);
-    write_or_queue_on(
-        ctx,
-        subject,
+    run(
         call,
         &mut |w| f(w).map(|r| answer.set(Some(r))),
         &mut |args, world| match queue.take() {
