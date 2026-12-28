@@ -68,6 +68,11 @@ pub trait BlockLevel {
         false
     }
 
+    /// The blocks whose state nothing around them changes.
+    fn kept_states(&self) -> KeptStates {
+        KeptStates::default()
+    }
+
     /// `getMinY()`: the lowest block row. Without bounds, reads below the level are void air,
     /// which stops every search there as well.
     fn min_y(&self) -> i32 {
@@ -115,6 +120,24 @@ pub trait BlockLevel {
     fn comparator_output(&self, _pos: BlockPos) -> i32 {
         0
     }
+}
+
+/// The blocks that keep the state they were given (Paper's `block-updates` settings), for plugins
+/// whose own blocks use states Vanilla never makes. The default is Vanilla: none does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one independent setting per block"
+)]
+pub struct KeptStates {
+    /// Chorus plants do not connect and stay without support.
+    pub chorus_plant: bool,
+    /// Mushroom blocks and stems keep the look of their sides.
+    pub mushroom_block: bool,
+    /// Note blocks keep instrument, note and power.
+    pub note_block: bool,
+    /// Tripwire does not connect and triggers nothing.
+    pub tripwire: bool,
 }
 
 /// `SupportType` of `isFaceSturdy`.

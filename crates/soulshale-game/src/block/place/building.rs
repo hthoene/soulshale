@@ -146,6 +146,7 @@ fn state_for_placement_more(
     let default = block.default_state();
     let pos = ctx.pos;
     match block.info().kind {
+        K::HugeMushroomBlock if level.kept_states().mushroom_block => default,
         K::HugeMushroomBlock => {
             let mut state = default;
             for direction in [
@@ -168,6 +169,7 @@ fn state_for_placement_more(
             let state = util::waterlogged(default.set(PERSISTENT, true), ctx, level);
             leaves_distance(data, state, pos, level)
         }
+        K::ChorusPlantBlock if level.kept_states().chorus_plant => default,
         K::ChorusPlantBlock => chorus_plant_connections(data, default, pos, level),
         K::AnvilBlock => default.set(FACING, ctx.horizontal_direction().clockwise()),
         K::GrassBlock | K::MyceliumBlock | K::SnowyBlock => {
@@ -250,7 +252,10 @@ pub(super) fn can_survive(
             }
         }
         K::LanternBlock | K::WeatheringLanternBlock => lantern_survives(data, state, pos, level),
-        K::ChorusPlantBlock => chorus_plant_survives(data, state.block(), pos, level),
+        K::ChorusPlantBlock => {
+            level.kept_states().chorus_plant
+                || chorus_plant_survives(data, state.block(), pos, level)
+        }
         K::CakeBlock => level.state(below(pos)).is_solid(),
         K::FarmlandBlock => farmland_survives(data, pos, level),
         K::PathBlock => path_survives(pos, level),

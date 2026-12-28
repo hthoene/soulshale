@@ -1,6 +1,7 @@
 //! The YAML subset of Bukkit, Spigot, Paper and Multiverse configuration files.
 
-/// YAML paths that carry no setting, and those read at every start ([`crate::closed_dimensions`]).
+/// YAML paths that carry no setting, and those read at every start ([`crate::closed_dimensions`],
+/// [`crate::block_updates`]).
 const IGNORED: &[&str] = &[
     "_version",
     "config-version",
@@ -9,6 +10,10 @@ const IGNORED: &[&str] = &[
     "settings.allow-end",
     "misc.enable-end",
     "misc.enable-nether",
+    "block-updates.disable-chorus-plant-updates",
+    "block-updates.disable-mushroom-block-updates",
+    "block-updates.disable-noteblock-updates",
+    "block-updates.disable-tripwire-updates",
 ];
 
 /// Whether the setting at `leaf` is one of [`IGNORED`], in whatever section.

@@ -27,6 +27,10 @@ impl BlockLevel for Level {
         true
     }
 
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.settings.kept_states
+    }
+
     #[inline]
     fn plant_goes(&mut self, pos: BlockPos) -> bool {
         block::hook_events::plant_goes(self, pos)

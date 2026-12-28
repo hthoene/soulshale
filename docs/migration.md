@@ -27,7 +27,10 @@ too.
 
 `misc.enable-nether` and `misc.enable-end` of `config/paper-global.yml`, `allow-nether` of
 `server.properties` and `settings.allow-end` of `bukkit.yml` are not copied: Soulshale reads them at
-every start (see [Close the Nether or the End](worlds.md#close-the-nether-or-the-end)).
+every start (see [Close the Nether or the End](worlds.md#close-the-nether-or-the-end)). The same goes
+for `block-updates` of `config/paper-global.yml` (`disable-noteblock-updates` and the others, which
+plugins with their own blocks ask for): what is `true` there is on here, at every start and after
+`/soulshale reload config`, unless `soulshale.toml` sets the same key under `[block-updates]`.
 
 A value is written only where it differs from the profile (for a world: from the server's
 values), with a comment naming the file, the key and the value it came from. Per-world values

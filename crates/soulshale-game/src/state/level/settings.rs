@@ -113,6 +113,8 @@ pub struct LevelSettings {
     pub end_stem: bool,
     /// Exploit switches (D1).
     pub exploits: ExploitSettings,
+    /// The blocks whose state nothing around them changes (`block-updates`).
+    pub kept_states: soulshale_block::KeptStates,
     /// The highest values of attributes, the server's one table (`[attributes.max]`).
     pub attribute_limits: soulshale_item::effect::limits::AttributeLimits,
     /// What the world hides of the items other players see (`anticheat.obfuscation.items`).

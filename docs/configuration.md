@@ -432,6 +432,15 @@ view-distance = 8
 | `string-duplication` | exploit |  | `true` | `false` | `true` | `false` | `false` | String can be duplicated with tripwire mechanics. Environment: `SOULSHALE_EXPLOITS__STRING_DUPLICATION`. |
 | `invulnerable-end-crystals` | exploit |  | `true` | `false` | `true` | `false` | `false` | End crystals can be made invulnerable. Environment: `SOULSHALE_EXPLOITS__INVULNERABLE_END_CRYSTALS`. |
 
+#### `[block-updates]`
+
+| Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
+|---|---|---|---|---|---|---|---|---|
+| `disable-chorus-plant-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Chorus plants do not connect to their neighbours and stay without support; chorus flowers grow and break as always. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_CHORUS_PLANT_UPDATES`. |
+| `disable-mushroom-block-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Mushroom blocks and mushroom stems keep the look of their sides, whatever is next to them and when a structure turns them. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_MUSHROOM_BLOCK_UPDATES`. |
+| `disable-noteblock-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Note blocks keep their instrument, note and power: the block below or above does not matter, a use plays without tuning, and redstone does not play them. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_NOTEBLOCK_UPDATES`. |
+| `disable-tripwire-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Tripwire does not connect, and nobody who walks through it or cuts it triggers a tripwire hook. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_TRIPWIRE_UPDATES`. |
+
 #### `[writing]`
 
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |

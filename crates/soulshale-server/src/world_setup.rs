@@ -752,6 +752,7 @@ impl BuiltInGenerators {
             let cache_shift = self.worldgen_cache_shift;
             let java_math = self.java_math.clone();
             let changes = changes.clone();
+            let kept_states = kept_states(&self.config.world_rules(&world.dimension));
             let settings_were_nbt = world_gen.settings_were_nbt(&world.dimension);
             Arc::new(move |seed, feature_seed, other: Option<&BuiltInChanges>| {
                 let changes = other.unwrap_or(&changes);
@@ -792,6 +793,7 @@ impl BuiltInGenerators {
                 if let Ok(terrain) = &mut terrain {
                     terrain.limit_dense_chunks(dense_chunks);
                     terrain.shrink_caches(cache_shift);
+                    terrain.set_kept_states(kept_states);
                     set_feature_values(terrain, feature_seed, java_math.as_ref());
                 }
                 terrain
@@ -1211,6 +1213,17 @@ pub(crate) fn exploit_settings(
     }
 }
 
+/// The blocks whose state nothing around them changes (`block-updates`).
+fn kept_states(rules: &soulshale_config::WorldRules) -> soulshale_block::KeptStates {
+    let off = &rules.block_updates;
+    soulshale_block::KeptStates {
+        chorus_plant: off.disable_chorus_plant_updates,
+        mushroom_block: off.disable_mushroom_block_updates,
+        note_block: off.disable_noteblock_updates,
+        tripwire: off.disable_tripwire_updates,
+    }
+}
+
 /// Sets the budgets of `performance.simulation`; `max_chained` is
 /// `max-chained-neighbor-updates` of `server.properties`.
 pub fn apply_simulation_rules(
@@ -1223,6 +1236,7 @@ pub fn apply_simulation_rules(
     settings.max_fluid_ticks = usize::try_from(simulation.max_fluid_ticks).unwrap_or(usize::MAX);
     settings.max_chained_neighbor_updates = max_chained;
     settings.exploits = exploit_settings(rules);
+    settings.kept_states = kept_states(rules);
     settings.item_obfuscation = (&rules.item_obfuscation).into();
     settings.hidden_below = (rules.anti_xray.engine_mode
         != soulshale_config::AntiXrayMode::Disabled)

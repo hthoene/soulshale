@@ -74,6 +74,9 @@ pub fn pitch_from_note(note: i32) -> f32 {
 
 /// `NoteBlock.neighborChanged`: a rising signal plays the note.
 fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, _: BlockId, _: bool) {
+    if level.settings.kept_states.note_block {
+        return;
+    }
     let signal = level.has_neighbor_signal(pos);
     if signal != state.flag(POWERED) {
         if signal {
@@ -112,15 +115,19 @@ fn play_note(level: &mut Level, source: Option<EntityId>, state: BlockState, pos
     }
 }
 
-/// `NoteBlock.useWithoutItem`: the note goes up one step and plays.
+/// `NoteBlock.useWithoutItem`: the note goes up one step (unless note blocks keep their state)
+/// and plays.
 fn use_without_item(
     level: &mut Level,
     state: BlockState,
     pos: BlockPos,
     context: &UseContext,
 ) -> Interaction {
-    let note = state.get(NOTE).unwrap_or(0);
-    let state = state.set(NOTE, (note + 1) % 25);
+    let state = if level.settings.kept_states.note_block {
+        state
+    } else {
+        state.set(NOTE, (state.get(NOTE).unwrap_or(0) + 1) % 25)
+    };
     level.set_block_and_update(pos, state);
     play_note(level, Some(context.player), state, pos);
     level.award_stat(context.player, crate::stats::custom::TUNE_NOTEBLOCK, 1);

@@ -16,6 +16,10 @@ impl BlockLevel for WorldGenRegion<'_> {
         WorldGenRegion::block(self, pos)
     }
 
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.kept_states()
+    }
+
     /// Chunks in the features stage are not lit yet: the block light engine has no data (0) and
     /// the sky light engine reports full light (15) for columns it has not seen. Dimensions
     /// without sky light have no sky engine (0).
