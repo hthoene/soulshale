@@ -134,9 +134,27 @@ pub struct Outbound {
     /// [`Outbound::is_congested`].
     congested: Arc<AtomicBool>,
     /// [`Outbound::close_cause`].
-    cause: Arc<OnceLock<String>>,
+    cause: Arc<Cause>,
     /// What plugins send while a received packet passes their listeners.
     urgent: Arc<Urgent>,
+}
+
+/// Why a connection ended.
+#[derive(Debug, Default)]
+struct Cause {
+    /// [`Outbound::close_cause`].
+    text: OnceLock<String>,
+    /// [`Outbound::timed_out`].
+    timed_out: OnceLock<TimedOut>,
+}
+
+/// How a player in play timed out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimedOut {
+    /// Nothing came from the client any more (Vanilla's read timeout).
+    Silent,
+    /// The client still sent, but did not answer the keepalive (Vanilla kicks it).
+    Unanswered,
 }
 
 /// The writer's side of [`Outbound::flush`].
@@ -195,7 +213,7 @@ impl Outbound {
             ..Flushes::default()
         });
         let congested = Arc::new(AtomicBool::new(false));
-        let cause = Arc::new(OnceLock::new());
+        let cause = Arc::new(Cause::default());
         let urgent = Arc::new(Urgent::default());
         let buffers = Arc::new(Buffers::default());
         let rx = OutReceiver {
@@ -259,7 +277,7 @@ impl Outbound {
             .saturating_add(bytes);
         if total > self.max_bytes {
             // The client does not read fast enough: drop it instead of buffering (SEC-17).
-            let _ = self.cause.set(format!(
+            let _ = self.cause.text.set(format!(
                 "the client did not read fast enough ({total} bytes queued for it, the limit \
                  is {})",
                 self.max_bytes
@@ -465,7 +483,16 @@ impl Outbound {
     /// Why the connection itself closed: the outbound limit was reached, or writing to the
     /// socket failed. `None` while open and after a plain [`Outbound::close`].
     pub(crate) fn close_cause(&self) -> Option<&str> {
-        self.cause.get().map(String::as_str)
+        self.cause.text.get().map(String::as_str)
+    }
+
+    /// Whether and how the connection timed out in play. Known before the world sees it closed.
+    pub fn timed_out(&self) -> Option<TimedOut> {
+        self.cause.timed_out.get().copied()
+    }
+
+    pub(crate) fn set_timed_out(&self, how: TimedOut) {
+        let _ = self.cause.timed_out.set(how);
     }
 }
 
@@ -484,7 +511,7 @@ pub(crate) struct OutReceiver {
     closed: Arc<AtomicBool>,
     flushes: Arc<Flushes>,
     congested: Arc<AtomicBool>,
-    cause: Arc<OnceLock<String>>,
+    cause: Arc<Cause>,
     urgent: Arc<Urgent>,
 }
 
@@ -553,7 +580,7 @@ impl OutReceiver {
 
     /// Records why the writer ends ([`Outbound::close_cause`]); the first cause stays.
     fn fail(&self, why: String) {
-        let _ = self.cause.set(why);
+        let _ = self.cause.text.set(why);
     }
 }
 
@@ -1242,7 +1269,7 @@ pub(crate) async fn tcp_writer(
         rx.buffers.write.store(wire.heap_bytes(), Ordering::Relaxed);
     }
     // A failed write leaves the stream in an unknown state: it ends instead.
-    if let Some(to) = detach.filter(|_| rx.cause.get().is_none()) {
+    if let Some(to) = detach.filter(|_| rx.cause.text.get().is_none()) {
         let cipher = wire.encoder.cipher_state();
         let _ = to.send(Detached { socket, cipher });
         return;

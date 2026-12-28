@@ -224,6 +224,7 @@ impl LentWorlds<'_> {
                 uuid,
                 &leaving.name,
                 json,
+                leaving.reason,
             )
         });
         // Where the handlers left the player: it is saved and removed there.

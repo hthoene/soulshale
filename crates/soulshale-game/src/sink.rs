@@ -8,6 +8,17 @@ use soulshale_protocol::tap::BatchMark;
 use soulshale_protocol::text::Component;
 use soulshale_protocol::{Packet, SharedPacket};
 
+/// How a player's connection ended ([`PacketSink::ended`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The client closed it, or it failed.
+    Closed,
+    /// Nothing came from the client any more.
+    TimedOut,
+    /// The client still sent, but did not answer the keepalive.
+    KeepAliveMissed,
+}
+
 /// Where a player's clientbound packets go. The network layer implements it for its connections
 /// (the game never depends on the network crate); tests implement it in memory. Sends never
 /// block; a connection that cannot keep up is closed by the implementation (SEC-17).
@@ -97,6 +108,10 @@ pub trait PacketSink: Send + Sync {
     fn close(&self);
     /// Whether the connection is closed.
     fn is_closed(&self) -> bool;
+    /// How the connection ended without the world closing it.
+    fn ended(&self) -> Ended {
+        Ended::Closed
+    }
     /// The smoothed keepalive round trip in milliseconds.
     fn latency_ms(&self) -> u32;
     /// The oldest packet body a connection without a client keeps for the plugin that holds

@@ -274,6 +274,15 @@ decl! {
             /// Behind the line.
             AFTER = 1,
         }
+        /// Since 1.108. Why a player left ([`PlayerJoinEvent::reason`]).
+        pub mod leave_reason: u32 {
+            /// The client closed the connection, or anything not named here.
+            DISCONNECTED = 0,
+            /// The server ended it (a kick), also for a missing answer to the keepalive.
+            KICKED = 1,
+            /// Nothing came from the client any more.
+            TIMED_OUT = 2,
+        }
         /// Since 1.50. What becomes of a dead player's level and experience
         /// ([`PlayerDeathEvent::level_fate`]).
         pub mod level_fate: u32 {
@@ -302,6 +311,8 @@ decl! {
             pub message: Str,
             /// Replaces the message; an empty text shows none.
             pub message_out: *const TextOut,
+            /// Since 1.108. For `PLAYER_LEAVE` one of [`leave_reason`]; 0 for `PLAYER_JOIN`.
+            pub reason: u32,
         }
         /// `PLAYER_LOGIN`.
         pub struct LoginEvent {

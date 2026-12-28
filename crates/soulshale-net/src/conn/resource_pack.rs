@@ -280,7 +280,7 @@ impl Conn {
     /// The client did not answer for every pack in time: it joins without the optional ones.
     pub(super) fn packs_overdue(&self) -> Result<()> {
         if self.packs.sent.iter().any(|p| p.required && !p.done) {
-            return Err(End::Timeout);
+            return Err(End::Timeout(super::Late::State));
         }
         log::debug!(
             "{}: joins before its client answered for every resource pack",

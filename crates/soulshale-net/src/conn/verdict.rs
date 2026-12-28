@@ -19,7 +19,7 @@ impl Conn {
         let verdict = match self.deadline {
             Some(deadline) => tokio::time::timeout_at(deadline, verdict)
                 .await
-                .map_err(|_| End::Timeout)?,
+                .map_err(|_| End::Timeout(super::Late::State))?,
             None => verdict.await,
         };
         login_answer(verdict)
