@@ -103,6 +103,8 @@ version shows its section.
   sent. The line after it says `lost connection: Timed out` as in Vanilla, and plugins get the reason of
   a leave (`soulshale.events` 1.108). Players whose answers arrive while the server itself stands still
   for more than a second are no longer dropped.
+- **The log names the reason of every kick, as in Vanilla.** For some kicks it only said
+  `lost connection: Disconnected`. A reason with several lines is shown on one.
 - **Java plugins find their files when the server is started from another folder with `--dir`.** The
   server now works in its own folder, so relative paths of plugins lead there. If plugins left files
   in the folder the server was started from before, the console names them.

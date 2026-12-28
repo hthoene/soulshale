@@ -164,6 +164,17 @@ impl Edge {
         text.to_string_in(&|key| self.template(key))
     }
 
+    /// [`Self::english`] on one line without control characters, for log lines with a text a
+    /// plugin or an operator wrote.
+    pub(crate) fn english_line(&self, text: &soulshale_protocol::text::Component) -> String {
+        let text = self.english(text);
+        let parts: Vec<&str> = text
+            .split(char::is_control)
+            .filter(|part| !part.is_empty())
+            .collect();
+        parts.join(" ")
+    }
+
     /// [`Self::english`] with colours as `§` codes, for the server console (the logger shows
     /// them as terminal colours or strips them).
     pub(crate) fn console_text(&self, text: &soulshale_protocol::text::Component) -> String {

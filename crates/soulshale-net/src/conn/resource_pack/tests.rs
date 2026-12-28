@@ -333,14 +333,23 @@ fn the_game_decides_about_kicks_in_play() {
     let (mut client, joined) = play();
     client.send(&decline).expect("send");
     assert!(ends(&joined.outbound));
-    assert_eq!(joined.outbound.cut(), Some(Cut::Kicked));
+    assert_eq!(
+        joined.outbound.cut(),
+        Some(Cut::Kicked(Box::new(Component::translatable(
+            "multiplayer.requiredTexturePrompt.disconnect",
+            vec![]
+        ))))
+    );
     let (mut client, joined) = play();
     client.send(&unasked).expect("send");
     assert!(ends(&joined.outbound));
     let (mut client, joined) = play();
     client.send(&bad_mods).expect("send");
     assert!(ends(&joined.outbound));
-    assert_eq!(joined.outbound.cut(), Some(Cut::Kicked));
+    assert_eq!(
+        joined.outbound.cut(),
+        Some(Cut::Kicked(Box::new(crate::conn::invalid_packet())))
+    );
     let (mut client, joined) = play();
     ticks(&mut client, interval * 4);
     assert!(joined.outbound.is_closed());

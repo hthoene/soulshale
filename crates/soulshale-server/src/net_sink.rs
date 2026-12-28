@@ -9,6 +9,7 @@ use soulshale_protocol::SharedPacket;
 use soulshale_protocol::frame::for_each_body;
 use soulshale_protocol::packets::play::clientbound::Disconnect;
 use soulshale_protocol::tap::{BatchMark, packet_id};
+use soulshale_protocol::text::Component;
 
 /// A network connection as the game's packet sink.
 pub(crate) struct NetSink {
@@ -173,12 +174,12 @@ impl PacketSink for NetSink {
             Some(Cut::Silent) => Ended::TimedOut,
             Some(Cut::Unanswered) => Ended::KeepAliveMissed,
             Some(Cut::Failed) => Ended::Failed,
-            Some(Cut::Kicked) => Ended::Kicked,
+            Some(Cut::Kicked(reason)) => Ended::Kicked(reason),
         }
     }
 
-    fn set_kicked(&self) {
-        self.out.kicked();
+    fn set_kicked(&self, reason: &Component) {
+        self.out.kicked(reason);
     }
 
     fn latency_ms(&self) -> u32 {
