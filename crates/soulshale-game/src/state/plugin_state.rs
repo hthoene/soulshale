@@ -40,6 +40,9 @@ pub(crate) mod entity {
         pub cart: CartMods,
         /// `Entity.noPhysics` a plugin set: a mob moves through blocks without collisions.
         pub no_physics: bool,
+        /// `Entity.persistentInvisibility` of a player (a mob has its own): it stays invisible
+        /// when its effects change.
+        pub invisible: bool,
         /// Paper's `setRiptiding`: the riptide spin flag (living flag 4) without a spin.
         pub riptide: bool,
         /// A fishing hook's wait times and lure angles.

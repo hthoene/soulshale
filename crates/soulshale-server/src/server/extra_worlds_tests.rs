@@ -1168,6 +1168,8 @@ mod late_plugins;
 mod permission_lists;
 #[path = "extra_worlds_tests/plugin_limits.rs"]
 mod plugin_limits;
+#[path = "extra_worlds_tests/plugin_marks.rs"]
+mod plugin_marks;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
 

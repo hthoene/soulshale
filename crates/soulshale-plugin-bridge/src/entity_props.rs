@@ -730,6 +730,8 @@ pub(super) fn set_stored(
         p::INVISIBLE => {
             if let Some(m) = entities.mob_mut(id) {
                 m.persistent_invisible = on;
+            } else if entities.player(id).is_some() {
+                entities.change_paper(id, |p| p.invisible = on);
             }
             set_flag(entities, id, EntityFlags::INVISIBLE, on)
         }

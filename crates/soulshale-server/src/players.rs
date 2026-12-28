@@ -869,7 +869,8 @@ impl WorldPlayers {
 }
 
 /// The keys of a player data file that only exist for some live states: dropped before the
-/// live state is written, so a stale value never stays.
+/// live state is written, so a stale value never stays; also those of
+/// [`soulshale_game::plugin_state::MARK_KEYS`].
 const LIVE_KEYS: [&str; 26] = [
     "Silent",
     "soulshale:menu_items",

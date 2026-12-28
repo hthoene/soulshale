@@ -103,6 +103,7 @@ pub(super) fn data_change(
     if let Some(data) = entities.persistent_data(id) {
         live.insert(PERSISTENT_DATA, data.clone());
     }
+    entities.save_plugin_marks(id, &mut live);
     let inventory = inventory.unwrap_or(&player.inventory);
     inventory.save(&mut live);
     soulshale_game::menu::save_menu_items(inventory, &mut live);
@@ -160,8 +161,12 @@ pub(super) fn data_change(
         data.on_ground = on_ground;
         data.dimension = dimension;
         data.game_mode = game_mode;
-        for key in LIVE_KEYS {
+        for key in (LIVE_KEYS.iter()).chain(&soulshale_game::plugin_state::MARK_KEYS) {
             data.other.remove(key);
+        }
+        // Paper's second key of the visual fire, which it writes with `HasVisualFire`.
+        if data.other.get("Paper.FireOverride").and_then(Tag::as_str) == Some("TRUE") {
+            data.other.remove("Paper.FireOverride");
         }
         if icon_is_live {
             data.other.remove("locator_bar_icon");

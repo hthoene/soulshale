@@ -318,6 +318,7 @@ impl ServerWorld {
             data,
             tags,
             persistent,
+            marks,
             mount,
             attributes,
             sent_data,
@@ -332,6 +333,7 @@ impl ServerWorld {
         let presence = Arc::clone(&data.connection.presence);
         let entities = &mut self.level.entities;
         let id = entities.spawn_player_as(network_id, uuid, body.pos, rotation, data);
+        entities.set_plugin_marks(id, marks);
         // Plugins may have changed it on the way.
         entities.read_pushing(id, &presence);
         if let Some(died) = died {
@@ -352,7 +354,7 @@ impl ServerWorld {
         if let Some(mut entity) = self.level.entities.store.get_mut(id) {
             entity.set_flags(EntityFlags::SPRINTING, sprinting);
             if let Some((pose, dims)) = pose {
-                entity.set_pose(pose);
+                entity.set_fixed_pose(pose);
                 entity.set_dims(dims);
             }
             entity.set_velocity(body.velocity);
@@ -594,10 +596,14 @@ impl ServerWorld {
                 let died_in = global.world.values(traveller.from);
                 let keep = died_in.rules.bool(Rule::KEEP_INVENTORY);
                 let java = crate::plugins::java_plugins(global);
+                let frozen = data.survival.ticks_frozen;
                 if traveller.asked || java {
                     data.restore_all_but_inventory(keep, java);
                 } else {
                     data.restore_after_death(keep);
+                }
+                if traveller.marks.freeze_locked() {
+                    data.survival.ticks_frozen = frozen;
                 }
                 // `restoreFrom` → `setGameModeForPlayer`: the new player's abilities.
                 data.survival.update_abilities(data.game_mode);

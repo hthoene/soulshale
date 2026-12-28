@@ -730,6 +730,11 @@ impl Survival {
             // Paper keeps `getLastDamage`; a new hit sets it before it counts.
             last_hurt: self.last_hurt,
             // Only plugins set these on a player; Paper keeps them.
+            abilities: Abilities {
+                flying_speed: self.abilities.flying_speed,
+                walking_speed: self.abilities.walking_speed,
+                ..Abilities::default()
+            },
             max_damage_cooldown: self.max_damage_cooldown,
             max_air: self.max_air,
             invulnerable: self.invulnerable,
