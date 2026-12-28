@@ -511,6 +511,25 @@ pub(crate) fn visit_enclosing(visitor: &mut dyn FnMut(&mut CallCtx<'_, '_>)) {
     }
 }
 
+/// The callback this thread is in, for a call through the thread's own context, when it has no world
+/// of its own (the task of a hosting plugin that starts a plugin inside itself, and speaks for it):
+/// `visitor` goes the way that callback's calls go, for the thread's own caller. Its worlds are open
+/// ([`open_call`]), and only a call through its context takes them back. Not inside a host call,
+/// which uses them.
+pub(crate) fn visit_around(visitor: &mut dyn FnMut(&mut CallCtx<'_, '_>)) {
+    if !IN_USE.with_borrow(Vec::is_empty) {
+        return;
+    }
+    let Some((raw, None)) = LIVE.with_borrow(|live| live.last().copied()) else {
+        return;
+    };
+    let _ = crate::api::with_context(raw, |ctx| {
+        let _calling = Calling::new(THREAD_CALLER.get());
+        visitor(ctx);
+        Ok(())
+    });
+}
+
 /// Runs a plugin's callback `call` with the context's pointer. A callback that owns its worlds
 /// (a command, a scheduled task, a plugin's enable or disable, an event handler) gets them
 /// open: while the plugin runs its own code outside host calls (a Java plugin waiting for its own
