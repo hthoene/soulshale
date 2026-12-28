@@ -22,6 +22,7 @@ soulshale_abi::soulshale_hosting!(crate::api::generate::host_interface {
 });
 
 use crate::api::{Error, HostCall, Result};
+use crate::context::CallCtx;
 use soulshale_abi::status;
 
 impl HostingHost for HostCall<'_> {
@@ -121,6 +122,19 @@ impl HostingHost for HostCall<'_> {
             }
         };
         self.inner.join_gates.set(&child, gate)
+    }
+
+    fn speak_for(&self, ctx: &mut CallCtx<'_, '_>, child: PluginId) -> Result<()> {
+        if ctx.thread {
+            // It has no callback that ends; the child has a context of the thread of its own.
+            return Err(Error::wrong_phase());
+        }
+        let child = match child {
+            0 => None,
+            child => Some(self.inner.child_of(ctx.plugin.called(), child)?),
+        };
+        ctx.plugin.speak_for(child);
+        Ok(())
     }
 }
 

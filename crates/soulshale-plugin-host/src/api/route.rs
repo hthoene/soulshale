@@ -140,7 +140,7 @@ fn reach(
         if world.owns(subject) && !world.lends_guest(subject) {
             return f(world);
         }
-        return match peer(ctx.plugin, Some(world), subject, f) {
+        return match peer(&ctx.plugin, Some(world), subject, f) {
             Ok(result) => result,
             Err(f) => handover(ctx, subject, true, |w, step| {
                 try_on(w, step, subject, plugin, f, queue.as_deref_mut())
@@ -151,7 +151,7 @@ fn reach(
         return lent(ctx, subject, f);
     }
     // An event without a world, inside a use that has the other worlds (a global phase).
-    let f = match peer(ctx.plugin, None, subject, f) {
+    let f = match peer(&ctx.plugin, None, subject, f) {
         Ok(result) => return result,
         Err(f) => f,
     };
@@ -480,7 +480,7 @@ fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>
         crate::context::visit_peer(subject, false, &mut |other, fires| {
             if result.is_none() && other.owns(subject) {
                 let own = fires.then_some(&mut *world);
-                result = Some(holding_own(ctx.plugin, own, || f(other)));
+                result = Some(holding_own(&ctx.plugin, own, || f(other)));
             }
         });
         if result.is_none() {
@@ -562,7 +562,7 @@ fn or_published(
                 .or_else(|| published(ctx, subject, f, own))
                 .unwrap_or_else(|| {
                     if let Some(why) = why {
-                        report_refused(ctx.plugin, subject, why);
+                        report_refused(&ctx.plugin, subject, why);
                     }
                     Err(e)
                 })
@@ -765,7 +765,7 @@ fn handover<R>(
     write: bool,
     mut f: impl FnMut(&mut dyn World, bool) -> Result<R>,
 ) -> Result<R> {
-    let plugin = ctx.plugin;
+    let plugin: &Plugin = &ctx.plugin;
     let inner = crate::Inner::resolve(ctx.plugin.abi_id)
         .map(|(inner, _)| inner)
         .ok_or_else(Error::wrong_phase)?;

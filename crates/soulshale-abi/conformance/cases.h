@@ -8487,6 +8487,13 @@ static SoulStatus conf_call_Hosting_set_join_gate(ConfCall *c, const void *table
     return conf_done(c, t->set_join_gate(c->plugin, a1, a2));
 }
 
+static SoulStatus conf_call_Hosting_speak_for(ConfCall *c, const void *table) {
+    const SoulHosting *t = (const SoulHosting *)table;
+    SoulPluginId a1;
+    a1 = conf_plugin(c);
+    return conf_done(c, t->speak_for(conf_ctx(c), a1));
+}
+
 static SoulStatus conf_call_Bedrock_player(ConfCall *c, const void *table) {
     const SoulBedrock *t = (const SoulBedrock *)table;
     SoulUuid a1;
@@ -10988,6 +10995,7 @@ static const ConfFunction conf_functions[] = {
     {22, "close_identity", offsetof(SoulHosting, close_identity), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_close_identity},
     {22, "set_child_rights", offsetof(SoulHosting, set_child_rights), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_set_child_rights},
     {22, "set_join_gate", offsetof(SoulHosting, set_join_gate), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_set_join_gate},
+    {22, "speak_for", offsetof(SoulHosting, speak_for), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_CTX, conf_call_Hosting_speak_for},
     {23, "player", offsetof(SoulBedrock, player), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Bedrock_player},
     {23, "send_form", offsetof(SoulBedrock, send_form), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Bedrock_send_form},
     {24, "roll", offsetof(SoulLoot, roll), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_LIST_OUT | CONF_F_SUBJECT_WORLD, conf_call_Loot_roll},

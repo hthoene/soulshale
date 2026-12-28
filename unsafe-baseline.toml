@@ -289,7 +289,9 @@
 # 26: + the allocator setting jemalloc reads by symbol name, in the chunk benchmark.
 # 28: + a test plugin speaks for the child it hosts through the child's own interfaces and context
 # (`server/extra_worlds_tests/plugin_switching.rs`): the SDK calls for the plugin itself only.
-"crates/soulshale-server" = 28
+# 31: + that test plugin stores and saves for the child with the raw `hosting.speak_for`, which has no
+# safe call.
+"crates/soulshale-server" = 31
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).
