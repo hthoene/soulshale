@@ -225,9 +225,6 @@ fn base_tick(t: &mut Tick<'_, '_>) {
             t.mob().fire_ticks -= 1;
         }
     }
-    if in_lava {
-        t.mob().fall_distance *= 0.5;
-    }
     if let Some(amount) = t
         .level
         .settings

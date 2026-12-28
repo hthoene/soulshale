@@ -14,6 +14,8 @@
 //! one for its blocks after the damage ([`EventKind::ExplosionBlocks`]). While they listen to the
 //! damage or the push, each entity takes both before the next one is looked at
 //! ([`Level::next_explosion_hurt`]), so what a handler does counts for the rest.
+//! It is the same when a ridden boat or minecart is in range: broken, it lets its passengers off
+//! before the explosion hits them.
 //!
 //! Items lose health and are destroyed, boats take damage like living entities.
 //!
@@ -339,10 +341,14 @@ impl Level {
             wind_sound: style.wind_sound,
             look: self.custom_explosion.as_ref().map(|c| c.look.clone()),
         };
+        let heard = self.explosion_heard();
         match reach {
-            Some(reach) if style.damages_entities && self.explosion_heard() => {
+            Some(reach)
+                if style.damages_entities && (heard || self.reaches_ridden_vehicle(&reach)) =>
+            {
                 self.blast_walk = Some(Box::new(BlastWalk {
                     reach,
+                    heard,
                     next: 0,
                     key: self.chunks.view().read_key(),
                     struck: None,

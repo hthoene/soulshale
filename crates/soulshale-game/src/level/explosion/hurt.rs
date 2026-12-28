@@ -160,12 +160,23 @@ impl Level {
             || self.wants_hook(kind_of(action::KNOCKBACK))
     }
 
+    /// Whether the explosion reaches a boat or minecart with passengers: broken, it lets them off
+    /// before the explosion hits them.
+    pub(super) fn reaches_ridden_vehicle(&self, reach: &Reach) -> bool {
+        reach.entities.iter().any(|&id| {
+            self.entities.store.get(id).is_some_and(|e| {
+                crate::state::vehicle::BoatKind::of(e.kind()).is_some()
+                    || crate::state::minecart::MinecartKind::of(e.kind()).is_some()
+            }) && !self.entities.passengers_of(id).is_empty()
+        })
+    }
+
     /// Whether entities of the last explosion wait for [`Self::next_explosion_hurt`].
     pub fn explosion_walks(&self) -> bool {
         self.blast_walk.is_some()
     }
 
-    /// `hurtEntities` while plugins listen, one entity after the other as on Paper: pushes the
+    /// `hurtEntities` one entity after the other (`blast_walk`): pushes the
     /// entity whose damage was applied last, unless a plugin cancelled the damage or the entity
     /// is gone, and queues the damage of the next one as it is now. Without any left the
     /// explosion goes to the clients. Does nothing when no explosion waits. What handlers wrote
@@ -220,7 +231,8 @@ impl Level {
                 continue;
             };
             // Paper hits the parts of a dragon at its turn, not the dragon itself.
-            let own = parts.extract_if(.., |p| p.0 == id);
+            let heard = walk.heard;
+            let own = parts.extract_if(.., |p| heard && p.0 == id);
             hurts.extend(own.filter_map(|part| self.strike_part(blast, shapes, part)));
             if hurts.is_empty() {
                 hurts.extend(hurt);
