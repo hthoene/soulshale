@@ -167,6 +167,7 @@ impl Conn {
                         // Paper's reason; without a plugin that listens, Vanilla's.
                         let reason = Component::text("Invalid custom payload payload!");
                         if !self.game_kicks(&reason, crate::KickCause::InvalidPayload) {
+                            self.out.kicked();
                             return Err(e.into());
                         }
                     }

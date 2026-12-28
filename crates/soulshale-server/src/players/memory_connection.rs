@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use soulshale_abi::fakeplayers::fake_player_limits::KEPT_PACKETS;
-use soulshale_game::player::PacketSink;
+use soulshale_game::player::{Ended, PacketSink};
 use soulshale_protocol::packets::play::clientbound::relative;
 use soulshale_protocol::packets::play::clientbound::{
     AddEntityMotion, Login, PlayerPosition, SetEntityMotion,
@@ -47,6 +47,7 @@ struct Kept {
 pub(crate) struct MemoryConnection {
     inbound: InboundSender,
     closed: AtomicBool,
+    kicked: AtomicBool,
     answer_teleports: bool,
     pos: Mutex<ClientPos>,
     kept: Mutex<Kept>,
@@ -62,6 +63,7 @@ impl MemoryConnection {
         let connection = MemoryConnection {
             inbound,
             closed: AtomicBool::new(false),
+            kicked: AtomicBool::new(false),
             answer_teleports,
             pos: Mutex::new(ClientPos::default()),
             kept: Mutex::new(Kept::default()),
@@ -201,6 +203,18 @@ impl PacketSink for MemoryConnection {
 
     fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    fn ended(&self) -> Ended {
+        if self.kicked.load(Ordering::Acquire) {
+            Ended::Kicked
+        } else {
+            Ended::Closed
+        }
+    }
+
+    fn set_kicked(&self) {
+        self.kicked.store(true, Ordering::Release);
     }
 
     /// The oldest kept packet body of the player's own motion; `None` when none is left.

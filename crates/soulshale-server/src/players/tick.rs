@@ -417,7 +417,7 @@ impl WorldPlayers {
         let reconfigure = matches!(how, Leave::Reconfigure);
         let ended = sink.ended();
         let reason = match (&how, ended) {
-            (Leave::Kick(_), _) | (Leave::Disconnected, Ended::KeepAliveMissed) => {
+            (Leave::Kick(_), _) | (Leave::Disconnected, Ended::KeepAliveMissed | Ended::Kicked) => {
                 leave_reason::KICKED
             }
             (Leave::Disconnected, Ended::TimedOut) => leave_reason::TIMED_OUT,
@@ -434,7 +434,7 @@ impl WorldPlayers {
                 "{} lost connection: {}",
                 style::console(style::NAME, &name),
                 match ended {
-                    Ended::Closed | Ended::Failed => "Disconnected",
+                    Ended::Closed | Ended::Failed | Ended::Kicked => "Disconnected",
                     Ended::TimedOut | Ended::KeepAliveMissed => "Timed out",
                 }
             ),

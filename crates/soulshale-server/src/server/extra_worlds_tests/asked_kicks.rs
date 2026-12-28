@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use soulshale_abi::events::kick_cause;
+use soulshale_abi::events::{kick_cause, leave_reason};
 use soulshale_data::item::ids as items;
 use soulshale_game::item::ItemStack;
 use soulshale_game::player::ChatMessage;
@@ -30,6 +30,8 @@ use super::*;
 static HEARD: Mutex<Vec<(u32, bool)>> = Mutex::new(Vec::new());
 /// The ids of the unknown entities players used.
 static UNKNOWN: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+/// Who left, and the reason.
+static LEFT: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
 /// Whether the plugin cancels the kicks.
 static KEEP: AtomicBool = AtomicBool::new(false);
 
@@ -53,6 +55,10 @@ impl Plugin for Hears {
                 }
                 Ok(())
             })?;
+        load.on::<event::PlayerLeave>().handle(|_, _, e| {
+            LEFT.lock().unwrap().push((e.name().to_owned(), e.reason()));
+            Ok(())
+        })?;
         load.on::<event::PlayerUseUnknownEntity>()
             .handle(|_, _, e| {
                 UNKNOWN.lock().unwrap().push(e.entity_id());
@@ -235,6 +241,7 @@ fn plugins_hear_of_kicks_the_server_decides() {
     broken_rules(&mut server);
     invalid_attacks(&mut server);
     commanded(&mut server);
+    kicked_by_the_connection(&mut server);
 
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
@@ -404,6 +411,21 @@ fn commanded(server: &mut Server) {
     // The tests run without Vanilla's language file: the answer is its key.
     assert_eq!(kick(true), "commands.kick.success");
     assert_eq!(kick(false), "commands.kick.success");
+}
+
+/// A kick that only closes the connection, as where no plugin listens to kicks, is a kick for the
+/// leave event too.
+fn kicked_by_the_connection(server: &mut Server) {
+    let (connection, _) = crate::players::MemoryConnection::new(8, false);
+    let _frank = server.join_unread("Frank", 6, Some(connection), 2);
+    server.step_until_held(WorldId(0), 6);
+    sink(server, 6).kick(Component::text("out"));
+    until(server, "Frank leaves", |s| !s.holds_player(WorldId(0), 6));
+    let left = std::mem::take(&mut *LEFT.lock().unwrap());
+    assert!(
+        left.contains(&("Frank".to_owned(), leave_reason::KICKED)),
+        "{left:?}"
+    );
 }
 
 /// The network id of a new item at Dora, which falls out of reach soon.

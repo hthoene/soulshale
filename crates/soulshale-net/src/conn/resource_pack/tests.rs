@@ -333,14 +333,14 @@ fn the_game_decides_about_kicks_in_play() {
     let (mut client, joined) = play();
     client.send(&decline).expect("send");
     assert!(ends(&joined.outbound));
-    assert_eq!(joined.outbound.cut(), None);
+    assert_eq!(joined.outbound.cut(), Some(Cut::Kicked));
     let (mut client, joined) = play();
     client.send(&unasked).expect("send");
     assert!(ends(&joined.outbound));
     let (mut client, joined) = play();
     client.send(&bad_mods).expect("send");
     assert!(ends(&joined.outbound));
-    assert_eq!(joined.outbound.cut(), Some(Cut::Failed));
+    assert_eq!(joined.outbound.cut(), Some(Cut::Kicked));
     let (mut client, joined) = play();
     ticks(&mut client, interval * 4);
     assert!(joined.outbound.is_closed());
