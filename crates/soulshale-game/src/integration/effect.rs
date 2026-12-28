@@ -4,11 +4,12 @@ use crate::output::Effect;
 use crate::seeds::Seeds;
 use crate::state::context::Env;
 use crate::state::effect::active::ActiveEffects;
-use crate::state::{Entities, Level, PlayerData};
+use crate::state::{Entities, Level, MobData, PlayerData};
 use crate::status::EffectInstance;
 use soulshale_base::Vec3;
 use soulshale_base::random::LegacyRandom;
 use soulshale_gamedata::GameData;
+use soulshale_item::effect::limits::AttributeLimits;
 use soulshale_world::entity::{EntityId, EntityMut, NetworkIds};
 
 impl EffectActions for Game {
@@ -61,6 +62,14 @@ impl EffectActions for Game {
     #[inline(always)]
     fn effect_view_vector(x_rot: f32, y_rot: f32) -> Vec3 {
         crate::effect::living::view_vector(x_rot, y_rot)
+    }
+    #[inline(always)]
+    fn clear_removed(level: Option<&Level>, ents: &mut Entities, id: EntityId) {
+        crate::effect::living::clear_removed(level, ents, id);
+    }
+    #[inline(always)]
+    fn mob_enters_world(m: &mut MobData, limits: &AttributeLimits) {
+        crate::effect::living::enter_world(m, limits);
     }
 }
 

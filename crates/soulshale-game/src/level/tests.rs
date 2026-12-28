@@ -157,7 +157,7 @@ pub(crate) fn tick(level: &mut Level) {
             continue;
         }
         if let Some(kind) = level.entities.store.get(id).map(|e| e.kind()) {
-            crate::entities::tick_entity(level, id, kind);
+            crate::entity_tick::tick_entity(level, id, kind);
         }
     }
     level.tick_block_entities();

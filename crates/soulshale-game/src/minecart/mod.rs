@@ -60,20 +60,6 @@ pub use crate::output::LootVehicleDrop;
 pub use crate::state::minecart::{LerpStep, MinecartData, MinecartKind};
 
 impl MinecartKind {
-    /// The minecart kind of an entity type.
-    pub fn of(kind: EntityTypeId) -> Option<MinecartKind> {
-        Some(match kind {
-            k if k == ids::MINECART => MinecartKind::Plain,
-            k if k == ids::CHEST_MINECART => MinecartKind::Chest,
-            k if k == ids::HOPPER_MINECART => MinecartKind::Hopper,
-            k if k == ids::FURNACE_MINECART => MinecartKind::Furnace,
-            k if k == ids::TNT_MINECART => MinecartKind::Tnt,
-            k if k == ids::COMMAND_BLOCK_MINECART => MinecartKind::CommandBlock,
-            k if k == ids::SPAWNER_MINECART => MinecartKind::Spawner,
-            _ => return None,
-        })
-    }
-
     /// The entity type.
     pub fn type_id(self) -> EntityTypeId {
         match self {

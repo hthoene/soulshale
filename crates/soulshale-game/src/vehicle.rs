@@ -34,20 +34,6 @@ pub use item::{apply_stack_entity_data, use_boat_item};
 pub use crate::state::vehicle::{BoatData, BoatKind, Status};
 
 impl BoatKind {
-    /// The boat kind of an entity type (`*_boat`, `*_chest_boat`, `*_raft`, `*_chest_raft`).
-    pub fn of(kind: EntityTypeId) -> Option<BoatKind> {
-        let name = kind.info().name;
-        let raft = name.ends_with("_raft");
-        if !raft && !name.ends_with("_boat") {
-            return None;
-        }
-        Some(BoatKind {
-            kind,
-            raft,
-            chest: name.ends_with("_chest_boat") || name.ends_with("_chest_raft"),
-        })
-    }
-
     /// The item it drops (`getDropItem`): the item of the same name.
     pub fn drop_item(self) -> Option<u16> {
         soulshale_data::registry::ITEM.id(self.kind.info().name)

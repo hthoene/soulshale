@@ -192,7 +192,7 @@ pub struct Survival {
     pub last_damage: Option<(crate::state::damage::DamageKind, i64)>,
     /// `lastHurtByMob` with the tick it hit (`lastHurtByMobTimestamp`): its id in the player's
     /// world, `None` while it is not found there (ids of the world the player left may belong
-    /// to other entities here, see [`crate::survival::player::left_world`]).
+    /// to other entities here, see [`crate::entities`]).
     pub last_hurt_by_mob: Option<(Option<EntityId>, i32)>,
     /// The UUID of `lastHurtByMob` (its `EntityReference`): saved also while the mob is gone.
     pub last_hurt_by_mob_uuid: u128,

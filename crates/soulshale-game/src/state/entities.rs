@@ -1,8 +1,10 @@
-use crate::state::entities::access::Riding;
 use crate::state::entities::kinds::KindData;
+use crate::state::entities::riding::Riding;
+use crate::state::hooks::EntityHooks;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::BlockState;
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::{EntityId, EntityStore};
 
 /// What a passenger that got off while only the entities were at hand leaves for the level.
@@ -269,8 +271,12 @@ pub struct Entities {
 }
 
 pub(crate) mod access;
+#[macro_use]
 pub(crate) mod kinds;
+pub(crate) mod cut;
 pub(crate) mod membership;
+pub(crate) mod riding;
+pub(crate) mod side;
 
 /// The key of the plugins' persistent data in an entity's NBT (Paper's `BukkitValues`).
 pub const PERSISTENT_DATA: &str = "BukkitValues";
@@ -369,7 +375,189 @@ pub fn java_hash_order_sized<T>(items: &mut [T], entries: usize, hash_code: impl
     items.sort_by_cached_key(|item| bucket(hash_code(item)));
 }
 
+impl KnotData {
+    /// A new knot on the fence at `pos`.
+    pub fn new(pos: BlockPos) -> KnotData {
+        KnotData {
+            pos,
+            held: false,
+            since_check: 0,
+            tick_count: 0,
+        }
+    }
+}
+
+impl FallingBlockData {
+    /// A falling block that hurts nobody (`new FallingBlockEntity(level, x, y, z, state)`).
+    pub fn new(state: BlockState, drop_item: bool, start: BlockPos, seed: i64) -> Self {
+        FallingBlockData {
+            state,
+            time: 0,
+            drop_item,
+            start,
+            hurt_entities: false,
+            fall_hurt_amount: 0.0,
+            fall_hurt_max: 40,
+            cancel_drop: false,
+            fall_distance: 0.0,
+            water_touched: false,
+            stuck: soulshale_base::Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
+            seed,
+            block_data: crate::state::cut::Tracked::new(None),
+        }
+    }
+}
+
 impl Entities {
+    /// No entities.
+    pub fn new() -> Entities {
+        Entities::default()
+    }
+
+    /// The UUIDs of the entities destroyed since the last call.
+    pub fn take_destroyed(&mut self) -> Vec<u128> {
+        std::mem::take(&mut self.destroyed)
+    }
+
+    /// Hands the network ids of the entities gone since the last call to `gone` (also when
+    /// there are none) and forgets them.
+    pub fn drain_gone_network_ids(&mut self, gone: impl FnOnce(&[i32])) {
+        gone(&self.gone_network_ids);
+        self.gone_network_ids.clear();
+    }
+
+    /// Notes the network ids of `id` (and an ender dragon's parts) for
+    /// [`Entities::drain_gone_network_ids`].
+    pub(crate) fn note_gone(&mut self, id: EntityId) {
+        let Some(e) = self.store.get(id) else {
+            return;
+        };
+        let (network_id, kind) = (e.network_id().0, e.kind());
+        self.gone_network_ids.push(network_id);
+        if kind == ids::ENDER_DRAGON {
+            self.gone_network_ids
+                .extend((1..=8).map(|i| network_id.wrapping_add(i)));
+        }
+    }
+
+    /// Installs the plugin hooks of the world ([`crate::state::Level::set_hooks`]).
+    pub(crate) fn set_hooks(
+        &mut self,
+        hooks: std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>,
+    ) {
+        self.hooks = EntityHooks(Some(hooks));
+    }
+
+    /// The plugin hooks when a plugin listens to `kind`, like
+    /// [`crate::state::Level::hooks_for`] for code that only holds the entities.
+    #[inline]
+    pub fn hooks_for(
+        &self,
+        kind: crate::event::EventKind,
+    ) -> Option<std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>> {
+        match &self.hooks.0 {
+            Some(h) if h.wants(kind) => Some(std::sync::Arc::clone(h)),
+            _ => None,
+        }
+    }
+
+    /// Whether nothing may merge with the item entity `id` or pick it up yet
+    /// ([`crate::state::hooks::GameHooks::item_waits`]).
+    pub fn item_waits(&self, id: EntityId) -> bool {
+        let uuid = |hooks| self.store.get(id).map(|e| (hooks, e.uuid()));
+        let waiting = self.hooks.0.as_ref().and_then(uuid);
+        waiting.is_some_and(|(hooks, uuid)| hooks.item_waits(uuid))
+    }
+
+    /// [`Self::hooks_for`] the `REMOVE_FROM_WORLD` action of `id`, about to leave: also when no
+    /// plugin listens to its kind but one watches the removal of this entity.
+    pub fn removal_hooks(
+        &self,
+        id: EntityId,
+    ) -> Option<std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>> {
+        let h = self.hooks.0.as_ref()?;
+        let fire = h.wants(crate::event::EventKind::EntityWorldChange)
+            || self
+                .store
+                .get(id)
+                .is_some_and(|e| h.watches_removal(e.uuid()));
+        fire.then(|| std::sync::Arc::clone(h))
+    }
+
+    /// Whether plugins are loaded in this world.
+    #[inline]
+    pub(crate) fn has_hooks(&self) -> bool {
+        self.hooks.0.is_some()
+    }
+
+    /// The UUID and type of `id` as the dropper of an item it drops on its own (Bukkit's
+    /// `EntityDropItemEvent`, [`crate::output::Effect::DropItem`]).
+    pub fn dropper(&self, id: EntityId) -> Option<(u128, soulshale_data::entity::EntityTypeId)> {
+        self.store.get(id).map(|e| (e.uuid(), e.kind()))
+    }
+
+    /// Whether entities of `kind` have a kind store (a bare core entity of such a kind would
+    /// alias another entity's data).
+    pub fn has_kind_store(kind: EntityTypeId) -> bool {
+        kinds::KindStore::of(kind).is_some()
+    }
+
+    /// The type and position of a living entity a brain remembers: its final ones once it left
+    /// the world, as Vanilla's memories hold the entity itself. Whether it is still visible is
+    /// the tracker's check.
+    pub(crate) fn look_candidate(&self, id: EntityId) -> Option<(EntityTypeId, Vec3)> {
+        self.store.get(id).map(|e| (e.kind(), e.pos())).or_else(|| {
+            self.removed_mobs
+                .get(&id)
+                .map(|&(kind, pos, _)| (kind, pos))
+        })
+    }
+
+    /// The UUID of a player that left this world for another one as `id` (see
+    /// [`Entities::despawn_player`]); `None` for players still here and other ids.
+    pub fn departed_uuid(&self, id: EntityId) -> Option<u128> {
+        self.departed.get(&id).map(|&(uuid, _)| uuid)
+    }
+
+    /// Whether `id` is a projectile ([`crate::state::mob::projectile::is_projectile_kind`]).
+    pub fn is_projectile(&self, id: EntityId) -> bool {
+        self.store
+            .loc(id)
+            .is_some_and(|l| crate::state::mob::projectile::is_projectile_kind(l.kind))
+    }
+
+    /// Notes whether something of the entity `id`, which goes now, is `elsewhere`: an item, a
+    /// block, in a container. The first note counts.
+    pub(crate) fn note_remains(&mut self, id: EntityId, elsewhere: bool) {
+        if self.hooks.0.is_some()
+            && let Some(e) = self.store.get(id)
+        {
+            let left = if elsewhere { i32::MAX } else { 0 };
+            self.remains.push((e.uuid(), left));
+        }
+    }
+
+    /// Notes that a player took `count` of the item entity `uuid` although a plugin removed it.
+    pub fn note_picked_up(&mut self, uuid: u128, count: i32) {
+        if let Some(noted) = self.remains.iter_mut().find(|(gone, _)| *gone == uuid) {
+            noted.1 = count;
+        }
+    }
+
+    /// How much of the entity `uuid`, destroyed since [`Entities::forget_remains`], is elsewhere
+    /// now: 0 for nothing, a count of its item, or `i32::MAX` for anything it was or carried;
+    /// `None` for an entity that was not destroyed.
+    pub fn remains(&self, uuid: u128) -> Option<i32> {
+        let noted = self.remains.iter().find(|(gone, _)| *gone == uuid)?;
+        Some(noted.1)
+    }
+
+    /// Forgets the destroyed entities of [`Entities::remains`]: no plugin write waits.
+    pub fn forget_remains(&mut self) {
+        self.remains.clear();
+    }
+
     /// The UUIDs of the players that stand here for a command inside their own event.
     pub fn standing_players(&self) -> Vec<u128> {
         let uuid = |&id: &EntityId| self.store.get(id).map(|e| e.uuid());

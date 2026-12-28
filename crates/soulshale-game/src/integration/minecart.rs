@@ -96,4 +96,8 @@ impl MinecartActions for Game {
     ) -> EntityId {
         crate::minecart::make(ents, network_ids, uuid, pos, rot, data)
     }
+    #[inline(always)]
+    fn spill_contents(ents: &mut Entities, id: EntityId) {
+        ents.spill_contents(id);
+    }
 }

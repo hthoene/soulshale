@@ -383,24 +383,6 @@ pub(crate) fn event_of(
     Some(build(Action::of(entities, action, id)?, entities).ev)
 }
 
-/// Bukkit's `HangingPlaceEvent` (`HANGING_PLACE`, face 6: `SELF`) of the leash knot `knot` a
-/// player just tied to the fence at `pos`: whether it stays; a cancelled one goes again.
-pub fn knot_placed(
-    level: &crate::state::Level,
-    ents: &mut crate::state::Entities,
-    knot: soulshale_world::entity::EntityId,
-    player: soulshale_world::entity::EntityId,
-    pos: BlockPos,
-) -> bool {
-    let placed = allowed(level, ents, action::HANGING_PLACE, knot, |a| {
-        a.other_of(ents, Some(player)).pos(pos).cause(6)
-    });
-    if !placed {
-        ents.despawn_in(Some(level), knot, remove_cause::DISCARD);
-    }
-    placed
-}
-
 /// Who places an entity with an item and where: the subject of `HANGING_PLACE` and
 /// `ENTITY_PLACE` ([`crate::state::Level::place_event`]).
 #[derive(Clone, Copy, Debug)]

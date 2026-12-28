@@ -1,5 +1,6 @@
 use crate::item::ItemStack;
 use soulshale_base::Vec3;
+use soulshale_data::entity::{ENTITY_TYPES, EntityTypeId, ids};
 use soulshale_world::entity::EntityId;
 
 /// The projectile kinds of the store.
@@ -106,4 +107,74 @@ pub enum HitWhat {
     Entity(EntityId),
     /// A block, at a point on it.
     Block(soulshale_base::BlockPos, Vec3),
+}
+
+/// The kind of each entity type: every ticking entity asks for it.
+static BY_TYPE: [Option<MissileKind>; ENTITY_TYPES.len()] = {
+    let mut kinds = [None; ENTITY_TYPES.len()];
+    let mut i = 0;
+    while i < MissileKind::ALL.len() {
+        let kind = MissileKind::ALL[i];
+        kinds[kind.type_id().0 as usize] = Some(kind);
+        i += 1;
+    }
+    kinds
+};
+
+impl MissileKind {
+    pub const ALL: [MissileKind; 18] = [
+        MissileKind::SmallFireball,
+        MissileKind::Fireball,
+        MissileKind::ShulkerBullet,
+        MissileKind::EvokerFangs,
+        MissileKind::SplashPotion,
+        MissileKind::LingeringPotion,
+        MissileKind::LlamaSpit,
+        MissileKind::Snowball,
+        MissileKind::IceBall,
+        MissileKind::EnderPearl,
+        MissileKind::Egg,
+        MissileKind::ExperienceBottle,
+        MissileKind::EyeOfEnder,
+        MissileKind::FireworkRocket,
+        MissileKind::FishingBobber,
+        MissileKind::Trident,
+        MissileKind::WindCharge,
+        MissileKind::BreezeWindCharge,
+    ];
+
+    /// The entity type.
+    pub const fn type_id(self) -> EntityTypeId {
+        match self {
+            MissileKind::SmallFireball => ids::SMALL_FIREBALL,
+            MissileKind::Fireball => ids::FIREBALL,
+            MissileKind::ShulkerBullet => ids::SHULKER_BULLET,
+            MissileKind::EvokerFangs => ids::EVOKER_FANGS,
+            MissileKind::SplashPotion => ids::SPLASH_POTION,
+            MissileKind::LingeringPotion => ids::LINGERING_POTION,
+            MissileKind::LlamaSpit => ids::LLAMA_SPIT,
+            MissileKind::Snowball => ids::SNOWBALL,
+            MissileKind::IceBall => ids::ICE_BALL,
+            MissileKind::EnderPearl => ids::ENDER_PEARL,
+            MissileKind::Egg => ids::EGG,
+            MissileKind::ExperienceBottle => ids::EXPERIENCE_BOTTLE,
+            MissileKind::EyeOfEnder => ids::EYE_OF_ENDER,
+            MissileKind::FireworkRocket => ids::FIREWORK_ROCKET,
+            MissileKind::FishingBobber => ids::FISHING_BOBBER,
+            MissileKind::Trident => ids::TRIDENT,
+            MissileKind::WindCharge => ids::WIND_CHARGE,
+            MissileKind::BreezeWindCharge => ids::BREEZE_WIND_CHARGE,
+        }
+    }
+
+    /// The kind of an entity type.
+    pub fn of(t: EntityTypeId) -> Option<MissileKind> {
+        BY_TYPE.get(usize::from(t.0)).copied().flatten()
+    }
+}
+
+/// Whether entities of `t` keep their data in the missile store. Thrown potions are special
+/// entities ([`crate::effect::thrown`]), not missiles.
+pub fn is_missile_kind(t: EntityTypeId) -> bool {
+    MissileKind::of(t).is_some() && !crate::state::effect::thrown::is_thrown_potion(t)
 }

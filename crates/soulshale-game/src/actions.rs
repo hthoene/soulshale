@@ -38,6 +38,8 @@ pub(crate) use mob::{
 };
 mod player;
 pub(crate) use player::{PlayerActions, PlayerUse};
+mod plugin_state;
+pub(crate) use plugin_state::PluginStateActions;
 mod portal;
 pub(crate) use portal::PortalActions;
 mod raid;

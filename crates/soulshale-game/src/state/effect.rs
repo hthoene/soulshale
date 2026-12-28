@@ -97,6 +97,7 @@ pub(crate) mod cloud {
 
 pub(crate) mod thrown {
     use crate::item::ItemStack;
+    use soulshale_data::entity::{EntityTypeId, ids};
     use soulshale_world::entity::EntityId;
 
     /// The kind data of a thrown potion.
@@ -120,5 +121,10 @@ pub(crate) mod thrown {
         pub fluids: crate::state::motion::FluidTracking,
         /// The state of its own random (`Entity.random`).
         pub random_state: i64,
+    }
+
+    /// Whether `kind` is a thrown potion.
+    pub fn is_thrown_potion(kind: EntityTypeId) -> bool {
+        kind == ids::SPLASH_POTION || kind == ids::LINGERING_POTION
     }
 }

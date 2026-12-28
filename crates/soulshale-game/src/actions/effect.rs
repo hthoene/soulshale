@@ -3,11 +3,12 @@ use crate::output::Effect;
 use crate::seeds::Seeds;
 use crate::state::context::Env;
 use crate::state::effect::active::ActiveEffects;
-use crate::state::{Entities, Level, PlayerData};
+use crate::state::{Entities, Level, MobData, PlayerData};
 use crate::status::EffectInstance;
 use soulshale_base::Vec3;
 use soulshale_base::random::LegacyRandom;
 use soulshale_gamedata::GameData;
+use soulshale_item::effect::limits::AttributeLimits;
 use soulshale_world::entity::{EntityId, EntityMut, NetworkIds};
 
 pub(crate) trait EffectActions {
@@ -44,6 +45,8 @@ pub(crate) trait EffectActions {
     fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>);
     fn update_dirty_flags(ents: &mut Entities);
     fn effect_view_vector(x_rot: f32, y_rot: f32) -> Vec3;
+    fn clear_removed(level: Option<&Level>, ents: &mut Entities, id: EntityId);
+    fn mob_enters_world(m: &mut MobData, limits: &AttributeLimits);
 }
 
 pub(crate) trait ThrownEffects {

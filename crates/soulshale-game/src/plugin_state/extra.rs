@@ -11,54 +11,7 @@ use soulshale_world::entity::EntityId;
 
 use crate::state::Entities;
 
-/// Paper's saved key of [`SpawnInfo::reason`] (a Bukkit `SpawnReason` name).
-pub const SPAWN_REASON_KEY: &str = "Paper.SpawnReason";
-use crate::state::plugin_state::{ORIGIN_KEY, load_origin, save_origin};
-use soulshale_nbt::{Compound, Tag};
-
-pub use crate::state::plugin_state::extra::{HookMods, PaperPlayer, SpawnInfo};
-
-/// The Bukkit names of the spawn reasons, by `spawn_reason` id (as the Bukkit layer maps them).
-const REASON_NAMES: [&str; 20] = [
-    "DEFAULT",
-    "NATURAL",
-    "CHUNK_GEN",
-    "SPAWNER",
-    "DEFAULT",
-    "BREEDING",
-    "DEFAULT",
-    "JOCKEY",
-    "RAID",
-    "DEFAULT",
-    "REINFORCEMENTS",
-    "TRAP",
-    "BUCKET",
-    "SPAWNER_EGG",
-    "COMMAND",
-    "DISPENSE_EGG",
-    "PATROL",
-    "TRIAL_SPAWNER",
-    "DEFAULT",
-    "CUSTOM",
-];
-
-/// The Bukkit name of a spawn reason.
-pub fn reason_name(reason: u8) -> &'static str {
-    REASON_NAMES
-        .get(usize::from(reason))
-        .copied()
-        .unwrap_or("DEFAULT")
-}
-
-/// The spawn reason of a Bukkit name that maps back to one id (`None` for the others, which
-/// stay with the entity's foreign keys as they are).
-fn reason_of(name: &str) -> Option<u8> {
-    let i = REASON_NAMES.iter().position(|n| *n == name)?;
-    let unique = REASON_NAMES.iter().filter(|n| **n == name).count() == 1;
-    (unique || name == "DEFAULT")
-        .then(|| u8::try_from(i).ok())
-        .flatten()
-}
+pub use crate::state::plugin_state::extra::{HookMods, PaperPlayer};
 
 impl Default for HookMods {
     fn default() -> Self {
@@ -159,25 +112,6 @@ pub fn living_air_drag(mob: Option<&crate::state::MobData>, modifier: f32) -> f3
 }
 
 impl Entities {
-    /// Records why and where `id` was added while plugins are loaded (Paper's spawn reason and
-    /// origin); no-op without plugins.
-    pub(crate) fn record_spawn(&mut self, id: EntityId, reason: u32) {
-        if !self.has_hooks() {
-            return;
-        }
-        let Some(e) = self.store.get(id) else {
-            return;
-        };
-        if e.kind() == soulshale_data::entity::ids::PLAYER {
-            return;
-        }
-        let origin = Some(e.pos());
-        let reason = u8::try_from(reason).unwrap_or(0);
-        if let Some(kinds) = self.kinds_of_mut(id) {
-            kinds.spawn_info.insert(id, SpawnInfo { reason, origin });
-        }
-    }
-
     /// Paper's origin of a player that joins while plugins are loaded: where it joined first.
     pub fn record_player_origin(&mut self, id: EntityId) {
         if !self.has_hooks() {
@@ -190,38 +124,6 @@ impl Entities {
             && p.survival.origin.is_none()
         {
             p.survival.origin = Some(pos);
-        }
-    }
-
-    /// Writes Paper's keys of the spawn info of `id` to its saved data.
-    pub(crate) fn save_spawn_info(&self, id: EntityId, out: &mut Compound) {
-        let Some(info) = self.spawn_info(id) else {
-            return;
-        };
-        out.insert(
-            SPAWN_REASON_KEY,
-            Tag::String(reason_name(info.reason).into()),
-        );
-        save_origin(info.origin, out);
-    }
-
-    /// Takes Paper's spawn keys out of the foreign keys an entity was loaded with (those whose
-    /// reason maps to one of ours; the others stay as they are).
-    pub(crate) fn load_spawn_info(&mut self, id: EntityId, foreign: &mut Compound) {
-        let reason = match foreign.get(SPAWN_REASON_KEY) {
-            Some(Tag::String(name)) => reason_of(name),
-            _ => None,
-        };
-        let Some(reason) = reason else {
-            return;
-        };
-        let origin = load_origin(foreign);
-        foreign.remove(SPAWN_REASON_KEY);
-        if origin.is_some() {
-            foreign.remove(ORIGIN_KEY);
-        }
-        if let Some(kinds) = self.kinds_of_mut(id) {
-            kinds.spawn_info.insert(id, SpawnInfo { reason, origin });
         }
     }
 
@@ -263,19 +165,6 @@ impl Entities {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reason_names_round_trip() {
-        for id in 0..20u8 {
-            let name = reason_name(id);
-            match reason_of(name) {
-                Some(back) if name != "DEFAULT" => assert_eq!(back, id),
-                Some(back) => assert_eq!(back, 0),
-                None => panic!("{name} does not map back"),
-            }
-        }
-        assert_eq!(reason_of("INFECTION"), None);
-    }
 
     #[test]
     fn lure_shortens_the_wait_as_paper() {

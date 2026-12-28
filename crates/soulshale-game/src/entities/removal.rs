@@ -2,11 +2,234 @@
 //! `DISCARDED` reason): what plugins see of it, then the entity goes.
 
 use soulshale_data::entity::ids;
-use soulshale_world::entity::{EntityId, Removed};
+use soulshale_world::entity::{EntityId, EntityStore, Removed};
 
-use super::Entities;
+use crate::actions::{
+    EffectActions, FishingActions, Game, MinecartActions, MobActions, RidingActions,
+};
+use crate::mob_kind::is_mob_kind;
+use crate::state::survival::player::Survival;
+use crate::state::{Entities, PlayerData};
+
+/// How long [`Entities::departed_uuid`] knows a player that left: longer than the slowest
+/// boss bar player update (once a second).
+const DEPARTED_TICKS: i64 = 100;
 
 impl Entities {
+    /// Removes an entity of any kind together with its kind data: it is destroyed (killed or
+    /// discarded, [`Entities::take_destroyed`]).
+    pub fn despawn(&mut self, id: EntityId) -> Option<Removed> {
+        self.despawn_for(id, crate::gameplay_actions::remove_cause::DISCARD)
+    }
+
+    /// [`Entities::despawn`] for `cause` (`remove_cause`: picked up, died), as plugins see it.
+    pub fn despawn_for(&mut self, id: EntityId, cause: u32) -> Option<Removed> {
+        self.despawn_in(None, id, cause)
+    }
+
+    fn record_removal(&mut self, level: Option<&crate::state::Level>, id: EntityId, cause: u32) {
+        self.note_gone(id);
+        if let Some(e) = self.store.get(id)
+            && e.kind() != ids::PLAYER
+        {
+            self.destroyed.push(e.uuid());
+        }
+        crate::gameplay_actions::removed_from_world(level, self, id, cause);
+    }
+
+    /// Holds the entity `id` for a plugin event about it (the item a player picks up): a
+    /// handler that removes it takes it out of the world, but its row and data stay readable
+    /// until [`Self::release_held`], as Paper's removed entity keeps its fields.
+    pub fn hold(&mut self, id: EntityId) {
+        self.ticking_mob = Some(id);
+    }
+
+    /// Ends [`Self::hold`] of `id`: whether a handler removed it; then it is taken out now.
+    pub fn release_held(&mut self, id: EntityId) -> bool {
+        self.ticking_mob = None;
+        let removed = self.store.detached(id);
+        if removed {
+            self.take_out(id);
+        }
+        removed
+    }
+
+    pub(crate) fn with_ticking_mob(&mut self, id: EntityId, tick: impl FnOnce(&mut Self)) {
+        self.ticking_mob = Some(id);
+        tick(self);
+        self.ticking_mob = None;
+        if self.store.detached(id) {
+            self.take_out(id);
+        }
+    }
+
+    /// [`Entities::despawn`] of an entity whose spawn a plugin cancelled: it never was in the
+    /// world, so plugins see no removal (as on Paper).
+    pub fn despawn_unspawned(&mut self, id: EntityId) -> Option<Removed> {
+        if let Some(e) = self.store.get(id)
+            && e.kind() != ids::PLAYER
+        {
+            self.destroyed.push(e.uuid());
+        }
+        self.leaving(id, false);
+        self.take_out(id)
+    }
+
+    /// [`Entities::despawn`] of a mob marked removed after its tick: killed (after the death
+    /// animation) at no health, else for what removed it ([`crate::state::MobData::remove_for`]).
+    pub fn despawn_removed_mob(
+        &mut self,
+        level: Option<&crate::state::Level>,
+        id: EntityId,
+    ) -> Option<Removed> {
+        let dead = self.mob(id).is_some_and(|m| m.health <= 0.0 || m.killed);
+        let cause = if dead {
+            crate::gameplay_actions::remove_cause::DEATH
+        } else {
+            self.mob(id)
+                .map_or(crate::gameplay_actions::remove_cause::DISCARD, |m| {
+                    u32::from(m.removed_for)
+                })
+        };
+        self.despawn_in(level, id, cause)
+    }
+
+    /// [`Entities::despawn`] of an entity that unloads into its chunk: it keeps its scores.
+    pub fn despawn_kept(
+        &mut self,
+        level: Option<&crate::state::Level>,
+        id: EntityId,
+    ) -> Option<Removed> {
+        self.note_gone(id);
+        crate::gameplay_actions::removed_from_world(
+            level,
+            self,
+            id,
+            crate::gameplay_actions::remove_cause::UNLOAD,
+        );
+        self.take_out(id)
+    }
+
+    /// [`Entities::despawn_kept`] of an entity that moves to another world.
+    pub fn despawn_moved(
+        &mut self,
+        level: Option<&crate::state::Level>,
+        id: EntityId,
+    ) -> Option<Removed> {
+        self.note_gone(id);
+        crate::gameplay_actions::moved_from_world(level, self, id);
+        self.take_out(id)
+    }
+
+    /// Keeps where a player or mob was for the brains that remember it.
+    fn remember_removed(&mut self, id: EntityId) {
+        if let Some(e) = self.store.get(id)
+            && (e.kind() == ids::PLAYER || is_mob_kind(e.kind()))
+        {
+            self.removed_mobs
+                .insert(id, (e.kind(), e.pos(), self.game_time));
+        }
+    }
+
+    fn take_out(&mut self, id: EntityId) -> Option<Removed> {
+        if !self.npcs.is_empty()
+            && let Some(npc) = self.npcs.remove(&id)
+            && npc.player.is_some()
+            && let Some(e) = self.store.get(id)
+        {
+            self.npcs_gone.push(e.uuid());
+        }
+        self.unlink(id);
+        self.wanted_item_leaves(id);
+        self.remember_removed(id);
+        let removed = self.store.despawn(id)?;
+        self.leaving(id, true);
+        self.kinds.forget(id);
+        if !self.plugin_goals.is_empty() {
+            // Dropping them frees the plugins' data.
+            self.plugin_goals.remove_mob(id);
+        }
+        if self.by_network_id.get(&removed.network_id.0) == Some(&id) {
+            self.by_network_id.remove(&removed.network_id.0);
+            if removed.kind == ids::ENDER_DRAGON {
+                for i in 1..=8 {
+                    self.by_network_id
+                        .remove(&removed.network_id.0.wrapping_add(i));
+                }
+            }
+        }
+        let moved = self.kinds.remove_kind_row(removed.kind, removed.kind_row);
+        if let Some(moved) = moved {
+            self.store.set_kind_row(moved, removed.kind_row);
+        }
+        Some(removed)
+    }
+
+    /// Removes a player entity and returns its player data (respawn moves it to a new entity).
+    pub fn despawn_player(&mut self, id: EntityId) -> Option<(Removed, PlayerData)> {
+        let entity = self.store.get(id)?;
+        if entity.kind() != ids::PLAYER {
+            return None;
+        }
+        let uuid = entity.uuid();
+        // A quick return can resolve the old hook's owner by UUID before its next tick.
+        Game::drop_player_bobber(self, id);
+        self.unlink(id);
+        self.remember_removed(id);
+        let removed = self.store.despawn(id)?;
+        self.leaving(id, true);
+        self.kinds.forget_player(id);
+        if self.by_network_id.get(&removed.network_id.0) == Some(&id) {
+            self.by_network_id.remove(&removed.network_id.0);
+        }
+        if self.players_by_uuid.get(&uuid) == Some(&id) {
+            self.players_by_uuid.remove(&uuid);
+        }
+        let now = self.game_time;
+        self.departed
+            .retain(|_, &mut (_, left)| now.wrapping_sub(left) < DEPARTED_TICKS);
+        self.departed.insert(id, (uuid, now));
+        let (mut data, moved) = self.kinds.players.swap_remove(removed.kind_row)?;
+        if let Some(moved) = moved {
+            self.store.set_kind_row(moved, removed.kind_row);
+        }
+        forget_world(&mut data.survival, &self.store);
+        Some((removed, data))
+    }
+
+    /// Drops the riding and leash links of a removed entity (`ejectPassengers`,
+    /// `removeVehicle`, `dropLeash`); clients learn it from the removal itself.
+    fn unlink(&mut self, id: EntityId) {
+        if self.riding_is_empty() && !self.any_leashes() {
+            return;
+        }
+        self.remove_passenger(id);
+        let passengers: Vec<EntityId> = self.passengers_of(id).to_vec();
+        for p in passengers {
+            self.remove_passenger(p);
+            Game::passenger_removed(self, p);
+        }
+        self.remove_leash(id);
+    }
+
+    /// The brains that remember the item entity `item` keep its position now that it leaves.
+    fn wanted_item_leaves(&mut self, item: EntityId) {
+        if self.kinds.wanted_items.is_empty() {
+            return;
+        }
+        let Some(mobs) = self.kinds.wanted_items.remove(&item) else {
+            return;
+        };
+        let Some(pos) = self.store.get(item).map(|e| e.pos()) else {
+            return;
+        };
+        for mob in mobs {
+            if let Some(brain) = self.mob_mut(mob).and_then(|m| m.brain.as_deref_mut()) {
+                Game::item_left(brain, item, pos);
+            }
+        }
+    }
+
     /// [`Entities::despawn_for`] where the `level` these entities are lent out of is at hand:
     /// the exit events of the entity and its passengers read its blocks.
     pub fn despawn_in(
@@ -35,7 +258,7 @@ impl Entities {
                 let (uuid, kind) = (e.uuid(), e.kind().name());
                 crate::gameplay_actions::removed_again(level, self, uuid, kind, cause);
             }
-            crate::riding::leave_removed(self, level, id);
+            Game::leave_removed(self, level, id);
             return;
         }
         self.record_removal(level, id, cause);
@@ -44,7 +267,7 @@ impl Entities {
             return;
         }
         self.removing.push(id);
-        crate::riding::leave_removed(self, level, id);
+        Game::leave_removed(self, level, id);
         self.removing.retain(|&r| r != id);
     }
 
@@ -60,7 +283,7 @@ impl Entities {
             .is_some()
         {
             self.ending_effects.push(id);
-            crate::effect::living::clear_removed(level, self, id);
+            Game::clear_removed(level, self, id);
             self.ending_effects.retain(|&e| e != id);
         }
         if let Some(mob) = self.mob_mut(id) {
@@ -79,37 +302,6 @@ impl Entities {
             || matches!(cause, DISCARD | DESPAWN | OUT_OF_WORLD) && self.is_projectile(id)
     }
 
-    /// Notes whether something of the entity `id`, which goes now, is `elsewhere`: an item, a
-    /// block, in a container. The first note counts.
-    pub(crate) fn note_remains(&mut self, id: EntityId, elsewhere: bool) {
-        if self.hooks.0.is_some()
-            && let Some(e) = self.store.get(id)
-        {
-            let left = if elsewhere { i32::MAX } else { 0 };
-            self.remains.push((e.uuid(), left));
-        }
-    }
-
-    /// Notes that a player took `count` of the item entity `uuid` although a plugin removed it.
-    pub fn note_picked_up(&mut self, uuid: u128, count: i32) {
-        if let Some(noted) = self.remains.iter_mut().find(|(gone, _)| *gone == uuid) {
-            noted.1 = count;
-        }
-    }
-
-    /// How much of the entity `uuid`, destroyed since [`Entities::forget_remains`], is elsewhere
-    /// now: 0 for nothing, a count of its item, or `i32::MAX` for anything it was or carried;
-    /// `None` for an entity that was not destroyed.
-    pub fn remains(&self, uuid: u128) -> Option<i32> {
-        let noted = self.remains.iter().find(|(gone, _)| *gone == uuid)?;
-        Some(noted.1)
-    }
-
-    /// Forgets the destroyed entities of [`Entities::remains`]: no plugin write waits.
-    pub fn forget_remains(&mut self) {
-        self.remains.clear();
-    }
-
     /// `setRemoved(UNLOADED_WITH_PLAYER)` of the vehicle `stack` saved with its player, what rides
     /// an entity before it: each one's removal event, then the exit events of its passengers.
     pub(crate) fn unload_with_player(&mut self, level: &crate::state::Level, stack: &[EntityId]) {
@@ -122,7 +314,7 @@ impl Entities {
             let cause = crate::gameplay_actions::remove_cause::PLAYER_QUIT;
             crate::gameplay_actions::removed_from_world(level, self, id, cause);
             self.removing.push(id);
-            crate::riding::eject_from_removed(self, Some(level), id, false);
+            Game::eject_from_removed(self, Some(level), id, false);
         }
         for &id in stack {
             self.removing.retain(|&r| r != id);
@@ -148,7 +340,7 @@ impl Entities {
             return false;
         }
         let cause = crate::gameplay_actions::remove_cause::PLUGIN;
-        self.spill_contents(id);
+        Game::spill_contents(self, id);
         if self.ticking_mob != Some(id) {
             self.despawn_in(level, id, cause);
             return true;
@@ -164,4 +356,27 @@ impl Entities {
         self.store.detach_ticking_mob(id);
         true
     }
+}
+
+/// The player leaves its world ([`crate::state::Entities::despawn_player`]): the ids of the
+/// entities it remembers there may belong to others in the next world. Its attackers stay
+/// remembered by UUID (`EntityReference`) and are found again where the player is
+/// (`survival::player::forget_last_hurt_by_mob`). `lastHurtMob` and the spear's hits only matter to entities
+/// that see the player (pets, the spear's targets), so they are forgotten.
+fn forget_world(s: &mut Survival, store: &EntityStore) {
+    let uuid_of = |by: Option<EntityId>| by.and_then(|by| store.get(by)).map(|e| e.uuid());
+    if let Some((by, _)) = &mut s.last_hurt_by_mob {
+        if s.last_hurt_by_mob_uuid == 0 {
+            s.last_hurt_by_mob_uuid = uuid_of(*by).unwrap_or(0);
+        }
+        *by = None;
+    }
+    if let Some((by, _)) = &mut s.last_hurt_by_player {
+        if s.last_hurt_by_player_uuid == 0 {
+            s.last_hurt_by_player_uuid = uuid_of(*by).unwrap_or(0);
+        }
+        *by = None;
+    }
+    s.last_hurt_mob = None;
+    s.stabbed.clear();
 }

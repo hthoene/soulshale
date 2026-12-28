@@ -198,7 +198,7 @@ impl WorldMobs {
                 return;
             }
             std::mem::swap(&mut *level.entities, ents);
-            soulshale_game::entities::tick_entity(level, id, kind);
+            soulshale_game::entity_tick::tick_entity(level, id, kind);
             std::mem::swap(&mut *level.entities, ents);
             portal::enter_portals(level, &mut *ents, id, &mut self.cx.gateways);
             return;

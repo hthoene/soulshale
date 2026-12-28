@@ -2,6 +2,7 @@ use crate::item::ItemStack;
 use soulshale_base::Vec3;
 use soulshale_base::random::LegacyRandom;
 use soulshale_data::block::BlockState;
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_nbt::Compound;
 use soulshale_world::entity::EntityId;
 
@@ -97,4 +98,20 @@ pub struct LerpStep {
     pub y_rot: f32,
     pub x_rot: f32,
     pub weight: f32,
+}
+
+impl MinecartKind {
+    /// The minecart kind of an entity type.
+    pub fn of(kind: EntityTypeId) -> Option<MinecartKind> {
+        Some(match kind {
+            k if k == ids::MINECART => MinecartKind::Plain,
+            k if k == ids::CHEST_MINECART => MinecartKind::Chest,
+            k if k == ids::HOPPER_MINECART => MinecartKind::Hopper,
+            k if k == ids::FURNACE_MINECART => MinecartKind::Furnace,
+            k if k == ids::TNT_MINECART => MinecartKind::Tnt,
+            k if k == ids::COMMAND_BLOCK_MINECART => MinecartKind::CommandBlock,
+            k if k == ids::SPAWNER_MINECART => MinecartKind::Spawner,
+            _ => return None,
+        })
+    }
 }

@@ -82,11 +82,12 @@ A module can use its own layer and the layers below it.
 | Layer | Responsibility |
 | --- | --- |
 | Foundation | Item and block facts, rules, seeds, packet sinks, event payloads and queued output |
-| World state | `state` owns the definitions of `Level`, `Entities`, kind stores, player and mob data, and the callback signatures stored with them |
+| World state | `state` owns the definitions of `Level`, `Entities`, kind stores, player and mob data, the access to them, and the callback signatures stored with them |
 | Hooks | World views and plugin hook access |
 | Events | Building and firing gameplay, inventory and entity events |
 | Mechanics | Shared operations such as slot transfers, inventory, status effects, equipment and maps |
 | Contracts | `actions` declares the synchronous operations mechanics need from higher layers |
+| Entity lifecycle | `entities` lets entities enter and leave a world: spawn, launch and removal with their events, and the pairing at entry |
 | World queries | Read entity NBT and expose the level for collision checks |
 | Simulation | Live block, mob, player, level and other interacting behaviours |
 | Integration | `integration` binds the contracts. Entity dispatch, plugin state access and cross-world presence also live at this layer |
@@ -105,8 +106,7 @@ The layer check rejects cycles both between top-level game modules and between d
 `state`. It follows explicit production paths and named imports at each graph root.
 Keep those modules in separate files so dependencies have an unambiguous owner.
 It also rejects a call of a method that only a higher layer defines, such as one of an
-`impl Level` in `menu`. The calls from before that rule are listed in `xtask/src/layer_methods.rs`;
-the methods in `entities` do not count yet.
+`impl Level` in `menu`. The calls from before that rule are listed in `xtask/src/layer_methods.rs`.
 
 The other crates use `soulshale-game` through its facade: the top-level modules. A top-level
 module keeps its child modules `pub(crate)` and re-exports by name what the other crates use, so

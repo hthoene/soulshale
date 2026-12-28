@@ -25,4 +25,10 @@ pub(crate) trait RidingActions {
     -> Option<EntityId>;
     fn stop_riding_in_level(level: &mut Level, passenger: EntityId);
     fn stop_riding_lent(ents: &mut Entities, level: &Level, passenger: EntityId);
+    fn eject_from_removed(
+        ents: &mut Entities,
+        level: Option<&Level>,
+        vehicle: EntityId,
+        destroyed: bool,
+    );
 }

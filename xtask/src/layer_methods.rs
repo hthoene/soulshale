@@ -21,10 +21,6 @@ use crate::platform_check::{is_test, item_attrs};
 /// Methods of `std` that a module of the game has too.
 const FOREIGN: &[&str] = &["get_or_insert", "is_none"];
 
-/// The module whose methods do not count yet: `Entities` lives in `state`, but the methods all
-/// modules use stand in `entities`, above them.
-const NOT_YET: &str = "entities";
-
 /// The methods above its layer a module still calls.
 const ACCEPTED: &[(&str, &[&str])] = &[
     ("bed_rules", &["attribute_at", "is_dark_outside"]),
@@ -41,7 +37,7 @@ const ACCEPTED: &[(&str, &[&str])] = &[
     ("effect", &["max_air"]),
     ("entity_fields", &["boat", "boat_mut", "minecart_mut"]),
     ("entity_fire", &["is_raining_at"]),
-    ("entity_nbt", &["boat", "save_spawn_info"]),
+    ("entity_nbt", &["boat"]),
     ("equip", &["first_tick", "play_seeded_sound"]),
     ("experience_orb", &["record_orb"]),
     ("firework", &["lives"]),
@@ -56,12 +52,8 @@ const ACCEPTED: &[(&str, &[&str])] = &[
         ],
     ),
     ("gameplay_events", &["add_exhaustion"]),
-    ("hook_events", &["selected_item"]),
     ("inventory", &["slot_of_inventory"]),
-    (
-        "level",
-        &["record_spawn", "save_spawn_info", "with_orb_cause"],
-    ),
+    ("level", &["with_orb_cause"]),
     ("level_view", &["has_moving_pistons", "lid_epoch"]),
     ("locate", &["structure_refs"]),
     (
@@ -218,8 +210,7 @@ fn upward_calls(
         let (Some(layer), Some(by)) = (layer_of(module), defined.get(&name)) else {
             continue;
         };
-        if by.contains(NOT_YET)
-            || by.iter().any(|m| layer_of(m).is_none_or(|l| l <= layer))
+        if by.iter().any(|m| layer_of(m).is_none_or(|l| l <= layer))
             || traits.contains(&name)
             || below.contains(&name)
             || FOREIGN.contains(&name.as_str())

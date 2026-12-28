@@ -45,7 +45,7 @@ impl WorldMobs {
                 block::resume_tick(level, id, resume, in_end, &mut self.cx);
             }
         } else {
-            soulshale_game::entities::tick_entity(level, id, ids::TNT);
+            soulshale_game::entity_tick::tick_entity(level, id, ids::TNT);
         }
         self.apply_explosion_hurts(level, survival, global, frame, dimension);
         self.apply_actions(level, survival, global, frame, dimension);

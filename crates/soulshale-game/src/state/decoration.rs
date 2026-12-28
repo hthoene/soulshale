@@ -1,3 +1,4 @@
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_nbt::Compound;
 
 /// The kind data of a decoration entity.
@@ -37,3 +38,15 @@ pub(crate) mod cushion;
 pub(crate) mod display;
 pub(crate) mod hanging;
 pub(crate) mod stand;
+
+/// Whether entities of `kind` keep their data in the decor store.
+#[inline]
+pub fn is_decor_kind(kind: EntityTypeId) -> bool {
+    kind == ids::ITEM_FRAME
+        || kind == ids::GLOW_ITEM_FRAME
+        || kind == ids::PAINTING
+        || kind == ids::CUSHION
+        || kind == ids::MARKER
+        || kind == ids::INTERACTION
+        || display::is_display_kind(kind)
+}

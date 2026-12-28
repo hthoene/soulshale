@@ -6,7 +6,7 @@
 
 use soulshale_world::entity::EntityId;
 
-use crate::hook_events::Shot;
+use crate::entities::Shot;
 use crate::hooks::{Event, EventKind, GameHooks};
 use crate::item::ItemStack;
 use crate::state::Entities;
@@ -107,11 +107,11 @@ pub(super) fn shoot_made(
 ) -> Shot {
     let shot = site.part(|ents, _| {
         ents.hooks_for(EventKind::EntityShootBow)?;
-        crate::hook_events::bow_event(ents, owner, weapon, ammo, id, force)
+        crate::entities::bow_event(ents, owner, weapon, ammo, id, force)
     });
     if let Some(mut event) = shot {
         fire_unadded(site, id, &mut event);
-        let shot = site.part(|ents, _| crate::hook_events::bow_shot(ents, &event, id));
+        let shot = site.part(|ents, _| crate::entities::bow_shot(ents, &event, id));
         if shot != Shot::Flies(id) {
             return shot;
         }

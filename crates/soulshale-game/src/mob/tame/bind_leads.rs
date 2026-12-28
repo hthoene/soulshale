@@ -111,7 +111,7 @@ pub fn bind_player_mobs(
     let knots = ents.knot_count();
     let knot = knot_at(ents, network_ids, pos, uuid);
     if ents.knot_count() > knots
-        && (!crate::gameplay_actions::knot_placed(level, ents, knot, player, pos)
+        && (!knot_placed(level, ents, knot, player, pos)
             || !ents.spawned(
                 Some(level),
                 knot,
@@ -134,4 +134,30 @@ pub fn bind_player_mobs(
         Some(player),
     );
     true
+}
+
+/// Bukkit's `HangingPlaceEvent` (`HANGING_PLACE`, face 6: `SELF`) of the leash knot `knot` a
+/// player just tied to the fence at `pos`: whether it stays; a cancelled one goes again.
+fn knot_placed(
+    level: &crate::state::Level,
+    ents: &mut crate::state::Entities,
+    knot: soulshale_world::entity::EntityId,
+    player: soulshale_world::entity::EntityId,
+    pos: BlockPos,
+) -> bool {
+    let placed = crate::gameplay_actions::allowed(
+        level,
+        ents,
+        crate::gameplay_actions::action::HANGING_PLACE,
+        knot,
+        |a| a.other_of(ents, Some(player)).pos(pos).cause(6),
+    );
+    if !placed {
+        ents.despawn_in(
+            Some(level),
+            knot,
+            crate::gameplay_actions::remove_cause::DISCARD,
+        );
+    }
+    placed
 }

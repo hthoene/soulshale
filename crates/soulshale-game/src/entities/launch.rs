@@ -30,13 +30,6 @@ impl Entities {
         self.launch_event(level, id, shooter)
     }
 
-    /// Whether `id` is a projectile ([`crate::mob::projectile::is_projectile_kind`]).
-    pub fn is_projectile(&self, id: EntityId) -> bool {
-        self.store
-            .loc(id)
-            .is_some_and(|l| crate::mob::projectile::is_projectile_kind(l.kind))
-    }
-
     /// The launch event (`crate::hooks::EventKind::ProjectileLaunch`) of the projectile `id`
     /// just added, shot by the entity with UUID `shooter` (0: none); `level` as in
     /// [`Self::spawned`]. Cancelled removes the projectile again. Returns whether it stays.

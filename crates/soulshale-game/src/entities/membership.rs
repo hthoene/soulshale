@@ -14,32 +14,14 @@
 //!   what was sent ([`Entities::take_pending`]); what was not sent it pairs itself from the
 //!   entity's state then.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use soulshale_protocol::SharedPacket;
-use soulshale_world::entity::{EntityFlags, EntityId, EntityStore};
-use soulshale_world::tracking::SeenBy;
+use soulshale_world::entity::EntityId;
 
-use super::{Entities, KindData};
-use crate::level::game_event::Listener;
-use crate::state::{Level, PlayerData};
-
-pub(crate) use crate::state::entities::membership::Membership;
-use crate::state::entities::membership::Pending;
-pub use crate::state::entities::membership::{EntityCallbacks, Pairing};
-
-impl std::fmt::Debug for Membership {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Membership")
-            .field("callbacks", &self.callbacks.is_some())
-            .field("pending", &self.pending.len())
-            .field("ghosts", &self.ghosts.len())
-            .field("paused", &self.paused)
-            .field("listeners", &self.listeners.len())
-            .finish()
-    }
-}
+use crate::actions::{Game, MobBoss, MobMount};
+use crate::mob_kind::Kind;
+use crate::state::entities::membership::{Pairing, Pending};
+use crate::state::{Entities, Level};
 
 impl Level {
     /// Sends the ghosts' spawns (where not sent yet) and removals and forgets them: they
@@ -65,23 +47,6 @@ impl Level {
 }
 
 impl Entities {
-    /// Installs the world's [`EntityCallbacks`] (`None`: entities pair at the tracker's next
-    /// pairing only).
-    pub fn set_entity_callbacks(&mut self, callbacks: Option<Arc<dyn EntityCallbacks>>) {
-        self.membership.callbacks = callbacks;
-        if self.membership.callbacks.is_none() {
-            self.membership.pending.clear();
-        }
-    }
-
-    /// Pauses the pairing at entry (`true`) while the entity phase walks: the effects a unit
-    /// of the walk queues (sounds, particles) reach the players at the unit's end, and a spawn
-    /// sent at entry would overtake them, so what the walk adds pairs at the tracker's next
-    /// pairing. Listeners still register at entry.
-    pub fn pause_pairing(&mut self, paused: bool) {
-        self.membership.paused = paused;
-    }
-
     /// `onTrackingStart` of the entity `id` that just entered.
     pub(super) fn entered(&mut self, id: EntityId) {
         let Some(pos) = self.store.get(id).map(|e| e.pos()) else {
@@ -89,12 +54,12 @@ impl Entities {
         };
         if let Some(m) = self.mob_mut(id) {
             match m.kind {
-                crate::mob::Kind::Warden => {
-                    let moved = crate::mob::boss::warden::move_listener(m, id, pos);
+                Kind::Warden => {
+                    let moved = Game::warden_move_listener(m, id, pos);
                     self.membership.listeners.extend(moved);
                 }
-                crate::mob::Kind::Allay => {
-                    let moved = crate::mob::fam::mount::allay::move_listeners(m, id, pos);
+                Kind::Allay => {
+                    let moved = Game::allay_move_listeners(m, id, pos);
                     self.membership
                         .listeners
                         .extend(moved.into_iter().flatten());
@@ -197,68 +162,6 @@ impl Entities {
             .then_some(pending.pairing.viewers.as_slice())
     }
 
-    /// The players `id` is shown to now (`ServerEntity.seenBy`), without sending anything:
-    /// those of the tracker's last update for an entity it tracks, else those it was paired
-    /// with at entry ([`Entities::pair_now`]), else none.
-    pub fn viewers(&self, id: EntityId) -> &[EntityId] {
-        if self.seen_by.tracks(id) {
-            return self.seen_by.get(id);
-        }
-        if self.membership.pending.is_empty() && self.membership.ghosts.is_empty() {
-            return &[];
-        }
-        let ghosts = &self.membership.ghosts;
-        self.membership
-            .pending
-            .get(&id)
-            .or_else(|| ghosts.iter().find(|(g, _)| *g == id).map(|(_, p)| p))
-            .map_or(&[], |p| p.pairing.viewers.as_slice())
-    }
-
-    /// Whether the player `viewer` may see `entity`, both in this world (`Player.canSee`;
-    /// [`soulshale_world::tracking::may_see`]). Two flag checks while no plugin hides anything.
-    pub fn may_see(&self, viewer: EntityId, entity: EntityId) -> bool {
-        let Some(e) = self.store.get(entity) else {
-            return true;
-        };
-        let told = (self.player(viewer)).and_then(|p| p.connection.presence.told(e.uuid()));
-        viewer == entity
-            || soulshale_world::tracking::may_see(
-                told,
-                e.flags().contains(EntityFlags::HIDDEN_BY_DEFAULT),
-            )
-    }
-
-    /// Takes `viewer` off the players paired at entry with `id`; its network id when that
-    /// player already has the spawn, for the removal the caller sends.
-    pub fn unpair_at_entry(
-        &mut self,
-        id: EntityId,
-        viewer: EntityId,
-    ) -> Option<soulshale_world::entity::NetworkId> {
-        let pending = self.membership.pending.get_mut(&id)?;
-        let at = pending.pairing.viewers.iter().position(|&v| v == viewer)?;
-        pending.pairing.viewers.remove(at);
-        let sent = pending.sent.load(Ordering::Relaxed);
-        self.store.get(id).filter(|_| sent).map(|e| e.network_id())
-    }
-
-    /// The players each tracked entity is shown to (`seenBy` of the tracker's last update).
-    #[inline]
-    pub fn seen_by(&self) -> &SeenBy {
-        &self.seen_by
-    }
-
-    /// What the world's entity tracker reads of the entities, and their `seenBy`, which only
-    /// it changes.
-    pub fn tracking_parts(&mut self) -> (TrackerView<'_>, &mut SeenBy) {
-        let view = TrackerView {
-            store: &self.store,
-            kinds: &self.kinds,
-        };
-        (view, &mut self.seen_by)
-    }
-
     /// Sends the spawn packets of `pending` to its viewers unless they have them; whether
     /// they have them. Nothing goes out while one of them is out of reach (its data lent to
     /// its own tick): all of them get it, or the tracker pairs it later.
@@ -322,85 +225,6 @@ impl Entities {
             }
         }
     }
-
-    /// The network id of `id`, in the store or left it this step ([`Self::left`]).
-    fn network_id_of(&self, id: EntityId) -> i32 {
-        self.store
-            .get(id)
-            .map(|e| e.network_id().0)
-            .or_else(|| self.left(id).map(|r| r.network_id.0))
-            .unwrap_or(0)
-    }
-
-    /// The removal of `id` in the store's change log, when it left the store this step.
-    fn left(&self, id: EntityId) -> Option<&soulshale_world::entity::Removed> {
-        self.store.changes().iter().rev().find_map(|c| match c {
-            soulshale_world::entity::LevelChange::Left(r) if r.id == id => Some(r),
-            _ => None,
-        })
-    }
-
-    /// Whether `id` was paired at entry and the tracker has not taken it over yet (it is
-    /// pending, or left as a ghost): [`Entities::pair_now`] knows its viewers.
-    #[inline]
-    pub fn paired_at_entry(&self, id: EntityId) -> bool {
-        (!self.membership.pending.is_empty() && self.membership.pending.contains_key(&id))
-            || self.is_ghost(id)
-    }
-
-    /// Whether entities paired at entry left before the tracker took them over.
-    #[inline]
-    pub fn has_ghosts(&self) -> bool {
-        !self.membership.ghosts.is_empty()
-    }
-
-    /// Whether `id` left as a ghost that has not gone out yet ([`Level::send_ghosts`]).
-    pub fn is_ghost(&self, id: EntityId) -> bool {
-        self.membership.ghosts.iter().any(|(ghost, _)| *ghost == id)
-    }
-
-    /// The entities paired at entry that the tracker takes over now, with whether their
-    /// viewers got the spawn: those that did are adopted with these viewers, the others the
-    /// tracker pairs from their current state. Entities that left meanwhile without
-    /// [`Entities::leaving`] become ghosts.
-    pub fn take_pending(&mut self) -> Vec<(EntityId, Pairing, bool)> {
-        if self.membership.pending.is_empty() {
-            return Vec::new();
-        }
-        let pending = std::mem::take(&mut self.membership.pending);
-        let mut out = Vec::with_capacity(self.membership.pending.len());
-        for (id, pending) in pending {
-            if self.store.contains(id) {
-                out.push((id, pending.pairing, pending.sent.into_inner()));
-            } else {
-                self.membership.ghosts.push((id, pending));
-            }
-        }
-        out
-    }
-
-    /// The game event listener registrations of the entities that entered since the last
-    /// call (the level applies them before any game event goes out).
-    pub fn take_entered_listeners(&mut self) -> Vec<(Option<Listener>, Listener)> {
-        std::mem::take(&mut self.membership.listeners)
-    }
-
-    /// Whether listener registrations wait ([`Entities::take_entered_listeners`]).
-    #[inline]
-    pub fn has_entered_listeners(&self) -> bool {
-        !self.membership.listeners.is_empty()
-    }
-
-    /// Sends `packets` to the players `viewers` that are still here.
-    fn send_to(&self, viewers: &[EntityId], packets: &[Arc<SharedPacket>]) {
-        for &viewer in viewers {
-            if let Some(player) = self.player(viewer) {
-                for packet in packets {
-                    player.connection.sink.send_shared(packet);
-                }
-            }
-        }
-    }
 }
 
 /// The entity of a spawn update with its network id, for the track events.
@@ -427,21 +251,4 @@ fn tracked_of(
         pos,
         rot: (unpack(y_rot), unpack(x_rot)),
     })
-}
-
-/// What the world's entity tracker reads of the entities while it changes their `seenBy`
-/// ([`Entities::tracking_parts`]): the store and the players.
-#[derive(Clone, Copy, Debug)]
-pub struct TrackerView<'a> {
-    /// The core store.
-    pub store: &'a EntityStore,
-    kinds: &'a KindData,
-}
-
-impl<'a> TrackerView<'a> {
-    /// The player data of an entity, `None` if it is no (live) player ([`Entities::player`]).
-    #[inline]
-    pub fn player(self, id: EntityId) -> Option<&'a PlayerData> {
-        super::player_in(self.store, self.kinds, id)
-    }
 }

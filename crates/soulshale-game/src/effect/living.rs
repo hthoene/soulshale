@@ -950,17 +950,6 @@ pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: E
     push_attributes(&entity, &dirty, &m.effects, kind, Some(&base), out);
 }
 
-/// Whether a mob was given a `waypoint_transmit_range` of its own (a base value or a
-/// modifier): only then may it transmit a waypoint (its type's default is 0).
-pub fn has_waypoint_range(m: &crate::state::MobData) -> bool {
-    let modifiers = &m.effects.modifiers;
-    modifiers.base(Attribute::WAYPOINT_TRANSMIT_RANGE).is_some()
-        || modifiers
-            .of(Attribute::WAYPOINT_TRANSMIT_RANGE)
-            .next()
-            .is_some()
-}
-
 /// Folds the effect modifiers of `dirty` attributes into the mob's `attrs` (the unmodified
 /// values wait in `base_attrs` while modifiers are active) and clamps health and absorption
 /// (`onAttributeUpdated`). Returns the unmodified values.

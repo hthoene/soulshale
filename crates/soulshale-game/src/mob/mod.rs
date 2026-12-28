@@ -73,6 +73,7 @@ pub use soulshale_world::entity::Dimensions;
 mod tick_access;
 mod world_action;
 
+pub use crate::state::entities::riding::root_vehicle;
 pub use crate::state::mob::boss::dragon::fight::FightSlot;
 pub use activation::{
     Activation, ActivationSettings, Decision, Dynamic, WakeUp, age as activation_age,
@@ -932,15 +933,6 @@ pub fn controlled_mob_vehicle(
 ) -> Option<EntityId> {
     let vehicle = ents.vehicle_of(id)?;
     (controlling_mob_passenger(data, ents, vehicle) == Some(id)).then_some(vehicle)
-}
-
-/// `getRootVehicle`: the lowest vehicle under `id`, or `id` itself.
-pub fn root_vehicle(ents: &Entities, id: EntityId) -> EntityId {
-    let mut root = id;
-    while let Some(v) = ents.vehicle_of(root) {
-        root = v;
-    }
-    root
 }
 
 /// The end of the [`controlled_mob_vehicle`] chain from `id` (`getNavigation` recurses).

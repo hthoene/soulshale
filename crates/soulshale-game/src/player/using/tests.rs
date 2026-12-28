@@ -210,7 +210,7 @@ fn bow_event_has_the_draw_and_not_the_speed() {
 /// wears unless the shot was cancelled or the projectile removed.
 #[test]
 fn bow_event_lends_the_projectile_that_flies() {
-    use crate::hook_events::Shot;
+    use crate::entities::Shot;
     use crate::hooks::{Event, GameHooks};
     use crate::level::Level;
     use soulshale_data::item::ids;
