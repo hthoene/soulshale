@@ -311,8 +311,9 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
   offer it in [`event::PlayerConfigure`](plugins-events.md#resource-packs-before-the-join).
 - `set_list_name` and `set_list_order` change the player's entry in everyone's player list,
   also for players that join later. A player hidden with `set_entity_hidden` also leaves the
-  viewer's player list. The hide ends when that player quits: hide it again when it joins, before
-  its entry goes out (in the join event). Every plugin has its own say, Bukkit plugins included: a
+  viewer's player list. The hide ends when that player quits or goes back to the configuration phase
+  (`Network.reconfigure`), as on Paper: hide it again in the join event, before its entry goes out.
+  Every plugin has its own say, Bukkit plugins included: a
   player stays hidden while any plugin hides it, and what a plugin said ends when it is turned off
   or reloaded. `told_by_others` tells what the other plugins said (both since `soulshale.players`
   1.30). A hide also stays when another plugin changes `VISIBLE_BY_DEFAULT`; what the changing
