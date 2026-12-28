@@ -59,39 +59,59 @@ fn name_refusal(pending: &mut Option<String>, call: &str) {
     }
 }
 
-/// Runs the host function `call`: catches a panic and records the error of a failure.
+/// Runs the host function `call`: catches a panic and records the error of a failure. It is
+/// compiled again for every host function, so what they share is in functions of their own.
 pub(crate) fn run(call: &str, f: impl FnOnce() -> Result<()>) -> Status {
-    let result = if crate::hang_report::reporting() {
-        // The threads the call may wait for may be the hanging ones.
-        Err(Error::new(
+    if crate::hang_report::reporting() {
+        return reporting(call);
+    }
+    match panic::catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(())) => succeeded(call),
+        Ok(Err(e)) => failed(call, &e),
+        Err(_) => panicked(call),
+    }
+}
+
+/// `last_error` answers for the last call: `NOT_FOUND` after a success.
+fn succeeded(call: &str) -> Status {
+    LAST_ERROR.with_borrow_mut(|last| {
+        last.0 = status::OK;
+        if last.2.is_some() {
+            name_refusal(&mut last.2, call);
+        }
+    });
+    status::OK
+}
+
+fn failed(call: &str, e: &Error) -> Status {
+    LAST_ERROR.with_borrow_mut(|last| {
+        last.0 = e.code;
+        last.1.clear();
+        last.1.push_str(e.message());
+        name_refusal(&mut last.2, call);
+    });
+    e.code
+}
+
+#[cold]
+fn panicked(call: &str) -> Status {
+    log::error!("A host function panicked; the call failed");
+    failed(
+        call,
+        &Error::new(status::PANICKED, "the host function panicked"),
+    )
+}
+
+/// The threads the call may wait for may be the hanging ones.
+#[cold]
+fn reporting(call: &str) -> Status {
+    failed(
+        call,
+        &Error::new(
             status::WRONG_OWNER,
             "host functions are refused in a hang report",
-        ))
-    } else {
-        panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
-            log::error!("A host function panicked; the call failed");
-            Err(Error::new(status::PANICKED, "the host function panicked"))
-        })
-    };
-    match result {
-        Ok(()) => {
-            // `last_error` answers for the last call: NOT_FOUND after a success.
-            LAST_ERROR.with_borrow_mut(|last| {
-                last.0 = status::OK;
-                name_refusal(&mut last.2, call);
-            });
-            status::OK
-        }
-        Err(e) => {
-            LAST_ERROR.with_borrow_mut(|last| {
-                last.0 = e.code;
-                last.1.clear();
-                last.1.push_str(e.message());
-                name_refusal(&mut last.2, call);
-            });
-            e.code
-        }
-    }
+        ),
+    )
 }
 
 /// A `Str` parameter.

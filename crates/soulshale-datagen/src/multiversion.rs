@@ -321,7 +321,8 @@ fn step(
         o,
         "//! Minecraft {} (protocol {}) ↔ {} (protocol {}).\n\n\
          use super::{{Cb, Sb}};\n\
-         use crate::table::{{PacketTable, Remap}};\n\n\
+         use crate::table::{{PacketTable, Remap, unpack}};\n\
+         use std::sync::LazyLock;\n\n\
          /// Version name of the older side.\npub const ID: &str = {:?};\n\
          /// Protocol version of the older side.\npub const PROTOCOL: i32 = {};\n\
          /// Version name of the newer side.\npub const NEXT_ID: &str = {:?};\n\
@@ -357,11 +358,12 @@ fn step(
     let _ = writeln!(
         o,
         "/// Block state ids: newer state → older state (same block and property values, or the\n\
-         /// closest block), older → newer.\npub static BLOCK_STATE: Remap = Remap {{"
+         /// closest block), older → newer.\n\
+         pub static BLOCK_STATE: LazyLock<Remap> = LazyLock::new(|| Remap {{"
     );
-    write_ids(&mut o, "to_old", &states.0);
-    write_ids(&mut o, "to_new", &states.1);
-    o.push_str("};\n\n");
+    write_runs(&mut o, "to_old", &states.0);
+    write_runs(&mut o, "to_new", &states.1);
+    o.push_str("});\n\n");
     bed_block_entity(&mut o, old, new);
 
     // Synchronised registries the older version knows.
@@ -1037,6 +1039,26 @@ fn write_ids(o: &mut String, field: &str, ids: &[Option<usize>]) {
         o.push('\n');
     }
     o.push_str("    ],\n");
+}
+
+/// [`write_ids`] for a large table whose ids mostly count up: as runs (first id, count, step).
+fn write_runs(o: &mut String, field: &str, ids: &[Option<usize>]) {
+    let _ = writeln!(o, "    {field}: unpack(&[");
+    let mut rest = ids;
+    while let [first, tail @ ..] = rest {
+        let same = tail.iter().take_while(|id| *id == first).count();
+        let rising = first.map_or(0, |first| {
+            tail.iter()
+                .zip(first + 1..)
+                .take_while(|(id, next)| **id == Some(*next))
+                .count()
+        });
+        let count = 1 + same.max(rising);
+        let id = first.map_or_else(|| "u16::MAX".to_owned(), |id| id.to_string());
+        let _ = writeln!(o, "        ({id}, {count}, {}),", u8::from(rising > same));
+        rest = &ids[ids.len() - rest.len() + count..];
+    }
+    o.push_str("    ]),\n");
 }
 
 /// Maps by name: newer id → older id (with `fallback` for names the older version lacks) and

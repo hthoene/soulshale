@@ -69,6 +69,7 @@ mod callgrind;
 mod clean;
 mod clientparity;
 mod configdoc;
+mod copies;
 mod coverage;
 mod crate_map;
 mod data;
