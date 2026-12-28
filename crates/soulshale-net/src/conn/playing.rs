@@ -113,8 +113,13 @@ impl Conn {
         let end = self.play_packets(&tx, &session, client_info).await;
         // Said while `tx` lives: the world sees the end once it is dropped.
         match &end {
-            Err(End::Kick(reason)) => self.out.kicked(reason),
-            Err(End::Protocol(_) | End::Closed(Some(_))) => self.out.set_cut(Cut::Failed),
+            // The other kicks told the game themselves, which counts first.
+            Err(End::Kick(reason)) => self.out.set_cut(Cut::Flooded(reason.clone())),
+            Err(End::Protocol(_)) => {
+                self.out
+                    .set_cut(Cut::Unreadable(Box::new(invalid_packet())));
+            }
+            Err(End::Closed(Some(_))) => self.out.set_cut(Cut::Failed),
             _ => {}
         }
         end

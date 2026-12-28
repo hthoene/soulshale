@@ -174,6 +174,8 @@ impl PacketSink for NetSink {
             Some(Cut::Silent) => Ended::TimedOut,
             Some(Cut::Unanswered) => Ended::KeepAliveMissed,
             Some(Cut::Failed) => Ended::Failed,
+            Some(Cut::Unreadable(told)) => Ended::Unreadable(told),
+            Some(Cut::Flooded(told)) => Ended::Flooded(told),
             Some(Cut::Kicked(reason)) => Ended::Kicked(reason),
         }
     }

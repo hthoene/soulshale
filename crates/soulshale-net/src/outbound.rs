@@ -156,8 +156,12 @@ pub enum Cut {
     Silent,
     /// The client still sent, but did not answer the keepalive (Vanilla kicks it).
     Unanswered,
-    /// A packet could not be read, or reading from the socket failed.
+    /// Reading from the socket failed.
     Failed,
+    /// A packet could not be read; what the client is told.
+    Unreadable(Box<Component>),
+    /// The client sent too much; what it is told.
+    Flooded(Box<Component>),
     /// The server kicked the player for this reason ([`Outbound::kicked`]).
     Kicked(Box<Component>),
 }
