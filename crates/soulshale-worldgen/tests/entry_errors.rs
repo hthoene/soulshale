@@ -1,6 +1,5 @@
 //! An error in a registry entry names that entry, not only what uses it.
 
-#[allow(dead_code, reason = "shared by several test crates; each uses a part")]
 mod common;
 
 use soulshale_worldgen::{DimensionSpec, TerrainGenerator};
