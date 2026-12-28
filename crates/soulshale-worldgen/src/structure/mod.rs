@@ -327,10 +327,13 @@ impl ParsedStructures {
         let mut structures = Vec::new();
         if let Some(registry) = packs.registry(STRUCTURE_REGISTRY) {
             for (index, entry) in registry.entries().iter().enumerate() {
-                let json: Value = serde_json::from_str(entry.json.get())
-                    .map_err(|e| Error::new(format!("structure {}: {e}", entry.id)))?;
-                let structure = Structure::parse(entry.id.clone(), &json, &mut parser)
-                    .map_err(|e| Error::new(format!("structure {}: {e}", entry.id)))?;
+                let structure = serde_json::from_str::<Value>(entry.json.get())
+                    .map_err(Error::from)
+                    .and_then(|json| Structure::parse(entry.id.clone(), &json, &mut parser))
+                    .map_err(|e| {
+                        e.of_entry(STRUCTURE_REGISTRY, &entry.id)
+                            .within(format_args!("structure {}", entry.id))
+                    })?;
                 parser
                     .structure_ids
                     .insert(entry.id.clone(), StructureId(index as u32));
@@ -341,7 +344,7 @@ impl ParsedStructures {
             for entry in registry.entries() {
                 parser
                     .structure_set(&Value::String(entry.id.clone()))
-                    .map_err(|e| Error::new(format!("structure set {}: {e}", entry.id)))?;
+                    .map_err(|e| e.within(format_args!("structure set {}", entry.id)))?;
             }
         }
         let sets = parser
@@ -637,9 +640,10 @@ impl<'a> StructureParser<'a> {
                     .registry(STRUCTURE_SET_REGISTRY)
                     .and_then(|r| r.get(&name))
                     .ok_or_else(|| Error::new(format!("unknown structure set {name}")))?;
-                let definition: Value = serde_json::from_str(entry.json.get())
-                    .map_err(|e| Error::new(format!("{name}: {e}")))?;
-                let set = self.parse_set(name, &definition)?;
+                let set = serde_json::from_str::<Value>(entry.json.get())
+                    .map_err(Error::from)
+                    .and_then(|definition| self.parse_set(name.clone(), &definition))
+                    .map_err(|e| e.of_entry(STRUCTURE_SET_REGISTRY, &name))?;
                 self.sets[id.0 as usize] = Some(set);
             }
             return Ok(id);

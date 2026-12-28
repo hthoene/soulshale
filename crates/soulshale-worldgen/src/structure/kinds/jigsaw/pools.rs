@@ -330,11 +330,13 @@ impl PoolsBuilder {
             else {
                 continue;
             };
-            let json: Value = serde_json::from_str(entry.json.get())
-                .map_err(|e| Error::new(format!("template pool {name}: {e}")))?;
-            let pool = self
-                .parse_pool(&json, parser)
-                .map_err(|e| Error::new(format!("template pool {name}: {e}")))?;
+            let pool = serde_json::from_str::<Value>(entry.json.get())
+                .map_err(Error::from)
+                .and_then(|json| self.parse_pool(&json, parser))
+                .map_err(|e| {
+                    e.of_entry(TEMPLATE_POOL_REGISTRY, &name)
+                        .within(format_args!("template pool {name}"))
+                })?;
             self.slots[id.0 as usize].pool = Some(pool);
         }
         for id in &self.required {

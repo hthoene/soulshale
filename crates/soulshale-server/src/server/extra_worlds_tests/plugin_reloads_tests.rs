@@ -5,7 +5,8 @@ use std::sync::Mutex;
 
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{
-    ErrorCode, PackChange, PackProblem, abi, begin_check_packs, check_packs, reload_packs,
+    ErrorCode, PackChange, PackPlace, PackProblem, abi, begin_check_packs, check_packs,
+    reload_packs,
 };
 
 use super::failed_reloads::{
@@ -91,13 +92,27 @@ fn a_plugin_gets_the_result_of_its_reload() {
     assert!(problem.fails_reload());
     assert_eq!(problem.id, "trial:broken");
 
+    let place = PackPlace::Before("file/old");
+    let (_, failed, _, now) = result(PackChange::EnableAt("file/good", place));
+    assert!(failed, "the broken pack is a new one");
+    assert_eq!(now, ["file/old", "file/good"]);
+
     // A pack that never loaded is a new one again.
     fs::remove_dir_all(packs.join("broken")).unwrap();
     let (_, failed, _, now) = result(PackChange::Disable("file/good"));
     assert!(!failed);
     assert_eq!(now, ["file/old"]);
+    let (_, failed, _, now) = result(PackChange::EnableAt("file/good", place));
+    assert!(!failed);
+    assert_eq!(now, ["file/good", "file/old"]);
+    let (_, failed, _, now) = result(PackChange::Disable("file/good"));
+    assert!(!failed);
+    assert_eq!(now, ["file/old"]);
     let refused = |change| reload_packs(change).unwrap_err().code();
     assert_eq!(refused(PackChange::Enable("file/no")), ErrorCode::NotFound);
+    let place = PackPlace::After("file/good");
+    let change = PackChange::EnableAt("file/old", place);
+    assert_eq!(refused(change), ErrorCode::InvalidArgument);
     let file = PackChange::EnableFile(&packs);
     assert_eq!(refused(file), ErrorCode::InvalidArgument);
 
@@ -144,10 +159,14 @@ fn a_check_finds_what_fails_and_changes_nothing() {
     let noise = br#"{"type": "minecraft:overworld", "generator": {"type": "minecraft:noise",
         "settings": "trial:none", "biome_source": {"type": "minecraft:fixed",
         "biome": "minecraft:plains"}}}"#;
-    let files: [(&str, &[u8]); 4] = [
+    let files: [(&str, &[u8]); 5] = [
         BROKEN,
         ("data/trial/recipe/broken.json", b"{"),
         ("data/trial/worldgen/biome/broken.json", b"{"),
+        (
+            "data/trial/worldgen/biome/aisle.json",
+            br#"{"temperature": "warm"}"#,
+        ),
         ("data/trial/dimension/cave.json", noise),
     ];
     let switched = dir.join("used.zip");
@@ -185,6 +204,24 @@ fn a_check_finds_what_fails_and_changes_nothing() {
     let biome = of("trial:broken", "minecraft:worldgen/biome");
     assert!(biome.fails_start() && !biome.fails_reload());
     assert_eq!(biome.file, "data/trial/worldgen/biome/broken.json");
+    let aisle = of("trial:aisle", "minecraft:worldgen/biome");
+    assert!(aisle.fails_start() && !aisle.fails_reload());
+    let place = (&*aisle.pack, &*aisle.file);
+    assert_eq!(
+        place,
+        ("file/used.zip", "data/trial/worldgen/biome/aisle.json")
+    );
+    let named = |p: &&PackProblem| p.message.contains("temperature");
+    assert_eq!(problems.iter().filter(named).count(), 1, "{problems:?}");
+    // Not one for each dimension, but the one that is broken itself.
+    let dimensions = problems
+        .iter()
+        .filter(|p| p.registry == "minecraft:dimension");
+    let dimensions: Vec<_> = dimensions.map(|p| (&*p.id, &*p.file)).collect();
+    assert_eq!(
+        dimensions,
+        [("trial:cave", "data/trial/dimension/cave.json")]
+    );
     assert!(of("trial:cave", "minecraft:dimension").fails_start());
     let recipe = of("trial:broken", "minecraft:recipe");
     assert!(recipe.fails_reload() && recipe.message.starts_with("EOF"));

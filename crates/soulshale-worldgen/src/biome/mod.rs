@@ -63,11 +63,13 @@ impl BiomeData {
         json: &Value,
         packs: &LoadedPacks,
     ) -> Result<Self, Error> {
-        let err = |what: &str| Error::new(format!("biome {name}: {what}"));
+        let err = |what: &str| Error::new(what);
         let float = |field: &str| {
-            json.get(field)
-                .and_then(climate::json_f32)
-                .ok_or_else(|| err(&format!("{field} missing")))
+            let value = json
+                .get(field)
+                .ok_or_else(|| err(&format!("{field} missing")))?;
+            climate::json_f32(value)
+                .ok_or_else(|| err(&format!("{field} is not a number: {value}")))
         };
         let temperature = float("temperature")?;
         let downfall = float("downfall")?;
@@ -86,8 +88,7 @@ impl BiomeData {
         let carvers = carver_list(
             json.get("carvers").ok_or_else(|| err("carvers missing"))?,
             packs,
-        )
-        .map_err(|e| err(&e.to_string()))?;
+        )?;
         Ok(Self {
             name: name.to_owned(),
             id,
@@ -99,6 +100,11 @@ impl BiomeData {
         })
     }
 
+    /// `error` as one of this biome's entry.
+    pub(crate) fn error(&self, error: Error) -> Error {
+        entry_error(&self.name, error)
+    }
+
     /// `features`: the placed features of each decoration step (lists of ids, a tag or inline
     /// features), read from the biome's entry in `packs`. Only the feature set is built from
     /// them, once per generator: kept with the biomes they would hold about 0.4 MiB per
@@ -108,13 +114,20 @@ impl BiomeData {
             .registry(BIOME_REGISTRY)
             .and_then(|registry| registry.get(&self.name))
             .ok_or_else(|| Error::new(format!("biome {}: no registry entry", self.name)))?;
-        let mut json: Value = serde_json::from_str(entry.json.get())
-            .map_err(|e| Error::new(format!("biome {}: {e}", self.name)))?;
+        let mut json: Value =
+            serde_json::from_str(entry.json.get()).map_err(|e| self.error(e.into()))?;
         Ok(match json.get_mut("features").map(Value::take) {
             Some(Value::Array(steps)) => steps,
             _ => Vec::new(),
         })
     }
+}
+
+/// `error` as one of the entry of the biome `name`.
+fn entry_error(name: &str, error: Error) -> Error {
+    error
+        .of_entry(BIOME_REGISTRY, name)
+        .within(format_args!("biome {name}"))
 }
 
 /// A carver holder set: an id, a `#tag` or a list of ids.
@@ -159,9 +172,10 @@ impl BiomeRegistry {
             .map(|(index, entry)| {
                 let id = BiomeId::try_from(index)
                     .map_err(|_| Error::new("too many biomes for a biome id"))?;
-                let json: Value = serde_json::from_str(entry.json.get())
-                    .map_err(|e| Error::new(format!("biome {}: {e}", entry.id)))?;
-                BiomeData::from_json(&entry.id, id, &json, packs)
+                serde_json::from_str::<Value>(entry.json.get())
+                    .map_err(Error::from)
+                    .and_then(|json| BiomeData::from_json(&entry.id, id, &json, packs))
+                    .map_err(|e| entry_error(&entry.id, e))
             })
             .collect::<Result<_, _>>()?;
         Ok(Self { biomes })

@@ -384,8 +384,12 @@ pub type PackProblems = Box<
 pub enum PackSelection<'a> {
     /// Those a change of the selected packs selects.
     Of(soulshale_command_exec::packs::PackChange<'a>),
-    /// The selected packs with the folder or zip file at this path.
-    WithFile(&'a std::path::Path),
+    /// The selected packs with the folder or zip file at this path, at a place or where it goes by
+    /// default.
+    WithFile(
+        &'a std::path::Path,
+        Option<soulshale_command_exec::packs::PackPlace<'a>>,
+    ),
 }
 
 /// A scheduled restart ([`PluginFrame::planned_restart`]).

@@ -177,8 +177,13 @@ impl<'a> DensityParser<'a> {
             .packs
             .entry_json(DENSITY_FUNCTION_REGISTRY, &id)
             .ok_or_else(|| err(format!("unknown density function {id}")))?;
-        let json: Value = serde_json::from_str(entry).map_err(|e| err(format!("{id}: {e}")))?;
-        let value = self.nested(|p| p.parse(&json));
+        let value = serde_json::from_str::<Value>(entry)
+            .map_err(Error::from)
+            .and_then(|json| self.nested(|p| p.parse(&json)))
+            .map_err(|e| {
+                e.of_entry(DENSITY_FUNCTION_REGISTRY, &id)
+                    .within(format_args!("density function {id}"))
+            });
         self.in_progress.remove(&id);
         let function = DensityFunction::new(Kind::Reference(Arc::new(Holder {
             id: id.as_str().into(),
@@ -211,10 +216,16 @@ impl<'a> DensityParser<'a> {
             .packs
             .entry_json(NOISE_REGISTRY, &id)
             .ok_or_else(|| err(format!("unknown noise {id}")))?;
-        let json: Value = serde_json::from_str(entry).map_err(|e| err(format!("{id}: {e}")))?;
+        let params = serde_json::from_str::<Value>(entry)
+            .map_err(Error::from)
+            .and_then(|json| NormalNoise::from_json(&json))
+            .map_err(|e| {
+                e.of_entry(NOISE_REGISTRY, &id)
+                    .within(format_args!("noise {id}"))
+            })?;
         let noise = NoiseRef {
             id: id.as_str().into(),
-            params: Arc::new(NormalNoise::from_json(&json)?),
+            params: Arc::new(params),
         };
         self.noises.insert(id, noise.clone());
         Ok(noise)

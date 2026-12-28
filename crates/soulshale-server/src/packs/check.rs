@@ -61,6 +61,10 @@ pub(crate) fn refused(why: &Refused) -> Error {
             "the data pack needs features the world does not have: {missing}"
         )),
         Refused::FeaturePack => Error::invalid("a feature pack cannot be disabled"),
+        Refused::Beside(id) => Error::invalid(format!(
+            "the data pack {id} is not enabled, so no other one can be put beside it"
+        )),
+        Refused::BesideItself => Error::invalid("a data pack cannot be put beside itself"),
         Refused::TooMany => Error::new(
             soulshale_abi::status::LIMIT,
             "4 reloads of the data packs have not ended yet",
@@ -136,16 +140,16 @@ fn select(frame: &Frame, selection: PackSelection<'_>) -> ApiResult<(Vec<Pack>, 
     let added;
     let change = match selection {
         PackSelection::Of(change) => change,
-        PackSelection::WithFile(path) => {
+        PackSelection::WithFile(path, place) => {
             added = repo.add_path(path).map_err(Error::not_found)?;
-            PackChange::Enable(&added)
+            PackChange::Enable(&added, place)
         }
     };
     let chosen = choose(&repo, &disabled, &data_packs.features, change);
     let (ids, named) = match (chosen, change) {
         (Ok(ids), _) => (ids, None),
         // A reload with this one is refused.
-        (Err(Refused::Unusable(_)), PackChange::Enable(id) | PackChange::Disable(id)) => {
+        (Err(Refused::Unusable(_)), PackChange::Enable(id, _) | PackChange::Disable(id)) => {
             let others = choose(&repo, &disabled, &data_packs.features, PackChange::Reload);
             (others.map_err(|e| refused(&e))?, Some(id))
         }
@@ -249,7 +253,8 @@ fn adds_start_data((pack, opened): (&Pack, &soulshale_datapack::OpenedPack)) -> 
 }
 
 /// What a start finds in the packs: broken registry entries, errors of the game data that is made
-/// of them, and the first error of each dimension.
+/// of them, and the first error of each dimension: that of the entry the mistake is in, once for all
+/// dimensions that use it, else that of the dimension.
 fn start_problems(
     frame: &Arc<Frame>,
     settings: &CheckSettings,
@@ -278,39 +283,50 @@ fn start_problems(
         settings,
         (server_dir, level_dir),
         packs,
-        |dimension, error| {
+        |(registry, id), error| {
+            let known =
+                |p: &PackProblem| p.effect & FAILS != 0 && p.registry == registry && p.id == id;
+            if problems.iter().any(known) {
+                return;
+            }
             // The machine's paths are nobody's business.
             let message = if server_dir.is_absolute() {
                 error.replace(&format!("{}/", server_dir.display()), "")
             } else {
-                error
+                error.to_owned()
             };
-            problems.push(PackProblem {
-                registry: registry::DIMENSION.to_owned(),
-                id: dimension.to_owned(),
-                ..PackProblem::new(FAILS, message)
-            });
+            problems.push(opened.problem(FAILS, (registry, id), None, &message));
         },
     );
     problems
 }
 
 /// Makes the generator of each dimension the start opens, one after the other; `failed` gets the
-/// first error of each (no dimension: of the settings of all).
+/// first error of each with the registry and id of the entry it is in: the dimension itself (without
+/// an id: the settings of all) or what it uses.
 fn dimensions(
     settings: &CheckSettings,
     (server_dir, level_dir): (&Path, &Path),
     mut packs: LoadedPacks,
-    mut failed: impl FnMut(&str, String),
+    mut failed: impl FnMut((&str, &str), &str),
 ) {
+    let all = (registry::DIMENSION, "");
     let world_gen = match WorldGen::load(level_dir) {
         Ok(saved) => saved.unwrap_or_else(WorldGen::empty),
-        Err(e) => return failed("", e.to_string()),
+        Err(e) => return failed(all, &e.to_string()),
     };
     let mut world_gen = world_gen.bake(Some(&packs));
+    let mut broken = false;
+    for (dimension, error) in world_gen.broken_types() {
+        broken = true;
+        failed((registry::DIMENSION, dimension), &error);
+    }
+    if broken {
+        return;
+    }
     let stored = crate::world_format::stored_dir(&settings.config, server_dir);
     if let Err(e) = world_gen.name_types(Some(&mut packs), stored) {
-        return failed("", e.to_string());
+        return failed(all, &e.to_string());
     }
     let closed = soulshale_config::closed_dimensions(server_dir);
     let packs = Arc::new(packs);
@@ -332,11 +348,26 @@ fn dimensions(
             continue;
         }
         let dir = soulshale_storage::dimension_dir(level_dir, dimension);
-        let made = world_info(Some(&packs), dir, dimension, kind, 0)
-            .map_err(|e| e.to_string())
-            .and_then(|world| generators.check(&world));
-        if let Err(e) = made {
-            failed(dimension, e);
+        let world = match world_info(Some(&packs), dir, dimension, kind, 0) {
+            Ok(world) => world,
+            Err(e) => {
+                let e = e.to_string();
+                let types = packs.registry(registry::DIMENSION_TYPE);
+                if types.is_some_and(|types| types.get(kind).is_some()) {
+                    // Only the type itself can be wrong then.
+                    let e = e.trim_start_matches(&format!("{dimension}: "));
+                    failed((registry::DIMENSION_TYPE, kind), e);
+                } else {
+                    failed((registry::DIMENSION, dimension), &e);
+                }
+                continue;
+            }
+        };
+        if let Err(e) = generators.check(&world) {
+            match e.entry() {
+                Some(e) => failed((e.registry, &e.id), &e.message),
+                None => failed((registry::DIMENSION, dimension), &e.to_string()),
+            }
         }
     }
 }

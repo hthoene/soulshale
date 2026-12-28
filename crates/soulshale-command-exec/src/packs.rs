@@ -98,10 +98,19 @@ impl Reload {
 pub enum PackChange<'a> {
     /// The selected packs.
     Reload,
-    /// And this one.
-    Enable(&'a str),
+    /// And this one, at a place or where it goes by default.
+    Enable(&'a str, Option<PackPlace<'a>>),
     /// Without this one.
     Disable(&'a str),
+}
+
+/// A place in the load order (`/datapack enable <name> before|after <existing>`).
+#[derive(Clone, Copy, Debug)]
+pub enum PackPlace<'a> {
+    /// Right before this pack.
+    Before(&'a str),
+    /// Right after this pack.
+    After(&'a str),
 }
 
 /// Why a [`PackChange`] is refused.
@@ -115,6 +124,10 @@ pub enum Refused {
     Features(String),
     /// Feature packs cannot be disabled.
     FeaturePack,
+    /// The pack that names its place is not selected.
+    Beside(String),
+    /// Its place is beside itself.
+    BesideItself,
     /// [`MAX_RELOADS`] reloads have not ended.
     TooMany,
 }
@@ -150,13 +163,17 @@ pub fn choose(
     let mut selected = with_new_packs(repo, disabled);
     match change {
         PackChange::Reload => {}
-        PackChange::Enable(id) => {
+        PackChange::Enable(id, place) => {
             let pack = find(id)?;
             if !repository::features_allowed(&pack.features, features) {
                 let missing = repository::missing_features(features, &pack.features);
                 return Err(Refused::Features(missing));
             }
-            if !selected.iter().any(|s| s == id) {
+            if let Some(place) = place {
+                // Also one that is selected: a new pack just was, at the default place.
+                selected.retain(|s| s != id);
+                selected.insert(index_of(place, id, &selected)?, id.to_owned());
+            } else if !selected.iter().any(|s| s == id) {
                 selected.insert(default_place(pack, &selected), id.to_owned());
             }
         }
@@ -168,6 +185,20 @@ pub fn choose(
         }
     }
     Ok(selected)
+}
+
+/// Where `place` of the pack `id` is in `selected`, which does not have it.
+fn index_of(place: PackPlace<'_>, id: &str, selected: &[String]) -> Result<usize, Refused> {
+    let (PackPlace::Before(other) | PackPlace::After(other)) = place;
+    if other == id {
+        return Err(Refused::BesideItself);
+    }
+    let index = (selected.iter().position(|s| s == other))
+        .ok_or_else(|| Refused::Beside(other.to_owned()))?;
+    Ok(match place {
+        PackPlace::Before(_) => index,
+        PackPlace::After(_) => index.saturating_add(1),
+    })
 }
 
 /// Whether `pack` is a feature pack, which stays selected.
@@ -527,5 +558,53 @@ impl Drop for PackCheck {
     fn drop(&mut self) {
         let _ = soulshale_platform::fs::remove_dir_all(&self.folder);
         self.checking.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pack_goes_to_its_place() {
+        let name = format!("soulshale-pack-place-{}", soulshale_platform::process::id());
+        let folder = soulshale_platform::env::temp_dir().join(name);
+        let format = soulshale_data::version::DATA_PACK_VERSION.0;
+        for pack in ["a", "b", "c", "off"] {
+            let dir = folder.join(pack);
+            soulshale_platform::fs::create_dir_all(dir.join("data")).unwrap();
+            let meta = format!(
+                r#"{{"pack": {{"description": "", "min_format": {format}, "max_format": {format}}}}}"#
+            );
+            soulshale_platform::fs::write(dir.join("pack.mcmeta"), meta).unwrap();
+        }
+        let mut repo = PackRepository::new(None, folder.clone());
+        repo.reload();
+        repo.set_selected(&["file/a".to_owned(), "file/b".to_owned()]);
+        let _ = soulshale_platform::fs::remove_dir_all(&folder);
+        let off = ["file/off".to_owned()];
+        let enable = |id, place| {
+            let change = PackChange::Enable(id, place);
+            choose(&repo, &off, &[], change).map(|ids| ids.join(" ").replace("file/", ""))
+        };
+        let ok = |order: &str| Ok(order.to_owned());
+        assert_eq!(enable("file/off", None), ok("a b c off"));
+        let before = |id| Some(PackPlace::Before(id));
+        let after = |id| Some(PackPlace::After(id));
+        assert_eq!(enable("file/off", before("file/a")), ok("off a b c"));
+        assert_eq!(enable("file/off", after("file/a")), ok("a off b c"));
+        // `c` is new, so it is selected either way; `a` moves.
+        assert_eq!(enable("file/c", before("file/b")), ok("a c b"));
+        assert_eq!(enable("file/a", after("file/b")), ok("b a c"));
+
+        let refused = Err(Refused::Beside("file/off".to_owned()));
+        assert_eq!(enable("file/a", before("file/off")), refused);
+        assert_eq!(enable("file/a", after("file/off")), refused);
+        let unknown = Err(Refused::Beside("file/no".to_owned()));
+        assert_eq!(enable("file/a", after("file/no")), unknown);
+        assert_eq!(
+            enable("file/a", after("file/a")),
+            Err(Refused::BesideItself)
+        );
     }
 }

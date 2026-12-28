@@ -61,23 +61,11 @@ mod random;
 #[path = "src/volume.rs"]
 mod volume;
 
-/// The crate's `Error`, as the included modules use it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Error(String);
+#[allow(dead_code, reason = "the build script uses only part of this module")]
+#[path = "src/error.rs"]
+mod error;
 
-impl Error {
-    fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Error {}
+use error::Error;
 
 use density::{CompileContext, DensityCompiler, DensityParser, DensityRegistries, FnId, kernel};
 use noise::{Noise, NormalNoise};
@@ -88,6 +76,7 @@ const WORLDGEN_PACK: &str = "worldgen-pack";
 /// The sources the included modules come from.
 const SOURCES: &[&str] = &[
     "src/density",
+    "src/error.rs",
     "src/interval.rs",
     "src/mth.rs",
     "src/noise",

@@ -19,21 +19,44 @@ pub enum PackChange<'a> {
     Reload,
     /// With the pack of this id (`file/my-pack`) too.
     Enable(&'a str),
+    /// As `Enable`, at a place in the load order. A pack that is enabled already moves there.
+    EnableAt(&'a str, PackPlace<'a>),
     /// Without the pack of this id.
     Disable(&'a str),
     /// [`check_packs`] and [`begin_check_packs`] only: with the folder or zip file at this path, as if it were in the
     /// world's `datapacks` folder. One there with the same file name is not used.
     EnableFile(&'a Path),
+    /// As `EnableFile`, at a place in the load order.
+    EnableFileAt(&'a Path, PackPlace<'a>),
+}
+
+/// A place in the load order of the data packs, beside the enabled pack of this id. Of two packs
+/// with the same file, the later one counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackPlace<'a> {
+    /// Right before it, as `/datapack enable <name> before <existing>`.
+    Before(&'a str),
+    /// Right after it.
+    After(&'a str),
 }
 
 impl PackChange<'_> {
     /// Hands the record of the change to `call`.
     fn with<R>(self, call: impl FnOnce(&data::PackChange) -> Result<R>) -> Result<R> {
+        let place = match self {
+            PackChange::EnableAt(_, place) | PackChange::EnableFileAt(_, place) => Some(place),
+            _ => None,
+        };
+        let (place, beside) = match place {
+            None => (0, ""),
+            Some(PackPlace::Before(id)) => (pack_flag::BEFORE, id),
+            Some(PackPlace::After(id)) => (pack_flag::AFTER, id),
+        };
         let (action, flags, pack) = match self {
             PackChange::Reload => (pack_action::RELOAD, 0, ""),
-            PackChange::Enable(id) => (pack_action::ENABLE, 0, id),
+            PackChange::Enable(id) | PackChange::EnableAt(id, _) => (pack_action::ENABLE, 0, id),
             PackChange::Disable(id) => (pack_action::DISABLE, 0, id),
-            PackChange::EnableFile(path) => {
+            PackChange::EnableFile(path) | PackChange::EnableFileAt(path, _) => {
                 let path = path.to_str().ok_or_else(|| {
                     Error::new(ErrorCode::InvalidArgument, "the path is not valid UTF-8")
                 })?;
@@ -43,8 +66,9 @@ impl PackChange<'_> {
         call(&data::PackChange {
             size: abi::size_of::<data::PackChange>(),
             action,
-            flags,
+            flags: flags | place,
             pack: Str::new(pack),
+            beside: Str::new(beside),
         })
     }
 }
@@ -104,13 +128,13 @@ impl PackProblem {
 /// data only a start reads, and memory for a second set of game data. Call it in
 /// [`scheduler::run_concurrent`](crate::scheduler::run_concurrent) or on a thread of the plugin; it
 /// refuses to run in an event or a command ([`ErrorCode::WrongOwner`]): [`begin_check_packs`] does not
-/// wait. WebAssembly plugins have only that one. For each dimension only the first mistake of its generator is
-/// found: fix it, then check again.
+/// wait. WebAssembly plugins have only that one. For each dimension only the first mistake of its
+/// generator is found, and named once with the file it is in: fix it, then check again.
 ///
 /// # Errors
 /// [`ErrorCode::NotFound`] for an unknown pack, [`ErrorCode::InvalidArgument`] for a pack that needs
-/// features the world lacks or a feature pack to disable, [`ErrorCode::Limit`] while another check
-/// runs.
+/// features the world lacks, a feature pack to disable or a [`PackPlace`] beside a pack that is not
+/// enabled, [`ErrorCode::Limit`] while another check runs.
 pub fn check_packs(change: PackChange<'_>) -> Result<Vec<PackProblem>> {
     let mut out = Vec::new();
     change.with(|change| {
@@ -187,7 +211,8 @@ unsafe extern "C" fn run_done(
 ///
 /// # Errors
 /// [`ErrorCode::NotFound`] for an unknown or unusable pack, [`ErrorCode::InvalidArgument`] for a pack
-/// that needs features the world lacks, a feature pack to disable or [`PackChange::EnableFile`],
+/// that needs features the world lacks, a feature pack to disable, a [`PackPlace`] beside a pack that
+/// is not enabled, [`PackChange::EnableFile`] or [`PackChange::EnableFileAt`],
 /// [`ErrorCode::Denied`] while `commands.blocked` has the command that does the same,
 /// [`ErrorCode::Limit`] while 4 reloads have not ended: try again after the next event.
 pub fn reload_packs(change: PackChange<'_>) -> Result<u64> {

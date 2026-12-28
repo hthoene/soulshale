@@ -101,6 +101,16 @@ fn boolean(json: &Value, name: &str) -> Result<bool, Error> {
         .ok_or_else(|| Error::new(format!("noise settings: {name} is not a boolean")))
 }
 
+/// `error` as one of the `worldgen/noise_settings` entry `id`; empty for inline settings.
+pub(crate) fn entry_error(id: &str, error: Error) -> Error {
+    if id.is_empty() {
+        return error;
+    }
+    error
+        .of_entry(names::registry::WORLDGEN_NOISE_SETTINGS, id)
+        .within(format_args!("noise settings {id}"))
+}
+
 impl NoiseGeneratorSettings {
     /// The `worldgen/noise_settings` entry `id` of `packs`.
     pub fn load(packs: &LoadedPacks, id: &str) -> Result<Self, Error> {
@@ -108,9 +118,10 @@ impl NoiseGeneratorSettings {
             .registry(names::registry::WORLDGEN_NOISE_SETTINGS)
             .and_then(|r| r.get(id))
             .ok_or_else(|| Error::new(format!("unknown noise settings {id}")))?;
-        let json: Value = serde_json::from_str(entry.json.get())
-            .map_err(|e| Error::new(format!("noise settings {id}: {e}")))?;
-        Self::from_json(&json, &mut DensityParser::new(packs))
+        serde_json::from_str(entry.json.get())
+            .map_err(Error::from)
+            .and_then(|json| Self::from_json(&json, &mut DensityParser::new(packs)))
+            .map_err(|e| entry_error(id, e))
     }
 
     /// The settings a generator's `settings` field holds (`NoiseGeneratorSettings.CODEC`, a

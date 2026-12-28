@@ -1401,6 +1401,7 @@ static void conf_fill_PackChange(ConfCall *c, SoulPackChange *r) {
     r->action = (uint32_t)conf_uint(c, sizeof(uint32_t));
     r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
     r->pack = conf_str(c);
+    r->beside = conf_str(c);
 }
 static void conf_fill_PackCheckSpec(ConfCall *c, SoulPackCheckSpec *r) {
     memset(r, 0, sizeof *r);

@@ -27,7 +27,8 @@ decl! {
             /// disabled.
             RELOAD = 0,
             /// `RELOAD`, and selects the pack too, at the place it has by default. One that is
-            /// selected stays where it is.
+            /// selected stays where it is. With [`pack_flag::BEFORE`] or [`pack_flag::AFTER`] it
+            /// goes to that place, also one that is selected.
             ENABLE = 1,
             /// `RELOAD` without the pack.
             DISABLE = 2,
@@ -38,6 +39,12 @@ decl! {
             /// `begin_check_packs`, with `ENABLE`. The pack is checked as if it were in the world's `datapacks` folder; one
             /// there with the same file name is not used.
             PATH = 1,
+            /// Only with `ENABLE`: the pack goes right before the pack `beside` in the load order,
+            /// as with `/datapack enable <name> before <existing>`. Of two packs with the same
+            /// file, the later one counts.
+            BEFORE = 2,
+            /// As `BEFORE`, but right after it.
+            AFTER = 4,
         }
         /// Since 1.14. Bits: what a [`PackProblem`] leads to.
         pub mod pack_effect: u32 {
@@ -344,6 +351,9 @@ decl! {
             pub flags: u32,
             /// The id of the pack as `data_packs` names it (`file/my-pack`); empty for `RELOAD`.
             pub pack: Str,
+            /// The id of the pack [`pack_flag::BEFORE`] and [`pack_flag::AFTER`] mean; empty
+            /// without them. It must be selected, or new in the folder.
+            pub beside: Str,
         }
         /// Since 1.14. Something wrong in the data packs. Without paths of the machine.
         pub struct PackProblem {
@@ -585,8 +595,10 @@ interface! {
         /// says how many more there are.
         ///
         /// A mistake can cause others: an entry that names a broken one is listed too. For each
-        /// dimension only the first error of its generator is found; the problem has the
-        /// dimension as `id` and names no file. Fix it, then check again.
+        /// dimension only the first error of its generator is found. The problem is about the
+        /// entry with the mistake, such as a biome or a density function, once for all dimensions
+        /// that use it; one of the dimension itself has the dimension as `id`. Fix it, then
+        /// check again.
         ///
         /// Not found: what plugins' generators and `modify_registry` make of the packs, which
         /// both run only at a start; mistakes, other than broken JSON, in what the start reads
@@ -602,8 +614,8 @@ interface! {
         ///
         /// [`status::NOT_FOUND`]: no such pack; one whose `pack.mcmeta` is missing or broken is
         /// a problem of the list instead. [`status::INVALID_ARGUMENT`]: an unknown action or
-        /// flag, a `pack` with `RELOAD`, a pack that needs features the world lacks, or a
-        /// feature pack to disable. [`status::WRONG_PHASE`]: the server is not running.
+        /// flag, a `pack` with `RELOAD`, a pack that needs features the world lacks, a feature
+        /// pack to disable, or a pack `beside` that is not selected. [`status::WRONG_PHASE`]: the server is not running.
         fn check_packs(plugin: PluginId, change: In<PackChange>) -> Each<PackProblem> [global];
         /// Since 1.14. Starts a reload of the data packs with `change` and writes its number. It
         /// loads beside the ticks. `RESOURCES_RELOAD_FINISH` with that number tells whether the

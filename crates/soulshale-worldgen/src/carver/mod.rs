@@ -594,10 +594,13 @@ impl CarverRegistry {
         let mut registry = Self::default();
         if let Some(entries) = packs.registry(names::registry::WORLDGEN_CARVER) {
             for entry in entries.entries() {
-                let json: Value = serde_json::from_str(entry.json.get())
-                    .map_err(|e| Error::new(format!("carver {}: {e}", entry.id)))?;
-                let carver = WorldCarver::from_json(&json)
-                    .map_err(|e| Error::new(format!("carver {}: {e}", entry.id)))?;
+                let carver = serde_json::from_str::<Value>(entry.json.get())
+                    .map_err(Error::from)
+                    .and_then(|json| WorldCarver::from_json(&json))
+                    .map_err(|e| {
+                        e.of_entry(names::registry::WORLDGEN_CARVER, &entry.id)
+                            .within(format_args!("carver {}", entry.id))
+                    })?;
                 registry.insert(entry.id.clone(), carver);
             }
         }
