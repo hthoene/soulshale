@@ -421,6 +421,7 @@ impl WorldPlayers {
                 leave_reason::KICKED
             }
             (Leave::Disconnected, Ended::TimedOut) => leave_reason::TIMED_OUT,
+            (Leave::Disconnected, Ended::Failed) => leave_reason::ERRONEOUS_STATE,
             _ => leave_reason::DISCONNECTED,
         };
         match how {
@@ -433,7 +434,7 @@ impl WorldPlayers {
                 "{} lost connection: {}",
                 style::console(style::NAME, &name),
                 match ended {
-                    Ended::Closed => "Disconnected",
+                    Ended::Closed | Ended::Failed => "Disconnected",
                     Ended::TimedOut | Ended::KeepAliveMissed => "Timed out",
                 }
             ),

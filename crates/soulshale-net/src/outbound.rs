@@ -144,17 +144,19 @@ pub struct Outbound {
 struct Cause {
     /// [`Outbound::close_cause`].
     text: OnceLock<String>,
-    /// [`Outbound::timed_out`].
-    timed_out: OnceLock<TimedOut>,
+    /// [`Outbound::cut`].
+    cut: OnceLock<Cut>,
 }
 
-/// How a player in play timed out.
+/// How the connection of a player in play ended without the client or the world closing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimedOut {
+pub enum Cut {
     /// Nothing came from the client any more (Vanilla's read timeout).
     Silent,
     /// The client still sent, but did not answer the keepalive (Vanilla kicks it).
     Unanswered,
+    /// A packet could not be read, or reading from the socket failed.
+    Failed,
 }
 
 /// The writer's side of [`Outbound::flush`].
@@ -486,13 +488,13 @@ impl Outbound {
         self.cause.text.get().map(String::as_str)
     }
 
-    /// Whether and how the connection timed out in play. Known before the world sees it closed.
-    pub fn timed_out(&self) -> Option<TimedOut> {
-        self.cause.timed_out.get().copied()
+    /// Whether and how the connection was cut in play. Known before the world sees it closed.
+    pub fn cut(&self) -> Option<Cut> {
+        self.cause.cut.get().copied()
     }
 
-    pub(crate) fn set_timed_out(&self, how: TimedOut) {
-        let _ = self.cause.timed_out.set(how);
+    pub(crate) fn set_cut(&self, how: Cut) {
+        let _ = self.cause.cut.set(how);
     }
 }
 

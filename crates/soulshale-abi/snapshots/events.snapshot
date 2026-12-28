@@ -392,6 +392,7 @@ const chat_side::AFTER: u32 = 1
 const leave_reason::DISCONNECTED: u32 = 0
 const leave_reason::KICKED: u32 = 1
 const leave_reason::TIMED_OUT: u32 = 2
+const leave_reason::ERRONEOUS_STATE: u32 = 3
 const level_fate::WITH_INVENTORY: u32 = 0
 const level_fate::KEEP: u32 = 1
 const level_fate::RESET: u32 = 2
