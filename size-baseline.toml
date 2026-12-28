@@ -7,7 +7,7 @@
 # (xtask/src/copies.rs).
 
 [release-fast]
-"x86_64-unknown-linux-gnu" = 81437784
+"x86_64-unknown-linux-gnu" = 85164056
 
 [release]
 "linux-aarch64/soulshale" = 41327640
@@ -23,12 +23,12 @@
 
 [copies]
 "<soulshale_game::contact_inside::Run>::segment" = 166590
-"<soulshale_protocol::text::Component as core::clone::Clone>::clone" = 108878
+"<soulshale_protocol::text::Component as core::clone::Clone>::clone" = 106402
 "<soulshale_world::entity::sections::SectionIndex>::for_each_intersecting" = 315645
-"<soulshale_world::entity::sections::SectionIndex>::for_each_intersecting::{closure#0}" = 152782
+"<soulshale_world::entity::sections::SectionIndex>::for_each_intersecting::{closure#0}" = 154788
 "<soulshale_world::entity::sections::SectionIndex>::for_each_near" = 100527
 "soulshale_chunk::bits::pack" = 221579
-"soulshale_plugin_host::api::generate::run" = 535347
-"soulshale_plugin_host::api::global" = 150188
-"soulshale_protocol::value::decode_as" = 81908
-"soulshale_protocol::value::encode_as" = 198496
+"soulshale_plugin_host::api::generate::run" = 595085
+"soulshale_plugin_host::api::global" = 164340
+"soulshale_protocol::value::decode_as" = 81815
+"soulshale_protocol::value::encode_as" = 198807

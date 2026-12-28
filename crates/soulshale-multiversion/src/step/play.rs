@@ -10,6 +10,7 @@ use crate::common;
 use crate::generated::Cb;
 use crate::io;
 use crate::legacy::{self, V1_20_2, V1_20_5};
+use crate::table::Remap;
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_str, write_varint, write_varlong};
 
@@ -689,7 +690,8 @@ impl Cx<'_, '_> {
         };
         let biome_kind = self.regs.biome_kind();
         let biome_map = self.regs.biome_map();
-        let block_map = |id| self.block_state(id);
+        let states: &Remap = self.t.block_state;
+        let block_map = |id| states.older(id).unwrap_or(0);
         while r.remaining() > 0 {
             if !biomes_only {
                 io::bytes(&mut r, out, 2)?;

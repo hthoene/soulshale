@@ -72,7 +72,8 @@ pub(crate) fn unpack(runs: &[Run]) -> &'static [u16] {
             (0..count).map(move |i| first.wrapping_add(i.wrapping_mul(step)))
         })
         .collect();
-    Vec::leak(ids)
+    // Boxed first: without the room the vector grew by.
+    Box::leak(ids.into_boxed_slice())
 }
 
 pub(crate) fn lookup(table: &[u16], id: i32) -> Option<i32> {
