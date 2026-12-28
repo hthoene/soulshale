@@ -64,6 +64,7 @@ impl WorldPlayers {
             player.recipe_book =
                 soulshale_game::recipe::book::PlayerRecipeBook::load(book, &game.recipes.book);
         }
+        entities.load_plugin_marks(id, data);
         entities.set_tags(id, load_tags(data));
         entities.set_persistent_data(
             id,

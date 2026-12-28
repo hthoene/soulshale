@@ -912,10 +912,21 @@ impl ServerWorld {
                 .flags()
                 .contains(soulshale_world::entity::EntityFlags::SPRINTING);
         let pose = Some((entity.pose(), entity.dims())).filter(|(pose, _)| {
-            !matches!(route, Route::Respawn { .. }) && !matches!(pose, Pose::Sleeping | Pose::Dying)
+            // A pose a plugin fixed stays also through a respawn.
+            entity
+                .flags()
+                .contains(soulshale_world::entity::EntityFlags::POSE_FIXED)
+                || !matches!(route, Route::Respawn { .. })
+                    && !matches!(pose, Pose::Sleeping | Pose::Dying)
         });
         let tags = self.level.entities.tags_of(id).to_vec();
         let persistent = self.level.entities.persistent_data(id).cloned();
+        let marks = self.level.entities.plugin_marks(id);
+        let marks = if matches!(route, Route::Respawn { .. }) {
+            marks.without_effects()
+        } else {
+            marks
+        };
         let (removed, mut data) = self.level.entities.despawn_player(id)?;
         // `PlayerList.respawn` makes a new player with its own `ServerPlayerGameMode`: no dig
         // carries over. With one of the digging checks no dig carries into another world either.
@@ -948,6 +959,7 @@ impl ServerWorld {
             died: None,
             tags,
             persistent,
+            marks,
             mount: None,
             landing: None,
             removed_entities,

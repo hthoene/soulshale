@@ -63,6 +63,7 @@ impl Default for PaperState {
             moves: true,
             cart: CartMods::default(),
             no_physics: false,
+            invisible: false,
             riptide: false,
             hook: crate::plugin_state::extra::HookMods::default(),
             saved: true,

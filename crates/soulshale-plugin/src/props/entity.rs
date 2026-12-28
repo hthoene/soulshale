@@ -166,7 +166,7 @@ crate::props::prop_methods! {
     /// Sets [`max_no_damage_ticks`](Self::max_no_damage_ticks).
     set set_max_no_damage_ticks: i64 = prop::MAX_NO_DAMAGE_TICKS;
     /// Since 1.1. Whether players see the entity unless one is told otherwise by
-    /// `Players.set_entity_hidden` (not saved).
+    /// `Players.set_entity_hidden` (saved only for a player).
     get visible_by_default: bool = prop::VISIBLE_BY_DEFAULT;
     /// Sets [`visible_by_default`](Self::visible_by_default).
     set set_visible_by_default: bool = prop::VISIBLE_BY_DEFAULT;

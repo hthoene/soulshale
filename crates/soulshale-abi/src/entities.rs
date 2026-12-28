@@ -109,7 +109,7 @@ decl! {
             /// saved); hits count only above the last one while more than half of them are left.
             MAX_NO_DAMAGE_TICKS = 40,
             /// Since 1.1. Whether players see the entity unless one is told otherwise by
-            /// `Players.set_entity_hidden` (not saved).
+            /// `Players.set_entity_hidden` (saved only for a player).
             VISIBLE_BY_DEFAULT = 41,
             /// Since 1.2. Whether a `Shearable` (sheep, mooshroom, snow golem, bogged, copper
             /// golem, sulfur cube) is ready to be sheared (`readyForShearing`; read only).

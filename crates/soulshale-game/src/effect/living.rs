@@ -780,6 +780,9 @@ pub fn update_dirty_flags(ents: &mut Entities) {
         if let Some(mut entity) = store.get_mut(id) {
             let before = synched_flags(&entity);
             let data = update_flags(&mut entity, &mut player.survival.effects);
+            if kinds.paper.get(&id).is_some_and(|p| p.invisible) {
+                entity.set_flags(EntityFlags::INVISIBLE, true);
+            }
             spectator_invisible(&mut entity, player.game_mode);
             if data || synched_flags(&entity) != before {
                 entity.mark_data_dirty();

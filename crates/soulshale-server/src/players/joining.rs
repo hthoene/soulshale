@@ -146,6 +146,9 @@ impl WorldPlayers {
         data.connection.paper.transferred = arrival.transferred;
         // Said before a reconfiguration.
         let presence = Arc::clone(&data.connection.presence);
+        if saved.is_some_and(soulshale_game::plugin_state::saved_hidden) {
+            presence.set_hidden_by_default(true);
+        }
         if !presence.pushed(PushSide::Client) {
             let pushed = || presence.pushed(PushSide::Client);
             let pushes = &global.systems.game.pushes;
@@ -162,6 +165,9 @@ impl WorldPlayers {
             },
             data,
         );
+        if let Some(saved) = saved {
+            entities.load_plugin_marks(id, saved);
+        }
         entities.read_pushing(id, &presence);
         entities.set_tags(id, tags);
         entities.set_persistent_data(id, persistent);

@@ -112,6 +112,8 @@ pub(crate) struct Traveller {
     tags: Vec<String>,
     /// The plugins' persistent data.
     persistent: Option<soulshale_nbt::Compound>,
+    /// What plugins set on it.
+    marks: soulshale_game::plugin_state::PluginMarks,
     /// The vehicle (by UUID) it rides again on arrival: it came along with it through a portal
     /// (`teleportCrossDimension`, `startRiding(newEntity, true, false)`).
     mount: Option<u128>,

@@ -68,6 +68,10 @@ version shows its section.
   update order. Now dust, and everything it drives, updates in the order of the experiment. Worlds
   without it stay the same. `performance.redstone.implementation = "alternate-current"` still
   replaces the dust in these worlds too.
+- **Players keep what plugins set on them, as on Paper.** Collisions, glowing, no gravity,
+  invisibility, a fixed pose, walking and flying speed and similar settings were lost when the player
+  changed worlds or respawned. What Paper saves of them, such as "hidden by default", now also stays
+  when the player joins again or goes back to the configuration phase.
 
 ### Commands and data packs
 
