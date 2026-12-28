@@ -173,7 +173,12 @@ impl PacketSink for NetSink {
             Some(Cut::Silent) => Ended::TimedOut,
             Some(Cut::Unanswered) => Ended::KeepAliveMissed,
             Some(Cut::Failed) => Ended::Failed,
+            Some(Cut::Kicked) => Ended::Kicked,
         }
+    }
+
+    fn set_kicked(&self) {
+        self.out.kicked();
     }
 
     fn latency_ms(&self) -> u32 {

@@ -19,6 +19,8 @@ pub enum Ended {
     KeepAliveMissed,
     /// A packet could not be read, or reading from the socket failed.
     Failed,
+    /// The server kicked the player ([`PacketSink::set_kicked`]).
+    Kicked,
 }
 
 /// Where a player's clientbound packets go. The network layer implements it for its connections
@@ -114,6 +116,9 @@ pub trait PacketSink: Send + Sync {
     fn ended(&self) -> Ended {
         Ended::Closed
     }
+    /// The server kicks the player: from now on [`Self::ended`] says so. Called before the
+    /// connection closes. The default does not keep it.
+    fn set_kicked(&self) {}
     /// The smoothed keepalive round trip in milliseconds.
     fn latency_ms(&self) -> u32;
     /// The oldest packet body a connection without a client keeps for the plugin that holds
@@ -129,8 +134,10 @@ impl dyn PacketSink + '_ {
         self.send_body(encode_body(packet))
     }
 
-    /// Sends the play `disconnect` packet and closes the connection.
+    /// Sends the play `disconnect` packet and closes the connection: the leave event says that
+    /// the player was kicked.
     pub fn kick(&self, reason: Component) {
+        self.set_kicked();
         self.send(&Disconnect { reason });
         self.close();
     }

@@ -148,7 +148,7 @@ struct Cause {
     cut: OnceLock<Cut>,
 }
 
-/// How the connection of a player in play ended without the client or the world closing it.
+/// How the connection of a player in play ended, where neither side just closed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cut {
     /// Nothing came from the client any more (Vanilla's read timeout).
@@ -157,6 +157,8 @@ pub enum Cut {
     Unanswered,
     /// A packet could not be read, or reading from the socket failed.
     Failed,
+    /// The server kicked the player ([`Outbound::kicked`]).
+    Kicked,
 }
 
 /// The writer's side of [`Outbound::flush`].
@@ -491,6 +493,11 @@ impl Outbound {
     /// Whether and how the connection was cut in play. Known before the world sees it closed.
     pub fn cut(&self) -> Option<Cut> {
         self.cause.cut.get().copied()
+    }
+
+    /// The game kicks the player: called before the connection closes.
+    pub fn kicked(&self) {
+        self.set_cut(Cut::Kicked);
     }
 
     pub(crate) fn set_cut(&self, how: Cut) {
