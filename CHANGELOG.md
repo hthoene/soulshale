@@ -5,6 +5,9 @@ version shows its section.
 
 ## Unreleased
 
+- **Plugins can move the world spawn without moving compasses.** With `set_spawn_point_silently`
+  (`soulshale.worlds` 1.38) the compasses of players who are online keep their target until they
+  respawn, change their world or join again. `set_spawn_point` and `/setworldspawn` work as before.
 - **Plugins can tell poison, melting and sweep attacks apart.** The damage event and the events of a
   death (`soulshale.events` 1.107) have `origin`: poison, a melting snow golem, an entity beside the
   target of a sweep attack, a water animal on land or the touch of a sulfur cube. The damage type stays

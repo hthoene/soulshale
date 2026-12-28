@@ -664,7 +664,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 37), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 38), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -705,7 +705,9 @@ interface! {
         fn set_game_rule(plugin: PluginId, world: WorldHandle, rule: Str, value: Str) [global];
         /// The world's spawn: where players without a respawn point appear in it.
         fn spawn(ctx: Ctx, world: WorldHandle) -> Location [read(world)];
-        /// Sets the world's spawn (`to.world` is ignored), as `/setworldspawn` there.
+        /// Sets the world's spawn (`to.world` is ignored), as `/setworldspawn` there. In the main
+        /// world the compasses of the players online point to it at once, but for those with a
+        /// target of `players.set_compass_target`; since 1.38 `set_spawn_silently` leaves all.
         fn set_spawn(ctx: Ctx, world: WorldHandle, to: In<Location>) [write(world)];
         /// The world border.
         fn border(ctx: Ctx, world: WorldHandle) -> BorderInfo [read(world)];
@@ -1015,6 +1017,10 @@ interface! {
         /// more than [`query_limits::MAX_STATES_AT`] positions, [`status::INVALID_ARGUMENT`] for
         /// `out` of another length; nothing is written then.
         fn states_at(ctx: Ctx, world: WorldHandle, positions: Items<BlockPos>, out: ItemsMut<BlockState>) [read(world)];
+        /// Since 1.38. `set_spawn` that tells no client (Bukkit's `World.setSpawnLocation`): the
+        /// compasses of the players online keep their target until the client is told the spawn
+        /// again, when the player respawns, changes its world or joins.
+        fn set_spawn_silently(ctx: Ctx, world: WorldHandle, to: In<Location>) [write(world)];
     }
 }
 

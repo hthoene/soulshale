@@ -333,7 +333,8 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
   of a loaded chunk in one call: 256 heights, the first Y above the highest matching block.
 - `biome`, `set_biome`, `light`.
 - Explosions (`explode`), ray traces (`raytrace`), the border (`border`, `set_border`) and the
-  spawn point (`spawn_point`, `set_spawn_point`).
+  spawn point (`spawn_point`, `set_spawn_point`; since `soulshale.worlds` 1.38
+  `set_spawn_point_silently`, which does not move the compasses of players who are online).
 
 ### Light and map colour of block states
 

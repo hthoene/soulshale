@@ -738,6 +738,12 @@ impl<'c> WorldMut<'c> {
         raw::worlds::set_spawn(self.ctx, self.world, to)
     }
 
+    /// [`Self::set_spawn_point`] that leaves the compasses of the players online as they are
+    /// until they respawn, change their world or join again.
+    pub fn set_spawn_point_silently(&self, to: &Location) -> Result<()> {
+        raw::worlds::set_spawn_silently(self.ctx, self.world, to)
+    }
+
     /// Where a player with the respawn point `at` (its block, yaw and pitch) respawns: beside
     /// its bed or charged respawn anchor, or there if the point is `forced`, as `/spawnpoint`
     /// sets it. [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when nobody can respawn

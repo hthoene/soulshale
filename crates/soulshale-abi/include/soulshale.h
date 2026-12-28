@@ -18434,7 +18434,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 37
+#define SOUL_WORLDS_MINOR 38
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -18506,7 +18506,9 @@ struct SoulWorlds {
      */
     SoulStatus (*spawn)(SoulContext *ctx, SoulWorldHandle world, SoulLocation *out);
     /**
-     * Sets the world's spawn (`to.world` is ignored), as `/setworldspawn` there.
+     * Sets the world's spawn (`to.world` is ignored), as `/setworldspawn` there. In the main
+     * world the compasses of the players online point to it at once, but for those with a
+     * target of `players.set_compass_target`; since 1.38 `set_spawn_silently` leaves all.
      */
     SoulStatus (*set_spawn)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *to);
     /**
@@ -18923,6 +18925,12 @@ struct SoulWorlds {
      * `out` of another length; nothing is written then.
      */
     SoulStatus (*states_at)(SoulContext *ctx, SoulWorldHandle world, SoulItems_BlockPos positions, SoulItemsMut_BlockState out);
+    /**
+     * Since 1.38. `set_spawn` that tells no client (Bukkit's `World.setSpawnLocation`): the
+     * compasses of the players online keep their target until the client is told the spawn
+     * again, when the player respawns, changes its world or joins.
+     */
+    SoulStatus (*set_spawn_silently)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *to);
 };
 
 /**
