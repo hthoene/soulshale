@@ -312,7 +312,6 @@ impl Conn {
             let reason =
                 Component::translatable("multiplayer.requiredTexturePrompt.disconnect", vec![]);
             if !self.game_kicks(&reason, crate::KickCause::ResourcePack) {
-                self.out.kicked();
                 return Err(kick(reason));
             }
         }

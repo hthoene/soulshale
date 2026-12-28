@@ -416,8 +416,9 @@ impl WorldPlayers {
         crate::progress::apply_scores(global, vec![(name.clone(), uuid, changes)]);
         let reconfigure = matches!(how, Leave::Reconfigure);
         let ended = sink.ended();
-        let reason = match (&how, ended) {
-            (Leave::Kick(_), _) | (Leave::Disconnected, Ended::KeepAliveMissed | Ended::Kicked) => {
+        let reason = match (&how, &ended) {
+            (Leave::Kick(_), _)
+            | (Leave::Disconnected, Ended::KeepAliveMissed | Ended::Kicked(_)) => {
                 leave_reason::KICKED
             }
             (Leave::Disconnected, Ended::TimedOut) => leave_reason::TIMED_OUT,
@@ -427,15 +428,19 @@ impl WorldPlayers {
         match how {
             Leave::Kick(reason) => {
                 let shown = style::console(style::NAME, &name);
-                log::info!("{shown} lost connection: {}", global.edge.english(&reason));
+                log::info!(
+                    "{shown} lost connection: {}",
+                    global.edge.english_line(&reason)
+                );
                 player.connection.sink.kick(*reason);
             }
             Leave::Disconnected => log::info!(
                 "{} lost connection: {}",
                 style::console(style::NAME, &name),
                 match ended {
-                    Ended::Closed | Ended::Failed | Ended::Kicked => "Disconnected",
-                    Ended::TimedOut | Ended::KeepAliveMissed => "Timed out",
+                    Ended::Kicked(reason) => global.edge.english_line(&reason),
+                    Ended::Closed | Ended::Failed => "Disconnected".to_owned(),
+                    Ended::TimedOut | Ended::KeepAliveMissed => "Timed out".to_owned(),
                 }
             ),
             Leave::Reconfigure => log::debug!("{name} goes back to configuration"),

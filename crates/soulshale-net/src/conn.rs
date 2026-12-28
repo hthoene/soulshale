@@ -438,10 +438,7 @@ impl Conn {
             }
             End::Protocol(e) => {
                 log::debug!("{}: protocol error in {:?}: {e}", self.shown(), self.state);
-                self.send_disconnect(&Component::translatable(
-                    "disconnect.genericReason",
-                    vec![Component::text("Invalid packet")],
-                ));
+                self.send_disconnect(&invalid_packet());
             }
         }
         self.out.close();
@@ -1289,6 +1286,14 @@ fn exceeded_rate() -> End {
         "disconnect.exceeded_packet_rate",
         vec![],
     ))
+}
+
+/// What a client is told whose packet could not be read.
+fn invalid_packet() -> Component {
+    Component::translatable(
+        "disconnect.genericReason",
+        vec![Component::text("Invalid packet")],
+    )
 }
 
 fn kick(reason: Component) -> End {

@@ -1,7 +1,7 @@
 //! The play read loop, and the way back to configuration when the world sends the player there
 //! (Vanilla's `switchToConfig`).
 
-use super::{Conn, End, Result, exceeded_rate, kick};
+use super::{Conn, End, Result, exceeded_rate, invalid_packet, kick};
 use crate::Cut;
 use crate::outbound::Session;
 use crate::player::{Injected, Joined};
@@ -112,8 +112,10 @@ impl Conn {
         }
         let end = self.play_packets(&tx, &session, client_info).await;
         // Said while `tx` lives: the world sees the end once it is dropped.
-        if let Err(End::Protocol(_) | End::Closed(Some(_))) = &end {
-            self.out.set_cut(Cut::Failed);
+        match &end {
+            Err(End::Kick(reason)) => self.out.kicked(reason),
+            Err(End::Protocol(_) | End::Closed(Some(_))) => self.out.set_cut(Cut::Failed),
+            _ => {}
         }
         end
     }
@@ -167,7 +169,7 @@ impl Conn {
                         // Paper's reason; without a plugin that listens, Vanilla's.
                         let reason = Component::text("Invalid custom payload payload!");
                         if !self.game_kicks(&reason, crate::KickCause::InvalidPayload) {
-                            self.out.kicked();
+                            self.out.kicked(&invalid_packet());
                             return Err(e.into());
                         }
                     }

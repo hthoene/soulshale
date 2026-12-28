@@ -20,6 +20,7 @@ use soulshale_protocol::frame::{
     FrameEncoder, encode_body, encode_frame, for_each_body, for_each_id,
 };
 use soulshale_protocol::tap::{Around, BatchMark, PacketTap, Peer, Stage, Verdict};
+use soulshale_protocol::text::Component;
 use soulshale_protocol::{Direction, Packet, SharedPacket, State};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -149,7 +150,7 @@ struct Cause {
 }
 
 /// How the connection of a player in play ended, where neither side just closed it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cut {
     /// Nothing came from the client any more (Vanilla's read timeout).
     Silent,
@@ -157,8 +158,8 @@ pub enum Cut {
     Unanswered,
     /// A packet could not be read, or reading from the socket failed.
     Failed,
-    /// The server kicked the player ([`Outbound::kicked`]).
-    Kicked,
+    /// The server kicked the player for this reason ([`Outbound::kicked`]).
+    Kicked(Box<Component>),
 }
 
 /// The writer's side of [`Outbound::flush`].
@@ -492,12 +493,12 @@ impl Outbound {
 
     /// Whether and how the connection was cut in play. Known before the world sees it closed.
     pub fn cut(&self) -> Option<Cut> {
-        self.cause.cut.get().copied()
+        self.cause.cut.get().cloned()
     }
 
-    /// The game kicks the player: called before the connection closes.
-    pub fn kicked(&self) {
-        self.set_cut(Cut::Kicked);
+    /// The server kicks the player for `reason`: called before the connection closes.
+    pub fn kicked(&self, reason: &Component) {
+        self.set_cut(Cut::Kicked(Box::new(reason.clone())));
     }
 
     pub(crate) fn set_cut(&self, how: Cut) {

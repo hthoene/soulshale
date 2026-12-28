@@ -414,18 +414,46 @@ fn commanded(server: &mut Server) {
 }
 
 /// A kick that only closes the connection, as where no plugin listens to kicks, is a kick for the
-/// leave event too.
+/// leave event too, and the log names its reason on one line.
 fn kicked_by_the_connection(server: &mut Server) {
     let (connection, _) = crate::players::MemoryConnection::new(8, false);
     let _frank = server.join_unread("Frank", 6, Some(connection), 2);
     server.step_until_held(WorldId(0), 6);
-    sink(server, 6).kick(Component::text("out"));
+    log::set_logger(&Lost).expect("the only logger");
+    log::set_max_level(log::LevelFilter::Info);
+    sink(server, 6).kick(Component::text("out\r\n[INFO]: \u{1b}[2Kfor good"));
     until(server, "Frank leaves", |s| !s.holds_player(WorldId(0), 6));
     let left = std::mem::take(&mut *LEFT.lock().unwrap());
     assert!(
         left.contains(&("Frank".to_owned(), leave_reason::KICKED)),
         "{left:?}"
     );
+    let lost = std::mem::take(&mut *LOST.lock().unwrap());
+    let frank = lost.iter().find(|line| line.contains("Frank"));
+    assert!(
+        frank.is_some_and(|line| line.ends_with(" lost connection: out [INFO]:  [2Kfor good")),
+        "{lost:?}"
+    );
+}
+
+/// The log's lines about lost connections.
+static LOST: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Lost;
+
+impl log::Log for Lost {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        let line = record.args().to_string();
+        if line.contains(" lost connection: ") {
+            LOST.lock().unwrap().push(line);
+        }
+    }
+
+    fn flush(&self) {}
 }
 
 /// The network id of a new item at Dora, which falls out of reach soon.
