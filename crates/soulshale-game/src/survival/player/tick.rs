@@ -190,12 +190,6 @@ pub fn base_tick_after_portal(
             player.survival.set_fire_ticks(ticks);
         }
     }
-    {
-        let s = &mut player.survival;
-        if !s.first_tick && s.fluids.in_lava() {
-            s.fall_distance *= 0.5;
-        }
-    }
     let y = entity.as_ref().pos().y;
     if let Some(amount) = env.void_damage.damage_at(y, env.min_y) {
         // `LivingEntity.onBelowWorld`.

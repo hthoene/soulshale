@@ -1,0 +1,136 @@
+{
+  "description": "A creeper blows up a minecart with a player in it: the minecart breaks first, so the explosion hits the player where they get off.",
+  "tier": "fast",
+  "time": 18000,
+  "difficulty": "normal",
+  "region": [
+    [
+      0,
+      -62,
+      0
+    ],
+    [
+      15,
+      -36,
+      15
+    ]
+  ],
+  "ticks": 59,
+  "setup": [],
+  "entities": [
+    {
+      "name": "p",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        6.5,
+        -44.0,
+        2.5
+      ],
+      "rot": [
+        225.0,
+        0.0
+      ],
+      "inventory": [
+        [
+          0,
+          "minecraft:iron_chestplate",
+          1
+        ],
+        [
+          30,
+          "minecraft:iron_chestplate",
+          1
+        ],
+        [
+          33,
+          "minecraft:arrow",
+          16
+        ],
+        [
+          22,
+          "minecraft:torch",
+          16
+        ]
+      ],
+      "food": 19
+    },
+    {
+      "name": "m0",
+      "type": "minecraft:creeper",
+      "pos": [
+        8.5,
+        -60,
+        4.5
+      ],
+      "rot": [
+        270.0,
+        0.0
+      ],
+      "seed": 329762,
+      "finalize": false
+    },
+    {
+      "name": "cart",
+      "type": "minecraft:minecart",
+      "pos": [
+        8.0,
+        -60.0,
+        2.5
+      ],
+      "seed": 1
+    }
+  ],
+  "actions": [
+    {
+      "tick": 12,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "401d36477848f343c0461de7a743a648400d2cac38c788f400",
+      "what": "MovePlayerPos { x: 7.3030070108914655, y: -44.233632, z: 3.646812862004589, flags: MoveFlags { on_ground: false, horizontal_collision: false } }"
+    },
+    {
+      "tick": 20,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4020b455a6dbea79c048081bae404889401494b969ee853e00",
+      "what": "MovePlayerPos { x: 8.352215971322254, y: -48.06334474696002, z: 5.145238547499785, flags: MoveFlags { on_ground: false, horizontal_collision: false } }"
+    },
+    {
+      "tick": 29,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4020f37d18d97a6ac04ca02617746d9f4015491c6c5c54b300",
+      "what": "MovePlayerPos { x: 8.475563789889936, y: -57.25116246399852, z: 5.32139748872321, flags: MoveFlags { on_ground: false, horizontal_collision: false } }"
+    },
+    {
+      "tick": 32,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4020f53bc2075851c04e00000000000040154e18380a42ef01",
+      "what": "MovePlayerPos { x: 8.478971541782956, y: -60.0, z: 5.326264262796697, flags: MoveFlags { on_ground: true, horizontal_collision: false } }"
+    },
+    {
+      "tick": 41,
+      "op": "packet",
+      "entity": "p",
+      "packet": "attack",
+      "data": "00",
+      "what": "Attack { entity_id: 0 }",
+      "target": "m0"
+    },
+    {
+      "tick": 57,
+      "op": "packet",
+      "entity": "p",
+      "packet": "interact",
+      "data": "0000f9ff7fff7ffd00",
+      "what": "Interact { entity_id: 0, hand: MainHand, location: LpVec3(Vec3 { x: 0.0, y: 0.5, z: 0.0 }), using_secondary_action: false }",
+      "target": "cart"
+    }
+  ]
+}
