@@ -53,6 +53,10 @@ rules! {
             /// does when the CPU budget is below the CPUs the server may run on (a CPU quota or
             /// `performance.budget.cpu` on a larger machine): those cores are shared with other
             /// processes, and idle-priority workers would lose them to every one of them.
+            /// On a machine that other programs keep busy all the time, a worker without a core can
+            /// hold a lock of the memory allocator, and a tick then waits for it now and then,
+            /// mostly less than 0.1 s. `false` avoids these waits, but ticks take longer on
+            /// average, and the workers use more CPU time and memory.
             compute_idle: bool = "compute-idle", Setting, restart = true, vanilla = true;
             /// I/O threads of the network (connections, encryption, compression of outgoing
             /// packets). 0 = one per two cores, at least 2; 1 with less than two cores, so the
