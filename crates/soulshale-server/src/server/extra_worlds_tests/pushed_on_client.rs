@@ -1,8 +1,10 @@
 //! `PUSHED_ON_CLIENT`: only the client of the player concerned gets another collision rule.
 
-use soulshale_abi::entities::prop::PUSHED_ON_CLIENT;
+use soulshale_abi::entities::prop::{
+    COLLIDABLE, PUSHED_ON_CLIENT, PUSHED_ON_CLIENT_NOW, PUSHED_ON_SERVER, PUSHED_ON_SERVER_NOW,
+};
 use soulshale_plugin::scoreboard::{Board, TeamOptions};
-use soulshale_plugin::{Ctx, Load, Plugin};
+use soulshale_plugin::{Command, Ctx, Load, Plugin};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{EntitiesRead as _, EntitiesWrite as _, NetworkGlobal as _};
 use soulshale_protocol::packets::play::clientbound::{SetPlayerTeam, TeamAction};
@@ -11,6 +13,7 @@ use super::*;
 
 const ALEX: u128 = 0x2480;
 const BEA: u128 = 0x2481;
+const NETHER: WorldId = WorldId(1);
 
 /// Shows Alex a scoreboard of its own with a team for Alex.
 struct Boards;
@@ -73,19 +76,144 @@ impl Client {
 }
 
 fn set(server: &mut Server, player: u128, pushed: bool) {
+    set_prop(server, player, PUSHED_ON_CLIENT, pushed);
+}
+
+fn set_prop(server: &mut Server, player: u128, prop: u32, pushed: bool) {
     let frame = Arc::clone(&server.frame);
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
     let mut world = crate::plugins::PluginWorld(worlds.world(0).unwrap(), &*frame);
     let id = soulshale_abi::Uuid::from_u128(player);
-    let value = world.get(id, PUSHED_ON_CLIENT).unwrap();
+    let value = world.get(id, prop).unwrap();
     assert_eq!(value.tag, soulshale_abi::value_tag::BOOL);
     let value = soulshale_abi::Value {
         i: i64::from(pushed),
         ..value
     };
-    world.set(id, PUSHED_ON_CLIENT, &value).unwrap();
-    assert_eq!(world.get(id, PUSHED_ON_CLIENT).unwrap().i, value.i);
+    world.set(id, prop, &value).unwrap();
+    assert_eq!(world.get(id, prop).unwrap().i, value.i);
+}
+
+/// What the server itself reads of Alex.
+fn get(server: &mut Server, prop: u32) -> bool {
+    let frame = Arc::clone(&server.frame);
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    let world = crate::plugins::PluginWorld(worlds.world(0).unwrap(), &*frame);
+    let id = soulshale_abi::Uuid::from_u128(ALEX);
+    world.get(id, prop).unwrap().i != 0
+}
+
+/// Its commands say that Alex is not pushed, on both sides, and take that back.
+struct Region;
+
+impl Plugin for Region {
+    fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        for (command, pushed) in [("calm", false), ("rough", true)] {
+            load.command(Command::literal(command).executes(move |_, ctx, _| {
+                let alex = ctx.entity(soulshale_abi::Uuid::from_u128(ALEX));
+                alex.set_pushed_on_server(pushed)?;
+                alex.set_pushed_on_client(pushed)?;
+                Ok(1)
+            }))?;
+        }
+        Ok(Self)
+    }
+}
+
+extern "C" fn region() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Region>>()
+}
+
+/// Two plugins (one is the server's own call) keep a player from being pushed: neither takes back
+/// the other's say, one that is turned off takes back its own, and `COLLIDABLE` stays apart.
+#[test]
+fn each_plugin_has_its_own_say() {
+    if !own_process::is_own(module_path!(), "each_plugin_has_its_own_say") {
+        return;
+    }
+    let (dir, mut server) = start("pushed-says", "");
+    let alex = Arc::new(Client::default());
+    let _alex = server.join_unread("Alex", ALEX, Some(alex.clone()), 2);
+    server.step_until_held(WorldId(0), ALEX);
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"region\"\nname = \"region\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
+                    library = \"l\"\n";
+    host.load_linked(manifest, region)
+        .expect("the plugin loads");
+    host.enable_linked("region", &mut lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    // Its commands are there from the next tick on.
+    server.step_once();
+    let run = |server: &mut Server, command: &str| {
+        server.run_console_command(command);
+        server.step_once();
+        server.step_once();
+    };
+    let both = |server: &mut Server, pushed| {
+        set_prop(server, ALEX, PUSHED_ON_SERVER, pushed);
+        set(server, ALEX, pushed);
+    };
+    let now = |server: &mut Server| {
+        [PUSHED_ON_SERVER_NOW, PUSHED_ON_CLIENT_NOW].map(|prop| get(server, prop))
+    };
+    let none: [&str; 0] = [];
+    alex.teams();
+
+    // The other takes back first, then the plugin.
+    run(&mut server, "calm");
+    assert!(get(&mut server, PUSHED_ON_SERVER) && get(&mut server, PUSHED_ON_CLIENT));
+    assert!(get(&mut server, COLLIDABLE));
+    both(&mut server, false);
+    both(&mut server, true);
+    assert_eq!(now(&mut server), [false; 2]);
+    assert_eq!(alex.teams(), ["add :1 [\"Alex\"]"]);
+    run(&mut server, "rough");
+    assert_eq!(now(&mut server), [true; 2]);
+    assert_eq!(alex.teams(), ["remove :"]);
+
+    // The plugin first, then the other; also through another world.
+    run(&mut server, "calm");
+    both(&mut server, false);
+    run(&mut server, "rough");
+    server.run_console_command("execute in minecraft:the_nether run tp Alex 0 100 0");
+    server.step_until_held(NETHER, ALEX);
+    server.run_console_command("execute in minecraft:overworld run tp Alex 0 100 0");
+    server.step_until_held(WorldId(0), ALEX);
+    assert_eq!(now(&mut server), [false; 2]);
+    let unpushed = |server: &mut Server| {
+        travel::on(server, WorldId(0), |w| {
+            let entities = &w.level().entities;
+            let id = entities.player_by_uuid(ALEX).unwrap();
+            entities.paper(id).is_some_and(|p| p.unpushed)
+        })
+    };
+    assert!(unpushed(&mut server));
+    both(&mut server, true);
+    assert_eq!(now(&mut server), [true; 2]);
+    assert!(!unpushed(&mut server));
+
+    // Turned off: only its own say ends. `COLLIDABLE` forbids it on its own.
+    run(&mut server, "calm");
+    set(&mut server, ALEX, false);
+    alex.teams();
+    host.turn_off(
+        "region",
+        &mut lent::LentWorlds::new(&mut server),
+        Box::new(|_| ()),
+    )
+    .expect("the plugin stops");
+    server.step_once();
+    server.step_once();
+    assert_eq!(now(&mut server), [true, false]);
+    assert!(!unpushed(&mut server));
+    assert_eq!(alex.teams(), none);
+    set_prop(&mut server, ALEX, COLLIDABLE, false);
+    assert_eq!(now(&mut server), [false; 2]);
+    assert!(get(&mut server, PUSHED_ON_SERVER));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

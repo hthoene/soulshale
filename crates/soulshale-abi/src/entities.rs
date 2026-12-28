@@ -139,7 +139,9 @@ decl! {
             /// Since 1.7. Whether a living entity collides (Paper's `LivingEntity.collides`): 0, it
             /// neither pushes nor is pushed. Not saved, as on Paper. This is the server's side only,
             /// as on Paper: a player's client still moves its own player away from others, unless
-            /// the collision rule of one of the two teams forbids it (see `PUSHED_ON_CLIENT`).
+            /// the collision rule of one of the two teams forbids it (see `PUSHED_ON_CLIENT`). One
+            /// state for all plugins, the last call wins, and it stays when a plugin is turned off;
+            /// for players, `PUSHED_ON_SERVER` is a say of each plugin (since 1.39).
             COLLIDABLE = 51,
             /// Since 1.7. Whether a mob is aware (Paper's `Mob.aware`): 0, it runs no AI (goals,
             /// brain, navigation), only physics. Saved as Paper's `Bukkit.Aware`.
@@ -702,16 +704,34 @@ decl! {
             /// that was saved, and nil for a knot. Read only: [`entity_action::LEASH`] ties and
             /// unties.
             LEASH_HOLDER = 299,
-            /// Since 1.39. Players: whether the player's own client moves it away from other
-            /// entities (1 unless a plugin set it, one state for all plugins). 0: this client, and no
-            /// other, sees the player in a team that pushes nobody: in its team of the scoreboard
-            /// with that rule only, or in one without a name when it has none. In a team that a
-            /// plugin sent as a packet, that packet's rule stays. The scoreboard, names, name tags
-            /// and the player list stay as they are, and what plugins read of them. Somebody who is
-            /// pushed still moves away from this player on their own client. With `COLLIDABLE` = 0
-            /// the server does not push it either. Not saved: it holds until the player leaves the
-            /// server, through deaths and worlds, also when the plugin is disabled.
+            /// Since 1.39. Players: the calling plugin's own say on whether the player's own client
+            /// moves it away from other entities (1 unless the plugin set it to 0). Every plugin
+            /// has its own say: the client moves the player only while no plugin says 0
+            /// ([`prop::PUSHED_ON_CLIENT_NOW`]), and 1 takes back only the caller's 0. A say
+            /// ends when its plugin is turned off or reloaded and when the player leaves the
+            /// server; it stays through deaths and worlds and is not saved. While a plugin says
+            /// 0, this client, and no other, sees the player in a team that pushes nobody: in
+            /// its team of the scoreboard with that rule only, or in one without a name when it
+            /// has none. In a team that a plugin sent as a packet, that packet's rule stays. The
+            /// scoreboard, names, name tags and the player list stay as they are, and what
+            /// plugins read of them. Somebody who is pushed still moves away from this player on
+            /// their own client. With [`prop::PUSHED_ON_SERVER`] = 0 the server does not push it
+            /// either.
             PUSHED_ON_CLIENT = 300,
+            /// Since 1.39. Players: the calling plugin's own say on whether the player collides on
+            /// the server's side, as [`prop::PUSHED_ON_CLIENT`] is for its client (1 unless the
+            /// plugin set it to 0). While any plugin says 0, or [`prop::COLLIDABLE`] is 0, the
+            /// player neither pushes nor is pushed there. Reading or setting it does not touch
+            /// `COLLIDABLE`, the one state that all plugins and Bukkit's `setCollidable` share.
+            PUSHED_ON_SERVER = 301,
+            /// Since 1.39. Players: whether the player's own client moves it away from others as
+            /// far as [`prop::PUSHED_ON_CLIENT`] goes: 0 while any plugin says 0. Collision
+            /// rules of teams are not in it. Read only.
+            PUSHED_ON_CLIENT_NOW = 302,
+            /// Since 1.39. Players: whether the server pushes the player as far as
+            /// [`prop::PUSHED_ON_SERVER`] and [`prop::COLLIDABLE`] go: 0 while any plugin says 0
+            /// or `COLLIDABLE` is 0. Collision rules of teams are not in it. Read only.
+            PUSHED_ON_SERVER_NOW = 303,
         }
         /// Since 1.13. Why an experience orb was added ([`prop::XP_ORB_REASON`]; Paper's
         /// `ExperienceOrb.SpawnReason`).

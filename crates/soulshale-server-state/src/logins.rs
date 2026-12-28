@@ -7,6 +7,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use soulshale_game::presence::Presence;
 use soulshale_net::ClientDetails;
 
 use crate::player_list::{PlayerEntry, Uuid};
@@ -22,6 +23,8 @@ pub struct Login {
     pub ip: String,
     /// Whether the player was in the game before.
     pub joined: bool,
+    /// Of a player that is back in its configuration.
+    presence: Option<Arc<Presence>>,
     /// Alive as long as the connection is.
     connection: Weak<ClientDetails>,
 }
@@ -42,6 +45,7 @@ impl Logins {
             name: name.to_owned(),
             ip: ip.to_owned(),
             joined: false,
+            presence: None,
             connection,
         });
     }
@@ -54,15 +58,31 @@ impl Logins {
                 name: entry.name.clone(),
                 ip: entry.ip.clone(),
                 joined: true,
+                presence: Some(Arc::clone(&entry.presence)),
                 connection: Arc::downgrade(details),
             });
         }
     }
 
     /// The player of `connection` is placed in a world, whose leaving tells its end from now on.
-    pub fn arrived(&self, connection: &Arc<ClientDetails>) {
-        self.lock()
-            .retain(|l| !std::ptr::eq(l.connection.as_ptr(), Arc::as_ptr(connection)));
+    /// What plugins said about pushing it before its configuration goes to its new `presence`.
+    pub fn arrived(&self, connection: &Arc<ClientDetails>, presence: Option<&Presence>) {
+        self.lock().retain(|l| {
+            if !std::ptr::eq(l.connection.as_ptr(), Arc::as_ptr(connection)) {
+                return true;
+            }
+            if let (Some(old), Some(new)) = (&l.presence, presence) {
+                new.keep_pushing(old);
+            }
+            false
+        });
+    }
+
+    /// [`Presence::withdraw_pushing`] of the players that are back in their configuration.
+    pub(crate) fn withdraw_pushing(&self, plugin: u32) {
+        for presence in self.lock().iter().filter_map(|l| l.presence.as_ref()) {
+            presence.withdraw_pushing(plugin);
+        }
     }
 
     /// Takes the logins whose connection ended.

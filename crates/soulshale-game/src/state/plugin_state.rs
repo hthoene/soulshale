@@ -14,6 +14,10 @@ pub(crate) mod entity {
     pub struct PaperState {
         /// `LivingEntity.collides`: false, it neither pushes nor is pushed.
         pub collidable: bool,
+        /// A plugin's own say keeps the player from being pushed, whatever `collidable` is: the
+        /// result of [`Presence::says_pushed`](crate::state::presence::Presence::says_pushed)
+        /// for the pushes of its world.
+        pub unpushed: bool,
         /// The UUIDs of the entities it collides with against [`PaperState::collidable`]
         /// (`collidableExemptions`; only matters while collidable).
         pub exemptions: Vec<u128>,
@@ -126,9 +130,6 @@ pub(crate) mod extra {
         pub no_jump_delay: u8,
         /// The blocks a plugin breaks for the player at its next tick (`Player.breakBlock`).
         pub breaks: Vec<BlockPos>,
-        /// The player's client does not push it away from others (`PUSHED_ON_CLIENT` off), as
-        /// the server's teams of that client have it.
-        pub unpushed: bool,
     }
 }
 

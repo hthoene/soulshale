@@ -21,6 +21,7 @@ use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::goals::with_mob;
 use super::player_props::any_entity;
+use super::pushing;
 use super::{PluginWorld, ReadWorld};
 
 type Result<T> = std::result::Result<T, i32>;
@@ -31,7 +32,7 @@ const MAX_DISTANCE: i32 = 32;
 const KILLER_MEMORY: i32 = 100;
 
 pub(super) fn ours(p: u32) -> bool {
-    p == prop::PUSHED_ON_CLIENT || (prop::SPAWN_REASON..=prop::HOOK_MAX_LURE_TIME).contains(&p)
+    pushing::ours(p) || (prop::SPAWN_REASON..=prop::HOOK_MAX_LURE_TIME).contains(&p)
 }
 
 pub(super) fn value(tag: u32) -> Value {
@@ -195,21 +196,15 @@ pub(super) fn get(w: &impl ReadWorld, entity: u128, p: u32) -> Option<Result<Val
 }
 
 fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
+    if pushing::ours(p) {
+        return pushing::get(w, entity, p);
+    }
     let ents = w.entities()?;
     let id = any_entity(ents, entity)?;
     if p == prop::JUMPING
         && let Some(player) = ents.player(id)
     {
         return Ok(flag(player.connection.paper.jumping));
-    }
-    if p == prop::PUSHED_ON_CLIENT {
-        let unpushed = if let Some(player) = ents.player(id) {
-            player.connection.paper.unpushed
-        } else {
-            let lent = w.lent_attributes(entity);
-            lent.ok_or(status::INVALID_ARGUMENT)?.connection.unpushed
-        };
-        return Ok(flag(!unpushed));
     }
     if let Some(f) = mob_flag(p) {
         return plugin_state::get(mob(ents, id)?, f)
@@ -428,7 +423,7 @@ fn read_player(
 pub(super) fn set(w: &mut PluginWorld<'_>, entity: u128, p: u32, v: &Value) -> Option<Result<()>> {
     (ours(p) && needs_world(w.0.entities(), entity, p)).then(|| match p {
         prop::DANCING | prop::DANCE_TICKS => piglin_dance(w, entity, p, v),
-        prop::PUSHED_ON_CLIENT => write_pushed(w, entity, v),
+        _ if pushing::ours(p) => pushing::set(w, entity, p, v),
         _ => write_distance(w, entity, p, v),
     })
 }
@@ -436,9 +431,8 @@ pub(super) fn set(w: &mut PluginWorld<'_>, entity: u128, p: u32, v: &Value) -> O
 /// Whether `p` of `entity` needs more than the entity store.
 fn needs_world(ents: &Entities, entity: u128, p: u32) -> bool {
     match p {
-        prop::PLAYER_VIEW_DISTANCE | prop::PLAYER_SIMULATION_DISTANCE | prop::PUSHED_ON_CLIENT => {
-            true
-        }
+        prop::PLAYER_VIEW_DISTANCE | prop::PLAYER_SIMULATION_DISTANCE => true,
+        _ if pushing::ours(p) => true,
         prop::DANCING | prop::DANCE_TICKS => ents
             .store
             .by_uuid(entity)
@@ -708,22 +702,6 @@ fn write_player(ents: &mut Entities, id: EntityId, p: u32, v: &Value) -> Result<
         }
         _ => return Err(status::INVALID_ARGUMENT),
     }
-    Ok(())
-}
-
-/// Whether a player's own client pushes it away from others: the teams of that client.
-fn write_pushed(w: &mut PluginWorld<'_>, entity: u128, v: &Value) -> Result<()> {
-    let pushed = boolean(v)?;
-    let ents = w.0.entities_mut();
-    let id = any_entity(ents, entity)?;
-    let player = ents.player_mut(id).ok_or(status::INVALID_ARGUMENT)?;
-    if player.connection.paper.unpushed != pushed {
-        return Ok(());
-    }
-    player.connection.paper.unpushed = !pushed;
-    let name = player.profile.name.clone();
-    let sink = std::sync::Arc::clone(&player.connection.sink);
-    super::client_views::set_pushed(w.1, (entity, &name), sink.as_ref(), pushed);
     Ok(())
 }
 

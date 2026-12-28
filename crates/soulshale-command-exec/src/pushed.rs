@@ -40,7 +40,7 @@ pub struct Pushes {
 struct Client {
     /// The player's name in teams.
     name: String,
-    /// `PUSHED_ON_CLIENT`.
+    /// No plugin has `PUSHED_ON_CLIENT` off.
     pushed: bool,
     /// The team the client has the player in, without [`Self::own`].
     team: Option<String>,
@@ -270,24 +270,26 @@ impl Pushes {
         self.any.store(!clients.is_empty(), Ordering::Release);
     }
 
-    /// `PUSHED_ON_CLIENT` of a player.
-    pub fn pushed(&self, player: u128) -> bool {
+    /// Whether no plugin keeps the player's client from pushing it, as that client has it.
+    #[cfg(test)]
+    fn pushed(&self, player: u128) -> bool {
         (self.used()).is_none_or(|clients| clients.get(&player).is_none_or(|c| c.pushed))
     }
 
-    /// Sets `PUSHED_ON_CLIENT` of a player that sees `board` (`None`: it has none yet).
+    /// Whether a player that sees `board` (`None`: it has none yet) is pushed by its client.
+    /// `pushed` is asked under the lock: the last of several calls has what counts now.
     pub fn set(
         &self,
         (player, name): (u128, &str),
         sink: &dyn PacketSink,
         board: Option<&Scoreboard>,
-        pushed: bool,
+        pushed: impl FnOnce() -> bool,
     ) {
         let mut clients = self.lock();
         let client = clients
             .entry(player)
             .or_insert_with(|| Client::new(name, board));
-        client.pushed = pushed;
+        client.pushed = pushed();
         if let Some(board) = board {
             client.settle(board, sink);
         }
@@ -427,21 +429,13 @@ impl Pushes {
         sent
     }
 
-    /// A player left the server, or (`reconfigured`) comes back with a client that forgot its
-    /// teams.
-    pub fn left(&self, player: u128, reconfigured: bool) {
-        let Some(mut clients) = self.used() else {
-            return;
-        };
-        if let Some(old) = clients.remove(&player)
-            && reconfigured
-            && !old.pushed
-        {
-            let mut client = Client::new(&old.name, None);
-            client.pushed = false;
-            clients.insert(player, client);
+    /// A player left the server, or goes back to its configuration and comes back with a client
+    /// that forgot its teams.
+    pub fn left(&self, player: u128) {
+        if let Some(mut clients) = self.used() {
+            clients.remove(&player);
+            self.done(&clients);
         }
-        self.done(&clients);
     }
 }
 

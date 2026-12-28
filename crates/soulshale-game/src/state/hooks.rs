@@ -125,8 +125,6 @@ pub struct SeenConnection {
     pub view_distance: Option<u8>,
     /// Personal simulation distance override.
     pub simulation_distance: Option<u8>,
-    /// The player's client does not push it away from others (`PUSHED_ON_CLIENT` off).
-    pub unpushed: bool,
 }
 
 /// Finds what a player has besides its action's pieces ([`WorldTypes::Stand`]) by its UUID.

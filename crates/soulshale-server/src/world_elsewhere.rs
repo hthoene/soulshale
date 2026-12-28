@@ -47,6 +47,11 @@ impl soulshale_game::presence::PlayersElsewhere for WorldElsewhere {
             .map(|values| (values, transit))
     }
 
+    fn presence(&self, uuid: u128) -> Option<Arc<soulshale_game::presence::Presence>> {
+        let global = self.global.upgrade()?;
+        (global.roster.players.presence(Uuid(uuid))).map(|(_, presence)| presence)
+    }
+
     fn name(&self, uuid: u128) -> Option<String> {
         let global = self.global.upgrade()?;
         global.roster.players.with(Uuid(uuid), |p| p.name.clone())
