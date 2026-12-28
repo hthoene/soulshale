@@ -181,7 +181,7 @@ interface! {
     /// its id) and drops what it registered when it is removed. The hosting plugin calls into
     /// the host with the child's id and passes the contexts the host hands to the child's
     /// callbacks; it runs the child's lifecycle itself.
-    pub interface Hosting = "soulshale.hosting" (1, 8), export soulshale_hosting {
+    pub interface Hosting = "soulshale.hosting" (1, 9), export soulshale_hosting {
         /// Replaces the plugins this plugin hosts (at most
         /// [`hosting_limits::MAX_HOSTED_PLUGINS`]; none clears them), from any thread. On
         /// [`status::INVALID_ARGUMENT`] (bad UTF-8, too long, too many) the previous list stays.
@@ -265,6 +265,14 @@ interface! {
         /// no new work that keeps it busy, or the event finds it busy again. `drop` may run on any
         /// thread, after the last `ready` returned.
         fn set_join_gate(plugin: PluginId, child: PluginId, gate: Opt<JoinGate>) [host];
+        /// Since 1.9. The calls through `ctx`, the context of a running callback of the hosting
+        /// plugin, count for `child` from now on: for a callback in which it runs code of the
+        /// child, such as its `enable` and `disable`. What the child then stores, registers or
+        /// says for itself is its own, and it has a child's limits; the callback may reach what it
+        /// could before. 0, the end of the callback and the child's removal end it.
+        /// [`status::NOT_FOUND`] for no child of the called plugin, [`status::WRONG_PHASE`] for the
+        /// context of a thread (the child asks for one of its own, `scheduler.thread_ctx`).
+        fn speak_for(ctx: Ctx, child: PluginId) [host];
     }
 }
 

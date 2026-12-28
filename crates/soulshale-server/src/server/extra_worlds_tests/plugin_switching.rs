@@ -5,10 +5,14 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use soulshale_abi::entities::{Entities, prop};
-use soulshale_abi::hosting::ChildPlugin;
+use soulshale_abi::hosting::{ChildPlugin, Hosting};
 use soulshale_abi::lifecycle::{ChangeSpec, Lifecycle, PluginChange};
 use soulshale_abi::scheduler::Scheduler;
-use soulshale_abi::{self as abi, HostRoot, PluginId, Status, Str, Value, size_of, status};
+use soulshale_abi::worlds::Worlds;
+use soulshale_abi::{
+    self as abi, Bytes, DataValue, HostRoot, PluginId, Status, Str, Value, WorldHandle, data_type,
+    size_of, status,
+};
 use soulshale_plugin::plugins::{self, ChangeResult, PluginKind, PluginState};
 use soulshale_plugin::{Command, ErrorCode, Load, Owner, Plugin, raw, scheduler};
 use soulshale_plugin_host::{
@@ -82,9 +86,12 @@ impl Plugin for Layer {
         }))?;
         for (command, owner) in [("exclusive", Owner::Exclusive), ("global", Owner::Global)] {
             load.command(Command::literal(command).executes(move |_, _, _| {
-                scheduler::run_on(owner, 0, |ctx| {
+                let exclusive = matches!(owner, Owner::Exclusive);
+                scheduler::run_on(owner, 0, move |ctx| {
                     say(ctx.raw(), true);
                     say(ctx.raw(), false);
+                    store(ctx.raw());
+                    save(ctx.raw(), exclusive);
                     Ok(())
                 })?;
                 Ok(1)
@@ -165,6 +172,49 @@ fn asked_by_the_guest() -> Status {
     unsafe { (table.set_plugin_enabled)(guest, Str::new("layer"), 0, &raw const spec) }
 }
 
+/// Runs `f` while the calls through the hosting plugin's context `own` count for the guest.
+fn as_guest<R>(own: abi::Ctx, f: impl FnOnce() -> R) -> R {
+    let hosting: &Hosting = table((Hosting::NAME, Hosting::MAJOR), 9);
+    let guest = GUEST.load(Ordering::Relaxed);
+    // SAFETY: the server's function, with the context of the running task.
+    let speak_for = |child| unsafe { (hosting.speak_for)(own, child) };
+    assert_eq!(speak_for(u32::MAX), status::NOT_FOUND);
+    assert_eq!(speak_for(guest), status::OK);
+    let r = f();
+    assert_eq!(speak_for(0), status::OK);
+    r
+}
+
+/// Stores a value of Alex under a key without a namespace, once for the guest and once for the
+/// hosting plugin.
+fn store(own: abi::Ctx) {
+    let entities: &Entities = table((Entities::NAME, Entities::MAJOR), 0);
+    let set = |value: u8| {
+        let value = DataValue {
+            kind: data_type::BYTE,
+            bytes: Bytes::new(&[value]),
+        };
+        let (alex, key) = (abi::Uuid::from_u128(ALEX), Str::new("points"));
+        // SAFETY: the server's function; the value lives for the call.
+        let set = unsafe { (entities.set_data)(own, alex, key, &raw const value) };
+        assert_eq!(set, status::OK);
+    };
+    as_guest(own, || set(1));
+    set(2);
+}
+
+/// The guest reaches what the task may: every world to itself only in an exclusive one.
+fn save(own: abi::Ctx, exclusive: bool) {
+    let worlds: &Worlds = table((Worlds::NAME, Worlds::MAJOR), 0);
+    let unknown = WorldHandle {
+        index: 999,
+        generation: 1,
+    };
+    // SAFETY: the server's function.
+    let saved = as_guest(own, || unsafe { (worlds.save_now)(own, unknown, 0) });
+    assert_eq!(saved == status::WRONG_OWNER, !exclusive, "{saved}");
+}
+
 /// Says for the guest, in a task of the hosting plugin with the context `own`, whether Alex is
 /// pushed. Notes what the hosting plugin says then, what the guest says, and whether Alex is
 /// pushed, each on the server and on the client.
@@ -204,6 +254,7 @@ fn say(own: abi::Ctx, pushed: bool) {
 
 /// A plugin that hosts others starts and stops them in its own tasks: there it says through the
 /// guest's context of the thread what counts for the guest alone, and that ends with the guest.
+/// What it stores while it speaks for the guest has the guest's name.
 #[test]
 fn a_hosting_plugin_speaks_for_its_guest() {
     if !own_process::is_own(module_path!(), "a_hosting_plugin_speaks_for_its_guest") {
@@ -235,6 +286,21 @@ fn a_hosting_plugin_speaks_for_its_guest() {
         let not = [true, true, false, false, false, false];
         assert_eq!(said, [[true; 6], not], "{command}");
         assert!(unpushed(&mut server), "{command}");
+        let mut points = travel::on(&mut server, WorldId(0), |w| {
+            let entities = &mut w.level_mut().entities;
+            let id = entities.store.by_uuid(ALEX).unwrap();
+            let data = std::mem::take(entities.persistent_data_mut(id).unwrap());
+            data.iter()
+                .map(|(key, value)| (key.to_owned(), value.clone()))
+                .collect::<Vec<_>>()
+        });
+        points.sort_by(|a, b| a.0.cmp(&b.0));
+        let byte = |key: &str, value| (key.to_owned(), soulshale_nbt::Tag::Byte(value));
+        assert_eq!(
+            points,
+            [byte("guest:points", 1), byte("layer:points", 2)],
+            "{command}"
+        );
     }
     server.run_console_command("remove");
     server.step_once();

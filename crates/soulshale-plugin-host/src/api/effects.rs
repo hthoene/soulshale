@@ -382,6 +382,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "close_identity",
             "set_child_rights",
             "set_join_gate",
+            "speak_for",
         ],
     ),
     // What the called function writes counts itself.

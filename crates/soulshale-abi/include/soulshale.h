@@ -20567,7 +20567,7 @@ struct SoulSlots {
 /* Tier: extension. */
 #define SOUL_HOSTING_NAME "soulshale.hosting"
 #define SOUL_HOSTING_MAJOR 1
-#define SOUL_HOSTING_MINOR 8
+#define SOUL_HOSTING_MINOR 9
 struct SoulHosting {
     uint32_t size;
     uint16_t major;
@@ -20683,6 +20683,16 @@ struct SoulHosting {
      * thread, after the last `ready` returned.
      */
     SoulStatus (*set_join_gate)(SoulPluginId plugin, SoulPluginId child, const SoulJoinGate *gate);
+    /**
+     * Since 1.9. The calls through `ctx`, the context of a running callback of the hosting
+     * plugin, count for `child` from now on: for a callback in which it runs code of the
+     * child, such as its `enable` and `disable`. What the child then stores, registers or
+     * says for itself is its own, and it has a child's limits; the callback may reach what it
+     * could before. 0, the end of the callback and the child's removal end it.
+     * `status::NOT_FOUND` for no child of the called plugin, `status::WRONG_PHASE` for the
+     * context of a thread (the child asks for one of its own, `scheduler.thread_ctx`).
+     */
+    SoulStatus (*speak_for)(SoulContext *ctx, SoulPluginId child);
 };
 
 /**

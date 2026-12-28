@@ -746,5 +746,8 @@ Inside a callback without a world of its own (a global or exclusive task, `enabl
 that callback's calls instead (`context::visit_around`): so a plugin that hosts others speaks in its
 own tasks for the one it starts or stops, and what counts for each plugin counts for that one. It
 stays valid on its thread until the thread ends. A null context stays `WRONG_PHASE`: the host
-cannot tell the plugin. The Rust SDK and the plugin docs drop the advice to reschedule after
+cannot tell the plugin. A plugin that hosts others runs their `enable` and `disable` in callbacks of
+its own: `soulshale.hosting` 1.9 `speak_for(ctx, child)` makes the calls through that context count for
+the child (`context::Speaker`), so the names it stores, its handles, tickets and limits are its own,
+while the callback keeps its worlds. The Rust SDK and the plugin docs drop the advice to reschedule after
 `WRONG_OWNER`.
