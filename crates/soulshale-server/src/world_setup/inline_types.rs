@@ -80,6 +80,14 @@ pub(super) struct Checked {
 }
 
 impl WorldGen {
+    /// The dimensions with a type of their own that [`WorldGen::name_types`] refuses, and why.
+    pub(crate) fn broken_types(&self) -> impl Iterator<Item = (&str, String)> {
+        self.stems.iter().filter_map(|stem| {
+            let error = bounds(stem.inline_type.as_ref()?).err()?;
+            Some((&*stem.id, format!("its `type`: {error}")))
+        })
+    }
+
     /// Gives the types written into the dimensions their keys, the matching entry's or a new
     /// one's in `packs`. `stored_dir` is where a dimension's chunks are now.
     pub(crate) fn name_types(

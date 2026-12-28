@@ -5,6 +5,8 @@ const pack_action::RELOAD: u32 = 0
 const pack_action::ENABLE: u32 = 1
 const pack_action::DISABLE: u32 = 2
 const pack_flag::PATH: u32 = 1
+const pack_flag::BEFORE: u32 = 2
+const pack_flag::AFTER: u32 = 4
 const pack_effect::FAILS_RELOAD: u32 = 1
 const pack_effect::FAILS_START: u32 = 2
 const pack_effect::LEFT_OUT: u32 = 4
@@ -120,11 +122,12 @@ struct BlockStateFacts size=48 align=8
   total: u32 @8
   light_opacity: ItemsMut<u8> @16
   map_rgb: ItemsMut<u32> @32
-struct PackChange size=32 align=8
+struct PackChange size=48 align=8
   size: u32 @0
   action: u32 @4
   flags: u32 @8
   pack: Str @16
+  beside: Str @32
 struct PackProblem size=88 align=8
   size: u32 @0
   effect: u32 @4

@@ -186,9 +186,12 @@ first what would go wrong (`soulshale.data` 1.14 and 1.15, events 1.104).
 | --- | --- |
 | `Reload` | read the selected packs again |
 | `Enable("file/my-pack")`, `Disable("file/my-pack")` | the selected packs with or without this one |
-| `EnableFile(path)` | only for a check: with a folder or zip file from anywhere on the disk, before you put it into the world's `datapacks` folder |
+| `EnableAt("file/my-pack", PackPlace::Before("file/other"))` | as `Enable`, right before or `After` another enabled pack. Use it to put a pack back where it was: of two packs with the same file, the later one counts. An enabled pack moves there. |
+| `EnableFile(path)`, `EnableFileAt(path, place)` | only for a check: with a folder or zip file from anywhere on the disk, before you put it into the world's `datapacks` folder |
 
-As with `/reload`, packs that are new in the `datapacks` folder are taken in each time.
+As with `/reload`, packs that are new in the `datapacks` folder are taken in each time. A place beside a
+pack that is not enabled is refused with `InvalidArgument`. `raw::data::data_packs` lists the enabled packs
+in their order.
 
 ```rust,ignore
 load.on::<event::ResourcesReloadFinish>().handle(|_, _, e| {
@@ -221,8 +224,8 @@ it leads to:
 | `is_left_out()` | only this function, tag or pack is missing, everything else works |
 
 - **Biomes, dimensions and world generation** are read only at a start, so a reload does not find
-  their mistakes, but a check does. For each dimension it finds the first mistake of the generator:
-  fix it, then check again.
+  their mistakes, but a check does. For each dimension it finds the first mistake of the generator and
+  names the file it is in, such as that of a biome, once for all dimensions: fix it, then check again.
 - **A check needs time and memory.** It takes about as long as a `/reload`. With packs that have
   biomes, dimensions or world generation it takes as long as the start needs for them. Meanwhile there
   is a second set of game data in memory. Run it with

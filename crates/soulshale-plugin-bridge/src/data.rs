@@ -262,18 +262,33 @@ impl DataGlobal for Services {
 
 /// The packs `change` is about, and the command that makes the same change.
 fn pack_selection(change: &PackChange) -> Result<(PackSelection<'_>, &'static str)> {
-    use soulshale_command_exec::packs::PackChange as Change;
+    use soulshale_command_exec::packs::{PackChange as Change, PackPlace};
     let pack = super::field_str(change, change.pack)?;
-    match (change.action, change.flags) {
+    let beside = super::field_str(change, change.beside)?;
+    let place = match change.flags & (pack_flag::BEFORE | pack_flag::AFTER) {
+        0 if beside.is_empty() => None,
+        0 => return Err(Error::invalid("`beside` needs a flag: before or after it")),
+        _ if change.action != pack_action::ENABLE => {
+            return Err(Error::invalid("only a data pack to enable has a place"));
+        }
+        pack_flag::BEFORE => Some(PackPlace::Before(beside)),
+        pack_flag::AFTER => Some(PackPlace::After(beside)),
+        _ => return Err(Error::invalid("a place is before or after, not both")),
+    };
+    match (
+        change.action,
+        change.flags & !(pack_flag::BEFORE | pack_flag::AFTER),
+    ) {
         (pack_action::RELOAD, 0) if pack.is_empty() => {
             Ok((PackSelection::Of(Change::Reload), "reload"))
         }
         (pack_action::ENABLE, 0) => {
-            Ok((PackSelection::Of(Change::Enable(pack)), "datapack enable"))
+            let change = Change::Enable(pack, place);
+            Ok((PackSelection::Of(change), "datapack enable"))
         }
         (pack_action::ENABLE, pack_flag::PATH) => {
             let path = std::path::Path::new(pack);
-            Ok((PackSelection::WithFile(path), "datapack enable"))
+            Ok((PackSelection::WithFile(path, place), "datapack enable"))
         }
         (pack_action::DISABLE, 0) => {
             Ok((PackSelection::Of(Change::Disable(pack)), "datapack disable"))

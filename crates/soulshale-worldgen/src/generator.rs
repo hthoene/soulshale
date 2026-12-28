@@ -263,7 +263,7 @@ impl TerrainGenerator {
 
     /// [`Self::with_parts`] for already parsed `settings` (e.g. inline noise settings of a
     /// data pack dimension, [`NoiseGeneratorSettings::from_holder`]); `dimension.noise_settings`
-    /// is not read.
+    /// is their id for errors, empty for inline ones.
     pub fn with_settings(
         packs: &LoadedPacks,
         dimension: DimensionSpec<'_>,
@@ -312,10 +312,10 @@ impl TerrainGenerator {
                 serde_json::json!({"type": names::worldgen::material_rule_type::BLOCK, "result_state": names::block::AIR}),
             );
         }
-        let settings = NoiseGeneratorSettings::from_json(
-            &json,
-            &mut crate::density::DensityParser::new(packs),
-        )?;
+        let mut parser = crate::density::DensityParser::new(packs);
+        let settings = NoiseGeneratorSettings::from_json(&json, &mut parser).map_err(|e| {
+            crate::settings::entry_error(names::worldgen::noise_settings::OVERWORLD, e)
+        })?;
         let biome_source =
             serde_json::json!({"type": names::worldgen::biome_source::FIXED, "biome": flat.biome});
         let dimension = DimensionSpec {
@@ -344,7 +344,7 @@ impl TerrainGenerator {
         let biome_carvers = biomes
             .all()
             .iter()
-            .map(|b| carvers.ids(&b.carvers))
+            .map(|b| carvers.ids(&b.carvers).map_err(|e| b.error(e)))
             .collect::<Result<Vec<_>, Error>>()?;
 
         let mut compiler = DensityCompiler::new(&random_state).replacing(&settings.replaced);
@@ -373,8 +373,8 @@ impl TerrainGenerator {
             .aquifers
             .as_ref()
             .map(|config| AquiferFunctions::compile(config, &mut compiler));
-        let material =
-            MaterialSystem::new(packs, &settings, &random_state, &biomes, &mut compiler)?;
+        let material = MaterialSystem::new(packs, &settings, &random_state, &biomes, &mut compiler)
+            .map_err(|e| crate::settings::entry_error(dimension.noise_settings, e))?;
         let mut program = compiler.finish();
         // The final density is only sampled as whole volumes.
         program.set_masked_cache_root(final_density);

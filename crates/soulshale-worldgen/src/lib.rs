@@ -19,6 +19,7 @@ pub mod density;
 pub mod density_kernels {
     include!(concat!(env!("OUT_DIR"), "/density_kernels.rs"));
 }
+mod error;
 pub mod feature;
 pub mod generator;
 pub mod interval;
@@ -37,6 +38,7 @@ pub mod structure;
 pub mod template;
 pub mod volume;
 
+pub use error::{EntryError, Error};
 pub use generator::{
     DENSE_CHUNKS, DimensionSpec, FlatSettings, NeighbourBiomes, Stage, TerrainGenerator,
     TerrainJob, TerrainMemo, TerrainStep, TerrainSteps, memo_key,
@@ -45,27 +47,6 @@ pub use proto::ProtoChunk;
 pub use random_state::RandomState;
 pub use slot::{SharedTerrain, VanillaChunkGenerator};
 pub use structure::{NeighbourStarts, ReferencedStarts};
-
-use std::fmt;
-
-/// An invalid or missing piece of world generation data.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Error(String);
-
-impl Error {
-    /// An error with a message.
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Error {}
 
 #[cfg(test)]
 extern crate self as soulshale_worldgen;

@@ -255,7 +255,7 @@ impl Parser<'_> {
     /// Expands the registry entry `id` with `parse`.
     fn reference<T>(
         &mut self,
-        registry: &str,
+        registry: &'static str,
         id: &str,
         parse: fn(&mut Self, &Value) -> Result<T, Error>,
     ) -> Result<T, Error> {
@@ -268,12 +268,15 @@ impl Parser<'_> {
             .registry(registry)
             .and_then(|r| r.get(&id))
             .ok_or_else(|| Error::new(format!("{registry}: unknown entry {id}")))?;
-        let json: Value = serde_json::from_str(entry.json.get())
-            .map_err(|e| Error::new(format!("{registry} {id}: {e}")))?;
+        let json: Value = serde_json::from_str(entry.json.get()).map_err(|e| {
+            Error::from(e)
+                .of_entry(registry, &id)
+                .within(format_args!("{registry} {id}"))
+        })?;
         self.references.push(id);
         let result = reading(false, || parse(self, &json));
         let id = self.references.pop().unwrap_or_default();
-        result.map_err(|e| Error::new(format!("{id}: {e}")))
+        result.map_err(|e| e.of_entry(registry, &id).within(&id))
     }
 
     /// `RegistryCodecs.holderSet(BIOME)`: `"#tag"`, one id, or a list of ids.

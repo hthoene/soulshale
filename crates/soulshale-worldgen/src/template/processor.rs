@@ -506,12 +506,14 @@ impl ProcessorLists {
             .registry(names::registry::WORLDGEN_PROCESSOR_LIST)
             .and_then(|r| r.get(&name))
             .ok_or_else(|| Error::new(format!("unknown processor list {name}")))?;
-        let definition: Value = serde_json::from_str(entry.json.get())
-            .map_err(|e| Error::new(format!("processor list {name}: {e}")))?;
-        let list = Arc::new(
-            parse_direct(packs, &definition)
-                .map_err(|e| Error::new(format!("processor list {name}: {e}")))?,
-        );
+        let list = serde_json::from_str::<Value>(entry.json.get())
+            .map_err(Error::from)
+            .and_then(|definition| parse_direct(packs, &definition))
+            .map_err(|e| {
+                e.of_entry(names::registry::WORLDGEN_PROCESSOR_LIST, &name)
+                    .within(format_args!("processor list {name}"))
+            })?;
+        let list = Arc::new(list);
         self.named.insert(name, Arc::clone(&list));
         Ok(list)
     }

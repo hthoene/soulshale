@@ -665,7 +665,9 @@ enum Made {
 impl BuiltInGenerators {
     /// The slow part of [`ChunkGeneratorProvider::create_with`].
     fn make(&self, world: &WorldInfo, changes: &BuiltInChanges) -> Result<Made, String> {
-        let (made, memo) = self.make_without_memo(world, changes)?;
+        let (made, memo) = self
+            .make_without_memo(world, changes)
+            .map_err(|e| e.to_string())?;
         // Without a key (a plugin's density function has none) it is searched anew each start.
         if let (Made::Terrain { terrain, .. }, Some(key)) = (&made, memo) {
             terrain.persist_memo(world.dir.join("data").join("soulshale-memo.bin"), key);
@@ -674,7 +676,7 @@ impl BuiltInGenerators {
     }
 
     /// Whether the generator of `world` can be made; writes nothing.
-    pub(crate) fn check(&self, world: &WorldInfo) -> Result<(), String> {
+    pub(crate) fn check(&self, world: &WorldInfo) -> Result<(), soulshale_worldgen::Error> {
         self.make_without_memo(world, &BuiltInChanges::default())
             .map(drop)
     }
@@ -684,7 +686,7 @@ impl BuiltInGenerators {
         &self,
         world: &WorldInfo,
         changes: &BuiltInChanges,
-    ) -> Result<(Made, Option<u64>), String> {
+    ) -> Result<(Made, Option<u64>), soulshale_worldgen::Error> {
         let extra = self
             .extra
             .lock()
@@ -805,7 +807,7 @@ impl BuiltInGenerators {
         let terrain = {
             let build = Arc::clone(&build);
             soulshale_worldgen::SharedTerrain::rebuildable(move || build(seed, feature_seed, None))
-                .map_err(|e| format!("cannot load world generation data: {e}"))?
+                .map_err(|e| e.within("cannot load world generation data"))?
         };
         let key = soulshale_worldgen::memo_key(
             packs,

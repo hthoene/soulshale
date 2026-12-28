@@ -54,9 +54,14 @@ impl RandomState {
         let mut parameters = FxHashMap::default();
         if let Some(registry) = packs.registry(names::registry::WORLDGEN_NOISE) {
             for entry in registry.entries() {
-                let json: Value = serde_json::from_str(entry.json.get())
-                    .map_err(|e| Error::new(format!("noise {}: {e}", entry.id)))?;
-                parameters.insert(entry.id.clone(), NormalNoise::from_json(&json)?);
+                let noise = serde_json::from_str::<Value>(entry.json.get())
+                    .map_err(Error::from)
+                    .and_then(|json| NormalNoise::from_json(&json))
+                    .map_err(|e| {
+                        e.of_entry(names::registry::WORLDGEN_NOISE, &entry.id)
+                            .within(format_args!("noise {}", entry.id))
+                    })?;
+                parameters.insert(entry.id.clone(), noise);
             }
         }
         let mut noises = FxHashMap::default();

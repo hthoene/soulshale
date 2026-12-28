@@ -159,7 +159,7 @@ pub use new_world::NewWorld;
 pub use npc::{FakePlayer, Npc};
 pub use offline::{OfflinePlayer, PlayTimes};
 pub use owner_local::OwnerLocal;
-pub use packs::{PackChange, PackProblem, begin_check_packs, check_packs, reload_packs};
+pub use packs::{PackChange, PackPlace, PackProblem, begin_check_packs, check_packs, reload_packs};
 pub use player::{ClientDetails, ModDetails, Player, PlayerMut, RespawnPoint, ServerLink};
 pub use program::{NewProgram, OpenProgram, Program, ProgramOutput};
 pub use props::{Action, BlockAction, PropValue};
