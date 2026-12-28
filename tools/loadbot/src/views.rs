@@ -124,9 +124,13 @@ impl ClientView {
 
     fn read(&mut self, packet_id: i32, r: &mut Reader<'_>) -> soulshale_protocol::Result<()> {
         match packet_id {
+            // The scoreboard is the play session's, not the level's: what came before stays.
             id::LOGIN => {
                 *self = Self {
                     own: r.i32()?,
+                    teams: std::mem::take(&mut self.teams),
+                    objectives: std::mem::take(&mut self.objectives),
+                    display: std::mem::take(&mut self.display),
                     ..Self::default()
                 };
             }
