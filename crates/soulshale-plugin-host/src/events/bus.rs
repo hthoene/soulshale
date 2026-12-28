@@ -187,20 +187,6 @@ pub(crate) struct Events {
     pub(crate) log: crate::server_log::Feed,
 }
 
-/// The subscribers of a slot as they were when a dispatch began ([`Events::listed`]).
-pub(crate) struct Listed {
-    table: arc_swap::Guard<Arc<Table>>,
-    slot: Slot,
-}
-
-impl std::ops::Deref for Listed {
-    type Target = [Subscriber];
-
-    fn deref(&self) -> &[Subscriber] {
-        self.table.list(self.slot).map_or(&[], |list| list)
-    }
-}
-
 impl Events {
     /// Whether a handler of the built-in `kind` is armed: hook points build the event only then.
     #[inline]
@@ -229,16 +215,10 @@ impl Events {
         self.mask.0.iter().any(|m| m.load(Ordering::Relaxed) != 0)
     }
 
-    /// The subscribers of a slot.
+    /// The subscribers of a slot. A dispatch keeps this one list, never a guard of the table: that
+    /// would keep handlers of every event, and with them their plugin's library, until it ends.
     pub(crate) fn list(&self, slot: Slot) -> Option<Arc<[Subscriber]>> {
         self.table.load().list(slot).cloned()
-    }
-
-    /// [`Self::list`] for one dispatch, without counting a reference to it.
-    pub(crate) fn listed(&self, slot: Slot) -> Option<Listed> {
-        let table = self.table.load();
-        table.list(slot)?;
-        Some(Listed { table, slot })
     }
 
     /// The index of a plugin event name, registered on first use (`limit` names at most).
@@ -679,7 +659,7 @@ impl Inner {
         cancelled: bool,
         event: &mut dyn Fire,
     ) -> bool {
-        let Some(list) = self.events.listed(slot) else {
+        let Some(list) = self.events.list(slot) else {
             return cancelled;
         };
         self.fire_list(&list, kind, Scope::Local(world), except, cancelled, event)

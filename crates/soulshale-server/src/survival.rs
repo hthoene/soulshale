@@ -743,7 +743,7 @@ impl WorldSurvival {
     fn with_entities_dyn(
         level: &mut soulshale_game::level::Level,
         global: &Global,
-        frame: &std::sync::Arc<crate::frame::Frame>,
+        frame: &crate::frame::Frame,
         dimension: &str,
         f: &mut dyn FnMut(
             &soulshale_game::level::Level,

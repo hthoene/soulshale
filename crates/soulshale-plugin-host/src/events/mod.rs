@@ -135,7 +135,7 @@ impl Inner {
         cancelled: bool,
         event: &mut dyn bus::Fire,
     ) -> bool {
-        let Some(list) = Slot::of(kind).and_then(|slot| self.events.listed(slot)) else {
+        let Some(list) = Slot::of(kind).and_then(|slot| self.events.list(slot)) else {
             return cancelled;
         };
         let scope = match worlds {
