@@ -41,8 +41,9 @@ const FAILS: i32 = 100;
 /// The populator panics for this chunk X.
 const PANICS: i32 = 500;
 
-/// The populator notes its thread for this chunk X.
-const NOTED: i32 = 9;
+/// The populator notes its thread for this chunk X, which only the areas of
+/// [`an_area_can_leave_out_populators`] reach: an area also populates the chunks around it.
+const NOTED: i32 = 50;
 static POPULATED_ON: Mutex<Option<ThreadId>> = Mutex::new(None);
 
 /// Instances of [`Lands`] that exist.
