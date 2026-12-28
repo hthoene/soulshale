@@ -98,6 +98,9 @@ version shows its section.
 
 ### Fixes
 
+- **A short outage of a player's line no longer ends the game so soon.** The server now waits 30 seconds
+  for a sign of life, as Paper does, instead of 15. The profiles `vanilla` and `spigot` keep the 15
+  seconds of Vanilla.
 - **The log says why a player timed out.** Either nothing came from the player any more, which points to
   the network, or the player still sent but did not answer the server; and how much still waited to be
   sent. The line after it says `lost connection: Timed out` as in Vanilla, and plugins get the reason of

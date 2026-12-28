@@ -103,8 +103,12 @@ pub struct NetConfig {
     pub configuration_timeout: Duration,
     /// Disconnect after this long without any packet (Vanilla's read timeout). Default 30 s.
     pub read_timeout: Duration,
-    /// Keepalive interval and timeout (Vanilla: 15 s). Default 15 s.
+    /// Time between two keepalives, also while earlier ones wait for their answer. Default 15 s
+    /// (Vanilla).
     pub keepalive_interval: Duration,
+    /// Disconnect a client that has not answered a keepalive for this long, counted from the
+    /// oldest one without an answer (Vanilla: 15 s, Paper: 30 s). Default 15 s.
+    pub keepalive_timeout: Duration,
     /// Timeout of the session-server request. Default 10 s.
     pub auth_timeout: Duration,
     /// Outbound bytes queued per connection before it is dropped as not reading (SEC-17).
@@ -338,6 +342,7 @@ impl Default for NetConfig {
             configuration_timeout: Duration::from_secs(60),
             read_timeout: Duration::from_secs(30),
             keepalive_interval: Duration::from_secs(15),
+            keepalive_timeout: Duration::from_secs(15),
             auth_timeout: Duration::from_secs(10),
             max_outbound_bytes: 8 << 20,
             max_inbound_packets: 4096,

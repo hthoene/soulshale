@@ -255,6 +255,7 @@ fn the_game_decides_about_kicks_in_play() {
         bind: ([127, 0, 0, 1], 0).into(),
         online_mode: false,
         keepalive_interval: interval,
+        keepalive_timeout: interval,
         resource_pack: Some(pack(1, "https://example.com/own.zip", true)),
         kick_hook: Some(Arc::<Game>::clone(&game)),
         ..NetConfig::default()

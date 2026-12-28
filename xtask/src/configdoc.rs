@@ -264,7 +264,10 @@ pub fn render() -> String {
         let _ = writeln!(out, "| `{}` | {what} |", profile.name());
     }
     out.push_str(
-        "\n## server.properties\n\n\
+        "\nThe profile also decides how long a player may stop answering the server, for example \
+         when their internet connection drops for a moment: 15 seconds with `vanilla` and \
+         `spigot`, 30 seconds with all others, like Paper.\n\
+         \n## server.properties\n\n\
          | Key | Default | Values | Description |\n|---|---|---|---|\n",
     );
     let mut defaults = BTreeMap::new();

@@ -23,6 +23,8 @@ Every key of both files can also be set with an environment variable for one run
 | `performance` | `balanced` plus Soulshale's strongest optimisations that change Vanilla behaviour only a little (activation range, merge radii, spawn intervals and despawn tuning, overload protection, only the chunks of the client's view circle loaded fully: farms and redstone in the corners of the simulation distance stop while the player is away). The simulation distance stays Vanilla's, also under overload; who lowers it (`performance.distances.simulation-distance`, `performance.overload.min-simulation-distance`) stops farms, redstone and chunk loaders outside it. Rules it does not set take the `balanced` value. |
 | `crowd` | `performance` plus crowd mode (`performance.crowd`) for thousands of players in one place: far players move less smoothly, each player sees only the nearest players, the locator bar updates less often. |
 
+The profile also decides how long a player may stop answering the server, for example when their internet connection drops for a moment: 15 seconds with `vanilla` and `spigot`, 30 seconds with all others, like Paper.
+
 ## server.properties
 
 | Key | Default | Values | Description |

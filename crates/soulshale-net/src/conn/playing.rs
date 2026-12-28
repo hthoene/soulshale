@@ -150,9 +150,7 @@ impl Conn {
                         self.session = None;
                         return Ok(client_info);
                     }
-                    ServerboundPlay::KeepAlive(k)
-                        if self.keepalive.pending.is_some_and(|(id, _)| id == k.id) =>
-                    {
+                    ServerboundPlay::KeepAlive(k) if self.keepalive.awaits(k.id) => {
                         self.keepalive_answer(k.id)?;
                     }
                     _ => {}
