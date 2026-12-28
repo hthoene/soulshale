@@ -81,9 +81,15 @@ pub use version::Version;
 /// Opens the Java connection of a Bedrock player (a virtual connection in the server).
 pub type Connector = Arc<dyn Fn(GameProfile, SocketAddr) -> VirtualConnection + Send + Sync>;
 
+mod packs;
+
 /// Settings of the frontend.
 #[derive(Debug, Clone)]
 pub struct BedrockConfig {
+    /// Directory of Bedrock resource pack archives (.mcpack or .zip); empty disables loading.
+    pub resource_packs: String,
+    /// Require clients to accept resource packs.
+    pub require_resource_packs: bool,
     /// UDP address to listen on.
     pub bind: SocketAddr,
     /// Require an Xbox Live identity. Off accepts any claimed identity: tests only.
@@ -157,6 +163,8 @@ pub enum AttackIndicator {
 impl Default for BedrockConfig {
     fn default() -> Self {
         Self {
+            resource_packs: String::new(),
+            require_resource_packs: false,
             bind: SocketAddr::from(([0, 0, 0, 0], 19132)),
             online_mode: true,
             min_protocol: 0,
@@ -433,7 +441,9 @@ impl Frontend {
         );
         let entity_types = entity_types();
         let forms = Arc::new(forms::FormRegistry::default());
+        let packs = packs::Packs::load(&config.resource_packs);
         let shared = Arc::new(session::Shared {
+            packs,
             cache: chunk::ChunkCache::new(config.chunk_cache_sections),
             pending: {
                 let pending = places(config.max_pending_logins, config.max_connections_per_ip);

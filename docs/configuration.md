@@ -369,6 +369,8 @@ These apply to the whole server.
 
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
+| `resource-packs` | setting | yes | `""` | `""` | `""` | `""` | `""` | Directory containing Bedrock resource packs (.mcpack or .zip). Empty disables loading. Environment: `SOULSHALE_BEDROCK__RESOURCE_PACKS`. |
+| `require-resource-packs` | setting | yes | `false` | `false` | `false` | `false` | `false` | Require Bedrock players to accept the available resource packs. Environment: `SOULSHALE_BEDROCK__REQUIRE_RESOURCE_PACKS`. |
 | `enabled` | setting | yes | `false` | `false` | `false` | `false` | `false` | Accept Bedrock players. Environment: `SOULSHALE_BEDROCK__ENABLED`. |
 | `port` | setting | yes | `19132` | `19132` | `19132` | `19132` | `19132` | UDP and TCP port (Bedrock 1.26.60 and newer join over NetherNet: UDP, after a short handshake over TCP). May be the Java port (`server-port`): the Java listener then hands the handshake on. Bedrock's default is 19132. Integer from 1 to 65535. Environment: `SOULSHALE_BEDROCK__PORT`. |
 | `online-mode` | security | yes | `true` | `true` | `true` | `true` | `true` | Require an Xbox Live login. Off accepts any identity a client claims: only for tests on closed networks. Environment: `SOULSHALE_BEDROCK__ONLINE_MODE`. |

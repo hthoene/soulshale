@@ -67,7 +67,7 @@ impl Session {
                 // The login carries the player's identity tokens: only its id goes to the dump.
                 let dumped = if pid == id::LOGIN { &[][..] } else { body };
                 self.dump_packet(crate::dump::SERVERBOUND, pid, dumped);
-                if let Err(e) = self.bedrock_packet(pid, body) {
+                if let Err(e) = self.bedrock_packet(pid, body, now) {
                     self.kick(&format!("Bad packet {pid}: {e}"));
                     return;
                 }
@@ -155,7 +155,7 @@ impl Session {
         self.window.1 <= self.shared.config.max_packets_per_second
     }
 
-    fn bedrock_packet(&mut self, pid: u32, body: &[u8]) -> crate::io::Result<()> {
+    fn bedrock_packet(&mut self, pid: u32, body: &[u8], now: Instant) -> crate::io::Result<()> {
         match (self.phase, pid) {
             (_, id::DISCONNECT | id::PACKET_VIOLATION_WARNING) => self.client_complaint(pid, body),
             (Phase::NetworkSettings, id::REQUEST_NETWORK_SETTINGS) => {
@@ -168,15 +168,13 @@ impl Session {
                 self.login(request);
             }
             (Phase::Handshake, id::CLIENT_TO_SERVER_HANDSHAKE) => {
-                self.client_to_server_handshake();
+                self.client_to_server_handshake(now);
             }
             (Phase::Packs, id::RESOURCE_PACK_CLIENT_RESPONSE) => {
-                match bp::read_pack_response(body)? {
-                    0 => self.kick("Resource packs refused"),
-                    1 | 2 => self.send(id::RESOURCE_PACK_STACK, &bp::resource_pack_stack()),
-                    3 => self.connect_java(),
-                    _ => {}
-                }
+                self.pack_client_response(body, now)?;
+            }
+            (Phase::Packs, id::RESOURCE_PACK_CHUNK_REQUEST) => {
+                self.pack_chunk_request(body, now)?;
             }
             (Phase::Joining | Phase::Playing, id::REQUEST_CHUNK_RADIUS) => {
                 let requested = bp::read_chunk_radius(body)?;

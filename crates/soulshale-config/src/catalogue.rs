@@ -810,6 +810,10 @@ rules! {
         /// Bedrock Edition players (`soulshale-bedrock`): a RakNet listener on UDP that
         /// translates Bedrock clients into virtual connections. The address is `server-ip`.
         bedrock: BedrockRules = "bedrock" {
+            /// Directory containing Bedrock resource packs (.mcpack or .zip). Empty disables loading.
+            resource_packs: String = "resource-packs", Setting, restart = true, vanilla = String::new();
+            /// Require Bedrock players to accept the available resource packs.
+            require_resource_packs: bool = "require-resource-packs", Setting, restart = true, vanilla = false;
             /// Accept Bedrock players.
             enabled: bool = "enabled", Setting, restart = true, vanilla = false;
             /// UDP and TCP port (Bedrock 1.26.60 and newer join over NetherNet: UDP, after a

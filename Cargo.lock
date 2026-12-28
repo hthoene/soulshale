@@ -1847,6 +1847,7 @@ dependencies = [
  "soulshale-server",
  "str0m",
  "tokio",
+ "zip",
 ]
 
 [[package]]

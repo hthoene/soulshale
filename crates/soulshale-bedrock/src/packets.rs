@@ -23,6 +23,9 @@ pub mod id {
     pub const RESOURCE_PACKS_INFO: u32 = 6;
     pub const RESOURCE_PACK_STACK: u32 = 7;
     pub const RESOURCE_PACK_CLIENT_RESPONSE: u32 = 8;
+    pub const RESOURCE_PACK_DATA_INFO: u32 = 82;
+    pub const RESOURCE_PACK_CHUNK_DATA: u32 = 83;
+    pub const RESOURCE_PACK_CHUNK_REQUEST: u32 = 84;
     pub const TEXT: u32 = 9;
     pub const START_GAME: u32 = 11;
     pub const ADD_PLAYER: u32 = 12;
@@ -616,29 +619,103 @@ pub fn disconnect(message: &str) -> Vec<u8> {
     out
 }
 
-/// `resource_packs_info` without packs.
-pub fn resource_packs_info() -> Vec<u8> {
-    let mut out = vec![0, 0, 0, 0];
+/// Advertises the resource packs available for this connection.
+pub fn resource_packs_info(packs: &crate::packs::Packs, force: bool) -> Vec<u8> {
+    let mut out = vec![u8::from(force && !packs.all().is_empty()), 0, 0, 0];
     io::write_uuid(&mut out, 0);
     io::write_str(&mut out, "");
-    io::write_varu32(&mut out, 0);
+    io::write_varu32(&mut out, u32::try_from(packs.all().len()).unwrap_or(0));
+    for pack in packs.all() {
+        io::write_uuid(&mut out, pack.uuid);
+        io::write_str(&mut out, &pack.version);
+        out.extend_from_slice(
+            &u64::try_from(pack.bytes.len())
+                .unwrap_or(u64::MAX)
+                .to_le_bytes(),
+        );
+        for _ in 0..3 {
+            io::write_str(&mut out, "");
+        }
+        out.extend_from_slice(&[0, 0, u8::from(pack.ray_tracing)]);
+        io::write_str(&mut out, "");
+    }
     out
 }
 
-/// `resource_pack_stack` without packs.
-pub fn resource_pack_stack() -> Vec<u8> {
-    let mut out = vec![0];
-    io::write_varu32(&mut out, 0);
+/// Sends the resource stack after the client has the packs.
+pub fn resource_pack_stack(packs: &crate::packs::Packs, force: bool) -> Vec<u8> {
+    let mut out = vec![u8::from(force && !packs.all().is_empty())];
+    io::write_varu32(&mut out, u32::try_from(packs.all().len()).unwrap_or(0));
+    for pack in packs.all() {
+        io::write_str(&mut out, &pack.id);
+        io::write_str(&mut out, &pack.version);
+        io::write_str(&mut out, "");
+    }
     io::write_str(&mut out, "*");
     out.extend_from_slice(&0u32.to_le_bytes());
-    out.push(0);
-    out.push(0);
+    out.extend_from_slice(&[0, 0]);
     out
 }
 
-/// Reads a `resource_pack_client_response`: the response code.
-pub fn read_pack_response(body: &[u8]) -> Result<u32> {
-    Reader::new(body).varu32()
+/// Describes a pack transfer. The hash is the raw SHA-256 digest.
+pub fn resource_pack_data_info(id: &str, pack: &crate::packs::Pack) -> Vec<u8> {
+    let mut out = Vec::new();
+    io::write_str(&mut out, id);
+    out.extend_from_slice(
+        &u32::try_from(crate::packs::CHUNK_SIZE)
+            .unwrap_or(0)
+            .to_le_bytes(),
+    );
+    out.extend_from_slice(&pack.chunks().to_le_bytes());
+    out.extend_from_slice(
+        &u64::try_from(pack.bytes.len())
+            .unwrap_or(u64::MAX)
+            .to_le_bytes(),
+    );
+    io::write_bytes(&mut out, &pack.hash);
+    out.extend_from_slice(&[0, 6]); // non-premium resource pack
+    out
+}
+
+/// Encodes a requested chunk after checking its bounds.
+pub fn resource_pack_chunk(id: &str, pack: &crate::packs::Pack, index: u32) -> Option<Vec<u8>> {
+    let (offset, bytes) = pack.chunk(index)?;
+    let mut out = Vec::new();
+    io::write_str(&mut out, id);
+    out.extend_from_slice(&index.to_le_bytes());
+    out.extend_from_slice(&offset.to_le_bytes());
+    io::write_bytes(&mut out, bytes);
+    Some(out)
+}
+
+/// Reads a bounded client response and its requested pack identifiers.
+pub fn read_pack_response(body: &[u8]) -> Result<(u32, Vec<String>)> {
+    let mut r = Reader::new(body);
+    let status = r.varu32()?;
+    if status > 3 {
+        return Err(io::Error::Invalid("pack response"));
+    }
+    // Since 1.26.40 the numeric status is followed by its textual name.
+    r.string("pack response name", 128)?;
+    let mut ids = Vec::new();
+    if status == 1 {
+        let count = usize::try_from(r.varu32()?).map_err(|_| io::Error::TooLong("pack ids"))?;
+        if count > 128 {
+            return Err(io::Error::TooLong("pack ids"));
+        }
+        for _ in 0..count {
+            ids.push(r.string("pack id", 128)?.to_owned());
+        }
+    }
+    Ok((status, ids))
+}
+
+/// Reads the pack identifier and chunk index.
+pub fn read_pack_chunk_request(body: &[u8]) -> Result<(String, u32)> {
+    let mut r = Reader::new(body);
+    let id = r.string("pack id", 128)?.to_owned();
+    let index = r.u32()?;
+    Ok((id, index))
 }
 
 /// What `start_game` needs.

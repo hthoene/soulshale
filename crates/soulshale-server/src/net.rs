@@ -794,6 +794,8 @@ fn start_bedrock(
     ));
     let bedrock = soulshale_bedrock::BedrockConfig {
         bind,
+        resource_packs: b.resource_packs.clone(),
+        require_resource_packs: b.require_resource_packs,
         online_mode: b.online_mode,
         min_protocol: i32::try_from(b.min_protocol).unwrap_or(i32::MAX),
         name_prefix: b.name_prefix.clone(),
