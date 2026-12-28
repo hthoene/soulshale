@@ -336,9 +336,9 @@ impl HttpPlugins {
     }
 }
 
-/// Runs a plugin call off the I/O worker's core: the runtime moves the worker's other tasks
-/// to another thread while it blocks.
-fn off_worker<R>(f: impl FnOnce() -> R) -> R {
+/// Runs work that blocks (a plugin call, reading a file) off the I/O worker's core: the runtime
+/// moves the worker's other tasks to another thread meanwhile.
+pub fn off_worker<R>(f: impl FnOnce() -> R) -> R {
     match tokio::runtime::Handle::try_current() {
         Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
             tokio::task::block_in_place(f)

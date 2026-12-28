@@ -18,6 +18,7 @@ mod inventory;
 mod item_use;
 mod leftovers;
 mod mining;
+mod packs;
 mod piston;
 mod play;
 mod predict;
@@ -99,6 +100,7 @@ pub(crate) struct Shared {
     pub skin_bytes: Mutex<Budget>,
     /// A restart keeps the players ([`crate::Frontend::hand_over`]).
     pub restarting: std::sync::atomic::AtomicBool,
+    pub packs: crate::packs::Packs,
 }
 
 /// Messages to a session from other tasks.
@@ -397,8 +399,12 @@ pub(crate) struct Session {
     /// The client's Bedrock version (known after `request_network_settings`).
     pub(super) version: &'static Version,
     phase: Phase,
+    /// The resource packs offered to the client until it is done with them.
+    packs: Option<Box<packs::Transfer>>,
     batch: Vec<u8>,
     started: Instant,
+    /// Until when the client must play: the resource packs take more time than a login.
+    login_deadline: Instant,
     closing: Option<Instant>,
     pub done: bool,
     window: (Instant, u32),
@@ -545,6 +551,7 @@ impl Session {
 
     pub(crate) fn new(shared: Arc<Shared>, peer: SocketAddr, link: Link, now: Instant) -> Self {
         let c = &shared.config;
+        let login_deadline = now.checked_add(c.login_timeout).unwrap_or(now);
         let codec = Codec::new(
             c.compression_threshold,
             c.compression_level,
@@ -566,8 +573,10 @@ impl Session {
             codec,
             version: Version::latest(),
             phase: Phase::NetworkSettings,
+            packs: None,
             batch: Vec::new(),
             started: now,
+            login_deadline,
             closing: None,
             done: false,
             window: (now, 0),
@@ -688,13 +697,30 @@ impl Session {
         }
         let payload = self.codec.encode(&self.batch);
         self.batch.clear();
+        self.send_batch(&payload);
+    }
+
+    /// Sends one packet right away in a batch of its own that is not compressed: for data that
+    /// is compressed already.
+    fn send_stored(&mut self, packet: u32, body: &[u8]) {
+        self.flush_batch();
+        self.sent_ids.push(packet);
+        // Only its id goes to the dump: the data would fill it.
+        self.dump_packet(crate::dump::CLIENTBOUND, packet, &[]);
+        let mut batch = Vec::with_capacity(body.len().saturating_add(16));
+        batch::push_packet(&mut batch, packet, body);
+        let payload = self.codec.encode_stored(&batch);
+        self.send_batch(&payload);
+    }
+
+    fn send_batch(&mut self, payload: &[u8]) {
         let overloaded = match &mut self.link {
             Link::Rak(rak) => {
-                rak.send_game(&payload);
+                rak.send_game(payload);
                 rak.overloaded()
             }
             Link::Net(net) => {
-                net.send_game(&payload);
+                net.send_game(payload);
                 net.overloaded(self.shared.config.raknet.max_send_queue)
             }
         };
@@ -735,6 +761,7 @@ impl Session {
             self.inventory_due = false;
             self.send_inventory();
         }
+        self.send_pack_chunks(now);
         self.flush_batch();
         let peer = self.peer;
         // A full socket buffer drops the datagram; RakNet and SCTP resend it.
@@ -856,42 +883,9 @@ impl Session {
             self.close_silently(&why);
             return;
         }
-        if let Link::Net(net) = &self.link
-            && net.unheard()
-            && now.saturating_duration_since(self.started) > OFFER_TIMEOUT
-        {
-            self.close_silently("the client never came");
+        let Some(backlog) = self.check_link_limits(now) else {
             return;
-        }
-        if self.phase != Phase::Playing
-            && now.saturating_duration_since(self.started) > c.login_timeout
-        {
-            self.kick("Login timed out");
-            return;
-        }
-        let (overloaded, backlog) = match &self.link {
-            Link::Rak(rak) => (rak.overloaded() || rak.stalled(now), rak.backlog()),
-            Link::Net(net) => (net.overloaded(c.raknet.max_send_queue), net.backlog()),
         };
-        if matches!(&self.link, Link::Rak(rak) if rak.given_up()) {
-            self.kick("Connection loses too much data");
-            return;
-        }
-        let pre_login = matches!(
-            self.phase,
-            Phase::NetworkSettings | Phase::Login | Phase::Handshake
-        );
-        if overloaded || (pre_login && backlog > PRE_LOGIN_SEND_QUEUE) {
-            self.kick("Connection too slow");
-            return;
-        }
-        if pre_login
-            && self.phase != Phase::Handshake
-            && now.saturating_duration_since(self.started) > PRE_LOGIN_TIMEOUT
-        {
-            self.kick("Login timed out");
-            return;
-        }
         self.inventory_work.refill(now);
         self.resync_inventory(now);
         self.flush_book(now);

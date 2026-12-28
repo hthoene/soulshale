@@ -1,6 +1,7 @@
 //! Login, the Java connection and the player input.
 
 use super::{EYE, JavaState, Link, PendingTeleport, Phase, Session, vehicle};
+use super::{OFFER_TIMEOUT, PRE_LOGIN_SEND_QUEUE, PRE_LOGIN_TIMEOUT};
 use crate::budget::Budget;
 use crate::login::{self, field};
 use crate::packets::{self as bp, id, input, status};
@@ -192,7 +193,7 @@ impl Session {
             }
             self.phase = Phase::Handshake;
             self.log_login(&verified.identity.gamertag);
-            self.client_to_server_handshake();
+            self.client_to_server_handshake(soulshale_platform::time::now());
             return;
         }
         let handshake = login::handshake(&verified.identity.client_key);
@@ -271,11 +272,51 @@ impl Session {
         );
     }
 
-    pub(super) fn client_to_server_handshake(&mut self) {
+    /// Ends the session of a client that takes too long to log in or does not keep up; else the
+    /// bytes waiting for it.
+    pub(super) fn check_link_limits(&mut self, now: Instant) -> Option<usize> {
+        let c = &self.shared.config;
+        if let Link::Net(net) = &self.link
+            && net.unheard()
+            && now.saturating_duration_since(self.started) > OFFER_TIMEOUT
+        {
+            self.close_silently("the client never came");
+            return None;
+        }
+        if self.phase != Phase::Playing && now > self.login_deadline {
+            self.kick("Login timed out");
+            return None;
+        }
+        let (overloaded, backlog) = match &self.link {
+            Link::Rak(rak) => (rak.overloaded() || rak.stalled(now), rak.backlog()),
+            Link::Net(net) => (net.overloaded(c.raknet.max_send_queue), net.backlog()),
+        };
+        if matches!(&self.link, Link::Rak(rak) if rak.given_up()) {
+            self.kick("Connection loses too much data");
+            return None;
+        }
+        let pre_login = matches!(
+            self.phase,
+            Phase::NetworkSettings | Phase::Login | Phase::Handshake
+        );
+        if overloaded || (pre_login && backlog > PRE_LOGIN_SEND_QUEUE) {
+            self.kick("Connection too slow");
+            return None;
+        }
+        if pre_login
+            && self.phase != Phase::Handshake
+            && now.saturating_duration_since(self.started) > PRE_LOGIN_TIMEOUT
+        {
+            self.kick("Login timed out");
+            return None;
+        }
+        Some(backlog)
+    }
+
+    pub(super) fn client_to_server_handshake(&mut self, now: Instant) {
         self.logged_in();
         self.send(id::PLAY_STATUS, &bp::play_status(status::LOGIN_SUCCESS));
-        self.send(id::RESOURCE_PACKS_INFO, &bp::resource_packs_info());
-        self.phase = Phase::Packs;
+        self.offer_packs(now);
     }
 
     pub(super) fn client_info(&self) -> ClientInfo {

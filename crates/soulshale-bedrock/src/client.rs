@@ -2,6 +2,7 @@
 //! resource pack handshake, then raw packets. It speaks only what the frontend needs.
 
 use p384::elliptic_curve::Generate;
+use sha2::Digest;
 use soulshale_platform::time::Duration;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -28,6 +29,8 @@ pub struct Client {
     codec: Codec,
     version: &'static Version,
     inbox: VecDeque<(u32, Vec<u8>)>,
+    /// The resource packs of the server, downloaded during the login.
+    pub packs: Vec<Vec<u8>>,
 }
 
 fn err<T>(e: impl std::fmt::Display) -> Result<T, String> {
@@ -108,6 +111,7 @@ impl Client {
             codec: Codec::new(0, 6, 8 << 20, 4096),
             version,
             inbox: VecDeque::new(),
+            packs: Vec::new(),
         };
         client
             .send(
@@ -135,7 +139,11 @@ impl Client {
             return err("login failed");
         }
         client.rak.logged_in();
-        client.recv(id::RESOURCE_PACKS_INFO).await?;
+        let info = client.recv(id::RESOURCE_PACKS_INFO).await?;
+        let offered = read_offered_packs(&info).map_err(|e| e.to_string())?;
+        if !offered.is_empty() {
+            client.download_packs(&offered).await?;
+        }
         client
             .send(id::RESOURCE_PACK_CLIENT_RESPONSE, &pack_response(2))
             .await?;
@@ -144,6 +152,45 @@ impl Client {
             .send(id::RESOURCE_PACK_CLIENT_RESPONSE, &pack_response(3))
             .await?;
         Ok(client)
+    }
+
+    /// Downloads the packs `names`, asking for all chunks of a pack at once.
+    async fn download_packs(&mut self, names: &[String]) -> Result<(), String> {
+        let mut response = pack_response(1);
+        io::write_len(&mut response, names.len());
+        for name in names {
+            io::write_str(&mut response, name);
+        }
+        self.send(id::RESOURCE_PACK_CLIENT_RESPONSE, &response)
+            .await?;
+        for _ in names {
+            let info = self.recv(id::RESOURCE_PACK_DATA_INFO).await?;
+            let (name, chunks, hash) = read_pack_data_info(&info).map_err(|e| e.to_string())?;
+            for index in 0..chunks {
+                let mut request = Vec::new();
+                io::write_str(&mut request, &name);
+                request.extend_from_slice(&index.to_le_bytes());
+                self.send(id::RESOURCE_PACK_CHUNK_REQUEST, &request).await?;
+            }
+            let mut pack = Vec::new();
+            for index in 0..chunks {
+                let chunk = self.recv(id::RESOURCE_PACK_CHUNK_DATA).await?;
+                let mut r = Reader::new(&chunk);
+                let of = r.string("name", 256).map_err(|e| e.to_string())?;
+                let at = r.u32().map_err(|e| e.to_string())?;
+                let offset = r.array().map(u64::from_le_bytes);
+                let offset = offset.map_err(|e| e.to_string())?;
+                if of != name || at != index || usize::try_from(offset) != Ok(pack.len()) {
+                    return err(format!("chunk {at} of {of} instead of {index} of {name}"));
+                }
+                pack.extend_from_slice(r.bytes("chunk", 8 << 20).map_err(|e| e.to_string())?);
+            }
+            if sha2::Sha256::digest(&pack)[..] != hash {
+                return err(format!("{name} does not have the announced hash"));
+            }
+            self.packs.push(pack);
+        }
+        Ok(())
     }
 
     /// The version the client speaks.
@@ -234,6 +281,41 @@ impl Client {
             }
         }
     }
+}
+
+/// The names (`<uuid>_<version>`) of the packs in `resource_packs_info`.
+fn read_offered_packs(info: &[u8]) -> io::Result<Vec<String>> {
+    let uuid = |r: &mut Reader<'_>| -> io::Result<u128> {
+        let [hi, lo] = [r.array()?, r.array()?].map(u64::from_le_bytes);
+        Ok(u128::from(hi).wrapping_shl(64) | u128::from(lo))
+    };
+    let mut r = Reader::new(info);
+    r.take(4)?;
+    uuid(&mut r)?;
+    r.string("world template", 256)?;
+    (0..r.len("packs", 1024)?)
+        .map(|_| {
+            let id = soulshale_protocol::types::Uuid(uuid(&mut r)?);
+            let name = format!("{id}_{}", r.string("version", 256)?);
+            r.take(8)?;
+            for _ in 0..3 {
+                r.string("key, subpack, identity", 256)?;
+            }
+            r.take(3)?;
+            r.string("download address", 1024)?;
+            Ok(name)
+        })
+        .collect()
+}
+
+/// Name, number of chunks and SHA-256 of a `resource_pack_data_info`.
+fn read_pack_data_info(info: &[u8]) -> io::Result<(String, u32, Vec<u8>)> {
+    let mut r = Reader::new(info);
+    let name = r.string("name", 256)?.to_owned();
+    r.u32()?;
+    let chunks = r.u32()?;
+    r.take(8)?;
+    Ok((name, chunks, r.bytes("hash", 64)?.to_vec()))
 }
 
 fn pack_response(code: u32) -> Vec<u8> {

@@ -3024,6 +3024,26 @@
       "field_type": "text"
     },
     {
+      "name": "Bedrock: Resource Packs",
+      "description": "Folder with resource packs for Bedrock players (`.mcpack` or `.zip`), relative to the server folder. Players are asked to download them when they join. Several packs are used in the order of their file names, the first one on top. The packs are read when the server starts. Empty: none. Empty: soulshale.toml decides, else the profile (balanced profile: ). soulshale.toml: bedrock.resource-packs.",
+      "env_variable": "SOULSHALE_BEDROCK__RESOURCE_PACKS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
+      "name": "Bedrock: Require Resource Packs",
+      "description": "Only Bedrock players who take the packs of `resource-packs` may join. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: bedrock.require-resource-packs.",
+      "env_variable": "SOULSHALE_BEDROCK__REQUIRE_RESOURCE_PACKS",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
       "name": "Plugins: Enabled",
       "description": "Load the plugins in `plugins/`. default: soulshale.toml decides, else the profile (balanced profile: true). soulshale.toml: plugins.enabled.",
       "env_variable": "SOULSHALE_PLUGINS__ENABLED",
