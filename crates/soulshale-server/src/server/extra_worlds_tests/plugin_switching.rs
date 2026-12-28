@@ -4,11 +4,13 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use soulshale_abi::entities::{Entities, prop};
 use soulshale_abi::hosting::ChildPlugin;
 use soulshale_abi::lifecycle::{ChangeSpec, Lifecycle, PluginChange};
-use soulshale_abi::{self as abi, HostRoot, PluginId, Status, Str, size_of, status};
+use soulshale_abi::scheduler::Scheduler;
+use soulshale_abi::{self as abi, HostRoot, PluginId, Status, Str, Value, size_of, status};
 use soulshale_plugin::plugins::{self, ChangeResult, PluginKind, PluginState};
-use soulshale_plugin::{Command, ErrorCode, Load, Plugin, raw};
+use soulshale_plugin::{Command, ErrorCode, Load, Owner, Plugin, raw, scheduler};
 use soulshale_plugin_host::{
     CHILD_MANAGER_SERVICE, ManagedPlugin, ManagerEnd, ManagerRequest, ManagerTable, Switched,
     manager_end,
@@ -27,6 +29,10 @@ static EARLY: AtomicU32 = AtomicU32::new(0);
 /// The server's functions, and the guest's number.
 static ROOT: OnceLock<&HostRoot> = OnceLock::new();
 static GUEST: AtomicU32 = AtomicU32::new(0);
+
+/// A player, and what a task of the plugin read of it ([`say`]).
+const ALEX: u128 = 0x2829;
+static SAID: Mutex<Vec<[bool; 6]>> = Mutex::new(Vec::new());
 
 /// A plugin that runs another one in a sandbox and turns plugins on and off.
 struct Layer;
@@ -72,6 +78,20 @@ impl Plugin for Layer {
             assert_eq!(guest.kind, PluginKind::Sandboxed);
             assert_eq!(guest.state, PluginState::Running, "not during this call");
             IN_COMMAND.store(false, Ordering::Relaxed);
+            Ok(1)
+        }))?;
+        for (command, owner) in [("exclusive", Owner::Exclusive), ("global", Owner::Global)] {
+            load.command(Command::literal(command).executes(move |_, _, _| {
+                scheduler::run_on(owner, 0, |ctx| {
+                    say(ctx.raw(), true);
+                    say(ctx.raw(), false);
+                    Ok(())
+                })?;
+                Ok(1)
+            }))?;
+        }
+        load.command(Command::literal("remove").executes(|_, _, _| {
+            raw::hosting::remove_child(GUEST.load(Ordering::Relaxed))?;
             Ok(1)
         }))?;
         soulshale_plugin::provide_service(CHILD_MANAGER_SERVICE, 2, &MANAGER)?;
@@ -122,24 +142,106 @@ unsafe extern "C" fn never(
     panic!("a refused change ends nowhere");
 }
 
+/// The interface `name` for the guest.
+fn table<T>((name, major): (&str, u16), minor: u16) -> &'static T {
+    let guest = GUEST.load(Ordering::Relaxed);
+    let root = ROOT.get().expect("the plugin loaded");
+    let mut has = 0;
+    // SAFETY: the server's function; its tables live as long as the process.
+    unsafe { &*(root.interface)(guest, Str::new(name), major, minor, &raw mut has).cast::<T>() }
+}
+
 /// What the server answers the guest that asks itself.
 fn asked_by_the_guest() -> Status {
     let guest = GUEST.load(Ordering::Relaxed);
-    let root = ROOT.get().expect("the plugin loaded");
-    let mut minor = 0;
-    // SAFETY: the server's functions; the records live for the calls.
+    let table: &Lifecycle = table((Lifecycle::NAME, Lifecycle::MAJOR), 3);
+    let spec = ChangeSpec {
+        size: size_of::<ChangeSpec>(),
+        done: never,
+        drop: None,
+        user: std::ptr::null_mut(),
+    };
+    // SAFETY: the server's function; the record lives for the call.
+    unsafe { (table.set_plugin_enabled)(guest, Str::new("layer"), 0, &raw const spec) }
+}
+
+/// Says for the guest, in a task of the hosting plugin with the context `own`, whether Alex is
+/// pushed. Notes what the hosting plugin says then, what the guest says, and whether Alex is
+/// pushed, each on the server and on the client.
+fn say(own: abi::Ctx, pushed: bool) {
+    let alex = abi::Uuid::from_u128(ALEX);
+    let threads: &Scheduler = table((Scheduler::NAME, Scheduler::MAJOR), 2);
+    let entities: &Entities = table((Entities::NAME, Entities::MAJOR), 39);
+    let mut guests: abi::Ctx = std::ptr::null_mut();
+    // SAFETY: the server's functions; the places and values live for the calls.
     unsafe {
-        let name = Str::new(Lifecycle::NAME);
-        let table = (root.interface)(guest, name, Lifecycle::MAJOR, 3, &raw mut minor);
-        let spec = ChangeSpec {
-            size: size_of::<ChangeSpec>(),
-            done: never,
-            drop: None,
-            user: std::ptr::null_mut(),
+        let guest = GUEST.load(Ordering::Relaxed);
+        assert_eq!((threads.thread_ctx)(guest, &raw mut guests), status::OK);
+        let get = |ctx, prop| {
+            let mut value = std::mem::zeroed::<Value>();
+            let read = (entities.get)(ctx, alex, prop, &raw mut value);
+            assert_eq!(read, status::OK);
+            value
         };
-        let table = &*table.cast::<Lifecycle>();
-        (table.set_plugin_enabled)(guest, Str::new("layer"), 0, &raw const spec)
+        for prop in [prop::PUSHED_ON_SERVER, prop::PUSHED_ON_CLIENT] {
+            let mut value = get(guests, prop);
+            value.i = i64::from(pushed);
+            let set = (entities.set)(guests, alex, prop, &raw const value);
+            assert_eq!(set, status::OK);
+        }
+        let read = [
+            (own, prop::PUSHED_ON_SERVER),
+            (own, prop::PUSHED_ON_CLIENT),
+            (guests, prop::PUSHED_ON_SERVER),
+            (guests, prop::PUSHED_ON_CLIENT),
+            (own, prop::PUSHED_ON_SERVER_NOW),
+            (own, prop::PUSHED_ON_CLIENT_NOW),
+        ];
+        let read = read.map(|(ctx, prop)| get(ctx, prop).i != 0);
+        SAID.lock().unwrap().push(read);
     }
+}
+
+/// A plugin that hosts others starts and stops them in its own tasks: there it says through the
+/// guest's context of the thread what counts for the guest alone, and that ends with the guest.
+#[test]
+fn a_hosting_plugin_speaks_for_its_guest() {
+    if !own_process::is_own(module_path!(), "a_hosting_plugin_speaks_for_its_guest") {
+        return;
+    }
+    let (dir, mut server) = start("speaks-for-guest", "");
+    let _alex = server.join_unread("Alex", ALEX, None, 2);
+    server.step_until_held(WorldId(0), ALEX);
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"layer\"\nname = \"layer\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
+                    library = \"l\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    host.enable_linked("layer", &mut lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    server.step_once();
+    let unpushed = |server: &mut Server| {
+        travel::on(server, WorldId(0), |w| {
+            let entities = &w.level().entities;
+            let id = entities.player_by_uuid(ALEX).unwrap();
+            entities.paper(id).is_some_and(|p| p.unpushed)
+        })
+    };
+    for command in ["exclusive", "global"] {
+        server.run_console_command(command);
+        for _ in 0..3 {
+            server.step_once();
+        }
+        let said = std::mem::take(&mut *SAID.lock().unwrap());
+        let not = [true, true, false, false, false, false];
+        assert_eq!(said, [[true; 6], not], "{command}");
+        assert!(unpushed(&mut server), "{command}");
+    }
+    server.run_console_command("remove");
+    server.step_once();
+    server.step_once();
+    assert!(!unpushed(&mut server), "it ends with the guest");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
