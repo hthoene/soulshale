@@ -1298,6 +1298,10 @@ impl Server {
     /// The last steps of the start: backups, autosave, remote consoles, extra worlds, plugins
     /// and test bots.
     fn finish_start(&mut self, phases: &mut crate::startup::StartupPhases) {
+        // The first generator build after the start needs them in any case
+        // ([`Server::warm_up`]); starting them in that tick made it wait for the process's
+        // memory map, which busy workers change.
+        self.compute.scheduler().has_normal_threads();
         self.init_backups();
         self.ticks_until_autosave = self.autosave_interval();
         let _ = self.frame.handle.set(self.handle());

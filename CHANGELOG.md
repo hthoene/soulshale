@@ -107,6 +107,11 @@ The complete list follows.
 - **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
   counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
   now never gets the number of a map that exists, even if the counter is missing, damaged or too low.
+- **Fewer short freezes on busy machines (Linux):** when other programs kept the processor busy, a
+  tick could wait up to some hundred milliseconds for a background thread that was returning freed
+  memory to the system and got no processor time. This now runs on a thread with normal priority.
+  The threads for plugins' background work start before the first tick instead of during a tick two
+  seconds later.
 - **You can close the Nether and the End, with the same settings as on Paper:** `allow-nether=false`
   in `server.properties` and `allow-end: false` in `bukkit.yml`, or `enable-nether` and `enable-end`
   in `config/paper-global.yml`. Players who were there join at the world spawn, and the saved worlds

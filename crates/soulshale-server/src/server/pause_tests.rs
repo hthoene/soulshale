@@ -418,3 +418,68 @@ fn a_ping_before_the_pause_holds_the_memory_release_back_only_for_a_while() {
     drop(server);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The scheduling policy of the calling thread (Linux; 5 is `SCHED_IDLE`).
+fn scheduling_policy() -> Option<u32> {
+    let stat = fs::read_to_string("/proc/thread-self/stat").ok()?;
+    // Field 41; the name in field 2 may contain spaces.
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(38)?
+        .parse()
+        .ok()
+}
+
+/// The release takes the allocator locks of the tick threads: it runs on a thread that always
+/// gets a core again, and on no tick thread.
+#[test]
+fn memory_is_released_on_the_writer_thread_only() {
+    type Release = (Option<String>, bool, Option<u32>);
+    static RELEASES: std::sync::Mutex<Vec<Release>> = std::sync::Mutex::new(Vec::new());
+    fn release() {
+        let name = std::thread::current().name().map(str::to_owned);
+        let lowered = crate::compute::on_lowered_worker();
+        RELEASES
+            .lock()
+            .unwrap()
+            .push((name, lowered, scheduling_policy()));
+    }
+    let dir = std::env::temp_dir().join(format!("soulshale-release-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n",
+    )
+    .unwrap();
+    let mut builder = ServerBuilder::new(&dir);
+    builder.vanilla_pack(VanillaPack::None).network(false);
+    builder.memory_release(release);
+    builder.harness = true;
+    let mut server = builder.start().expect("server starts");
+    let released = |server: &Server| {
+        server.global.world.level.writer().flush();
+        RELEASES.lock().unwrap().len()
+    };
+    let after_start = released(&server);
+    assert!(after_start >= 1, "released after the start");
+    // The empty server's release, 100 ticks after the worlds freed theirs.
+    while server.tick_count < 200 {
+        server.pause_test_step();
+    }
+    let empty = released(&server);
+    assert!(empty > after_start, "released while empty");
+    while server.tick_count <= super::super::MEMORY_RELEASE_TICKS {
+        server.pause_test_step();
+    }
+    assert!(released(&server) > empty, "released regularly");
+    drop(server);
+    for (name, lowered, policy) in RELEASES.lock().unwrap().iter() {
+        assert_eq!(name.as_deref(), Some("Storage writer"));
+        assert!(!lowered);
+        assert_ne!(*policy, Some(5), "in the idle class");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

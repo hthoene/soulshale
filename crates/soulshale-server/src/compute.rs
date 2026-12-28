@@ -68,7 +68,7 @@ pub trait Scheduler: Send + Sync + 'static {
     }
 
     /// Whether the jobs of [`Scheduler::spawn_beside_plugins`] run on threads at the normal
-    /// priority now.
+    /// priority now; starts those threads if it can.
     fn has_normal_threads(&self) -> bool {
         false
     }

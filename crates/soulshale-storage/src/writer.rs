@@ -517,6 +517,12 @@ impl FileWriter {
         self.enqueue(job);
     }
 
+    /// [`FileWriter::submit`] for work other than writes that must never run on the calling
+    /// thread: without the writer thread it is dropped.
+    pub fn submit_aside(&self, job: impl FnOnce() + Send + 'static) {
+        let _ = self.jobs.send(Job::Run(Box::new(job)));
+    }
+
     fn enqueue(&self, job: impl FnOnce() + Send + 'static) -> bool {
         if let Err(mpsc::SendError(Job::Run(job))) = self.jobs.send(Job::Run(Box::new(job))) {
             on_caller(job);
