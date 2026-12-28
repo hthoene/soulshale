@@ -22,7 +22,7 @@ use crate::loot::{
 #[derive(Clone, Debug)]
 pub struct LootTest {
     condition: Arc<LootCondition>,
-    reads_level: bool,
+    reads_context: bool,
 }
 
 impl PartialEq for LootTest {
@@ -44,8 +44,9 @@ impl LootRandom for Rolls<'_> {
     }
 }
 
-/// Whether a condition or number provider in `v` is of a type that reads the level.
-fn reads_level(v: &Value) -> bool {
+/// Whether a condition or number provider in `v` is of a type that reads the level or the scores
+/// of an entity.
+fn reads_context(v: &Value) -> bool {
     match v {
         Value::Object(o) => {
             let kind = o.get("type").and_then(Value::as_str).unwrap_or_default();
@@ -56,10 +57,11 @@ fn reads_level(v: &Value) -> bool {
                     | "environment_attribute_check"
                     | "environment_attribute"
                     | "score"
+                    | "entity_scores"
                     | "storage"
-            ) || o.values().any(reads_level)
+            ) || o.values().any(reads_context)
         }
-        Value::Array(list) => list.iter().any(reads_level),
+        Value::Array(list) => list.iter().any(reads_context),
         _ => false,
     }
 }
@@ -69,7 +71,7 @@ impl LootTest {
     pub(super) fn parse(v: &Value, tables: Option<&LootTables>) -> Result<LootTest, Vec<String>> {
         Ok(LootTest {
             condition: Arc::new(LootCondition::parse_whole(v, tables)?),
-            reads_level: reads_level(v),
+            reads_context: reads_context(v),
         })
     }
 
@@ -77,16 +79,18 @@ impl LootTest {
         &self.condition
     }
 
-    /// Whether it reads the level besides the entities and the item.
-    pub(super) fn reads_level(&self) -> bool {
-        self.reads_level
+    /// Whether it reads the level or an entity besides the item.
+    pub(super) fn reads_context(&self) -> bool {
+        self.reads_context
     }
 
-    /// The test in the context `cx` of an enchantment of `level`.
+    /// The test in the context `cx` of an enchantment of `level`, for an effect on an item with
+    /// that item as the `tool`.
     pub(super) fn test(
         &self,
         data: Option<&GameData>,
         cx: &EnchantContext<'_>,
+        tool: Option<&ItemStack>,
         level: i32,
         random: &mut dyn FloatRandom,
     ) -> bool {
@@ -96,6 +100,15 @@ impl LootTest {
             attacking_player: cx.entity_of(Target::AttackingPlayer),
             attacking_player_luck: 0.0,
         };
+        let attacker_level = |name: &str| {
+            data.zip(ids.attacker)
+                .zip(cx.entities.world)
+                .map_or(0, |((d, id), world)| world.enchantment_level(d, id, name))
+        };
+        let tool_level = |name: &str| {
+            tool.zip(data)
+                .map_or(0, |(t, d)| d.enchantment_level(t, name))
+        };
         let entity = cx.this.map(|this| EntityLootContext {
             this,
             attacker: cx.attacker,
@@ -104,13 +117,15 @@ impl LootTest {
             source: cx.source,
             types: cx.types,
             tags: cx.tags,
-            attacker_enchantment_level: &|_| 0,
+            attacker_enchantment_level: &attacker_level,
             ids,
         });
         let ctx = LootContext {
             origin: cx.location.map(|(at, _)| at),
             this_entity: cx.entity_of(Target::This),
             block_state: cx.block_state,
+            tool,
+            enchantment_level: &tool_level,
             entity: entity.as_ref(),
             weather: Some((cx.raining, cx.thundering)),
             enchantment_param: Some(level),
@@ -127,7 +142,8 @@ impl LootTest {
         })
     }
 
-    /// The test in an item context (`Enchantment.itemContext`), without the level.
+    /// The test in an item context (`Enchantment.itemContext`) of a condition that reads only the
+    /// item ([`Self::reads_context`]).
     pub(super) fn test_item(
         &self,
         data: Option<&GameData>,

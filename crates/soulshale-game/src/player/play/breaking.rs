@@ -2,9 +2,9 @@
 
 use super::super::sink::PacketSink;
 use super::{
-    Digging, FAST_BREAK_GRACE_TICKS, LevelRandom, LevelReader, PlayContext,
-    block_action_restricted, block_update, crack_state, destroy_progress, dig_events,
-    drop_resources, events_ids, is_double_plant, is_game_master_block, item_use, wear,
+    Digging, FAST_BREAK_GRACE_TICKS, LevelReader, PlayContext, block_action_restricted,
+    block_update, crack_state, destroy_progress, dig_events, drop_resources, events_ids,
+    is_double_plant, is_game_master_block, item_use, wear,
 };
 use crate::block::place;
 use crate::item;
@@ -17,6 +17,7 @@ use soulshale_base::jcast;
 use soulshale_data::block::{BlockKind, BlockState, flags as block_flags};
 use soulshale_protocol::packets::play::serverbound::{DigAction, Hand};
 use wear::break_event_stack;
+use wear::durability_change;
 use wear::equipment_broken;
 use wear::item_break_event;
 use wear::item_damage_event;
@@ -339,12 +340,12 @@ impl Digging {
             ctx.data.tools.damage_per_block(tool)
         };
         let infinite = ctx.actor.creative();
-        let amount = crate::durability::change(
-            Some(ctx.data),
+        let amount = durability_change(
+            &mut *ctx.level,
+            ctx.data,
             ctx.inventory.selected_item(),
             i32::try_from(damage).unwrap_or(i32::MAX),
             infinite,
-            &mut LevelRandom(&mut *ctx.level),
         );
         let tool = ctx.inventory.selected_item().clone();
         let amount = item_damage_event(

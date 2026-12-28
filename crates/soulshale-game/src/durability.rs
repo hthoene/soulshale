@@ -13,16 +13,18 @@ use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::EntityEvent;
 
 use crate::item::{self, EquipmentSlot, ItemStack};
-use soulshale_gamedata::enchant::FloatRandom;
+use soulshale_gamedata::enchant::{EffectWorld, FloatRandom};
 
 /// `ItemStack.processDurabilityChange(amount, level, player)`: nothing for items that take no
 /// damage or for players with infinite materials; a positive amount through the
-/// enchantments' `item_damage` effects.
+/// enchantments' `item_damage` effects, whose conditions ask the `world`
+/// ([`EffectLevel::item`](crate::loot::EffectLevel::item)).
 pub fn change(
     data: Option<&soulshale_gamedata::GameData>,
     stack: &ItemStack,
     amount: i32,
     infinite: bool,
+    world: &dyn EffectWorld,
     random: &mut dyn FloatRandom,
 ) -> i32 {
     if stack.is_empty() || !item::is_damageable(stack) || infinite {
@@ -32,7 +34,9 @@ pub fn change(
         return amount;
     }
     match data {
-        Some(d) => d.enchants.durability_change(data, stack, random, amount),
+        Some(d) => d
+            .enchants
+            .durability_change(data, stack, world, random, amount),
         None => amount,
     }
 }
@@ -43,10 +47,11 @@ pub fn change_by(
     stack: &ItemStack,
     amount: i32,
     infinite: bool,
+    world: &dyn EffectWorld,
     random: &mut dyn FloatRandom,
     owner: Option<crate::gameplay_events::ItemOwner<'_>>,
 ) -> i32 {
-    let n = change(data, stack, amount, infinite, random);
+    let n = change(data, stack, amount, infinite, world, random);
     if owner.is_none() || !fires_damage_event(stack, amount, infinite) {
         return n;
     }
@@ -69,18 +74,6 @@ pub fn apply(stack: &mut ItemStack, new_damage: i32) -> bool {
     } else {
         false
     }
-}
-
-/// `hurtAndBreak(amount, level, null, ...)` without an owner: [`change`] and [`apply`].
-/// Returns whether it broke.
-pub fn hurt_and_break(
-    data: Option<&soulshale_gamedata::GameData>,
-    stack: &mut ItemStack,
-    amount: i32,
-    random: &mut dyn FloatRandom,
-) -> bool {
-    let change = change(data, stack, amount, false, random);
-    change != 0 && apply(stack, item::damage(stack).saturating_add(change))
 }
 
 /// `LivingEntity.entityEventForEquipmentBreak`.

@@ -34,7 +34,14 @@ pub(super) fn hurt_armor(
             let stack = stack.clone();
             item_damage(entity, player, env, &stack, amount, false)
         } else {
-            crate::durability::change(env.data, stack, amount, false, env.random)
+            crate::durability::change(
+                env.data,
+                stack,
+                amount,
+                false,
+                &crate::loot::EffectLevel::item(env.level),
+                env.random,
+            )
         };
         if n != 0 {
             let d = crate::item::damage(player.inventory.get(index)) + n;

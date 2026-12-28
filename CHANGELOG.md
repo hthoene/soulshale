@@ -210,6 +210,11 @@ The complete list follows.
   the tool, and on the pack's own damage tags or on single damage types. Before, the server warned at
   the start and the effect never happened. Loot tables and advancements know these damage tags and
   types, too, and `/reload` now also updates the damage tags of Minecraft itself.
+- **Conditions of data pack enchantments count for every effect.** Effects on durability, ammunition,
+  piercing, block experience, the number and spread of projectiles, the return of a trident and
+  fishing now also follow the time of day, the weather, the surroundings and scores, and where
+  Minecraft allows it the player, mob or trident. Before, the server warned at the start and such an
+  effect never happened. `random_chance_with_enchanted_bonus` works in enchantments, too.
 - **A broken data pack no longer stays enabled when two reloads overlap.** If both failed, the broken
   pack stayed in `level.dat` and the next start stopped. Now the server goes back to the packs it
   loaded last.

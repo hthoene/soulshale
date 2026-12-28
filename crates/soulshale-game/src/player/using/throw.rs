@@ -90,7 +90,12 @@ fn start_release(
     let eye = crate::mob::missile::eye_height(ents, player);
     let start = Vec3::new(pos.x, pos.y + eye - f64::from(0.1_f32), pos.z);
     let mut data = MissileData::new(MissileKind::Trident);
-    data.ints[3] = crate::mob::fam::undead::trident::loyalty(env.seeds, env.data, &stack);
+    data.ints[3] = crate::mob::fam::undead::trident::loyalty(
+        env.seeds,
+        env.data,
+        &stack,
+        &crate::mob::fam::undead::trident::being_made(env.level, start),
+    );
     data.foil = crate::mob::fam::undead::trident::has_foil(&stack);
     let pickup = pickup_of(&stack, creative);
     data.pickup = pickup;

@@ -1426,7 +1426,15 @@ pub fn boost(
         return true;
     }
     let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-    let n = crate::durability::change_by(env.data, stack, cost, false, env.random, owner);
+    let n = crate::durability::change_by(
+        env.data,
+        stack,
+        cost,
+        false,
+        &crate::loot::EffectLevel::item(env.level),
+        env.random,
+        owner,
+    );
     if n == 0 {
         return true;
     }

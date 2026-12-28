@@ -147,12 +147,15 @@ pub(crate) fn spawn_after_break_with(
 
 /// `EnchantmentHelper.processBlockExperience`: silk touch sets it to 0.
 fn process_block_experience(level: &mut Level, tool: &ItemStack, amount: i32) -> i32 {
-    let level_data = level.game_data_arc().cloned();
-    let Some(data) = level_data.as_deref() else {
-        return amount;
-    };
-    data.enchants
-        .block_experience(level_data.as_deref(), tool, level.random(), amount)
+    let mut random = level.lend_random();
+    let data = level.game_data();
+    let world = crate::loot::EffectLevel::item(Some(level));
+    let amount = data.map_or(amount, |d| {
+        d.enchants
+            .block_experience(data, tool, &world, &mut random, amount)
+    });
+    level.restore_random(random);
+    amount
 }
 
 /// `Block.popExperience`.

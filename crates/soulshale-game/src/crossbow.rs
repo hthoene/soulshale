@@ -15,6 +15,7 @@
 )]
 
 use crate::actions::{FireworkActions, Game};
+use crate::loot::EffectLevel;
 use soulshale_data::names;
 
 use soulshale_base::Vec3;
@@ -159,13 +160,16 @@ fn use_ammo(
     projectile: &mut ItemStack,
     infinite: bool,
     force_infinite: bool,
+    level: Option<&crate::state::Level>,
     random: &mut dyn FloatRandom,
 ) -> ItemStack {
     let ammo = if force_infinite || infinite {
         0
     } else {
         data.map_or(1, |d| {
-            d.enchants.ammo_use(data, weapon, projectile, random, 1)
+            let world = EffectLevel::item(level);
+            d.enchants
+                .ammo_use(data, weapon, projectile, &world, random, 1)
         })
     };
     if ammo > projectile.count {
@@ -187,19 +191,23 @@ pub fn draw(
     weapon: &ItemStack,
     projectile: &mut ItemStack,
     infinite: bool,
+    (level, ents, holder): (Option<&crate::state::Level>, &Entities, EntityId),
     random: &mut dyn FloatRandom,
 ) -> Vec<ItemStack> {
     if projectile.is_empty() {
         return Vec::new();
     }
-    let n = data.map_or(1, |d| d.enchants.projectile_count(data, weapon, random, 1));
+    let world = EffectLevel::held(level, ents, holder);
+    let n = data.map_or(1, |d| {
+        d.enchants.projectile_count(data, weapon, &world, random, 1)
+    });
     let mut copy = projectile.clone();
     let mut drawn = Vec::with_capacity(usize::try_from(n).unwrap_or(1));
     for i in 0..n {
         let s = if i == 0 {
-            use_ammo(data, weapon, projectile, infinite, false, random)
+            use_ammo(data, weapon, projectile, infinite, false, level, random)
         } else {
-            use_ammo(data, weapon, &mut copy, infinite, true, random)
+            use_ammo(data, weapon, &mut copy, infinite, true, level, random)
         };
         if !s.is_empty() {
             drawn.push(s);
@@ -391,15 +399,18 @@ pub(crate) struct Volley {
 }
 
 impl Volley {
-    /// The volley of `n` projectiles from `weapon` (Multishot spreads them by its angle).
+    /// The volley of `n` projectiles from `weapon` of `shooter` (Multishot spreads them by its
+    /// angle).
     pub(crate) fn new(
         data: Option<&soulshale_gamedata::GameData>,
         weapon: &ItemStack,
         n: usize,
+        shooter: &EffectLevel<'_>,
         random: &mut LegacyRandom,
     ) -> Volley {
         let max_angle = data.map_or(0.0, |d| {
-            d.enchants.projectile_spread(data, weapon, random, 0.0)
+            d.enchants
+                .projectile_spread(data, weapon, shooter, random, 0.0)
         });
         let step = if n == 1 {
             0.0
@@ -422,6 +433,7 @@ impl Volley {
         seeds: &crate::seeds::Seeds,
         data: Option<&soulshale_gamedata::GameData>,
         ents: &mut Entities,
+        level: Option<&crate::state::Level>,
         network_ids: &NetworkIds,
         random: &mut LegacyRandom,
         shooter: Shooter,
@@ -470,7 +482,8 @@ impl Volley {
             1
         };
         let pierce = data.map_or(0, |d| {
-            d.enchants.piercing_count(data, weapon, projectile, random)
+            d.enchants
+                .piercing_count(data, weapon, projectile, &EffectLevel::item(level), random)
         });
         crate::mob::projectile::make_arrow(
             seeds,
@@ -549,7 +562,10 @@ pub fn shoot(
     target: Option<Target>,
     mut hurt_weapon: impl FnMut(&mut Entities, i32) -> bool,
 ) {
-    let mut volley = Volley::new(data, weapon, projectiles.len(), random);
+    let mut volley = {
+        let holder = EffectLevel::held(level, ents, shooter.id);
+        Volley::new(data, weapon, projectiles.len(), &holder, random)
+    };
     let how = (power, uncertainty);
     for (i, projectile) in projectiles.iter().enumerate() {
         if projectile.is_empty() {
@@ -560,6 +576,7 @@ pub fn shoot(
             seeds,
             data,
             ents,
+            level,
             network_ids,
             random,
             shooter,
@@ -688,6 +705,7 @@ fn mob_load(
         &weapon,
         &mut projectile,
         !consume,
+        (level, t.ents, t.id),
         &mut *t.env.random,
     );
     if let Some(from) = from {
@@ -777,6 +795,7 @@ pub fn mob_shoot(t: &mut crate::mob::Tick<'_, '_>, target: Option<EntityId>, pow
                 &expected,
                 amount,
                 false,
+                &EffectLevel::item(Some(t.level)),
                 &mut *level_random,
                 owner,
             );
