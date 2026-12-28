@@ -38,6 +38,8 @@ version shows its section.
   used could stay in the world until the plugin tried again. Nothing was lost.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
+## 0.1.0-beta.41
+
 - Bundles the Open Bukkit Layer 0.1.56 and the WebAssembly plugin layer 0.1.6.
 
 **The most important changes**
