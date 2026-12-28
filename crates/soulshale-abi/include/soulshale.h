@@ -22821,11 +22821,13 @@ struct SoulInterop {
 #define SOUL_CHAT_SIDE_AFTER 1u
 
 /**
- * Since 1.108. Why a player left (`PlayerJoinEvent::reason`).
+ * Since 1.108. Why a player left (`PlayerJoinEvent::reason`). Later versions may add
+ * values: treat one you do not know like `DISCONNECTED`.
  */
 #define SOUL_LEAVE_REASON_DISCONNECTED 0u
 #define SOUL_LEAVE_REASON_KICKED 1u
 #define SOUL_LEAVE_REASON_TIMED_OUT 2u
+#define SOUL_LEAVE_REASON_ERRONEOUS_STATE 3u
 
 /**
  * Since 1.50. What becomes of a dead player's level and experience

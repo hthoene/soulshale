@@ -10,7 +10,7 @@ use soulshale_protocol::text::Component;
 use tokio::time::Instant;
 
 use super::{Conn, End, Result};
-use crate::{KickCause, TimedOut, player::Latency};
+use crate::{Cut, KickCause, player::Latency};
 
 /// How long a player whose kick for a missing keepalive answer plugins refused stays until they
 /// are asked again.
@@ -156,9 +156,9 @@ impl Conn {
 
     /// The end of a connection that timed out, told to the game before it sees it closed.
     fn timed_out(&self, late: Late) -> End {
-        self.out.set_timed_out(match late {
-            Late::Silent(_) => TimedOut::Silent,
-            _ => TimedOut::Unanswered,
+        self.out.set_cut(match late {
+            Late::Silent(_) => Cut::Silent,
+            _ => Cut::Unanswered,
         });
         End::Timeout(late)
     }

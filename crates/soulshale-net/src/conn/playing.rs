@@ -2,6 +2,7 @@
 //! (Vanilla's `switchToConfig`).
 
 use super::{Conn, End, Result, exceeded_rate, kick};
+use crate::Cut;
 use crate::outbound::Session;
 use crate::player::{Injected, Joined};
 use soulshale_protocol::State;
@@ -109,9 +110,24 @@ impl Conn {
                 ServerboundPlay::ResourcePack(play::serverbound::ResourcePack { id, action });
             self.queue(&tx, &session, Inbound { seq, packet }).await?;
         }
+        let end = self.play_packets(&tx, &session, client_info).await;
+        // Said while `tx` lives: the world sees the end once it is dropped.
+        if let Err(End::Protocol(_) | End::Closed(Some(_))) = &end {
+            self.out.set_cut(Cut::Failed);
+        }
+        end
+    }
+
+    /// Handles the player's packets until its play session or the connection ends.
+    async fn play_packets(
+        &mut self,
+        tx: &InboundSender,
+        session: &Session,
+        client_info: ClientInfo,
+    ) -> Result<ClientInfo> {
         loop {
             let Some(packet) = self
-                .recv_or_released(ServerboundPlay::decode, Some(&tx))
+                .recv_or_released(ServerboundPlay::decode, Some(tx))
                 .await?
             else {
                 continue;
@@ -162,7 +178,7 @@ impl Conn {
                         self.resource_pack_answer(p.id, p.action)?;
                     }
                     let seq = soulshale_platform::time::monotonic_nanos();
-                    self.queue(&tx, &session, Inbound { seq, packet }).await?;
+                    self.queue(tx, session, Inbound { seq, packet }).await?;
                 }
             }
         }

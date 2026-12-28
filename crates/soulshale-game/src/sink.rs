@@ -11,12 +11,14 @@ use soulshale_protocol::{Packet, SharedPacket};
 /// How a player's connection ended ([`PacketSink::ended`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
-    /// The client closed it, or it failed.
+    /// The client closed it.
     Closed,
     /// Nothing came from the client any more.
     TimedOut,
     /// The client still sent, but did not answer the keepalive.
     KeepAliveMissed,
+    /// A packet could not be read, or reading from the socket failed.
+    Failed,
 }
 
 /// Where a player's clientbound packets go. The network layer implements it for its connections

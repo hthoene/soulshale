@@ -274,7 +274,8 @@ decl! {
             /// Behind the line.
             AFTER = 1,
         }
-        /// Since 1.108. Why a player left ([`PlayerJoinEvent::reason`]).
+        /// Since 1.108. Why a player left ([`PlayerJoinEvent::reason`]). Later versions may add
+        /// values: treat one you do not know like `DISCONNECTED`.
         pub mod leave_reason: u32 {
             /// The client closed the connection, or anything not named here.
             DISCONNECTED = 0,
@@ -282,6 +283,9 @@ decl! {
             KICKED = 1,
             /// Nothing came from the client any more.
             TIMED_OUT = 2,
+            /// The connection failed: the client sent a packet that cannot be read, or reading
+            /// from the socket failed (a reset connection).
+            ERRONEOUS_STATE = 3,
         }
         /// Since 1.50. What becomes of a dead player's level and experience
         /// ([`PlayerDeathEvent::level_fate`]).
