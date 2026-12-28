@@ -63,6 +63,11 @@ impl<'a> PlayerJoinEvent<'a> {
     pub fn set_message(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.message_out, text);
     }
+
+    ///  Since 1.108. For `PLAYER_LEAVE` one of `leave_reason`; 0 for `PLAYER_JOIN`.
+    pub fn reason(&self) -> u32 {
+        self.raw.reason
+    }
 }
 
 ///  `PLAYER_LOGIN`.

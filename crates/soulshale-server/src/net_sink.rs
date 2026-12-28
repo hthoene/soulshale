@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
-use soulshale_game::player::PacketSink;
-use soulshale_net::{Injector, Latency, Outbound};
+use soulshale_game::player::{Ended, PacketSink};
+use soulshale_net::{Injector, Latency, Outbound, TimedOut};
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::frame::for_each_body;
 use soulshale_protocol::packets::play::clientbound::Disconnect;
@@ -165,6 +165,14 @@ impl PacketSink for NetSink {
 
     fn is_closed(&self) -> bool {
         self.out.is_closed()
+    }
+
+    fn ended(&self) -> Ended {
+        match self.out.timed_out() {
+            None => Ended::Closed,
+            Some(TimedOut::Silent) => Ended::TimedOut,
+            Some(TimedOut::Unanswered) => Ended::KeepAliveMissed,
+        }
     }
 
     fn latency_ms(&self) -> u32 {

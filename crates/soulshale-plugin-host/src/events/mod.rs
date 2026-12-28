@@ -156,29 +156,31 @@ impl PluginHost {
         name: &str,
         message: &str,
     ) -> Option<NewText> {
-        self.player_presence(event::PLAYER_JOIN, world, player, name, message)
+        self.player_presence(event::PLAYER_JOIN, world, (player, name), message, 0)
     }
 
     /// A player left; `world`: the worlds the handlers use, before the player is saved and
-    /// removed (as Paper fires `PlayerQuitEvent`), `message` the leave message as JSON. Returns
-    /// the message a plugin put in its place.
+    /// removed (as Paper fires `PlayerQuitEvent`), `message` the leave message as JSON,
+    /// `reason` one of [`leave_reason`](soulshale_abi::events::leave_reason). Returns the message
+    /// a plugin put in its place.
     pub fn player_leave(
         &self,
         world: EventWorlds<'_>,
         player: u128,
         name: &str,
         message: &str,
+        reason: u32,
     ) -> Option<NewText> {
-        self.player_presence(event::PLAYER_LEAVE, world, player, name, message)
+        self.player_presence(event::PLAYER_LEAVE, world, (player, name), message, reason)
     }
 
     fn player_presence(
         &self,
         kind: u32,
         world: EventWorlds<'_>,
-        player: u128,
-        name: &str,
+        (player, name): (u128, &str),
         message: &str,
+        reason: u32,
     ) -> Option<NewText> {
         if !self.wants(kind) {
             return None;
@@ -200,6 +202,7 @@ impl PluginHost {
                         world: conv.world(index),
                         message: abi::Str::new(message),
                         message_out: slot.out(),
+                        reason,
                     },
                     later | r,
                     _ | {

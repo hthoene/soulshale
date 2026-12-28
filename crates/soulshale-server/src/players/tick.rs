@@ -6,6 +6,7 @@ use crate::player_list::Uuid;
 use crate::survival::GearUpdate;
 use menus::{close_menu_of_leaving, drop_menus_on_leave};
 use orbs::touch_orb;
+use soulshale_abi::events::leave_reason;
 use soulshale_base::hash::FxHashSet;
 use soulshale_base::{Aabb, BlockPos};
 use soulshale_config::GameMode;
@@ -16,7 +17,7 @@ use soulshale_game::hooks::codes::pickup_animation;
 use soulshale_game::hooks::{GameHooks, StatEventsExt as _};
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
-use soulshale_game::player::{self, PlayerData};
+use soulshale_game::player::{self, Ended, PlayerData};
 use soulshale_game::stats::custom;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{
@@ -375,6 +376,7 @@ impl WorldPlayers {
                 leaving.uuid,
                 &leaving.name,
                 json,
+                leaving.reason,
             )
         });
         self.leave_end(level, global, frame, id, leaving, message);
@@ -413,6 +415,14 @@ impl WorldPlayers {
         let name = player.profile.name.clone();
         crate::progress::apply_scores(global, vec![(name.clone(), uuid, changes)]);
         let reconfigure = matches!(how, Leave::Reconfigure);
+        let ended = sink.ended();
+        let reason = match (&how, ended) {
+            (Leave::Kick(_), _) | (Leave::Disconnected, Ended::KeepAliveMissed) => {
+                leave_reason::KICKED
+            }
+            (Leave::Disconnected, Ended::TimedOut) => leave_reason::TIMED_OUT,
+            _ => leave_reason::DISCONNECTED,
+        };
         match how {
             Leave::Kick(reason) => {
                 let shown = style::console(style::NAME, &name);
@@ -420,8 +430,12 @@ impl WorldPlayers {
                 player.connection.sink.kick(*reason);
             }
             Leave::Disconnected => log::info!(
-                "{} lost connection: Disconnected",
-                style::console(style::NAME, &name)
+                "{} lost connection: {}",
+                style::console(style::NAME, &name),
+                match ended {
+                    Ended::Closed => "Disconnected",
+                    Ended::TimedOut | Ended::KeepAliveMissed => "Timed out",
+                }
             ),
             Leave::Reconfigure => log::debug!("{name} goes back to configuration"),
         }
@@ -437,6 +451,7 @@ impl WorldPlayers {
             sink,
             reconfigure,
             message,
+            reason,
         })
     }
 
@@ -602,6 +617,8 @@ pub(crate) struct Leaving {
     reconfigure: bool,
     /// The leave message before the plugins.
     pub(crate) message: Component,
+    /// Why it leaves, for the quit event ([`leave_reason`]).
+    pub(crate) reason: u32,
 }
 
 /// What becomes of a leaving player's connection ([`WorldPlayers::leave_as`]).

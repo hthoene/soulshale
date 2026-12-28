@@ -2485,6 +2485,10 @@ struct SoulPlayerJoinEvent {
      * Replaces the message; an empty text shows none.
      */
     const SoulTextOut *message_out;
+    /**
+     * Since 1.108. For `PLAYER_LEAVE` one of `leave_reason`; 0 for `PLAYER_JOIN`.
+     */
+    uint32_t reason;
 };
 
 /**
@@ -16447,7 +16451,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 107
+#define SOUL_EVENTS_MINOR 108
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -22806,6 +22810,13 @@ struct SoulInterop {
  */
 #define SOUL_CHAT_SIDE_BEFORE 0u
 #define SOUL_CHAT_SIDE_AFTER 1u
+
+/**
+ * Since 1.108. Why a player left (`PlayerJoinEvent::reason`).
+ */
+#define SOUL_LEAVE_REASON_DISCONNECTED 0u
+#define SOUL_LEAVE_REASON_KICKED 1u
+#define SOUL_LEAVE_REASON_TIMED_OUT 2u
 
 /**
  * Since 1.50. What becomes of a dead player's level and experience

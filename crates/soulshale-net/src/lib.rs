@@ -57,7 +57,7 @@ pub use limits::{
     ip_key,
 };
 pub use mods::ClientMods;
-pub use outbound::{Outbound, TickGate};
+pub use outbound::{Outbound, TickGate, TimedOut};
 pub use player::{ClientDetails, Injector, Joined, Latency, LoginCheck};
 pub use resource_packs::{CLIENT_VERSION_CHANNEL, FILE as RESOURCE_PACKS_FILE, ResourcePacks};
 pub use soulshale_protocol::{Inbound, SharedPacket};

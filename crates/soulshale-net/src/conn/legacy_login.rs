@@ -58,7 +58,7 @@ impl Conn {
             keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
         })
         .await
-        .ok_or(End::Timeout)?
+        .ok_or(End::Timeout(super::Late::State))?
         .map_err(Error::Invalid)?;
         if let Source::Tcp { decoder, .. } = &mut self.source {
             decoder.enable_encryption(&secret);

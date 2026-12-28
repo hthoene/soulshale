@@ -8,7 +8,9 @@ use soulshale_protocol::packets::handshake::Intent;
 use soulshale_protocol::sets::{ClientboundConfiguration, ServerboundPlay};
 
 use super::*;
-use crate::{Arrivals, ConfigurationData, ConfigureHook, ConfigureRequest, NetConfig, Network};
+use crate::{
+    Arrivals, ConfigurationData, ConfigureHook, ConfigureRequest, NetConfig, Network, TimedOut,
+};
 
 fn pack(id: u128, url: &str, required: bool) -> ResourcePackInfo {
     ResourcePackInfo {
@@ -324,12 +326,14 @@ fn the_game_decides_about_kicks_in_play() {
     assert!(!joined.outbound.is_closed(), "the game keeps the player");
     // Now it is silent.
     assert!(ends(&joined.outbound));
+    assert_eq!(joined.outbound.timed_out(), Some(TimedOut::Silent));
 
     // Nobody listens: the connection kicks by itself.
     game.takes.store(false, Ordering::Relaxed);
     let (mut client, joined) = play();
     client.send(&decline).expect("send");
     assert!(ends(&joined.outbound));
+    assert_eq!(joined.outbound.timed_out(), None);
     let (mut client, joined) = play();
     client.send(&unasked).expect("send");
     assert!(ends(&joined.outbound));
@@ -339,5 +343,6 @@ fn the_game_decides_about_kicks_in_play() {
     let (mut client, joined) = play();
     ticks(&mut client, interval * 4);
     assert!(joined.outbound.is_closed());
+    assert_eq!(joined.outbound.timed_out(), Some(TimedOut::Unanswered));
     network.shutdown();
 }
