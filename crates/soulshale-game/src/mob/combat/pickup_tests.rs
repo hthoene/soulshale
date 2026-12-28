@@ -266,7 +266,11 @@ fn a_pickup_listener_keeps_the_count() {
                 "allay" => 5,
                 "villager" => 4,
                 "fox" => 1,
-                "piglin" if event.item.contains("gold_ingot") => 1,
+                "piglin"
+                    if crate::item::item_id(&event.item[0]).name() == "minecraft:gold_ingot" =>
+                {
+                    1
+                }
                 "piglin" | "dolphin" => 5,
                 _ => event.value,
             };

@@ -287,6 +287,8 @@ pub struct Budget {
     /// Bumped by [`Budget::release_memory`]: threads that saw an older round run
     /// `thread_release` at their next idle point ([`Budget::release_thread_memory`]).
     release_round: AtomicU64,
+    /// A [`Budget::release_memory_aside`] is queued and has not begun.
+    release_queued: AtomicBool,
     /// Wake threads that sleep until work comes, so they reach their idle point.
     idle_wakers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     /// Idle releases keep what is slow to build or read again ([`Budget::keep_rebuildable`]).
@@ -342,6 +344,7 @@ impl Budget {
             allocator: OnceLock::new(),
             worker_heap: OnceLock::new(),
             release_round: AtomicU64::new(0),
+            release_queued: AtomicBool::new(false),
             idle_wakers: Mutex::new(Vec::new()),
             keep_rebuildable: AtomicBool::new(false),
             keep_program: AtomicBool::new(false),
@@ -498,6 +501,27 @@ impl Budget {
                 wake();
             }
         }
+    }
+
+    /// [`Budget::release_memory`] on the file writer's thread. The release takes the locks of
+    /// every arena of the allocators in turn (glibc's `malloc_trim` holds each while it returns
+    /// its pages), so it runs neither on a tick thread nor on a compute worker: one in the idle
+    /// class that lost its core inside such a lock kept a tick thread waiting for hundreds of
+    /// milliseconds. That thread has the normal priority and runs one job at a time, so two
+    /// releases never overlap.
+    pub(crate) fn release_memory_aside(
+        self: &Arc<Self>,
+        writer: &soulshale_storage::writer::FileWriter,
+    ) {
+        if self.release_queued.swap(true, Ordering::AcqRel) {
+            // The one that waits returns what was freed up to now too.
+            return;
+        }
+        let budget = Arc::clone(self);
+        writer.submit_aside(move || {
+            budget.release_queued.store(false, Ordering::Release);
+            budget.release_memory();
+        });
     }
 
     /// Called by long-lived threads where they are idle (before they sleep, between ticks):

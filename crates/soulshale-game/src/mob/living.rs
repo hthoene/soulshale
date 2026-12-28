@@ -29,6 +29,7 @@ use crate::survival::blocks::{Landing, is_in_wall};
 mod wear;
 pub use wear::hurt_equipment;
 mod air;
+pub(super) use air::dry_out;
 use air::{m_air, set_air};
 
 mod block_effects;
@@ -193,6 +194,7 @@ fn update_control_flags(t: &mut Tick<'_, '_>) {
 
 /// `Entity.baseTick` + `LivingEntity.baseTick` + `Mob.baseTick`.
 fn base_tick(t: &mut Tick<'_, '_>) {
+    let pre_air = t.mob_ref().air;
     // `LivingEntity.baseTick` starts with `EnchantmentHelper.tickEffects`.
     Game::mob_tick_effects(t);
     if !t.exists() {
@@ -222,9 +224,6 @@ fn base_tick(t: &mut Tick<'_, '_>) {
             }
             t.mob().fire_ticks -= 1;
         }
-    }
-    if in_lava {
-        t.mob().fall_distance *= 0.5;
     }
     if let Some(amount) = t
         .level
@@ -323,7 +322,7 @@ fn base_tick(t: &mut Tick<'_, '_>) {
         }
     }
     if t.exists() && t.mob_ref().kind.family() != super::Family::Classic {
-        super::fam::after_base_tick(t);
+        super::fam::after_base_tick(t, pre_air);
     }
 }
 
@@ -332,7 +331,17 @@ fn base_tick(t: &mut Tick<'_, '_>) {
 #[inline]
 fn tick_air(t: &mut Tick<'_, '_>) {
     let level_data = t.level.game_data();
-    let (eye_in_water, max_air) = (t.mob_ref().fluids.eye_in_water, t.ents.max_air(t.id, 300));
+    let kind = t.mob_ref().kind;
+    let eye_in_water = t.mob_ref().fluids.eye_in_water;
+    let max_air = t
+        .ents
+        .max_air(t.id, crate::mob_kind::default_max_air(kind.type_id()));
+    // `increaseAirSupply`: a dolphin gets all its air at once.
+    let refilled = if kind == super::Kind::Dolphin {
+        max_air
+    } else {
+        m_air(t).saturating_add(4).min(max_air)
+    };
     let bubble = {
         let p = t.pos();
         t.env
@@ -348,16 +357,17 @@ fn tick_air(t: &mut Tick<'_, '_>) {
             || (t.mob_ref().kind == super::Kind::HappyGhast && t.mob_ref().baby);
         if !breathes && !t.mob_ref().effects.has_water_breathing() {
             // `decreaseAirSupply`: Respiration (`OXYGEN_BONUS`) may keep the air.
+            // An iron golem keeps it.
             let m = t.mob();
             let bonus = crate::mob::equipment::attribute(
                 level_data,
                 m,
                 names::attribute::OXYGEN_BONUS,
                 0.0,
-                0.0,
-                1024.0,
             );
-            if !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0)) {
+            if kind != super::Kind::IronGolem
+                && !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0))
+            {
                 set_air(t, m_air(t) - 1);
             }
             if t.mob_ref().air <= -20 {
@@ -368,14 +378,14 @@ fn tick_air(t: &mut Tick<'_, '_>) {
                 hurt_self(t, source, 2.0);
             }
         } else if t.mob_ref().air < max_air && t.mob_ref().effects.refills_air() {
-            set_air(t, (m_air(t) + 4).min(max_air));
+            set_air(t, refilled);
         }
         if t.exists() {
             let id = t.id;
             Game::dismount_underwater(t.ents, t.env, id);
         }
     } else if t.mob_ref().air < max_air {
-        set_air(t, (m_air(t) + 4).min(max_air));
+        set_air(t, refilled);
     }
 }
 
@@ -832,8 +842,6 @@ fn block_speed_factor(t: &Tick<'_, '_>) -> f32 {
         m,
         names::attribute::MOVEMENT_EFFICIENCY,
         m.attrs.movement_efficiency,
-        0.0,
-        1.0,
     ) as f32;
     factor + efficiency * (1.0 - factor)
 }

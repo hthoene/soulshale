@@ -14,7 +14,8 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkStatus, LightEngine, Neighbours, NullCodec, NullStore, ProtoChunk,
-    Retrogen, WorldInfo,
+    Retrogen, StepClaim, StructureDecision, StructureHook, StructurePart, WorldInfo, give_up_step,
+    run_step,
 };
 use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Budget, Compound, List, Tag};
@@ -171,6 +172,136 @@ fn half_finished_chunks_keep_their_stored_entities() {
         entity_kinds(&chunks[&center]),
         ["minecraft:pig", "minecraft:witch", "minecraft:cat"]
     );
+}
+
+/// A step computed again after it was taken over from a worker without a core gives the chunk it
+/// would have been, whether the worker's run ends before or after it: a swamp hut's witch and cat
+/// stand in it once, its height is settled once.
+#[test]
+fn a_step_taken_over_gives_the_same_chunk() {
+    let center = ChunkPos::new(-114, 19);
+    let generate = |taken_over: bool| {
+        let (terrain, info) = overworld(0);
+        let slot = VanillaChunkGenerator::new(terrain, info);
+        let mut chunks: HashMap<ChunkPos, Arc<ProtoChunk>> = HashMap::new();
+        for (status, radius) in [
+            (ChunkStatus::StructureStarts, 10),
+            (ChunkStatus::StructureReferences, 2),
+            (ChunkStatus::Biomes, 2),
+            (ChunkStatus::Terrain, 2),
+            (ChunkStatus::Features, 1),
+        ] {
+            for (dx, dz) in (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)))
+            {
+                let pos = ChunkPos::new(center.x + dx, center.z + dz);
+                let before = chunks.clone();
+                let late = || {
+                    let claim = Arc::new(StepClaim::default());
+                    assert!(claim.take_over());
+                    run_step(&claim, || step(&slot, &mut before.clone(), status, pos));
+                };
+                if taken_over {
+                    late();
+                }
+                step(&slot, &mut chunks, status, pos);
+                if taken_over {
+                    late();
+                }
+            }
+        }
+        chunks
+    };
+    let (plain, again) = (generate(false), generate(true));
+    assert_eq!(
+        entity_kinds(&again[&center]),
+        ["minecraft:witch", "minecraft:cat"]
+    );
+    for (pos, plain) in &plain {
+        let again = &again[pos];
+        for y in -64..320 {
+            for (x, z) in (0..16).flat_map(|z| (0..16).map(move |x| (x, z))) {
+                let at = |c: &ProtoChunk| c.chunk.block(x, y, z);
+                assert_eq!(at(plain), at(again), "{pos:?}: {x} {y} {z}");
+            }
+        }
+        assert_eq!(plain.block_entities, again.block_entities, "{pos:?}");
+        assert_eq!(plain.block_ticks, again.block_ticks, "{pos:?}");
+        assert_eq!(plain.fluid_ticks, again.fluid_ticks, "{pos:?}");
+        assert_eq!(plain.post_processing, again.post_processing, "{pos:?}");
+        let structures = |c: &ProtoChunk| {
+            let tags = c.extra.is_some().then(|| stored_tags(c))?;
+            tags.get("structures").cloned()
+        };
+        assert_eq!(structures(plain), structures(again), "{pos:?}");
+    }
+}
+
+/// Gives up the step while it is `true`, and still has the structure placed: as if a later
+/// structure of the step were the one that could not be asked about.
+#[derive(Debug, Default)]
+struct BusyPlugin(std::sync::atomic::AtomicBool);
+
+impl StructureHook for BusyPlugin {
+    fn wants(&self) -> bool {
+        true
+    }
+
+    fn placing(&self, _: &StructurePart<'_>) -> StructureDecision {
+        if self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            give_up_step();
+        }
+        StructureDecision::Place
+    }
+}
+
+/// A features step that is given up after it placed a structure and runs again gives the chunk it
+/// would have been: chests, spawners and mobs that are placed once are there once.
+#[test]
+fn a_step_given_up_and_run_again_places_everything_once() {
+    for (center, once) in [(ChunkPos::new(-114, 19), 2), (ChunkPos::new(0, -188), 4)] {
+        let generate = |gives_up: bool| {
+            let (terrain, info) = overworld(0);
+            let slot = VanillaChunkGenerator::new(terrain, info);
+            let hook = Arc::new(BusyPlugin::default());
+            slot.set_structure_hook(hook.clone());
+            let mut chunks: HashMap<ChunkPos, Arc<ProtoChunk>> = HashMap::new();
+            for (status, radius) in [
+                (ChunkStatus::StructureStarts, 10),
+                (ChunkStatus::StructureReferences, 2),
+                (ChunkStatus::Biomes, 2),
+                (ChunkStatus::Terrain, 2),
+                (ChunkStatus::Features, 1),
+            ] {
+                for (dx, dz) in
+                    (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)))
+                {
+                    let pos = ChunkPos::new(center.x + dx, center.z + dz);
+                    if gives_up && status == ChunkStatus::Features {
+                        hook.0.store(true, std::sync::atomic::Ordering::Relaxed);
+                        run_step(&Arc::default(), || {
+                            step(&slot, &mut chunks.clone(), status, pos);
+                        });
+                        hook.0.store(false, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    run_step(&Arc::default(), || step(&slot, &mut chunks, status, pos));
+                }
+            }
+            chunks
+        };
+        let (plain, again) = (generate(false), generate(true));
+        let mut found = 0;
+        for (pos, plain) in &plain {
+            let again = &again[pos];
+            assert_eq!(plain.block_entities, again.block_entities, "{pos:?}");
+            assert_eq!(stored_entities(plain), stored_entities(again), "{pos:?}");
+            let chests = |b: &&soulshale_chunk::slots::BlockEntityData| {
+                String::from_utf8_lossy(&b.nbt).contains("chests/desert_pyramid")
+            };
+            found +=
+                again.block_entities.iter().filter(chests).count() + stored_entities(again).len();
+        }
+        assert_eq!(found, once, "{center:?}");
+    }
 }
 
 /// What a plugin's populators add to a decorated chunk stays when a neighbour is decorated

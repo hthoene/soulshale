@@ -33,12 +33,16 @@ fn a_new_nether_searches_its_spawn_below_the_roof() {
         name: "Netherw".to_owned(),
         environment: Environment::Nether,
         generator: "normal".to_owned(),
+        generator_settings: String::new(),
         seed: Some(7),
         generate_structures: true,
         bonus_chest: false,
         dimension_type: None,
         spawn: None,
         base: String::new(),
+        replaces: None,
+        only_new: false,
+        held: None,
     };
     let nether = server.open_world_in_background(&spec, true).unwrap();
     server.step_until_loaded(nether);

@@ -111,9 +111,11 @@ pub fn update_fluids(t: &mut SpecialTick<'_, '_>) {
 }
 
 /// The owner a special entity's spawn packet names (`Projectile.getAddEntityPacket`).
-pub fn spawn_owner(data: &SpecialData) -> Option<EntityId> {
+pub fn spawn_owner(data: &SpecialData) -> Option<(Option<EntityId>, Option<u128>)> {
     match data {
-        SpecialData::ThrownPotion(p) => p.owner,
+        SpecialData::ThrownPotion(p) => Some((p.owner, p.owner_uuid)),
+        SpecialData::WitherSkull(s) => Some((s.owner, s.owner_uuid)),
+        SpecialData::DragonFireball(f) => Some((f.owner, f.owner_uuid)),
         _ => None,
     }
 }
@@ -125,7 +127,7 @@ pub fn entity_data(out: &mut Vec<u8>, data: &SpecialData, all: bool) {
             dragon::crystal::entity_data(out, data, all);
         }
         SpecialData::WitherSkull(s) => wither::skull_entity_data(out, s, all),
-        SpecialData::ThrownPotion(p) => crate::effect::thrown::entity_data(out, p, all),
+        SpecialData::ThrownPotion(p) => crate::effect::thrown::entity_data(out, p),
         SpecialData::OminousItemSpawner(s) => {
             crate::block::trial_spawner::item_spawner_entity_data(out, s, all);
         }

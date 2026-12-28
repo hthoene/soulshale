@@ -200,5 +200,8 @@ pub fn handle_generate(level: &mut Level, p: &JigsawGenerate, editor: &Editor<'_
     if let Some(r) = random.into_legacy() {
         *level.random() = r;
     }
+    if editor.sandboxed_packet(p) {
+        area.mark_commands();
+    }
     area.apply(level);
 }

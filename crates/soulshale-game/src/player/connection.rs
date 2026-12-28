@@ -23,7 +23,6 @@ use soulshale_protocol::packets::play::serverbound::{
     ClientCommandAction, MoveFlags, PlayerAction, SeenAdvancementsAction,
 };
 use soulshale_protocol::sets::ServerboundPlay;
-use soulshale_protocol::text::Component;
 
 use super::chat::{ChatInbox, ChatSettings};
 use super::chunks::PlayerChunks;
@@ -31,6 +30,7 @@ use super::movement::{Body, Kick, MoveContext, MoveRequest, Movement};
 use super::play::{Digging, PlayContext};
 use super::sink::PacketSink;
 use super::{ClientInformation, MainHand};
+use crate::hooks::codes::kick_cause;
 use crate::hooks::codes::menu_flag;
 use crate::inventory::PlayerInventory;
 use crate::item::ItemStack;
@@ -160,8 +160,9 @@ pub enum Handled {
     Ok,
     /// The connection is gone; the player leaves.
     Disconnected,
-    /// The player must be kicked with this reason; the player leaves.
-    Kick(Box<Component>),
+    /// The player must be kicked. It leaves, unless plugins hear of the kick
+    /// ([`Kick::cause`]) and keep it: the packets after the bad one wait in the queue.
+    Kick(Kick),
     /// A plugin sends the player back to configuration ([`PacketSink::reconfigure_requested`]);
     /// the player leaves, its connection stays.
     ///
@@ -234,6 +235,7 @@ impl crate::hooks::SeenConnection {
             loaded: connection.movement.has_client_loaded(),
             view_distance: connection.paper.view_distance,
             simulation_distance: connection.paper.simulation_distance,
+            unpushed: connection.paper.unpushed,
         }
     }
 }
@@ -392,9 +394,9 @@ impl Connection {
                 return Ok(());
             }
             guard::Verdict::Kick => {
-                return Err(Kick(Box::new(Component::text(
+                return Err(Kick::illegal_action(
                     "You dropped your items too quickly (Hacking?)",
-                ))));
+                ));
             }
         }
         let loaded = self.movement.has_client_loaded();
@@ -956,7 +958,7 @@ impl Connection {
                     .level()
                     .is_some_and(|l| !l.settings.writing.book_fits(&p.pages))
                 {
-                    return Err(Kick(Box::new(Component::text("Book too large!"))));
+                    return Err(Kick::illegal_action("Book too large!"));
                 }
                 // `handleEditBook`: a hotbar slot or the off hand.
                 let slot = usize::try_from(p.slot)
@@ -1110,10 +1112,7 @@ impl Connection {
                 let mut mask = 0u32;
                 for id in p.subscriptions.0 {
                     if !(0..debug_subscription::COUNT).contains(&id) {
-                        return Err(Kick(Box::new(Component::translatable(
-                            "multiplayer.disconnect.invalid_packet",
-                            vec![],
-                        ))));
+                        return Err(Kick::invalid_packet());
                     }
                     mask |= 1u32.checked_shl(id.unsigned_abs()).unwrap_or(0);
                 }
@@ -1121,10 +1120,7 @@ impl Connection {
             }
             // The server never asks the client to reconfigure yet.
             ServerboundPlay::ConfigurationAcknowledged(_) => {
-                return Err(Kick(Box::new(Component::translatable(
-                    "multiplayer.disconnect.invalid_packet",
-                    vec![],
-                ))));
+                return Err(Kick::invalid_packet());
             }
             // Payloads of other namespaces may be plugin messages; Vanilla ignores them.
             // Bukkit's `PlayerResourcePackStatusEvent` (the network task answered the status).
@@ -1342,20 +1338,9 @@ impl Connection {
     }
 }
 
-/// The player of `play` as one that closes a menu.
-fn who(play: &PlayContext<'_>, infinite: bool) -> crate::menu::container::Opener {
-    crate::menu::container::Opener {
-        spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
-        infinite,
-        disconnected: false,
-        dead: (play.survival.as_ref()).is_some_and(|s| s.is_dead_or_dying()),
-        enchantment_seed: 0,
-        luck: 0.0,
-    }
-}
-
 /// `handleContainerClose`.
 fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
+    use crate::menu::container::Opener;
     // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).
     let opened = play.inventory.container_counter;
     let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
@@ -1365,7 +1350,7 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         {
             return;
         }
-        let who = who(play, infinite);
+        let who = play.closing(infinite);
         play.acting(|play| {
             if let Some(level) = play.level.level_mut() {
                 crate::menu::container::close(play.inventory, level, who, play.drops, None);
@@ -1378,6 +1363,7 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
             });
         }
     } else {
+        let was_dead = play.is_dead();
         // Bukkit's `InventoryCloseEvent` of the player's own inventory.
         play.acting(|play| {
             let Some(level) = play.level.level_mut() else {
@@ -1399,22 +1385,21 @@ fn close_container(play: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         });
         // Read live: a handler may have changed the game mode.
         let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
+        // A handler that killed the player dropped its inventory: the rest goes after it.
+        let who = Opener {
+            drops_all: !was_dead && play.is_dead(),
+            ..play.closing(infinite)
+        };
         if play.inventory.container.is_some() {
             // A handler opened a menu: that one closes, the inventory menu keeps what it holds.
-            let who = who(play, infinite);
             play.acting(|play| {
                 if let Some(level) = play.level.level_mut() {
                     let (inventory, drops) = (&mut *play.inventory, &mut *play.drops);
                     crate::menu::container::close_opened(inventory, level, who, drops, sink);
                 }
             });
-        } else if let who = who(play, infinite)
-            && who.dead
-        {
-            // A handler killed the player.
-            crate::menu::container::drop_inventory_menu(play.inventory, who, play.drops);
         } else {
-            play.inventory.close(infinite, play.drops);
+            crate::menu::container::drop_inventory_menu(play.inventory, who, play.drops);
         }
     }
     play.slot_changes();
@@ -1438,10 +1423,10 @@ fn resource_pack_status(action: soulshale_protocol::packets::common::ResourcePac
 }
 
 fn chat_validation_failed() -> Kick {
-    Kick(Box::new(Component::translatable(
+    Kick::translatable(
         "multiplayer.disconnect.chat_validation_failed",
-        vec![],
-    )))
+        kick_cause::CHAT_VALIDATION,
+    )
 }
 
 /// The bundle sounds of a click (`Entity.playSound` of the player: everyone around but the

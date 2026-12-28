@@ -171,6 +171,7 @@ fn ping(
                     level,
                     permission: Some(node),
                     node_decides: true,
+                    programs: soulshale_command::Programs::default(),
                 })
             {
                 return Err(err(

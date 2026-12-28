@@ -5,8 +5,9 @@ use std::borrow::Cow;
 
 use soulshale_abi::data::{
     AttributeInfo, BlockStateFacts, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo,
-    block_state_flag, block_type_flag, chunk_generator, entity_type_flag, item_type_flag, map_rgb,
-    mob_category, push_reaction, upgrade_kind,
+    PackChange, PackCheckSpec, PackProblem, block_state_flag, block_type_flag, chunk_generator,
+    entity_type_flag, item_type_flag, map_rgb, mob_category, pack_action, pack_flag, push_reaction,
+    upgrade_kind,
 };
 use soulshale_abi::{BlockState, ItemsMut, Key, Str, status};
 use soulshale_command_exec::systems::RegistryTags;
@@ -14,11 +15,11 @@ use soulshale_config::{RuleSet as _, ServerRules, WorldRules};
 use soulshale_data::block::{BlockId, BlockKind, PushReaction, STATE_COUNT, flags, ids};
 use soulshale_data::item::{ItemId, Rarity};
 use soulshale_data::names;
-use soulshale_plugin_host::PluginHost;
 use soulshale_plugin_host::api::{Caller, DataGlobal, Error, Result, keys};
+use soulshale_plugin_host::{PackCheckEnd, PluginHost};
 use soulshale_storage::datafix::{self, RecordError, RecordKind};
 
-use super::{Constants, Services};
+use super::{Constants, PackSelection, Services};
 
 /// The size of a record as its `size` field.
 fn size_of_record<T>() -> u32 {
@@ -150,11 +151,13 @@ impl DataGlobal for Services {
 
     fn registry_entry(&self, _caller: &Caller<'_>, registry: &str, entry: &str) -> Result<String> {
         let packs = self.loaded_packs()?;
+        let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        let limits = &global.parts().world.attribute_limits;
         packs
             .registry(registry)
             .and_then(|r| r.entries().iter().find(|e| e.id == entry))
             .map(|e| e.json.get().to_owned())
-            .or_else(|| super::builtin_entries::entry(registry, entry))
+            .or_else(|| super::builtin_entries::entry(registry, entry, limits))
             .ok_or_else(|| Error::not_found(format!("no entry {entry} in {registry}")))
     }
 
@@ -212,6 +215,71 @@ impl DataGlobal for Services {
             out(&Str::new(p));
         }
         Ok(())
+    }
+
+    fn check_packs(
+        &self,
+        caller: &Caller<'_>,
+        change: &PackChange,
+        out: &mut dyn FnMut(&PackProblem),
+    ) -> Result<()> {
+        let global = self.frame.upgrade().ok_or_else(Error::wrong_phase)?;
+        let (packs, _) = pack_selection(change)?;
+        if !caller.may_wait() {
+            return Err(Error::new(
+                status::WRONG_OWNER,
+                "a check of data packs takes seconds: call it in a background task",
+            ));
+        }
+        for problem in &global.check_packs(packs)? {
+            out(&problem.record());
+        }
+        Ok(())
+    }
+
+    fn begin_check_packs(
+        &self,
+        caller: &Caller<'_>,
+        change: &PackChange,
+        spec: &PackCheckSpec,
+    ) -> Result<()> {
+        let (packs, _) = pack_selection(change)?;
+        let frame = self.live()?;
+        caller.pack_check(spec, |reply| {
+            frame.begin_check_packs(packs, Box::new(|end| reply(PackCheckEnd(end))))
+        })
+    }
+
+    fn reload_packs(&self, caller: &Caller<'_>, change: &PackChange) -> Result<u64> {
+        let (packs, command) = pack_selection(change)?;
+        let PackSelection::Of(change) = packs else {
+            return Err(Error::invalid("only a check takes the path of a data pack"));
+        };
+        self.not_blocked(*caller, command)?;
+        self.live()?.change_packs(change)
+    }
+}
+
+/// The packs `change` is about, and the command that makes the same change.
+fn pack_selection(change: &PackChange) -> Result<(PackSelection<'_>, &'static str)> {
+    use soulshale_command_exec::packs::PackChange as Change;
+    let pack = super::field_str(change, change.pack)?;
+    match (change.action, change.flags) {
+        (pack_action::RELOAD, 0) if pack.is_empty() => {
+            Ok((PackSelection::Of(Change::Reload), "reload"))
+        }
+        (pack_action::ENABLE, 0) => {
+            Ok((PackSelection::Of(Change::Enable(pack)), "datapack enable"))
+        }
+        (pack_action::ENABLE, pack_flag::PATH) => {
+            let path = std::path::Path::new(pack);
+            Ok((PackSelection::WithFile(path), "datapack enable"))
+        }
+        (pack_action::DISABLE, 0) => {
+            Ok((PackSelection::Of(Change::Disable(pack)), "datapack disable"))
+        }
+        (pack_action::RELOAD, 0) => Err(Error::invalid("a plain reload names no data pack")),
+        _ => Err(Error::invalid("an unknown action or flag for data packs")),
     }
 }
 
@@ -461,7 +529,7 @@ impl DataGlobal for Constants {
         let name = keys::require(attribute)?;
         let attribute = Attribute::by_name(name)
             .ok_or_else(|| Error::not_found(format!("no attribute {name}")))?;
-        let (min, max) = attribute.range();
+        let (min, max) = self.attribute_limits.range(attribute);
         Ok(AttributeInfo {
             size: size_of_record::<AttributeInfo>(),
             syncable: u32::from(attribute.syncable()),
@@ -469,6 +537,21 @@ impl DataGlobal for Constants {
             min,
             max,
         })
+    }
+
+    fn set_attribute_max(&self, _caller: &Caller<'_>, attribute: Key, max: f64) -> Result<()> {
+        use soulshale_game::effect::attribute::Attribute;
+        let name = keys::require(attribute)?;
+        let attribute = Attribute::by_name(name)
+            .ok_or_else(|| Error::not_found(format!("no attribute {name}")))?;
+        if self.attribute_limits.set_max(attribute, max) {
+            Ok(())
+        } else {
+            let (min, _) = self.attribute_limits.range(attribute);
+            Err(Error::invalid(format!(
+                "the maximum of {name} is a finite number of at least {min}"
+            )))
+        }
     }
 }
 

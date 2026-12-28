@@ -67,7 +67,7 @@ pub use mining::{destroy_progress, progress_with};
 pub use movement::{MovesAhead, rotate_delta, teleport_event, teleport_within_world};
 pub use play::{
     Actor, DigState, PlayContext, Swing, block_pos_of, direction_wrapped, interaction_ranges,
-    own_mining, throw_item, throw_item_event, throw_motion,
+    mining_limits, own_mining, throw_item, throw_item_event, throw_motion,
 };
 pub use spectator::{set_camera, spectate, tick as spectator_tick};
 pub use world::{PlayLevel, SoundSource};
@@ -688,7 +688,7 @@ pub fn pick_event(
         entity: player,
         entity_type: names::entity_type::PLAYER.to_owned(),
         player,
-        item: crate::hooks::item_snbt(stack),
+        item: crate::hooks::event_item(stack),
         flags: u32::from(include_data),
         value: i64::try_from(slots.0).unwrap_or(0),
         extra: slots.1.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1),

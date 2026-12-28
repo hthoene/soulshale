@@ -325,6 +325,17 @@ impl<L: Lend> Slot<L> {
 }
 
 impl<L: Lend> Slot<L> {
+    /// Whether another thread has the whole world open and runs plugin code outside host calls
+    /// now ([`Slot::open`], [`away`]): a [`Slot::call`] gets the world, while what that thread was
+    /// sent waits until the plugin code returns.
+    pub fn is_away(&self) -> bool {
+        let me = bell::bell();
+        let state = lock(&self.core.state);
+        !state.closed
+            && (state.open.iter())
+                .any(|o| o.whole && !Arc::ptr_eq(&o.gate.holder, &me) && !o.gate.is_shut())
+    }
+
     /// The world this thread opened, for one of its own calls while its gate is shut (in a
     /// host call, [`back`]): no other thread uses it then (module docs, point 6). `None` when
     /// this thread has not opened it, it is not whole where `whole` asks so, the thread runs

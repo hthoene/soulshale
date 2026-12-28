@@ -38,7 +38,7 @@ pub use direction::{
 pub use faces::{face_covers, face_full, is_shape_full_block, shape_is_empty};
 pub use fluids::{fluid_lava, fluid_water};
 pub use geometry::{is_face_empty, is_full_block, merged_face_occludes};
-pub use nbt::read_block_state;
+pub use nbt::{read_block_state, write_state_codec};
 pub use portal::{HorizontalAxis, MAX_PORTAL_SIZE, PortalShape, is_frame, relative_n};
 pub use props::{
     Axis, HORIZONTAL, PosExt, StateExt, UPDATE_SHAPE_ORDER, WireProperties, axis, clockwise,
@@ -66,6 +66,11 @@ pub trait BlockLevel {
     /// results, keeping what the reads would do besides reading; `false` if they must happen.
     fn skip_neighbour_reads(&self, _pos: BlockPos) -> bool {
         false
+    }
+
+    /// The blocks whose state nothing around them changes.
+    fn kept_states(&self) -> KeptStates {
+        KeptStates::default()
     }
 
     /// `getMinY()`: the lowest block row. Without bounds, reads below the level are void air,
@@ -115,6 +120,24 @@ pub trait BlockLevel {
     fn comparator_output(&self, _pos: BlockPos) -> i32 {
         0
     }
+}
+
+/// The blocks that keep the state they were given (Paper's `block-updates` settings), for plugins
+/// whose own blocks use states Vanilla never makes. The default is Vanilla: none does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one independent setting per block"
+)]
+pub struct KeptStates {
+    /// Chorus plants do not connect and stay without support.
+    pub chorus_plant: bool,
+    /// Mushroom blocks and stems keep the look of their sides.
+    pub mushroom_block: bool,
+    /// Note blocks keep instrument, note and power.
+    pub note_block: bool,
+    /// Tripwire does not connect and triggers nothing.
+    pub tripwire: bool,
 }
 
 /// `SupportType` of `isFaceSturdy`.

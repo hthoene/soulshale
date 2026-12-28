@@ -31,6 +31,9 @@ pub(crate) struct Tag {
     stops: AtomicU32,
     /// It is a child plugin ([`in_sandbox`]).
     pub(crate) sandboxed: AtomicBool,
+    /// It ran a command for a child plugin: what its own threads ask for since may belong to
+    /// that command ([`crate::api::passes_limits_on`]).
+    pub(crate) served: AtomicBool,
 }
 
 impl Tag {
@@ -41,6 +44,7 @@ impl Tag {
             line: format!("{id}\t{sha256}\n").into_bytes().into_boxed_slice(),
             stops: AtomicU32::new(0),
             sandboxed: AtomicBool::new(false),
+            served: AtomicBool::new(false),
         }))
     }
 
@@ -73,9 +77,14 @@ struct Slot {
 impl Slot {
     /// The tag of the plugin the thread is in.
     fn plugin(&self) -> Option<&'static Tag> {
-        // SAFETY: tags are leaked and never freed.
-        unsafe { self.plugin.load(Ordering::Acquire).as_ref() }
+        tag_in(&self.plugin)
     }
+}
+
+/// The tag a place of a [`Slot`] names.
+fn tag_in(place: &AtomicPtr<Tag>) -> Option<&'static Tag> {
+    // SAFETY: tags are leaked and never freed.
+    unsafe { place.load(Ordering::Acquire).as_ref() }
 }
 
 static SLOTS: CheckedMutex<Vec<&'static Slot>> = CheckedMutex::new("crash.slots", Vec::new());
@@ -163,6 +172,15 @@ pub(crate) fn in_sandbox() -> bool {
     };
     slot.plugin()
         .is_some_and(|tag| tag.sandboxed.load(Ordering::Relaxed))
+}
+
+/// Whether this thread runs a call into a child plugin right now, also below calls into others.
+pub(crate) fn in_any_sandbox() -> bool {
+    let Some(slot) = SLOT.with(Cell::get) else {
+        return false;
+    };
+    let mut inside = slot.chain.iter().filter_map(tag_in);
+    inside.any(|tag| tag.sandboxed.load(Ordering::Relaxed))
 }
 
 /// Whether this thread runs a call into the plugin of `tag` right now.

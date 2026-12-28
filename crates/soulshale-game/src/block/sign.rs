@@ -19,6 +19,7 @@ use soulshale_nbt::{Compound, List, Tag};
 use soulshale_protocol::text::Component;
 
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext, sound_id};
+use crate::command_marks::SANDBOXED;
 use crate::item::ItemStack;
 use crate::state::level::Level;
 use crate::state::level::block_entity::BlockEntity;
@@ -141,6 +142,9 @@ impl Sign {
         if self.allow_op_features {
             out.insert("allow_op_features", Tag::Byte(1));
         }
+        if self.sandboxed {
+            out.insert(SANDBOXED, Tag::Byte(1));
+        }
         out.insert("front_text", self.front.save());
         out.insert("back_text", self.back.save());
         out.insert("is_waxed", Tag::Byte(i8::from(self.waxed)));
@@ -149,6 +153,7 @@ impl Sign {
     /// Loads the stored fields.
     pub fn load(&mut self, nbt: &Compound) {
         self.allow_op_features = nbt.get_bool_or("allow_op_features", false);
+        self.sandboxed = nbt.get_bool_or(SANDBOXED, false);
         if let Some(Tag::Compound(c)) = nbt.get("front_text") {
             self.front = SignText::load(c);
         }
@@ -290,7 +295,7 @@ fn execute_click_commands(level: &mut Level, pos: BlockPos, player: EntityId, fr
     let Some(BlockEntity::Sign(sign)) = level.block_entity_mut(pos) else {
         return false;
     };
-    let allowed = sign.allow_op_features;
+    let (allowed, sandboxed) = (sign.allow_op_features, sign.sandboxed);
     let mut commands = Vec::new();
     let mut any = false;
     for message in &sign.text_mut(front).messages {
@@ -325,6 +330,7 @@ fn execute_click_commands(level: &mut Level, pos: BlockPos, player: EntityId, fr
                         name: name.clone(),
                         entity: Some(player),
                         track_output: false,
+                        sandboxed,
                     },
                 );
             }
@@ -540,6 +546,7 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
         writing.cut_sign_line(line);
     }
     let mut set = None;
+    let mut sandboxed = false;
     if let Some(hooks) = level.hooks_for(crate::hooks::EventKind::SignChange) {
         // The lines as they get in, with the style of the ones they replace.
         let styled: Vec<serde_json::Value> = match level.block_entity(pos) {
@@ -567,11 +574,13 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
         }
         if let Some(new) = ev.text_out.as_ref().and_then(|t| plugin_lines(t.as_str())) {
             set = Some(new);
+            sandboxed = ev.text_sandboxed;
         }
     }
     let Some(BlockEntity::Sign(sign)) = level.block_entity_mut(pos) else {
         return;
     };
+    sign.sandboxed |= sandboxed;
     let text = sign.text_mut(front);
     let lines = set.unwrap_or_else(|| plain.map(serde_json::Value::String));
     for (slot, line) in text.messages.iter_mut().zip(lines) {
@@ -652,9 +661,13 @@ pub fn tick(level: &mut Level, pos: BlockPos, _state: BlockState) {
             let dx = (x - eye.x).max(eye.x - (x + 1.0)).max(0.0);
             let dy = (y - eye.y).max(eye.y - (y + 1.0)).max(0.0);
             let dz = (z - eye.z).max(eye.z - (z + 1.0)).max(0.0);
-            let range =
-                Game::interaction_ranges(level.game_data(), &player.inventory, player.game_mode).0
-                    + 4.0;
+            let range = Game::interaction_ranges(
+                level.game_data(),
+                &player.survival.effects.modifiers,
+                &player.inventory,
+                player.game_mode,
+            )
+            .0 + 4.0;
             dx * dx + dy * dy + dz * dz < range * range
         })
     });

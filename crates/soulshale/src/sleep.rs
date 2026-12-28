@@ -8,15 +8,17 @@
 use std::ffi::OsString;
 use std::io::{self, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, RawFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use nix::poll::{PollFd, PollFlags};
 use soulshale_platform::process::inherit::{Inheritance, pass_on};
 use soulshale_server::{Inherited, SleepHandover};
+
+use crate::control::Control;
+use crate::stop_signal;
 
 /// The listening socket's descriptor: set for the sleeping listener.
 const SLEEP: &str = "SOULSHALE_SLEEP";
@@ -44,11 +46,20 @@ const PARTIAL_RETRY: Duration = Duration::from_millis(20);
 const MAX_HANDSHAKE: usize = 32 * 1024;
 
 /// Replaces this process with the sleeping listener, which also keeps the control socket
-/// `control` ([`crate::control`]). Returns only if that failed.
-pub fn enter(handover: SleepHandover, control: Option<BorrowedFd<'_>>) -> ExitCode {
+/// of `control`; `args` are its arguments. Returns only if that failed or a stop came meanwhile.
+pub fn enter(
+    handover: SleepHandover,
+    control: Option<&Control>,
+    args: impl IntoIterator<Item = OsString>,
+) -> ExitCode {
+    let socket = control.map(Control::sleep);
+    // A stop request of a client before it was disconnected.
+    if control.is_some_and(Control::stop_requested) {
+        return ExitCode::SUCCESS;
+    }
     let listener = handover.listener;
-    let mut command = this_program();
-    if let Some(fd) = control {
+    let mut command = this_program(args);
+    if let Some(fd) = socket {
         command.env(crate::control::LISTENER_FD, fd.as_raw_fd().to_string());
     }
     command.env(SLEEP, listener.as_raw_fd().to_string()).env(
@@ -67,17 +78,20 @@ pub fn enter(handover: SleepHandover, control: Option<BorrowedFd<'_>>) -> ExitCo
         Some(at) => command.env(SLEEP_WAKE_AT, at.to_string()),
         None => command.env_remove(SLEEP_WAKE_AT),
     };
-    let err = match pass_on(&listener).and_then(|()| control.map_or(Ok(()), pass_on)) {
+    let err = match pass_on(&listener).and_then(|()| socket.map_or(Ok(()), pass_on)) {
+        // A stop signal came while the server fell asleep: everything is saved.
+        Ok(()) if !stop_signal::hold(true) => return ExitCode::SUCCESS,
         Ok(()) => command.exec(),
         Err(e) => e,
     };
+    stop_signal::release();
     log::error!("Cannot go to sleep, stopping instead: {err}");
     log::logger().flush();
     ExitCode::FAILURE
 }
 
 /// In the sleeping listener: sleeps until a login or console input, then starts the server
-/// again in this process. `Ok` with the exit code when it stopped (a signal) or failed; the
+/// again in this process. `Ok` with the exit code when it stopped (a request) or failed; the
 /// inheritance back in a process that is not asleep.
 pub fn sleeping(inheritance: Inheritance) -> Result<ExitCode, Inheritance> {
     let Some(listener) = inheritance
@@ -100,8 +114,11 @@ pub fn sleeping(inheritance: Inheritance) -> Result<ExitCode, Inheritance> {
         .and_then(|at| at.parse::<u64>().ok())
         .map(|at| std::time::UNIX_EPOCH + Duration::from_secs(at));
     let control = crate::control::Asleep::adopt(&inheritance);
-    // Before the signal handler's thread starts.
     drop(inheritance);
+    // Everything is saved.
+    if let Err(e) = stop_signal::leave_at_once() {
+        eprintln!("Sleep mode: cannot handle stop signals: {e}");
+    }
     let mut sleeper = Sleeper {
         listener,
         status,
@@ -116,7 +133,6 @@ pub fn sleeping(inheritance: Inheritance) -> Result<ExitCode, Inheritance> {
         eprintln!("Sleep mode failed: {e}");
         return Ok(ExitCode::FAILURE);
     }
-    install_signals();
     let wake = sleeper.run();
     let by_schedule = matches!(wake, Wake::Schedule);
     let mut control_client = None;
@@ -145,7 +161,11 @@ pub fn sleeping(inheritance: Inheritance) -> Result<ExitCode, Inheritance> {
         .and_then(|()| connection.as_ref().map_or(Ok(()), pass_on))
         .and_then(|()| control_fds.iter().try_for_each(pass_on));
     let err = match inherit {
-        Ok(()) => this_program().env(WAKE, value).envs(control_vars).exec(),
+        Ok(()) if !stop_signal::hold(true) => return Ok(ExitCode::SUCCESS),
+        Ok(()) => this_program(std::env::args_os().skip(1))
+            .env(WAKE, value)
+            .envs(control_vars)
+            .exec(),
         Err(e) => e,
     };
     eprintln!("Cannot wake the server: {err}");
@@ -178,27 +198,15 @@ pub fn woken(inheritance: &Inheritance) -> Option<(Inherited, &'static str)> {
     Some((inherited, why))
 }
 
-/// This program with this process's arguments.
-fn this_program() -> std::process::Command {
-    let mut arguments = std::env::args_os();
-    let name = arguments
+/// This program with the arguments `args`.
+fn this_program(args: impl IntoIterator<Item = OsString>) -> std::process::Command {
+    let name = std::env::args_os()
         .next()
         .unwrap_or_else(|| OsString::from("soulshale"));
     let exe = std::env::current_exe().unwrap_or_else(|_| name.clone().into());
     let mut command = std::process::Command::new(exe);
-    command.arg0(name).args(arguments);
+    command.arg0(name).args(args);
     command
-}
-
-/// A stop signal arrived while asleep.
-static STOP: AtomicBool = AtomicBool::new(false);
-
-/// SIGINT and SIGTERM end the sleeping process (everything is saved): the listener's loop sees
-/// them within its poll timeout (at most a second).
-fn install_signals() {
-    if let Err(e) = ctrlc::set_handler(|| STOP.store(true, Ordering::SeqCst)) {
-        eprintln!("Sleep mode: cannot handle stop signals: {e}");
-    }
 }
 
 /// Console input wakes the server when stdin is a terminal, a pipe or a socket (Docker,
@@ -221,7 +229,7 @@ enum Wake {
     Schedule,
     /// A request on the control socket needs the server: it answers it on this connection.
     Control(std::os::unix::net::UnixStream, String),
-    /// SIGINT or SIGTERM.
+    /// A request on the control socket stops the process.
     Stop,
 }
 
@@ -266,9 +274,6 @@ enum Step {
 impl Sleeper {
     fn run(&mut self) -> Wake {
         loop {
-            if STOP.load(Ordering::SeqCst) {
-                return Wake::Stop;
-            }
             if self
                 .wake_at
                 .is_some_and(|at| std::time::SystemTime::now() >= at)
@@ -311,7 +316,7 @@ impl Sleeper {
                 .clamp(1, 1000);
             let timeout = u16::try_from(timeout).unwrap_or(1000);
             if nix::poll::poll(&mut fds, timeout).is_err() {
-                // EINTR (a signal): the loop checks for a stop.
+                // EINTR (a signal).
                 continue;
             }
             let revents: Vec<PollFlags> = fds

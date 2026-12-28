@@ -598,14 +598,7 @@ fn knockback_amount(
     source: &DamageSource,
 ) -> f32 {
     let base = if ents.player(attacker).is_some() {
-        player_attribute(
-            ents,
-            attacker,
-            names::attribute::ATTACK_KNOCKBACK,
-            0.0,
-            0.0,
-            5.0,
-        ) as f32
+        player_attribute(ents, attacker, names::attribute::ATTACK_KNOCKBACK, 0.0) as f32
     } else {
         ents.mob(attacker)
             .map_or(0.0, |m| m.attrs.attack_knockback as f32)
@@ -1067,14 +1060,7 @@ fn piercing_attack(
         return;
     };
     let damage = if a.is_player {
-        player_attribute(
-            ents,
-            attacker,
-            names::attribute::ATTACK_DAMAGE,
-            1.0,
-            0.0,
-            2048.0,
-        ) as f32
+        player_attribute(ents, attacker, names::attribute::ATTACK_DAMAGE, 1.0) as f32
     } else {
         ents.mob(attacker)
             .map_or(0.0, |m| m.attrs.attack_damage as f32)

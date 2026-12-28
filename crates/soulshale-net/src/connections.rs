@@ -5,6 +5,7 @@
 
 use crate::outbound::Outbound;
 use crate::player::{ClientDetails, Injector};
+use soulshale_protocol::State;
 use soulshale_protocol::types::GameProfile;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -247,6 +248,34 @@ impl Connections {
         })
     }
 
+    /// [`Self::send`] of a body for `state`: nothing goes out when the connection was in play
+    /// and has left it before the body is written, as the client would read another packet.
+    pub fn send_in(
+        &self,
+        connection: u64,
+        state: State,
+        body: Vec<u8>,
+    ) -> Result<(), ConnectionError> {
+        if state != State::Play {
+            return self.send(connection, body);
+        }
+        if body.is_empty() || body.len() > MAX_BODY {
+            return Err(ConnectionError::Invalid);
+        }
+        self.with(connection, |e| {
+            if e.out.send_playing(body) {
+                Ok(())
+            } else {
+                Err(ConnectionError::NotFound)
+            }
+        })
+    }
+
+    /// The state the connection is in: what is fed into it belongs to that.
+    pub fn state(&self, connection: u64) -> Result<State, ConnectionError> {
+        self.with(connection, |e| Ok(e.details.state()))
+    }
+
     /// Keeps the connection in configuration until `plugin` releases it.
     pub fn hold_configuration(&self, plugin: u32, connection: u64) -> Result<(), ConnectionError> {
         self.with(connection, |e| e.holds.hold(plugin))
@@ -266,6 +295,11 @@ impl Connections {
     /// The mods the connection's client sent ([`ClientDetails::mods`]).
     pub fn mods(&self, connection: u64) -> Result<Option<crate::ClientMods>, ConnectionError> {
         self.with(connection, |e| Ok(e.details.mods()))
+    }
+
+    /// What the server keeps about the client: the same as the player's entry has.
+    pub fn details(&self, connection: u64) -> Result<Arc<ClientDetails>, ConnectionError> {
+        self.with(connection, |e| Ok(Arc::clone(&e.details)))
     }
 
     /// Releases `plugin`'s hold on the connection; nothing when it holds none.

@@ -61,6 +61,7 @@ fn world(handle: WorldHandle) -> Result<()> {
     }
 }
 
+impl api::BackupsGlobal for TrimServer {}
 impl api::TrimGlobal for TrimServer {
     fn world(&self, _: &Caller<'_>, w: WorldHandle) -> Result<TrimWorld> {
         world(w)?;
@@ -290,6 +291,7 @@ impl api::ServerGlobal for TrimServer {}
 impl api::AiGlobal for TrimServer {}
 impl api::EntitiesGlobal for TrimServer {}
 impl api::StructuresGlobal for TrimServer {}
+impl api::TranslationsGlobal for TrimServer {}
 
 impl ServerHost for TrimServer {
     fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) {

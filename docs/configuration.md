@@ -101,7 +101,7 @@ These apply to the whole server.
 
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
-| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
+| `parallel-dimensions` | performance | yes | `false` | `true` | `true` | `true` | `true` | Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension effects then apply at the end of the tick instead of immediately: an entity entering a portal from the overworld arrives one tick later, `execute in` other dimensions runs at the end of the tick. Tick functions, load functions and scheduled functions of data packs are not affected: they run before the dimensions tick and reach every dimension at once, line by line, as in Vanilla. What functions that a command block, a player, an advancement or a plugin starts leave out is under "Commands and other dimensions". `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order. Environment: `SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS`. |
 
 #### `[performance.threads]`
 
@@ -309,7 +309,7 @@ These apply to the whole server.
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
 | `test-bots` | setting | yes | `0` | `0` | `0` | `0` | `0` | In-process fake players (`TestBot`, `TestBot2`, ...) that join over virtual connections, walk in a circle around the spawn and sneak now and then, so a single tester sees other players. Virtual connections need no authentication, so keep this at 0 outside test servers. Integer from 0 to 16. Environment: `SOULSHALE_DEBUG__TEST_BOTS`. |
-| `session-recording` | setting | yes | `false` | `false` | `false` | `false` | `false` | Records the players' sessions in every dimension for `cargo xtask parity replay`, which plays them again in Vanilla and Soulshale and compares both tick by tick. When the first player joins, every dimension is saved and its chunks are copied (each dimension's tick waits for its copy); then every tick the players' serverbound play packets and their changes of dimension are written, until the last player has left. Chat, commands other than the game commands of game masters, signs, books and plugin messages are left out, and players get anonymous ids instead of their names, addresses and UUIDs. Where a command of the console, RCON or the server, an own or plugin command or a plugin may have changed the world or a player, the recording notes it and writes a checkpoint right after it, and the replay compares up to there and again from that checkpoint. `/soulshale session` exists only while this is on; `/soulshale session mark [<note>]` marks the running session for checking; `meta.json` also counts what the players did (activity score), so busy sessions can be picked first. Environment: `SOULSHALE_DEBUG__SESSION_RECORDING`. |
+| `session-recording` | setting | yes | `false` | `false` | `false` | `false` | `false` | Records the players' sessions in every dimension for `cargo xtask parity replay`, which plays them again in Vanilla and Soulshale and compares both tick by tick. When the first player joins, every dimension is saved and its chunks are copied (each dimension's tick waits for its copy); then every tick the players' serverbound play packets and their changes of dimension are written, until the last player has left. The recording ends by itself before less than 256 MiB of the disk are free, what it has so far can be replayed, and the next one starts once 1 GiB is free. Chat, commands other than the game commands of game masters, signs, books and plugin messages are left out, and players get anonymous ids instead of their names, addresses and UUIDs. Where a command of the console, RCON or the server, an own or plugin command or a plugin may have changed the world or a player, the recording notes it and writes a checkpoint right after it, and the replay compares up to there and again from that checkpoint. `/soulshale session` exists only while this is on; `/soulshale session mark [<note>]` marks the running session for checking; `meta.json` also counts what the players did (activity score), so busy sessions can be picked first. Environment: `SOULSHALE_DEBUG__SESSION_RECORDING`. |
 | `session-recording-dir` | setting | yes | `"recordings"` | `"recordings"` | `"recordings"` | `"recordings"` | `"recordings"` | Folder of the session recordings, relative to the server folder: one folder per session (`<start time>/` with `world/` (the overworld), `dimensions/` (the others), `meta.json`, `packets.jsonl`). Environment: `SOULSHALE_DEBUG__SESSION_RECORDING_DIR`. |
 | `session-checkpoint-minutes` | setting | yes | `10` | `10` | `10` | `10` | `10` | Minutes between two checkpoints of a running session recording: the chunks around the recorded players with their entities, and the players' state, written as Anvil into `checkpoints/<tick>/` in the background, so the replay can start a segment from each checkpoint. 0 turns them off. Integer from 0 to 1440. Environment: `SOULSHALE_DEBUG__SESSION_CHECKPOINT_MINUTES`. |
 | `session-max-minutes` | setting | yes | `0` | `0` | `0` | `0` | `0` | Longest session recording in minutes: a session that reaches it ends, and a new one starts at once with a fresh copy of the dimensions, so a server whose players stay online for days still writes bounded recordings that can be replayed and uploaded one by one. 0: a session runs until the last player left. Integer from 0 to 10080. Environment: `SOULSHALE_DEBUG__SESSION_MAX_MINUTES`. |
@@ -319,6 +319,8 @@ These apply to the whole server.
 | Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|
 | `compression-level` | performance | yes | `"auto"` | `"auto"` | `"auto"` | `"auto"` | `"auto"` | zlib level of compressed packets: 1 (fastest) to 9 (smallest) as in zlib, 10 to 12 smaller still but many times slower (a chunk packet takes about 15 times as long at 10 as at 4). "auto": level 4; while a player's connection is slower than what is sent (a slow upload), its chunk packets get the smallest of the levels 6, 9 and 10 that still compresses at least four times as fast as the connection carries the data, measured per connection: 4 to 10 % fewer bytes, and the CPU never holds the connection up. On weak hardware (`performance.hardware`) level 2 instead of 4. With a single network thread always that level. A chunk packet compressed at a slower level is kept and serves every player. Integer from 1 to 12. Also accepts `"auto"`. Environment: `SOULSHALE_NETWORK__COMPRESSION_LEVEL`. |
+| `tls-cert` | setting |  | `""` | `""` | `""` | `""` | `""` | PEM file with the certificate chain (certbot's `fullchain.pem`) for HTTPS on the game port: plugins that answer web requests there then also answer encrypted ones. Needs `tls-key` too; empty: no HTTPS. A relative path starts at the server folder. `/soulshale reload config` reads both files again, for a renewed certificate. Environment: `SOULSHALE_NETWORK__TLS_CERT`. |
+| `tls-key` | setting |  | `""` | `""` | `""` | `""` | `""` | PEM file with the private key of `tls-cert` (certbot's `privkey.pem`), without a password. Only the server's user should be able to read it. Environment: `SOULSHALE_NETWORK__TLS_KEY`. |
 
 #### `[proxy]`
 
@@ -327,7 +329,7 @@ These apply to the whole server.
 | `velocity-secret` | setting | yes | `""` | `""` | `""` | `""` | `""` | Shared secret of modern forwarding (the proxy's `forwarding.secret`). Empty turns forwarding off. With a secret, players' identities and addresses come from the proxy, signed with it; `online-mode` then only applies to direct connections. Environment: `SOULSHALE_PROXY__VELOCITY_SECRET`. |
 | `bungeecord` | setting | yes | `false` | `false` | `false` | `false` | `false` | `BungeeCord` forwarding (Spigot's `settings.bungeecord`), for `BungeeCord`, Waterfall and Velocity with `player-info-forwarding-mode = "legacy"` or `"bungeeguard"`: players' addresses, UUIDs and skins come from the proxy in the handshake, and `online-mode` only applies to direct connections. The data is not signed: without `bungeeguard-tokens`, anyone who reaches the server's port can join as any player, so let only the proxy reach it (firewall). Prefer `velocity-secret` where the proxy supports it. Environment: `SOULSHALE_PROXY__BUNGEECORD`. |
 | `bungeeguard-tokens` | setting | yes | `[]` | `[]` | `[]` | `[]` | `[]` | With `bungeecord`, the tokens of the `BungeeGuard` proxy plugin (or Velocity's `bungeeguard` mode, whose token is its forwarding secret) the proxy must present; a login without one of them is refused. Empty: no check. Like the `BungeeGuard` backend plugin, which is not needed on Soulshale. Environment: `SOULSHALE_PROXY__BUNGEEGUARD_TOKENS`. |
-| `trusted-proxies` | setting | yes | `[]` | `[]` | `[]` | `[]` | `[]` | Addresses or networks (`"10.0.0.0/8"`) of proxies and NAT gateways: exempt from the per-address connection limits. With `bungeecord`, forwarded data is then only taken from them (with `velocity-secret` also set: from them or with a token). Environment: `SOULSHALE_PROXY__TRUSTED_PROXIES`. |
+| `trusted-proxies` | setting | yes | `[]` | `[]` | `[]` | `[]` | `[]` | Addresses or networks (`"10.0.0.0/8"`) of proxies and NAT gateways: exempt from the per-address connection limits, also those of Bedrock. With `bungeecord`, forwarded data is then only taken from them (with `velocity-secret` also set: from them or with a token). Environment: `SOULSHALE_PROXY__TRUSTED_PROXIES`. |
 | `online-mode` | setting | yes | `true` | `true` | `true` | `true` | `true` | Whether the proxy checks its players' accounts (its own `online-mode`), like Paper's `proxies.velocity.online-mode`. With forwarding on, names in commands such as `/ban` and `/whitelist add` then stand for Minecraft accounts, also with `online-mode=false` on this server. Off, for a proxy in offline mode: for the offline-mode UUID of the name. Environment: `SOULSHALE_PROXY__ONLINE_MODE`. |
 | `allow-direct-connections` | setting | yes | `false` | `false` | `false` | `false` | `false` | With forwarding on, also accept players who connect directly instead of through the proxy. They are authenticated with the session server only in `online-mode`; with `online-mode=false` a direct player can join under any name (a warning is logged at startup). Off: they are refused. Environment: `SOULSHALE_PROXY__ALLOW_DIRECT_CONNECTIONS`. |
 
@@ -429,6 +431,15 @@ view-distance = 8
 | `gravity-block-duplication` | exploit |  | `true` | `false` | `true` | `false` | `false` | Falling blocks can be duplicated through end portals. Environment: `SOULSHALE_EXPLOITS__GRAVITY_BLOCK_DUPLICATION`. |
 | `string-duplication` | exploit |  | `true` | `false` | `true` | `false` | `false` | String can be duplicated with tripwire mechanics. Environment: `SOULSHALE_EXPLOITS__STRING_DUPLICATION`. |
 | `invulnerable-end-crystals` | exploit |  | `true` | `false` | `true` | `false` | `false` | End crystals can be made invulnerable. Environment: `SOULSHALE_EXPLOITS__INVULNERABLE_END_CRYSTALS`. |
+
+#### `[block-updates]`
+
+| Key | Kind | Restart | `vanilla` | `balanced` | `spigot` | `performance` | `crowd` | Description |
+|---|---|---|---|---|---|---|---|---|
+| `disable-chorus-plant-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Chorus plants do not connect to their neighbours and stay without support; chorus flowers grow and break as always. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_CHORUS_PLANT_UPDATES`. |
+| `disable-mushroom-block-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Mushroom blocks and mushroom stems keep the look of their sides, whatever is next to them and when a structure turns them. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_MUSHROOM_BLOCK_UPDATES`. |
+| `disable-noteblock-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Note blocks keep their instrument, note and power: the block below or above does not matter, a use plays without tuning, and redstone does not play them. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_NOTEBLOCK_UPDATES`. |
+| `disable-tripwire-updates` | gameplay |  | `false` | `false` | `false` | `false` | `false` | Tripwire does not connect, and nobody who walks through it or cuts it triggers a tripwire hook. Environment: `SOULSHALE_BLOCK_UPDATES__DISABLE_TRIPWIRE_UPDATES`. |
 
 #### `[writing]`
 
@@ -710,6 +721,93 @@ generate-structures = true
 | `generator` | `normal` | `normal`, `flat`, `void`, `amplified`, `large_biomes`, a dimension key, `plugin:<name>[:<id>]`, `bukkit:<Plugin>[:<id>]` | The terrain of a new world; a dimension key takes that dimension's generator, a plugin generator is stored in the world like `generation.generator`. |
 | `seed` | (empty) | text | The seed of a new world, like `level-seed`; empty for a random one. |
 | `generate-structures` | `true` | `true`, `false` | Whether a new world gets structures. |
+
+### Commands and other dimensions
+
+As in Vanilla, `@a`, `@e` and a UUID also mean the players and mobs of other dimensions, unless the selector has `x`, `y`, `z`, `dx`, `dy`, `dz` or `distance`. With `parallel-dimensions = false` this is so for every command. With `parallel-dimensions = true` it depends on what starts the command:
+
+| Started by | What it reaches in other dimensions |
+|---|---|
+| Tick functions (`#minecraft:tick`), load functions (`#minecraft:load`), functions of `/schedule`, the console | Everything, as in Vanilla. Every selector option works, and each line sees what the lines before it did. |
+| Command blocks, commands of players, functions of advancements, commands of plugins | Not everything, see below. |
+
+The commands of the second row run while the other dimensions tick, and cannot look into them:
+
+| In another dimension | What these commands do |
+|---|---|
+| Lines with `execute as @a at @s` or `execute at @a` | Leave out the players there. |
+| `execute in` | Runs at the end of the tick. The next line does not see the result yet. |
+| `tag` of players | Up to date, with the `tag` commands the same function has already run. |
+| `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
+| `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |
+| Mobs and other entities | Not found. |
+| `/item modify`, and slots from an item source, of players | Report one change for each player at once. What really changed follows as a second message. `execute store` keeps the first result. |
+| `/loot ... kill`, run as a player there | Drops as without an attacker: no Looting, for example. |
+| Lines that wait for the other dimension | Count as 0 successes for the plugin that ran them, also when they succeed later. |
+
+If a data pack needs one of these, let the command block or the advancement start the function with `/schedule function <name> 1t`: it then runs in the next tick and reaches everything. It runs without the player or block that started it, so mark the player with a tag first.
+
+### Attribute limits
+
+Minecraft caps every attribute: a player or mob can have at most 1024 maximum health, for example. Raise or lower these limits in `[attributes.max]`, one line per attribute, named as in `/attribute` (`minecraft:` may be left out):
+
+```toml
+[attributes.max]
+max_health = 100000
+attack_damage = 100000
+```
+
+- An attribute you do not list keeps Minecraft's limit.
+- A change needs a restart.
+- The server does not start with a mistake here (an unknown name, no number, a value below the lowest one); the message names the line.
+- Values are stored as they were set, only the result is limited. If you raise a limit later, a higher value that was set before works again. The current health does not come back: it is cut to the maximum health when a player or mob loads.
+- Paper and Spigot plugins that raise a limit themselves (`RangedAttribute.maxValue`) change it here too, until the server stops.
+- The first start in a Paper or Spigot folder takes over `settings.attribute.<name>.max` of `spigot.yml`. Later changes in `spigot.yml` have no effect.
+- **What players see:** the game itself still counts with Minecraft's limits. With more than 1024 maximum health the health bar shows 1024 at most and is full above that. The real health counts on the server. This holds for every Java version and for Bedrock.
+- **Very fast players:** as in Minecraft, the server moves a player back who is faster than about 10 blocks per tick. The game rule `player_movement_check` turns this off.
+
+| Attribute | Lowest value | Highest value in Minecraft |
+|---|---|---|
+| `air_drag_modifier` | 0 | 2048 |
+| `armor` | 0 | 30 |
+| `armor_toughness` | 0 | 20 |
+| `attack_damage` | 0 | 2048 |
+| `attack_knockback` | 0 | 5 |
+| `attack_speed` | 0 | 1024 |
+| `below_name_distance` | 0 | 512 |
+| `block_break_speed` | 0 | 1024 |
+| `block_interaction_range` | 0 | 64 |
+| `bounciness` | 0 | 1 |
+| `burning_time` | 0 | 1024 |
+| `camera_distance` | 0 | 32 |
+| `explosion_knockback_resistance` | 0 | 1 |
+| `entity_interaction_range` | 0 | 64 |
+| `fall_damage_multiplier` | 0 | 100 |
+| `flying_speed` | 0 | 1024 |
+| `follow_range` | 0 | 2048 |
+| `friction_modifier` | 0 | 2048 |
+| `gravity` | -1 | 1 |
+| `jump_strength` | 0 | 32 |
+| `knockback_resistance` | -2 | 1 |
+| `luck` | -1024 | 1024 |
+| `max_absorption` | 0 | 2048 |
+| `max_health` | 1 | 1024 |
+| `mining_efficiency` | 0 | 1024 |
+| `movement_efficiency` | 0 | 1 |
+| `movement_speed` | 0 | 1024 |
+| `name_tag_distance` | 0 | 512 |
+| `oxygen_bonus` | 0 | 1024 |
+| `safe_fall_distance` | -1024 | 1024 |
+| `scale` | 0.0625 | 16 |
+| `sneaking_speed` | 0 | 1 |
+| `spawn_reinforcements` | 0 | 1 |
+| `step_height` | 0 | 10 |
+| `submerged_mining_speed` | 0 | 20 |
+| `sweeping_damage_ratio` | 0 | 1 |
+| `tempt_range` | 0 | 2048 |
+| `water_movement_efficiency` | 0 | 1 |
+| `waypoint_transmit_range` | 0 | 60000000 |
+| `waypoint_receive_range` | 0 | 60000000 |
 
 ### Stand-in blocks for older clients
 

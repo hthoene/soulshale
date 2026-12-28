@@ -2,8 +2,9 @@
 # Pins a published layer release for `plugins.<layer>.auto-setup`: downloads the release's
 # SHA256SUMS, verifies its build provenance attestation (made by the layer's release workflow)
 # and writes crates/soulshale-plugin-bridge/<layer>.txt from it. For the Open Bukkit Layer it
-# adds the layer's Java release from the plugin.toml of its Linux x86_64 archive. Creates no tag
-# and no release; commit the changed file like any other change.
+# adds the layer's Java release from the plugin.toml of its Linux x86_64 archive. For the
+# WebAssembly layer the plugin guides get the matching release of its build tool
+# (wasm-tool-tag.sh). Creates no tag and no release; commit the changed files like any other change.
 #
 #   scripts/release/pin-layer.sh openbukkit <version> [<owner/repository>]
 #   scripts/release/pin-layer.sh wasm <version> [<owner/repository>]
@@ -68,3 +69,4 @@ fi
 mv "$tmp/pin" "$pin"
 echo "Pinned the $name $version in ${pin#"$root/"}:" >&2
 cat "$pin" >&2
+[[ "$layer" != wasm ]] || "$root/scripts/release/wasm-tool-tag.sh"

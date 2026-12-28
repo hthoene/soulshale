@@ -530,6 +530,9 @@ fn joint_recovery_repeats_targets_after_interrupted_replay() {
         pool.shutdown();
         let wal = level.join("soulshale/transfer.redo");
         assert!(wal.exists());
+        // Nor can the player's state wait beside the file.
+        let waiting = crate::player_data::waiting_path(&player);
+        fs::create_dir(&waiting).unwrap();
         assert!(crate::journal::recover(&base, &level).is_err());
         assert!(wal.exists());
         let sealed = fs::read(&wal).unwrap();
@@ -546,6 +549,7 @@ fn joint_recovery_repeats_targets_after_interrupted_replay() {
             io::ErrorKind::InvalidData
         );
         fs::write(&wal, sealed).unwrap();
+        fs::remove_dir(&waiting).unwrap();
         fs::remove_dir(&player).unwrap();
         fs::rename(old, &player).unwrap();
         crate::journal::recover(&base, &level).unwrap();
@@ -730,7 +734,7 @@ fn a_world_that_goes_is_let_go_first() {
                 || true,
                 || {},
                 Some(first),
-                move |ok| ended.send(ok).unwrap(),
+                move |(), ok| ended.send(ok).unwrap(),
             );
             end.recv().unwrap()
         };
@@ -841,6 +845,30 @@ fn a_failed_file_does_not_hold_back_other_records() {
         let recovered = PlayerFiles::new(&copied);
         assert_eq!(recovered.read_data(1).unwrap(), Some(state(2)));
         assert_eq!(recovered.read_data(2).unwrap(), None);
+        // The same with a file that cannot be read: it is kept, and the state is there once.
+        let folder = copied.join("players/data");
+        let name = format!("{}.dat", uuid_string(1));
+        fs::remove_dir_all(&folder).unwrap();
+        fs::create_dir_all(folder.join(&name)).unwrap();
+        fs::copy(level.join(redo), copied.join(redo)).unwrap();
+        crate::journal::recover(&copy, &copied).unwrap();
+        assert!(!copied.join(redo).exists());
+        assert_eq!(
+            recovered.read_data(1).unwrap(),
+            Some(state(2)),
+            "{format:?}"
+        );
+        let mut left: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert!(
+            left.len() == 2
+                && left[0] == name
+                && left[1].starts_with(&format!("{name}.unreadable-")),
+            "{left:?}"
+        );
 
         fs::remove_dir(path(1)).unwrap();
         fs::remove_dir(&region).unwrap();
@@ -924,6 +952,66 @@ fn players_are_published_without_the_worlds() {
         assert!(writer.publish_now());
         assert!(store.on_disk(pos), "{format:?}");
         assert!(region.exists(), "{format:?}");
+        drop(store);
+        pool.shutdown();
+        fs::remove_dir_all(&base).unwrap();
+    }
+}
+
+/// Which batches of a chunk the disk does not have yet, with and without a journal: a version
+/// in a published group no longer counts, although a newer one waits in the open one.
+#[test]
+fn unsaved_batches_are_told_from_the_oldest() {
+    use crate::writer::FileWriter;
+    use soulshale_platform::fs;
+    for (journaled, format) in [
+        (false, WorldFormat::Anvil),
+        (false, WorldFormat::Soulshale),
+        (true, WorldFormat::Anvil),
+        (true, WorldFormat::Soulshale),
+    ] {
+        let case = format!("{journaled}-{}", format.name());
+        let base = temp_dir(&format!("unsaved-since-{case}"));
+        let level = base.join("world");
+        let dir = level.join("dimensions/minecraft/overworld");
+        let pool = IoPool::new(1).unwrap();
+        let mut writer = FileWriter::start().unwrap();
+        let mut store =
+            RegionStore::new(dir.clone(), format, StoreSettings::default(), pool.clone());
+        if journaled {
+            writer.enable_journal(&base, &level);
+            store.staging =
+                crate::journal::Staging::new(store.clone(), &writer, &dir, "minecraft:overworld")
+                    .unwrap();
+        }
+        let pos = ChunkPos::new(1, 1);
+        let put = |batch: u64| {
+            let (to, inbox) = CompletionTarget::channel();
+            let op = StoreOp::Put {
+                key: key(pos),
+                meta: RecordMeta::default(),
+                bytes: record(pos, batch as u8),
+            };
+            store.submit(Token(batch), vec![op], Priority::Background, to);
+            let _ = inbox.recv().unwrap();
+        };
+        let publish = |writer: &FileWriter| {
+            blocking::commit(&store).unwrap();
+            if journaled {
+                assert!(writer.publish_now(), "{case}");
+            }
+        };
+        assert_eq!(store.unsaved_since(pos), None, "{case}");
+        put(3);
+        put(5);
+        assert_eq!(store.unsaved_since(pos), Some(Token(3)), "{case}");
+        assert_eq!(store.unsaved_since(ChunkPos::new(40, 1)), None, "{case}");
+        publish(&writer);
+        assert_eq!(store.unsaved_since(pos), None, "{case}");
+        put(8);
+        assert_eq!(store.unsaved_since(pos), Some(Token(8)), "{case}");
+        publish(&writer);
+        assert!(store.on_disk(pos), "{case}");
         drop(store);
         pool.shutdown();
         fs::remove_dir_all(&base).unwrap();

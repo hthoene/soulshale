@@ -873,6 +873,11 @@ impl<'a> EntityDyingEvent<'a> {
     pub fn set_revive_health(&mut self, value: f64) {
         self.raw.revive_health = value;
     }
+
+    ///  Since 1.107. One of `damage_origin`, as for `EntityDamageEvent::origin`.
+    pub fn origin(&self) -> u32 {
+        self.raw.origin
+    }
 }
 
 ///  `ENTITY_LOAD_CROSSBOW`. Since 1.52.
@@ -1024,5 +1029,48 @@ impl<'a> ExplosionBlocksEvent<'a> {
     ///  it. With every entry 0 no fire starts either.
     pub fn destroy(&mut self) -> &mut [abi::Bool] {
         self.lent.items_mut(self.raw.destroy)
+    }
+}
+
+///  Since 1.99. `ENTITIES_MOVED`: all entities of one world that changed their block in one
+///  tick, each once.
+///
+/// The record of [`EntitiesMoved`](super::super::EntitiesMoved).
+#[derive(Debug)]
+pub struct EntitiesMovedEvent<'a> {
+    raw: &'a mut abi::events::EntitiesMovedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for EntitiesMovedEvent<'a> {
+    type Raw = abi::events::EntitiesMovedEvent;
+
+    fn wrap(raw: &'a mut abi::events::EntitiesMovedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> EntitiesMovedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::EntitiesMovedEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The entities, in no particular order. A handler before may have removed one since.
+    pub fn moves(&self) -> &'a [abi::events::EntityMoved] {
+        self.lent.items(self.raw.moves)
     }
 }

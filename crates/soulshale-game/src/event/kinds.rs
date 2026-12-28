@@ -441,6 +441,9 @@ event_kinds! {
     /// Since 1.71. A growing tree or huge plant, or bone meal, is about to change `blocks`;
     /// cancellable: nothing grows. A handler may take single ones out or change their states.
     GrowthBlocks = 0x533,
+    /// Since 1.94. A single block is about to change its state, or to break, because a block
+    /// beside it changed; cancellable: it stays as it is.
+    BlockShape = 0x535,
     /// A player's menu opens; cancellable: it stays closed.
     InventoryOpen = 0x601,
     /// A player clicks in its open menu; cancellable: nothing changes
@@ -465,8 +468,8 @@ event_kinds! {
     FurnaceBurn = 0x609,
     /// A player takes results out of a furnace.
     FurnaceExtract = 0x60A,
-    /// A hopper, hopper minecart or dropper moves an item, or a crafter puts what it crafted
-    /// into a container; cancellable.
+    /// A hopper, hopper minecart or dropper moves an item, a crafter puts what it crafted
+    /// into a container, or a jukebox swaps its disc with the chest above; cancellable.
     InventoryMoveItem = 0x60B,
     /// A player enchants an item at an enchanting table; cancellable.
     EnchantItem = 0x60C,
@@ -558,10 +561,11 @@ event_kinds! {
     LootGenerate = 0x70B,
     /// Since 1.7. A world's spawn point changed.
     SpawnChange = 0x70C,
-    /// Since 1.7. The difficulty changed.
+    /// Since 1.7. The difficulty changed. `source` is the program that ran the command (its
+    /// sender's id).
     DifficultyChange = 0x70D,
     /// Since 1.7. A game rule is about to change;
-    /// cancellable.
+    /// cancellable. `source` as for `DifficultyChange`.
     GameRuleChange = 0x70E,
     /// Since 1.7. A world border's size is about to change;
     /// cancellable.
@@ -595,6 +599,10 @@ event_kinds! {
     /// Since 1.78. A command or a plugin is about to put a player (`entity`, its name in `text`)
     /// on the whitelist (`value` 1) or to take it off; cancellable.
     WhitelistChange = 0xA10,
+    /// Since 1.103. A ban was added or changed (`value` 1) or lifted: `cause` is the list, `entity`
+    /// the player, `text` its name or the address, `key` the reason, `other_type` who banned and
+    /// `extra` the end in Unix milliseconds (0: never).
+    BanChange = 0xA13,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

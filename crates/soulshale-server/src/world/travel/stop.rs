@@ -14,7 +14,7 @@ impl ServerWorld {
     /// saved) before the world saves.
     pub(crate) fn stop(&mut self, global: &Global, frame: &std::sync::Arc<crate::frame::Frame>) {
         self.leave_all(global, frame);
-        self.level.chunks.stop_generator();
+        self.stop_generator(global);
         self.save(true, false, true);
         if let Some(j) = global.world.level.writer().journal()
             && self.in_transit()
@@ -24,12 +24,14 @@ impl ServerWorld {
     }
 
     /// Saves the world and its players as they are, without an event, while a plugin holds up the
-    /// stop. `last`: the entities that still wait for their chunks are placed first, as in
-    /// [`ServerWorld::stop`]. Whether everything of the world is in the save.
+    /// server's thread. `last`: the entities that still wait for their chunks are placed first, as
+    /// in [`ServerWorld::stop`], and the plugins' waiting writes are applied: what one takes from
+    /// a player is gone at once, the chest it goes to may wait. Whether everything of the world is in the save.
     pub(crate) fn save_held(&mut self, last: bool) -> bool {
         if last {
             let global = std::sync::Arc::clone(&self.frame.global);
             self.place_waiting_arrivals(&global);
+            self.apply_waiting_writes(&global);
         }
         self.players.save_all(&self.level);
         self.save_world_with(true, true);
@@ -40,10 +42,16 @@ impl ServerWorld {
     /// be half a tick, with its entities or players missing. With the journal every world and
     /// player keeps the last common save then.
     pub(crate) fn abandon(&mut self, global: &Global) {
-        self.level.chunks.stop_generator();
+        self.stop_generator(global);
         if let Some(j) = global.world.level.writer().journal() {
             j.abort();
         }
+    }
+
+    /// Stops the generator once the plugins' areas, which work with it, have ended.
+    fn stop_generator(&self, global: &Global) {
+        global.plugin.plugins.close_areas(u32::from(self.id().0));
+        self.level.chunks.stop_generator();
     }
 
     /// The first half of a saving stop (`PlayerList.removeAll`): the waiting entities are

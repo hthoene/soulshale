@@ -55,7 +55,9 @@ impl WorldPlayers {
         let mut survival = arrival
             .saved
             .as_ref()
-            .map_or_else(Survival::default, |saved| Survival::load(&saved.other));
+            .map_or_else(Survival::default, |saved| {
+                Survival::load(&saved.other, &entities.limits)
+            });
         // `loadGameTypes` → `updatePlayerAbilities`: creative keeps the saved flying state.
         survival.update_abilities(arrival.game_mode);
         let (pos, rot, on_ground) = match &arrival.saved {
@@ -141,6 +143,8 @@ impl WorldPlayers {
             data.connection.presence = presence;
         }
         data.connection.paper.transferred = arrival.transferred;
+        // Off since before a reconfiguration.
+        data.connection.paper.unpushed = !global.systems.game.pushes.pushed(arrival.uuid);
         let id = entities.spawn_player(
             &global.roster.network_ids,
             arrival.uuid,
@@ -432,7 +436,6 @@ impl WorldPlayers {
             frame,
             rules,
             global,
-            world,
             ctx,
             protection,
             dimension_name,
@@ -449,7 +452,8 @@ impl WorldPlayers {
                 .iter()
                 .map(|(id, p)| (id, std::sync::Arc::clone(&p.connection.sink))),
         );
-        let peers = players.len() > 1 && self.in_joint();
+        let peers =
+            players.len() > 1 && (self.in_joint() || crate::world::hears_input_in_step(global));
         for row in 0..players.len() {
             let Some(&id) = players.rows().0.get(row) else {
                 continue;
@@ -642,18 +646,15 @@ impl WorldPlayers {
             .session
             .packets(id, player, &level.entities, global);
         t.swings.extend(hands.into_iter().map(|h| (id, h)));
-        let handled = idle_timeout(
-            global,
-            t.world,
-            player,
-            actor.uuid,
-            handled,
-            self.in_joint(),
-        );
+        let handled = self.idle_timeout(global, player, actor.uuid, handled);
         match handled {
             Handled::Ok => {}
             Handled::Disconnected => self.leaving.push((id, None)),
-            Handled::Kick(reason) => self.leaving.push((id, Some(reason))),
+            Handled::Kick(kick) => {
+                if let Some(reason) = tell_of_kick(global, player, actor.uuid, kick) {
+                    self.leaving.push((id, Some(reason)));
+                }
+            }
             Handled::Reconfigure => self.reconfiguring.push(id),
         }
         soulshale_game::player::client_options(level, actor.uuid, &player.client, &state);
@@ -913,46 +914,76 @@ pub(super) fn with_packet_player(
     *players = level.entities.lend_players();
 }
 
-/// `player-idle-timeout` (`ServerGamePacketListenerImpl.tick`; not while the end credits
-/// show): a player idle for too long is kicked. `joint`: in the joint input phase.
-#[inline]
-fn idle_timeout(
+/// A client broke the rules. Where a plugin listens, its kick event runs before the next tick's
+/// input, with every world lent, and the player leaves unless it is cancelled; else the reason
+/// to leave with now.
+fn tell_of_kick(
     global: &Global,
-    world: crate::world::WorldId,
     player: &PlayerData,
     uuid: u128,
-    handled: Handled,
-    joint: bool,
-) -> Handled {
-    let idle_minutes = u64::try_from(global.roster.access.idle_timeout()).unwrap_or(0);
-    match handled {
-        Handled::Ok
-            if idle_minutes > 0
-                && !player.survival.portal.won_game
-                && player.connection.last_action.elapsed()
-                    > std::time::Duration::from_secs(idle_minutes.saturating_mul(60)) =>
+    kick: soulshale_game::player::Kick,
+) -> Option<Box<soulshale_protocol::text::Component>> {
+    let Some(cause) = kick.cause else {
+        return Some(kick.reason);
+    };
+    let asked = global
+        .plugin
+        .ask_kick(crate::plugins::asked_kicks::AskedKick {
+            player: uuid,
+            sink: std::sync::Arc::clone(&player.connection.sink),
+            reason: *kick.reason,
+            cause,
+            certain: false,
+        });
+    asked.map(Box::new)
+}
+
+/// Kicks a player once its kick event ran; at once where no plugin listens.
+pub(crate) fn kick_asking(global: &Global, kick: crate::plugins::asked_kicks::AskedKick) {
+    let sink = std::sync::Arc::clone(&kick.sink);
+    if let Some(reason) = global.plugin.ask_kick(kick) {
+        sink.kick(reason);
+    }
+}
+
+/// The reason of a kick for being idle.
+pub(crate) fn idling() -> soulshale_protocol::text::Component {
+    soulshale_protocol::text::Component::translatable("multiplayer.disconnect.idling", vec![])
+}
+
+impl WorldPlayers {
+    /// `player-idle-timeout` (`ServerGamePacketListenerImpl.tick`; not while the end credits
+    /// show): a player idle for too long is kicked. Where a plugin listens, its event runs in
+    /// the server's part of the joint input phase, with every world lent.
+    #[inline]
+    fn idle_timeout(
+        &mut self,
+        global: &Global,
+        player: &PlayerData,
+        uuid: u128,
+        handled: Handled,
+    ) -> Handled {
+        let idle_minutes = u64::try_from(global.roster.access.idle_timeout()).unwrap_or(0);
+        if !matches!(handled, Handled::Ok)
+            || idle_minutes == 0
+            || player.survival.portal.won_game
+            || player.connection.last_action.elapsed()
+                <= std::time::Duration::from_secs(idle_minutes.saturating_mul(60))
         {
-            // Its event runs in the joint input phase of the next tick.
-            if !joint && (global.plugin.plugins).wants(soulshale_abi::events::event::PLAYER_KICK) {
-                crate::world::wait_for_joint_input(global);
-                return Handled::Ok;
-            }
-            let reason = soulshale_protocol::text::Component::translatable(
-                "multiplayer.disconnect.idling",
-                vec![],
-            );
-            match crate::plugins::player_kick(
-                &global.plugin.plugins,
-                (u32::from(world.0), None),
-                uuid,
-                reason,
-                soulshale_abi::events::kick_cause::IDLING,
-            ) {
-                Some(reason) => Handled::Kick(Box::new(reason)),
-                None => Handled::Ok,
-            }
+            return handled;
         }
-        other => other,
+        if !(global.plugin.plugins).wants(soulshale_abi::events::event::PLAYER_KICK) {
+            return Handled::Kick(soulshale_game::player::Kick {
+                reason: Box::new(idling()),
+                cause: None,
+            });
+        }
+        if self.in_joint() {
+            self.queue_joint(super::joint::JointInput::Idle(uuid));
+        } else {
+            crate::world::wait_for_joint_input(global);
+        }
+        Handled::Ok
     }
 }
 
@@ -991,7 +1022,6 @@ struct PacketTick<'a> {
     frame: &'a crate::frame::Frame,
     rules: &'a WorldRules,
     global: &'a Global,
-    world: crate::world::WorldId,
     ctx: MoveContext<'a>,
     protection: SpawnProtection,
     dimension_name: &'a str,

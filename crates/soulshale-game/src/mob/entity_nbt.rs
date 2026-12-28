@@ -128,7 +128,8 @@ fn set_on_load(kind: Kind, id: &str) -> bool {
 /// Base values of attributes without an `Attrs` field go to the modifiers' own base values.
 pub fn load_attributes(m: &mut MobData, tag: Option<&Tag>) {
     for a in read_attributes(m.kind.type_id(), tag) {
-        let base = a.attribute.sanitize(a.base);
+        // `AttributeInstance.apply` keeps the base as it was saved, only its value is clamped.
+        let base = a.finite_base(&m.effects.modifiers);
         if !crate::effect::living::set_mob_attribute_base(m, a.attribute, base)
             && base != a.attribute.base_of(m.kind.type_id())
         {

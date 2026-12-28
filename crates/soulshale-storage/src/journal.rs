@@ -11,15 +11,29 @@ use std::sync::{
 
 use crate::health::{Backoff, StorageHealth};
 use crate::{
-    RegionStore, WorldFormat, blocking, files, player_data::uuid_string, service::OpenFile,
+    RegionStore, WorldFormat, blocking, files,
+    player_data::{uuid_string, waiting_path},
+    service::OpenFile,
 };
 use soulshale_base::{ChunkPos, hash::FxHashMap};
-use soulshale_chunk::store::{DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult, Stream};
+use soulshale_chunk::store::{
+    DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult, Stream, Token,
+};
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::time::{Duration, Instant};
+pub(crate) mod held;
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "test data: small values built for the test"
+)]
+mod held_tests;
 mod let_go;
 mod owner;
 mod record;
+pub use self::held::{HeldFiles, Taken};
 use self::record::{Blob, Key, Log, invalid};
 
 /// How long groups may find no point in time before the owner is told.
@@ -64,6 +78,42 @@ fn write_player(level: &Path, uuid: u128, b: &Blob) -> io::Result<()> {
         Err(e) => return Err(e),
     }
     files::sync_parent(&path)
+}
+
+/// Writes a player's record at the start. A file that cannot be read keeps nobody from starting: the
+/// record waits beside it, and [`recover`] puts it in the place of that file, which is kept.
+fn recover_player(
+    level: &Path,
+    uuid: u128,
+    b: &Blob,
+    entries: &FxHashMap<Key, Blob>,
+) -> io::Result<()> {
+    let path = player(level, uuid);
+    match files::read_limited(&path, files::MAX_FILE) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            log::error!("{} cannot be read: {e}", path.display());
+            // A state that waits already is newer than the record.
+            if (entries.get(&Key::Waiting(uuid))).is_some_and(|waiting| waiting.len != 0) {
+                return Ok(());
+            }
+            write_waiting(level, uuid, b)
+        }
+        _ => write_player(level, uuid, b),
+    }
+}
+
+/// Writes the state of a player that waits for its file; an empty one deletes it.
+fn write_waiting(level: &Path, uuid: u128, b: &Blob) -> io::Result<()> {
+    let path = waiting_path(&player(level, uuid));
+    if b.len != 0 {
+        files::write_atomic(&path, &b.read()?, false)?;
+        return files::sync_parent(&path);
+    }
+    held::before_change(&path);
+    match retire(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
 }
 
 fn retire(p: &Path) -> io::Result<()> {
@@ -124,7 +174,8 @@ pub fn recover(base: &Path, level: &Path) -> io::Result<()> {
             fs::remove_file(tmp)?;
         }
     }
-    Ok(())
+    // Last: a waiting state is of the save point that is complete now.
+    crate::player_data::PlayerFiles::new(level).adopt_waiting()
 }
 
 // Extra worlds may live in their own save folders. Acquire their existing
@@ -192,6 +243,12 @@ fn replay(
                 checked(level, Path::new("players/data"))?;
                 files::decode_gzip_nbt(&player(level, *uuid), &b.read()?)?;
             }
+            Key::Waiting(uuid) => {
+                checked(level, Path::new("players/data"))?;
+                if b.len != 0 {
+                    files::decode_gzip_nbt(&player(level, *uuid), &b.read()?)?;
+                }
+            }
             Key::Region(dir, format, stream, pos) => {
                 let rel = replay_path(base, dir, (*stream, *format, *pos), old_names);
                 checked(base, &rel)?;
@@ -232,9 +289,15 @@ fn replay(
         region.commit(true).map_err(at)?;
         files::sync_parent(&file)?;
     }
+    // First: a player's record may take the place of a waiting state that is deleted here.
+    for (k, b) in entries {
+        if let Key::Waiting(uuid) = k {
+            write_waiting(level, *uuid, b)?;
+        }
+    }
     for (k, b) in entries {
         if let Key::Player(uuid) = k {
-            write_player(level, *uuid, b)?;
+            recover_player(level, *uuid, b, entries)?;
         }
     }
     Ok(())
@@ -282,9 +345,9 @@ impl Group {
             if log.entries.contains_key(key) {
                 continue;
             }
-            log.put(key.clone(), b.meta, &b.read()?)?;
+            log.put(key.clone(), b.meta, &b.read()?, b.token)?;
             match key {
-                Key::Player(id) => {
+                Key::Player(id) | Key::Waiting(id) => {
                     if let Some(owner) = left.owners.get(id) {
                         self.owners.insert(*id, owner.clone());
                     }
@@ -304,7 +367,9 @@ impl Group {
     /// Whether `key` is a record of `dimension`, or of a player in it.
     fn of_dimension(&self, key: &Key, dimension: &str) -> bool {
         match key {
-            Key::Player(id) => self.owners.get(id).is_some_and(|o| o == dimension),
+            Key::Player(id) | Key::Waiting(id) => {
+                self.owners.get(id).is_some_and(|o| o == dimension)
+            }
             Key::Region(dir, ..) => self
                 .stores
                 .get(dir)
@@ -331,7 +396,7 @@ impl Group {
         };
         for key in keys {
             log.entries.remove(key);
-            if let Key::Player(id) = key {
+            if let Key::Player(id) | Key::Waiting(id) = key {
                 self.owners.remove(id);
             }
         }
@@ -340,7 +405,7 @@ impl Group {
             .keys()
             .filter_map(|key| match key {
                 Key::Region(dir, ..) => Some(dir),
-                Key::Player(_) => None,
+                Key::Player(_) | Key::Waiting(_) => None,
             })
             .collect();
         self.stores.retain(|dir, _| used.contains(dir));
@@ -373,6 +438,8 @@ pub struct Journal {
     explicit: AtomicBool,
     staged: AtomicBool,
     publishing: Mutex<()>,
+    /// The files that running backups and copies of worlds still have to read.
+    copies: Arc<held::Copies>,
     failed: AtomicBool,
     /// The world is marked as this server's ([`owner::bind`]).
     bound: AtomicBool,
@@ -404,6 +471,7 @@ impl Journal {
             requested: false.into(),
             explicit: false.into(),
             publishing: Mutex::default(),
+            copies: Arc::default(),
             failed: false.into(),
             bound: false.into(),
             travel: 0.into(),
@@ -456,7 +524,8 @@ impl Journal {
         })
     }
 
-    fn paused(&self) -> bool {
+    /// Whether the next group waits because the last ones could not be saved.
+    pub fn paused(&self) -> bool {
         lock(&self.pause)
             .until
             .is_some_and(|until| soulshale_platform::time::now() < until)
@@ -502,8 +571,27 @@ impl Journal {
             || lock(&self.open).holds(dimension)
     }
 
-    /// Read only the published files throughout a backup.
-    pub fn backup<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    /// Holds the files `paths` for a backup or a copy of a world as they are now: until they are
+    /// read, whatever changes one first copies it into the new folder `aside`, which fails where
+    /// less than `keep_free` bytes of the disk would stay free. They are of one moment if
+    /// the file writer stands still meanwhile ([`FileWriter::pause`]) and since they were listed.
+    ///
+    /// [`FileWriter::pause`]: crate::writer::FileWriter::pause
+    pub fn hold_files<'a>(
+        &self,
+        aside: PathBuf,
+        keep_free: u64,
+        paths: impl IntoIterator<Item = &'a Path>,
+    ) -> io::Result<HeldFiles> {
+        self.installed(|| self.copies.hold(aside, keep_free, paths))
+    }
+
+    pub(crate) fn copies(&self) -> &Arc<held::Copies> {
+        &self.copies
+    }
+
+    /// Runs `f` while no group is published and every published record is in its file.
+    fn installed<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
         let _guard = lock(&self.publishing);
         if path(&self.level).try_exists()? {
             return Err(io::Error::other(
@@ -513,7 +601,7 @@ impl Journal {
         f()
     }
 
-    /// Copy the installed dimension under the same barrier as a backup, then
+    /// Copy the installed dimension while no group is published, then
     /// apply its staged target records to the private recording copy only.
     pub fn snapshot_dimension(
         &self,
@@ -521,7 +609,7 @@ impl Journal {
         target: &Path,
         copy: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
-        self.backup(|| {
+        self.installed(|| {
             copy()?;
             let mut records = FxHashMap::default();
             if let Some(log) = &lock(&self.open).log {
@@ -545,7 +633,7 @@ impl Journal {
         key: Key,
         meta: RecordMeta,
         bytes: &[u8],
-        stage: Option<&Arc<Stage>>,
+        stage: Option<(&Arc<Stage>, Token)>,
     ) -> io::Result<Blob> {
         self.staged.store(true, Ordering::Release);
         if let Key::Region(dir, ..) = &key
@@ -560,7 +648,7 @@ impl Journal {
             );
         }
         let mut group = lock(&self.open);
-        if let (Key::Region(dir, ..), Some(stage)) = (&key, stage) {
+        if let (Key::Region(dir, ..), Some((stage, _))) = (&key, stage) {
             group
                 .stores
                 .entry(dir.clone())
@@ -570,11 +658,12 @@ impl Journal {
             group.log = Some(Log::create(&path(&self.level).with_extension("tmp"))?);
         }
         self.compact(&mut group);
-        group
-            .log
-            .as_mut()
-            .ok_or_else(invalid)?
-            .put(key, meta, bytes)
+        group.log.as_mut().ok_or_else(invalid)?.put(
+            key,
+            meta,
+            bytes,
+            stage.map_or(Token(0), |(_, token)| token),
+        )
     }
 
     pub(crate) fn immediate(
@@ -619,6 +708,20 @@ impl Journal {
         let b = self.put(Key::Player(uuid), RecordMeta::default(), bytes, None)?;
         lock(&self.open).owners.insert(uuid, dimension.to_owned());
         lock(&self.players).insert(uuid, b);
+        Ok(())
+    }
+
+    /// The state of a player whose file cannot be read goes with this group; `None`: its file
+    /// is written with this group, so the state kept before is deleted.
+    pub(crate) fn stage_waiting(
+        &self,
+        uuid: u128,
+        dimension: &str,
+        bytes: Option<&[u8]>,
+    ) -> io::Result<()> {
+        let bytes = bytes.unwrap_or_default();
+        self.put(Key::Waiting(uuid), RecordMeta::default(), bytes, None)?;
+        lock(&self.open).owners.insert(uuid, dimension.to_owned());
         Ok(())
     }
 
@@ -733,6 +836,7 @@ impl Journal {
                         players.remove(id);
                     }
                 }
+                Key::Waiting(_) => {}
                 Key::Region(dir, _, stream, pos) => {
                     if let Some(stage) = stores.get(dir) {
                         stage.forget((*stream, *pos), b);
@@ -796,8 +900,14 @@ impl Journal {
                     .push((key, *pos, b));
             }
         }
-        for ((dir, stream, _), entries) in &regions {
+        for ((dir, stream, region), entries) in &regions {
             let stage = group.stores.get(*dir).ok_or_else(invalid)?;
+            if self.copies.any() {
+                let chunks = entries.iter().map(|(_, pos, _)| *pos);
+                for path in stage.store.files_of(*stream, *region, chunks) {
+                    self.copies.before_change(&path);
+                }
+            }
             if let Err(e) = install_file(stage, *stream, entries) {
                 failed.add(e);
                 failed.keys.extend(entries.iter().map(|e| e.0.clone()));
@@ -838,10 +948,17 @@ impl Journal {
             }
         }
         for (key, b) in &log.entries {
-            if let Key::Player(uuid) = key
-                && include(group.owners.get(uuid).map(|o| &**o))
-                && let Err(e) = write_player(&self.level, *uuid, b)
-            {
+            let (uuid, written) = match key {
+                Key::Player(uuid) | Key::Waiting(uuid)
+                    if !include(group.owners.get(uuid).map(|o| &**o)) =>
+                {
+                    continue;
+                }
+                Key::Player(uuid) => (uuid, write_player(&self.level, *uuid, b)),
+                Key::Waiting(uuid) => (uuid, write_waiting(&self.level, *uuid, b)),
+                Key::Region(..) => continue,
+            };
+            if let Err(e) = written {
                 let name = player(&self.level, *uuid);
                 failed.add(io::Error::new(e.kind(), format!("{}: {e}", name.display())));
                 failed.keys.insert(key.clone());
@@ -862,6 +979,7 @@ impl Journal {
                         *kept = b.clone();
                     }
                 }
+                Key::Waiting(_) => {}
                 Key::Region(dir, _, stream, pos) => {
                     if let Some(stage) = stores.get(dir) {
                         stage.rehome((*stream, *pos), b);

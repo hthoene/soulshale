@@ -187,20 +187,20 @@ fn move_into(
 ) -> Option<ItemStack> {
     let container = ContainerRef::Block(source.pos);
     let writes = level.plugin_writes();
-    let moved = super::hopper::move_event(level, container, into, &stack, None, true);
+    let asked = super::hopper::ask_move(level, container, into, stack.with_count(1), None, true);
     // Plugins that wrote the world during the event: the slot keeps what they left there, no
     // stale copy goes back.
     if !super::hopper::unchanged_by_plugins(level, writes, (container, source.slot, &stack), into) {
         return None;
     }
-    let Some(moved) = moved else {
+    if asked.cancelled {
         return Some(stack);
-    };
+    }
     // A stack plugins put in its place goes in instead of the dropper's item, which stays
-    // (Bukkit's `InventoryMoveItemEvent.setItem`).
-    let own = moved == stack.with_count(1);
+    // (Bukkit's `InventoryMoveItemEvent.setItem`), unless it is that item changed (`getItem`).
+    let own = asked.takes_own || asked.stack == stack.with_count(1);
     let from = Some(source.facing.opposite());
-    let rest = super::hopper::add_item(level, Some(container), into, moved, from);
+    let rest = super::hopper::add_item(level, Some(container), into, asked.stack, from);
     let mut remaining = stack;
     if own && rest.is_empty() {
         remaining.shrink(1);

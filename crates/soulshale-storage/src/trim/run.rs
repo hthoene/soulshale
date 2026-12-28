@@ -24,6 +24,7 @@ use soulshale_chunk::store::{
     ChunkStore, Completion, CompletionTarget, DimensionId, Priority, RecordKey, StoreOp,
     StoreResult, Stream, Token,
 };
+use soulshale_platform::disk_space::{DiskSpace, KEEP_FREE};
 
 use super::rules::{self, Rules};
 use super::trash::{self, Entry, RunDir};
@@ -381,7 +382,8 @@ impl Removed {
 /// wrote them since the claim; then compacts the region's files. `None` if the owner is gone.
 ///
 /// # Errors
-/// When the undo store cannot be written; nothing was removed then.
+/// When the undo store cannot be written, or less than [`KEEP_FREE`] bytes of the disk would be
+/// left free; nothing was removed then.
 pub fn remove_region(
     target: &Target,
     rules: Rules,
@@ -410,7 +412,8 @@ pub fn remove_region(
 /// the undo store and with their player again.
 ///
 /// # Errors
-/// When the world cannot be saved or the undo store not be written; nothing was removed then.
+/// When the world cannot be saved or the undo store not be written, or less than [`KEEP_FREE`]
+/// bytes of the disk would be left free; nothing was removed then.
 pub fn remove_chosen(
     target: &Target,
     (region, positions): ((i32, i32), &[ChunkPos]),
@@ -607,6 +610,13 @@ fn remove_judged(
     run: &RunDir,
     (guard, unsettled): (&dyn Guard, &mut Vec<Unsettled>),
 ) -> io::Result<Option<Removed>> {
+    // Deleted since the caller looked, which a file written now would bring back in part.
+    if !run.path.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the trim was deleted",
+        ));
+    }
     let mut entries = Vec::new();
     let mut candidates = Vec::new();
     let mut kept = Vec::with_capacity(positions.len());
@@ -639,6 +649,20 @@ fn remove_judged(
     if candidates.is_empty() {
         return Ok(Some(Removed { kept, freed: 0 }));
     }
+    // Twice: chunks that stay in the world after all are taken out of the file, which writes it
+    // again beside itself. Putting chunks back never asks, it has to work on a full disk too.
+    let needed = (trash::batch_len(&entries) as u64).saturating_mul(2);
+    DiskSpace::new(KEEP_FREE)
+        .take(&run.path, needed)
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!(
+                    "{e}, the undo store needs {} MiB more",
+                    (needed >> 20).saturating_add(1)
+                ),
+            )
+        })?;
     // Durable before anything is removed.
     let file = run.next_batch(region);
     let written = target.watch.files(|| {

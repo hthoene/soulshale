@@ -161,6 +161,59 @@ fn a_crash_keeps_the_last_save_parallel_without_a_journal() {
     a_crash_keeps_the_last_save("parallel-direct", true, false);
 }
 
+/// The Nether crashes before the server's tick message, as in its input, or right after its tick,
+/// while the End takes long: the server waits for the End all the same.
+fn a_crash_waits_for_the_other_worlds(name: &str, after_tick: bool) {
+    const SLOW: Duration = Duration::from_millis(600);
+    let dir = new_dir(name);
+    let mut server = start_in(&dir, "[performance.tick]\nparallel-dimensions = true\n");
+    server.step_once();
+    let crash: crate::world::WorldTask =
+        Box::new(|_| std::panic::resume_unwind(Box::new("a crash of the test")));
+    let Worlds::Parallel(threads) = &server.worlds else {
+        panic!("the worlds have threads");
+    };
+    let nether = threads[1].as_ref().unwrap().sender.clone();
+    let first: crate::world::WorldTask = if after_tick {
+        Box::new(move |_| {
+            // The tick message is there by then.
+            soulshale_platform::thread::sleep(SLOW / 4);
+            let _ = nether.send(WorldMsg::Task(crash));
+        })
+    } else {
+        crash
+    };
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let end = Arc::clone(&ended);
+    server.run_in_world(WorldId(1), first);
+    server.run_in_world(
+        WorldId(2),
+        Box::new(move |_| {
+            soulshale_platform::thread::sleep(SLOW);
+            end.store(true, Ordering::Relaxed);
+        }),
+    );
+    let outboxes = server.new_outboxes();
+    server.tick_worlds(outboxes);
+    assert!(ended.load(Ordering::Relaxed), "the End still has its tick");
+    assert_eq!(server.crashed, [WorldId(1)]);
+    // The crash is known now: a tick waits for no answer of the crashed world.
+    let outboxes = server.new_outboxes();
+    server.tick_worlds(outboxes);
+    assert!(matches!(server.run_or_sleep(), Ended::Exit(1)));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_crash_before_the_tick_waits_for_the_other_worlds() {
+    a_crash_waits_for_the_other_worlds("crash-before-tick", false);
+}
+
+#[test]
+fn a_crash_after_the_tick_waits_for_the_other_worlds() {
+    a_crash_waits_for_the_other_worlds("crash-after-tick", true);
+}
+
 /// A world folder with a symbolic link is refused before anything is written through it.
 #[cfg(unix)]
 #[test]
@@ -171,7 +224,7 @@ fn a_linked_lock_file_is_not_written() {
     fs::write(&target, "keep").unwrap();
     let lock = dir.join("world/session.lock");
     fs::remove_file(&lock).unwrap();
-    std::os::unix::fs::symlink(&target, &lock).unwrap();
+    fs::symlink(&target, &lock, false).unwrap();
     assert!(start_with(&dir, true, |_| {}).is_err());
     assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
     let _ = fs::remove_dir_all(&dir);

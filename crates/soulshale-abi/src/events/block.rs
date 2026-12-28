@@ -376,6 +376,24 @@ decl! {
             /// The default state of that block's type before the change.
             pub source_state: BlockState,
         }
+        /// `BLOCK_SHAPE`. Since 1.94.
+        pub struct BlockShapeEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The block that follows its neighbour.
+            pub pos: BlockPos,
+            /// Its state now.
+            pub state: BlockState,
+            /// The state it gets; air when it breaks.
+            pub new_state: BlockState,
+            /// The block it follows. It is `pos` when `chunks.update_blocks` fits the block to
+            /// all its neighbours at once.
+            pub source: BlockPos,
+            /// The state of the block at `source`; `state` when that is `pos`.
+            pub source_state: BlockState,
+        }
         /// `BLOCK_PHYSICS_BATCH`. Since 1.29. The `BLOCK_PHYSICS` events of one block change's
         /// neighbours, in the order the single events would fire, for a handler with
         /// [`subscribe_flag::BATCH`](crate::events::subscribe_flag::BATCH). Each entry is one

@@ -152,15 +152,17 @@ pub(super) fn use_without_item(
         if new != state {
             level.set_block_and_update(pos, new);
             // `updatesOnShapeChange`.
+            let orientation = level.initial_orientation(None, Some(Direction::Up));
             for direction in HORIZONTAL {
                 let side_pos = pos.relative(direction);
                 if is_connected(state, direction) != is_connected(new, direction)
                     && Level::is_redstone_conductor(level.block(side_pos))
                 {
-                    level.update_neighbors_at_except(
+                    level.update_neighbors_oriented(
                         side_pos,
                         ids::REDSTONE_WIRE,
                         Some(direction.opposite()),
+                        orientation.map(|o| o.with_front(direction)),
                     );
                 }
             }
@@ -215,23 +217,32 @@ fn calculate_target_strength(level: &mut Level, pos: BlockPos) -> i32 {
     if block_signal == 15 {
         block_signal
     } else {
-        block_signal.max(incoming_wire_signal(level, pos))
+        block_signal.max(incoming_wire_signal(level, pos, |_, state| {
+            wire_signal(state)
+        }))
     }
 }
 
-/// `RedstoneWireEvaluator.getIncomingWireSignal`.
-fn incoming_wire_signal(level: &Level, pos: BlockPos) -> i32 {
+/// `RedstoneWireEvaluator.getIncomingWireSignal`, `wire_signal` its `getWireSignal`.
+#[inline]
+pub(super) fn incoming_wire_signal(
+    level: &Level,
+    pos: BlockPos,
+    wire_signal: impl Fn(BlockPos, BlockState) -> i32,
+) -> i32 {
     let mut wire = 0;
     let above_conducts = Level::is_redstone_conductor(level.block(pos.above()));
     for direction in HORIZONTAL {
         let neighbour = pos.relative(direction);
         let state = level.block(neighbour);
-        wire = wire.max(wire_signal(state));
+        wire = wire.max(wire_signal(neighbour, state));
         let conducts = Level::is_redstone_conductor(state);
         if conducts && !above_conducts {
-            wire = wire.max(wire_signal(level.block(neighbour.above())));
+            let above = neighbour.above();
+            wire = wire.max(wire_signal(above, level.block(above)));
         } else if !conducts {
-            wire = wire.max(wire_signal(level.block(neighbour.below())));
+            let below = neighbour.below();
+            wire = wire.max(wire_signal(below, level.block(below)));
         }
     }
     (wire - 1).max(0)
@@ -473,7 +484,7 @@ fn hash_set_order(positions: [BlockPos; 7]) -> [BlockPos; 7] {
 }
 
 /// `state.getValue(PROPERTY_BY_DIRECTION.get(direction)).isConnected()`.
-fn is_connected(state: BlockState, direction: Direction) -> bool {
+pub(super) fn is_connected(state: BlockState, direction: Direction) -> bool {
     shared::wire_properties().connected(state, direction)
 }
 

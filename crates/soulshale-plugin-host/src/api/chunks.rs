@@ -1,7 +1,12 @@
 //! `soulshale.chunks`: the host side of [`soulshale_abi::chunks`].
 
-use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, PoisonError};
 
+use soulshale_handover::Refused;
+use soulshale_platform::time::Duration;
+
+use crate::events::edits::{EditSource as CheckedSource, LentCaptures};
 use crate::lockcheck::CheckedMutex;
 #[allow(
     unused_imports,
@@ -34,6 +39,19 @@ impl ChunksHost for crate::api::HostCall<'_> {
     fn write_queued(&self, world: WorldHandle, data: &mut ChunkData) -> crate::api::Result<()> {
         queued(self, world, data, |w, world, data| {
             crate::api::ChunksWrite::write(w, world, data)
+        })
+    }
+
+    fn write_as_queued(
+        &self,
+        world: WorldHandle,
+        data: &mut ChunkData,
+        source: &EditSource,
+    ) -> crate::api::Result<()> {
+        // SAFETY: the record comes from the plugin's call.
+        let source = Arc::new(unsafe { CheckedSource::of(source) }?.into_owned());
+        queued(self, world, data, move |w, world, data| {
+            crate::api::ChunksWrite::write_as(w, world, data, &source.raw())
         })
     }
 
@@ -85,6 +103,7 @@ impl ChunksHost for crate::api::HostCall<'_> {
             return Ok(());
         }
         let positions = chunks.to_vec();
+        let plugin = self.plugin.abi_id;
         // The captures are the plugin's, not of what the owner runs; none is made for a build that
         // stops before the owner gets there.
         let caller = crate::context::Caller::of(self.plugin, 0).queued();
@@ -100,7 +119,7 @@ impl ChunksHost for crate::api::HostCall<'_> {
                     Ok(handle) => handles.push(handle),
                     Err(e) => {
                         for handle in handles {
-                            drop(take_capture(handle));
+                            drop(take_capture(plugin, handle));
                         }
                         return Err(e);
                     }
@@ -112,9 +131,19 @@ impl ChunksHost for crate::api::HostCall<'_> {
         Ok(())
     }
 
+    fn capture_share(&self, capture: u64) -> crate::api::Result<u64> {
+        let capture = held_capture(self.plugin.abi_id, capture)
+            .ok_or_else(|| crate::api::Error::not_found("no such chunk capture of the plugin"))?;
+        keep_capture(self.plugin, capture, true)
+    }
+
     fn release_capture(&self, capture: u64) -> crate::api::Result<()> {
-        drop(take_capture(capture));
-        Ok(())
+        if crate::events::edits::is_lent(capture) {
+            return Err(crate::api::Error::not_found(
+                "a capture an event lends is not the plugin's to free",
+            ));
+        }
+        take_capture(self.plugin.abi_id, capture).map(drop)
     }
 }
 
@@ -128,7 +157,21 @@ const fn unpack(packed: i64) -> (i32, i32) {
     (packed as i32, (packed >> 32) as i32)
 }
 
-/// Runs `f` on the world's owner from a thread outside plugin callbacks, waiting for it.
+/// How often a call that waits for a world's owner looks whether the owner is in plugin code.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// The work of a queued call until the thread that runs it takes it: the world's owner or, while
+/// that is in plugin code, the caller itself. Whoever takes it runs it, so it runs once at most
+/// and never after its call returned.
+type Job<F> = Arc<CheckedMutex<Option<F>>>;
+
+fn take_job<F>(job: &Job<F>) -> Option<F> {
+    job.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// Runs `f` on the world's owner from a thread outside plugin callbacks, waiting for it. While
+/// the owner runs plugin code with its worlds open (a plugin's `disable`), which may wait for
+/// this thread, `f` runs here on the world the owner lends.
 fn run_on_owner<R: Send + 'static>(
     inner: &crate::Inner,
     world: u32,
@@ -144,21 +187,83 @@ fn run_on_owner<R: Send + 'static>(
         ));
     }
     let server = inner.server().ok_or_else(Error::wrong_phase)?;
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let task = Box::new(move |w: &mut dyn crate::api::World| {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(w)))
-            .unwrap_or_else(|_| {
-                log::error!("A batch block call panicked on the world's owner; it failed");
-                Err(Error::code(soulshale_abi::status::ERROR))
-            });
-        let _ = tx.send(result);
-    });
-    if !server.run_on_world(world, task) {
-        return Err(Error::not_found("the world is not loaded"));
+    let handover = server.handover();
+    let away = || handover.filter(|handover| handover.is_away(world));
+    let unloaded = || Error::not_found("the world was unloaded");
+    let mut f = f;
+    if let Some(handover) = away() {
+        match run_lent(handover, world, f) {
+            Ok(result) => return result,
+            Err((_, Refused::Closed)) => return Err(unloaded()),
+            Err((back, _)) => f = back,
+        }
     }
-    // The task holds the sender: it answers, or it is dropped unrun (the world unloaded).
-    rx.recv()
-        .unwrap_or_else(|_| Err(Error::not_found("the world was unloaded")))
+    loop {
+        let job: Job<_> = Arc::new(CheckedMutex::new("queued chunk call", Some(f)));
+        let queued = Arc::clone(&job);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let task = Box::new(move |w: &mut dyn crate::api::World| {
+            if let Some(f) = take_job(&queued) {
+                let _ = tx.send(caught(w, f));
+            }
+        });
+        if !server.run_on_world(world, task) {
+            return Err(Error::not_found("the world is not loaded"));
+        }
+        let (handover, back) = loop {
+            // The task holds the sender: it answers, or it is dropped unrun (the world unloaded).
+            match rx.recv_timeout(LOOK) {
+                Ok(result) => return result,
+                Err(RecvTimeoutError::Disconnected) => return Err(unloaded()),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            // Without its work the owner is at it and answers.
+            if let Some(handover) = away()
+                && let Some(back) = take_job(&job)
+            {
+                break (handover, back);
+            }
+        };
+        match run_lent(handover, world, back) {
+            Ok(result) => return result,
+            Err((_, Refused::Closed)) => return Err(unloaded()),
+            // The owner went on meanwhile and cannot lend the world: it runs the call.
+            Err((back, _)) => f = back,
+        }
+    }
+}
+
+/// Runs `f`, the work of a queued call, on the whole world handed to this thread; gives it back
+/// unrun when the world is not lent.
+fn run_lent<R, F: FnOnce(&mut dyn crate::api::World) -> crate::api::Result<R>>(
+    handover: &dyn crate::Handover,
+    world: u32,
+    f: F,
+) -> std::result::Result<crate::api::Result<R>, (F, Refused)> {
+    let mut f = Some(f);
+    let mut result = None;
+    let lent = handover.with_world(world, true, &mut |w, _| {
+        if let Some(f) = f.take() {
+            result = Some(caught(w, f));
+            w.apply_waiting();
+        }
+    });
+    match (result, f) {
+        (Some(result), _) => Ok(result),
+        (None, Some(f)) => Err((f, lent.err().unwrap_or(Refused::Reentrant))),
+        (None, None) => Ok(Err(crate::api::Error::code(soulshale_abi::status::ERROR))),
+    }
+}
+
+/// The answer of `f`; a panic in it fails the call alone.
+fn caught<R>(
+    w: &mut dyn crate::api::World,
+    f: impl FnOnce(&mut dyn crate::api::World) -> crate::api::Result<R>,
+) -> crate::api::Result<R> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(w))).unwrap_or_else(|_| {
+        log::error!("A batch block call panicked on the world's owner; it failed");
+        Err(crate::api::Error::code(soulshale_abi::status::ERROR))
+    })
 }
 
 /// Before `chunks.load` on a thread that holds no world and runs no callback (a plugin's own
@@ -178,6 +283,23 @@ pub(crate) fn await_off_owner(raw: Ctx, world: WorldHandle, x: i32, z: i32) {
     inner.tasks.await_chunk(&inner, &plugin, world, (x, z));
 }
 
+/// A batch call as its world's owner runs it.
+trait BatchCall:
+    Fn(&mut dyn crate::api::World, WorldHandle, &mut ChunkData) -> crate::api::Result<()>
+    + Clone
+    + Send
+    + 'static
+{
+}
+
+impl<F> BatchCall for F where
+    F: Fn(&mut dyn crate::api::World, WorldHandle, &mut ChunkData) -> crate::api::Result<()>
+        + Clone
+        + Send
+        + 'static
+{
+}
+
 /// Runs a batch call on the world's owner from a plugin thread, waiting for it. A call that
 /// loads its chunk ([`batch_flag::LOAD`]) first tries without loading; when the chunk is not
 /// loaded it waits for it outside the owner ([`crate::scheduler::Tasks::await_chunk`]), so
@@ -186,12 +308,12 @@ fn queued(
     call: &crate::api::HostCall<'_>,
     world: WorldHandle,
     data: &mut ChunkData,
-    f: fn(&mut dyn crate::api::World, WorldHandle, &mut ChunkData) -> crate::api::Result<()>,
+    f: impl BatchCall,
 ) -> crate::api::Result<()> {
     let load = data.flags & batch_flag::LOAD;
     if load != 0 {
         data.flags &= !batch_flag::LOAD;
-        let loaded = queued_once(call, world, data, f);
+        let loaded = queued_once(call, world, data, f.clone());
         data.flags |= load;
         match loaded {
             Err(e)
@@ -215,17 +337,26 @@ fn queued_once(
     call: &crate::api::HostCall<'_>,
     world: WorldHandle,
     data: &mut ChunkData,
-    f: fn(&mut dyn crate::api::World, WorldHandle, &mut ChunkData) -> crate::api::Result<()>,
+    f: impl BatchCall,
 ) -> crate::api::Result<()> {
     let data: crate::SendPtr = crate::Shared(std::ptr::from_mut(data).cast());
+    let caller = crate::context::Caller::of(call.plugin, 0).queued();
     run_on_owner(call.inner, world.index, move |w| {
         let data = data;
+        // The edit is the plugin's, not of what the owner runs.
+        let _calling = crate::context::Calling::new(Some(caller));
         if !w.owns(&crate::api::Subject::World(world)) {
             return Err(crate::api::Error::not_found("the world handle is stale"));
         }
         // SAFETY: the plugin's record is valid for its call, whose thread waits until this
-        // returns.
-        f(w, world, unsafe { &mut *data.0.cast::<ChunkData>() })
+        // returns or runs it itself (`Job`).
+        let data = unsafe { &mut *data.0.cast::<ChunkData>() };
+        // As around a host call of a callback: older writes that wait come before the batch, and
+        // what the handlers of its events wrote before the next one.
+        w.apply_waiting();
+        let result = f(w, world, data);
+        w.apply_waiting();
+        result
     })
 }
 
@@ -331,9 +462,17 @@ pub unsafe fn read_batch(
     for (section, len) in sections.iter_mut().zip(lens) {
         section.palette_len = len;
     }
-    let Some(list) = batch.block_entities else {
-        return Ok(());
-    };
+    match batch.block_entities {
+        Some(list) => deliver_block_entities(list, data.block_entities_out),
+        None => Ok(()),
+    }
+}
+
+/// Gives a plugin block entities in the form of [`ChunkData::block_entities_out`].
+pub(crate) fn deliver_block_entities(
+    list: Vec<soulshale_nbt::Compound>,
+    to: *const soulshale_abi::ByteSink,
+) -> crate::api::Result<()> {
     let mut root = soulshale_nbt::Compound::new();
     root.insert(
         BLOCK_ENTITIES,
@@ -343,12 +482,12 @@ pub unsafe fn read_batch(
     );
     let mut out = Vec::new();
     soulshale_nbt::write::write_named("", &root, &mut out).map_err(|_| {
-        Error::new(
+        crate::api::Error::new(
             soulshale_abi::status::ERROR,
             "cannot write block entity NBT",
         )
     })?;
-    crate::api::generate::Deliver::deliver(out, data.block_entities_out)
+    crate::api::generate::Deliver::deliver(out, to)
 }
 
 /// `chunks.write`: turns a plugin's record into a [`ChunkWrite`], lets `write` apply it
@@ -438,8 +577,13 @@ pub unsafe fn marked_blocks(
     flags: u32,
 ) -> crate::api::Result<Vec<MarkedSection>> {
     use crate::api::Error;
-    if flags & !(block_update_flag::SHAPES | block_update_flag::NEIGHBORS) != 0 {
-        return Err(Error::invalid("unknown block update flags"));
+    let without_drops = block_update_flag::SHAPES | block_update_flag::NO_DROPS;
+    if flags != without_drops
+        && flags & !(block_update_flag::SHAPES | block_update_flag::NEIGHBORS) != 0
+    {
+        return Err(Error::invalid(
+            "unknown block update flags, or NO_DROPS with others than SHAPES",
+        ));
     }
     if sections.len() > MAX_SECTIONS {
         return Err(Error::invalid("too many sections"));
@@ -478,13 +622,38 @@ const MAX_CAPTURES: usize = 1 << 16;
 /// them (`chunks.capture_nbt`), by handle.
 static CAPTURES: CheckedMutex<Option<Captures>> = CheckedMutex::new("chunks.captures", None);
 
-/// The open captures and the last handle given out.
-type Captures = (u64, std::collections::HashMap<u64, Held>);
+#[derive(Default)]
+struct Captures {
+    /// The last handle given out; far below those an event lends
+    /// ([`crate::events::edits::is_lent`]).
+    last: u64,
+    open: std::collections::HashMap<u64, Held>,
+    /// How many of `capture_share` each plugin holds; none for 0.
+    shared: std::collections::HashMap<PluginId, u32>,
+}
+
+impl Captures {
+    fn take(&mut self, handle: u64) -> Option<Held> {
+        let held = self.open.remove(&handle)?;
+        if held.shared
+            && let std::collections::hash_map::Entry::Occupied(mut count) =
+                self.shared.entry(held.plugin)
+        {
+            *count.get_mut() -= 1;
+            if *count.get() == 0 {
+                count.remove();
+            }
+        }
+        Some(held)
+    }
+}
 
 /// A capture and the plugin that holds it.
 struct Held {
     plugin: PluginId,
     capture: Arc<dyn ChunkCaptured>,
+    /// Whether it is one of `capture_share`, which are limited on their own.
+    shared: bool,
 }
 
 /// Keeps a capture for the plugin whose call runs on this thread, until it is completed or
@@ -493,6 +662,15 @@ pub fn add_capture(capture: Arc<dyn ChunkCaptured>) -> crate::api::Result<u64> {
     let (_, plugin) = crate::context::calling_plugin()
         .and_then(crate::Inner::resolve)
         .ok_or_else(crate::api::Error::wrong_phase)?;
+    keep_capture(&plugin, capture, false)
+}
+
+/// Keeps a capture for `plugin`; `shared` for `capture_share`.
+fn keep_capture(
+    plugin: &crate::Plugin,
+    capture: Arc<dyn ChunkCaptured>,
+    shared: bool,
+) -> crate::api::Result<u64> {
     let mut captures = CAPTURES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -501,28 +679,47 @@ pub fn add_capture(capture: Arc<dyn ChunkCaptured>) -> crate::api::Result<u64> {
     if stopped || plugin.removed.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(crate::api::Error::code(soulshale_abi::status::DISABLED));
     }
-    let (next, map) = captures.get_or_insert_with(Default::default);
-    if map.len() >= MAX_CAPTURES {
+    let captures = captures.get_or_insert_with(Default::default);
+    if captures.open.len() >= MAX_CAPTURES {
         return Err(crate::api::Error::new(
             soulshale_abi::status::LIMIT,
             "too many open chunk captures",
         ));
     }
-    *next = next.wrapping_add(1).max(1);
     let plugin = plugin.abi_id;
-    map.insert(*next, Held { plugin, capture });
-    Ok(*next)
+    if shared {
+        let count = captures.shared.get(&plugin).copied().unwrap_or_default();
+        if count >= chunk_limits::MAX_SHARED_CAPTURES {
+            return Err(crate::api::Error::new(
+                soulshale_abi::status::LIMIT,
+                "the plugin holds too many shared chunk captures",
+            ));
+        }
+        captures.shared.insert(plugin, count + 1);
+    }
+    captures.last += 1;
+    let held = Held {
+        plugin,
+        capture,
+        shared,
+    };
+    captures.open.insert(captures.last, held);
+    Ok(captures.last)
 }
 
-/// A capture `plugin` holds, by its handle; it stays the plugin's.
+/// A capture `plugin` holds, or one the running event lends its handler, by its handle; it stays
+/// where it is.
 pub fn held_capture(plugin: PluginId, handle: u64) -> Option<Arc<dyn ChunkCaptured>> {
-    CAPTURES
+    if crate::events::edits::is_lent(handle) {
+        return LentCaptures::find(handle);
+    }
+    let (owner, capture) = CAPTURES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
-        .and_then(|(_, map)| map.get(&handle))
-        .filter(|held| held.plugin == plugin)
-        .map(|held| Arc::clone(&held.capture))
+        .and_then(|captures| captures.open.get(&handle))
+        .map(|held| (held.plugin, Arc::clone(&held.capture)))?;
+    crate::api::may_use_handle(Some(plugin), Some(owner)).then_some(capture)
 }
 
 /// Frees the captures of a plugin that is disabled.
@@ -531,8 +728,11 @@ pub(crate) fn drop_captures(plugin: PluginId) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_mut()
-        .map(|(_, map)| {
-            map.extract_if(|_, held| held.plugin == plugin)
+        .map(|captures| {
+            captures.shared.remove(&plugin);
+            captures
+                .open
+                .extract_if(|_, held| held.plugin == plugin)
                 .map(|(_, held)| held)
                 .collect()
         })
@@ -541,14 +741,30 @@ pub(crate) fn drop_captures(plugin: PluginId) {
     drop(freed);
 }
 
-/// Takes a capture by its handle.
-pub fn take_capture(handle: u64) -> Option<Arc<dyn ChunkCaptured>> {
-    CAPTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+/// Takes a capture `plugin` holds by its handle: `None` when there is none (any more), an error for
+/// another plugin's.
+pub fn take_capture(
+    plugin: PluginId,
+    handle: u64,
+) -> crate::api::Result<Option<Arc<dyn ChunkCaptured>>> {
+    let captures = || {
+        CAPTURES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    // Checked outside the lock: a handle is never given out again.
+    let owner = (captures().as_ref())
+        .and_then(|captures| captures.open.get(&handle))
+        .map(|held| held.plugin);
+    if owner.is_some_and(|owner| !crate::api::may_use_handle(Some(plugin), Some(owner))) {
+        return Err(crate::api::Error::not_found(
+            "no such chunk capture of the plugin",
+        ));
+    }
+    let taken = captures()
         .as_mut()
-        .and_then(|(_, map)| map.remove(&handle))
-        .map(|held| held.capture)
+        .and_then(|captures| captures.take(handle));
+    Ok(taken.map(|held| held.capture))
 }
 
 /// One section of a batch read ([`ChunksWrite::read`]), filled by the world.

@@ -238,6 +238,10 @@ impl ChunkStore for WatchedStore {
         self.inner.backlog()
     }
 
+    fn unsaved_since(&self, pos: ChunkPos) -> Option<Token> {
+        self.inner.unsaved_since(pos)
+    }
+
     fn on_disk(&self, pos: ChunkPos) -> bool {
         self.inner.on_disk(pos)
     }

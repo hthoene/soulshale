@@ -212,6 +212,7 @@ fn the_menu_of_a_chest_minecart_leaves_the_players_readable() {
         infinite: false,
         disconnected: false,
         dead: false,
+        drops_all: false,
         enchantment_seed: 0,
         luck: 0.0,
     };
@@ -623,6 +624,7 @@ fn a_menu_opened_in_a_close_closes_with_it() {
             infinite: false,
             disconnected: false,
             dead: false,
+            drops_all: false,
             enchantment_seed: 0,
             luck: 0.0,
         };

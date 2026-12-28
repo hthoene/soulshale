@@ -250,37 +250,40 @@ impl ScoreboardSync {
 /// sync lock keeps flushes of different worlds in order.
 pub fn flush(global: &Parts<'_>) {
     let mut sync = global.systems.game.scoreboard_sync();
-    let packets = {
-        let mut board = global.systems.game.scoreboard();
-        let events = board.take_events();
-        if events.is_empty() {
-            return;
-        }
-        sync.packets(&board, events)
-    };
-    global
-        .roster
-        .players
-        .broadcast_all_to(&packets, |p| sync.receivers.contains(&p.0));
+    let mut board = global.systems.game.scoreboard();
+    let pushes = &global.systems.game.pushes;
+    if pushes.in_use() {
+        return send_changes(global, &mut sync, &mut board);
+    }
+    let events = board.take_events();
+    if events.is_empty() {
+        return;
+    }
+    let packets = sync.packets(&board, events);
+    drop(board);
+    let players = &global.roster.players;
+    players.broadcast_all_to(&packets, |p| sync.receivers.contains(&p.0));
+}
+
+/// Sends the changes of a scoreboard since the last call to the players that see it.
+pub fn send_changes(global: &Parts<'_>, sync: &mut ScoreboardSync, board: &mut Scoreboard) {
+    let events = board.take_events();
+    if events.is_empty() {
+        return;
+    }
+    let packets = sync.packets(board, events);
+    let pushes = &global.systems.game.pushes;
+    pushes.broadcast(&global.roster.players, &sync.receivers, board, &packets);
 }
 
 /// `PlayerList.updateEntireScoreboard`: the pending changes go out first, then the joining
 /// player gets all teams and the tracked objectives with their slots and scores.
 pub fn send_all(global: &Parts<'_>, sink: &dyn PacketSink, uuid: u128) {
     let mut sync = global.systems.game.scoreboard_sync();
-    let (pending, packets) = {
-        let mut board = global.systems.game.scoreboard();
-        let events = board.take_events();
-        let pending = sync.packets(&board, events);
-        (pending, sync.entire(&board))
-    };
-    global
-        .roster
-        .players
-        .broadcast_all_to(&pending, |p| sync.receivers.contains(&p.0));
-    for packet in &packets {
-        sink.send_shared(packet);
-    }
+    let mut board = global.systems.game.scoreboard();
+    send_changes(global, &mut sync, &mut board);
+    let packets = sync.entire(&board);
+    (global.systems.game.pushes).give(uuid, sink, &board, &packets);
     sync.receivers.insert(uuid);
 }
 
@@ -289,21 +292,28 @@ pub fn send_all(global: &Parts<'_>, sink: &dyn PacketSink, uuid: u128) {
 /// its changes.
 pub fn take_from(global: &Parts<'_>, sink: &dyn PacketSink, uuid: u128) {
     let mut sync = global.systems.game.scoreboard_sync();
-    let (pending, packets) = {
-        let mut board = global.systems.game.scoreboard();
-        let events = board.take_events();
-        let pending = sync.packets(&board, events);
-        (pending, sync.removal(&board))
-    };
-    global
-        .roster
-        .players
-        .broadcast_all_to(&pending, |p| sync.receivers.contains(&p.0));
+    let mut board = global.systems.game.scoreboard();
+    send_changes(global, &mut sync, &mut board);
     if sync.receivers.remove(&uuid) {
-        for packet in &packets {
-            sink.send_shared(packet);
-        }
+        let packets = sync.removal(&board);
+        (global.systems.game.pushes).take(uuid, sink, &board, &packets);
     }
+}
+
+/// Runs `f` with the main scoreboard while none of its changes go out; `None` when the player has
+/// not got it. `current`: its pending changes go out first.
+pub fn with_seen<R>(
+    global: &Parts<'_>,
+    uuid: u128,
+    current: bool,
+    f: impl FnOnce(Option<&Scoreboard>) -> R,
+) -> R {
+    let mut sync = global.systems.game.scoreboard_sync();
+    let mut board = global.systems.game.scoreboard();
+    if current {
+        send_changes(global, &mut sync, &mut board);
+    }
+    f(sync.receivers.contains(&uuid).then_some(&*board))
 }
 
 /// A player left the player list: no more scoreboard changes for it.

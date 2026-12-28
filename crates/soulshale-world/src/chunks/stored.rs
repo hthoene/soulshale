@@ -96,6 +96,19 @@ impl Chunks {
         self.holders.contains_key(&pos)
     }
 
+    /// The full chunk nearest to `pos` that saves take, `pos` left out; the lower x, then z, of
+    /// two as near. Looks at every full chunk.
+    pub fn nearest_saved(&self, pos: ChunkPos) -> Option<ChunkPos> {
+        let left_out = self.save.left_out();
+        let saved = self.holders.iter().filter(|&(&at, holder)| {
+            at != pos && holder.saving == Saving::Always && !left_out.contains_key(&at)
+        });
+        saved.map(|(&at, _)| at).min_by_key(|at| {
+            let (dx, dz) = (i64::from(at.x - pos.x), i64::from(at.z - pos.z));
+            (dx * dx + dz * dz, at.x, at.z)
+        })
+    }
+
     /// Whether memory holds the chunk generated to the end, loaded or not: a chunk that unloaded
     /// is in no holder and, until its save is encoded, not in the store either; one that is lit
     /// again after loading was full before.
@@ -319,6 +332,7 @@ impl Chunks {
             let Some(mut holder) = self.holders.remove(pos) else {
                 continue;
             };
+            self.marks.forget(pos);
             self.ticking_epoch += 1;
             self.idle.unloaded += 1;
             system.note_unloaded(now, pos);
@@ -331,7 +345,7 @@ impl Chunks {
             if let Some(chunk) = holder.chunk.as_mut() {
                 let blocks = self.block_ticks.remove_container(pos, self.game_time);
                 let fluids = self.fluid_ticks.remove_container(pos, self.game_time);
-                if holder.dirty && !holder.unsaveable {
+                if holder.dirty && holder.saving != Saving::Never {
                     let chunk = Arc::make_mut(chunk);
                     chunk.inhabited_time = chunk.inhabited_time.saturating_add(holder.inhabited);
                     if !holder.unpromoted {
@@ -356,6 +370,7 @@ impl Chunks {
                         && (holder.entities_stored || !chunk.entities.is_empty()),
                     poi: holder.poi_dirty,
                     blocks: holder.dirty,
+                    moment: 0,
                     chunk,
                 });
             }

@@ -684,7 +684,13 @@ pub fn reset(
         let mut feedback = |m: Component| source.send_system(global, m);
         for info in &infos {
             if let Some(pos) = info.pos {
-                reset_test(&registry, step.env.level, pos, &mut feedback);
+                reset_test(
+                    &registry,
+                    step.env.level,
+                    pos,
+                    source.sandboxed,
+                    &mut feedback,
+                );
             }
         }
         if infos.is_empty() {

@@ -12,6 +12,7 @@ use soulshale_data::block::{BlockId, BlockState, ids};
 use super::Level;
 use super::redstone_memo::Known;
 use super::update;
+use crate::block::hook_events;
 use crate::hooks::{MAX_PHYSICS_BATCH, PhysicsEntry};
 
 /// `NeighborUpdater.UPDATE_ORDER`.
@@ -87,6 +88,8 @@ impl NeighborUpdater {
             own: None,
             own_passed: None,
             own_last: false,
+            oriented: false,
+            orientation: None,
         }
     }
 
@@ -129,6 +132,10 @@ impl Level {
         own: PhysicsEntry,
         source: BlockId,
     ) -> Option<bool> {
+        if self.updater.oriented {
+            self.update_neighbors_at(own.pos, source);
+            return None;
+        }
         self.updater.own = Some(own);
         self.updater.own_passed = None;
         self.queue_and_run(Update::multi(own.pos, source, None));
@@ -343,6 +350,12 @@ impl Level {
                     } if source == ids::REDSTONE_WIRE && !physics => {
                         self.neighbour_mask(source_pos)
                     }
+                    Update::Oriented { .. } | Update::OrientedMulti { .. } => {
+                        if self.run_oriented_step() {
+                            continue;
+                        }
+                        break;
+                    }
                     _ => None,
                 };
                 if batches && self.physics_batch_step(&mut batches) {
@@ -437,7 +450,7 @@ impl Level {
         if whole {
             self.updater.own_passed = Some(!last.cancelled);
         } else if !last.cancelled
-            && !crate::block::hook_events::dropped_since(self, dropped, last.pos, last.state)
+            && !hook_events::dropped_since(self, dropped, last.pos, last.state)
             && let Some(f) = self.behaviours.get(last.state.block()).neighbor_changed
         {
             f(self, last.state, last.pos, source, false);
@@ -571,7 +584,10 @@ impl Level {
                     }
                     let new =
                         self.update_shape(current, pos, direction, neighbour_pos, neighbour_state);
-                    self.update_or_destroy(current, new, pos, flags, limit);
+                    let source = (neighbour_pos, neighbour_state);
+                    if hook_events::shape_follows(self, pos, (current, new), source) {
+                        self.update_or_destroy(current, new, pos, flags, limit);
+                    }
                 }
             }
             Some(Step::Neighbor {
@@ -612,7 +628,7 @@ impl Level {
                     }
                     None => self.block_loading(pos),
                 };
-                if !crate::block::hook_events::physics(self, pos, state, source, from) {
+                if !hook_events::physics(self, pos, state, source, from) {
                     return;
                 }
                 match self.behaviours.get(state.block()).neighbor_changed {
@@ -626,7 +642,7 @@ impl Level {
                 pos,
                 source,
                 moved,
-            }) if crate::block::hook_events::physics(self, pos, state, source, pos) => {
+            }) if hook_events::physics(self, pos, state, source, pos) => {
                 self.handle_neighbor_changed(state, pos, source, moved);
             }
             Some(Step::Full { .. }) | None => {}
@@ -636,7 +652,7 @@ impl Level {
 
 /// The index in [`UPDATE_ORDER`] after `index` that a multi-neighbour update leaving out `skip`
 /// goes on with; the length of the order after its last one.
-fn after(index: usize, skip: Option<Direction>) -> usize {
+pub(super) fn after(index: usize, skip: Option<Direction>) -> usize {
     let next = index + 1;
     next + usize::from(next < UPDATE_ORDER.len() && Some(UPDATE_ORDER[next]) == skip)
 }
@@ -703,6 +719,8 @@ fn next_step(update: &mut Update) -> (Option<Step>, bool) {
                 *index < UPDATE_ORDER.len(),
             )
         }
+        // [`Level::run_oriented_step`] runs these.
+        Update::Oriented { .. } | Update::OrientedMulti { .. } => (None, false),
     }
 }
 
@@ -872,7 +890,10 @@ pub(super) fn is_plain(state: BlockState) -> bool {
 
 fn first_pos(update: &Update) -> BlockPos {
     match *update {
-        Update::Shape { pos, .. } | Update::Simple { pos, .. } | Update::Full { pos, .. } => pos,
-        Update::Multi { source_pos, .. } => source_pos,
+        Update::Shape { pos, .. }
+        | Update::Simple { pos, .. }
+        | Update::Full { pos, .. }
+        | Update::Oriented { pos, .. } => pos,
+        Update::Multi { source_pos, .. } | Update::OrientedMulti { source_pos, .. } => source_pos,
     }
 }

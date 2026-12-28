@@ -3,8 +3,8 @@
 //! item stacks from command arguments (`ItemInput`).
 //!
 //! Players in other worlds than the command's are changed on their world between ticks where
-//! the outcome does not depend on their state (`give`); commands that count what they change
-//! (`clear`, `item`, `enchant`) see the entities of the command's world only.
+//! the outcome does not depend on their state (`give`, `item`); commands that count what they
+//! change (`clear`, `enchant`) see the entities of the command's world and those at hand.
 
 use soulshale_base::random::RandomSource as _;
 use soulshale_command::error::CommandError;
@@ -27,6 +27,7 @@ use super::Env;
 use super::select;
 use super::source::CommandSource;
 use super::tracker::Tracker;
+use crate::WorldId;
 use select::Target;
 
 mod filter;
@@ -96,14 +97,35 @@ pub fn on_player(
     let (None, Some(f)) = (now, f) else {
         return true;
     };
-    let uuid = target.uuid;
-    env.frame.change_in_world(target.world, uuid, move |world| {
-        let level = world.level_mut();
+    change_player(env.frame, target.world, target.uuid, Box::new(f));
+    false
+}
+
+type PlayerChange = Box<dyn FnOnce(&mut Level, EntityId) + Send>;
+
+/// Runs `f` on the player `uuid` in `world`, or where it went when it changed worlds first.
+fn change_player(frame: &dyn crate::CommandFrame, world: WorldId, uuid: u128, f: PlayerChange) {
+    frame.change_in_world(world, uuid, move |w| {
+        let (level, frame) = w.level_and_frame();
         if let Some(id) = select::find_uuid(&level.entities, uuid) {
             f(level, id);
+            if let Some(player) = level.entities.player(id) {
+                let presence = &player.connection.presence;
+                presence.set_level(player.survival.xp.level);
+            }
+        } else if let Some(now) = moved_on(&frame.parts(), world, uuid) {
+            change_player(frame, now, uuid, f);
         }
     });
-    false
+}
+
+/// The world a player that is not in `world` any more went to.
+pub fn moved_on(global: &crate::Parts<'_>, world: WorldId, uuid: u128) -> Option<WorldId> {
+    let now = global
+        .roster
+        .players
+        .world_of(crate::player_list::Uuid(uuid));
+    now.filter(|&now| now != world)
 }
 
 /// `containerMenu.broadcastChanges` of a player.
@@ -379,6 +401,9 @@ impl ItemInput {
                 nbt.insert(format!("!{component}"), Compound::new());
             }
         }
+        if soulshale_plugin_host::api::runs_sandboxed() {
+            soulshale_game::command_marks::mark_item(&mut stack);
+        }
         Ok(ItemInput {
             stack,
             components: (!nbt.is_empty()).then_some(nbt),
@@ -513,7 +538,7 @@ pub fn give(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i3
         on_player(env, player, move |level, id| {
             give_to(level, id, &stack, count, max);
         });
-        tracker.track(&player.display(env.global), 1);
+        tracker.track_with(|| player.display(env.global), 1);
     }
     settle_awards(env, &players);
     tracker.feedback(source, env, true, false, None, |one, n, _| match one {

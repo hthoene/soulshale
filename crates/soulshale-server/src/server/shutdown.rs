@@ -40,6 +40,7 @@ impl Server {
         self.begin_stop();
         // One that could not be written is loaded again and saved with the others.
         self.settle_all_leaving();
+        self.announce_waiting_backup();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
@@ -158,14 +159,20 @@ impl Server {
         self.player_store.close();
         self.io.shutdown();
         tell_end(&self.global, saved, &unsaved);
+        self.frame.operator.copies.join();
+        self.finish_waiting_backup(saved);
         if let Some(backup) = self.backup.take()
             && !backup.is_finished()
         {
             log::info!("Waiting for the running backup to finish");
             self.frame.operator.backups.stop_upload();
             // The save it waits for may be a message nobody handles any more: dropped, the
-            // backup ends without it.
+            // backup takes the worlds the stop saved.
+            self.global_queue.clear();
             while self.receiver.try_recv().is_ok() {}
+            if let Some(at_stop) = self.backup_at_stop.take() {
+                let _ = at_stop.send(if saved { Ok(()) } else { Err(NotSaved::Failed) });
+            }
             let _ = backup.join();
         }
         if let Some(net) = self.net.take() {
@@ -177,7 +184,29 @@ impl Server {
         }
         // Before the world's lock goes: the next server may open it at once.
         self.global.world.level.writer().close();
+        if saved {
+            self.world_gen.renew_checks(
+                |d| {
+                    self.layout
+                        .dimension_dir(&self.dir, &self.config.properties.level_name, d)
+                },
+                |key| self.extra_locks.contains_key(key),
+            );
+        }
         (package, saved)
+    }
+
+    /// Runs the global tasks that came in before the stop, such as the backup of
+    /// `soulshale backup` right before `stop`: the next tick they waited for does not come.
+    pub(super) fn run_asked_before_stop(&mut self) {
+        if !self.crashed.is_empty() {
+            return;
+        }
+        for msg in std::mem::take(&mut self.global_queue) {
+            if let ServerMsg::Global(task) = msg {
+                task(self);
+            }
+        }
     }
 
     /// Tells everyone that the server stops.
@@ -185,6 +214,8 @@ impl Server {
         // Saving may take long; the watchdog must not kill the process now.
         self.watch.progress.store(0, Ordering::Relaxed);
         log::info!("{}", style::console(style::WARNING, "Stopping server"));
+        // The last saves wait for the files a copy reads.
+        self.frame.operator.copies.stop();
         self.global.plugin.plugins.stopping();
         // A plugin's player data store is not waited for without end from now on.
         self.global.world.level.writer().health().stop();

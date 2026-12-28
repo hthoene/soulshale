@@ -29,7 +29,9 @@ use crate::generator::GeneratorWorld;
 use crate::lockcheck::CheckedMutex;
 use crate::permissions::{permission_state, permission_states, unless_busy};
 use crate::serial_lock::{Lock, SerialLock};
-use crate::{Nodes, PermissionCheck, PermissionProvider, Plugin, PluginHost, Shared};
+use crate::{
+    Nodes, PermissionCheck, PermissionProvider, Plugin, PluginHost, PopulatedChunk, Shared,
+};
 
 const PLAYER: Uuid = Uuid::from_u128(1);
 const OTHER: Uuid = Uuid::from_u128(2);
@@ -167,7 +169,7 @@ fn a_check_without_own_grants_is_refused_when_it_must_not_wait() {
     inner.grants.add("shop", player, nodes(&list), true, None);
     let ask = |list: &[&str], without| {
         no_wait(&host, &shop, || {
-            code(permission_states(inner, player, list, without))
+            code(permission_states(inner, player, list, without, false))
         })
     };
     in_a_circle(
@@ -407,6 +409,8 @@ fn a_populator_runs_while_its_plugin_waits_for_the_chunk() {
         stage: gen_stage::AFTER_FEATURES,
         user: std::ptr::from_ref(&populated).cast_mut().cast(),
         populate,
+        applies: None,
+        flags: 0,
     };
     let list = &host.inner.populators;
     list.lock()
@@ -423,11 +427,33 @@ fn a_populator_runs_while_its_plugin_waits_for_the_chunk() {
         uid: 0,
         id: "",
     };
-    let run = || populators[0].populate(&world, &mut [([0, 0], Vec::new())]);
+    let run = || populators[0].populate(&world, &mut [PopulatedChunk::default()], false);
     plugin.call("a handler", || {
         assert!(std::thread::scope(|s| s.spawn(run).join()).expect("no panic"));
         assert!(run());
         status::OK
     });
     assert_eq!(populated.load(Ordering::Relaxed), 2);
+}
+
+/// The console names the event whose handler was refused, a plugin's own one by its name.
+#[test]
+fn a_refused_call_names_its_event() {
+    use crate::crash::Refused;
+    use soulshale_abi::events::event;
+    let host = PluginHost::empty();
+    let plugin = plugin_named(&host, "plots", None);
+    let own = host.inner.events.custom_kind("shop:sale").expect("a name");
+    let text = |kind| plugin.refusal(Refused::Reentered, "an event handler", kind);
+    assert_eq!(
+        text(event::ENTITY_SPAWN),
+        "Plugin plots was called again while in a call (its handler of ENTITY_SPAWN); the call is \
+         dropped (logged once for this event)"
+    );
+    assert!(text(own).contains("(its handler of shop:sale)"));
+    assert_eq!(
+        text(u32::MAX),
+        "Plugin plots was called again while in a call (an event handler); the call is dropped \
+         (logged once)"
+    );
 }

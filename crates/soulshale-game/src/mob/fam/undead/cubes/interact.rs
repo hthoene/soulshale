@@ -6,6 +6,7 @@ use super::{
     register_goals, set_speed, sulfur_is_food, swallowable,
 };
 use crate::block::tnt::Primer;
+use crate::effect::attribute::Attribute;
 use crate::hooks::codes::tnt_cause;
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob::animal::Interaction;
@@ -453,13 +454,28 @@ fn apply_archetypes(
             }
         }
     }
-    let value = crate::item::attribute_value;
-    m.attrs.knockback_resistance = value(base.knockback_resistance, &kb, -2.0, 1.0);
-    m.attrs.explosion_knockback_resistance =
-        value(base.explosion_knockback_resistance, &ekb, 0.0, 1.0);
-    m.attrs.friction_modifier = value(base.friction_modifier, &friction, 0.0, 2048.0);
-    m.attrs.air_drag_modifier = value(base.air_drag_modifier, &drag, 0.0, 2048.0);
-    traits.bounciness = value(traits.bounciness, &bounce, 0.0, 1.0);
+    let limits = &m.effects.modifiers;
+    let value = |base: f64, modifiers: &[(u8, f64)], attribute: Attribute| {
+        let (min, max) = limits.range(attribute);
+        crate::item::attribute_value(base, modifiers, min, max)
+    };
+    m.attrs.knockback_resistance = value(
+        base.knockback_resistance,
+        &kb,
+        Attribute::KNOCKBACK_RESISTANCE,
+    );
+    m.attrs.explosion_knockback_resistance = value(
+        base.explosion_knockback_resistance,
+        &ekb,
+        Attribute::EXPLOSION_KNOCKBACK_RESISTANCE,
+    );
+    m.attrs.friction_modifier = value(
+        base.friction_modifier,
+        &friction,
+        Attribute::FRICTION_MODIFIER,
+    );
+    m.attrs.air_drag_modifier = value(base.air_drag_modifier, &drag, Attribute::AIR_DRAG_MODIFIER);
+    traits.bounciness = value(traits.bounciness, &bounce, Attribute::BOUNCINESS);
     cs_mut(m).traits = traits;
 }
 

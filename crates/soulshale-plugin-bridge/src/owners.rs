@@ -11,7 +11,7 @@ use soulshale_plugin_host::api::write_behind::{
 use soulshale_plugin_host::api::{BlocksRead, InventoriesRead, Owned, Subject, WorldRead};
 
 use super::{LevelView, PluginWorld, ReadWorld, goals};
-use crate::PluginFrame;
+use crate::{PluginFrame, PluginPorts};
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::LentPlay;
 use soulshale_game::level::Level;
@@ -72,9 +72,24 @@ fn held_stack_stamp(stacks: &crate::Stacks, handle: soulshale_abi::ItemStack) ->
     stacks.with(handle, |s| item_stamp(s)).ok()
 }
 
+/// A new handle of `count` of the item of id `item`.
+fn content_stack(
+    stacks: &crate::Stacks,
+    item: u32,
+    count: i32,
+) -> soulshale_plugin_host::api::Result<soulshale_abi::ItemStack> {
+    let content = SlotContent {
+        item,
+        count,
+        stack: soulshale_abi::item_stack::EMPTY,
+    };
+    let stack = crate::holders::content_stacks(stacks, &[content])?.pop();
+    stacks.insert(stack.unwrap_or_default())
+}
+
 /// The stamp of a slot that holds `stack`.
 pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
-    soulshale_base::hash::FxBuildHasher.hash_one(stack)
+    soulshale_plugin_host::stamp::keyed(stack)
 }
 
 /// The damage event of `stack`: the writes its handlers queue for the slot wait for the item to
@@ -153,6 +168,10 @@ impl Owned for PluginWorld<'_> {
         owns(self, self.handle(), subject)
     }
 
+    fn level_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self.0.level_mut())
+    }
+
     fn save_held(&mut self, last: bool) -> bool {
         self.0.ports_mut().is_ok_and(|world| world.save_held(last))
     }
@@ -160,7 +179,7 @@ impl Owned for PluginWorld<'_> {
     fn attribute_value(&self, attribute: soulshale_abi::Key, value: f64) -> f64 {
         soulshale_plugin_host::api::keys::name(attribute)
             .and_then(|name| crate::entity_props::attribute_named(name).ok())
-            .map_or(value, |a| a.sanitize(value))
+            .map_or(value, |a| self.0.entities().limits.sanitize(a, value))
     }
 
     fn may_lack(&self, subject: &Subject) -> bool {
@@ -218,6 +237,26 @@ impl Owned for PluginWorld<'_> {
         crate::copies::taken(self, &self.1.plugin().item_stacks, take)
     }
 
+    fn content_stack(
+        &self,
+        item: u32,
+        count: i32,
+    ) -> soulshale_plugin_host::api::Result<soulshale_abi::ItemStack> {
+        content_stack(&self.1.plugin().item_stacks, item, count)
+    }
+
+    fn stack_content(&self, stack: soulshale_abi::ItemStack) -> Option<(u32, i32)> {
+        self.1
+            .plugin()
+            .item_stacks
+            .with(stack, |s| (u32::from(s.item), s.count))
+            .ok()
+    }
+
+    fn menu_place(&self, player: soulshale_abi::Uuid, slot: u32) -> Option<(u128, u32)> {
+        crate::player_slots::menu_place(self, player, slot)
+    }
+
     fn carried_by(&self, content: &SlotContent) -> Vec<Carried> {
         crate::copies::content(&self.1.plugin().item_stacks, content)
     }
@@ -241,6 +280,36 @@ impl Owned for PluginWorld<'_> {
         uuid: soulshale_abi::Uuid,
     ) -> soulshale_plugin_host::api::Result<soulshale_abi::Uuid> {
         crate::worlds::strike_lightning(self.0.level_mut(), pos, flags, Some(uuid.to_u128()))
+    }
+}
+
+impl ReadWorld for PluginWorld<'_> {
+    fn world_id(&self) -> u32 {
+        u32::from(self.0.id().0)
+    }
+
+    fn entities(&self) -> Result<&Entities, i32> {
+        Ok(self.0.entities())
+    }
+
+    fn level(&self) -> Result<&Level, i32> {
+        Ok(self.0.level())
+    }
+
+    fn lent_attributes(&self, player: u128) -> Option<soulshale_game::hooks::LentAttributes<'_>> {
+        self.0.entities().acting_attributes(player)
+    }
+
+    fn lent_inventory(&self, player: u128) -> Option<&soulshale_game::inventory::PlayerInventory> {
+        self.0.entities().acting_inventory(player)
+    }
+
+    fn server_world(&self) -> Result<&dyn PluginPorts, i32> {
+        self.0.ports()
+    }
+
+    fn global(&self) -> Option<&dyn PluginFrame> {
+        Some(self.1)
     }
 }
 
@@ -390,6 +459,14 @@ impl Owned for LevelView<'_> {
         self.command.is_some()
     }
 
+    fn select(
+        &mut self,
+        players: bool,
+        text: &str,
+    ) -> soulshale_plugin_host::api::Result<Vec<u128>> {
+        self.select_for_command(players, text)
+    }
+
     fn lend_whole(
         &mut self,
         subject: &Subject,
@@ -439,6 +516,24 @@ impl Owned for LevelView<'_> {
 
     fn carried(&self, take: &Take) -> Option<Vec<Carried>> {
         crate::copies::taken(self, self.stacks, take)
+    }
+
+    fn content_stack(
+        &self,
+        item: u32,
+        count: i32,
+    ) -> soulshale_plugin_host::api::Result<soulshale_abi::ItemStack> {
+        content_stack(self.stacks, item, count)
+    }
+
+    fn stack_content(&self, stack: soulshale_abi::ItemStack) -> Option<(u32, i32)> {
+        self.stacks
+            .with(stack, |s| (u32::from(s.item), s.count))
+            .ok()
+    }
+
+    fn menu_place(&self, player: soulshale_abi::Uuid, slot: u32) -> Option<(u128, u32)> {
+        crate::player_slots::menu_place(self, player, slot)
     }
 
     fn carried_by(&self, content: &SlotContent) -> Vec<Carried> {

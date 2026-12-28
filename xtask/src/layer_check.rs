@@ -90,6 +90,7 @@ const GAME_LAYERS: &[(&str, &[&str])] = &[
             "blocking",
             "boss_bar",
             "clipping",
+            "command_marks",
             "cooldowns",
             "event",
             "game_events",

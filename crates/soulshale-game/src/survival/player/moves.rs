@@ -186,13 +186,8 @@ fn jump_from_ground(
     } else {
         here
     };
-    let strength = Game::player_data_attribute(
-        player,
-        names::attribute::JUMP_STRENGTH,
-        f64::from(0.42_f32),
-        0.0,
-        32.0,
-    );
+    let strength =
+        Game::player_data_attribute(player, names::attribute::JUMP_STRENGTH, f64::from(0.42_f32));
     let boost = player
         .survival
         .effects

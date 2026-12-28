@@ -66,7 +66,7 @@ impl Session {
         self.taking_book = false;
         self.editing_sign = None;
         if let Some(w) = &mut self.world {
-            w.frames.clear();
+            w.frames = super::frames::Frames::default();
             w.early_chunks.clear();
             w.ride_jump = super::vehicle::RideJump::default();
         }
@@ -167,7 +167,7 @@ mod tests {
         s.rocket_attached(9, Some(1));
         s.records.insert([1, 2, 3], "record.cat".into());
         let w = s.world.as_mut().unwrap();
-        w.frames.insert([1, 2, 3], 7);
+        w.frames.add(7, super::super::frames::Frame::default());
         (w.dead, w.sprinting) = (true, true);
         let layout = w.layout;
         sent(&mut s);

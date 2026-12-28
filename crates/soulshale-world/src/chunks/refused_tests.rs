@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
 use soulshale_chunk::slots::{
-    ChunkCodec, ChunkStatus, ChunkStore, DimensionId, RecordKey, RecordMeta, StoreOp, StoreResult,
-    TooOldRecord, WorldInfo,
+    ChunkCodec, ChunkGenerator, ChunkStatus, ChunkStore, DimensionId, RecordKey, RecordMeta,
+    StoreOp, StoreResult, TooOldRecord, WorldInfo,
 };
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_storage::region::RegionFile;
@@ -559,10 +559,20 @@ pub(super) fn world_on(
     codec: Arc<dyn ChunkCodec>,
     store: Arc<dyn ChunkStore>,
 ) -> Chunks {
+    let generator = Arc::new(Blank(info.clone()));
+    generated_world(info, codec, store, generator)
+}
+
+pub(super) fn generated_world(
+    info: WorldInfo,
+    codec: Arc<dyn ChunkCodec>,
+    store: Arc<dyn ChunkStore>,
+    generator: Arc<dyn ChunkGenerator>,
+) -> Chunks {
     let slots = ChunkSlots {
         store,
         codec,
-        generator: Arc::new(Blank(info.clone())),
+        generator,
         light: Arc::new(NoLight),
         executor: Arc::new(InlineExecutor),
     };

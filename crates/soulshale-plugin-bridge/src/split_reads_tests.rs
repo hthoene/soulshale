@@ -265,6 +265,76 @@ fn split_events_read_as_the_whole_level() {
     }
 }
 
+/// What the reads of the player `PLAIN` in `view` answer that only its data has.
+fn player_reads(view: &LevelView<'_>, stacks: &Stacks) -> Vec<(String, String)> {
+    use soulshale_abi::entities::prop;
+    use soulshale_plugin_host::api::{AdvancementsRead, EntitiesRead, PlayersRead};
+
+    let player = Uuid::from_u128(PLAIN);
+    let ends = PLAIN.to_string();
+    let mut all = reads(view, stacks);
+    // A stamp that is not known is `None`, for which the host refuses what needs one.
+    all.retain(|(name, _)| name.ends_with(&format!(" {ends}")) && !name.starts_with("stamp "));
+    let mut note =
+        |name: &str, answer: &dyn Debug| all.push((name.to_owned(), format!("{answer:?}")));
+    for p in [
+        prop::HEALTH,
+        prop::MAX_HEALTH,
+        prop::ABSORPTION,
+        prop::PLAYER_FOOD,
+        prop::PLAYER_XP_LEVEL,
+        prop::PLAYER_GAME_MODE,
+        prop::PLAYER_FLYING,
+    ] {
+        note(
+            &format!("prop {p}"),
+            &EntitiesRead::get(view, player, p).map(|v| v.f),
+        );
+    }
+    let mut effects = 0;
+    let read = view.effects(player, &mut |_| effects += 1);
+    note("effects", &read.map(|()| effects));
+    let mut criteria = 0;
+    let read = view.progress(player, "minecraft:a", &mut |_| criteria += 1);
+    note("progress", &read.map(|()| criteria));
+    note("statistic", &view.statistic(player, "minecraft:jump"));
+    note("records", &view.records(player).map(|r| r.len()));
+    all
+}
+
+/// While its own action has a player's data, no read of it answers something else than the data: the
+/// host makes another thread's read again when the action is over only when it fails.
+#[test]
+fn a_player_whose_action_runs_is_not_read_as_empty() {
+    let mut level = level();
+    let stacks = Stacks::default();
+    let id = level.entities.player_by_uuid(PLAIN).expect("player");
+    let player = level.entities.player_mut(id).expect("player");
+    player.survival.health = 7.0;
+    player.survival.xp.level = 9;
+    player.survival.food.food_level = 3;
+    let whole = player_reads(
+        &LevelView::new(HookWorld::of(&level), 0, 0, &stacks),
+        &stacks,
+    );
+    let taken = level.entities.take_player(id).expect("data");
+    let acting = player_reads(
+        &LevelView::new(HookWorld::of(&level), 0, 0, &stacks),
+        &stacks,
+    );
+    level.entities.return_player(taken);
+    let wrong: Vec<_> = whole
+        .iter()
+        .zip(&acting)
+        .filter(|(whole, acting)| whole != acting && !acting.1.starts_with("Err"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(
+        whole.iter().any(|(_, answer)| answer == "Ok(9.0)"),
+        "{whole:?}"
+    );
+}
+
 /// The entities alone, without a level: a player's inventory, its own menu and its cursor are
 /// readable, as they need no block.
 #[test]

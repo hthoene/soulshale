@@ -15,6 +15,7 @@
 pub(crate) mod award;
 use soulshale_data::names;
 pub use soulshale_gamedata::advancements::predicate;
+mod inventory_criteria;
 mod listeners;
 mod progress;
 pub(crate) mod tracking;
@@ -203,6 +204,7 @@ fn parse_rewards(v: Option<&Value>) -> Res<Rewards> {
             .map(string)
             .transpose()?
             .map(|s| qualify(s).into_owned()),
+        sandboxed: o.get(crate::command_marks::SANDBOXED) == Some(&Value::Bool(true)),
     })
 }
 

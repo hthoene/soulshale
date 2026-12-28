@@ -68,7 +68,35 @@ impl Draft {
         Ok(())
     }
 
-    fn fields(&self, out: &mut Compound) -> Result<()> {
+    /// Adds what the draft holds to the spawn data `nbt`, whose own values stay: the plugin gave
+    /// them last (the saved data of a mob it brings back).
+    fn fields(&self, nbt: &mut Compound) -> Result<()> {
+        let mut all = Compound::new();
+        self.own_fields(&mut all)?;
+        if let (Some(Tag::List(own)), Some(Tag::List(given))) =
+            (all.get("attributes"), nbt.get_mut("attributes"))
+        {
+            // An attribute the given list leaves out keeps what the draft has.
+            let id = |t: &Tag| match t {
+                Tag::Compound(c) => match c.get("id") {
+                    Some(Tag::String(id)) => Some(qualify(id).into_owned()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let named: Vec<_> = given.0.iter().filter_map(id).collect();
+            let more = own
+                .0
+                .iter()
+                .filter(|t| id(t).is_some_and(|id| !named.contains(&id)));
+            given.0.extend(more.cloned());
+        }
+        all.merge(nbt);
+        *nbt = all;
+        Ok(())
+    }
+
+    fn own_fields(&self, out: &mut Compound) -> Result<()> {
         out.insert("Health", self.mob.data.health);
         if self.mob.data.persistent_invisible {
             out.insert("Bukkit.invisible", true);
@@ -79,6 +107,10 @@ impl Draft {
         let kind = self.mob.data.kind;
         if mob::is_zombie(kind) || matches!(kind, mob::Kind::Piglin | mob::Kind::Zoglin) {
             out.insert("IsBaby", self.mob.data.baby);
+        }
+        // The type of its biome, which a consumer that gives only a profession leaves.
+        if let Some(data) = mob::villager_data_of(&self.mob.data) {
+            out.insert("VillagerData", data);
         }
         if !self.saved {
             out.insert("Bukkit.persist", false);
@@ -207,17 +239,7 @@ pub(super) fn spawn(
         || draft.world.generation != world.generation
         || draft.mob.data.kind.type_id().name() != qualify(kind)
         || nbt.get_uuid("UUID").is_none()
-        || [
-            "Passengers",
-            "equipment",
-            "attributes",
-            "Health",
-            "Bukkit.invisible",
-            "Bukkit.persist",
-            "PersistenceRequired",
-        ]
-        .iter()
-        .any(|k| nbt.get(k).is_some())
+        || nbt.get("Passengers").is_some()
     {
         return Err(Error::invalid("invalid prepared mob spawn data"));
     }
@@ -228,6 +250,9 @@ pub(super) fn spawn(
     soulshale_command_exec::spawn_prepared(&mut env(w, &parts), &source, draft.mob, pos, &nbt)
         .map(|target| Uuid::from_u128(target.uuid))
         .map_err(|e| super::entity_ops::spawn_error(&e, "could not spawn prepared mob"))
+        .inspect(|uuid| {
+            super::entity_ops::keep_fast_motion(w.0.entities_mut(), uuid.to_u128(), &nbt);
+        })
 }
 
 fn slot(index: u32) -> Result<EquipmentSlot> {
@@ -324,7 +349,7 @@ impl EntitiesGlobal for Services {
         self.stacks.drafts.with(caller.id(), draft, |d| {
             d.attribute(a)?;
             let m = &mut d.mob.data;
-            let base = a.sanitize(base);
+            let base = m.effects.modifiers.sanitize(a, base);
             if !effect::set_mob_attribute_base(m, a, base) {
                 m.effects.modifiers.set_base(a, base);
             }

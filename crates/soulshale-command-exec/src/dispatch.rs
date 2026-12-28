@@ -14,8 +14,9 @@ use super::exec::{self, Destination, Profile, config_game_mode, format_list};
 use super::select::{self, Target};
 use super::source::CommandSource;
 use super::survival;
-use super::{Env, SignedArguments};
+use super::{Env, SignedArguments, soulshale_help};
 use soulshale_game::survival::Rule;
+use soulshale_plugin_host::CommandEnd;
 
 fn missing(name: &str) -> CommandError {
     CommandError::new(
@@ -225,7 +226,7 @@ pub fn self_target(env: &Env<'_>, source: &CommandSource) -> Result<Target, Comm
                     game_mode: soulshale_config::GameMode::Survival,
                     kind: own.kind,
                     custom: None,
-                    type_name: None,
+                    more: None,
                 })
             }),
     };
@@ -927,24 +928,32 @@ fn plugin_command(
     command: u64,
 ) -> Result<i32, CommandError> {
     if source.sandboxed && env.frame.manages_sandbox(command) {
-        return Err(CommandError::new(
-            "%s",
-            vec![soulshale_command::Arg::Component(Box::new(
-                crate::soulshale_help::t(
-                    "sandboxed",
-                    "A WebAssembly plugin cannot run this command.",
-                    vec![],
-                ),
-            ))],
-        ));
+        let text = "A WebAssembly plugin cannot run this command.";
+        return Err(own_error(soulshale_help::t("sandboxed", text, vec![])));
     }
     let args = plugin_args(Some(env), source, &parsed.args, &parsed.input)?;
-    let sender = source.plugin_sender();
-    soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
-        env.frame
-            .plugin_command(env.level, env.world, command, &sender, &parsed.input, &args)
-    })
-    .ok_or_else(|| CommandError::new("command.failed", vec![]))
+    match (env.frame).plugin_command(env, source, command, &parsed.input, &args) {
+        CommandEnd::Done(result) => Ok(result),
+        CommandEnd::Failed => Err(CommandError::new("command.failed", vec![])),
+        CommandEnd::Busy(plugin) => Err(own_error(soulshale_help::t(
+            "busy",
+            "%s is busy right now. Try again in a moment.",
+            vec![plugin.into()],
+        ))),
+    }
+}
+
+/// An error with a text of the server's own ([`says_own`]).
+fn own_error(text: Component) -> CommandError {
+    CommandError::new(
+        "%s",
+        vec![soulshale_command::Arg::Component(Box::new(text))],
+    )
+}
+
+/// Whether the error of a plugin's command is the server's own ([`own_error`]), said in its name.
+pub(crate) fn says_own(command: CommandId, error: &CommandError) -> bool {
+    matches!(command, CommandId::Plugin(_)) && error.key == "%s"
 }
 
 /// The result of a command `execute` already dispatched: never reached, kept for an exhaustive

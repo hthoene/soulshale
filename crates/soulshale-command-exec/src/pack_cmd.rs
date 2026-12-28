@@ -12,13 +12,13 @@
 use crate::syntax::{CommandId, DataPackOp, PackPosition};
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, GameValue, Parsed};
-use soulshale_datapack::repository::{self, Pack, PackSource, Position};
+use soulshale_datapack::repository::{self, Pack};
 use soulshale_protocol::text::{Arg, Color, Component, HoverEvent, NamedColor};
 
 use super::Env;
 use super::exec::format_list;
 use super::source::CommandSource;
-use crate::Parts;
+use crate::{Parts, packs};
 
 fn tr(key: &str, args: Vec<Component>) -> Component {
     Component::translatable(key, args)
@@ -82,17 +82,10 @@ pub fn run(
 /// `ReloadCommand`: the selected packs and every new pack that is not disabled.
 fn reload(source: &CommandSource, global: &Parts<'_>, frame: &dyn crate::CommandFrame) -> i32 {
     let ids = {
+        let disabled = global.systems.packs.disabled();
         let mut repo = global.systems.packs.repository();
-        // `discoverNewPacks`.
-        let mut selected = repo.selected().to_vec();
         repo.reload();
-        let disabled = global.world.level.disabled_packs();
-        for pack in repo.available() {
-            if !disabled.contains(&pack.id) && !selected.contains(&pack.id) {
-                selected.push(pack.id.clone());
-            }
-        }
-        selected
+        packs::with_new_packs(&repo, &disabled)
     };
     source.send_success(global, tr("commands.reload.success", vec![]), true);
     frame.reload_packs(&ids, source, soulshale_abi::events::reload_cause::COMMAND);
@@ -144,7 +137,7 @@ fn get_pack(
         return Err(err("commands.datapack.disable.failed", &[id]));
     }
     let available = &global.systems.packs.features;
-    if !enabling && !pack.features.is_empty() && pack.source == PackSource::Feature {
+    if !enabling && packs::is_fixed(pack) {
         return Err(err("commands.datapack.disable.failed.feature", &[id]));
     }
     if !repository::features_allowed(&pack.features, available) {
@@ -176,10 +169,7 @@ fn enable(
                 .unwrap_or(0)
         };
         let index = match position {
-            PackPosition::Default => match pack.position {
-                Position::Top => selected.len(),
-                Position::Bottom => 0,
-            },
+            PackPosition::Default => packs::default_place(&pack, &selected),
             PackPosition::First => 0,
             PackPosition::Last => selected.len(),
             PackPosition::Before => index_of(

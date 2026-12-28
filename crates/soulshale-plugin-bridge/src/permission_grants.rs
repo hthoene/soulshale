@@ -27,15 +27,14 @@ pub(super) fn grant(
 ) -> Result<u64> {
     let nodes = Nodes::new(nodes)?;
     let player = player.to_u128();
-    if global
-        .parts()
-        .roster
-        .players
-        .connection(crate::player_list::Uuid(player))
-        .is_none()
-    {
-        return Err(Error::not_found("the player is offline"));
-    }
+    let online = || {
+        let players = &global.parts().roster.players;
+        let connection = players.connection(crate::player_list::Uuid(player));
+        connection
+            .map(|_| ())
+            .ok_or_else(|| Error::not_found("the player is offline"))
+    };
+    online()?;
     let now = global
         .parts()
         .ticking
@@ -46,6 +45,11 @@ pub(super) fn grant(
     let until = (ticks > 0).then(|| now.saturating_add(u64::from(ticks)));
     let plugins = &global.plugin().plugins;
     let id = plugins.grant_permissions(&caller, player, nodes.clone(), value, until)?;
+    // Left meanwhile: its grants may have ended before this one was there.
+    if let Err(offline) = online() {
+        plugins.revoke_permission(caller.id(), id);
+        return Err(offline);
+    }
     changed(global, &[(player, nodes)], permission_change::GRANTED);
     Ok(id)
 }
@@ -72,17 +76,22 @@ pub fn expire(global: &dyn PluginFrame, tick: u64) {
 /// Tells the plugins which players' permissions the provider announced as changed or got
 /// another operator level (its command tree went out with the change), and sends the next of
 /// those `waiting` for their command tree theirs. On the global owner, once per tick; two
-/// atomic loads while there is nothing.
-pub fn announced(global: &dyn PluginFrame, waiting: &mut VecDeque<u128>) {
+/// atomic loads while there is nothing. `holding` runs what calls the plugins once, while this
+/// thread holds the worlds they may read.
+pub fn announced(
+    global: &dyn PluginFrame,
+    waiting: &mut VecDeque<u128>,
+    holding: &mut dyn FnMut(&mut dyn FnMut()),
+) {
     let plugins = &global.plugin().plugins;
     let announced = plugins.take_announced_permissions();
     let operators = global.parts().roster.access.take_operator_changes();
     if announced.is_none() && operators.is_empty() && waiting.is_empty() {
         return;
     }
-    let online = global.parts().roster.players.snapshot();
-    if announced.is_some() || !operators.is_empty() {
-        let announced = announced.unwrap_or_default();
+    let announced = announced.unwrap_or_default();
+    holding(&mut || {
+        let online = global.parts().roster.players.snapshot();
         // A player who still waits keeps its place: it gets one tree, with the latest answers.
         let already: HashSet<u128> = waiting.iter().copied().collect();
         for player in online.iter().map(|p| p.uuid.0) {
@@ -95,11 +104,11 @@ pub fn announced(global: &dyn PluginFrame, waiting: &mut VecDeque<u128>) {
             }
             plugins.permissions_changed(player, &[], permission_change::ANNOUNCED);
         }
-    }
-    let next: HashSet<u128> = waiting.drain(..waiting.len().min(TREES_PER_TICK)).collect();
-    for player in online.iter().filter(|p| next.contains(&p.uuid.0)) {
-        soulshale_command_exec::listed_permissions_changed(&global.parts(), global, player);
-    }
+        let next: HashSet<u128> = waiting.drain(..waiting.len().min(TREES_PER_TICK)).collect();
+        for player in online.iter().filter(|p| next.contains(&p.uuid.0)) {
+            soulshale_command_exec::listed_permissions_changed(&global.parts(), global, player);
+        }
+    });
 }
 
 /// A disabled plugin's grants end.

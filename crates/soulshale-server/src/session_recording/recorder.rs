@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 
 use soulshale_chunk::slots::WorldInfo;
 use soulshale_game::entities::Entities;
+use soulshale_platform::disk_space::{self, DiskSpace};
 use soulshale_storage::upgrade::Upgrades;
 use soulshale_world::entity::EntityId;
 
@@ -32,7 +33,8 @@ pub(crate) mod players;
 /// Ticks between the starts of two sessions when players leave and come back (10 minutes): each
 /// start copies every dimension while the tick waits.
 const SESSION_GAP: u64 = 12_000;
-/// Bytes a copy of a dimension leaves free on the disk.
+/// Bytes a copy of a dimension leaves free on the disk; the other files of a session leave
+/// [`disk_space::KEEP_FREE`].
 const KEEP_FREE: u64 = 1 << 30;
 
 /// The session recording of the server (`debug.session-recording`).
@@ -64,6 +66,8 @@ struct State {
     server: String,
     /// The server tick before which no session starts ([`SESSION_GAP`]).
     pause_until: u64,
+    /// Whether the log says that recording waits for disk space.
+    waits_for_space: bool,
     /// The players that keep a session running, per world, at the end of its last tick.
     present: Vec<(WorldId, usize)>,
     /// The threads finishing ended sessions (joined at the stop).
@@ -138,14 +142,36 @@ pub(super) struct Session {
     threads: Vec<JoinHandle<()>>,
     /// Why it ends with this tick.
     failed: Option<Failure>,
+    /// The same from its threads.
+    trouble: Trouble,
 }
 
 /// Why a session cannot go on.
-enum Failure {
+pub(super) enum Failure {
     /// A dimension could not be copied.
     Snapshot(String),
     /// `packets.jsonl` could not be written: entries are missing at its end.
     Packets(std::io::Error),
+    /// The disk is nearly full: what is recorded so far is whole and can be replayed.
+    Space(std::io::Error),
+}
+
+/// Where the threads of a session leave the reason to end it.
+#[derive(Clone, Default)]
+pub(super) struct Trouble(Arc<Mutex<Option<Failure>>>);
+
+impl Trouble {
+    /// Keeps `failure`, unless a snapshot already failed: without it nothing else counts.
+    pub(super) fn set(&self, failure: Failure) {
+        let mut kept = lock(&self.0);
+        if !matches!(*kept, Some(Failure::Snapshot(_))) {
+            *kept = Some(failure);
+        }
+    }
+
+    fn take(&self) -> Option<Failure> {
+        lock(&self.0).take()
+    }
 }
 
 /// What a world does for the session at the start of its tick.
@@ -183,6 +209,7 @@ impl Recorder {
                 server: super::server_settings(config),
                 session: None,
                 pause_until: 0,
+                waits_for_space: false,
                 present: Vec::new(),
                 finishing: Vec::new(),
             }),
@@ -226,6 +253,9 @@ impl Recorder {
             && state.present.iter().any(|(_, n)| *n > 0)
             && let Some(root) = state.dir.clone()
         {
+            if !state.has_space(&root, tick) {
+                return;
+            }
             match Session::create(&root, tick, worlds, applied) {
                 Ok(session) => state.session = Some(session),
                 Err(e) => {
@@ -283,7 +313,11 @@ impl Recorder {
             state.end("the length limit was reached");
         } else if ticks.is_multiple_of(200) {
             session.flush();
-            if ticks.is_multiple_of(1200) {
+            session.check_space();
+            if !state.end_failed()
+                && ticks.is_multiple_of(1200)
+                && let Some(session) = &state.session
+            {
                 session.write_meta(false);
             }
         }
@@ -335,8 +369,11 @@ impl Recorder {
         journal: Option<&soulshale_storage::journal::Journal>,
     ) {
         let started = soulshale_platform::time::now();
+        let Some(trouble) = self.state().session.as_ref().map(|s| s.trouble.clone()) else {
+            return;
+        };
         // Copied without the lock: the worlds copy their dimensions at the same time.
-        let copied = snapshot_dimension(info, target, journal);
+        let copied = snapshot_dimension(info, target, journal, trouble);
         let mut state = self.state();
         let server = state.server.clone();
         let Some(session) = &mut state.session else {
@@ -350,8 +387,11 @@ impl Recorder {
             }
         };
         session.threads.extend(converting);
-        if let Some(start) = start {
-            session.started(start, &server);
+        if let Some(start) = start
+            && let Err(e) = session.started(start, &server)
+        {
+            session.failed = Some(Failure::Snapshot(format!("copying the data packs: {e}")));
+            return;
         }
         log::info!(
             "Session recording: {} copied into {} in {:.1} s",
@@ -464,23 +504,47 @@ impl State {
     /// Ends the running session if it failed, once every world has ticked (none copies into its
     /// folder any more); the next one may start after [`SESSION_GAP`].
     fn end_failed(&mut self) -> bool {
-        let Some(session) = self.session.as_ref().filter(|s| s.failed.is_some()) else {
+        let Some(session) = &mut self.session else {
             return false;
         };
+        if !matches!(session.failed, Some(Failure::Snapshot(_)))
+            && let Some(failure) = session.trouble.take()
+        {
+            session.failed = Some(failure);
+        }
+        match &session.failed {
+            None => return false,
+            Some(Failure::Space(_)) => self.waits_for_space = true,
+            Some(_) => {}
+        }
         self.pause_until = session.start + session.tick + SESSION_GAP;
         self.end("recording failed");
         true
     }
 
+    /// Whether a session may start in `root` at `tick`; else the log says so once, and the next
+    /// look is after [`SESSION_GAP`].
+    fn has_space(&mut self, root: &Path, tick: u64) -> bool {
+        let room = DiskSpace::new(KEEP_FREE).take(root, 1);
+        if let Err(e) = &room {
+            if !self.waits_for_space {
+                log::warn!("No session recording until 1 GiB of the disk is free: {e}");
+            }
+            self.pause_until = tick + SESSION_GAP;
+        }
+        self.waits_for_space = room.is_err();
+        !self.waits_for_space
+    }
+
     /// Ends the running session. A failed one is not marked complete; without its snapshot
-    /// nothing can replay it, and its folder is removed.
+    /// nothing can replay it, and its folder is removed. One that ends for disk space is whole.
     fn end(&mut self, why: &str) {
         let Some(mut session) = self.session.take() else {
             return;
         };
         session.flush();
         let failed = session.failed.take();
-        if failed.is_none() {
+        if matches!(failed, None | Some(Failure::Space(_))) {
             session.write_meta(true);
         }
         if let Some((parts, worlds)) = session.capture.take() {
@@ -494,21 +558,37 @@ impl State {
             Some(Failure::Snapshot(e)) => {
                 log::error!("Session recording failed, {shown} is removed: {e}");
             }
+            Some(Failure::Space(e)) => log::warn!(
+                "Session recording stopped after {ticks} ticks, {shown} is kept up to here: {e}. \
+                 It goes on once 1 GiB of the disk is free"
+            ),
             Some(Failure::Packets(e)) => log::error!(
                 "Session recording failed after {ticks} ticks, {shown} is incomplete: {e}"
             ),
         }
         // Marked complete once its snapshot conversions and checkpoints are written.
         let threads = std::mem::take(&mut session.threads);
-        let dir = session.dir;
+        let (dir, trouble) = (session.dir, session.trouble);
         let shown = dir.display().to_string();
         let spawned =
             soulshale_platform::thread::named("session-finish".to_owned()).spawn(move || {
                 for thread in threads {
                     let _ = thread.join();
                 }
+                // What its threads did not get done after its end.
+                let failed = match trouble.take() {
+                    Some(Failure::Snapshot(e)) => {
+                        log::error!("Session recording {} is removed: {e}", dir.display());
+                        Some(Failure::Snapshot(e))
+                    }
+                    Some(Failure::Space(e) | Failure::Packets(e)) => {
+                        log::warn!("Session {} has no last checkpoint: {e}", dir.display());
+                        failed
+                    }
+                    None => failed,
+                };
                 match failed {
-                    None => mark_complete(&dir),
+                    None | Some(Failure::Space(_)) => mark_complete(&dir),
                     Some(Failure::Snapshot(_)) => {
                         if let Err(e) = soulshale_platform::fs::remove_dir_all(&dir) {
                             log::warn!("Session {}: {e}", dir.display());
@@ -540,6 +620,7 @@ fn snapshot_dimension(
     info: &WorldInfo,
     target: &Path,
     journal: Option<&soulshale_storage::journal::Journal>,
+    trouble: Trouble,
 ) -> Result<Option<JoinHandle<()>>, String> {
     let world_dir = &info.dir;
     // The tick waits for the copy only; a world in the own format is converted afterwards.
@@ -547,10 +628,11 @@ fn snapshot_dimension(
     name.push("-own");
     let copy = PathBuf::from(name);
     let files = || {
+        let mut space = DiskSpace::new(KEEP_FREE);
         for folder in ["region", "entities", "poi"] {
-            copy_dir(&world_dir.join(folder), &copy.join(folder))?;
+            copy_dir(&world_dir.join(folder), &copy.join(folder), &mut space)?;
         }
-        copy_tree_all(&world_dir.join("data"), &copy.join("data"))
+        copy_tree_all(&world_dir.join("data"), &copy.join("data"), &mut space)
     };
     // A copy in the own format is converted next to itself.
     let copies = if is_own_format(world_dir) { 2 } else { 1 };
@@ -588,7 +670,13 @@ fn snapshot_dimension(
     };
     let (info, target) = (info.clone(), target.to_path_buf());
     soulshale_platform::thread::named("session-snapshot".to_owned())
-        .spawn(move || to_anvil(&info, &copy, &target, &upgrades))
+        .spawn(move || {
+            if let Err(e) = to_anvil(&info, (&copy, &target), &upgrades, KEEP_FREE) {
+                trouble.set(Failure::Snapshot(format!(
+                    "converting the copied world: {e}"
+                )));
+            }
+        })
         .map(Some)
         .map_err(|e| e.to_string())
 }
@@ -635,12 +723,18 @@ impl Session {
             checkpointing: None,
             threads: Vec::new(),
             failed: None,
+            trouble: Trouble::default(),
         })
     }
 
     /// The overworld's snapshot is taken: the data packs are copied and `meta.json` written.
-    fn started(&mut self, start: &SessionStart, server: &str) {
-        let packs = copy_packs(&start.packs, &self.dir.join("level").join("datapacks"));
+    /// An error when the packs would leave too little of the disk free.
+    fn started(&mut self, start: &SessionStart, server: &str) -> std::io::Result<()> {
+        let packs = copy_packs(
+            &start.packs,
+            &self.dir.join("level").join("datapacks"),
+            &mut DiskSpace::new(KEEP_FREE),
+        )?;
         self.meta_head = Some(format!(
             "{{\"format\":{},\"minecraft\":\"{}\",\"protocol\":{},\"data_version\":{},\
              \"soulshale\":\"{}\",\"seed\":{},\"day_time\":{},\"game_time\":{},\
@@ -659,6 +753,7 @@ impl Session {
             start.settings
         ));
         self.write_meta(false);
+        Ok(())
     }
 
     /// The tick a command between ticks counts for: the next one.
@@ -728,6 +823,7 @@ impl Session {
             self.dir.join("checkpoints"),
             self.tick,
             worlds.len(),
+            self.trouble.clone(),
         ));
         // A change noted for this tick (a command before it) may come after the checkpoint.
         self.resume = self
@@ -853,6 +949,15 @@ impl Session {
             self.failed = Some(Failure::Packets(e));
         }
     }
+
+    /// Ends the session while everything written so far is whole when the disk is nearly full.
+    fn check_space(&mut self) {
+        if self.failed.is_none()
+            && let Err(e) = DiskSpace::new(disk_space::KEEP_FREE).take(&self.dir, 1)
+        {
+            self.failed = Some(Failure::Space(e));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -860,6 +965,7 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "tests may unwrap the values they build")]
 
     use super::*;
+    use soulshale_platform::disk_space::simulated::FREE;
 
     fn session(root: &Path) -> (State, PathBuf) {
         let session = Session::create(root, 100, &[], 0).unwrap();
@@ -884,6 +990,42 @@ mod tests {
         assert_eq!(state.pause_until, 100 + SESSION_GAP);
         state.stop();
         assert!(!dir.exists());
+
+        // Too little disk space: ended and kept, and none starts until there is room.
+        let (mut state, dir) = session(&root.join("space"));
+        let running = state.session.as_mut().unwrap();
+        running.meta_head = Some("{\"format\":2".to_owned());
+        running.write("{\"tick\":0}");
+        running.flush();
+        FREE.set(Some(disk_space::KEEP_FREE + 1));
+        running.check_space();
+        assert!(!state.end_failed());
+        FREE.set(Some(disk_space::KEEP_FREE));
+        state.session.as_mut().unwrap().check_space();
+        assert!(state.end_failed() && state.session.is_none());
+        assert!(!state.has_space(&root, 200));
+        assert_eq!(state.pause_until, 200 + SESSION_GAP);
+        FREE.set(None);
+        state.stop();
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(read("packets.jsonl"), "{\"tick\":0}\n");
+        assert!(read("meta.json").contains("\"ended\":true"));
+        assert!(dir.join(super::super::COMPLETE).is_file());
+
+        // A checkpoint found it: the same. A snapshot that was not converted: removed.
+        for snapshot in [false, true] {
+            let (mut state, dir) = session(&root.join(format!("trouble-{snapshot}")));
+            let trouble = state.session.as_ref().unwrap().trouble.clone();
+            trouble.set(if snapshot {
+                Failure::Snapshot("no space".to_owned())
+            } else {
+                Failure::Space(disk_space::too_little(0))
+            });
+            assert!(state.end_failed());
+            state.stop();
+            assert_eq!(dir.join(super::super::COMPLETE).is_file(), !snapshot);
+            assert_eq!(dir.exists(), !snapshot);
+        }
 
         #[cfg(target_os = "linux")]
         {

@@ -356,6 +356,11 @@ impl HttpEvent<'_> {
         // SAFETY: the host's bytes are valid during the handler.
         unsafe { self.raw.data.as_slice() }
     }
+
+    /// Whether the connection is encrypted (HTTPS).
+    pub fn is_tls(&self) -> bool {
+        self.raw.flags & abi::network::http_event_flag::TLS != 0
+    }
 }
 
 type HttpHandler = dyn Fn(&HttpEvent<'_>) -> Result<bool> + Send + Sync;

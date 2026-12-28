@@ -3,7 +3,7 @@
 //! console line meets it, and it is left out of the command tree players get. Only the `admin`
 //! source of the control socket runs at that level.
 
-use soulshale_command::tree::{NodeId, Requirement};
+use soulshale_command::tree::{NodeId, Programs, Requirement};
 
 use super::CommandDispatcher;
 
@@ -67,6 +67,7 @@ pub fn block(d: &mut CommandDispatcher, entries: &[String]) {
         level: BLOCKED_LEVEL,
         permission: None,
         node_decides: false,
+        programs: Programs::default(),
     };
     let commands = commands(d);
     for entry in entries {
@@ -159,8 +160,11 @@ mod tests {
         .expect("default configuration");
         config.server.commands.bukkit_commands = true;
         config.server.debug.session_recording = true;
-        let mut d =
-            super::super::build_dispatcher(soulshale_command::limits::Limits::default(), &config);
+        let mut d = super::super::build_dispatcher(
+            soulshale_command::limits::Limits::default(),
+            &config,
+            &[],
+        );
         block(&mut d, blocked);
         d
     }

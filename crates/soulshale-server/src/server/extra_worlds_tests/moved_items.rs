@@ -22,11 +22,19 @@ enum Act {
     Nothing,
     /// Sets three stones.
     Replace,
+    /// Sets three stones besides the item of a dropper, as `setItem` of a Java plugin.
+    Add,
     Empty,
     Cancel,
 }
 
-const ACTS: [Act; 4] = [Act::Nothing, Act::Replace, Act::Empty, Act::Cancel];
+const ACTS: [Act; 5] = [
+    Act::Nothing,
+    Act::Replace,
+    Act::Add,
+    Act::Empty,
+    Act::Cancel,
+];
 const HOPPER: soulshale_base::BlockPos = soulshale_base::BlockPos::new(4, 200, 4);
 const DROPPER: soulshale_base::BlockPos = soulshale_base::BlockPos::new(8, 200, 4);
 
@@ -38,7 +46,7 @@ static READ: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 fn change() -> Result<Option<Vec<ItemStack>>> {
     Ok(match *ACT.lock().unwrap() {
         Act::Nothing | Act::Cancel => None,
-        Act::Replace => Some(vec![ItemStack::of("minecraft:stone", 3)?]),
+        Act::Replace | Act::Add => Some(vec![ItemStack::of("minecraft:stone", 3)?]),
         Act::Empty => Some(Vec::new()),
     })
 }
@@ -63,6 +71,9 @@ impl ConcurrentPlugin for Handlers {
             .handle(|_, _, e| {
                 if let Some(stacks) = change()? {
                     e.set_item(&handles(&stacks));
+                    if *ACT.lock().unwrap() == Act::Add {
+                        e.set_takes_own(false);
+                    }
                 }
                 e.set_cancelled(*ACT.lock().unwrap() == Act::Cancel);
                 Ok(())
@@ -143,7 +154,7 @@ fn a_moved_item_is_replaced_emptied_or_stays() {
         *ACT.lock().unwrap() = act;
         let seen = match act {
             Act::Nothing | Act::Cancel => 1,
-            Act::Replace => 3,
+            Act::Replace | Act::Add => 3,
             Act::Empty => 0,
         };
         READ.lock().unwrap().clear();
@@ -153,7 +164,7 @@ fn a_moved_item_is_replaced_emptied_or_stays() {
         // The hopper gives one item for whatever goes in, nothing when cancelled.
         let expected = match act {
             Act::Nothing => (4, Some((dirt, 1))),
-            Act::Replace => (4, Some((stone, 3))),
+            Act::Replace | Act::Add => (4, Some((stone, 3))),
             Act::Empty => (4, None),
             Act::Cancel => (5, None),
         };
@@ -171,11 +182,13 @@ fn a_moved_item_is_replaced_emptied_or_stays() {
             assert!(soulshale_game::block::dispense_from(w.level_mut(), DROPPER));
         });
         assert_eq!(*READ.lock().unwrap(), [seen], "{act:?}: dropper");
-        // The dropper keeps its item when another one goes in, as on Paper.
+        // The dropper gives one item as well, unless the plugin adds the stones to it.
         let expected = match act {
             Act::Nothing => (4, Some((dirt, 1))),
-            Act::Replace => (5, Some((stone, 3))),
-            Act::Empty | Act::Cancel => (5, None),
+            Act::Replace => (4, Some((stone, 3))),
+            Act::Add => (5, Some((stone, 3))),
+            Act::Empty => (4, None),
+            Act::Cancel => (5, None),
         };
         assert_eq!(held(&mut server, DROPPER), expected, "{act:?}: dropper");
     }
@@ -197,7 +210,7 @@ fn a_crafters_result_is_replaced_emptied_or_cancelled() {
         *ACT.lock().unwrap() = act;
         let (seen, expected) = match act {
             Act::Nothing => (4, Some(planks.clone())),
-            Act::Replace => (3, Some(Item::new(items::STONE.0, 3))),
+            Act::Replace | Act::Add => (3, Some(Item::new(items::STONE.0, 3))),
             Act::Empty => (0, Some(Item::EMPTY)),
             Act::Cancel => (4, None),
         };

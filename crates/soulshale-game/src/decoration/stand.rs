@@ -407,7 +407,7 @@ pub fn apply_nbt(ents: &mut Entities, id: EntityId, tag: &Compound) -> bool {
         );
     }
     full.insert("UUID", Tag::uuid(e.uuid()));
-    let Some(mut loaded) = crate::mob::nbt::load_mob(&full, 0) else {
+    let Some(mut loaded) = crate::mob::nbt::load_mob(&full, 0, &ents.limits) else {
         return false;
     };
     let (pos, rot, velocity) = (loaded.pos, loaded.rot, loaded.velocity);
@@ -824,7 +824,7 @@ fn death_event(ents: &mut Entities, env: &Env<'_>, id: EntityId, source: &Damage
             .and_then(|c| ents.store.get(c))
             .map_or(0, |c| c.uuid()),
         key: env.types.get(source.kind).id.clone(),
-        item: crate::hooks::items_snbt(std::iter::empty()),
+        item: crate::hooks::event_items(std::iter::empty()),
         to: crate::hooks::Place::at(e.pos()),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityDrops)
     };

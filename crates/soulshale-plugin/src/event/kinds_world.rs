@@ -103,7 +103,8 @@ impl EventKind for FurnaceExtract {
 }
 
 ///  A hopper, hopper minecart or dropper moves an item, since 1.72 also a crafter what it
-///  crafted, since 1.75 also a copper golem (`ItemMoveEvent`); cancellable.
+///  crafted, since 1.75 also a copper golem, since 1.102 also a jukebox that swaps its disc
+///  with the chest above (`ItemMoveEvent`); cancellable.
 #[derive(Debug)]
 pub enum InventoryMoveItem {}
 
@@ -440,6 +441,14 @@ impl EventKind for BlockExp {
 ///  Handlers write its blocks, block entities and entities at once: the
 ///  place to furnish a chunk that was generated now, as a task they schedule may run after
 ///  the chunk has unloaded again.
+///
+///  With `generated`, which comes once for a chunk, all chunks around it have placed
+///  their features: none writes into it any more. This is where a plugin corrects what
+///  features of neighbours put over the blocks of its populator
+///  (`gen_stage::AFTER_FEATURES`), biomes
+///  included. One exception, as in Vanilla: after a kill, a chunk beside it that was not
+///  on disk yet generates again and can still place ores in its stone. No chunk of an
+///  area (`worldgen.area_open`) fires it.
 #[derive(Debug)]
 pub enum ChunkLoad {}
 
@@ -729,6 +738,17 @@ impl EventKind for WorldUnloadFailed {
     type Event<'a> = WorldFailedEvent<'a>;
 }
 
+///  Since 1.90. A copy a plugin asked for with `worlds.snapshot` is complete, or failed
+///  (`WorldSnapshotEvent`). Not when the server
+///  stops meanwhile. Runs on the global owner.
+#[derive(Debug)]
+pub enum WorldSnapshotFinish {}
+
+impl EventKind for WorldSnapshotFinish {
+    const KIND: u32 = abi::events::event::WORLD_SNAPSHOT_FINISH;
+    type Event<'a> = WorldSnapshotEvent<'a>;
+}
+
 ///  Since 1.7. A raid is about to start (`RaidEvent`); cancellable.
 #[derive(Debug)]
 pub enum RaidTrigger {}
@@ -970,4 +990,96 @@ pub enum WhitelistChange {}
 impl EventKind for WhitelistChange {
     const KIND: u32 = abi::events::event::WHITELIST_CHANGE;
     type Event<'a> = WhitelistChangeEvent<'a>;
+}
+
+///  Since 1.96. The lines the console got (`ServerLogEvent`),
+///  in batches at most every 100 ms; not cancellable. Runs on no owner and in no tick,
+///  on a thread of the server that serves the plugins one after the other: handlers may
+///  wait, which holds up only the batches of all listeners. The bounds of a batch are
+///  1,000 lines and 256 KiB, a quarter of both only for warnings and errors; what does
+///  not fit is counted, and no thread that logs waits. A plugin gets no line it logged
+///  itself, from any thread, and none that was logged on the delivering thread while
+///  its handler ran. Lines the server logs on other threads because of what a handler
+///  did, and plugins that answer each other's lines, are held back only by the bounds:
+///  never log or run a command for each line. While every handler of a plugin rests
+///  (`Events::set_armed`) the plugin gets no batch.
+///  `Events::subscribe` answers
+///  `crate::status::ERROR` when the thread cannot start.
+#[derive(Debug)]
+pub enum ServerLog {}
+
+impl EventKind for ServerLog {
+    const KIND: u32 = abi::events::event::SERVER_LOG;
+    type Event<'a> = ServerLogEvent<'a>;
+}
+
+///  Since 1.97. A save plugins asked for with
+///  `Players::save_soon` is on disk
+///  (`PlayersSavedEvent`); not cancellable. Every
+///  plugin gets it, also for the calls of others. Runs on the global owner between the
+///  ticks, soon after the save was written. None comes for a save that failed, and
+///  none at the server's stop.
+#[derive(Debug)]
+pub enum PlayersSaved {}
+
+impl EventKind for PlayersSaved {
+    const KIND: u32 = abi::events::event::PLAYERS_SAVED;
+    type Event<'a> = PlayersSavedEvent<'a>;
+}
+
+///  Since 1.103. A ban was added, changed or lifted
+///  (`BanChangeEvent`), by a command,
+///  `server.access_set` or `server.access_write`. Not cancellable: the list has the
+///  change already. A player who is kicked for it gets `event::PLAYER_KICK` after it.
+///  None comes when a ban runs out (`expires` tells when), for a ban that says the same
+///  as before, for one lifted after its end, and none when the server reads its lists.
+///  Runs where the command or the call runs, read-only.
+#[derive(Debug)]
+pub enum BanChange {}
+
+impl EventKind for BanChange {
+    const KIND: u32 = abi::events::event::BAN_CHANGE;
+    type Event<'a> = BanChangeEvent<'a>;
+}
+
+///  Since 1.103. A lag or profile measurement ended
+///  (`ReportEvent`), whoever started it, also when it was
+///  stopped early; not cancellable. `server.report` has its report, except when a world
+///  unloaded just then: compare the numbers. The next one may start from the handler.
+///  None at the server's stop. Runs on the global owner.
+#[derive(Debug)]
+pub enum ReportFinish {}
+
+impl EventKind for ReportFinish {
+    const KIND: u32 = abi::events::event::REPORT_FINISH;
+    type Event<'a> = ReportEvent<'a>;
+}
+
+///  Since 1.104. A reload of the data packs ended
+///  (`ReloadFinishEvent`), whoever started it:
+///  after `RESOURCES_RELOADED` when the new data is in use, alone when the reload
+///  failed. Not cancellable. Runs on the global owner.
+#[derive(Debug)]
+pub enum ResourcesReloadFinish {}
+
+impl EventKind for ResourcesReloadFinish {
+    const KIND: u32 = abi::events::event::RESOURCES_RELOAD_FINISH;
+    type Event<'a> = ReloadFinishEvent<'a>;
+}
+
+///  Since 1.106. Payments with a number are on disk
+///  (`PaymentsSavedEvent`): the economy that keeps
+///  them said so with
+///  `Services::economy_payments_saved`.
+///  Not cancellable. Every plugin gets it, also for the payments of others, so look for
+///  your own numbers. Everything an economy told since the last tick comes as one event.
+///  Runs on the global owner between the ticks. None at the server's stop, and none from
+///  an economy that does not tell: ask `services.economy_payment` at the start for the
+///  payments you still wait for.
+#[derive(Debug)]
+pub enum EconomyPaymentsSaved {}
+
+impl EventKind for EconomyPaymentsSaved {
+    const KIND: u32 = abi::events::event::ECONOMY_PAYMENTS_SAVED;
+    type Event<'a> = PaymentsSavedEvent<'a>;
 }

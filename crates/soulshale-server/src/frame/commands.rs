@@ -67,8 +67,9 @@ impl CommandFrame for Frame {
         pos: Vec3,
         y_rot: f32,
         x_rot: f32,
+        relatives: i32,
     ) -> Option<Compound> {
-        let nbt = ServerWorld::take_entity(level, id, pos, y_rot, x_rot)?;
+        let nbt = ServerWorld::take_entity(level, id, pos, y_rot, x_rot, relatives)?;
         self.link_inventory(level);
         Some(nbt)
     }
@@ -166,13 +167,18 @@ impl CommandFrame for Frame {
     ) -> Option<Component> {
         let host = &self.global.plugin.plugins;
         let kick = |view: Option<&mut dyn soulshale_plugin_host::api::World>| {
-            crate::plugins::player_kick(host, (u32::from(world.0), view), player, reason, cause)
+            let at = (
+                u32::from(world.0),
+                soulshale_plugin_host::EventWorlds::Own(view),
+            );
+            crate::plugins::player_kick(host, at, player, reason, cause)
         };
         let Some(level) = level else {
             return kick(None);
         };
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
-        let mut view = hooks.command_view(level, self);
+        let call = crate::plugins::CommandCall::new(self, None);
+        let mut view = hooks.command_view(level, &call);
         kick(Some(&mut view))
     }
 
@@ -195,9 +201,10 @@ impl CommandFrame for Frame {
         &self,
         sender: u32,
         from: (&str, u64),
+        typed: bool,
         command: &'a str,
     ) -> Option<(Cow<'a, str>, bool)> {
-        crate::plugins::server_command(self, sender, from, command)
+        crate::plugins::server_command(self, sender, from, typed, command)
     }
 
     fn block_command<'a>(
@@ -255,19 +262,20 @@ impl CommandFrame for Frame {
 
     fn plugin_command(
         &self,
-        level: &mut Level,
-        world: WorldId,
+        env: &mut Env<'_>,
+        source: &CommandSource,
         command: u64,
-        sender: &soulshale_plugin_host::Sender,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
-    ) -> Option<i32> {
-        let hooks = crate::plugins::hooks_of_world(&self.global, world);
-        let mut view = hooks.command_view(level, self);
+    ) -> soulshale_plugin_host::CommandEnd {
+        let hooks = crate::plugins::hooks_of_world(&self.global, env.world);
+        let call = crate::plugins::CommandCall::new(self, Some((source, env.others)));
+        let mut view = hooks.command_view(env.level, &call);
+        let sender = source.plugin_sender();
         self.global
             .plugin
             .plugins
-            .execute_command(command, sender, input, args, Some(&mut view))
+            .execute_command(command, &sender, input, args, Some(&mut view))
     }
 
     fn has_permission(
@@ -425,6 +433,10 @@ impl CommandFrame for Frame {
         );
     }
 
+    fn settle_explosion(&self, level: &mut Level, dimension: &str) {
+        WorldSurvival::settle_explosion(level, &self.global, &self.shared(), dimension);
+    }
+
     fn hurt_player(
         &self,
         level: &mut Level,
@@ -513,6 +525,7 @@ impl WorldPorts for ServerWorld {
         world: WorldId,
         pos: Vec3,
         rotation: Option<(f32, f32)>,
+        relatives: i32,
         cause: Option<u32>,
     ) {
         let frame = Arc::clone(ServerWorld::frame(self));
@@ -524,7 +537,19 @@ impl WorldPorts for ServerWorld {
             world,
             pos,
             rotation,
+            relatives,
             cause,
         );
+    }
+
+    fn send_stack(
+        &mut self,
+        uuid: u128,
+        world: WorldId,
+        pos: Vec3,
+        rotation: (f32, f32),
+        relatives: i32,
+    ) -> bool {
+        ServerWorld::send_stack(self, uuid, world, pos, rotation, relatives)
     }
 }

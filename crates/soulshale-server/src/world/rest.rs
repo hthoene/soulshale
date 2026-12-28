@@ -43,6 +43,7 @@ impl ServerWorld {
         // The overworld runs the functions, the shared clocks and the custom spawners.
         self.id != WorldId(0)
             && !self.occupied()
+            && self.plugin_tickets.requests.is_empty()
             && self.departures.is_empty()
             && self.portal_tickets.is_empty()
             && self.pearl_tickets.is_empty()

@@ -94,5 +94,13 @@ fn spawn_due(level: &mut Level, chunk: ChunkPos) {
         return;
     }
     let spawner = Arc::clone(&spawns.spawner);
+    let mobs = |level: &Level| {
+        let sections = level.entities.store.sections();
+        sections.in_chunk(chunk.x, chunk.z).count()
+    };
+    let before = mobs(level);
     spawner.spawn(level, chunk);
+    if mobs(level) > before {
+        level.chunks.note_generated_mobs(chunk);
+    }
 }

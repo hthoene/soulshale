@@ -4,7 +4,12 @@ use soulshale_protocol::text::Component;
 
 /// The connection must be closed with this reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Kick(pub Box<Component>);
+pub struct Kick {
+    pub reason: Box<Component>,
+    /// The cause plugins hear before the player leaves (`crate::hooks::codes::kick_cause`);
+    /// `None` when they hear nothing, or heard of the kick already.
+    pub cause: Option<u32>,
+}
 
 /// Per-connection movement state.
 #[derive(Clone, Debug)]
@@ -66,7 +71,7 @@ pub struct Movement {
     /// travel ([`Self::take_stuck`]).
     pub stuck: Vec3,
     /// The warnings the player's packets cause (Vanilla logs every one).
-    pub(crate) warnings: soulshale_base::log_limit::LogLimit,
+    pub warnings: soulshale_base::log_limit::LogLimit,
     /// Move packets the client may still send in real time (`movement.too-fast-lag-compensation`):
     /// one per 50 ms since `lag_clock`, at most [`LAG_BURST_PACKETS`].
     pub(crate) lag_allowance: u32,

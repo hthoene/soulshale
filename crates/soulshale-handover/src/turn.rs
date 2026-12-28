@@ -95,6 +95,17 @@ impl Request {
     }
 }
 
+impl Frame {
+    /// Whether the thread `me`, which has the frame free, lends it to `request` at its next turn.
+    /// Never to a request of its own: a call handed to it waits inside that request's wait
+    /// (`lend`, help).
+    pub(super) fn may_lend(&self, request: &Request, me: &Arc<Doorbell>) -> bool {
+        self.serves(request)
+            && !request.covered.load(Ordering::Acquire)
+            && !Arc::ptr_eq(&request.caller, me)
+    }
+}
+
 impl Core {
     /// Nanoseconds since the slot was made.
     pub(super) fn clock(&self) -> u64 {
@@ -122,8 +133,7 @@ impl Core {
     }
 
     /// Takes the request `frame` serves next off the queue: the oldest, inside a tick first
-    /// those others wait for, then those only a whole world can serve. Never one of the thread
-    /// `me` itself: a call handed to it waits inside that request's wait (`lend`, help).
+    /// those others wait for, then those only a whole world can serve.
     fn next_turn(&self, frame: &Frame, me: &Arc<Doorbell>, point: Point) -> Option<Arc<Request>> {
         let mut state = lock(&self.state);
         let now = self.clock();
@@ -132,9 +142,7 @@ impl Core {
             .iter()
             .enumerate()
             .filter(|(_, r)| {
-                frame.serves(r)
-                    && !r.covered.load(Ordering::Acquire)
-                    && !Arc::ptr_eq(&r.caller, me)
+                frame.may_lend(r, me)
                     && (point != Point::Tick || state.rests.ready_at(r, now) <= now)
             })
             .map(|(at, r)| {

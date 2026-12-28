@@ -169,8 +169,9 @@ impl EventKind for PlayerItemConsume {
     type Event<'a> = PlayerItemEvent<'a>;
 }
 
-///  A player is about to be kicked (`KickEvent`); cancellable (not for protocol
-///  errors and shutdown).
+///  A player is about to be kicked (`KickEvent`); cancellable
+///  (not every `kick_cause`). Not for packets that cannot be read, too
+///  many packets, a silent connection and shutdown.
 #[derive(Debug)]
 pub enum PlayerKick {}
 
@@ -550,8 +551,12 @@ impl EventKind for PlayerRecipeBookSettings {
     type Event<'a> = RecipeBookSettingsEvent<'a>;
 }
 
-///  Since 1.3. A player's connection closed after it joined
-///  (`ConnectionCloseEvent`), after `PLAYER_LEAVE`.
+///  Since 1.3. A player's connection closed
+///  (`ConnectionCloseEvent`), after `PLAYER_LEAVE`
+///  for a player who joined. Since 1.98 also for a login that passed `PLAYER_PRE_LOGIN`
+///  and ended before the player joined: the client went away, or the server or a plugin
+///  refused it. Once per login, on the global owner. Not for a login refused in
+///  `PLAYER_PRE_LOGIN` itself, and not when the server stops.
 #[derive(Debug)]
 pub enum PlayerConnectionClose {}
 
@@ -1182,6 +1187,24 @@ impl EventKind for ExplosionBlocks {
     type Event<'a> = ExplosionBlocksEvent<'a>;
 }
 
+///  Since 1.99. The entities of a world that are in another block than at the last tick
+///  (`EntitiesMovedEvent`); batched, not
+///  cancellable, at most once per tick, after the entities and block entities ticked.
+///  Mobs, items, vehicles, projectiles and every other kind, whatever moved them: also a
+///  piston, a vehicle they ride or a teleport inside the world.
+///
+///  Not for players (`PLAYERS_MOVED`, `PLAYERS_CARRIED`), and not for who comes or goes:
+///  spawns, removals, loaded and unloaded chunks and changes of world
+///  (`ENTITY_WORLD_CHANGE`). A new entity is compared with the block it was added in. The
+///  first tick after the first handler came, or after a rest, only notes the blocks.
+#[derive(Debug)]
+pub enum EntitiesMoved {}
+
+impl EventKind for EntitiesMoved {
+    const KIND: u32 = abi::events::event::ENTITIES_MOVED;
+    type Event<'a> = EntitiesMovedEvent<'a>;
+}
+
 ///  A projectile is launched (`ProjectileLaunchEvent`); cancellable: it is removed.
 #[derive(Debug)]
 pub enum ProjectileLaunch {}
@@ -1346,7 +1369,8 @@ impl EventKind for PlayerPickupAttempt {
 ///  list after the entities ticked
 ///  (`PlayersCarriedEvent`): everybody who rode
 ///  at the start or the end of the tick, minecarts included, and is not where the
-///  tick's packets left it (`PLAYERS_MOVED`). To refuse the steps of a steered vehicle,
+///  tick's packets left it (`PLAYERS_MOVED`), and whom the teleport of its vehicle
+///  took along since the last list. To refuse the steps of a steered vehicle,
 ///  use `VEHICLE_STEER`.
 #[derive(Debug)]
 pub enum PlayersCarried {}

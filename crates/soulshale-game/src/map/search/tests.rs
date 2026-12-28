@@ -95,7 +95,7 @@ pub(crate) fn world(in_background: bool) -> Level {
     let (terrain, loot) = vanilla().clone();
     let data = (*soulshale_gamedata::test_support::vanilla_data()).clone();
     level.set_game_data(Some(Arc::new(GameData { loot, ..data })));
-    level.set_maps(Arc::new(Maps::new(Box::new(|_| None))));
+    level.set_maps(Arc::new(Maps::new(Box::new(()))));
     level.generation = Some(Generation {
         shared: terrain,
         dimension: "minecraft:overworld".to_owned(),

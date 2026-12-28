@@ -48,10 +48,11 @@ impl Session {
                     "minecraft:world_clock" => self.world_clocks = names,
                     "minecraft:banner_pattern" => self.banner_patterns = names,
                     "minecraft:chat_type" => {
-                        self.raw_chat_type = names
-                            .iter()
-                            .position(|n| n == soulshale_protocol::chat::RAW_CHAT_TYPE)
-                            .and_then(|i| i32::try_from(i).ok());
+                        use soulshale_protocol::chat::{FRAMED_CHAT_TYPE, RAW_CHAT_TYPE};
+                        self.added_chat_types = [RAW_CHAT_TYPE, FRAMED_CHAT_TYPE].map(|name| {
+                            let at = names.iter().position(|n| n == name)?;
+                            i32::try_from(at).ok()
+                        });
                     }
                     "minecraft:dialog" => {
                         self.dialogs = r
@@ -135,16 +136,31 @@ impl Session {
         self.enchantments = self.enchantments.with_tags(tags);
     }
 
-    /// `player_chat`: `<sender> content`, or the content alone with the raw chat type.
+    /// `player_chat`: the unsigned content if there is one, else the signed text.
     pub(super) fn java_player_chat(&mut self, c: &pcb::PlayerChat) {
         let content = c
             .unsigned_content
             .as_ref()
             .map_or_else(|| c.content.clone(), |u| self.text(u));
-        let line = if Some(c.chat_type.chat_type) == self.raw_chat_type {
-            content
+        self.java_chat_line(&c.chat_type, &content);
+    }
+
+    /// A chat message: `<sender> content`, the content alone with the raw chat type, or with what
+    /// plugins added around it with the framed one.
+    pub(super) fn java_chat_line(
+        &mut self,
+        bound: &soulshale_protocol::chat::ChatTypeBound,
+        content: &str,
+    ) {
+        let [raw, framed] = self.added_chat_types;
+        let line = if Some(bound.chat_type) == raw {
+            content.to_owned()
+        } else if Some(bound.chat_type) == framed {
+            let after = bound.target_name.as_ref().map(|t| self.text(t));
+            let before = self.text(&bound.name);
+            format!("{before}§r{content}§r{}", after.unwrap_or_default())
         } else {
-            format!("<{}§r> {content}", self.text(&c.chat_type.name))
+            format!("<{}§r> {content}", self.text(&bound.name))
         };
         self.send(crate::packets::id::TEXT, &crate::packets::text_raw(&line));
     }

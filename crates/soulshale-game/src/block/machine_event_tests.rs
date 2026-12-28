@@ -76,11 +76,14 @@ fn brewed(on: fn(&mut Level, &mut Event)) -> Vec<ItemStack> {
     slots(&level)
 }
 
+fn gold(n: i32) -> ItemStack {
+    ItemStack::new(items::GOLD_INGOT.0, n)
+}
+
 #[test]
 fn a_brew_goes_on_with_what_its_handler_left() {
     let warts = |n| ItemStack::new(items::NETHER_WART.0, n);
     let sword = ItemStack::new(items::IRON_SWORD.0, 1);
-    let gold = |n| ItemStack::new(items::GOLD_INGOT.0, n);
 
     let normal = brewed(|_, _| {});
     assert!(normal[0].item == items::POTION.0 && normal[0] != water());
@@ -91,7 +94,7 @@ fn a_brew_goes_on_with_what_its_handler_left() {
     assert_eq!(cancelled[3], warts(2));
 
     let changed = brewed(|_, ev| {
-        ev.item_out = Some("[{id:\"minecraft:gold_ingot\",count:3},{},{}]".to_owned());
+        ev.item_out = Some(vec![gold(3), ItemStack::EMPTY, ItemStack::EMPTY]);
     });
     assert_eq!(changed[..2], [gold(3), ItemStack::EMPTY]);
     assert_eq!(changed[3], warts(1));
@@ -257,7 +260,7 @@ fn a_crafter_without_its_ingredients_does_not_craft() {
     let set = crafted(|level, ev| {
         put(level, 0, ItemStack::EMPTY);
         let planks = ItemStack::new(items::OAK_PLANKS.0, 9);
-        ev.item_out = Some(crate::hooks::item_snbt(&planks));
+        ev.item_out = Some(vec![planks]);
     });
     assert_eq!(set, (ItemStack::EMPTY, 0));
     // Something else in their place stays whole.
@@ -303,16 +306,16 @@ fn a_crafter_asks_before_its_result_goes_into_a_container() {
     let whole = ejected(Move, true, |_, ev| {
         assert_eq!(ev.value, 1, "the crafter pushes");
         let planks = ItemStack::new(items::OAK_PLANKS.0, 4);
-        assert_eq!(ev.stack, Some(planks));
+        assert_eq!(ev.item, crate::hooks::EventItems::One(planks));
     });
     assert_eq!(whole, (4, 4, 0));
     // Cancelled it drops, as on Paper; another stack or none takes its place.
     assert_eq!(ejected(Move, true, |_, ev| ev.cancelled = true), (4, 0, 4));
     let changed = ejected(Move, true, |_, ev| {
-        ev.stack = Some(ItemStack::new(items::STONE.0, 2));
+        ev.item_out = Some(vec![ItemStack::new(items::STONE.0, 2)]);
     });
     assert_eq!(changed, (4, 2, 0));
-    let emptied = ejected(Move, true, |_, ev| ev.stack = Some(ItemStack::EMPTY));
+    let emptied = ejected(Move, true, |_, ev| ev.item_out = Some(Vec::new()));
     assert_eq!(emptied, (4, 0, 0));
     // Without the container the result drops.
     let gone = ejected(Move, true, |level, _| {

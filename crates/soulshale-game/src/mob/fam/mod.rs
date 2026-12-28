@@ -473,8 +473,8 @@ pub trait FamilyHooks {
     fn look_control(_t: &mut Tick<'_, '_>) -> bool {
         false
     }
-    /// The end of `baseTick` (`WaterAnimal.handleAirSupply`).
-    fn after_base_tick(_t: &mut Tick<'_, '_>) {}
+    /// The end of `baseTick` (`WaterAnimal.handleAirSupply`); `pre_air` is the air before it.
+    fn after_base_tick(_t: &mut Tick<'_, '_>, _pre_air: i32) {}
     /// `thunderHit`: `true` when the kind handles the lightning strike itself.
     fn thunder_hit(_h: &mut Hurt<'_, '_>) -> bool {
         false
@@ -912,8 +912,8 @@ pub fn move_control(t: &mut Tick<'_, '_>) -> bool {
 pub fn look_control(t: &mut Tick<'_, '_>) -> bool {
     by_family!(t.mob_ref().kind, false, look_control(t))
 }
-pub fn after_base_tick(t: &mut Tick<'_, '_>) {
-    by_family!(t.mob_ref().kind, (), after_base_tick(t));
+pub fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
+    by_family!(t.mob_ref().kind, (), after_base_tick(t, pre_air));
 }
 pub fn thunder_hit(h: &mut Hurt<'_, '_>, kind: Kind) -> bool {
     by_family!(kind, false, thunder_hit(h))

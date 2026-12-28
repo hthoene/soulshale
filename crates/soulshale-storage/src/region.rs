@@ -70,6 +70,8 @@ pub struct RegionFile {
     /// External files of chunks stored in the region file again (or deleted), removed once
     /// the header no longer points to them (ordered writes).
     stale_external: Vec<ChunkPos>,
+    /// Whether records that cannot be read are copied aside ([`crate::unreadable::keep_raw`]).
+    keeps_damaged: bool,
 }
 
 /// A read of [`RegionFile::read_many`].
@@ -160,6 +162,7 @@ impl RegionFile {
             ordered: false,
             header_dirty: false,
             stale_external: Vec::new(),
+            keeps_damaged: true,
         };
         let len = region.file.metadata()?.len() as usize;
         if len < HEADER_SECTORS * SECTOR {
@@ -238,6 +241,24 @@ impl RegionFile {
 
     fn external_path(&self, pos: ChunkPos) -> PathBuf {
         self.dir.join(format!("c.{}.{}.mcc", pos.x, pos.z))
+    }
+
+    /// Copies no record aside that cannot be read: the file is a copy itself.
+    pub(crate) fn keep_no_damaged(&mut self) {
+        self.keeps_damaged = false;
+    }
+
+    /// The compression of the chunk at `pos` when its data lies in a file of its own
+    /// (`c.<x>.<z>.mcc`), as for a chunk too large for the region file.
+    pub(crate) fn external_compression(&self, pos: ChunkPos) -> io::Result<Option<u8>> {
+        let sector = (self.offsets[slot(pos)] >> 8) as usize;
+        if sector == 0 {
+            return Ok(None);
+        }
+        let mut id = [0];
+        let at = sector.saturating_mul(SECTOR).saturating_add(4);
+        fs::read_exact_at(&self.file, &mut id, at as u64)?;
+        Ok((id[0] & EXTERNAL != 0).then_some(id[0] & !EXTERNAL))
     }
 
     /// Whether a chunk is stored, without reading it.
@@ -355,7 +376,7 @@ impl RegionFile {
                         let pos = chunk_at(region, slot);
                         let sectors = &buffer[at..at.saturating_add(count.saturating_mul(SECTOR))];
                         let record = self.parse(pos, sectors, count).map(Some);
-                        if record.is_err() && !ahead {
+                        if record.is_err() && !ahead && self.keeps_damaged {
                             crate::unreadable::keep_raw(&self.dir, pos, sectors);
                         }
                         record

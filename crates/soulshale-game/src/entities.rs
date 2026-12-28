@@ -30,6 +30,7 @@ pub use crate::state::entities::{
     Entities, EntityExtra, FallingBlockData, KnotData, PrimedTntData,
 };
 use crate::state::hooks::EntityHooks;
+pub use crate::state::motion::SupportingBlock;
 
 impl KnotData {
     /// A new knot on the fence at `pos`.
@@ -58,6 +59,7 @@ impl FallingBlockData {
             fall_distance: 0.0,
             water_touched: false,
             stuck: soulshale_base::Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
             seed,
             block_data: crate::state::cut::Tracked::new(None),
         }
@@ -363,8 +365,11 @@ impl Entities {
         uuid: u128,
         pos: Vec3,
         rot: Rotation,
-        data: PlayerData,
+        mut data: PlayerData,
     ) -> EntityId {
+        let survival = &mut data.survival;
+        survival.effects.modifiers.set_limits(&self.limits);
+        survival.health = survival.health.min(survival.max_health());
         let mut new = NewEntity::new(ids::PLAYER, network_id, uuid, pos);
         new.rot = rot;
         new.flags.set(
@@ -473,6 +478,11 @@ impl Entities {
         self.player(id).map(|p| &p.survival.effects)
     }
 
+    /// Whether a living entity has active effects.
+    pub fn has_effects(&self, id: EntityId) -> bool {
+        self.effects(id).is_some_and(|e| !e.is_empty())
+    }
+
     /// The mob data of an entity.
     #[inline]
     pub fn mob(&self, id: EntityId) -> Option<&MobData> {
@@ -520,6 +530,16 @@ impl Entities {
             .get(&network_id)
             .copied()
             .filter(|&id| self.store.contains(id))
+    }
+
+    /// The entity of the world with a network id, whatever it is: those [`Self::by_network_id`]
+    /// does not know (items, arrows, experience orbs) are looked through one by one.
+    pub fn any_by_network_id(&self, network_id: i32) -> Option<EntityId> {
+        self.by_network_id(network_id).or_else(|| {
+            let mut all = self.store.ids().filter_map(|id| self.store.get(id));
+            all.find(|e| e.network_id().0 == network_id && !self.unadded.contains(&e.id()))
+                .map(|e| e.id())
+        })
     }
 
     /// The area effect cloud data of an entity.
@@ -593,6 +613,14 @@ impl Entities {
             kinds.tags.remove(&id);
         } else {
             kinds.tags.insert(id, tags);
+        }
+        self.tags_changed(id);
+    }
+
+    /// The commands of the other worlds see a player's tags in its presence.
+    fn tags_changed(&self, id: EntityId) {
+        if let Some(player) = self.player(id) {
+            player.connection.presence.set_tags(self.tags_of(id));
         }
     }
 
@@ -702,6 +730,7 @@ impl Entities {
             return false;
         }
         tags.push(tag.to_owned());
+        self.tags_changed(id);
         true
     }
 
@@ -718,6 +747,9 @@ impl Entities {
         let removed = tags.len() != before;
         if tags.is_empty() {
             kinds.tags.remove(&id);
+        }
+        if removed {
+            self.tags_changed(id);
         }
         removed
     }

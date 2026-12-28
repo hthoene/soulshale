@@ -233,8 +233,8 @@ impl FamilyHooks for Hooks {
     fn look_control(t: &mut Tick<'_, '_>) -> bool {
         by_kind!(t.mob_ref().kind, look_control(t))
     }
-    fn after_base_tick(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, after_base_tick(t));
+    fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
+        by_kind!(t.mob_ref().kind, after_base_tick(t, pre_air));
     }
     fn thunder_hit(h: &mut Hurt<'_, '_>) -> bool {
         by_kind!(

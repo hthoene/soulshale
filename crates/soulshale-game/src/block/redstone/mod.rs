@@ -4,13 +4,15 @@
 //!
 //! Behaviours are plain functions in the table of [`super::Behaviours`]; signals go through the
 //! level's `SignalGetter` ([`crate::level::signal`]). Update order, scheduled tick priorities and
-//! the level random calls follow Vanilla 26.3 exactly, including its redundant updates. Redstone
-//! experiments (`redstone_experiments`) are off by default in 26.3, so only the default wire
-//! evaluator exists.
+//! the level random calls follow Vanilla 26.4.1 exactly, including its redundant updates. Wire
+//! uses the default evaluator ([`wire`]); worlds with the `redstone_experiments` experiment use
+//! the experimental one ([`experimental`]), whose order follows the orientation their neighbour
+//! updates carry.
 
 pub mod alternate_current;
 mod components;
 mod diode;
+pub(crate) mod experimental;
 mod torch;
 pub(crate) mod wire;
 

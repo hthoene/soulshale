@@ -578,7 +578,13 @@ fn brush_hit(
 ) -> Option<(soulshale_base::BlockPos, soulshale_base::Direction)> {
     // `blockInteractionRange()`: the attribute (creative players have its +0.5 modifier).
     let range = level.entities.player(player).map_or(4.5, |p| {
-        crate::player::play::interaction_ranges(level.game_data(), &p.inventory, p.game_mode).0
+        crate::player::play::interaction_ranges(
+            level.game_data(),
+            &p.survival.effects.modifiers,
+            &p.inventory,
+            p.game_mode,
+        )
+        .0
     });
     let e = level.entities.store.get(player)?;
     let info = e.kind().info();

@@ -85,7 +85,8 @@ pub struct Brain {
     /// The status of each node, apart from the nodes: the scans over all behaviours of a tick
     /// read one small array instead of one cache line per node (#592).
     pub(crate) status: Vec<Status>,
-    /// `availableBehaviorsByPriority`: `(priority, activity, node)` sorted by priority.
+    /// `availableBehaviorsByPriority`: `(priority, activity, node)` in the order
+    /// Vanilla visits them.
     pub(crate) by_priority: Vec<(i32, Activity, u16)>,
     pub(crate) activities: Vec<ActivityData>,
     pub(crate) core: u32,

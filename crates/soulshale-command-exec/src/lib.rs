@@ -14,6 +14,7 @@ pub mod border_cmd;
 pub mod bossbar_cmd;
 mod changed;
 pub mod chat_cmd;
+mod clone_away;
 pub mod compute_cmd;
 pub mod data;
 pub mod data_cmd;
@@ -25,21 +26,23 @@ pub mod execute;
 pub mod functions;
 pub mod game_mode;
 pub mod gametest;
+pub mod handover;
 pub mod items;
 pub mod locate;
 pub mod loot_cmd;
-pub mod nbt_json;
 pub mod nbt_ops;
 mod others;
 pub mod pack_cmd;
 pub mod particle;
 pub mod player_data;
 pub mod prepared;
+pub mod pushed;
 pub mod schedule;
 pub mod scores;
 pub mod select;
 pub mod slot_source;
 pub mod suggest;
+mod summon_load;
 pub use suggest::answer_suggestions;
 pub mod soulshale_help;
 pub mod sound;
@@ -54,6 +57,7 @@ pub mod world_cmd;
 
 pub mod bossbars;
 pub mod command_state;
+pub mod pack_problems;
 pub mod packs;
 pub mod plugin_recipes;
 pub mod scoreboard;
@@ -80,8 +84,8 @@ pub use data::{apply_entity_nbt, entity_nbt};
 pub use entities_cmd::{dismount, hurt_any, kill_any, mount, mount_refusal};
 pub use exec::permission_event;
 pub use execute::{SPAWN_CANCELLED, spawn_prepared, summon_for};
-pub use locate::{plugin_locate, plugin_locate_biome_in};
-pub use others::{LevelRead, LevelSlots, OtherLevels};
+pub use locate::{plugin_locate, plugin_locate_biome_in, plugin_locate_in};
+pub use others::{LeftLevels, LevelRead, LevelSlots, OtherLevels};
 pub use particle::particle;
 pub use player_data::add_experience;
 pub use select::{find_uuid, local as local_target};
@@ -136,11 +140,12 @@ impl Systems {
 /// The command tree of the server: built once, shared by all worlds.
 pub type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits and commands; [`block`] follows once the
-/// plugins' commands are in it.
+/// Builds the dispatcher with the configured limits and commands and those of the experiments in
+/// `features` (the world's feature flags); [`block`] follows once the plugins' commands are in it.
 pub fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
     config: &soulshale_config::Config,
+    features: &[String],
 ) -> CommandDispatcher {
     let mut dispatcher = CommandDispatcher::new();
     dispatcher.set_limits(limits);
@@ -148,6 +153,9 @@ pub fn build_dispatcher(
     let options = crate::syntax::ServerCommands {
         bukkit: server.commands.bukkit_commands,
         session: server.debug.session_recording,
+        minecart_improvements: features
+            .iter()
+            .any(|f| f == "minecraft:minecart_improvements"),
     };
     crate::syntax::register_server(&mut dispatcher, options);
     dispatcher
@@ -253,11 +261,7 @@ impl Env<'_> {
         let Some(mut level) = self.others.level(world.index()) else {
             return f(self);
         };
-        let left = others::LeftLevels {
-            left: self.world,
-            level: std::cell::RefCell::new(&mut *self.level),
-            rest: self.others,
-        };
+        let left = LeftLevels::new(self.world, &mut *self.level, self.others);
         let mut env = Env {
             level: &mut level,
             global: self.global,
@@ -386,10 +390,13 @@ pub fn load_game_systems(
         .systems
         .game
         .set_advancement_roots(packs.iter().flat_map(|p| p.layers.clone()).collect());
-    global
-        .systems
-        .game
-        .set_functions(functions::load(global, frame, packs, None, None, None));
+    global.systems.game.set_functions(functions::load(
+        global,
+        frame,
+        packs,
+        (None, None, None),
+        &mut functions::Omissions::default(),
+    ));
     global.systems.game.load(&global.world.level);
 }
 
@@ -700,7 +707,9 @@ fn command_failed(
 ) {
     use crate::UnknownCommand as Message;
     let kind = soulshale_abi::events::event::UNKNOWN_COMMAND;
-    if !source.frame.wants_event(kind) || !unknown() {
+    // The event has no form for a program: without a player it means the console.
+    let program = matches!(source.kind, SourceKind::Program(_));
+    if program || !source.frame.wants_event(kind) || !unknown() {
         send_error(source, global, error, command);
         return;
     }
@@ -719,11 +728,12 @@ fn command_failed(
 }
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` for a command of the console
-/// or RCON: the command line that runs and whether a sandboxed plugin put it there, `None` when
-/// a plugin cancelled it.
+/// or RCON: the command line that runs (borrowed unless a handler set one) and whether a sandboxed
+/// plugin put it there, `None` when a plugin cancelled it.
 fn server_command_event<'a>(
     frame: &dyn crate::CommandFrame,
     kind: &SourceKind,
+    attended: bool,
     command: &'a str,
 ) -> Option<(std::borrow::Cow<'a, str>, bool)> {
     use soulshale_abi::events::command_sender;
@@ -732,7 +742,8 @@ fn server_command_event<'a>(
         SourceKind::Rcon(out) => (command_sender::RCON, out.address(), out.id()),
         _ => return Some((std::borrow::Cow::Borrowed(command), false)),
     };
-    frame.server_command(sender, (address, answer), command)
+    let typed = kind.typed(attended);
+    frame.server_command(sender, (address, answer), typed, command)
 }
 
 /// `handleMessageDecodeFailure`: logged and shown to the sender in red.
@@ -877,6 +888,9 @@ pub fn finish_player_command(
             .and_then(|player| command_spam(player, global, uuid));
     }
     let mut source = player_source(&level.entities, global, frame, id, world)?;
+    source.sandboxed = level
+        .hooks()
+        .is_some_and(|hooks| hooks.sent_by_sandboxed(uuid, &ready.command));
     let commands = global.systems.commands();
     let replaced = decision.text.map(|t| match t {
         soulshale_plugin_host::NewText::Plain(s) | soulshale_plugin_host::NewText::Json(s) => s,
@@ -885,13 +899,14 @@ pub fn finish_player_command(
     // original's signatures), so what is logged is what runs.
     let (command, signed_arguments) = match replaced {
         Some(text) if text != ready.command => {
-            source.sandboxed = decision.sandboxed;
+            source.sandboxed |= decision.sandboxed;
             (text, SignedArguments::new())
         }
         _ => (ready.command, ready.signed),
     };
     let parse = commands.parse(&command, &source);
     log::info!(
+        target: soulshale_plugin_host::server_log::COMMAND_TARGET,
         "{} issued server command: /{}",
         ready.name,
         logged_command(&command)
@@ -1252,10 +1267,14 @@ fn run_server_command_at(
         return;
     }
     let mut fired = None;
-    world.idle(&mut |frame| fired = Some(server_command_event(frame, &kind, command)));
+    world.idle(&mut |frame| {
+        fired = Some(server_command_event(frame, &kind, by.attended, command));
+    });
     let Some((command, replaced)) = fired.flatten() else {
         return;
     };
+    // Nobody typed a line that a handler set.
+    let attended = by.attended && matches!(command, std::borrow::Cow::Borrowed(_));
     let command = command.as_ref();
     let level = match &kind {
         SourceKind::Rcon(out) => out.level(),
@@ -1270,7 +1289,7 @@ fn run_server_command_at(
         (0.0, 0.0),
         None,
     );
-    source.attended = by.attended;
+    source.attended = attended;
     source.sandboxed = by.sandboxed || replaced;
     source.feedback = feedback;
     if let Some(out) = &source.feedback {

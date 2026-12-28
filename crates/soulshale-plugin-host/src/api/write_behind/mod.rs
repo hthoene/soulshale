@@ -22,6 +22,7 @@ pub mod edits;
 mod gone;
 pub mod keep;
 pub mod overlay;
+mod places;
 mod refused;
 mod used;
 mod worn;
@@ -102,7 +103,7 @@ impl Write {
 
     /// Whose slots it changes; `None` when it changes none.
     fn slots_of(&self) -> Option<SlotsOf> {
-        let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(..) | Aspect::HolderSlot(..));
+        let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(_));
         SlotsOf::of(&self.subject).filter(|_| self.guard.iter().any(slot))
     }
 }
@@ -164,6 +165,8 @@ pub struct WriteBehind {
     pending: AtomicBool,
     /// The world's flag of due apply points, set with each queued write.
     due: Arc<AtomicBool>,
+    /// Whether [`Self::apply`] runs.
+    applying: AtomicBool,
     queue: CheckedMutex<PluginWrites>,
 }
 
@@ -173,6 +176,7 @@ impl WriteBehind {
         WriteBehind {
             pending: AtomicBool::new(false),
             due,
+            applying: AtomicBool::new(false),
             queue: CheckedMutex::new("the plugin writes of a world", PluginWrites::default()),
         }
     }
@@ -292,7 +296,10 @@ impl WriteBehind {
                 seq: 0,
                 subject,
                 caller: crate::context::calling_callback().map(Caller::queued),
-                sandboxed: super::runs_sandboxed(),
+                sandboxed: super::runs_sandboxed()
+                    || crate::context::calling_plugin()
+                        .and_then(crate::Inner::resolve)
+                        .is_some_and(|(_, plugin)| super::passes_limits_on(&plugin)),
                 call,
                 take,
                 guard,
@@ -317,12 +324,23 @@ impl WriteBehind {
         world: &dyn World,
         subject: Subject,
         call: &'static str,
-        (take, seen, write): Queued,
+        (mut take, seen, write): Queued,
     ) -> super::Result<()> {
         if self.removed_already(take.as_ref()) {
             return Ok(());
         }
         edits::check(world, &seen)?;
+        let mut seen: Vec<_> = (seen.into_iter())
+            .map(|(aspect, value)| (aspect.resolved(world), value))
+            .collect();
+        // A slot the open menu has itself may be one the game fills (a result): no guard. Nor
+        // where the view cannot read what the menu holds.
+        if ["inventories::set_menu_slot", "inventories::set_menu_cursor"].contains(&call_name(call))
+            && (matches!(seen.first(), Some((Aspect::Slot(slot), _)) if slot.is_menus_own())
+                || take.as_ref().is_some_and(|t| world.stamp(t).is_none()))
+        {
+            (take, seen) = (None, Vec::new());
+        }
         let mut unchanged = !seen.is_empty();
         let mut guard = Vec::with_capacity(seen.len());
         for (aspect, value) in &seen {
@@ -360,13 +378,15 @@ impl WriteBehind {
         let take = match take {
             Some(take) if !self.is_draft(&subject) => {
                 // Without a stamp a queued write before it took over the subject.
-                let first = !self.changed(&take.aspect()) || gone::removal_waits(self, &take);
+                let first = !self.changed(&take.aspect().resolved(world))
+                    || gone::removal_waits(self, &take);
                 let stamp = first
                     .then(|| world.stamp(&take).ok_or_else(super::Error::wrong_owner))
                     .transpose()?;
                 if let Some(slots) = take.slots() {
                     if seen.is_empty() {
                         let base = |a: Aspect| {
+                            let a = a.resolved(world);
                             let now = overlay::aspect_stamp(world, &a);
                             (a, now)
                         };
@@ -441,7 +461,14 @@ impl WriteBehind {
     /// point with the whole world. So do the writes to `held`, an entity the step still holds
     /// out of the world (the player whose packets are handled), and every write after them.
     pub fn apply(&self, world: &mut dyn World, whole: bool, held: Option<u128>) {
+        let outer = self.applying.swap(true, Ordering::Relaxed);
         self.apply_for(world, whole, held, None);
+        self.applying.store(outer, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::apply`] runs: what it applies fired the event of the caller.
+    pub fn is_applying(&self) -> bool {
+        self.applying.load(Ordering::Relaxed)
     }
 
     /// Applies the queued writes on the view of an event that lends the inventory of `player`,
@@ -599,9 +626,14 @@ impl WriteBehind {
                     waiting.push(write);
                 }
                 // On Paper a write to an entity that is gone changes only the object the plugin holds.
-                Err(e) if e.code == abi::status::NOT_FOUND && gone(&*world, &write.subject) => {
+                // So does a mount whose vehicle is gone.
+                Err(e)
+                    if e.code == abi::status::NOT_FOUND
+                        && (gone(&*world, &write.subject)
+                            || call_name(write.call) == "entities::mount") =>
+                {
                     log::debug!(
-                        "Plugin {}: the entity of a write made in an event is gone; the write was \
+                        "Plugin {}: an entity of a write made in an event is gone; the write was \
                          dropped",
                         plugin_name(write.plugin())
                     );
@@ -734,7 +766,7 @@ fn game_changed<'a>(
             || (!written.contains(aspect)
                 && base.is_some()
                 && match overlay::aspect_stamp(world, aspect) {
-                    None => matches!(aspect, Aspect::Slot(..) | Aspect::HolderSlot(..)),
+                    None => matches!(aspect, Aspect::Slot(_)),
                     now if now == *base => false,
                     Some(now) => !write.worn.iter().any(|(a, w)| a == aspect && *w == now),
                 });
@@ -765,8 +797,8 @@ impl Take {
     fn aspect(&self) -> Aspect {
         match self {
             Take::Entity(uuid) => Aspect::Location(uuid.to_u128()),
-            Take::Slot(holder, name) => Aspect::Slot(holder.to_u128(), name.clone()),
-            Take::Slots(holder, first, _) => Aspect::HolderSlot(holder.into(), *first),
+            Take::Slot(holder, name) => Aspect::named(holder.to_u128(), name),
+            Take::Slots(holder, first, _) => Aspect::numbered(holder, *first),
             Take::Block(_, pos) => Aspect::block(*pos),
         }
     }
@@ -776,16 +808,34 @@ impl Take {
         let (name, numbers) = match self {
             Take::Slot(..) => (Some(self.aspect()), None),
             Take::Slots(holder, first, count) => {
-                let key = overlay::HolderKey::from(holder);
+                let key = places::HolderKey::from(holder);
                 let slots = *first..first.saturating_add(*count);
                 (
                     None,
-                    Some(slots.map(move |i| Aspect::HolderSlot(key.clone(), i))),
+                    Some(slots.map(move |i| Aspect::numbered(key.clone(), i))),
                 )
             }
             Take::Entity(_) | Take::Block(..) => return None,
         };
         Some(name.into_iter().chain(numbers.into_iter().flatten()))
+    }
+}
+
+/// The cursor of a player as `/item` names it.
+pub(crate) const CURSOR: &str = "player.cursor";
+
+/// The open menu of `player`.
+pub(crate) fn menu_of(player: Uuid) -> abi::inventories::Holder {
+    abi::inventories::Holder {
+        size: abi::size_of::<abi::inventories::Holder>(),
+        kind: abi::inventories::holder::MENU,
+        entity: player,
+        pos: BlockPos { x: 0, y: 0, z: 0 },
+        world: WorldHandle {
+            index: 0,
+            generation: 0,
+        },
+        container: 0,
     }
 }
 
@@ -803,6 +853,19 @@ macro_rules! take {
     };
     (InventoriesWrite change_slot $p:tt) => {
         $crate::api::write_behind::take!(InventoriesWrite set_slot $p)
+    };
+    (InventoriesWrite set_menu_cursor ($player:ident, $stack:ident)) => {
+        Some($crate::api::write_behind::Take::Slot(
+            $player,
+            $crate::api::write_behind::CURSOR.to_owned(),
+        ))
+    };
+    (InventoriesWrite set_menu_slot ($player:ident, $slot:ident, $stack:ident)) => {
+        Some($crate::api::write_behind::Take::Slots(
+            $crate::api::write_behind::menu_of($player),
+            $slot,
+            1,
+        ))
     };
     (InventoriesWrite set_slots ($holder:ident, $first:ident, $stacks:ident)) => {
         Some($crate::api::write_behind::Take::Slots(

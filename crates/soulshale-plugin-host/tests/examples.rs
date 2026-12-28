@@ -273,6 +273,7 @@ fn plugins_call_each_other(host: &PluginHost) {
             .collect();
         let command = node.executes.expect("it can be run");
         host.execute_command(command, &Sender::default(), name, &args, None)
+            .result()
     };
     let item = |item: &str| ("item", ArgValue::Text(item.to_owned()));
     assert_eq!(run("price", &[item("diamond")]), Some(1));
@@ -373,7 +374,8 @@ fn examples_and_conformance_load_through_the_abi() {
     );
 
     // A handler the conformance plugin added in `enable` (events 1.14) gets the event.
-    host.player_chat(EventWorlds::Own(None), 1, "Alex", "hi", &[1]);
+    let unsigned = soulshale_plugin_host::ChatSignature::default();
+    host.player_chat(EventWorlds::Own(None), 1, "Alex", "hi", unsigned, &[1]);
 
     // The resource pack it offers a client in configuration (events 1.44).
     let packs = host.player_configure(&ConfiguringPlayer {

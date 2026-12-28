@@ -14,9 +14,12 @@
 mod check;
 mod completion;
 mod group;
+mod job;
 mod light;
 mod order;
 mod step;
+
+pub(super) use job::STALLED_AFTER;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -79,8 +82,8 @@ pub(super) trait LivePort {
     fn set_light(&mut self, pos: ChunkPos, light: ChunkLight, change: Option<&LightChange>);
     /// Sections of a full chunk whose light changed because a neighbour's light did.
     fn note_light(&mut self, pos: ChunkPos, change: &LightChange);
-    /// A full chunk changed since it was last saved; nothing if the world has none there.
-    fn touch(&mut self, pos: ChunkPos);
+    /// The light of a full chunk is to be saved again; nothing if the world has none there.
+    fn touch_light(&mut self, pos: ChunkPos);
     /// The chunk changed since it was last saved ([`super::Chunks::changed`]).
     fn note_changed(&mut self, pos: ChunkPos);
     /// A chunk passed the spawn step as a generated chunk.
@@ -125,6 +128,12 @@ pub(super) struct SaveState {
     pub(super) entities_upgraded: bool,
 }
 
+impl SaveState {
+    fn changed(self) -> bool {
+        self.dirty || self.entities_dirty || self.poi_dirty
+    }
+}
+
 /// One chunk of the system: loading or generating, below full.
 #[derive(Debug, Default)]
 pub(super) struct ProtoHolder {
@@ -143,7 +152,7 @@ pub(super) struct ProtoHolder {
     /// [`MAX_LEVEL`]); the step is then skipped when it starts.
     pub(super) unneeded: Option<Arc<AtomicBool>>,
     /// The job that keeps the chunk busy, while it runs or waits for a thread.
-    pub(super) job: Option<Arc<step::StepJob>>,
+    pub(super) job: Option<Arc<job::StepJob>>,
     /// The order within its level it was last queued with ([`ChunkSystem::set_focus`]).
     pub(super) rank: u8,
     /// Whether it was last queued within an urgent area ([`ChunkSystem::set_urgent`]).
@@ -176,6 +185,10 @@ pub(super) struct ProtoHolder {
     /// A stored stream could not be loaded: the holder keeps an empty
     /// placeholder that takes no step and is never saved, so the record stays as it is.
     pub(super) refused: bool,
+    /// The generator makes the chunk again alone ([`ChunkGenerator::chunks_stand_alone`]).
+    ///
+    /// [`ChunkGenerator::chunks_stand_alone`]: soulshale_chunk::slots::ChunkGenerator::chunks_stand_alone
+    pub(super) stands_alone: bool,
 }
 
 impl ProtoHolder {
@@ -227,55 +240,65 @@ impl ProtoHolder {
     /// Marks the chunk changed; the first change since the last save queues it for the next
     /// save round.
     pub(super) fn touch(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
-        let s = &mut self.saved;
-        if !s.dirty {
-            if !s.entities_dirty && !s.poi_dirty {
-                port.note_changed(pos);
-            }
-            s.dirty = true;
+        if !self.saved.dirty {
+            self.mark(pos, port, |s| s.dirty = true);
         }
     }
 
     /// Marks the chunk's entities changed, like [`ProtoHolder::touch`].
     pub(super) fn touch_entities(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
-        let s = &mut self.saved;
-        if !s.entities_dirty {
-            if !s.dirty && !s.poi_dirty {
-                port.note_changed(pos);
-            }
-            s.entities_dirty = true;
+        if !self.saved.entities_dirty {
+            self.mark(pos, port, |s| s.entities_dirty = true);
         }
     }
 
     /// Marks the chunk's POI changed, like [`ProtoHolder::touch`].
     pub(super) fn touch_poi(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
-        let s = &mut self.saved;
-        if !s.poi_dirty {
-            if !s.dirty && !s.entities_dirty {
-                port.note_changed(pos);
-            }
-            s.poi_dirty = true;
+        if !self.saved.poi_dirty {
+            self.mark(pos, port, |s| s.poi_dirty = true);
+        }
+    }
+
+    /// Sets a mark of what changed, and queues the chunk if there is something to save now.
+    fn mark(&mut self, pos: ChunkPos, port: &mut impl LivePort, set: impl FnOnce(&mut SaveState)) {
+        let queued = self.unsaved();
+        set(&mut self.saved);
+        if !queued && self.unsaved() {
+            port.note_changed(pos);
         }
     }
 
     /// Whether anything is unsaved. A refused chunk never is: both save paths (rounds and
-    /// unloads) ask this first, so nothing is ever written over its record.
+    /// unloads) ask this first, so nothing is ever written over its record. Nor is one that is
+    /// made again when it is needed.
     pub(super) fn unsaved(&self) -> bool {
-        !self.refused && (self.saved.dirty || self.saved.entities_dirty || self.saved.poi_dirty)
+        !self.refused && self.saved.changed() && !self.made_again()
+    }
+
+    /// Whether the chunk has nothing but blocks of a generator whose chunks stand alone.
+    fn made_again(&self) -> bool {
+        let SaveState {
+            entities_dirty,
+            full_stored,
+            poi_dirty,
+            ..
+        } = self.saved;
+        self.stands_alone
+            && !(entities_dirty || poi_dirty || full_stored)
+            && self.generation_alone()
+    }
+
+    /// Whether the chunk is below full and was not full before a relight.
+    fn generation_alone(&self) -> bool {
+        let unfinished = |status| status < ChunkStatus::Full;
+        self.status().is_some_and(unfinished) && self.relit_from.is_none_or(unfinished)
     }
 
     /// Whether this unsaved chunk holds generation alone: it is stored below full and was not
     /// full before a relight. A full one (loaded, from a save being encoded, lit again) may
     /// hold what players left there.
     pub(super) fn unsaved_generation(&self) -> bool {
-        self.unsaved()
-            && self
-                .chunk
-                .as_ref()
-                .is_some_and(|chunk| chunk.status < ChunkStatus::Full)
-            && self
-                .relit_from
-                .is_none_or(|stored| stored < ChunkStatus::Full)
+        self.unsaved() && self.generation_alone()
     }
 }
 
@@ -316,6 +339,8 @@ pub(super) struct ChunkSystem {
     info: WorldInfo,
     settings: ChunkSettings,
     slots: ChunkSlots,
+    /// The answer of the world's generator ([`ProtoHolder::stands_alone`]).
+    chunks_stand_alone: bool,
     /// The chunks below full.
     pub(super) protos: FxHashMap<ChunkPos, ProtoHolder>,
     /// Chunks to check, ordered by [`CheckKey`]; full chunks of the world too (their
@@ -333,6 +358,9 @@ pub(super) struct ChunkSystem {
     /// Whether a step a waiting tick may need was given up since it was last asked
     /// ([`soulshale_chunk::slots::give_up_step`]).
     pub(super) given_up: bool,
+    /// The chunks a step was given up for since the synchronous load that runs started: a step
+    /// given up once may have been refused by a call that ended before this load.
+    pub(super) given_up_once: FxHashSet<ChunkPos>,
     /// Chunks parked on a neighbour.
     waiters: FxHashMap<ChunkPos, Vec<ChunkPos>>,
     /// The job budget in use ([`ChunkSettings::max_jobs`]): one per job, a group of steps
@@ -363,8 +391,8 @@ pub(super) struct ChunkSystem {
     /// Chunks whose level left [`MAX_LEVEL`].
     unload_candidates: FxHashSet<ChunkPos>,
     /// The chunks whose changes the light updates in flight handle (none: no update in
-    /// flight), with the [`RelightQueue::since`] of the changes. Light updates do not count against the job budget of loading and generation.
-    pub(super) relighting: FxHashMap<ChunkPos, u64>,
+    /// flight). Light updates do not count against the job budget of loading and generation.
+    pub(super) relighting: FxHashMap<ChunkPos, light::Running>,
     /// The chunks whose changes light updates handled since the world last took its light
     /// changes: their light may not be broadcast yet.
     pub(super) just_relit: FxHashMap<ChunkPos, u64>,
@@ -374,12 +402,12 @@ pub(super) struct ChunkSystem {
     relight_jobs: Vec<light::Changed>,
     /// The owner waits for the light ([`Self::wait_for_light`]).
     light_waited: bool,
-    /// A large edit is updated in parts (`LightEngine::relight_part`), until no change
-    /// is left.
+    /// A large edit, or changes while chunks are lit from the blocks alone, are updated in parts
+    /// (`LightEngine::relight_part`), until no change is left.
     light_parts: bool,
-    /// How many light updates a save still waits for, per changed chunk
-    /// ([`ChunkSystem::await_light`]).
-    awaited_light: FxHashMap<ChunkPos, u8>,
+    /// How many light updates a save still waits for, per chunk and whether it is lit from the
+    /// blocks alone ([`ChunkSystem::await_light`]).
+    awaited_light: FxHashMap<(ChunkPos, bool), u8>,
     /// The most chunks the next light update takes (at most `max_relights`): halved when most
     /// of an update was thrown away, doubled when none was ([`Self::apply_relit`]).
     relight_cap: usize,
@@ -410,6 +438,7 @@ impl ChunkSystem {
         ChunkSystem {
             info,
             settings,
+            chunks_stand_alone: slots.generator.chunks_stand_alone(),
             slots,
             protos: FxHashMap::default(),
             check: BTreeSet::new(),
@@ -418,6 +447,7 @@ impl ChunkSystem {
             urgent: Vec::new(),
             wanted: FxHashMap::default(),
             given_up: false,
+            given_up_once: FxHashSet::default(),
             waiters: FxHashMap::default(),
             in_flight: 0,
             winding_down: false,
@@ -597,7 +627,10 @@ impl ChunkSystem {
             if ticket > super::MAX_TICKET_LEVEL && !self.protos.contains_key(&pos) {
                 return;
             }
-            let holder = self.protos.entry(pos).or_default();
+            let holder = self.protos.entry(pos).or_insert_with(|| ProtoHolder {
+                stands_alone: self.chunks_stand_alone,
+                ..ProtoHolder::default()
+            });
             // A step beyond what the chunk needs now is skipped if it did not start (#798).
             if let Some(unneeded) = &holder.unneeded {
                 let beyond = holder.planned > required_status(new);
@@ -781,6 +814,7 @@ impl ChunkSystem {
                         && (holder.saved.entities_stored || !chunk.entities.is_empty()),
                     poi: holder.saved.poi_dirty,
                     blocks: holder.saved.dirty,
+                    moment: 0,
                     chunk,
                 });
             }
@@ -823,7 +857,12 @@ impl ChunkSystem {
             return None;
         }
         light::around(pos)
-            .flat_map(|center| [queue.since(center), self.relighting.get(&center).copied()])
+            .flat_map(|center| {
+                [
+                    queue.since(center),
+                    self.relighting.get(&center).map(|run| run.since),
+                ]
+            })
             .flatten()
             .min()
     }
@@ -872,15 +911,16 @@ impl ChunkSystem {
             blocks,
             entities,
             poi,
+            moment: 0,
         })
     }
 
-    /// Marks a loaded chunk changed since it was last saved, here or in the world.
+    /// Marks a loaded chunk, here or in the world, for another save with its light.
     pub(super) fn note_unsaved(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
         match self.protos.get_mut(&pos) {
             Some(holder) if holder.chunk.is_some() => holder.touch(pos, port),
             Some(_) => {}
-            None => port.touch(pos),
+            None => port.touch_light(pos),
         }
     }
 
@@ -1012,6 +1052,11 @@ impl ChunkSystem {
         self.loads.shrink_to_fit();
         self.queued.shrink_to_fit();
         self.unload_candidates.shrink_to_fit();
+    }
+
+    /// Whether the light engine can light chunks from the blocks alone.
+    pub(super) fn lights_from_blocks(&self) -> bool {
+        self.slots.light.light_from_blocks().is_some()
     }
 
     /// The light computations after block changes.

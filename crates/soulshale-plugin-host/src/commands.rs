@@ -7,7 +7,7 @@
 //! removed command (in a command tree still in use, or in a function) finds nothing. A
 //! development reload keeps the trees of the same names and replaces their callbacks.
 
-mod names;
+pub(crate) mod names;
 mod refusals;
 
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::commands::{self as cmd, arg, node, sender};
+use soulshale_abi::interop::interop_status;
 use soulshale_abi::{self as abi, status};
 
 use crate::api::Error;
@@ -41,6 +42,8 @@ pub struct Sender {
     pub pos: [f64; 3],
     /// Where a remote console's output goes ([`cmd::Sender::answer`]); 0 for none.
     pub answer: u64,
+    /// Whether the line was typed at the server console ([`cmd::Sender::typed`]).
+    pub typed: bool,
 }
 
 /// A parsed argument value.
@@ -140,6 +143,8 @@ struct Tree {
     user: SendPtr,
     /// Whether its suggestion providers may wait ([`cmd::command_flag::ASYNC_SUGGEST`]).
     async_suggest: bool,
+    /// Whether programs reach it ([`cmd::command_flag::PROGRAMS`]).
+    programs: bool,
 }
 
 impl Tree {
@@ -260,8 +265,15 @@ impl Commands {
         } else {
             0
         };
-        if flags & !cmd::command_flag::ASYNC_SUGGEST != 0 {
+        let programs = flags & cmd::command_flag::PROGRAMS != 0;
+        if flags & !(cmd::command_flag::ASYNC_SUGGEST | cmd::command_flag::PROGRAMS) != 0 {
             return Err(Error::invalid("unknown command flags"));
+        }
+        if programs && plugin.parent.is_some() {
+            return Err(Error::new(
+                status::DENIED,
+                "a plugin in a sandbox has no commands for programs",
+            ));
         }
         // The registries since 1.8.
         let has_registries = (spec.size as usize)
@@ -295,6 +307,7 @@ impl Commands {
             callbacks,
             user: Shared(spec.user),
             async_suggest: flags & cmd::command_flag::ASYNC_SUGGEST != 0,
+            programs,
         };
         self.add(inner, plugin, tree)
     }
@@ -341,7 +354,7 @@ impl Commands {
                         && !reload.trees.contains(&t.number)
                 })
             {
-                if old.nodes != tree.nodes {
+                if old.nodes != tree.nodes || old.programs != tree.programs {
                     self.request_rebuild();
                 }
                 tree.number = old.number;
@@ -415,6 +428,15 @@ impl Commands {
         self.request_rebuild();
     }
 
+    /// Whether programs reach tree `number`.
+    fn takes_programs(&self, number: u64) -> bool {
+        let trees = self.trees.read().unwrap_or_else(PoisonError::into_inner);
+        let at = trees.binary_search_by_key(&number, |t| t.number);
+        at.ok()
+            .and_then(|at| trees.get(at))
+            .is_some_and(|t| t.programs)
+    }
+
     /// The code behind tree `number`: nothing for one that was removed.
     fn code(&self, inner: &Inner, number: u64) -> Option<(Arc<Plugin>, Callbacks, SendPtr)> {
         let trees = self.trees.read().unwrap_or_else(PoisonError::into_inner);
@@ -436,6 +458,9 @@ pub struct CommandTree {
     /// server has itself). A built-in command of that name stays as `minecraft:<name>`. Trees
     /// whose name another plugin or the server keeps are left out.
     pub root: CommandNode,
+    /// Whether programs reach it, with `soulshale.program.<name>`
+    /// ([`cmd::command_flag::PROGRAMS`]).
+    pub programs: bool,
 }
 
 /// A node of a [`CommandTree`].
@@ -571,6 +596,7 @@ impl PluginHost {
                 plugin: id,
                 hosted,
                 root,
+                programs: tree.programs,
             });
         }
         let names = out
@@ -595,8 +621,7 @@ impl PluginHost {
     }
 
     /// Runs plugin command `command` (the number given to the key mapping). `world` is the
-    /// sender's world when the caller owns it. Returns the command's result, `None` when the
-    /// plugin failed or is disabled. It may nest into a call of the plugin on this thread (the
+    /// sender's world when the caller owns it. It may nest into a call of the plugin on this thread (the
     /// plugin ran the line itself).
     pub fn execute_command(
         &self,
@@ -605,13 +630,24 @@ impl PluginHost {
         line: &str,
         args: &[Arg],
         world: Option<&mut dyn crate::api::World>,
-    ) -> Option<i32> {
-        let number = u32::try_from(command & 0xffff).ok()?;
+    ) -> CommandEnd {
+        let Ok(number) = u32::try_from(command & 0xffff) else {
+            return CommandEnd::Failed;
+        };
+        // The server's tree keeps them away; the lines of a function were parsed for nobody.
+        if sender.kind == cmd::sender::PROGRAM && !self.inner.commands.takes_programs(command >> 16)
+        {
+            return CommandEnd::Failed;
+        }
         // Copied out: no lock is held while the plugin runs (it may register commands, and
         // another thread may wait for it).
-        let (plugin, callbacks, user) = self.inner.commands.code(&self.inner, command >> 16)?;
+        let Some((plugin, callbacks, user)) = self.inner.commands.code(&self.inner, command >> 16)
+        else {
+            return CommandEnd::Failed;
+        };
         let mut result = 0;
         let mut ctx = CallCtx::new(world, &plugin);
+        ctx.command = true;
         let (raw_args, _entities) = encode_args(&self.inner, args);
         let raw_sender = encode_sender(&self.inner, sender);
         let invocation = cmd::CommandInvocation {
@@ -623,15 +659,28 @@ impl PluginHost {
         };
         let execute = callbacks.execute;
         let running = refusals::Running::start(&ctx, line);
+        // The holder of the plugin's lock may run the call on its thread.
+        let sandboxed = crate::api::runs_sandboxed();
+        if sandboxed && plugin.parent.is_none() {
+            plugin.tag.served.store(true, Ordering::Relaxed);
+        }
         let s = plugin.call_command(&mut ctx, |ctx| {
             crate::context::open_call(ctx, |raw| {
-                // SAFETY: the plugin's callback and user data live as long as its library; the
-                // records, strings and context are valid for the call.
-                unsafe { execute(user.0, raw, &raw const invocation, &raw mut result) }
+                crate::api::run_sandboxed(sandboxed, || {
+                    // SAFETY: the plugin's callback and user data live as long as its library;
+                    // the records, strings and context are valid for the call.
+                    unsafe { execute(user.0, raw, &raw const invocation, &raw mut result) }
+                })
             })
         });
         drop(running);
-        (s == status::OK).then_some(result)
+        match s {
+            status::OK => CommandEnd::Done(result),
+            interop_status::BUSY if plugin.parent.is_some() => {
+                CommandEnd::Busy(plugin.id().to_owned())
+            }
+            _ => CommandEnd::Failed,
+        }
     }
 
     /// Answers a plugin's suggestion provider (`provider` as registered in the tree).
@@ -706,6 +755,27 @@ impl PluginHost {
             start,
             show_all: show_all != 0,
             list: out,
+        }
+    }
+}
+
+/// How a plugin's command ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandEnd {
+    /// It ran, with this result.
+    Done(i32),
+    /// The plugin failed or is disabled.
+    Failed,
+    /// The hosted plugin of this id did nothing: it is busy.
+    Busy(String),
+}
+
+impl CommandEnd {
+    /// The command's result if it ran.
+    pub fn result(self) -> Option<i32> {
+        match self {
+            CommandEnd::Done(result) => Some(result),
+            CommandEnd::Failed | CommandEnd::Busy(_) => None,
         }
     }
 }
@@ -799,6 +869,16 @@ pub(crate) fn encode_sender(inner: &Inner, sender: &Sender) -> cmd::Sender {
             z: sender.pos[2],
         },
         answer: sender.answer,
+        typed: typed_code(sender.typed),
+    }
+}
+
+/// The [`cmd::typed`] of a line.
+pub(crate) fn typed_code(typed: bool) -> u32 {
+    if typed {
+        cmd::typed::YES
+    } else {
+        cmd::typed::NO
     }
 }
 
@@ -946,6 +1026,7 @@ mod tests {
             },
             user: Shared(std::ptr::null_mut()),
             async_suggest: name.starts_with("async"),
+            programs: false,
         };
         commands.change(|trees| trees.push(tree));
         if late {

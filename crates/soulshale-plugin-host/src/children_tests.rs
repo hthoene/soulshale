@@ -7,13 +7,15 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use soulshale_abi::commands::{self as cmd, permission, permission_default, permission_flag};
-use soulshale_abi::hosting::{ChildPlugin, HostedPlugin, child_flag};
+use soulshale_abi::events::{SubscribeSpec, event};
+use soulshale_abi::hosting::{ChildPlugin, HostedPlugin, JoinGate, child_flag, child_state};
 use soulshale_abi::slots::{self, GeneratorSpec};
-use soulshale_abi::{Items, PluginId, Str, Uuid, size_of, status};
+use soulshale_abi::{Ctx, EventHeader, Items, PluginId, Str, Uuid, size_of, status};
 use soulshale_platform::fs;
 
 use crate::api::commands::CommandsHost as _;
 use crate::api::data::DataHost as _;
+use crate::api::events::EventsHost as _;
 use crate::api::hosting::HostingHost as _;
 use crate::api::route::tests::{Server, plugin_named};
 use crate::api::{Caller, HostCall};
@@ -236,11 +238,12 @@ fn a_child_grants_a_list_only_with_its_own_nodes_and_within_its_limit() {
     let _other = hosted.child("warps");
     let native = plugin_named(&hosted.host, "claims", None);
     let host = &hosted.host;
-    let grant = |plugin: &Plugin, list: &[&str]| {
+    let grant_to = |player, plugin: &Plugin, list: &[&str]| {
         let nodes = Nodes::new(list).map_err(|e| e.code)?;
-        host.grant_permissions(&Caller::new(plugin), 1, nodes, true, None)
+        host.grant_permissions(&Caller::new(plugin), player, nodes, true, None)
             .map_err(|e| e.code)
     };
+    let grant = |plugin: &Plugin, list: &[&str]| grant_to(1, plugin, list);
     // The foreign node is first, in the middle or last of the sorted list.
     for foreign in [
         "*",
@@ -258,16 +261,23 @@ fn a_child_grants_a_list_only_with_its_own_nodes_and_within_its_limit() {
 
     let names: Vec<String> = (0..4096).map(|n| format!("my-shop.n{n}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let most = grant(&guest, &names[..4094]).expect("4094 nodes");
-    assert_eq!(grant(&guest, &names[4093..]), Err(status::LIMIT));
-    assert!(!hosted.everyone_has("my-shop.n4094"));
+    let most = grant(&guest, &names[..1022]).expect("1022 nodes");
+    assert_eq!(grant(&guest, &names[1021..1024]), Err(status::LIMIT));
+    assert!(!hosted.everyone_has("my-shop.n1022"));
     // A node listed twice counts once.
     let two = grant(&guest, &["my-shop.a", "my-shop.b", "my-shop.a"]);
     assert!(two.is_ok());
     assert_eq!(grant(&guest, &["my-shop.c"]), Err(status::LIMIT));
     assert!(grant(&native, &names).is_ok(), "no limit without a sandbox");
+    // Each player has a share of its own.
+    let full = &names[..1024];
+    assert!(grant_to(2, &guest, full).is_ok());
+    assert_eq!(grant_to(2, &guest, &["my-shop.c"]), Err(status::LIMIT));
     assert!(host.revoke_permission("my-shop", most).is_some());
-    assert!(grant(&guest, &names[..4094]).is_ok());
+    assert!(grant(&guest, &names[..1022]).is_ok());
+    host.drop_player_grants(2);
+    assert_eq!(grant(&guest, &["my-shop.c"]), Err(status::LIMIT));
+    assert!(grant_to(2, &guest, full).is_ok(), "free after leaving");
 }
 
 #[test]
@@ -320,7 +330,7 @@ fn only_a_childs_own_grants_are_left_out_of_its_answers() {
         (&["a.b", &long], own, 2),
         (&list, own, 2),
         (&list, own, 4),
-        (&list, 2, 3),
+        (&list, 4, 3),
     ] {
         assert_eq!(
             ask(&guest, nodes, flags, room),
@@ -540,7 +550,128 @@ fn a_generator_goes_with_its_child() {
         named.map(|g| g.plugin().to_owned())
     };
     assert_eq!(owner().as_deref(), Some("plots"));
+    // The list leaves a disabled one out, whose worlds keep their generator.
+    let listed = || {
+        let generators = hosted.host.generators().into_iter();
+        generators
+            .map(|(name, g, ids)| [name, g.plugin().to_owned(), ids.join(" ")])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(listed(), [["plots", "plots", ""]]);
+    let offer = |plugin, name, ids: &[&str]| inner.set_generator_ids(plugin, name, ids).is_ok();
+    assert!(offer(&child, "plots", &["wide", "flat", "wide"]));
+    assert_eq!(listed(), [["plots", "plots", "wide flat"]]);
+    assert!(!offer(&hosted.layer, "plots", &["foreign"]) && !offer(&child, "other", &["a"]));
+    assert!(!offer(&child, "plots", &["a", ""]) && !offer(&child, "plots", &["a\n"]));
+    assert_eq!(listed(), [["plots", "plots", "wide flat"]]);
+    let disabled = soulshale_abi::hosting::child_state::DISABLED;
+    let set = inner.set_child_state(&hosted.layer, child.abi_id, disabled);
+    assert!(set.is_ok() && listed().is_empty());
     assert!(inner.remove_child(&hosted.layer, child.abi_id).is_ok());
     let _again = hosted.child("plots");
     assert_eq!(owner(), None);
+}
+
+extern "C" fn never(_: *mut std::ffi::c_void) -> soulshale_abi::Bool {
+    0
+}
+
+extern "C" fn ignore(_: *mut std::ffi::c_void, _: Ctx, _: *mut EventHeader) -> i32 {
+    status::OK
+}
+
+/// A join gate holds joins while its child runs and hears of them, and goes with the child.
+#[test]
+fn a_join_gate_ends_with_its_child() {
+    static DROPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    extern "C" fn count(_: *mut std::ffi::c_void) {
+        DROPS.fetch_add(1, Ordering::SeqCst);
+    }
+    let hosted = Hosted::new("join-gate");
+    let on = HostCall {
+        inner: &hosted.host.inner,
+        plugin: &hosted.layer,
+    };
+    let gate = JoinGate {
+        size: size_of::<JoinGate>(),
+        ready: never,
+        drop: Some(count),
+        user: std::ptr::null_mut(),
+    };
+    let guest = hosted.child("guest");
+    let child = guest.abi_id;
+    assert!(hosted.host.joins_ready());
+    assert!(on.set_join_gate(child, Some(&gate)).is_ok());
+    // Only while it hears of joins.
+    assert!(hosted.host.joins_ready());
+    let hears = |plugin, kind| {
+        let added = hosted.call(plugin).subscribe(&SubscribeSpec {
+            size: size_of::<SubscribeSpec>(),
+            kind,
+            priority: 0,
+            flags: 0,
+            run: ignore,
+            drop: None,
+            user: std::ptr::null_mut(),
+        });
+        added.expect("the handler is added")
+    };
+    // Of the join, or that the player arrives in the world.
+    for kind in [event::PLAYER_JOIN, event::ENTITY_WORLD_CHANGE] {
+        let handler = hears(&guest, kind);
+        assert!(!hosted.host.joins_ready());
+        assert!(hosted.call(&guest).unsubscribe(handler).is_ok());
+        assert!(hosted.host.joins_ready());
+    }
+    // Its hosting plugin may pass the event on.
+    hears(&hosted.layer, event::PLAYER_JOIN);
+    assert!(!hosted.host.joins_ready());
+    // A new one replaces it.
+    assert!(on.set_join_gate(child, Some(&gate)).is_ok());
+    assert_eq!(DROPS.load(Ordering::SeqCst), 1);
+    assert!(on.set_child_state(child, child_state::DISABLED).is_ok());
+    assert!(hosted.host.joins_ready());
+    assert!(on.set_child_state(child, child_state::ENABLED).is_ok());
+    assert!(!hosted.host.joins_ready());
+    assert!(on.remove_child(child).is_ok());
+    assert_eq!(DROPS.load(Ordering::SeqCst), 2);
+    assert!(hosted.host.joins_ready());
+    assert!(on.set_join_gate(child, Some(&gate)).is_err());
+    assert_eq!(DROPS.load(Ordering::SeqCst), 2);
+}
+
+/// A child's lifecycle runs in its hosting plugin's context: what either gets a handle of, both may
+/// use, but no other child and no other plugin.
+#[test]
+fn handles_are_shared_with_the_hosting_plugin_only() {
+    use crate::api::may_use_handle;
+    let hosted = Hosted::new("handles");
+    let [one, other] = ["one", "other"].map(|id| Some(hosted.child(id).abi_id));
+    let layer = Some(hosted.layer.abi_id);
+    let stranger =
+        Some(crate::api::route::tests::plugin_named(&hosted.host, "stranger", None).abi_id);
+    assert!(may_use_handle(one, one) && may_use_handle(None, None));
+    assert!(may_use_handle(one, layer) && may_use_handle(layer, one));
+    for (caller, owner) in [
+        (one, other),
+        (stranger, layer),
+        (one, stranger),
+        (one, None),
+    ] {
+        assert!(!may_use_handle(caller, owner), "{caller:?} {owner:?}");
+    }
+}
+
+/// Whatever thread runs a child's code, its hosting plugin holds a lock for it.
+#[test]
+fn a_childs_calls_never_wait_for_a_world() {
+    let hosted = Hosted::new("world-waits");
+    let guest = hosted.child("guest");
+    assert!(!Caller::new(&guest).may_wait_for_world());
+    assert!(Caller::new(&hosted.layer).may_wait_for_world());
+    let inside = guest.call("a task", || {
+        // Also of what another plugin does for it.
+        i32::from(Caller::new(&hosted.layer).may_wait_for_world())
+    });
+    assert_eq!(inside, 0);
 }

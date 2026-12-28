@@ -4,13 +4,14 @@
 
 use rustc_hash::FxHashMap;
 use soulshale_abi::entities::{
-    AttributeModifier, AttributeValue, EffectSpec, attribute_op, effect_flag, prop,
+    ActiveEffect, AttributeModifier, AttributeValue, EffectSpec, attribute_op, effect_flag, prop,
 };
 use soulshale_abi::{self as abi, Key, Location, Str, Uuid, Vec3, value_tag};
 use soulshale_nbt::{Budget, Compound, List, Tag};
 
 use super::keep::KeptText;
 use super::overlay::{Aspect, Overlay, Seen, with_overlay};
+use super::places::Slot;
 use crate::api::{EntitiesRead, Error, Result, Subject, WorldRead, keys, persistent};
 
 /// A queued write to an entity.
@@ -45,7 +46,7 @@ pub(super) fn lying_stack(read: &dyn WorldRead, entity: Uuid) -> Option<u64> {
     let item = Compound::new().with("Item", item.unwrap_or_else(|| Compound::new().into()));
     let mut stack = Vec::new();
     soulshale_nbt::write::write_named("", &item, &mut stack).ok()?;
-    Some(super::overlay::hash(stack))
+    Some(crate::stamp::keyed(stack))
 }
 
 /// The queued edits of each entity in their order, with the order numbers of their writes.
@@ -217,27 +218,12 @@ fn changes_data(overlay: &Overlay, entity: u128) -> bool {
     !overlay.edits.get(entity).is_empty() || overlay.of_entity(entity).next().is_some()
 }
 
-/// The key under which an entity saves the stack of its equipment slot `slot`; `None` for any
-/// other slot.
-pub(super) fn equipment(slot: &str) -> Option<&'static str> {
-    Some(match slot {
-        "weapon.mainhand" => "mainhand",
-        "weapon.offhand" => "offhand",
-        "armor.head" => "head",
-        "armor.chest" => "chest",
-        "armor.legs" => "legs",
-        "armor.feet" => "feet",
-        "armor.body" => "body",
-        "saddle" => "saddle",
-        _ => return None,
-    })
-}
-
 /// Puts a stack a queued write sets where the entity saves its equipment.
-fn set_equipment(data: &mut Compound, slot: &str, stack: &super::keep::KeptStack) {
+fn set_equipment(data: &mut Compound, slot: &Slot, stack: &super::keep::KeptStack) {
     // A player saves what it holds in its inventory.
-    let Some(key) =
-        equipment(slot).filter(|key| *key != "mainhand" || data.get("SelectedItemSlot").is_none())
+    let Some(key) = slot
+        .equipment()
+        .filter(|key| *key != "mainhand" || data.get("SelectedItemSlot").is_none())
     else {
         return;
     };
@@ -268,7 +254,7 @@ fn set_value(data: &mut Compound, aspect: &Aspect, seen: &Seen) {
         (Aspect::Prop(_, p), Seen::Value(kept)) => {
             set_property(data, *p, &super::keep::Keep::lend(kept));
         }
-        (Aspect::Slot(_, slot), Seen::Stack(stack)) => set_equipment(data, slot, stack),
+        (Aspect::Slot(slot), Seen::Stack(stack)) => set_equipment(data, slot, stack),
         (Aspect::Velocity(_), Seen::Vec3(v)) => data.insert("Motion", doubles(*v)),
         (Aspect::Location(_), Seen::Location(l)) => {
             data.insert("Pos", doubles(l.pos));
@@ -336,6 +322,15 @@ fn set_property(data: &mut Compound, p: u32, value: &abi::Value) {
 }
 
 impl EntityEdit {
+    /// Whether it may change the entity's effects.
+    fn changes_effects(&self) -> bool {
+        match self {
+            EntityEdit::AddEffect(_) | EntityEdit::RemoveEffect(_) | EntityEdit::Load(_) => true,
+            EntityEdit::Merge(nbt) => nbt.get("active_effects").is_some(),
+            _ => false,
+        }
+    }
+
     /// Whether it replaces the stack of an item entity.
     pub(super) fn sets_item(&self) -> bool {
         match self {
@@ -443,20 +438,25 @@ fn saved_attribute(data: &mut Compound, attribute: Key, change: impl FnOnce(&mut
     }
 }
 
-/// `LivingEntity.addEffect` on the saved effects: a stronger or longer one takes the place of
-/// the one there (`MobEffectInstance.update`).
-fn add_effect(data: &mut Compound, new: &EffectSpec) {
-    let Some(name) = keys::name(new.effect) else {
-        return;
-    };
-    let flag = |bit: u32| new.flags & bit != 0;
+/// An effect as an entity saves it; `None` for an unknown key.
+fn saved_effect(effect: &EffectSpec) -> Option<Compound> {
+    let flag = |bit: u32| effect.flags & bit != 0;
     let entry = Compound::new()
-        .with("id", name)
-        .with("amplifier", new.amplifier.clamp(0, 255) as i8)
-        .with("duration", new.duration_ticks)
+        .with("id", keys::name(effect.effect)?)
+        .with("amplifier", effect.amplifier.clamp(0, 255) as i8)
+        .with("duration", effect.duration_ticks)
         .with("ambient", flag(effect_flag::AMBIENT))
         .with("show_particles", !flag(effect_flag::HIDE_PARTICLES))
         .with("show_icon", !flag(effect_flag::HIDE_ICON));
+    Some(entry)
+}
+
+/// `LivingEntity.addEffect` on the saved effects: a stronger or longer one takes the place of
+/// the one there (`MobEffectInstance.update`).
+fn add_effect(data: &mut Compound, new: &EffectSpec) {
+    let Some(entry) = saved_effect(new) else {
+        return;
+    };
     let Some(Tag::List(list)) = data.get_mut("active_effects") else {
         data.insert("active_effects", List(vec![Tag::Compound(entry)]));
         return;
@@ -567,6 +567,99 @@ pub(crate) fn entity_modifiers(
             });
         }
     }))
+}
+
+/// `entities.effects` with the queued writes, as the entity's data shows them ([`entity_nbt`]);
+/// `None` when none changes its effects.
+pub(crate) fn entity_effects(
+    view: &dyn WorldRead,
+    entity: Uuid,
+    out: &mut dyn FnMut(&ActiveEffect),
+) -> Option<Result<()>> {
+    let uuid = entity.to_u128();
+    let read = with_overlay(view, Subject::Entity(entity), |behind| {
+        let waits = |edits: &[(EntityEdit, u64)]| edits.iter().any(|(e, _)| e.changes_effects());
+        if !behind.overlay(|overlay| waits(overlay.edits.get(uuid))) {
+            return None;
+        }
+        let mut active = Vec::new();
+        let read = EntitiesRead::effects(view, entity, &mut |e| active.push(*e));
+        Some(read.map(|()| {
+            let mut data = Compound::new().with("active_effects", saved_effects(&active));
+            behind.overlay(|overlay| {
+                let edits = overlay.edits.get(uuid).iter().map(|(edit, _)| edit);
+                edits
+                    .filter(|edit| edit.changes_effects())
+                    .for_each(|edit| edit.make(&mut data));
+            });
+            data
+        }))
+    })?;
+    Some(read.and_then(|data| active_effects(&data, out)))
+}
+
+/// Effects as an entity saves them, each with the ones hidden behind it.
+fn saved_effects(active: &[ActiveEffect]) -> List {
+    let mut saved = Vec::new();
+    let mut hidden: Option<Compound> = None;
+    for e in active.iter().rev() {
+        let spec = EffectSpec {
+            size: soulshale_abi::size_of::<EffectSpec>(),
+            effect: e.effect,
+            duration_ticks: e.duration_ticks,
+            amplifier: e.amplifier,
+            flags: e.flags,
+        };
+        let Some(mut entry) = saved_effect(&spec) else {
+            continue;
+        };
+        if let Some(hidden) = hidden.take() {
+            entry.insert("hidden_effect", hidden);
+        }
+        if e.hidden == 0 {
+            saved.push(Tag::Compound(entry));
+        } else {
+            hidden = Some(entry);
+        }
+    }
+    saved.reverse();
+    List(saved)
+}
+
+/// Calls `out` for each effect `data` saves, the hidden ones after the one that hides them.
+fn active_effects(data: &Compound, out: &mut dyn FnMut(&ActiveEffect)) -> Result<()> {
+    let Some(Tag::List(list)) = data.get("active_effects") else {
+        return Ok(());
+    };
+    for shown in list.0.iter().filter_map(Tag::as_compound) {
+        let Some(id) = shown.get("id").and_then(Tag::as_str) else {
+            continue;
+        };
+        let effect = keys::intern(id)?;
+        let chain = std::iter::successors(Some(shown), |e| {
+            e.get("hidden_effect").and_then(Tag::as_compound)
+        });
+        for (hidden, e) in (0..).zip(chain) {
+            let number = |key: &str| e.get(key).and_then(Tag::as_i64);
+            let bit = |key: &str, unset: bool, on: bool, flag: u32| {
+                let is = number(key).map_or(unset, |v| v != 0);
+                if is == on { flag } else { 0 }
+            };
+            out(&ActiveEffect {
+                size: soulshale_abi::size_of::<ActiveEffect>(),
+                effect,
+                duration_ticks: number("duration")
+                    .and_then(|d| i32::try_from(d).ok())
+                    .unwrap_or(0),
+                amplifier: number("amplifier").map_or(0, |a| i32::from(a.to_le_bytes()[0])),
+                flags: bit("ambient", false, true, effect_flag::AMBIENT)
+                    | bit("show_particles", true, false, effect_flag::HIDE_PARTICLES)
+                    | bit("show_icon", true, false, effect_flag::HIDE_ICON),
+                hidden,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a queued write the world would refuse for what the entity has: a modifier whose id

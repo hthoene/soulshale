@@ -15,7 +15,10 @@
 
 #![forbid(unsafe_code)]
 
+mod attributes;
+mod block_updates;
 mod catalogue;
+mod closed;
 pub mod edit;
 pub mod migrate;
 mod overrides;
@@ -24,7 +27,9 @@ mod rule;
 pub mod schedule;
 mod trim_section;
 
+pub use attributes::AttributeMaxima;
 pub use catalogue::*;
+pub use closed::closed_dimensions;
 pub use overrides::{KEEP, Override, property_override};
 pub use properties::{
     Difficulty, GameMode, PropertyInfo, PropertyKind, RegionFileCompression, ServerProperties,
@@ -71,6 +76,8 @@ pub struct Config {
     pub extra_worlds: Vec<ExtraWorld>,
     /// The scheduled tasks (`[schedule]`); shared, so that a reload shows as a new pointer.
     pub schedule: std::sync::Arc<schedule::Schedule>,
+    /// The highest values of attributes (`[attributes.max]`), read at startup.
+    pub attribute_maxima: AttributeMaxima,
     /// Keys the operator set at the top level of the file or in an environment variable.
     explicit: BTreeSet<String>,
     /// Keys the operator set in a world's section, by dimension.
@@ -199,6 +206,16 @@ pub fn plugin_generator(value: &str) -> Option<Result<(&str, &str), String>> {
     } else {
         Ok(("bukkit", rest))
     })
+}
+
+/// The value that chooses the named plugin generator `name` with `id`, which [`plugin_generator`]
+/// takes apart again: the short form `bukkit:<Plugin>[:<id>]` where there is one.
+pub fn plugin_generator_value(name: &str, id: &str) -> String {
+    if name == "bukkit" && !id.is_empty() && !id.starts_with(':') {
+        format!("bukkit:{id}")
+    } else {
+        format!("plugin:{name}:{id}")
+    }
 }
 
 /// Keys of removed features, with the reason: a `soulshale.toml` that still sets one (at the
@@ -570,7 +587,8 @@ impl Config {
         if write {
             let secrets: Vec<&str> = ServerRules::RULES
                 .iter()
-                .filter(|r| r.secret)
+                // `network.tls-key` names the file of the key, which is checked itself.
+                .filter(|r| r.secret && r.key != "network.tls-key")
                 .filter(|r| {
                     r.key
                         .split('.')
@@ -590,12 +608,13 @@ impl Config {
                 warn_if_world_readable(&dir.join(PROPERTIES_FILE), "rcon.password");
             }
         }
-        Self::from_parts(properties, table, &EnvOverrides::from_process()).map_err(|message| {
-            ConfigError {
+        let mut config = Self::from_parts(properties, table, &EnvOverrides::from_process())
+            .map_err(|message| ConfigError {
                 path: toml_path,
-                message,
-            }
-        })
+                message: located(&text, message),
+            })?;
+        block_updates::take_from_paper(&mut config, dir);
+        Ok(config)
     }
 
     /// Writes `profile = "vanilla"` into a `soulshale.toml` that sets no profile.
@@ -698,6 +717,7 @@ impl Config {
         };
         let schedule =
             std::sync::Arc::new(schedule::Schedule::from_toml(table.remove("schedule"))?);
+        let attribute_maxima = AttributeMaxima::from_toml(table.remove("attributes"))?;
         rename_tables(&mut table);
         let world_sections = match table.remove("worlds") {
             Some(toml::Value::Table(worlds)) => {
@@ -803,6 +823,7 @@ impl Config {
             worlds,
             extra_worlds,
             schedule,
+            attribute_maxima,
             explicit,
             explicit_worlds,
         };
@@ -886,6 +907,22 @@ impl Config {
             .get(dimension)
             .unwrap_or(&self.world_defaults)
             .clone()
+    }
+}
+
+/// `message` of a mistake in `text` (`<key>: <reason>`) with the line of its key, where the
+/// text has it.
+fn located(text: &str, message: String) -> String {
+    let line = message.split_once(": ").and_then(|(key, _)| {
+        let path = toml_edit::Key::parse(key).ok()?;
+        soulshale_toml::line_of(
+            text,
+            &path.iter().map(toml_edit::Key::get).collect::<Vec<_>>(),
+        )
+    });
+    match line {
+        Some(line) => format!("line {line}: {message}"),
+        None => message,
     }
 }
 
@@ -1288,6 +1325,8 @@ pub(crate) fn soulshale_toml(
          # \"the_end\", generator = \"normal\" | \"flat\" | \"void\" | \"amplified\" |\n\
          # \"large_biomes\" | a data pack dimension key | \"plugin:<name>[:<id>]\" |\n\
          # \"bukkit:<Plugin>[:<id>]\", seed = \"\", generate-structures.\n\
+         # The highest values of attributes go into an [attributes.max] section, e.g.\n\
+         # max_health = 10000.\n\
          # Environment variables SOULSHALE_<KEY> override the file, e.g.\n\
          # SOULSHALE_PERFORMANCE__TICK__PARALLEL_DIMENSIONS=false.\n",
     );

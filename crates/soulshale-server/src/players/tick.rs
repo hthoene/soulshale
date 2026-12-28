@@ -466,9 +466,6 @@ impl WorldPlayers {
         self.store_pearls(level, global, frame, uuid);
         self.store.left(uuid);
         global.plugin.plugins.player_gone(uuid);
-        if !reconfigure {
-            global.plugin.plugins.drop_player_grants(uuid);
-        }
         if let Some(p) = level.entities.player_mut(id) {
             let mut carried = std::mem::take(&mut p.survival.carried_maps);
             if let Some(maps) = level.maps() {
@@ -550,7 +547,7 @@ impl WorldPlayers {
         level: &Level,
         global: Option<&Global>,
         id: EntityId,
-    ) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Send + use<>)> {
+    ) -> Option<(u128, impl FnOnce(&mut SavedPlayer) + Clone + Send + use<>)> {
         super::record::data_change(self.level.dimension.as_str(), level, global, id, None)
     }
 
@@ -1098,11 +1095,10 @@ fn pickup_event(
         entity_type: names::entity_type::PLAYER.to_owned(),
         other: item_uuid,
         other_type: names::entity_type::ITEM.to_owned(),
-        // An attempt comes every tick: without the stack's text.
         item: if takes {
-            soulshale_game::hooks::item_snbt(&data.stack)
+            soulshale_game::hooks::event_item(&data.stack)
         } else {
-            String::new()
+            soulshale_game::hooks::EventItems::None
         },
         value: i64::from(room),
         flags: count.unsigned_abs(),
@@ -1194,7 +1190,8 @@ fn tick_inventory(
                 spectator: player.game_mode == GameMode::Spectator,
                 infinite: player.game_mode == GameMode::Creative,
                 disconnected: false,
-                dead,
+                dead: player.survival.is_dead_or_dying(),
+                drops_all: dead,
                 enchantment_seed: 0,
                 luck: 0.0,
             };
@@ -1269,7 +1266,7 @@ fn broadcast_menus(
                     pos,
                     Some(&mut player.survival.xp),
                     Some(&mut player.survival.random),
-                    |view| container(view, sink.as_ref()),
+                    |view| view.asked(|view| container(view, sink.as_ref())),
                 );
             } else {
                 player.inventory.broadcast_changes(sink.as_ref());

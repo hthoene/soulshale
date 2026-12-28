@@ -607,7 +607,7 @@ fn may_move(t: &Tick<'_, '_>, c: ContainerRef, stack: &ItemStack, puts: bool) ->
         from,
         to,
         other: t.core().uuid(),
-        stack: Some(stack.clone()),
+        item: crate::hooks::event_item(stack),
         value: i64::from(puts),
         ..crate::hooks::Event::new(kind)
     };

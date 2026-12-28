@@ -151,6 +151,21 @@ decl! {
             /// Anything else (golems repaired, plugins).
             CUSTOM = 8,
         }
+        /// Since 1.107. What dealt damage where its type names something wider ([`EntityDamageEvent::origin`]).
+        pub mod damage_origin: u32 {
+            /// Nothing more is known than the damage type says.
+            TYPE = 0,
+            /// The Poison effect (type `magic`).
+            POISON = 1,
+            /// A snow golem melts (type `on_fire`).
+            MELTING = 2,
+            /// A sweep attack hits an entity beside its target (type `player_attack`).
+            SWEEP_ATTACK = 3,
+            /// A water animal is out of the water (type `drown`).
+            DRY_OUT = 4,
+            /// The touch of a sulfur cube (the type its archetype names).
+            TOUCH = 5,
+        }
         /// What sets an entity on fire ([`CombustEvent::cause`]).
         pub mod combust_cause: u32 {
             /// Neither a block nor an entity (sunlight, lightning).
@@ -227,6 +242,9 @@ decl! {
             /// Since 1.73. The type of `direct`, which can be gone, as an end crystal is;
             /// [`key::NONE`] for none.
             pub direct_kind: Key,
+            /// Since 1.107. One of [`damage_origin`]: what dealt the damage where `damage_type`
+            /// names something wider, as `magic` for poison.
+            pub origin: u32,
         }
         /// `ENTITY_DEATH`.
         pub struct EntityDeathEvent {
@@ -281,6 +299,8 @@ decl! {
             /// The health it lives on with when a handler cancels the event (its maximum health);
             /// changeable.
             pub revive_health: f64,
+            /// Since 1.107. One of [`damage_origin`], as for [`EntityDamageEvent::origin`].
+            pub origin: u32,
         }
         /// `ENTITY_SPAWN`.
         pub struct EntitySpawnEvent {
@@ -297,6 +317,28 @@ decl! {
             /// The parent or spawner entity, [`Uuid::NIL`] for none. Since 1.75 also the player who
             /// uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
             pub parent: Uuid,
+        }
+        /// Since 1.99. One entity of [`EntitiesMovedEvent`].
+        pub struct EntityMoved {
+            /// The entity.
+            pub entity: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// The block its feet were in at the last tick; for a new entity the one it was added
+            /// in.
+            pub from: BlockPos,
+            /// The block they are in now. It can be any number of blocks away.
+            pub to: BlockPos,
+        }
+        /// Since 1.99. `ENTITIES_MOVED`: all entities of one world that changed their block in one
+        /// tick, each once.
+        pub struct EntitiesMovedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The entities, in no particular order. A handler before may have removed one since.
+            pub moves: Items<EntityMoved>,
         }
         /// `ENTITY_DROPS`.
         pub struct EntityDropsEvent {

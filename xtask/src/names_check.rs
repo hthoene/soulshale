@@ -75,6 +75,8 @@ const NOT_REGISTRY_NAMES: &[(&str, &str)] = &[
     ("minecraft:world_border", "saved data"),
     ("minecraft:world_clocks", "saved data"),
     ("minecraft:world_gen_settings", "saved data"),
+    // Commands.
+    ("minecraft:stop", "a command with its namespace"),
     // Attribute modifier ids.
     ("minecraft:baby", "attribute modifier"),
     ("minecraft:covered", "attribute modifier"),
@@ -126,6 +128,10 @@ const NOT_REGISTRY_NAMES: &[(&str, &str)] = &[
     ("minecraft:raw", "the chat type of `ChatType.RAW`"),
     // Command parts and saved forms that are no registry entry.
     ("minecraft:bonus_chest", "configured feature"),
+    (
+        "minecraft:function",
+        "the functions of data packs as a registry",
+    ),
     ("minecraft:function_tag", "timer callback type"),
     ("minecraft:load", "function tag"),
     ("minecraft:tick", "function tag"),

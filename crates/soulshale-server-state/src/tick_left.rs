@@ -1,4 +1,5 @@
-//! How much of the running tick plugins may still use (`soulshale.worlds` `tick_time_left`).
+//! How much of the running tick plugins may still use (`soulshale.worlds` `tick_time_left`), and
+//! how long the ticks of each world take (`tick_time`).
 //!
 //! The tick loop ([`TickClock`]) and each world ([`WorldClock`], in its slot of
 //! [`Dimensions`](crate::dimensions::Dimensions)) publish a few times per tick; a plugin's call
@@ -36,6 +37,58 @@ impl Lately {
 
     fn get(&self) -> u64 {
         self.nanos.load(Relaxed)
+    }
+}
+
+/// Ticks a [`Recent`] looks back.
+const RECENT_TICKS: usize = 100;
+
+/// The mean of a world's last [`RECENT_TICKS`] ticks, for [`WorldClock::recent`].
+#[derive(Debug)]
+struct Recent {
+    runs: [AtomicU64; RECENT_TICKS],
+    /// Ticks since the last [`Recent::clear`].
+    count: AtomicU64,
+    sum: AtomicU64,
+    /// The mean, the one value other threads read.
+    nanos: AtomicU64,
+}
+
+impl Default for Recent {
+    fn default() -> Self {
+        Recent {
+            runs: [const { AtomicU64::new(0) }; RECENT_TICKS],
+            count: AtomicU64::new(0),
+            sum: AtomicU64::new(0),
+            nanos: AtomicU64::new(0),
+        }
+    }
+}
+
+impl Recent {
+    /// Records a tick; only the world's own tick calls it.
+    fn record(&self, nanos: u64) {
+        let ticks = RECENT_TICKS as u64;
+        let count = self.count.load(Relaxed);
+        let mut sum = self.sum.load(Relaxed);
+        let index = usize::try_from(count % ticks).unwrap_or(0);
+        if let Some(slot) = self.runs.get(index) {
+            let oldest = slot.swap(nanos, Relaxed);
+            if count >= ticks {
+                sum = sum.saturating_sub(oldest);
+            }
+        }
+        sum = sum.saturating_add(nanos);
+        self.sum.store(sum, Relaxed);
+        self.count.store(count + 1, Relaxed);
+        self.nanos.store(sum / (count + 1).min(ticks), Relaxed);
+    }
+
+    /// Forgets every tick.
+    fn clear(&self) {
+        self.count.store(0, Relaxed);
+        self.sum.store(0, Relaxed);
+        self.nanos.store(0, Relaxed);
     }
 }
 
@@ -81,6 +134,8 @@ pub struct WorldClock {
     rest: Lately,
     /// A whole tick.
     whole: Lately,
+    /// The last ticks with their input.
+    recent: Recent,
 }
 
 thread_local! {
@@ -196,12 +251,18 @@ impl WorldClock {
         }
     }
 
-    /// The world's tick is over.
-    pub fn ended(&self, now: u64) {
+    /// The world's tick is over. `input`: what its input took before it (the joint input phase).
+    /// `rests`: it left the world with nothing in it, so the next ticks are short.
+    pub fn ended(&self, now: u64, input: u64, rests: bool) {
+        let took = now.saturating_sub(self.began.load(Relaxed));
         self.rest
             .record(now.saturating_sub(self.tasks_done.load(Relaxed)));
-        self.whole
-            .record(now.saturating_sub(self.began.load(Relaxed)));
+        self.whole.record(took);
+        if rests {
+            self.recent.clear();
+        } else {
+            self.recent.record(took.saturating_add(input));
+        }
         self.tick.store(self.tick.load(Relaxed) & !1, Relaxed);
     }
 
@@ -213,6 +274,17 @@ impl WorldClock {
     /// How long a tick of the world lately takes.
     pub fn whole(&self) -> u64 {
         self.whole.get()
+    }
+
+    /// The mean nanoseconds of the world's last [`RECENT_TICKS`] ticks since it last rested; 0
+    /// while it rests and before its first tick.
+    pub fn recent(&self) -> u64 {
+        self.recent.nanos.load(Relaxed)
+    }
+
+    /// The world is loaded anew: its ticks before count no longer.
+    pub fn loaded(&self) {
+        self.recent.clear();
     }
 
     fn ticking(&self) -> bool {
@@ -244,7 +316,7 @@ mod tests {
         for (world, rest) in worlds {
             world.began(tick, false, now);
             world.tasks_done(now + MS);
-            world.ended(now + MS + rest);
+            world.ended(now + MS + rest, 0, false);
             end = end.max(now + MS + rest);
             if !parallel {
                 now = end;
@@ -281,9 +353,9 @@ mod tests {
         assert_eq!(clock.left(&a, false, start + 20 * MS), (40 - 20 - 2) * MS);
         assert_eq!(clock.left(&a, false, start + 39 * MS), 0);
         // World `a` is done while `b` still ticks: until the next tick is due.
-        a.ended(start + 20 * MS);
+        a.ended(start + 20 * MS, 0, false);
         assert_eq!(clock.left(&a, false, start + 21 * MS), 29 * MS);
-        b.ended(start + 30 * MS);
+        b.ended(start + 30 * MS, 0, false);
         clock.worlds_ended(start + 30 * MS);
         assert_eq!(clock.left(&a, true, start + 31 * MS), (40 - 32) * MS);
         assert_eq!(clock.left(&a, false, start + 31 * MS), 19 * MS);
@@ -306,7 +378,7 @@ mod tests {
         assert_eq!(clock.left(&a, true, start), (40 - 4 - 10 - 2) * MS);
         assert_eq!(clock.left(&b, true, start), 0, "not its turn");
         a.tasks_done(start);
-        a.ended(start + 4 * MS);
+        a.ended(start + 4 * MS, 0, false);
         clock.set_to_come(0);
         b.began(2, false, start + 4 * MS);
         assert_eq!(clock.left(&b, true, start + 4 * MS), (40 - 4 - 9 - 2) * MS);
@@ -371,5 +443,35 @@ mod tests {
             lately.record(2 * MS);
         }
         assert_eq!(lately.get(), 2 * MS);
+    }
+
+    #[test]
+    fn the_tick_time_is_the_mean_of_100_ticks_with_their_input_and_none_at_rest() {
+        let world = WorldClock::default();
+        let tick = |nanos, input, rests| {
+            world.began(1, input > 0, TICK);
+            world.ended(TICK + nanos, input, rests);
+            world.recent()
+        };
+        assert_eq!(world.recent(), 0, "no tick yet");
+        assert_eq!(tick(4 * MS, 0, false), 4 * MS);
+        assert_eq!(tick(4 * MS, 4 * MS, false), 6 * MS);
+        for _ in 0..98 {
+            tick(6 * MS, 0, false);
+        }
+        assert_eq!(world.recent(), 6 * MS);
+        assert_eq!(tick(504 * MS, 0, false), 11 * MS, "in place of the first");
+        for _ in 0..100 {
+            tick(2 * MS, 0, false);
+        }
+        assert_eq!(world.recent(), 2 * MS, "the slow tick is out of the window");
+        assert_eq!(tick(3 * MS, 0, true), 0);
+        assert_eq!(
+            tick(5 * MS, 0, false),
+            5 * MS,
+            "a new window after the rest"
+        );
+        world.loaded();
+        assert_eq!(world.recent(), 0);
     }
 }

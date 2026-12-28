@@ -18,6 +18,12 @@ decl! {
             player: Uuid,
             payload: Str,
         ) -> Status;
+        /// Since 1.38. Takes how a lookup ended ([`ProfileLookupSpec::done`]), on the global owner.
+        pub type ProfileLookupDoneFn = unsafe extern "C" fn(
+            user: *mut c_void,
+            ctx: Ctx,
+            done: *const ProfileLookupDone,
+        ) -> Status;
     }
     consts {
         /// Sound categories ([`SoundSpec::source`], `stop_sound`), as `/playsound`'s sources.
@@ -152,7 +158,8 @@ decl! {
             /// `saddle`.
             SADDLE = 7,
         }
-        /// Since 1.21. Bits of the `flags` of [`Players::lookup_profile`].
+        /// Since 1.21. Bits of the `flags` of [`Players::lookup_profile`] and
+        /// [`Players::begin_lookup_profile`].
         pub mod profile_flag: u32 {
             /// Also the profile's properties with the skin (`textures`): in online mode
             /// fetched from the session server when the server has none of the player
@@ -436,6 +443,48 @@ decl! {
             /// times from its saved data. Present when `size` covers it.
             pub last_seen: i64,
         }
+        /// Since 1.34. A player's respawn point (`respawn_point`, `set_respawn_point`), as its
+        /// data keeps it.
+        pub struct RespawnPoint {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The dimension key of its world ([`WorldInfo::dimension`](crate::worlds::WorldInfo),
+            /// e.g. `minecraft:overworld`). A point that is read may name a world that is not
+            /// loaded, or none any more.
+            pub dimension: Str,
+            /// Its block: the bed, the respawn anchor or where the player stands.
+            pub pos: BlockPos,
+            /// The yaw there, -180 to 180.
+            pub yaw: f32,
+            /// The pitch there, -90 to 90.
+            pub pitch: f32,
+            /// The player respawns there also without a bed or respawn anchor, as `/spawnpoint`
+            /// sets it.
+            pub forced: Bool,
+        }
+        /// Since 1.38. How a lookup of [`Players::begin_lookup_profile`] ended.
+        pub struct ProfileLookupDone {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// [`status::OK`], else why there is no profile, as `lookup_profile` answers it:
+            /// [`status::NOT_FOUND`], [`status::LIMIT`] or [`status::ERROR`].
+            pub status: Status,
+            /// The reason beside `status`; empty when it is OK.
+            pub message: Str,
+            /// The JSON object `lookup_profile` answers; empty unless `status` is OK.
+            pub profile: Str,
+        }
+        /// Since 1.38. Who gets the end of a lookup ([`Players::begin_lookup_profile`]).
+        pub struct ProfileLookupSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once with the end; not when the calling plugin or the server stops before.
+            pub done: ProfileLookupDoneFn,
+            /// Frees `user` after `done`, or without it.
+            pub drop: Option<DropFn>,
+            /// Passed to `done` and `drop`.
+            pub user: *mut c_void,
+        }
     }
 }
 
@@ -443,7 +492,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 33), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 38), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -482,8 +531,9 @@ interface! {
         /// writes of it: uncompressed NBT with a named root compound. For an online player it
         /// is the last save, not the live state. That save may still be on its way to the file,
         /// so a server killed now can start with the one before: `data_on_disk` tells (since
-        /// 1.29). [`status::NOT_FOUND`] when the player has none. Reads the file on the calling
-        /// thread.
+        /// 1.29). [`status::NOT_FOUND`] only when the player has none: data that is there and
+        /// cannot be read (damaged, without a readable `.dat_old`) is [`status::ERROR`]. Reads the
+        /// file on the calling thread.
         fn saved_data(plugin: PluginId, player: Uuid) -> Bytes [global];
         /// Changes the saved data of an offline player: the top-level keys of `nbt`
         /// (uncompressed, a named root compound in this version's format) replace those of the
@@ -569,7 +619,7 @@ interface! {
         fn open_sign(ctx: Ctx, player: Uuid, pos: BlockPos, front: Bool) [write(player)];
         /// Since 1.5. When a player played, online or offline (from its saved data, read on
         /// the calling thread); [`status::NOT_FOUND`] for an offline player without saved data
-        /// (one that never played).
+        /// (one that never played), [`status::ERROR`] when it is there and cannot be read.
         fn play_times(plugin: PluginId, player: Uuid) -> PlayTimes [global];
         /// Since 1.6. Changes the player's profile name and properties (Paper's
         /// `setPlayerProfile`; `properties` a JSON array of `{"name", "value", "signature"}`,
@@ -621,7 +671,8 @@ interface! {
         /// position is corrected to it by the movement check. Nor is it told of the game mode;
         /// the other changes it learns as the server's ticks send them. Nothing changes for a
         /// player without saved data. Reads the file on the
-        /// calling thread. [`status::NOT_FOUND`] for a player not in this world.
+        /// calling thread. [`status::NOT_FOUND`] for a player not in this world,
+        /// [`status::ERROR`] for saved data that cannot be read: nothing changes then.
         fn load_data(ctx: Ctx, player: Uuid) [write(player)];
 
         /// Since 1.13. The player's own client sees the player anew (Paper's
@@ -691,6 +742,8 @@ interface! {
         /// `properties` as `profile_properties` gives them, the format `set_profile` takes.
         /// Waits for the services: call it from a background task or the plugin's own threads;
         /// [`status::WRONG_OWNER`] from another callback unless [`profile_flag::CACHED`].
+        /// [`begin_lookup_profile`](Self::begin_lookup_profile) does not wait: the better one in
+        /// a sandbox, where a plugin that waits can hold the server.
         /// [`status::NOT_FOUND`] for an unknown account (or, cached only, one the server does
         /// not know), [`status::LIMIT`] when rate-limited, [`status::ERROR`] when the services
         /// do not answer, [`status::INVALID_ARGUMENT`] without name and UUID, for an invalid
@@ -785,6 +838,87 @@ interface! {
         /// an area protection when somebody leaves the area: `set_entity_hidden` with 0 would
         /// show the player also somebody whom another plugin hides by default.
         fn clear_entity_hidden(ctx: Ctx, player: Uuid, entity: Uuid) [write(player)];
+        /// Since 1.34. The player's respawn point (Bukkit's `Player.getRespawnLocation`, without
+        /// a look at the place): one element, none for a player without one. Loads no chunk;
+        /// `worlds.respawn_position` tells whether the bed or anchor is still there.
+        fn respawn_point(ctx: Ctx, player: Uuid) -> Each<RespawnPoint> [read(player)];
+        /// Since 1.34. Sets the player's respawn point (Bukkit's `Player.setRespawnLocation`),
+        /// in any loaded world. The place is taken as it is and no chunk is loaded: without
+        /// `forced` a bed or charged respawn anchor has to be there when the player respawns.
+        /// The yaw is wrapped to -180 to 180, the pitch cut to -90 to 90.
+        ///
+        /// Plugins get `PLAYER_SPAWN_CHANGE` first
+        /// ([`spawn_change_cause::OTHER`](crate::events::spawn_change_cause)), and may refuse or
+        /// move the point; the player is told only when one of them wants it.
+        /// [`status::INVALID_ARGUMENT`] when one refused it, and for a place that is not finite
+        /// or beyond 30 million blocks; [`status::NOT_FOUND`] for a world that is not loaded and
+        /// a player not in this world.
+        fn set_respawn_point(ctx: Ctx, player: Uuid, point: In<RespawnPoint>) [write(player)];
+        /// Since 1.34. Clears the player's respawn point, also one in a world that is gone: it
+        /// respawns at the server's spawn. Plugins get `PLAYER_SPAWN_CHANGE` first, as for
+        /// `set_respawn_point` and with `spawn_cleared`; nothing happens without a point.
+        fn clear_respawn_point(ctx: Ctx, player: Uuid) [write(player)];
+        /// Since 1.35. The language of an online player's client as it last reported it, in the
+        /// form [`Translations::pattern`](crate::translations::Translations::pattern) takes
+        /// (`en_us`, `de_at`; Paper's `Player.locale`). Empty for a player whose client reported
+        /// none, such as a fake player.
+        fn locale(plugin: PluginId, player: Uuid) -> Str [global];
+        /// Since 1.36. Saves the player soon, without waiting, for a plugin that must know that
+        /// a change is on disk (a payment in items). Returns a number: once the event
+        /// [`PLAYERS_SAVED`](crate::events::event::PLAYERS_SAVED) has it or a higher one in
+        /// `upto`, the player as it was at the call, or newer, survives a kill of the server.
+        ///
+        /// Always all worlds and players are saved together, as they are at one moment, so an
+        /// item that went from a chest to the player is in one of them. The save begins after
+        /// the tick and at most once a second for all plugins; calls in between share the next
+        /// one and may get the same number. It works after `/save-off` too. When the disk
+        /// refuses the write no event comes: the server tries again in growing steps up to 32
+        /// seconds, and a later number answers for this one. Statistics, advancements and the
+        /// saved data of worlds are not part of it.
+        ///
+        /// From any thread. What a plugin changed on the player's or chest's world before the
+        /// call is saved with it, not what still waits for its turn in another world or in a
+        /// task. A player that just left is saved as it left; the call does not check that the
+        /// player exists. On another thread than the server's the event may come before the
+        /// call returns: keep the highest `upto` and compare with it as well.
+        ///
+        /// With a `player-data` store of a plugin there is no save at one moment: every world
+        /// and player is saved on its own, and the event comes once the worlds are written and
+        /// the store took the players. A kill before it can then leave an item twice or not at all.
+        ///
+        /// The numbers count from 1 at each start of the server and mean nothing after it. If
+        /// the server stops or is killed before the event, the plugin sees none: a stop saves
+        /// everything, after a kill the change may be there or not. So keep a note of your own
+        /// before the change, a mark with the player (its persistent data), and compare both
+        /// at the next start.
+        fn save_soon(plugin: PluginId, player: Uuid) -> u64 [global];
+        /// Since 1.37. Replaces the player's whole advancement progress without its effects, for
+        /// plugins that keep a player's progress more than once, e.g. for each group of worlds:
+        /// no rewards (experience, items, recipes, functions), no chat message, no toast and no
+        /// event. `progress` is the `advancements` object of [`records`](Self::records):
+        /// `{"minecraft:story/root": {"crafting_table": 1766456000000}}`, with when each
+        /// criterion was obtained (epoch milliseconds). What it does not name the player no
+        /// longer has; `{}` takes everything. Advancements and criteria the server does not
+        /// know are left out. The client gets the changes at once, and what the player lacks
+        /// now it can earn from now on, with its rewards. Rewards it had already earned at the
+        /// call and not yet got still come. [`status::INVALID_ARGUMENT`] for other JSON, and
+        /// then nothing changes; [`status::WRONG_PHASE`] as in `records`.
+        fn set_advancements(ctx: Ctx, player: Uuid, progress: Str) [write(player)];
+        /// Since 1.38. `lookup_profile` that does not wait: `done` of `spec` gets the profile, as a
+        /// task on the global owner, also when the server knew the answer already. Any thread, also
+        /// in a callback. A thread of the server's own asks the services.
+        ///
+        /// Refused at once, without a call of `done` or `drop`: [`status::INVALID_ARGUMENT`] as in
+        /// `lookup_profile`, and [`status::LIMIT`] while 32 lookups of the plugin have not ended
+        /// (one ends when its `done` returned). Everything else `done` hears, also the
+        /// [`status::LIMIT`] of the requests of all plugins.
+        fn begin_lookup_profile(
+            plugin: PluginId,
+            name: Str,
+            id: Uuid,
+            flags: u32,
+            spec: In<ProfileLookupSpec>,
+        ) [global];
     }
 }
 

@@ -132,8 +132,45 @@ impl Files for Native {
     }
 
     #[cfg(windows)]
-    fn free_space(_path: &Path) -> Option<u64> {
-        None
+    fn free_space(path: &Path) -> Option<u64> {
+        use std::os::windows::ffi::OsStrExt as _;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+        // The call takes folders only.
+        let dir = if path.is_dir() { path } else { path.parent()? };
+        // The full path, as an empty one means the current folder and a long one needs `\\?\`.
+        let dir = std::fs::canonicalize(if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        })
+        .ok()?;
+        // With the separator at the end that a network share needs.
+        let name: Vec<u16> = dir.join("").as_os_str().encode_wide().chain([0]).collect();
+        let mut free = 0_u64;
+        // SAFETY: `name` ends with a zero and `free` is writable, both during the call; the two
+        // null pointers leave out the values nobody asks for.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                name.as_ptr(),
+                &raw mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        } != 0;
+        ok.then_some(free)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn clone_file(from: &File, to: &File) -> io::Result<()> {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: both files are open during the call, and `FICLONE` takes a descriptor, no pointer.
+        let done = unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE, from.as_raw_fd()) };
+        if done == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 
     fn lock(file: &File) -> io::Result<()> {

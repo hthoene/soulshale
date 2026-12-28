@@ -18,6 +18,18 @@ use soulshale_protocol::types::Identifier;
 use super::{LevelView, PluginWorld, ReadWorld, Services};
 use soulshale_data::registry::qualify;
 
+/// The advancement of a sandboxed plugin with its reward marked: its function runs with that
+/// plugin's limits. `None` without rewards, or when it does not parse.
+fn marked_reward(json: &str) -> Option<String> {
+    let mut advancement: serde_json::Value = serde_json::from_str(json).ok()?;
+    let rewards = advancement.get_mut("rewards")?.as_object_mut()?;
+    rewards.insert(
+        soulshale_game::command_marks::SANDBOXED.to_owned(),
+        true.into(),
+    );
+    Some(advancement.to_string())
+}
+
 impl AdvancementsGlobal for Services {
     fn list(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&Str)) -> Result<()> {
         let set = self.live()?.parts().systems.game.advancements();
@@ -121,9 +133,11 @@ impl AdvancementsGlobal for Services {
         Ok(())
     }
 
-    fn load(&self, _caller: &Caller<'_>, key: &str, json: &str) -> Result<bool> {
+    fn load(&self, caller: &Caller<'_>, key: &str, json: &str) -> Result<bool> {
         let global = self.live()?;
         let id = qualify(key);
+        let own = caller.limited().then(|| marked_reward(json)).flatten();
+        let json = own.as_deref().unwrap_or(json);
         let added = global
             .parts()
             .systems
@@ -231,6 +245,27 @@ fn progress(
             done: u32::from(time.is_some()),
             obtained: time.unwrap_or(0),
         });
+    }
+    Ok(())
+}
+
+/// `players.set_advancements`: the player's whole progress anew, without rewards and events.
+pub(super) fn set_progress(w: &mut PluginWorld<'_>, player: u128, progress: &str) -> Result<()> {
+    let entities = w.0.entities_mut();
+    let id = entities
+        .player_by_uuid(player)
+        .ok_or_else(|| Error::not_found("no such player in this world"))?;
+    let p = entities.player_mut(id).ok_or_else(|| {
+        Error::new(
+            soulshale_abi::status::WRONG_PHASE,
+            "the player's own packet is being handled",
+        )
+    })?;
+    p.advancements
+        .replace_progress(progress)
+        .map_err(Error::invalid)?;
+    if let Some(packet) = p.advancements.flush(false) {
+        p.connection.sink.send(&packet);
     }
     Ok(())
 }

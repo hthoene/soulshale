@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 
 use super::data::{self, DataTarget};
 use super::exec::format_list;
+use super::handover::Read;
 use super::source::CommandSource;
 use super::tracker::Tracker;
 use super::{Env, execute, nbt_ops, select};
@@ -286,6 +287,18 @@ fn number(tag: &Tag) -> Option<f64> {
     }
 }
 
+/// The values of `data modify ... (from|string) <source> [<sourcePath>]`.
+pub fn source_values(
+    target: &DataTarget<'_>,
+    args: &Args,
+    env: &Env<'_>,
+) -> Result<Vec<Tag>, CommandError> {
+    match args.nbt_path("sourcePath") {
+        Some(path) => data::read_path(target, path, env),
+        None => Ok(vec![Tag::Compound(data::read(target, env)?)]),
+    }
+}
+
 /// The source values of `data modify`.
 fn modify_source(
     from: ModifySource,
@@ -294,11 +307,11 @@ fn modify_source(
     env: &mut Env<'_>,
 ) -> Result<Vec<Tag>, CommandError> {
     let read_source = || -> Result<Vec<Tag>, CommandError> {
-        let accessor = Accessor::of(args, "source", source, env, false)?;
-        match args.nbt_path("sourcePath") {
-            Some(path) => data::read_path(&accessor.target, path, env),
-            None => Ok(vec![Tag::Compound(accessor.read(env)?)]),
+        if let Some(Read::Tags(values)) = source.read.as_deref() {
+            return values.clone();
         }
+        let accessor = Accessor::of(args, "source", source, env, false)?;
+        source_values(&accessor.target, args, env)
     };
     match from {
         ModifySource::From => read_source(),
@@ -487,24 +500,23 @@ pub fn run_tag(
             let mut tracker = Tracker::<&select::Target>::default();
             let global = env.global;
             for target in &targets {
-                let changed = match target.entity {
-                    Some(id) if add => env.level.entities.add_tag(id, &name),
-                    Some(id) => env.level.entities.remove_tag(id, &name),
-                    None => {
-                        let (uuid, name) = (target.uuid, name.clone());
-                        env.frame.run_in_world(target.world, move |world| {
-                            let entities = world.entities_mut();
-                            if let Some(id) = select::find_uuid(entities, uuid) {
-                                if add {
-                                    entities.add_tag(id, &name);
-                                } else {
-                                    entities.remove_tag(id, &name);
-                                }
-                            }
-                        });
-                        true
+                let change = move |level: &mut soulshale_game::level::Level, id, name: &str| {
+                    if add {
+                        level.entities.add_tag(id, name)
+                    } else {
+                        level.entities.remove_tag(id, name)
                     }
                 };
+                let changed = env.in_target(target, |level, id| change(level, id, &name));
+                let changed = changed.unwrap_or_else(|| {
+                    let sent = target.seen().map(|s| s.send_tag(add, &name));
+                    let name = name.clone();
+                    super::items::on_player(env, target, move |level, id| {
+                        change(level, id, &name);
+                        drop(sent);
+                    });
+                    true
+                });
                 tracker.track(&target, i32::from(changed));
             }
             let key = if add { "add" } else { "remove" };
@@ -544,7 +556,7 @@ pub fn run_tag(
                         all.push(tag.clone());
                     }
                 }
-                tracker.track(&target.display(env.global), len_int(tags.len()));
+                tracker.track_with(|| target.display(env.global), len_int(tags.len()));
             }
             if all.is_empty() {
                 tracker.feedback(source, env, false, false, None, |one, n, _| match one {

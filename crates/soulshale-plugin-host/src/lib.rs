@@ -19,14 +19,20 @@
 //! and a contained panic disables the plugin, except in an event handler: that cancels the event.
 
 pub mod api;
+pub mod areas;
 mod audio;
 mod blocks;
+mod change;
 mod children;
 mod click;
 mod commands;
 mod console;
 mod context;
 mod density;
+mod pack_check;
+mod profile_lookup;
+mod told;
+mod trim_end;
 pub use context::{PlayerWorlds, with_player_worlds};
 pub mod crash;
 mod enter;
@@ -37,12 +43,15 @@ mod generator;
 mod global_worlds;
 mod goals;
 pub mod hang_report;
+mod held;
 mod hosted_lock;
 pub mod http;
 mod interop;
+mod join_gates;
 mod list;
 pub mod loader;
 pub mod lockcheck;
+mod manager;
 mod no_wait;
 mod off;
 mod owned;
@@ -50,17 +59,21 @@ mod packets;
 mod permissions;
 mod pins;
 mod player_data;
+mod programs;
 mod quota;
 mod registry;
 mod required;
 mod restart;
 mod scheduler;
+mod searches;
 mod serial_lock;
 mod server;
+pub mod server_log;
 mod services;
 mod settings;
 mod sink;
 pub mod snapshot;
+pub mod stamp;
 mod stop;
 mod switch;
 mod timing;
@@ -78,40 +91,51 @@ use soulshale_abi::{self as abi, Status, status};
 
 pub use api::fakeplayers::FakePlayer;
 pub use blocks::{BlockBox, SetMode};
+pub use change::{Change, ChangeEnd, ChangeReply};
 pub use click::CLICK_CALLBACK_PREFIX;
 pub use commands::{
-    Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
+    Arg, ArgValue, CommandEnd, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested,
+    TypedArg,
 };
 pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
-    BatchTaker, ChatLine, ChatRenderer, ConfiguringPlayer, DamageReductions, DamagedBy, DeathSound,
-    EntityDying, EventWorlds, GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack,
-    PingStatus, PlaceFacts, PlannedBlocks, PlayerDeath, RespawnPlace, SpawnPoint, TextDecision,
-    Victim, check_resource_pack,
+    BatchTaker, ChatLine, ChatPieces, ChatRenderer, ChatSignature, ConfiguringPlayer,
+    DamageReductions, DamagedBy, DeathSound, EditSource, EditedChunk, EntityDying, EventWorlds,
+    GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack, PingStatus, PlaceFacts,
+    PlannedBlocks, PlayerDeath, RespawnPlace, SpawnPoint, TextDecision, Victim,
+    check_resource_pack,
 };
 pub use generator::{
-    GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
-    MissingGeneratorGuard, PluginPopulator,
+    ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
+    MissingGeneratorGuard, PluginPopulator, PopulatedChunk,
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
-pub use list::PluginEntry;
+pub use list::{PluginEntry, PluginState};
 pub use loader::{Manifest, Threading};
+pub use manager::{
+    CHILD_MANAGER_SERVICE, MANAGER_SERVICE, ManagedPlugin, ManagerEnd, ManagerRequest,
+    ManagerTable, PushManaged, manager_end, manager_op,
+};
+pub use pack_check::{PackCheckEnd, PackCheckReply, Problem};
 pub use packets::{
-    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Verdict, packet_id,
+    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Sent, Verdict, packet_id,
 };
 pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
+pub use profile_lookup::{ProfileLookupEnd, ProfileLookupReply};
+pub use programs::{ProgramLine, is_program};
 pub use required::{Admission, MissingPlugin};
-pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, manager_op};
+pub use restart::RestartDone;
 pub use scheduler::{ChunkRequest, ChunkRequestDone};
 use serial_lock::SerialLock;
 pub use server::{Handover, ServerHost};
 pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
-pub use stop::{HeldUp, StopLimits};
-pub use switch::{CHILD_MANAGER_SERVICE, SwitchReply, Switched, Target, TargetKind};
+pub use stop::{HeldUp, StopLimits, StuckDisable};
+pub use switch::{SwitchReply, Switched, Target, TargetKind};
+pub use trim_end::{TrimEnd, TrimReply};
 
 /// A message for players.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,13 +170,20 @@ pub struct WorldCreator<'a> {
     pub structures: bool,
     /// Whether a new world gets a bonus chest near its searched spawn.
     pub bonus_chest: bool,
+    /// The settings of a new world's generator (JSON); empty for its preset's.
+    pub generator_settings: &'a str,
     /// The dimension type key of a new world (a data pack's); empty for the environment's.
     pub dimension_type: &'a str,
-    /// The spawn of a new world instead of the search (position, yaw).
-    pub spawn: Option<([f64; 3], f32)>,
+    /// The spawn of a new world instead of the search (position, yaw and pitch).
+    pub spawn: Option<([f64; 3], [f32; 2])>,
     /// The world type a plugin generator's built-in parts are (`flat`, `amplified`,
     /// `large_biomes`); empty for `normal`.
     pub base: &'a str,
+    /// The generator `generator` takes an existing world over from; empty for a missing one.
+    /// `None`: the world keeps its own.
+    pub replaces: Option<&'a str>,
+    /// Whether it is refused when there is anything under its name.
+    pub only_new: bool,
 }
 
 /// Where an entity is.
@@ -239,6 +270,8 @@ pub(crate) struct Plugin {
     pub(crate) tag: &'static crash::Tag,
     serialized: Option<SerialLock>,
     pub(crate) enabled: AtomicBool,
+    /// Its `disable` runs or ran since it was enabled ([`Self::call_for_area`]).
+    pub(crate) disabling: AtomicBool,
     /// Why it does not run, when the host knows; for a crashed child whose handlers still run
     /// also while it is enabled.
     stopped: CheckedMutex<Option<String>>,
@@ -280,6 +313,8 @@ pub(crate) struct Plugin {
     /// The newest minor version of `soulshale.events` it asked for (0 for none): what its
     /// handlers know ([`events::bus::Subscriber::knows`]).
     pub(crate) events_minor: AtomicU16,
+    /// The newest minor version of `soulshale.entities` it asked for ([`api::flag_tags`]).
+    pub(crate) entities_minor: AtomicU16,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -310,6 +345,7 @@ impl Plugin {
             info,
             serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
+            disabling: AtomicBool::new(false),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
             config: CheckedMutex::new("host.config", None),
@@ -328,6 +364,7 @@ impl Plugin {
             keeps_awake: AtomicBool::new(false),
             new_keys: AtomicU32::new(0),
             events_minor: AtomicU16::new(0),
+            entities_minor: AtomicU16::new(0),
             manifest,
         }
     }
@@ -335,6 +372,13 @@ impl Plugin {
     /// The plugin's id.
     pub(crate) fn id(&self) -> &str {
         &self.manifest.id
+    }
+
+    /// The id of the native plugin it is: its own, or of the one that hosts it.
+    pub(crate) fn native_id(&self) -> &str {
+        self.parent
+            .as_ref()
+            .map_or_else(|| self.id(), |host| host.native_id())
     }
 
     /// Whether the plugin takes calls: it is enabled, and so is its hosting plugin.
@@ -417,13 +461,13 @@ impl Plugin {
 
     /// [`Plugin::call`] also for a disabled plugin (cleanup: `disable`, dropping user data).
     pub(crate) fn call_always(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
-        self.enter_always(what, None, f)
+        self.enter_always(what, None, (), |()| f())
     }
 
     /// [`Plugin::call_always`] of the plugin's `drop` for its user data, also nested into a call
     /// of the plugin on this thread that removed what held the data (a refused drop would leak).
     pub(crate) fn call_drop(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
-        self.enter_always(what, Some((u32::MAX, true)), f)
+        self.enter_always(what, Some((u32::MAX, true)), (), |()| f())
     }
 
     /// Whether this thread runs a call into the plugin right now.
@@ -474,26 +518,17 @@ impl Plugin {
             .unwrap_or_else(PoisonError::into_inner)
             .insert((why, kind));
         if first {
-            match why {
-                crash::Refused::TooDeep => log::warn!(
-                    "Plugin {} was called {} calls deep ({what}); the call is dropped \
-                     (logged once)",
-                    self.id(),
-                    abi::limits::MAX_CALL_DEPTH
-                ),
-                crash::Refused::Reentered => log::warn!(
-                    "Plugin {} was called again while in a call ({what}); the call is \
-                     dropped (logged once)",
-                    self.id()
-                ),
-                crash::Refused::InUse => log::warn!(
-                    "Plugin {} could not be asked ({what}): its own call that runs waits for \
-                     this one; an event is cancelled if it can be (logged once)",
-                    self.id()
-                ),
-            }
+            log::warn!("{}", self.refusal(why, what, kind));
         }
         status::WRONG_PHASE
+    }
+
+    /// Calls a function of a program the plugin runs commands for ([`programs`]), as
+    /// [`Self::call_provider`]; `None` when it did not run.
+    pub(crate) fn call_program<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        lockcheck::assert_free(self.id(), "a program's function");
+        let _entered = crash::enter(self.tag, true).ok()?;
+        (!self.removed.load(Ordering::SeqCst)).then(f)
     }
 
     /// Calls a provider of the plugin: attributed like any call, but without the plugin lock
@@ -540,6 +575,8 @@ pub(crate) struct Inner {
     /// Changes of registry entries (`modify_registry`); before `plugins`, so they are freed
     /// while their plugins are still there.
     pub(crate) registry_modifiers: registry::Modifiers,
+    /// The children's join gates (`hosting.set_join_gate`), before `plugins` as well.
+    pub(crate) join_gates: join_gates::JoinGates,
     pub(crate) plugins: CheckedRwLock<Vec<Arc<Plugin>>>,
     /// The first plugins of `plugins`, each since its first call ([`Self::with_plugin`]). After
     /// `plugins`, so both are dropped before the handlers' data.
@@ -561,6 +598,8 @@ pub(crate) struct Inner {
     pub(crate) permission_defaults: CheckedRwLock<HashMap<String, permissions::NodeDefault>>,
     /// The plugins' grants (`commands.grant`), answered before the provider.
     pub(crate) grants: permissions::Grants,
+    /// The programs plugins run commands for (`commands.open_sender`).
+    pub(crate) programs: programs::Programs,
     /// What the permission provider announced since the last tick.
     pub(crate) announced_permissions: permissions::Announced,
     /// The loaded packages with a data pack ([`PluginHost::data_packs`]).
@@ -585,6 +624,10 @@ pub(crate) struct Inner {
     packages: CheckedMutex<HashMap<String, loader::Package>>,
     /// The native plugins that are being turned on or off.
     switches: switch::Switches,
+    /// What the managers of hosted and child plugins are asked to do.
+    managed: manager::Managed,
+    /// What the running server does while a plugin's `disable` keeps its thread.
+    stuck_disable: OnceLock<Box<dyn StuckDisable>>,
     /// The plugins that asked for a service of another one (`find_service`): the calls into its
     /// table do not pass the host.
     service_users: CheckedMutex<Vec<switch::ServiceUser>>,
@@ -593,11 +636,14 @@ pub(crate) struct Inner {
     /// Plugin message channels: (plugin, channel).
     pub(crate) channels: CheckedRwLock<Vec<(u32, String)>>,
     pub(crate) generator: CheckedMutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
-    /// Named generators (`register_generator`): name, plugin, provider.
-    pub(crate) named_generators:
-        CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
+    /// Named generators (`register_generator`).
+    pub(crate) named_generators: CheckedMutex<Vec<generator::NamedGenerator>>,
     /// Density function types (`density_function`): `<plugin>:<name>`, plugin, spec.
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
+    /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).
+    pub(crate) areas: areas::Areas,
+    /// The searches for structures and biomes that run beside the worlds.
+    pub(crate) searches: searches::Searches,
     /// Generators that failed while their worlds are loaded (#714).
     pub(crate) generator_failures: CheckedMutex<Vec<generator::GeneratorFailure>>,
     /// Chunk populators in registration order.
@@ -633,6 +679,15 @@ static LOADED: CheckedMutex<Vec<PathBuf>> = CheckedMutex::new("host.loaded", Vec
 static LINKED: AtomicBool = AtomicBool::new(false);
 
 impl Inner {
+    /// Whether this thread holds the lock of a serialized plugin.
+    pub(crate) fn holds_lock_here(&self) -> bool {
+        self.plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|p| p.serialized.as_ref().is_some_and(SerialLock::held_here))
+    }
+
     /// The host and plugin of a plugin id from a C call.
     pub(crate) fn resolve(id: abi::PluginId) -> Option<(Arc<Inner>, Arc<Plugin>)> {
         Self::resolve_stopped(id).filter(|(_, plugin)| !plugin.removed.load(Ordering::Acquire))
@@ -755,6 +810,7 @@ impl PluginHost {
             dir,
             settings,
             registry_modifiers: registry::Modifiers::default(),
+            join_gates: join_gates::JoinGates::default(),
             plugins: CheckedRwLock::new("host.plugins", Vec::new()),
             called: [const { OnceLock::new() }; CALLED],
             phase: AtomicU8::new(LOADING),
@@ -768,6 +824,7 @@ impl PluginHost {
             permission: CheckedRwLock::new("host.permission", None),
             permission_defaults: CheckedRwLock::new("host.permission_defaults", HashMap::new()),
             grants: permissions::Grants::default(),
+            programs: programs::Programs::default(),
             announced_permissions: permissions::Announced::default(),
             cookie_requests: CheckedMutex::new("host.cookie_requests", Vec::new()),
             data_packs: CheckedMutex::new("host.data_packs", Vec::new()),
@@ -779,12 +836,16 @@ impl PluginHost {
             failed: CheckedRwLock::new("host.failed", Vec::new()),
             packages: CheckedMutex::new("host.packages", HashMap::new()),
             switches: switch::Switches::default(),
+            managed: manager::Managed::default(),
+            stuck_disable: OnceLock::new(),
             service_users: CheckedMutex::new("host.service_users", Vec::new()),
             required,
             channels: CheckedRwLock::new("host.channels", Vec::new()),
             generator: CheckedMutex::new("host.generator", None),
             named_generators: CheckedMutex::new("host.named_generators", Vec::new()),
             density_functions: CheckedMutex::new("host.density_functions", Vec::new()),
+            areas: areas::Areas::default(),
+            searches: searches::Searches::default(),
             generator_failures: CheckedMutex::new("host.generator_failures", Vec::new()),
             populators: CheckedMutex::new("host.populators", Vec::new()),
             player_data: CheckedMutex::new("host.player_data", None),
@@ -981,6 +1042,19 @@ impl PluginHost {
         .map(drop)
     }
 
+    /// Loads a plugin without code beside the one of [`Self::load_linked`], which hears of it.
+    #[doc(hidden)]
+    pub fn load_empty(&self, manifest: &str) -> Result<(), String> {
+        let package = loader::Package {
+            path: self.inner.dir.clone(),
+            manifest: loader::Manifest::parse(manifest)?,
+            library: PathBuf::new(),
+            sha256: String::new(),
+        };
+        self.start_package(&package, |_| Ok(entry::Entry::child(0)))
+            .map(drop)
+    }
+
     /// The rest of [`Self::load_package`] once `open` gave the plugin's entry.
     fn start_package(
         &self,
@@ -1021,6 +1095,7 @@ impl PluginHost {
             let sha256 = package.sha256.clone();
             plugins.push(Arc::new(Plugin {
                 enabled: AtomicBool::new(!late),
+                disabling: AtomicBool::new(false),
                 loading: AtomicBool::new(late),
                 ..Plugin::new(manifest.clone(), (local, abi_id), data_dir, sha256, info)
             }));
@@ -1078,7 +1153,7 @@ impl PluginHost {
     /// and drops everything the old build registered, as when it is turned off, before the new one
     /// loads. The old library stays mapped (a deliberate leak). Generators, populators and the
     /// player data store are fixed at startup: a new one needs a restart.
-    pub fn reload(&self, id: &str) -> Result<(), String> {
+    pub fn reload(&self, id: &str, worlds: &mut dyn GlobalWorlds) -> Result<(), String> {
         if !self.inner.settings.development {
             return Err(
                 "reloading needs plugins.development = true; restart the server instead".into(),
@@ -1116,7 +1191,7 @@ impl PluginHost {
             .map_err(|e| format!("{}: {e}", copy.display()))?;
         let info = entry::open(&copy, &package.manifest, self.inner.settings.data_version)?;
         self.keep_package(&package);
-        self.replace(&old, &package, info)
+        self.replace(&old, &package, info, worlds)
     }
 
     /// Enables a plugin loaded with [`Self::load_linked`] on a running server, as the end of
@@ -1138,7 +1213,12 @@ impl PluginHost {
     /// [`Self::reload`] of a plugin that is linked into this program ([`Self::load_linked`]):
     /// `entry` is its new build's.
     #[doc(hidden)]
-    pub fn reload_linked(&self, id: &str, entry: abi::EntryFn) -> Result<(), String> {
+    pub fn reload_linked(
+        &self,
+        id: &str,
+        entry: abi::EntryFn,
+        worlds: &mut dyn GlobalWorlds,
+    ) -> Result<(), String> {
         let old = self.inner.native(id).ok_or("no such plugin")?;
         let package = loader::Package {
             path: self.inner.dir.clone(),
@@ -1147,38 +1227,44 @@ impl PluginHost {
             sha256: String::new(),
         };
         let info = entry::check(entry, &package.manifest, self.inner.settings.data_version)?;
-        self.replace(&old, &package, info)
+        self.replace(&old, &package, info, worlds)
     }
 
     /// Stops the build `old`, drops everything it registered and starts the one of `info` in its
-    /// place.
+    /// place. Its calls reach the `worlds`, which are lent while one waits for the plugin's lock:
+    /// a handler on another thread may wait for a world with it.
     fn replace(
         &self,
         old: &Plugin,
         package: &loader::Package,
         info: entry::Entry,
+        worlds: &mut dyn GlobalWorlds,
     ) -> Result<(), String> {
         let id = old.id();
+        worlds.lend();
         let mut state = Vec::new();
         if let Some(save) = old.info.save_state {
-            sink::with_byte_sink(
-                |bytes| state.extend_from_slice(bytes),
-                |sink| {
-                    // SAFETY: validated entry; the sink lives for the call.
-                    old.call("save_state", || unsafe { save(sink) })
-                },
-            );
+            worlds.hold(&mut || {
+                sink::with_byte_sink(
+                    |bytes| state.extend_from_slice(bytes),
+                    |sink| {
+                        // SAFETY: validated entry; the sink lives for the call.
+                        old.call("save_state", || unsafe { save(sink) })
+                    },
+                );
+            });
         }
         self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
-            let mut ctx = context::CallCtx::new(None, old);
-            // SAFETY: validated entry; the context lives for the call.
-            old.call("disable", || unsafe { (old.info.disable)(ctx.as_raw()) });
+            self.inner.begin_disable(old);
+            old.call_disable(worlds);
         }
         old.enabled.store(false, Ordering::Release);
         // While the old build is still in its place, disabled: nothing calls what goes.
-        self.inner.drop_registered(old.local);
-        self.inner.registry_modifiers.remove_plugin(old.local);
+        worlds.hold(&mut || {
+            self.inner.drop_registered(old.local);
+            self.inner.registry_modifiers.remove_plugin(old.local);
+        });
 
         let new = Arc::new(Plugin::new(
             package.manifest.clone(),
@@ -1199,8 +1285,11 @@ impl PluginHost {
         self.inner.commands.begin_reload(old.local);
         self.inner.reloading.store(old.local + 1, Ordering::Release);
         self.inner.translations_of_package(new.local, &package.path);
-        // SAFETY: the host table is static; `load` is the validated entry of the new build.
-        let loaded = new.call("load", || unsafe { new.info.load(new.abi_id) });
+        let mut loaded = status::NOT_FOUND;
+        worlds.hold(&mut || {
+            // SAFETY: the host table is static; `load` is the validated entry of the new build.
+            loaded = new.call("load", || unsafe { new.info.load(new.abi_id) });
+        });
         self.inner.reloading.store(0, Ordering::Release);
         self.inner.commands.end_reload();
         if loaded != status::OK {
@@ -1211,14 +1300,15 @@ impl PluginHost {
             ));
         }
         if let Some(restore) = new.info.restore_state {
-            // SAFETY: validated entry; the bytes live for the call.
-            new.call("restore_state", || unsafe {
-                restore(abi::Bytes::new(&state))
+            worlds.hold(&mut || {
+                // SAFETY: validated entry; the bytes live for the call.
+                new.call("restore_state", || unsafe {
+                    restore(abi::Bytes::new(&state))
+                });
             });
         }
-        let mut ctx = context::CallCtx::new(None, &new);
-        // SAFETY: validated entry; the context lives for the call.
-        let enabled = new.call("enable", || unsafe { (new.info.enable)(ctx.as_raw()) });
+        self.inner.programs.admit(&new);
+        let enabled = new.run_enable(worlds);
         if enabled != status::OK {
             new.stop(format!("its enable failed (status {enabled})"));
             self.inner.forget(new.local);
@@ -1227,7 +1317,7 @@ impl PluginHost {
             ));
         }
         self.inner.release_names(&new.key());
-        self.inner.tell_apis(new.local, true);
+        worlds.hold(&mut || self.inner.tell_apis(new.local, true));
         log::info!(
             "Reloaded plugin {id} {} (SHA-256 {})",
             new.manifest.version,
@@ -1259,7 +1349,8 @@ impl PluginHost {
     pub fn run_global_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
         self.inner.tick.store(tick, Ordering::Release);
         self.inner.expire_later_calls();
-        self.inner.tell_handler_changes();
+        self.inner.tell_handler_changes(worlds);
+        self.inner.tell_saved_payments(worlds);
         self.inner.tasks.run_global(&self.inner, tick, worlds);
     }
 
@@ -1298,6 +1389,14 @@ impl PluginHost {
         self.inner
             .tasks
             .chunk_requests_done(&self.inner, world, done);
+    }
+
+    /// Lets go of world `world`, which goes: the waiting tasks of entities follow theirs, the
+    /// open chunk requests end without their chunks and their callbacks run in the next global
+    /// phase. Call it while the world's queue is closed ([`Self::close_world_queue`]), so that
+    /// none comes after it.
+    pub fn release_world(&self, world: u32) {
+        self.inner.tasks.release_world(&self.inner, world);
     }
 
     /// Runs `job` on a plugin thread (it runs plugin code that may wait); dropped when the

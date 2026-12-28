@@ -64,14 +64,12 @@ for target in "$@"; do
                 exit $s' || status=1
             ;;
         windows)
-            # clang-cl takes an MSVC version older than the one libdeflate requires unless told;
-            # the proxy's library does not build for Windows yet (its player handover is
-            # Unix-only).
+            # clang-cl takes an MSVC version older than the one libdeflate requires unless told.
             echo "== portability: x86_64-pc-windows-msvc"
             (
                 eval "$(cargo xwin env --target x86_64-pc-windows-msvc)" || exit 75
                 export CFLAGS_x86_64_pc_windows_msvc="${CFLAGS_x86_64_pc_windows_msvc:-} -fms-compatibility-version=19.40"
-                cargo check --locked --target x86_64-pc-windows-msvc --workspace --exclude xtask --exclude soulshale-proxy
+                cargo check --locked --target x86_64-pc-windows-msvc --workspace --exclude xtask
             )
             rc=$?
             if [ $rc = 75 ] && [ $status = 0 ]; then status=75; elif [ $rc != 0 ]; then status=1; fi

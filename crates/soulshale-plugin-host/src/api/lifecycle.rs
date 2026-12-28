@@ -21,11 +21,11 @@ soulshale_abi::soulshale_lifecycle!(crate::api::generate::host_interface {
     global LifecycleGlobal, read LifecycleRead, write LifecycleWrite, host LifecycleHost;
 });
 
-use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 
 use crate::api::{Error, HostCall, Result};
-use crate::{Inner, Plugin, Service, Shared};
+use crate::{Change, Inner, Plugin, PluginHost, PluginState, Service, Shared, TargetKind};
 
 /// The longest service name in bytes.
 const MAX_SERVICE_NAME: usize = 256;
@@ -140,6 +140,48 @@ impl LifecycleHost for HostCall<'_> {
 
     fn plugin_id(&self) -> Result<String> {
         Ok(self.plugin.id().to_owned())
+    }
+
+    fn all_plugins(&self, out: &mut dyn FnMut(&PluginStatus)) -> Result<()> {
+        use soulshale_abi::interop::plugin_kind;
+        let host = PluginHost {
+            inner: Arc::clone(self.inner),
+        };
+        for plugin in host.overview() {
+            out(&PluginStatus {
+                size: soulshale_abi::size_of::<PluginStatus>(),
+                kind: match plugin.kind {
+                    TargetKind::Native => plugin_kind::NATIVE,
+                    TargetKind::Child => plugin_kind::SANDBOXED,
+                    TargetKind::Hosted => plugin_kind::HOSTED,
+                },
+                state: match plugin.state {
+                    PluginState::Running => plugin_state::RUNNING,
+                    PluginState::Disabled => plugin_state::DISABLED,
+                    PluginState::Failed => plugin_state::FAILED,
+                    PluginState::NextStart => plugin_state::NEXT_START,
+                    PluginState::Starting => plugin_state::STARTING,
+                },
+                id: Str::new(&plugin.id),
+                key: Str::new(&plugin.key()),
+                name: Str::new(&plugin.name),
+                version: Str::new(&plugin.version),
+                group: Str::new(plugin.group.as_deref().unwrap_or_default()),
+                reason: Str::new(&plugin.reason),
+                file: Str::new(&plugin.file),
+            });
+        }
+        Ok(())
+    }
+
+    fn set_plugin_enabled(&self, id: &str, on: bool, spec: &ChangeSpec) -> Result<()> {
+        let change = if on { Change::On(id) } else { Change::Off(id) };
+        self.inner.change_plugin(self.plugin, change, spec)
+    }
+
+    fn load_plugin(&self, file: &str, spec: &ChangeSpec) -> Result<()> {
+        self.inner
+            .change_plugin(self.plugin, Change::Load(file), spec)
     }
 }
 

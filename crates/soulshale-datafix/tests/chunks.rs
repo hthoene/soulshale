@@ -23,6 +23,7 @@ static ALLOC: Tracking = Tracking;
 const V1_12_2: i32 = 1343;
 const V1_13_2: i32 = 1631;
 const V1_16_5: i32 = 2586;
+const V1_17_1: i32 = 2730;
 const V1_20_1: i32 = 3465;
 
 const OVERWORLD: &str = "minecraft:overworld";
@@ -105,7 +106,9 @@ fn block(section: &Compound, x: usize, y: usize, z: usize) -> String {
         }
         _ => 0,
     };
-    snbt::to_sorted_string(&palette[index])
+    palette
+        .get(index)
+        .map_or_else(|| "outside the palette".to_owned(), snbt::to_sorted_string)
 }
 
 /// A 1.12 section `y` of the blocks `(position, id, metadata)`, air elsewhere.
@@ -249,6 +252,73 @@ fn unknown_content_stays() {
     for part in ["mod:ore", "mod:machine", "mod:cow", "mod_data:5"] {
         assert!(text.contains(part), "{part} in {text}");
     }
+}
+
+/// `values` in `bits` bits each, from 1.16 on none across two longs.
+fn packed(version: i32, bits: usize, values: &[usize]) -> Vec<i64> {
+    let per_long = 64 / bits;
+    let aligned = version >= V1_16_5;
+    let longs = if aligned {
+        values.len().div_ceil(per_long)
+    } else {
+        values.len() * bits / 64
+    };
+    let mut data = vec![0u64; longs];
+    for (i, &value) in values.iter().enumerate() {
+        let (long, bit) = if aligned {
+            (i / per_long, i % per_long * bits)
+        } else {
+            (i * bits / 64, i * bits % 64)
+        };
+        data[long] |= (value as u64) << bit;
+        if bit + bits > 64 {
+            data[long + 1] |= (value as u64) >> (64 - bit);
+        }
+    }
+    data.into_iter().map(u64::cast_signed).collect()
+}
+
+/// A section keeps all its blocks, whatever the size of its palette. 11 bits (1,025 to 2,048
+/// states) are the case Vanilla's fixer scrambles. 4,097 states are 4,096 blocks and the air
+/// that palettes start with.
+#[test]
+fn sections_of_every_palette_size_keep_their_blocks() {
+    let mut wrong = Vec::new();
+    for version in [V1_13_2, V1_17_1] {
+        for n in [
+            2usize, 16, 17, 32, 33, 64, 65, 128, 129, 256, 257, 512, 513, 1024, 1025, 2048, 2049,
+            4096, 4097,
+        ] {
+            let states: Vec<_> = (0..n)
+                .map(|i| c().with("Name", format!("mod:b{i}")))
+                .collect();
+            // 2731 is prime, so every state is used as far as there are blocks.
+            let blocks: Vec<usize> = (0..4096).map(|i| (i * 2731 + 7) % n).collect();
+            let bits = n.next_power_of_two().ilog2().max(4) as usize;
+            let old = chunk(
+                version,
+                c().with("Status", "full").with(
+                    "Sections",
+                    compounds([c()
+                        .with("Y", 0i8)
+                        .with("Palette", compounds(states.iter().cloned()))
+                        .with("BlockStates", packed(version, bits, &blocks))]),
+                ),
+            );
+            let root = upgraded(&old);
+            let section = section(&root, 0);
+            let kept = (0..4096)
+                .filter(|&i| {
+                    block(section, i & 15, i >> 8, i >> 4 & 15)
+                        .contains(&format!("\"mod:b{}\"", blocks[i]))
+                })
+                .count();
+            if kept != 4096 {
+                wrong.push(format!("{version}, {n} states: {kept} of 4096 blocks"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

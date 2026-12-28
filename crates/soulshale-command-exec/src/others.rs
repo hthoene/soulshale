@@ -81,10 +81,31 @@ impl std::ops::Deref for LevelRead<'_> {
 
 /// The other levels of an execution moved to another world ([`Env::at`]): the level it left,
 /// lent like the others, and the rest as before.
-pub(crate) struct LeftLevels<'e> {
+pub struct LeftLevels<'e> {
     pub(crate) left: WorldId,
     pub(crate) level: std::cell::RefCell<&'e mut soulshale_game::level::Level>,
     pub(crate) rest: OtherLevels<'e>,
+}
+
+impl std::fmt::Debug for LeftLevels<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LeftLevels").finish_non_exhaustive()
+    }
+}
+
+impl<'e> LeftLevels<'e> {
+    /// The levels `rest` with `level`, the one of world `left`.
+    pub fn new(
+        left: WorldId,
+        level: &'e mut soulshale_game::level::Level,
+        rest: OtherLevels<'e>,
+    ) -> Self {
+        LeftLevels {
+            left,
+            level: std::cell::RefCell::new(level),
+            rest,
+        }
+    }
 }
 
 impl LevelSlots for LeftLevels<'_> {

@@ -8,7 +8,10 @@ decl! {
     consts {
         /// Properties of entities for `get` and `set` (players too; the `PLAYER_*` ones only
         /// players). Flags are [`value_tag::BOOL`], counts [`value_tag::INT`], the others
-        /// [`value_tag::FLOAT`] unless they say otherwise; `set` converts numbers.
+        /// [`value_tag::FLOAT`] unless they say otherwise; `set` converts numbers. Before 1.38
+        /// the flags `GLIDING`, `SWIMMING`, `TAMED`, `PLAYING_DEAD`, `SHIVERING` and `CHARGING`
+        /// (0 or 1) and the counts `SPELL` and `ANGER_END` were [`value_tag::FLOAT`]: a plugin that
+        /// asked for an older version of this interface still gets them so.
         pub mod prop: u32 {
             /// Health of a living entity (0 kills it).
             HEALTH = 1,
@@ -22,7 +25,8 @@ decl! {
             FREEZE_TICKS = 5,
             /// Air supply in ticks.
             AIR = 6,
-            /// Fall distance in blocks.
+            /// Fall distance in blocks. Since 1.38 it can be set below 0: that much of the next
+            /// fall does not count.
             FALL_DISTANCE = 7,
             /// Without gravity.
             NO_GRAVITY = 8,
@@ -133,7 +137,9 @@ decl! {
             /// time not after the world's game time: not angry).
             ANGER_END = 50,
             /// Since 1.7. Whether a living entity collides (Paper's `LivingEntity.collides`): 0, it
-            /// neither pushes nor is pushed. Not saved, as on Paper.
+            /// neither pushes nor is pushed. Not saved, as on Paper. This is the server's side only,
+            /// as on Paper: a player's client still moves its own player away from others, unless
+            /// the collision rule of one of the two teams forbids it (see `PUSHED_ON_CLIENT`).
             COLLIDABLE = 51,
             /// Since 1.7. Whether a mob is aware (Paper's `Mob.aware`): 0, it runs no AI (goals,
             /// brain, navigation), only physics. Saved as Paper's `Bukkit.Aware`.
@@ -180,7 +186,8 @@ decl! {
             PLAYER_XP_LEVEL = 67,
             /// Players: progress to the next level, 0 to 1.
             PLAYER_XP_PROGRESS = 68,
-            /// Players: total experience points (read only).
+            /// Players: total experience points. Setting them changes neither the level nor the
+            /// progress.
             PLAYER_XP_TOTAL = 69,
             /// Players: game mode, one of [`game_mode`] (set: as `/gamemode`, with its event).
             PLAYER_GAME_MODE = 70,
@@ -695,6 +702,16 @@ decl! {
             /// that was saved, and nil for a knot. Read only: [`entity_action::LEASH`] ties and
             /// unties.
             LEASH_HOLDER = 299,
+            /// Since 1.39. Players: whether the player's own client moves it away from other
+            /// entities (1 unless a plugin set it, one state for all plugins). 0: this client, and no
+            /// other, sees the player in a team that pushes nobody: in its team of the scoreboard
+            /// with that rule only, or in one without a name when it has none. In a team that a
+            /// plugin sent as a packet, that packet's rule stays. The scoreboard, names, name tags
+            /// and the player list stay as they are, and what plugins read of them. Somebody who is
+            /// pushed still moves away from this player on their own client. With `COLLIDABLE` = 0
+            /// the server does not push it either. Not saved: it holds until the player leaves the
+            /// server, through deaths and worlds, also when the plugin is disabled.
+            PUSHED_ON_CLIENT = 300,
         }
         /// Since 1.13. Why an experience orb was added ([`prop::XP_ORB_REASON`]; Paper's
         /// `ExperienceOrb.SpawnReason`).
@@ -1074,7 +1091,8 @@ decl! {
             pub yaw: f32,
             /// Pitch in degrees.
             pub pitch: f32,
-            /// Data as `/summon` takes it (SNBT); empty for none.
+            /// Data as `/summon` takes it (SNBT); empty for none. A `Motion` above 10 is kept
+            /// as `set_velocity` takes it.
             pub nbt: Str,
         }
         /// An entity as `in_box` reports it.
@@ -1167,15 +1185,16 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 35), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 39), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
         fn kind(ctx: Ctx, entity: Uuid) -> Key [read(entity)];
         /// Teleports the entity (`teleport_with` without flags); players may go to another
-        /// world, other entities only within theirs (`move_now` takes them to another).
+        /// world, other entities only within theirs (`move_to` and `move_now` take them to
+        /// another).
         fn teleport(ctx: Ctx, entity: Uuid, to: In<Location>) [write(entity)];
-        /// Sets the entity's motion in blocks per tick (at most 10 per axis).
+        /// Sets the entity's motion in blocks per tick; above 1024 per axis it counts as 1024.
         fn set_velocity(ctx: Ctx, entity: Uuid, velocity: Vec3) [write(entity)];
         /// Spawns an entity as `/summon` does; writes its UUID.
         fn spawn(ctx: Ctx, world: WorldHandle, spec: In<SpawnSpec>) -> Uuid [write(world)];
@@ -1324,8 +1343,10 @@ interface! {
         fn teleport_with(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [write(entity)];
         /// Since 1.23. Moves the entity (a player too) and what rides it to another loaded
         /// world before returning, with `flags` as for `teleport_with`. Where `players.move_now`
-        /// may be called; [`status::DENIED`] when it cannot leave, which changes nothing. Its
-        /// UUID stays, its network id changes.
+        /// may be called; [`status::DENIED`] when it cannot leave. That changes nothing, unless a
+        /// handler of the events on the way makes it impossible: then who rode it has got off.
+        /// Its UUID stays, its network id changes. Every riding player gets `PLAYER_TELEPORT`,
+        /// and one whose event is cancelled stays behind.
         fn move_now(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [host];
         /// Since 1.25. Loads binary NBT (an uncompressed compound with an empty name) as the
         /// entity's whole data (`Entity.load`: what it leaves out gets its default), where
@@ -1405,14 +1426,42 @@ interface! {
         /// watched (`watch_removal`) and is still the same entity: the chunk stayed in memory
         /// since. Either it is stored there, where `remove_unloaded` removes it, or the chunk
         /// loaded again and it is back in the world. The chunk of an entity a plugin made stays
-        /// in memory for at least 10 seconds and as long as it is within 11 chunks of a loaded
-        /// one; `chunks.unload` ends that.
+        /// loaded for 10 seconds after a player left, and then in memory as long as it is within 11
+        /// chunks of a loaded one; `chunks.unload` ends that.
         fn is_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [read(world)];
         /// Since 1.35. Removes an entity of `is_unloaded` from its chunk's saved entities without
         /// loading the chunk: it does not come back with it. Its passengers stay, what it holds
         /// drops. No event is fired. Writes 0 when there is no such entity (any more), also when
         /// it is loaded again: it is another one then.
         fn remove_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [write(world)];
+        /// Since 1.36. Brings an entity of `is_unloaded` that is stored with its chunk into the
+        /// world for a change, with its vehicle and passengers: until `close_unloaded` every
+        /// call finds it there. The chunk is not loaded and no event is fired. Writes 0 when
+        /// there is no such entity (any more), also when it is loaded again.
+        fn open_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) -> Bool [write(world)];
+        /// Since 1.36. Ends `open_unloaded` of the same entity: it is stored as it is now, in the
+        /// chunk it is in now. In a loaded chunk it stays in the world. The next tick ends what
+        /// was not ended. Nothing happens for another entity.
+        fn close_unloaded(ctx: Ctx, world: WorldHandle, entity: Uuid) [write(world)];
+        /// Since 1.37. Sends an entity and what rides it to another loaded world, with `flags` as
+        /// for `move_now`, but without an exclusive task: it is queued, and [`status::OK`] says
+        /// no more than that. All stay where they are until the chunks around `to` are loaded;
+        /// then the entity gets off its own vehicle and moves in one step with who rides it at
+        /// that moment, players too. Who got off or logged out stays behind, and so does what
+        /// rides a player.
+        ///
+        /// Nothing moves when the entity is dead, removed or unloaded by then, one that rides it
+        /// is dead, the target world is unloaded, or an entity there has one of the UUIDs. Every
+        /// riding player gets `PLAYER_TELEPORT` (cause `PLUGIN`) before anything changes; when a
+        /// handler cancels one or changes its destination, nothing moves either. No call or event
+        /// reports a dropped move, `ENTITY_WORLD_CHANGE` shows the arrival. A newer move of the
+        /// entity, also through a portal, replaces one that waits; a stop of the server drops it.
+        /// UUIDs stay, network ids change.
+        ///
+        /// [`status::INVALID_ARGUMENT`] for a player (`players.move_to`) and for the world the
+        /// entity is in; [`status::NOT_FOUND`] for a world that is not loaded; [`status::DENIED`]
+        /// for a dead entity.
+        fn move_to(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [write(entity)];
     }
 }
 

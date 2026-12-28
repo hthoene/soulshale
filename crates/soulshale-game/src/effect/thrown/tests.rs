@@ -12,6 +12,7 @@ use crate::hooks::{Event, EventKind, GameHooks, HookWorld};
 use crate::level::tests::flat_level;
 use crate::level::{Level, update};
 use crate::state::context::SpecialTick;
+use crate::state::mob::boss::special::SpecialData;
 
 /// Records the events of breaking potions and answers them.
 #[derive(Default)]
@@ -101,6 +102,39 @@ fn effects(level: &mut Level) -> Vec<i32> {
 fn clouds(level: &Level) -> usize {
     let all = level.entities.store.ids();
     all.filter(|&id| level.entities.cloud(id).is_some()).count()
+}
+
+/// What a client gets with the spawn: without the item it draws the potion as water, and the
+/// item an ominous spawner holds not at all.
+#[test]
+fn the_spawn_carries_the_item() {
+    use soulshale_protocol::codec::Encode;
+    let mut level = flat_level();
+    level.set_game_data(Some(soulshale_gamedata::test_support::vanilla_data()));
+    let item = "{id:\"splash_potion\",count:1,components:\
+                {\"minecraft:potion_contents\":{potion:\"minecraft:swiftness\"}}}";
+    for nbt in [
+        format!("{{id:splash_potion,Pos:[4.5d,-60d,4.5d],Item:{item}}}"),
+        format!("{{id:lingering_potion,Pos:[4.5d,-60d,4.5d],Item:{item}}}"),
+        format!("{{id:ominous_item_spawner,Pos:[4.5d,-60d,4.5d],item:{item}}}"),
+    ] {
+        let before: Vec<EntityId> = level.entities.store.ids().collect();
+        assert!(level.load_entity(soulshale_nbt::snbt::parse_compound(&nbt).expect("snbt")));
+        let mut ids = level.entities.store.ids();
+        let id = ids.find(|id| !before.contains(id)).expect("loaded");
+        drop(ids);
+        let stack = crate::item::ItemStack::clone(match level.entities.special(id) {
+            Some(SpecialData::ThrownPotion(p)) => &p.stack,
+            Some(SpecialData::OminousItemSpawner(s)) => &s.item,
+            _ => panic!("no item holder: {nbt}"),
+        });
+        let mut want = vec![8, 7];
+        stack.encode(&mut want);
+        want.push(0xff);
+        let e = level.entities.store.get(id).expect("loaded");
+        let sent = crate::player::encode::entity_data(&e, &level.entities, false);
+        assert_eq!(sent, Some(want), "{nbt}");
+    }
 }
 
 #[test]

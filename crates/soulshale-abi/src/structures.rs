@@ -101,7 +101,8 @@ decl! {
 output_by_pointer!(TemplateInfo);
 
 interface! {
-    /// Structure templates: loading, capturing, placing and saving.
+    /// Structure templates: loading, capturing, placing and saving. A handle is the plugin's that
+    /// got it: [`status::NOT_FOUND`] for another one.
     pub interface Structures = "soulshale.structures" (1, 1), export soulshale_structures {
         /// A template from a structure file: binary NBT, gzip compressed (as `.nbt` files
         /// are) or not, of any data version the server can upgrade; writes its handle.

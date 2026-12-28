@@ -42,6 +42,8 @@ mod kind;
 pub mod plugin;
 pub mod remote;
 pub mod shared_click;
+mod shown_loot;
+pub(crate) use shown_loot::roll_before_click;
 
 pub use data::{
     AnvilFields, anvil_fields, anvil_text, open_container, open_menu_data, set_anvil_fields,
@@ -226,7 +228,8 @@ impl ContainerView<'_> {
     /// Runs `f` with the player's inventory in the level next to its living data, where the
     /// handlers of the events `f` fires read it; this menu itself stays out of it.
     pub(super) fn lend_level<R>(&mut self, f: impl FnOnce(&mut Level) -> R) -> R {
-        crate::hooks::acting::with_inventory(self.inv, self.level, true, f)
+        let menu = Some(self.menu.out());
+        crate::hooks::acting::with_inventory(self.inv, self.level, menu, f)
     }
 
     /// The player's experience ([`Self::xp`], or in the level: [`Self::acting`]).
@@ -632,7 +635,7 @@ impl ContainerView<'_> {
                     entity: player,
                     pos,
                     state: Some(self.level.block(pos)),
-                    item: crate::hooks::item_snbt(&ItemStack::new(item, count)),
+                    item: crate::hooks::event_item(&ItemStack::new(item, count)),
                     value: i64::from(reward),
                     ..crate::hooks::Event::new(kind)
                 };
@@ -666,9 +669,12 @@ pub struct Opener {
     pub infinite: bool,
     /// The player left: what the menu holds drops instead of going back into the inventory.
     pub disconnected: bool,
-    /// The player is dead: what the menu holds drops too, as its emptied inventory goes with the
-    /// dead body at the respawn.
+    /// The player is dead: what it pays a merchant drops, the rest goes back into the emptied
+    /// inventory of the body.
     pub dead: bool,
+    /// The player died in the close event or a plugin closes the menu of a dead one: everything
+    /// the menu holds drops, as the inventory goes with the dead body at the respawn.
+    pub drops_all: bool,
     /// The player's `enchantmentSeed`, which an enchanting table's menu starts with.
     pub enchantment_seed: i32,
     /// `Player.getLuck()`, for the loot table of what it opens.
@@ -682,6 +688,7 @@ impl Opener {
             infinite: p.game_mode == soulshale_config::GameMode::Creative,
             disconnected: false,
             dead: p.survival.is_dead_or_dying(),
+            drops_all: p.survival.is_dead_or_dying(),
             enchantment_seed: p.survival.xp.seed,
             luck: crate::mob::attack::luck(&p.survival),
         }
@@ -758,7 +765,7 @@ fn unpack_loot(
         spectator_cant_open(sink);
         return false;
     }
-    crate::hooks::acting::with_inventory(inv, level, false, |level| {
+    crate::hooks::acting::with_inventory(inv, level, None, |level| {
         for p in blocks_of(storage).into_iter().flatten() {
             chest_loot::unpack(level, p, looter);
         }
@@ -878,6 +885,30 @@ impl ContainerMenu {
     pub(crate) fn is_none(&self) -> bool {
         self.state.container_id < 0
     }
+
+    /// What handlers read of it while it is out of the inventory.
+    pub(crate) fn out(&self) -> crate::state::acting::MenuOut {
+        crate::state::acting::MenuOut {
+            kind: self.kind.name(),
+            carried: self.state.carried.clone(),
+        }
+    }
+
+    /// The slot of a player that the menu slot `slot` shows: whose (`None`: the viewer's), whether
+    /// of its ender chest, and its index there. `None` for a slot of the menu's own, of a block or
+    /// of an entity, and of a player in another world.
+    pub fn shown_slot(&self, slot: usize) -> Option<(Option<EntityId>, bool, usize)> {
+        let i = match self.source(slot)? {
+            Source::Inv(i) => return Some((None, false, i)),
+            Source::Container(i) if !detached::independent(self, i) => i,
+            _ => return None,
+        };
+        match self.storage {
+            Storage::Ender(_) => Some((None, true, i)),
+            Storage::Player(id, ender) if self.remote.is_none() => Some((Some(id), ender, i)),
+            _ => None,
+        }
+    }
 }
 
 /// What stands for a menu that is elsewhere: it has no slots and no carried stack.
@@ -993,7 +1024,7 @@ fn open_with(
     };
     // The menu's constructor counts the viewer (`container.startOpen`).
     for pos in menu.viewed().into_iter().flatten() {
-        crate::hooks::acting::with_inventory(inv, level, true, |level| {
+        crate::hooks::acting::with_inventory(inv, level, Some(menu.out()), |level| {
             blocks::start_open(level, pos, who.spectator, menu.opener);
         });
     }
@@ -1061,6 +1092,7 @@ pub fn open_requests(level: &mut Level, requests: Vec<MenuRequest>) {
             infinite: p.game_mode == soulshale_config::GameMode::Creative,
             disconnected: false,
             dead: false,
+            drops_all: false,
             enchantment_seed: p.survival.xp.seed,
             luck: crate::mob::attack::luck(&p.survival),
         };
@@ -1103,26 +1135,47 @@ fn with_player<R>(
     player: EntityId,
     f: impl FnOnce(&mut PlayerInventory, &mut Level, Opener, Vec3, &mut Vec<Drop>, &dyn PacketSink) -> R,
 ) -> Option<R> {
-    let pos = level.entities.store.get(player).map(|e| e.pos())?;
+    let (mut f, mut result) = (Some(f), None);
+    with_player_dyn(level, player, &mut |inv, level, who, pos, drops, sink| {
+        if let Some(f) = f.take() {
+            result = Some(f(inv, level, who, pos, drops, sink));
+        }
+    });
+    result
+}
+
+/// What [`with_player`] runs on the player.
+type OnPlayer<'a> =
+    dyn FnMut(&mut PlayerInventory, &mut Level, Opener, Vec3, &mut Vec<Drop>, &dyn PacketSink) + 'a;
+
+/// [`with_player`], compiled once for all its callers; runs `f` once, or not at all when the
+/// player is not in the level.
+fn with_player_dyn(level: &mut Level, player: EntityId, f: &mut OnPlayer<'_>) {
+    let Some(pos) = level.entities.store.get(player).map(|e| e.pos()) else {
+        return;
+    };
     // The others stay: the handlers read them, also the one whose inventory the menu shows.
-    let mut taken = level.entities.take_player(player)?;
+    let Some(mut taken) = level.entities.take_player(player) else {
+        return;
+    };
     let p = &mut taken.data;
     let mut drops = Vec::new();
     let who = Opener::of(p);
     let sink = std::sync::Arc::clone(&p.connection.sink);
-    let result = p.acting(level, player, |p, level| {
-        f(&mut p.inventory, level, who, pos, &mut drops, sink.as_ref())
+    p.acting(level, player, |p, level| {
+        f(&mut p.inventory, level, who, pos, &mut drops, sink.as_ref());
     });
     level.entities.return_player(taken);
     for drop in drops {
         Game::drop_in_level(level, player, drop);
     }
-    Some(result)
 }
 
 /// Bukkit's `PrepareItemCraftEvent` of the open crafter menus whose slots changed
 /// (`CrafterMenu.slotChanged`), ahead of the broadcast that takes the players out of the level:
-/// its handlers read and change them all. `only`: these players, all without.
+/// its handlers read and change them all. A result that a plugin wrote asks again once it is
+/// computed anew: the broadcast itself asks nobody ([`ContainerView::asked`]). `only`: these
+/// players, all without.
 pub fn prepare_crafters(level: &mut Level, only: Option<&[EntityId]>) {
     if !level.wants_hook(crate::hooks::EventKind::CraftPrepare) {
         return;
@@ -1147,6 +1200,7 @@ pub fn prepare_crafters(level: &mut Level, only: Option<&[EntityId]>) {
         with_player(level, player, |inv, level, _, pos, _, _| {
             with_view(inv, level, pos, None, None, |view| {
                 view.trigger_slot_listeners();
+                view.trigger_slot_listeners();
             });
         });
     }
@@ -1158,6 +1212,9 @@ pub fn prepare_crafters(level: &mut Level, only: Option<&[EntityId]>) {
 /// inventory triggers; what entities later in the walk or block entities change in the
 /// container goes out with the next tick's walk, as in Vanilla.
 pub fn broadcast_container_slots(level: &mut Level, player: EntityId) {
+    if let Some(shown) = open_container(&level.entities, player).map(shown_loot::Shown::of) {
+        shown.roll(level);
+    }
     prepare_crafters(level, Some(&[player]));
     let Some(row) = level.entities.player_row(player) else {
         return;
@@ -1177,8 +1234,10 @@ pub fn broadcast_container_slots(level: &mut Level, player: EntityId) {
             Some(random),
             |view| {
                 let kind = view.menu.kind;
-                super::broadcast_slot_changes(view, sink.as_ref(), |slot| {
-                    shows_container(kind, slot)
+                view.asked(|view| {
+                    super::broadcast_slot_changes(view, sink.as_ref(), |slot| {
+                        shows_container(kind, slot)
+                    });
                 });
             },
         );

@@ -4,6 +4,7 @@ mod alloc;
 #[cfg(unix)]
 mod control;
 mod cpu;
+mod folder;
 mod handover;
 mod health;
 mod license;
@@ -12,6 +13,8 @@ mod logger;
 mod runtime;
 #[cfg(unix)]
 mod sleep;
+#[cfg(unix)]
+mod stop_signal;
 mod terminal;
 mod unclean;
 mod update;
@@ -76,6 +79,8 @@ Environment:
                           (e.g. SOULSHALE_SERVER_PORT, SOULSHALE_MOTD)";
 
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    stop_signal::take_over();
     // What a previous program of this process handed over across `exec`.
     #[cfg(unix)]
     // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
@@ -213,6 +218,23 @@ fn run_dir(mut args: impl Iterator<Item = String>) -> Option<(PathBuf, RunOption
     Some((dir, options))
 }
 
+/// The players of the previous process; says why they are lost.
+fn received(
+    handed: Result<soulshale_net::handover::Package, String>,
+) -> Option<soulshale_net::handover::Package> {
+    if let Err(e) = &handed {
+        log::error!("The players of the previous server process are lost: {e}");
+    }
+    handed.ok()
+}
+
+/// [`folder::enter`]; says why it failed.
+fn enter_folder(dir: PathBuf) -> Option<folder::Folder> {
+    folder::enter(dir)
+        .inspect_err(|e| eprintln!("Cannot use the server folder of --dir: {e}"))
+        .ok()
+}
+
 fn run(
     args: impl Iterator<Item = String>,
     #[cfg(unix)] inheritance: soulshale_platform::process::inherit::Inheritance,
@@ -242,6 +264,10 @@ fn run(
     #[cfg(not(unix))]
     let (handed, update_note): (Option<Result<soulshale_net::handover::Package, String>>, _) =
         (None, update_note.or_else(update::take_note));
+    let Some(folder) = enter_folder(dir) else {
+        return ExitCode::FAILURE;
+    };
+    let dir = folder.dir.clone();
     logger::init();
     let config = start_logging(&dir);
     #[cfg(not(unix))]
@@ -255,6 +281,7 @@ fn run(
     let woke = woken.is_some();
     license::write_missing(&dir);
     runtime.log();
+    folder.log();
     if runtime.fails() {
         return ExitCode::FAILURE;
     }
@@ -269,14 +296,7 @@ fn run(
     warn_if_root();
     let running = unclean::Running::start(&dir, handed.is_some());
 
-    let mut handed = match handed {
-        Some(Ok(package)) => Some(package),
-        Some(Err(e)) => {
-            log::error!("The players of the previous server process are lost: {e}");
-            None
-        }
-        None => None,
-    };
+    let mut handed = handed.and_then(received);
     let early_console = terminal::read_early();
     // Ctrl-C and SIGTERM are handled from the start on: during the start they stop the server
     // as soon as it can save, like Vanilla's shutdown hook.
@@ -340,17 +360,16 @@ fn run(
     let exit_code = match wait_for_end(&ended, server_thread) {
         Ok(Ok(Some(Ended::KeepPlayers(code, package)))) => {
             terminal::finish();
-            handover::exec(package, program.as_deref());
-            Some(code)
+            let stopped = handover::exec(package, program.as_deref(), &folder.args);
+            Some(if stopped { 0 } else { code })
         }
         Ok(Ok(Some(Ended::Exit(code)))) => Some(code),
         #[cfg(unix)]
         Ok(Ok(Some(Ended::Sleep(handover)))) if !signals.stop_requested() => {
             terminal::finish();
-            let control = control.as_ref().map(|c| c.sleep());
             running.ended();
             log::logger().flush();
-            return sleep::enter(handover, control);
+            return sleep::enter(handover, control.as_deref(), folder.args);
         }
         Ok(Ok(Some(Ended::Sleep(_)))) => Some(0),
         Ok(Ok(None)) => None,
@@ -441,6 +460,11 @@ impl Signals {
         let handler = Arc::clone(&signals);
         if let Err(e) = ctrlc::set_handler(move || handler.signal()) {
             log::warn!("Cannot handle Ctrl-C and SIGTERM: {e}");
+            return signals;
+        }
+        #[cfg(unix)]
+        if let Err(e) = stop_signal::watch() {
+            log::warn!("Cannot handle Ctrl-C and SIGTERM while the program is replaced: {e}");
         }
         signals
     }

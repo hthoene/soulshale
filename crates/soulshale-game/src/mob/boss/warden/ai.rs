@@ -28,6 +28,7 @@ use crate::mob::brain::{
     Activity as A, ActivitySpec, Brain, BrainSpec, MemValue, Tracker, WalkTarget, brain, brain_ref,
     sensing,
 };
+use crate::mob::goals::within_melee_range;
 use crate::mob::{MobData, Tick, combat, nav};
 
 /// `WardenAi.EMERGE_DURATION` (`ceil(133.59999)`).
@@ -228,15 +229,6 @@ fn closer_than(t: &Tick<'_, '_>, other: EntityId, h: f64, v: f64) -> bool {
     let p = t.pos();
     let (dx, dy, dz) = (o.x - p.x, o.y - p.y, o.z - p.z);
     dx * dx + dz * dz < h * h && dy * dy < v * v
-}
-
-/// `Mob.isWithinMeleeAttackRange`.
-fn within_melee_range(t: &Tick<'_, '_>, target: EntityId) -> bool {
-    let Some(o) = t.other(target) else {
-        return false;
-    };
-    let reach = f64::from(2.04_f32).sqrt() - f64::from(0.6_f32);
-    t.aabb().inflate(reach, 0.0, reach).intersects(&o.aabb)
 }
 
 fn block_pos_of(t: &Tick<'_, '_>, e: EntityId) -> Option<BlockPos> {
@@ -606,6 +598,7 @@ fn sonic_boom_tick(t: &mut Tick<'_, '_>) {
         cause_creative_player: false,
         event_damager: None,
         event_block: None,
+        event_origin: crate::hooks::codes::damage_origin::TYPE,
     };
     let hurt = combat::hurt(t.level, t.ents, t.env, t.cx, target, damage, 10.0);
     if hurt {

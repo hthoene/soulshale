@@ -7,6 +7,7 @@ use soulshale_platform::fs;
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_protocol::types::Uuid;
 use soulshale_storage::deleted::{Taken, plain_folder};
+use soulshale_storage::new_world::unfinished;
 use soulshale_storage::trim::{self, trash::RunDir};
 
 use super::{dimension_key, hidden_folders::holds_world, holds_world_settings};
@@ -14,11 +15,11 @@ use crate::dimensions::Dimensions;
 use crate::global::Global;
 use crate::server::VANILLA_DIMENSIONS;
 
-fn denied(why: impl std::fmt::Display) -> Error {
+pub(super) fn denied(why: impl std::fmt::Display) -> Error {
     Error::new(status::DENIED, why.to_string())
 }
 
-fn failed(code: Status, what: &Path, e: &std::io::Error) -> Error {
+pub(super) fn failed(code: Status, what: &Path, e: &std::io::Error) -> Error {
     Error::new(code, format!("{}: {e}", what.display()))
 }
 
@@ -37,23 +38,7 @@ pub(crate) fn delete(
 ) -> Result<()> {
     let key = dimension_key(name).map_err(Error::invalid)?;
     let dims = &global.world.dimensions;
-    if dims.is_configured(&key) {
-        return Err(denied(format!(
-            "world {name} is in [extra-worlds] of soulshale.toml: it would be created again at the \
-             next start"
-        )));
-    }
-    let level = Path::new(level_name)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // With the names of its Nether and End on other servers.
-    let default_names = ["", "_nether", "_the_end"].map(|end| format!("{level}{end}"));
-    if VANILLA_DIMENSIONS.contains(&key.as_str())
-        || default_names.iter().any(|d| d.eq_ignore_ascii_case(name))
-    {
-        return Err(denied(format!("{name} belongs to the default world")));
-    }
+    refuse_fixed(dims, level_name, name, &key)?;
     // From here on nobody opens it.
     let deleting = dims.begin_delete(&key).map_err(denied)?;
     let level_dir = dir.join(level_name);
@@ -102,25 +87,69 @@ pub(crate) fn delete(
     Ok(())
 }
 
+/// Refuses the names of worlds that are always there: those of the default world and of
+/// `[extra-worlds]`.
+pub(crate) fn refuse_fixed(
+    dims: &Dimensions,
+    level_name: &str,
+    name: &str,
+    key: &str,
+) -> Result<()> {
+    if dims.is_configured(key) {
+        return Err(denied(format!(
+            "world {name} is in [extra-worlds] of soulshale.toml: it would be created again at the \
+             next start"
+        )));
+    }
+    let level = Path::new(level_name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // With the names of its Nether and End on other servers.
+    let default_names = ["", "_nether", "_the_end"].map(|end| format!("{level}{end}"));
+    if VANILLA_DIMENSIONS.contains(&key)
+        || default_names.iter().any(|d| d.eq_ignore_ascii_case(name))
+    {
+        return Err(denied(format!("{name} belongs to the default world")));
+    }
+    Ok(())
+}
+
 /// The folders in the server folder `dir` with the undo stores of the world `key` with the UUID
 /// `uid`: the one of its name, or its runs in it when another world has some there too.
 fn undo_stores(dir: &Path, key: &str, uid: u128) -> std::io::Result<Vec<PathBuf>> {
-    let uuid = Uuid(uid).to_string();
     let all = trim::trash::dimension_dir(Path::new(trim::DIR), key);
-    let runs = RunDir::list(&dir.join(trim::DIR), key);
-    let count = runs.len();
+    let count = RunDir::list(&dir.join(trim::DIR), key).len();
+    let own = own_runs(dir, key, uid)?;
+    Ok(if own.len() == count {
+        vec![all]
+    } else {
+        own.iter().map(|run| all.join(run.id())).collect()
+    })
+}
+
+/// The trims in the server folder `dir` of the world `key` with the UUID `uid`: not those of
+/// another world that had its name.
+pub(super) fn own_runs(dir: &Path, key: &str, uid: u128) -> std::io::Result<Vec<RunDir>> {
+    let uuid = Uuid(uid).to_string();
     let mut own = Vec::new();
-    for run in runs {
+    for run in RunDir::list(&dir.join(trim::DIR), key) {
         if run.is_of(&uuid)? {
-            own.push(all.join(run.id()));
+            own.push(run);
         }
     }
-    Ok(if own.len() == count { vec![all] } else { own })
+    Ok(own)
 }
 
 /// The folder of the world `name` (key `key`), as the folder it lies in and its path there, where
-/// [`super::world_folder`] finds it.
-fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf, PathBuf)> {
+/// [`super::world_folder`] finds it. Without a world there, what a creation that failed left in the
+/// dimension folder.
+pub(super) fn find(
+    dir: &Path,
+    level_dir: &Path,
+    name: &str,
+    key: &str,
+) -> Result<(PathBuf, PathBuf)> {
     let mut places = vec![(
         level_dir.to_path_buf(),
         soulshale_storage::dimension_dir(Path::new(""), key),
@@ -129,6 +158,7 @@ fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf,
         places.push((dir.to_path_buf(), PathBuf::from(name)));
     }
     let mut found = Vec::new();
+    let mut leftover = None;
     for (base, inner) in places {
         let folder = base.join(&inner);
         if !plain_folder(&base, &inner).map_err(denied)? {
@@ -141,10 +171,13 @@ fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf,
         };
         if holds {
             found.push((base, inner));
+        } else if base != dir && unfinished(&folder) {
+            leftover = Some((base, inner));
         }
     }
     let place = found
         .pop()
+        .or(leftover)
         .ok_or_else(|| Error::not_found(format!("there is no world {name}")))?;
     if let Some(other) = found.pop() {
         return Err(denied(super::conflicting_worlds(
@@ -157,7 +190,7 @@ fn find(dir: &Path, level_dir: &Path, name: &str, key: &str) -> Result<(PathBuf,
 
 /// Refuses a folder that holds more than its world: the default world, a loaded one or a world of
 /// a key below its own (`iris:a/b` in `iris:a`).
-fn check_contents(dims: &Dimensions, level_dir: &Path, folder: &Path) -> Result<()> {
+pub(super) fn check_contents(dims: &Dimensions, level_dir: &Path, folder: &Path) -> Result<()> {
     let loaded = dims
         .worlds()
         .filter_map(|w| dims.dir(w))
@@ -183,7 +216,7 @@ fn other_world(folder: &Path) -> std::io::Result<Option<PathBuf>> {
             continue;
         }
         let inner = entry.path();
-        if holds_world(&inner) {
+        if holds_world(&inner) || unfinished(&inner) {
             return Ok(Some(inner));
         }
         if let Some(found) = other_world(&inner)? {

@@ -26,6 +26,7 @@ pub mod ai;
 mod at_load;
 pub use at_load::AT_LOAD;
 pub mod audio;
+pub mod backups;
 pub mod bedrock;
 pub mod blocks;
 pub mod bossbars;
@@ -36,6 +37,7 @@ pub mod data;
 pub mod entities;
 pub mod events;
 pub mod fakeplayers;
+pub(crate) mod flag_tags;
 pub mod hosting;
 pub mod interop;
 pub mod inventories;
@@ -65,6 +67,7 @@ pub mod write_behind;
 
 pub use advancements::{AdvancementsGlobal, AdvancementsRead};
 pub use ai::{AiGlobal, AiRead, AiWrite};
+pub use backups::BackupsGlobal;
 pub use bedrock::BedrockGlobal;
 pub use blocks::{BlocksGlobal, BlocksRead, BlocksWrite};
 pub use bossbars::{BossBarsGlobal, BossBarsRead, BossBarsWrite};
@@ -89,8 +92,11 @@ pub use scheduler::SchedulerGlobal;
 pub use scoreboard::ScoreboardGlobal;
 pub use server::ServerGlobal;
 pub use structures::{StructuresGlobal, StructuresRead, StructuresWrite};
+pub use translations::TranslationsGlobal;
 pub use trim::TrimGlobal;
-pub use worldgen::{StructureDecision, StructureHook, StructurePart, StructureTransformers};
+pub use worldgen::{
+    StructureDecision, StructureHook, StructurePart, StructureTransformers, WorldgenRead,
+};
 pub use worlds::{WorldsGlobal, WorldsRead, WorldsWrite};
 
 /// Why a host function failed: a status code and a message for `last_error`.
@@ -251,6 +257,12 @@ impl Caller<'_> {
         self.plugin.is_some_and(|p| p.parent.is_some())
     }
 
+    /// Whether what the plugin asks for now runs with the limits of a child plugin: it is one,
+    /// or it works on a command one ran ([`run_sandboxed`]).
+    pub fn limited(&self) -> bool {
+        self.sandboxed() || SANDBOXED.get() || self.plugin.is_some_and(passes_limits_on)
+    }
+
     /// The plugin's number, unique among the plugins of this run; 0 for the server.
     pub fn number(&self) -> u32 {
         self.plugin.map_or(0, |p| p.abi_id)
@@ -265,6 +277,19 @@ impl Caller<'_> {
     /// outside plugin callbacks (a plugin's own thread) or a background task's.
     pub fn may_wait(&self) -> bool {
         !crate::crash::in_plugin_call() || crate::scheduler::in_background()
+    }
+
+    /// Whether the calling thread may wait for a task of a world: [`Self::may_wait`], and it
+    /// holds no plugin's lock, which the tick of that world may need first. A child plugin's code
+    /// always runs with the lock its hosting plugin has for it.
+    pub fn may_wait_for_world(&self) -> bool {
+        let holds_lock = || {
+            let inner = self
+                .plugin
+                .and_then(|p| crate::Inner::resolve_stopped(p.abi_id));
+            inner.is_some_and(|(inner, _)| inner.holds_lock_here())
+        };
+        self.may_wait() && !self.sandboxed() && !crate::crash::in_any_sandbox() && !holds_lock()
     }
 }
 
@@ -306,7 +331,9 @@ impl From<&abi::inventories::Holder> for Subject {
     fn from(holder: &abi::inventories::Holder) -> Subject {
         use abi::inventories::holder;
         match holder.kind {
-            holder::ENTITY | holder::MENU | holder::OWN_MENU => Subject::Entity(holder.entity),
+            holder::ENTITY | holder::MENU | holder::OWN_MENU | holder::PLAYER => {
+                Subject::Entity(holder.entity)
+            }
             holder::BLOCK | holder::BLOCK_ENTITY => Subject::Block(holder.world, holder.pos),
             _ => Subject::Any,
         }
@@ -356,6 +383,15 @@ pub trait Owned {
     /// what waits for its chunks is placed first. Whether everything of it is in the save.
     fn save_held(&mut self, _last: bool) -> bool {
         false
+    }
+    /// The players or entities `text` selects for the plugin's command this view is of, as an
+    /// argument of the command would (`commands.select`).
+    fn select(&mut self, _players: bool, _text: &str) -> Result<Vec<u128>> {
+        Err(Error::wrong_phase())
+    }
+    /// The server's level behind a world lent whole, for the server's own code.
+    fn level_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        None
     }
     /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
     /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
@@ -410,6 +446,20 @@ pub trait Owned {
     /// The stamp of an item stack's contents, as [`Self::stamp`] gives a slot holding it;
     /// `None` when this world cannot tell.
     fn stack_stamp(&self, _stack: abi::ItemStack) -> Option<u64> {
+        None
+    }
+    /// A new handle of a stack of `count` of the item of id `item` without component changes, for
+    /// a reader of a slot that a queued write by item and count changes.
+    fn content_stack(&self, _item: u32, _count: i32) -> Result<abi::ItemStack> {
+        Err(Error::unsupported())
+    }
+    /// The item id and the count of a stack; `None` when this world cannot tell.
+    fn stack_content(&self, _stack: abi::ItemStack) -> Option<(u32, i32)> {
+        None
+    }
+    /// The slot of a player that the slot `slot` of the open menu of `player` shows, as `/item`
+    /// numbers it; `None` for a slot of the menu's own or of a block.
+    fn menu_place(&self, _player: Uuid, _slot: u32) -> Option<(u128, u32)> {
         None
     }
     /// What a write takes with `take`: the items, blocks and the entity type an entity is or
@@ -499,14 +549,14 @@ super_traits! {
     Server: Send, Sync, AdvancementsGlobal, AiGlobal, BedrockGlobal, BlocksGlobal, BossBarsGlobal,
         ChunksGlobal, ClientGlobal, CommandsGlobal, DataGlobal, EntitiesGlobal, HostingGlobal, InventoriesGlobal, ItemsGlobal, MenuStorageGlobal,
         MapsGlobal, NetworkGlobal, PlayersGlobal, RecipesGlobal, SchedulerGlobal, ScoreboardGlobal,
-        ServerGlobal, StructuresGlobal, TrimGlobal, WorldsGlobal, WorldHandles
+        ServerGlobal, BackupsGlobal, StructuresGlobal, TranslationsGlobal, TrimGlobal, WorldsGlobal, WorldHandles
 }
 
 super_traits! {
     /// The `[read]` functions of every interface, answered by a world (or a read-only view of
     /// it while it ticks).
     WorldRead: Owned, AdvancementsRead, AiRead, BlocksRead, BossBarsRead, ChunksRead, EntitiesRead, InventoriesRead, MenuTargetsRead,
-        LootRead, PlayersRead, RaidsRead, RecipesRead, StructuresRead, WorldsRead
+        LootRead, PlayersRead, RaidsRead, RecipesRead, StructuresRead, WorldgenRead, WorldsRead
 }
 
 super_traits! {
@@ -528,6 +578,18 @@ pub fn calling_plugin_number() -> Option<u32> {
     crate::context::calling_plugin()
 }
 
+/// Whether the plugin `caller` may use a handle that `owner` holds: its own ones, and between a
+/// hosting plugin and its child also each other's, as a child's lifecycle runs in the context of its
+/// hosting plugin, which keeps the handles of its children apart. `None` is the server.
+pub fn may_use_handle(caller: Option<u32>, owner: Option<u32>) -> bool {
+    let hosts = |parent: u32, child: u32| {
+        crate::Inner::resolve_stopped(child)
+            .and_then(|(_, plugin)| plugin.parent.as_ref().map(|p| p.abi_id == parent))
+            .unwrap_or(false)
+    };
+    caller == owner || matches!((caller, owner), (Some(a), Some(b)) if hosts(a, b) || hosts(b, a))
+}
+
 /// The build of the plugin of [`calling_plugin_id`].
 pub(crate) fn calling_build() -> Option<&'static crate::crash::Tag> {
     let caller = crate::context::calling_callback()?;
@@ -545,9 +607,21 @@ pub fn calling_build_stopped() -> bool {
 /// the thread runs a plugin command for one ([`run_sandboxed`]).
 pub fn calling_sandboxed() -> bool {
     SANDBOXED.get()
-        || crate::context::calling_plugin()
-            .and_then(crate::Inner::resolve)
-            .is_some_and(|(_, plugin)| plugin.parent.is_some())
+        || crate::context::calling_callback().is_some_and(|caller| {
+            crate::Inner::resolve(caller.plugin).is_some_and(|(_, plugin)| {
+                // A queued write knows it since it was made.
+                plugin.parent.is_some() || (!caller.is_queued() && passes_limits_on(&plugin))
+            })
+        })
+}
+
+/// Whether what `plugin` leaves behind now (a task, a queued write) runs for a child plugin: it
+/// is in a command one ran, or on a thread of its own after it ever ran such a command. The host
+/// cannot tell what a plugin's own thread works on, so it takes the command for the cause.
+pub(crate) fn passes_limits_on(plugin: &Plugin) -> bool {
+    SANDBOXED.get()
+        || (plugin.tag.served.load(std::sync::atomic::Ordering::Relaxed)
+            && !crate::crash::in_plugin_call())
 }
 
 /// Runs a plugin's command; what the plugin runs in it counts as the child plugin's that ran
@@ -564,7 +638,7 @@ pub fn run_sandboxed<R>(sandboxed: bool, run: impl FnOnce() -> R) -> R {
 }
 
 /// Whether this thread runs a plugin command for a child plugin ([`run_sandboxed`]).
-pub(crate) fn runs_sandboxed() -> bool {
+pub fn runs_sandboxed() -> bool {
     SANDBOXED.get()
 }
 

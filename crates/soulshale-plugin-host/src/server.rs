@@ -30,6 +30,16 @@ pub trait ServerHost: api::Server {
     ) -> Result<(), soulshale_abi::Status> {
         Err(soulshale_abi::status::UNSUPPORTED)
     }
+    /// Turns a plugin on or off or loads one for the plugin `caller` as `/soulshale plugins`
+    /// does, in the next global phase; `reply` gets the end, unless this fails.
+    fn change_plugin(
+        &self,
+        _caller: &api::Caller<'_>,
+        _change: crate::Change<'_>,
+        _reply: crate::ChangeReply,
+    ) -> api::Result<()> {
+        Err(api::Error::unsupported())
+    }
     /// Ends the holds of requests ([`crate::ChunkRequest::hold`]) by their tokens, in order after
     /// the requests queued before; `unload`: a chunk nothing else keeps unloads at once instead
     /// of after the unload delay. Tokens that hold nothing are skipped.
@@ -103,6 +113,12 @@ pub trait Handover: Send + Sync {
     /// ([`soulshale_handover::Slot::open`]).
     fn open(&self, _world: &mut dyn api::World, f: &mut dyn FnMut()) {
         f();
+    }
+    /// Whether the owner of the loaded world `index` runs plugin code with the whole world open
+    /// now ([`soulshale_handover::Slot::is_away`]): it runs nothing it was sent before that code
+    /// returns, and [`Handover::with_world`] gets the world at once.
+    fn is_away(&self, _index: u32) -> bool {
+        false
     }
     /// Runs `visitor` with what the world of `subject` publishes for every thread (its spawn),
     /// read-only: the answer of a read whose owner cannot lend the world now, as Paper reads

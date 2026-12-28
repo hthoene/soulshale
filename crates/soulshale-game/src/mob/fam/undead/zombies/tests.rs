@@ -119,6 +119,35 @@ fn villager_types_by_biome() {
     );
 }
 
+/// What a prepared mob tells a plugin: the part it gives before the spawn leaves the biome's type.
+#[test]
+fn a_part_of_the_villager_data_leaves_the_rest() {
+    use soulshale_data::registry::{VILLAGER_PROFESSION, VILLAGER_TYPE};
+    let desert = VILLAGER_TYPE.id("minecraft:desert").unwrap();
+    let farmer = VILLAGER_PROFESSION.id("minecraft:farmer").unwrap();
+    let mut zombie = MobData::new(Kind::ZombieVillager, 1);
+    set_villager_data(&mut zombie, desert, farmer, 1, true);
+    let mut villager = MobData::new(Kind::Villager, 1);
+    let v = crate::mob::villager_vs_mut(&mut villager);
+    (v.villager_type, v.profession) = (desert, farmer);
+    for m in [zombie, villager] {
+        let mut data =
+            Compound::new().with("VillagerData", crate::mob::villager_data_of(&m).unwrap());
+        data.merge(&Compound::new().with("VillagerData", Compound::new().with("level", 3)));
+        let whole = Compound::new()
+            .with("type", "minecraft:desert")
+            .with("profession", "minecraft:farmer")
+            .with("level", 3);
+        assert_eq!(
+            data,
+            Compound::new().with("VillagerData", whole),
+            "{:?}",
+            m.kind
+        );
+    }
+    assert!(crate::mob::villager_data_of(&MobData::new(Kind::Husk, 1)).is_none());
+}
+
 /// The ids of the synched data items written.
 fn data_ids(m: &MobData) -> Vec<u8> {
     let mut out = Vec::new();

@@ -4,6 +4,7 @@ use crate::actions::{
     MobUndead, MobVillage, MobWildlife, Spawn,
 };
 use crate::contact_blocks::{BlockFacts, FluidContact};
+use crate::effect::limits::AttributeLimits;
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob_kind::Kind;
 use crate::output::{Effect, GameEventContext};
@@ -78,19 +79,12 @@ impl MobActions for Game {
         crate::mob::attack::burning_ticks(ticks, burning_time)
     }
     #[inline(always)]
-    fn player_attribute(
-        ents: &Entities,
-        player: EntityId,
-        name: &str,
-        base: f64,
-        min: f64,
-        max: f64,
-    ) -> f64 {
-        crate::mob::attack::player_attribute(ents, player, name, base, min, max)
+    fn player_attribute(ents: &Entities, player: EntityId, name: &str, base: f64) -> f64 {
+        crate::mob::attack::player_attribute(ents, player, name, base)
     }
     #[inline(always)]
-    fn player_data_attribute(p: &PlayerData, name: &str, base: f64, min: f64, max: f64) -> f64 {
-        crate::mob::attack::player_data_attribute(p, name, base, min, max)
+    fn player_data_attribute(p: &PlayerData, name: &str, base: f64) -> f64 {
+        crate::mob::attack::player_data_attribute(p, name, base)
     }
     #[inline(always)]
     fn is_angry(m: &MobData, game_time: i64) -> bool {
@@ -109,15 +103,8 @@ impl MobActions for Game {
         crate::mob::entity_nbt::read_attributes(kind, tag)
     }
     #[inline(always)]
-    fn attribute(
-        data: Option<&GameData>,
-        m: &MobData,
-        name: &str,
-        base: f64,
-        min: f64,
-        max: f64,
-    ) -> f64 {
-        crate::mob::equipment::attribute(data, m, name, base, min, max)
+    fn attribute(data: Option<&GameData>, m: &MobData, name: &str, base: f64) -> f64 {
+        crate::mob::equipment::attribute(data, m, name, base)
     }
     #[inline(always)]
     fn eye_height(mob: &MobData) -> f64 {
@@ -582,8 +569,8 @@ impl MobNbt for Game {
         crate::mob::nbt::load_minecart(tag, seed)
     }
     #[inline(always)]
-    fn load_mob(tag: &Compound, seed: i64) -> Option<LoadedMob> {
-        crate::mob::load_mob(tag, seed)
+    fn load_mob(tag: &Compound, seed: i64, limits: &AttributeLimits) -> Option<LoadedMob> {
+        crate::mob::load_mob(tag, seed, limits)
     }
     #[inline(always)]
     fn load_orb(seeds: &Seeds, tag: &Compound) -> Option<(Vec3, Vec3, u128, ExperienceOrbData)> {

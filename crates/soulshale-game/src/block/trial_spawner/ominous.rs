@@ -281,7 +281,7 @@ pub fn tick_item_spawner(level: &mut Level, id: EntityId) {
 /// The synched data of an ominous item spawner: `DATA_ITEM` (8).
 pub fn item_spawner_entity_data(out: &mut Vec<u8>, s: &OminousItemSpawner, all: bool) {
     use soulshale_protocol::codec::Encode;
-    if all {
+    if all || !s.item.is_empty() {
         // `EntityDataSerializers.ITEM_STACK`.
         crate::entity_data::item(out, 8, 7, |o| s.item.encode(o));
     }

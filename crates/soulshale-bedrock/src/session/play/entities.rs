@@ -155,11 +155,10 @@ impl Session {
                 entity.block = block;
                 entity.direction = u8::try_from(e.data.clamp(0, 5)).unwrap_or(0);
                 let glow = java_name == "minecraft:glow_item_frame";
-                let direction = entity.direction;
-                w.frames.insert(block, e.entity_id);
+                let frame = super::super::frames::Frame::new(block, entity.direction, glow);
+                w.frames.add(e.entity_id, frame);
                 w.entities.insert(e.entity_id, entity);
-                let rid = self.version.palette.frame_block(glow, false, direction);
-                self.send(id::UPDATE_BLOCK, &bp::update_block(block, rid, 0));
+                self.show_frame(block);
                 return;
             }
             "minecraft:mannequin" => {
@@ -376,13 +375,8 @@ impl Session {
             self.combat_entity_removed(e);
             self.equipment.remove(&e);
             let removed = self.world.as_mut().and_then(|w| w.entities.remove(&e));
-            if let Some(frame) = removed.as_ref().filter(|r| r.kind == Kind::Frame) {
-                // The frame block goes back to air (frames hang in air).
-                if let Some(w) = &mut self.world {
-                    w.frames.remove(&frame.block);
-                }
-                let air = bedrock_block(self.version.palette.blocks(), 0);
-                self.send(id::UPDATE_BLOCK, &bp::update_block(frame.block, air, 0));
+            if removed.as_ref().is_some_and(|r| r.kind == Kind::Frame) {
+                self.frame_gone(e);
             }
             if let Some(player) = removed.as_ref().filter(|r| r.kind == Kind::Player) {
                 self.forget_skin(player.uuid);
@@ -537,16 +531,6 @@ impl Session {
         (fl, fl2, frozen)
     }
 
-    /// An item frame is a block on Bedrock: a map in it changes the block's look.
-    fn frame_item(&mut self, e: &Entity, data: &entity::Data, java_name: &str) {
-        if let Some(item) = &data.frame_item {
-            let glow = java_name == "minecraft:glow_item_frame";
-            let map = item.item == soulshale_data::item::ids::FILLED_MAP.0;
-            let rid = self.version.palette.frame_block(glow, map, e.direction);
-            self.send(id::UPDATE_BLOCK, &bp::update_block(e.block, rid, 0));
-        }
-    }
-
     pub(crate) fn java_entity_data(&mut self, d: &pcb::SetEntityData) {
         let own = self
             .world
@@ -584,7 +568,7 @@ impl Session {
             return;
         }
         if e.kind == Kind::Frame {
-            self.frame_item(&e, &data, java_name);
+            self.frame_data(d.entity_id, &data);
             return;
         }
         if matches!(

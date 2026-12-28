@@ -71,7 +71,7 @@ fn stands_of(
     let entities = &mut *level.entities;
     let whole = |a: &Acting| {
         a.inventory.is_some()
-            && !a.menu_out
+            && a.menu_out.is_none()
             && a.stats.is_some()
             && a.recipe_book.is_some()
             && a.advancements.is_some()
@@ -323,6 +323,7 @@ impl Connection {
         let paper = &mut self.paper;
         paper.view_distance = lent.view_distance;
         paper.simulation_distance = lent.simulation_distance;
+        paper.unpushed = lent.unpushed;
         (
             paper.transferred,
             paper.jumping,

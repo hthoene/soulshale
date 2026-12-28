@@ -447,7 +447,15 @@ impl GameWorld {
             // before the blocks' drops of `interactWithBlocks`, as the server settles it.
             self.settle_drops();
             if hurts.len() == 0 {
-                break;
+                if !self.level.explosion_walks() {
+                    break;
+                }
+                self.finish_removals();
+                self.level.next_explosion_hurt();
+                hurts = std::mem::take(&mut self.level.output().explosion_hurts).into_iter();
+                if hurts.len() == 0 {
+                    break;
+                }
             }
         }
         // `interactWithBlocks` after `hurtEntities`.

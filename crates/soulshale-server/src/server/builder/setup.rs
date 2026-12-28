@@ -24,7 +24,6 @@ pub(super) type ServicesKeys = Option<std::thread::JoinHandle<Result<Vec<Vec<u8>
 pub(super) fn prepare(
     env: StartEnv<'_>,
     vanilla: (
-        &VanillaPack,
         crate::net::VanillaRoot,
         &soulshale_plugin_host::PluginHost,
         crate::net::WorldFlags,
@@ -49,6 +48,42 @@ pub(super) fn prepare(
         phases,
     )?;
     Ok((prepared, services_keys))
+}
+
+/// The server's table of the highest attribute values: Vanilla's, then those of
+/// `[attributes.max]`. Plugins may change it from their `load` on.
+fn attribute_limits(config: &Config) -> soulshale_game::effect::limits::AttributeLimits {
+    use soulshale_game::effect::attribute::Attribute;
+    let limits = soulshale_game::effect::limits::AttributeLimits::default();
+    for (id, max) in config.attribute_maxima.iter() {
+        limits.set_max(Attribute(id), max);
+    }
+    limits
+}
+
+/// Makes the server's attribute limits and loads the plugins with them. The Vanilla data pack is
+/// prepared meanwhile, once the Open Bukkit Layer and its Java runtime are installed.
+pub(super) fn load_plugins(
+    dir: &std::path::Path,
+    config: &Config,
+    started: soulshale_platform::time::Instant,
+    vanilla: &VanillaPack,
+) -> (
+    soulshale_game::effect::limits::AttributeLimits,
+    (
+        soulshale_plugin_host::PluginHost,
+        crate::plugins::NetHooks,
+        crate::net::VanillaRoot,
+    ),
+) {
+    let limits = attribute_limits(config);
+    let jar = vanilla.server_jar();
+    let english = crate::plugins::English::default();
+    let tables = (limits.clone(), english.clone());
+    let loaded = crate::plugins::load(dir, config, started, tables, jar, || {
+        crate::net::VanillaRoot::start(vanilla, dir, english)
+    });
+    (limits, loaded)
 }
 
 /// Loads the configuration and the hardware budget, and checks the EULA.
@@ -264,13 +299,15 @@ pub(super) fn load_linked(
     })
 }
 
-/// The commands of the server and its plugins, without what `blocked` lists.
+/// The commands of the server, the experiments in `features` and the plugins, without what
+/// `blocked` lists.
 pub(in crate::server) fn command_tree(
     config: &soulshale_config::Config,
+    features: &[String],
     plugins: &[soulshale_plugin_host::CommandTree],
     blocked: &[String],
 ) -> crate::commands::CommandDispatcher {
-    let mut commands = crate::commands::build_dispatcher(command_limits(config), config);
+    let mut commands = crate::commands::build_dispatcher(command_limits(config), config, features);
     crate::plugins::command_tree::register(
         &mut commands,
         plugins,

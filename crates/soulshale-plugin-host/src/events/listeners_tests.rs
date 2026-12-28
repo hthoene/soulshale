@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use soulshale_abi::events::{HandlersEvent, ServerCommandEvent, SubscribeSpec, event};
+use soulshale_abi::events::{
+    HandlersEvent, ServerCommandEvent, SpawnLocationEvent, SubscribeSpec, event,
+};
 use soulshale_abi::{Ctx, EventHeader, Status, Str, priority, size_of, status, text_format};
 
 use crate::api::events::EventsHost as _;
@@ -196,4 +198,55 @@ fn a_replaced_command_line_tells_whether_a_sandboxed_plugin_wrote_it() {
     replace_line(&guest);
     replace_line(&native);
     assert_eq!(line(), (Some("stop".to_owned()), true));
+}
+
+/// Adds `user` to the x of the place.
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "the header is the start of a whole record of the kind"
+)]
+extern "C" fn shift(user: *mut std::ffi::c_void, _: Ctx, header: *mut EventHeader) -> Status {
+    // SAFETY: the test keeps the number, and the host lends the record of the kind for the call.
+    unsafe { (*header.cast::<SpawnLocationEvent>()).location.pos.x += *user.cast::<f64>() };
+    status::OK
+}
+
+/// Paper leaves the vehicle of a player whose spawn a plugin moves where it was, so the server
+/// has to know whether the Java layer chose the place: whoever changed it last did.
+#[test]
+fn a_spawn_location_tells_whether_the_java_layer_set_it() {
+    let hosted = Hosted::with("spawn-locations", Settings::default());
+    // Handlers of one priority run in the order the plugins loaded.
+    let java = plugin_named(&hosted.host, "openbukkit", None);
+    let native = plugin_named(&hosted.host, "guard", None);
+    let (one, nothing) = (1.0f64, 0.0f64);
+    let listen = |plugin: &Arc<Plugin>, by: &f64| {
+        let spec = SubscribeSpec {
+            size: size_of::<SubscribeSpec>(),
+            kind: event::PLAYER_SPAWN_LOCATION,
+            priority: priority::NORMAL,
+            flags: 0,
+            run: shift,
+            drop: None,
+            user: std::ptr::from_ref(by).cast_mut().cast(),
+        };
+        let added = hosted.call(plugin).subscribe(&spec);
+        assert!(added.is_ok(), "the handler is added");
+    };
+    let chosen = || {
+        let mut event = GameEvent {
+            kind: event::PLAYER_SPAWN_LOCATION,
+            ..GameEvent::default()
+        };
+        hosted.host.game_event(None, &mut event);
+        (event.to.pos[0], event.cause)
+    };
+    listen(&java, &nothing);
+    assert_eq!(chosen(), (0.0, 0));
+    listen(&java, &one);
+    assert_eq!(chosen(), (1.0, 1));
+    listen(&native, &nothing);
+    assert_eq!(chosen(), (1.0, 1));
+    listen(&native, &one);
+    assert_eq!(chosen(), (2.0, 0));
 }

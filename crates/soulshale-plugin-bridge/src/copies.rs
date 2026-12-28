@@ -3,8 +3,6 @@
 //! is a copy when its data is the same, a block or entity by its name; containers count with what
 //! they hold.
 
-use std::hash::BuildHasher;
-
 use soulshale_abi::blocks::BlockUpdate;
 use soulshale_abi::entities::{SpawnSpec, SpawnedEntity};
 use soulshale_abi::inventories::{Holder, SlotContent};
@@ -170,7 +168,7 @@ fn saved_stack(nbt: &Compound) -> Option<Stack> {
 
 /// The stamp of a stack's item and data, without its count.
 fn data_stamp(stack: &Stack) -> u64 {
-    soulshale_base::hash::FxBuildHasher.hash_one(stack.with_count(1))
+    soulshale_plugin_host::stamp::keyed(stack.with_count(1))
 }
 
 /// What the game left of `entity` ([`Owned::remains`]).
@@ -297,7 +295,7 @@ impl Probe<'_> {
 
     fn slots(&mut self, holder: &Holder, first: u32, count: usize) {
         let slots = (first..).take(count);
-        let touched = slots.map(|slot| Aspect::HolderSlot(holder.into(), slot));
+        let touched = slots.map(|slot| Aspect::numbered(holder, slot));
         self.copies.touched.extend(touched);
     }
 
@@ -416,6 +414,17 @@ impl api::BlocksWrite for Probe<'_> {
         self.refused()
     }
 
+    fn set_box_as(
+        &mut self,
+        world: WorldHandle,
+        area: BlockBox,
+        states: &[BlockState],
+        mode: u32,
+        _source: &soulshale_abi::blocks::EditSource,
+    ) -> Result<u64> {
+        self.set_box(world, area, states, mode)
+    }
+
     fn update_state(&mut self, _: WorldHandle, _: BlockPos, spec: &BlockUpdate) -> Result<bool> {
         self.block(spec.state);
         self.refused()
@@ -434,7 +443,7 @@ impl api::BlocksWrite for Probe<'_> {
 
 impl api::InventoriesWrite for Probe<'_> {
     fn set_slot(&mut self, holder: Uuid, slot: &str, stack: ItemStack) -> Result<()> {
-        let aspect = Aspect::Slot(holder.to_u128(), slot.to_owned());
+        let aspect = Aspect::named(holder.to_u128(), slot);
         self.copies.touched.push(aspect);
         self.stack(stack);
         self.refused()
@@ -510,5 +519,6 @@ impl api::RecipesRead for Probe<'_> {}
 impl api::RecipesWrite for Probe<'_> {}
 impl api::StructuresRead for Probe<'_> {}
 impl api::StructuresWrite for Probe<'_> {}
+impl api::WorldgenRead for Probe<'_> {}
 impl api::WorldsRead for Probe<'_> {}
 impl api::WorldsWrite for Probe<'_> {}

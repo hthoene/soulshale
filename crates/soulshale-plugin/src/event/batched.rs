@@ -21,8 +21,6 @@ impl<'l, P: Send + 'static, M: Mode<P>> On<'l, P, M, BlockPhysics> {
     ///
     /// The server batches only while this is the only handler of the kind. With another one, of
     /// this plugin or of a different one, and in a WebAssembly plugin the events come one by one.
-    ///
-    /// A server before events 1.69 refuses such a handler.
     pub fn batched(self) -> Batched<'l, P, M> {
         Batched { on: self }
     }

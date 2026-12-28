@@ -3,9 +3,10 @@
 //! order in which chunks are decorated: Vanilla 26.3 itself wrote Y 78, 78, 78, 74 and 70 in
 //! five runs, Vanilla 26.4.1 Y 78, 70, 70, 78 and 78 (its Y 78 runs have the birch leaves at
 //! Y 74 to 77 and leaf litter facing south below them, the Y 70 runs neither; Paper's own chunk
-//! system writes Y 70 with leaf litter facing west). The search decorates in Vanilla's order in
-//! every profile (the `balanced` profile otherwise decorates in its own order), which gives
-//! Vanilla's most frequent result.
+//! system writes Y 70 with leaf litter facing west), and Y 74, 74, 74 and 70 on a busy machine.
+//! Most seeds have no such tree: [`STEADY`] are some whose spawn Vanilla repeats. The search
+//! decorates in Vanilla's order in every profile (the `balanced` profile otherwise decorates in
+//! its own order), which gives Vanilla's most frequent result.
 
 #![allow(
     clippy::unwrap_used,
@@ -20,6 +21,19 @@ use soulshale_storage::level_dat::LevelData;
 /// The spawn of a new default overworld with `level-seed=1` in Vanilla's order of features
 /// steps, the most frequent one of Vanilla 26.3 and 26.4.1.
 const VANILLA_SEED_1: [i32; 3] = [160, 78, 160];
+
+/// Seeds whose spawn Vanilla 26.4.1 wrote the same in three fresh worlds each: at the origin and
+/// far from it, low and on mountains, in every quarter of the map.
+const STEADY: [(i64, [i32; 3]); 8] = [
+    (2, [-32, 66, 0]),
+    (4, [-128, 71, 16]),
+    (6, [-64, 72, 512]),
+    (8, [0, 116, 0]),
+    (12, [-16, 71, -48]),
+    (-1, [496, 69, 384]),
+    (-77, [96, 65, -224]),
+    (-5_551_234, [400, 62, 256]),
+];
 
 /// A new server folder with `level-seed=1` in `profile` (`name` keeps tests apart).
 fn new_world(profile: &str, name: &str) -> PathBuf {
@@ -157,10 +171,15 @@ fn functions_in_other_worlds_get_the_storage_of_their_call() {
     assert!(got.0 > 0 && got.1 == 0, "{got:?}");
 }
 
-/// Starts a server on a new world with `level-seed=1` in `profile`, stops it and reads the
+/// Starts a server on a new world with `level-seed=<seed>` in `profile`, stops it and reads the
 /// spawn it wrote to `level.dat`.
-fn initial_spawn(profile: &str) -> [i32; 3] {
-    let dir = new_world(profile, "level");
+fn initial_spawn(profile: &str, seed: i64) -> [i32; 3] {
+    let dir = new_world(profile, &format!("level{seed}"));
+    std::fs::write(
+        dir.join("server.properties"),
+        format!("level-seed={seed}\nview-distance=2\nsimulation-distance=2\n"),
+    )
+    .unwrap();
     let mut server = start(&dir);
     server.stop();
     server.run();
@@ -175,12 +194,18 @@ fn initial_spawn(profile: &str) -> [i32; 3] {
 
 #[test]
 fn vanilla_profile_spawn_is_vanillas() {
-    assert_eq!(initial_spawn("vanilla"), VANILLA_SEED_1);
+    assert_eq!(initial_spawn("vanilla", 1), VANILLA_SEED_1);
 }
 
 #[test]
 fn balanced_profile_spawn_is_vanillas() {
-    assert_eq!(initial_spawn("balanced"), VANILLA_SEED_1);
+    assert_eq!(initial_spawn("balanced", 1), VANILLA_SEED_1);
+}
+
+#[test]
+fn steady_seeds_spawn_is_vanillas() {
+    let found = STEADY.map(|(seed, _)| (seed, initial_spawn("balanced", seed)));
+    assert_eq!(found, STEADY);
 }
 
 /// The `#minecraft:load` functions of a data pack run after the spawn of a new world is ready

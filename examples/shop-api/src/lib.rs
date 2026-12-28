@@ -1,10 +1,12 @@
 //! Functions for other plugins: this one keeps prices. Native, WebAssembly and Paper plugins can
 //! ask for them; `examples/shop-client` does. `/setprice <item> <price>` sets a price by hand.
+//! An AI agent on the server can read and set prices, too, when the owner lets it.
 
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 
+use soulshale_plugin::calls::tools::{Reply, Tool};
 use soulshale_plugin::{data, prelude::*};
 
 struct Shop {
@@ -19,6 +21,55 @@ impl Shop {
         self.changes.push((item.clone(), price, by.to_owned()));
         // Tells every plugin that listens.
         ctx.publish("shop-api:changed", data!({ "item": item, "price": price }))?;
+        Ok(())
+    }
+
+    /// The same for AI agents: what each function is for and what it takes. That reading is open and
+    /// changing is restricted follows from `Tool::read` and `Tool::change`.
+    fn offer_tools(load: &mut Load<Self>) -> Result<()> {
+        let item = data!({
+            "type": "string",
+            "description": "The item without `minecraft:`, for example diamond.",
+        });
+        let price = data!({
+            "type": "number",
+            "minimum": 0,
+            "description": "Coins for one piece, for example 12.5.",
+        });
+        let get_price =
+            Tool::read("get_price", "Tells what an item costs in the shop.").input(data!({
+                "type": "object",
+                "properties": data!({ "item": item.clone() }),
+                "required": data!(["item"]),
+            }));
+        let set_price = Tool::change(
+            "set_price",
+            "Sets what an item costs in the shop. Answers the old and the new price.",
+        )
+        .undo()
+        .input(data!({
+            "type": "object",
+            "properties": data!({ "item": item, "price": price }),
+            "required": data!(["item", "price"]),
+        }));
+        load.offer_tools()
+            .tool(get_price, |shop, _ctx, call| {
+                let item: String = call.get("item")?;
+                Ok(match shop.prices.get(&item) {
+                    Some(price) => Reply::done(data!({ "price": *price })),
+                    None => Reply::refused("not-found", "The shop does not sell this item."),
+                })
+            })
+            .tool(set_price, |shop, ctx, call| {
+                let (item, price): (String, f64) = (call.get("item")?, call.get("price")?);
+                if !(price.is_finite() && price >= 0.0) {
+                    return Ok(Reply::refused("limit", "A price is 0 or more."));
+                }
+                let old = shop.prices.get(&item).copied();
+                shop.set(ctx, item, price, call.agent().unwrap_or(call.caller()))?;
+                Ok(Reply::done(data!({ "old": old, "new": price })))
+            })
+            .register()?;
         Ok(())
     }
 }
@@ -55,6 +106,7 @@ impl Plugin for Shop {
                 answer.send(Ok(data!({ "changes": changes.collect::<Vec<_>>() })))
             })
             .register()?;
+        Shop::offer_tools(load)?;
         load.command(
             Command::literal("setprice").requires_level(2).then(
                 Command::<Self>::argument("item", ArgType::Word).then(

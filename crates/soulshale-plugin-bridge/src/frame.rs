@@ -34,6 +34,8 @@ pub struct PluginParts {
     pub http: Arc<soulshale_net::http::HttpPlugins>,
     /// The item stacks plugins hold (`soulshale.items`).
     pub item_stacks: Arc<crate::Stacks>,
+    /// Profile lookups of all plugins (`lookup_profile`, `begin_lookup_profile`).
+    pub profiles: Arc<crate::ProfileLookups>,
     /// What only some clients see (`soulshale.client`), per viewer.
     pub client_views: crate::client_views::ClientViews,
     /// A plugin asked for chunks since the last tick (a chunk ticket or request): an empty
@@ -49,6 +51,8 @@ pub struct PluginParts {
     /// A player's input (a chat message, a command, a join, a kick) waits for the joint input
     /// phase, which the next tick has then.
     pub input_waiting: std::sync::atomic::AtomicBool,
+    /// Kicks that wait for their event.
+    pub kicks: crate::asked_kicks::AskedKicks,
     /// The slots of the loaded worlds (their queued plugin writes), by world id.
     pub worlds: crate::world_slots::WorldSlots,
     /// The registry tags as `/reload` replaces them: hook views read them (a structure search).
@@ -72,11 +76,13 @@ impl PluginParts {
             packet_tap: hooks.tap,
             http: hooks.http,
             item_stacks: Arc::new(crate::Stacks::new(journal)),
+            profiles: Arc::default(),
             client_views: crate::client_views::ClientViews::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),
             joint_input: std::sync::atomic::AtomicU16::new(0),
             input_waiting: std::sync::atomic::AtomicBool::new(false),
+            kicks: crate::asked_kicks::AskedKicks::default(),
             worlds: crate::world_slots::WorldSlots::default(),
             tags,
         }
@@ -137,6 +143,10 @@ pub trait PluginFrame: CommandFrame {
     /// Queues `task` on the owner of `world`; false when the server or the world is gone.
     fn queue_plugin_task(&self, world: WorldId, task: PluginTask) -> bool;
 
+    /// [`PluginFrame::queue_plugin_task`] for a task that does not keep the world from
+    /// unloading: it is dropped when the world goes first.
+    fn queue_passing_task(&self, world: WorldId, task: PluginTask) -> bool;
+
     /// Queues `task` on the server thread for its next global phase; false when the server
     /// does not run.
     fn queue_global(&self, task: GlobalTask) -> bool;
@@ -166,8 +176,9 @@ pub trait PluginFrame: CommandFrame {
     /// The message of the day as it is now, as a JSON text component.
     fn motd(&self) -> Arc<String>;
 
-    /// Sets the message of the day the server list shows (a plugin's).
-    fn set_motd(&self, motd: Component);
+    /// Sets the message of the day the server list shows (a plugin's); false, and nothing
+    /// changes, when it is too long for a status answer that clients can read.
+    fn set_motd(&self, motd: Component) -> bool;
 
     /// The offset from UTC in seconds at a Unix time in milliseconds, in the time zone of
     /// `schedule.timezone`; `None` for a time out of range.
@@ -205,6 +216,31 @@ pub trait PluginFrame: CommandFrame {
     fn delete_world(
         &self,
         name: &str,
+        plugin: &str,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// Copies the loaded world `world` to a new world `name` in the server folder `dir` with the
+    /// default world `level_name`: saved in the next global phase, written in the background with at
+    /// most `limit` bytes per second, 0 for no limit.
+    fn snapshot_world(
+        &self,
+        world: WorldId,
+        name: &str,
+        limit: u64,
+        dir: &Path,
+        level_name: &str,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// The bytes that are done and all bytes of the copy to `name`, `None` when none is under way.
+    fn snapshot_progress(&self, name: &str) -> Option<(u64, u64)>;
+
+    /// Gives the extra world of the first of `names`, which is not loaded, the second one, in the
+    /// server folder `dir` with the default world `level_name` for `plugin`.
+    fn move_world(
+        &self,
+        names: (&str, &str),
         plugin: &str,
         dir: &Path,
         level_name: &str,
@@ -266,11 +302,20 @@ pub trait PluginFrame: CommandFrame {
 
     // --- Operator tools (`/soulshale`) ---
 
+    /// Turns a plugin on or off or loads one for the plugin `caller`, in the next global phase
+    /// and as `/soulshale plugins` does; `reply` gets the end unless this fails.
+    fn change_plugin(
+        &self,
+        change: soulshale_plugin_host::Change<'_>,
+        caller: &str,
+        reply: soulshale_plugin_host::ChangeReply,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// Schedules a restart in `seconds`; false when the server does not run.
     fn schedule_restart(&self, seconds: u64, reason: String) -> bool;
 
-    /// Whether a restart is scheduled.
-    fn restart_scheduled(&self) -> bool;
+    /// The scheduled restart, also while the server stops for it.
+    fn planned_restart(&self) -> Option<RestartPlan>;
 
     /// Cancels a scheduled restart; false when the server does not run.
     fn cancel_restart(&self) -> bool;
@@ -289,11 +334,69 @@ pub trait PluginFrame: CommandFrame {
     /// Cancels the pregeneration of `world`; whether one ran.
     fn cancel_pregen(&self, world: WorldId) -> bool;
 
-    /// Sets `pause-when-empty-seconds`; false when the server does not run.
-    fn set_pause_when_empty(&self, seconds: i32) -> bool;
-
     /// The world storage of trims (`soulshale.trim`).
     fn trim(&self) -> &dyn crate::TrimPorts;
+
+    /// The server's backups, only to read (`soulshale.backups`).
+    fn backups(&self) -> &dyn crate::BackupPorts;
+
+    /// Starts a lag measurement of `seconds` that tells nobody and returns its number
+    /// (`soulshale.server`'s `start_lag`); `LIMIT` while a measurement runs.
+    fn start_lag(&self, seconds: u32) -> soulshale_plugin_host::api::Result<u64>;
+
+    /// Reloads the data packs with `change` and returns the number of the reload
+    /// (`soulshale.data`'s `reload_packs`).
+    fn change_packs(
+        &self,
+        change: soulshale_command_exec::packs::PackChange<'_>,
+    ) -> soulshale_plugin_host::api::Result<u64>;
+
+    /// What a reload and a start would make of `packs` (`soulshale.data`'s `check_packs`); waits
+    /// for it.
+    fn check_packs(
+        &self,
+        packs: PackSelection<'_>,
+    ) -> soulshale_plugin_host::api::Result<Vec<soulshale_command_exec::pack_problems::PackProblem>>;
+
+    /// [`Self::check_packs`] that does not wait; `reply` gets the end unless this fails
+    /// (`soulshale.data`'s `begin_check_packs`).
+    fn begin_check_packs(
+        &self,
+        packs: PackSelection<'_>,
+        reply: PackProblems,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
+    fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
+}
+
+/// Gets what a check of data packs found, on any thread ([`PluginFrame::begin_check_packs`]).
+pub type PackProblems = Box<
+    dyn FnOnce(
+            soulshale_plugin_host::api::Result<
+                Vec<soulshale_command_exec::pack_problems::PackProblem>,
+            >,
+        ) + Send,
+>;
+
+/// The data packs of a check ([`PluginFrame::check_packs`]).
+#[derive(Clone, Copy, Debug)]
+pub enum PackSelection<'a> {
+    /// Those a change of the selected packs selects.
+    Of(soulshale_command_exec::packs::PackChange<'a>),
+    /// The selected packs with the folder or zip file at this path.
+    WithFile(&'a std::path::Path),
+}
+
+/// A scheduled restart ([`PluginFrame::planned_restart`]).
+#[derive(Clone, Debug)]
+pub struct RestartPlan {
+    /// Whole seconds left (rounded up); 0 once it runs.
+    pub seconds: u64,
+    /// The server stops for it.
+    pub running: bool,
+    /// The reason (empty for none).
+    pub reason: String,
 }
 
 impl std::fmt::Debug for dyn PluginFrame {
@@ -349,6 +452,12 @@ pub trait PluginLevel: LevelPorts {
 pub trait PluginPorts: WorldPorts + PluginLevel {
     /// The chunk tickets plugins hold in this world.
     fn plugin_tickets(&mut self) -> &mut crate::PluginTickets;
+
+    /// [`Self::plugin_tickets`], to read.
+    fn held_by_plugins(&self) -> &crate::PluginTickets;
+
+    /// How many chunks this world loads for what comes, or just came, from another place.
+    fn held_by_travel(&self) -> usize;
 
     /// Places a player a plugin made without a client in this world now
     /// ([`soulshale_plugin_host::api::FakePlayersWorld::place_fake`]).

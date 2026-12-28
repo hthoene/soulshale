@@ -53,6 +53,16 @@ impl Entry {
         }
     }
 
+    /// The entry of a build with this `enable` and `disable`.
+    #[cfg(test)]
+    pub(crate) fn with_lifecycle(run: extern "C" fn(abi::Ctx) -> Status) -> Entry {
+        Entry {
+            enable: run,
+            disable: run,
+            ..Entry::child(0)
+        }
+    }
+
     /// Whether the plugin runs `enable` and `disable` on the exclusive owner (every world).
     pub(crate) fn exclusive_lifecycle(&self) -> bool {
         self.flags & plugin_flag::EXCLUSIVE_LIFECYCLE != 0

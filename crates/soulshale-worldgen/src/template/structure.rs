@@ -15,7 +15,9 @@ use soulshale_nbt::{Compound, List, Tag};
 use super::bounding_box::BoundingBox;
 use super::liquid::{is_liquid_block_container, is_source, place_liquid};
 use super::settings::{StructurePlaceSettings, TemplateRandom};
-use super::transform::{Mirror, Rotation, mirror_state, rotate_state, transform, transform_vec3};
+use super::transform::{
+    Mirror, Rotation, keeps_when_turned, mirror_state, rotate_state, transform, transform_vec3,
+};
 use super::voxel::BitSetVoxelShape;
 use crate::Error;
 use crate::feature::region::{WorldGenRegion, block_entity_type};
@@ -773,6 +775,22 @@ impl StructureTemplate {
         }
     }
 
+    /// Changes the data of the block entities and entities.
+    pub fn each_data_mut(&mut self, mut change: impl FnMut(&mut Compound)) {
+        for palette in &mut self.palettes {
+            match &mut palette.blocks {
+                Blocks::Packed { nbts, .. } => nbts.iter_mut().for_each(&mut change),
+                Blocks::Wide(infos) => infos
+                    .iter_mut()
+                    .filter_map(|info| info.nbt.as_mut())
+                    .for_each(&mut change),
+            }
+        }
+        for entity in &mut self.entities {
+            change(&mut entity.nbt);
+        }
+    }
+
     /// The palettes.
     pub fn palettes(&self) -> &[Palette] {
         &self.palettes
@@ -967,7 +985,12 @@ impl StructureTemplate {
                 continue;
             }
             let previous_fluid = waterlogging.then(|| level.fluid(pos));
-            let state = rotate_state(mirror_state(info.state, settings.mirror), settings.rotation);
+            let turns = !keeps_when_turned(info.state, level.kept_states());
+            let state = if turns {
+                rotate_state(mirror_state(info.state, settings.mirror), settings.rotation)
+            } else {
+                info.state
+            };
             // `Level.setBlock` fails where the block is there already; a `WorldGenRegion`'s does not.
             if info.nbt.is_none() && level.records_writes() && level.block(pos) == state {
                 continue;

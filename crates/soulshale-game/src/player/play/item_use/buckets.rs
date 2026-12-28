@@ -318,18 +318,13 @@ impl BucketUse<'_> {
                 f64::from(clicked.z),
             ));
             e.extra = face_code(face);
-            e.item = crate::hooks::item_snbt(bucket);
-            e.other_item = crate::hooks::item_snbt(&result);
+            e.item = crate::hooks::event_item(bucket);
+            e.other_item = crate::hooks::event_item(&result);
         });
         match event {
             None => Some(result),
             Some(e) if e.cancelled => None,
-            Some(e) => Some(
-                e.item_out
-                    .as_deref()
-                    .and_then(crate::hooks::parse_item)
-                    .unwrap_or(result),
-            ),
+            Some(e) => Some(e.new_item().unwrap_or(result)),
         }
     }
 }

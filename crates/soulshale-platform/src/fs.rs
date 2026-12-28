@@ -34,6 +34,10 @@ pub trait Files {
     fn copy_owner(like: &Metadata, file: &Path);
     /// Bytes free on the disk of the existing path `path`, where the target tells.
     fn free_space(path: &Path) -> Option<u64>;
+    /// Makes the empty file `to` share the content of `from`, where the file system can.
+    fn clone_file(_from: &File, _to: &File) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Waits for the exclusive lock of `file`.
     fn lock(file: &File) -> io::Result<()>;
     /// Takes the exclusive lock of `file` for this process without waiting.
@@ -140,6 +144,40 @@ pub fn free_space(path: &Path) -> Option<u64> {
         existing = existing.parent()?;
     }
     <Current as Files>::free_space(existing)
+}
+
+/// Makes the new, empty file `to` share the content of `from`, which takes neither time nor space;
+/// a later write to one of them does not reach the other. An error where the target or the file
+/// system cannot do that: `to` is still empty then.
+pub fn clone_file(from: &File, to: &File) -> io::Result<()> {
+    <Current as Files>::clone_file(from, to)
+}
+
+/// Syncs the content of the file `path`; a file system that has no sync goes without it.
+pub fn sync_file(path: &Path) -> io::Result<()> {
+    // Windows syncs only a file that is open for writing; a read-only one stays with the system.
+    let file = match OpenOptions::new().write(true).open(path) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && cfg!(windows) => return Ok(()),
+        Err(_) => File::open(path)?,
+        Ok(file) => file,
+    };
+    sync(&file)
+}
+
+/// Syncs the folder `dir`, where the target can: the files made, renamed or removed in it are on
+/// the disk then.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        sync(&File::open(dir)?)?;
+    }
+    Ok(())
+}
+
+fn sync(file: &File) -> io::Result<()> {
+    match file.sync_all() {
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(()),
+        other => other,
+    }
 }
 
 /// Writes that fail on purpose, for tests of what a full disk or quota does (feature

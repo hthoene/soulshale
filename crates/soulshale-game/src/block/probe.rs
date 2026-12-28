@@ -32,6 +32,10 @@ impl BlockLevel for Probe<'_> {
         BlockLevel::moving_piston_boxes(self.level, pos, out);
     }
 
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.level.settings.kept_states
+    }
+
     fn min_y(&self) -> i32 {
         BlockLevel::min_y(self.level)
     }

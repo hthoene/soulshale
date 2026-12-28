@@ -49,6 +49,8 @@ pub struct MinecartData {
     /// ticks it down (`AbstractMinecart.tick` skips `Entity.baseTick`).
     pub fire_ticks: i32,
     pub(crate) stuck: Vec3,
+    /// `mainSupportingBlockPos` after the last move (not saved).
+    pub supporting: crate::state::motion::SupportingBlock,
     /// Custom name, encoded like the `custom_name` component.
     pub custom_name: Option<Box<[u8]>>,
     /// `tickCount`.

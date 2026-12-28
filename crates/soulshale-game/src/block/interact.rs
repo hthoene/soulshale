@@ -245,8 +245,8 @@ pub(super) fn shear_block_event(
                 pos,
                 state: Some(state),
                 player: super::hook_events::uuid(level, Some(ctx.player)),
-                other_item: crate::hooks::item_snbt(stack),
-                item: crate::hooks::items_snbt(&drops),
+                other_item: crate::hooks::event_item(stack),
+                item: crate::hooks::event_items(&drops),
                 cause: u32::from(!ctx.main_hand),
                 ..base
             }
@@ -348,7 +348,7 @@ fn harvest_event(
             crate::hooks::Event {
                 pos,
                 player,
-                item: crate::hooks::items_snbt(&drops),
+                item: crate::hooks::event_items(&drops),
                 cause: hand,
                 ..base
             }

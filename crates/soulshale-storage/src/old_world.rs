@@ -29,7 +29,7 @@ use soulshale_nbt::{Compound, Tag};
 use crate::datafix::pre120::{self, ChunkContext, LegacyStructures, Refusal};
 use crate::datafix::{self, data_version};
 use crate::files;
-use crate::old_chunks::{check_chunk, check_entities, list, poi_version};
+use crate::old_chunks::{check_chunk, check_entities, check_section_data, list, poi_version};
 use crate::region::RegionFile;
 
 /// Written into a copy once every file is in it; the copy may then replace the original.
@@ -135,9 +135,23 @@ fn staged(folder: &Path) -> PathBuf {
     files::with_suffix(folder, STAGING)
 }
 
+/// What follows the name of a folder in the name of its kept original.
+const ORIGINAL: &str = "-before-upgrade-";
+
+/// Whether the folder `name` is an original that [`upgrade_world`] kept of the world
+/// `level_name`.
+pub fn is_kept_original(name: &str, level_name: &str) -> bool {
+    name.strip_prefix(level_name).is_some_and(|rest| {
+        ["", "_nether", "_the_end"].iter().any(|suffix| {
+            rest.strip_prefix(suffix)
+                .is_some_and(|rest| rest.starts_with(ORIGINAL))
+        })
+    })
+}
+
 /// The backup name of `folder`: `<folder>-before-upgrade-<version>`, numbered if taken.
 fn backup_name(folder: &Path, version: i64) -> PathBuf {
-    let base = files::with_suffix(folder, &format!("-before-upgrade-{version}"));
+    let base = files::with_suffix(folder, &format!("{ORIGINAL}{version}"));
     let mut name = base.clone();
     let mut n = 2u32;
     while name.exists() {
@@ -417,14 +431,14 @@ impl Job {
         .iter()
         .flat_map(|d| LegacyStructures::files(d))
         .any(|(_, file)| *file == id);
-        let root = match files::read_gzip_nbt(from) {
+        let root = match files::read_saved_nbt(from) {
             Ok(Some(root))
                 if !structure_file && matches!(root.get("data"), Some(Tag::Compound(_))) =>
             {
                 root
             }
             // Files of other kinds and the legacy structure files stay as they are, and so do
-            // files that are not gzip (`idcounts.dat` before 1.14, which Vanilla only moves).
+            // `idcounts.dat` before 1.14 (which Vanilla only moves) and files that are not NBT.
             Ok(_) => {
                 fs::copy(from, to)?;
                 return Ok(());
@@ -541,7 +555,8 @@ impl Job {
                 pre120::upgrade_chunk(root, context)?;
                 let mut current = root.clone();
                 datafix::upgrade_chunk(&mut current, &task.dimension);
-                check_chunk(&current)
+                check_chunk(&current)?;
+                check_section_data(&current)
             }
             Kind::Entities => {
                 pre120::upgrade_entity_chunk(root)?;
@@ -614,7 +629,7 @@ fn is_gzip(path: &Path) -> io::Result<bool> {
     let mut magic = [0u8; 2];
     let mut file = fs::File::open(path)?;
     match std::io::Read::read_exact(&mut file, &mut magic) {
-        Ok(()) => Ok(magic == [0x1f, 0x8b]),
+        Ok(()) => Ok(magic == files::GZIP_MAGIC),
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
         Err(e) => Err(e),
     }

@@ -272,8 +272,8 @@ impl soulshale_plugin_host::api::MenuStorageWrite for PluginWorld<'_> {
 
     fn attach(&mut self, player: Uuid, session: u64, first: u64, second: u64) -> Result<()> {
         let stores = &self.1.plugin().item_stacks.containers;
-        let first = stores.get(first)?;
-        let second = (second != 0).then(|| stores.get(second)).transpose()?;
+        let first = stores.called(first)?;
+        let second = (second != 0).then(|| stores.called(second)).transpose()?;
         let level = self.0.level_mut();
         let viewer = super::inventories::viewer(&level.entities, player.to_u128())?;
         let menu = level
@@ -289,22 +289,24 @@ impl soulshale_plugin_host::api::MenuStorageWrite for PluginWorld<'_> {
 }
 
 impl soulshale_plugin_host::api::MenuStorageGlobal for super::Services {
-    fn track(
-        &self,
-        _caller: &soulshale_plugin_host::api::Caller<'_>,
-        container: u64,
-    ) -> Result<()> {
-        self.stacks.containers.get(container)?.track();
+    fn track(&self, caller: &soulshale_plugin_host::api::Caller<'_>, container: u64) -> Result<()> {
+        self.stacks
+            .containers
+            .get(caller.plugin_number(), container)?
+            .track();
         Ok(())
     }
 
     fn deposits(
         &self,
-        _caller: &soulshale_plugin_host::api::Caller<'_>,
+        caller: &soulshale_plugin_host::api::Caller<'_>,
         container: u64,
     ) -> Result<String> {
         use std::fmt::Write;
-        let shared = self.stacks.containers.get(container)?;
+        let shared = self
+            .stacks
+            .containers
+            .get(caller.plugin_number(), container)?;
         if std::sync::Arc::strong_count(&shared) != 2 {
             return Err(Error::code(status::WRONG_PHASE));
         }

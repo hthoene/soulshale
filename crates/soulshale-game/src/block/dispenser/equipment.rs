@@ -82,7 +82,7 @@ pub(super) fn dispense_equipment(
         |base| crate::hooks::Event {
             pos: dispenser,
             state: Some(level.block(dispenser)),
-            other_item: crate::hooks::item_snbt(&stack.with_count(1)),
+            other_item: crate::hooks::event_item(&stack.with_count(1)),
             entity: crate::block::hook_events::uuid(level, Some(id)),
             ..base
         },

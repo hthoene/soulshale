@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use soulshale_chunk::slots::WorldInfo;
+use soulshale_platform::disk_space::DiskSpace;
 use soulshale_storage::Compression;
 use soulshale_storage::OldChunks;
 use soulshale_storage::format::ConvertSettings;
@@ -28,8 +29,14 @@ pub(super) fn is_own_format(world_dir: &Path) -> bool {
 }
 
 /// Converts the own-format snapshot in `own` to Anvil and renames it to `target`; on a failure
-/// the snapshot is removed (the recording cannot be replayed then).
-pub(super) fn to_anvil(info: &WorldInfo, own: &Path, target: &Path, upgrades: &Arc<Upgrades>) {
+/// the snapshot is removed (the recording cannot be replayed then). An error when it would leave
+/// less than `keep_free` bytes of the disk free.
+pub(super) fn to_anvil(
+    info: &WorldInfo,
+    (own, target): (&Path, &Path),
+    upgrades: &Arc<Upgrades>,
+    keep_free: u64,
+) -> std::io::Result<()> {
     let started = soulshale_platform::time::now();
     let settings = ConvertSettings {
         // Next to the running server: half of the cores at most.
@@ -39,6 +46,7 @@ pub(super) fn to_anvil(info: &WorldInfo, own: &Path, target: &Path, upgrades: &A
         backup: None,
         light: None,
         old_chunks: OldChunks::default(),
+        keep_free,
     };
     match soulshale_storage::format::copy_to_anvil(info, own, upgrades, &settings)
         .and_then(|stats| soulshale_platform::fs::rename(own, target).map(|()| stats))
@@ -51,17 +59,27 @@ pub(super) fn to_anvil(info: &WorldInfo, own: &Path, target: &Path, upgrades: &A
             started.elapsed().as_secs_f64()
         ),
         Err(e) => {
+            let _ = soulshale_platform::fs::remove_dir_all(own);
+            if e.kind() == std::io::ErrorKind::StorageFull {
+                return Err(e);
+            }
             log::error!(
                 "Session snapshot {} could not be converted to Anvil, the session cannot be \
                  replayed: {e}",
                 own.display()
             );
-            let _ = soulshale_platform::fs::remove_dir_all(own);
         }
     }
+    Ok(())
 }
 
-pub(super) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Copies a file; an error before it would leave too little of the disk free.
+fn copy_file(from: &Path, to: &Path, space: &mut DiskSpace) -> std::io::Result<()> {
+    space.take(to, soulshale_platform::fs::metadata(from)?.len())?;
+    soulshale_platform::fs::copy(from, to).map(drop)
+}
+
+pub(super) fn copy_dir(from: &Path, to: &Path, space: &mut DiskSpace) -> std::io::Result<()> {
     soulshale_platform::fs::create_dir_all(to)?;
     let entries = match soulshale_platform::fs::read_dir(from) {
         Ok(e) => e,
@@ -71,7 +89,7 @@ pub(super) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     for entry in entries {
         let entry = entry?;
         if entry.file_type()?.is_file() {
-            soulshale_platform::fs::copy(entry.path(), to.join(entry.file_name()))?;
+            copy_file(&entry.path(), &to.join(entry.file_name()), space)?;
         }
     }
     Ok(())
@@ -89,7 +107,7 @@ pub(super) fn dir_size(dir: &Path) -> u64 {
 
 /// Copies `from` recursively to `to`, omitting links and temporary files that may be
 /// renamed during the copy. A missing `from` copies nothing.
-pub(super) fn copy_tree_all(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn copy_tree_all(from: &Path, to: &Path, space: &mut DiskSpace) -> std::io::Result<()> {
     let entries = match soulshale_platform::fs::read_dir(from) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -101,9 +119,9 @@ pub(super) fn copy_tree_all(from: &Path, to: &Path) -> std::io::Result<()> {
         let kind = entry.file_type()?;
         let path = entry.path();
         if kind.is_dir() {
-            copy_tree_all(&path, &to.join(entry.file_name()))?;
+            copy_tree_all(&path, &to.join(entry.file_name()), space)?;
         } else if kind.is_file() && path.extension().is_none_or(|ext| ext != "tmp") {
-            soulshale_platform::fs::copy(path, to.join(entry.file_name()))?;
+            copy_file(&path, &to.join(entry.file_name()), space)?;
         }
     }
     Ok(())
@@ -111,8 +129,12 @@ pub(super) fn copy_tree_all(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Copies the packs of the world's folder among `packs` into `to` (`<nnn>-<file name>`, in
 /// load order) and returns the `datapacks` entry of `meta.json` (a pack that cannot be copied
-/// has its `error` there).
-pub(super) fn copy_packs(packs: &[(String, Option<PathBuf>)], to: &Path) -> serde_json::Value {
+/// has its `error` there). An error when they would leave too little of the disk free.
+pub(super) fn copy_packs(
+    packs: &[(String, Option<PathBuf>)],
+    to: &Path,
+    space: &mut DiskSpace,
+) -> std::io::Result<serde_json::Value> {
     use sha2::Digest as _;
     let mut out = Vec::new();
     for (n, (id, file)) in packs.iter().enumerate() {
@@ -127,7 +149,7 @@ pub(super) fn copy_packs(packs: &[(String, Option<PathBuf>)], to: &Path) -> serd
         let copy = format!("{n:03}-{name}");
         let mut hash = sha2::Sha256::new();
         let copied = soulshale_platform::fs::create_dir_all(to)
-            .and_then(|()| copy_tree(file, &to.join(&copy), Path::new(""), &mut hash));
+            .and_then(|()| copy_tree(file, &to.join(&copy), Path::new(""), (&mut hash, space)));
         out.push(match copied {
             Ok(()) => serde_json::json!({
                 "id": id,
@@ -137,6 +159,7 @@ pub(super) fn copy_packs(packs: &[(String, Option<PathBuf>)], to: &Path) -> serd
                     out
                 }),
             }),
+            Err(e) if e.kind() == std::io::ErrorKind::StorageFull => return Err(e),
             // Removed or changed on disk since it was loaded: the replay cannot have it.
             Err(e) => {
                 log::warn!("Session data pack {id}: {e}");
@@ -144,12 +167,17 @@ pub(super) fn copy_packs(packs: &[(String, Option<PathBuf>)], to: &Path) -> serd
             }
         });
     }
-    serde_json::Value::Array(out)
+    Ok(serde_json::Value::Array(out))
 }
 
 /// Copies the file or folder `from` to `to` (links are left out), hashing the relative path
 /// and content of each file in name order.
-fn copy_tree(from: &Path, to: &Path, rel: &Path, hash: &mut sha2::Sha256) -> std::io::Result<()> {
+fn copy_tree(
+    from: &Path,
+    to: &Path,
+    rel: &Path,
+    (hash, space): (&mut sha2::Sha256, &mut DiskSpace),
+) -> std::io::Result<()> {
     use sha2::Digest as _;
     let kind = soulshale_platform::fs::symlink_metadata(from)?.file_type();
     if kind.is_file() {
@@ -164,6 +192,7 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, hash: &mut sha2::Sha256) -> std
                 break;
             };
             hash.update(chunk);
+            space.take(to, chunk.len() as u64)?;
             dst.write_all(chunk)?;
         }
         return Ok(());
@@ -176,7 +205,12 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, hash: &mut sha2::Sha256) -> std
     entries.sort_by_key(soulshale_platform::fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name();
-        copy_tree(&entry.path(), &to.join(&name), &rel.join(&name), hash)?;
+        copy_tree(
+            &entry.path(),
+            &to.join(&name),
+            &rel.join(&name),
+            (hash, space),
+        )?;
     }
     Ok(())
 }

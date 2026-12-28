@@ -266,8 +266,9 @@ fn extract_language(
         // A jar kept by `ensure_server_jar` saves the download.
         None if kept.is_file() => (kept, false),
         None => {
+            // Not the file of `ensure_server_jar`, which a plugin may download at the same time.
             let p = root.join(format!(
-                "server-{VERSION_ID}.{}.jar",
+                "language-{VERSION_ID}.{}.jar",
                 soulshale_platform::process::id()
             ));
             download(SERVER_JAR_URL, &p)?;

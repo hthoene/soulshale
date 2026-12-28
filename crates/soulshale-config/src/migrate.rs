@@ -36,11 +36,11 @@ use crate::{
 };
 
 /// `bukkit.yml`.
-const BUKKIT_YML: &str = "bukkit.yml";
+pub(crate) const BUKKIT_YML: &str = "bukkit.yml";
 /// `spigot.yml`.
 const SPIGOT_YML: &str = "spigot.yml";
 /// Paper's server-wide configuration.
-const PAPER_GLOBAL: &str = "config/paper-global.yml";
+pub(crate) const PAPER_GLOBAL: &str = "config/paper-global.yml";
 /// Paper's defaults of every world.
 const PAPER_WORLD_DEFAULTS: &str = "config/paper-world-defaults.yml";
 /// Paper's per-world file, in a world's (Paper 26: a dimension's) folder.
@@ -58,12 +58,16 @@ const OWN_BUKKIT_YML: &str = "Soulshale's own settings are in";
 /// Whether `dir` is the folder of a Bukkit, Spigot or Paper server. The `bukkit.yml` the Bukkit
 /// layer writes into Soulshale's own folder does not count (#712).
 pub fn is_bukkit_folder(dir: &Path) -> bool {
-    let own_bukkit_yml = fs::read_to_string(dir.join(BUKKIT_YML))
-        .is_ok_and(|text| text.lines().take(3).any(|l| l.contains(OWN_BUKKIT_YML)));
     [SPIGOT_YML, PAPER_GLOBAL, PAPER_WORLD_DEFAULTS, "paper.yml"]
         .iter()
         .any(|f| dir.join(f).is_file())
-        || (!own_bukkit_yml && dir.join(BUKKIT_YML).is_file())
+        || (!has_own_bukkit_yml(dir) && dir.join(BUKKIT_YML).is_file())
+}
+
+/// Whether the `bukkit.yml` in `dir` is one the Open Bukkit Layer wrote.
+pub fn has_own_bukkit_yml(dir: &Path) -> bool {
+    fs::read_to_string(dir.join(BUKKIT_YML))
+        .is_ok_and(|text| text.lines().take(3).any(|l| l.contains(OWN_BUKKIT_YML)))
 }
 
 /// The result of a migration.
@@ -132,6 +136,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
     }
     if let Some(yml) = &spigot {
         m.bungeecord(yml, read(BUNGEEGUARD).as_ref());
+        m.attribute_maxima(yml);
     }
     if let Some(yml) = &paper_defaults {
         m.paper_world(&Scope::Global, PAPER_WORLD_DEFAULTS, yml, None);
@@ -209,6 +214,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
 
     let kind = if paper { "Paper" } else { "Spigot" };
     let mut text = crate::soulshale_toml(profile, &m.global_overrides(), &intro(kind));
+    m.render_attributes(&mut text);
     m.render_worlds(&mut text, &extra);
     // A migration never stops the server: an unloadable result falls back to the default.
     let check = soulshale_toml::parse(&text).and_then(|t| {
@@ -280,6 +286,11 @@ fn success_log(
                 .iter()
                 .map(move |(k, e)| format!("worlds.\"{d}\".{k} = {}", crate::loggable(k, &e.value)))
         }))
+        .chain(
+            m.attributes
+                .iter()
+                .map(|(k, e)| format!("attributes.max.{k} = {}", e.value)),
+        )
         .collect();
     if migrated.is_empty() {
         log.push(format!(
@@ -1168,9 +1179,6 @@ const PAPER_WORLD_MAP: &[Mapping] = &[
     ),
 ];
 
-/// YAML paths that carry no setting.
-const IGNORED: &[&str] = &["_version", "config-version", "verbose", "settings.debug"];
-
 /// Collects the migrated values.
 struct Migrator {
     base_server: ServerRules,
@@ -1179,6 +1187,8 @@ struct Migrator {
     defaults: WorldRules,
     global: BTreeMap<String, Entry>,
     worlds: BTreeMap<String, BTreeMap<String, Entry>>,
+    /// The attribute maxima that differ from Vanilla's, by the attribute's name.
+    attributes: BTreeMap<&'static str, Entry>,
     /// YAML paths read, per file.
     used: BTreeMap<String, BTreeSet<String>>,
     /// YAML paths without an equivalent, per file.
@@ -1197,6 +1207,7 @@ impl Migrator {
             defaults: WorldRules::for_profile(profile),
             global: BTreeMap::new(),
             worlds: BTreeMap::new(),
+            attributes: BTreeMap::new(),
             used: BTreeMap::new(),
             unmapped: BTreeMap::new(),
             problems: Vec::new(),
@@ -1435,9 +1446,7 @@ impl Migrator {
         let used = self.used.get(file).cloned().unwrap_or_default();
         let entry = self.unmapped.entry(file.to_owned()).or_default();
         for leaf in leaves {
-            let ignored = IGNORED
-                .iter()
-                .any(|i| leaf == *i || leaf.ends_with(&format!(".{i}")));
+            let ignored = yaml::is_ignored(&leaf);
             // A section of spigot.yml for a world the server does not have stays unused.
             if !ignored && !used.contains(&leaf) {
                 entry.insert(leaf);
@@ -1483,6 +1492,7 @@ impl Migrator {
     }
 }
 
+mod maxima;
 mod merged;
 mod proxy;
 #[cfg(test)]

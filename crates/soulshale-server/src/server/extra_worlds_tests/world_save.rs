@@ -1,5 +1,7 @@
 use super::*;
 
+use soulshale_game::effect::limits::AttributeLimits;
+
 mod chunks_on_disk;
 
 #[test]
@@ -139,7 +141,7 @@ fn values_a_player_no_longer_has_leave_its_file() {
     values.insert("Paper.Origin", place());
     values.insert("Bukkit.MaxAirSupply", Tag::Int(600));
     values.insert("Silent", Tag::Byte(1));
-    let first = save(&|survival| *survival = Survival::load(&values));
+    let first = save(&|survival| *survival = Survival::load(&values, &AttributeLimits::default()));
     let then = save(&|survival| *survival = Survival::default());
     for (key, _) in values.iter().filter(|(key, _)| *key != "Health") {
         assert!(first.get(key).is_some(), "{key} is saved");
@@ -404,4 +406,30 @@ fn failed_save_keeps_a_lent_world_and_its_generation() {
     }
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// `[attributes.max]` counts in every world and stays after the configuration is read again; a
+/// maximum a plugin sets counts in every world at once.
+#[test]
+fn attribute_maxima_count_in_every_world() {
+    use soulshale_game::effect::attribute::Attribute;
+
+    let toml = "[attributes.max]\nmax_health = 5000\n[extra-worlds.lobby]\ngenerator = \"void\"\n";
+    let (dir, mut server) = start("attribute-maxima", toml);
+    let maxima = |server: &Server| -> Vec<f64> {
+        let Worlds::Sequential(worlds) = &server.worlds else {
+            unreachable!("sequential test server");
+        };
+        let entities = worlds.iter().flatten().map(|w| &w.level().entities);
+        entities
+            .map(|e| e.limits.range(Attribute::MAX_HEALTH).1)
+            .collect()
+    };
+    assert_eq!(maxima(&server), [5000.0; 4]);
+    server.reload_config_report().unwrap();
+    let limits = server.global.world.attribute_limits.clone();
+    assert!(limits.set_max(Attribute::MAX_HEALTH, 7000.0));
+    assert_eq!(maxima(&server), [7000.0; 4]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(dir);
 }

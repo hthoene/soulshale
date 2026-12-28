@@ -32,7 +32,8 @@ crate::props::prop_methods! {
     get air: i64 = prop::AIR;
     /// Sets [`air`](Self::air).
     set set_air: i64 = prop::AIR;
-    /// Fall distance in blocks.
+    /// Fall distance in blocks. Since 1.38 it can be set below 0: that much of the next
+    /// fall does not count.
     get fall_distance: f64 = prop::FALL_DISTANCE;
     /// Sets [`fall_distance`](Self::fall_distance).
     set set_fall_distance: f64 = prop::FALL_DISTANCE;
@@ -211,7 +212,9 @@ crate::props::prop_methods! {
     /// Sets [`anger_end`](Self::anger_end).
     set set_anger_end: i64 = prop::ANGER_END;
     /// Since 1.7. Whether a living entity collides (Paper's `LivingEntity.collides`): 0, it
-    /// neither pushes nor is pushed. Not saved, as on Paper.
+    /// neither pushes nor is pushed. Not saved, as on Paper. This is the server's side only,
+    /// as on Paper: a player's client still moves its own player away from others, unless
+    /// the collision rule of one of the two teams forbids it (see `PUSHED_ON_CLIENT`).
     get collidable: bool = prop::COLLIDABLE;
     /// Sets [`collidable`](Self::collidable).
     set set_collidable: bool = prop::COLLIDABLE;
@@ -910,4 +913,16 @@ crate::props::prop_methods! {
     /// that was saved, and nil for a knot. Read only: `entity_action::LEASH` ties and
     /// unties.
     get leash_holder: Option<Uuid> = prop::LEASH_HOLDER;
+    /// Since 1.39. Players: whether the player's own client moves it away from other
+    /// entities (1 unless a plugin set it, one state for all plugins). 0: this client, and no
+    /// other, sees the player in a team that pushes nobody: in its team of the scoreboard
+    /// with that rule only, or in one without a name when it has none. In a team that a
+    /// plugin sent as a packet, that packet's rule stays. The scoreboard, names, name tags
+    /// and the player list stay as they are, and what plugins read of them. Somebody who is
+    /// pushed still moves away from this player on their own client. With `COLLIDABLE` = 0
+    /// the server does not push it either. Not saved: it holds until the player leaves the
+    /// server, through deaths and worlds, also when the plugin is disabled.
+    get pushed_on_client: bool = prop::PUSHED_ON_CLIENT;
+    /// Sets [`pushed_on_client`](Self::pushed_on_client).
+    set set_pushed_on_client: bool = prop::PUSHED_ON_CLIENT;
 }

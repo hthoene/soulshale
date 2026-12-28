@@ -98,19 +98,6 @@ fn s(text: &str) -> soulshale_abi::Str {
     soulshale_abi::Str::new(text)
 }
 
-/// Takes back a stack a handler replaced or changed.
-fn take_item(
-    e: &mut GameEvent<'_>,
-    conv: &Conv,
-    before: Option<&str>,
-    after: soulshale_abi::ItemStack,
-) {
-    let now = conv.snbt(after);
-    if now.as_deref() != before {
-        e.item_out = Some(now.unwrap_or_else(|| "{}".to_owned()));
-    }
-}
-
 /// Builds the record of `e.kind` (a vehicle or inventory event), runs `h`
 /// on it and takes back the handlers' changes.
 pub(crate) fn fire(
@@ -126,8 +113,8 @@ pub(crate) fn fire(
     }
     match e.kind {
         event::PREPARE_RESULT => {
-            let result = conv.item(e.item);
-            let before = conv.snbt(result);
+            let result = Conv::item(e.item);
+            let before = conv.before(result);
             let r = record!(
                 h,
                 c,
@@ -138,10 +125,10 @@ pub(crate) fn fire(
                     result
                 }
             );
-            take_item(e, conv, before.as_deref(), r.result);
+            e.item_out = conv.replaced(before, r.result);
         }
         event::TRADE_RESULT_UPDATE => {
-            let result = conv.item(e.item);
+            let result = Conv::item(e.item);
             record!(
                 h,
                 c,
@@ -153,9 +140,9 @@ pub(crate) fn fire(
                 }
             );
         }
-        event::ENCHANT_PREPARE => enchant_prepare(e, text, c, conv, h),
+        event::ENCHANT_PREPARE => enchant_prepare(e, text, c, h),
         event::FURNACE_START_SMELT | event::CAMPFIRE_START | event::BREWING_START => {
-            let (state, input) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
+            let (state, input) = (conv.state_or(e.block_state, e.state), Conv::item(e.item));
             let world = conv.world(e.world);
             let r = record!(
                 h,
@@ -175,10 +162,10 @@ pub(crate) fn fire(
         event::CAMPFIRE_COOK => {
             let (state, input, result) = (
                 conv.state_or(e.block_state, e.state),
-                conv.item(e.other_item),
-                conv.item(e.item),
+                Conv::item(e.other_item),
+                Conv::item(e.item),
             );
-            let (world, before) = (conv.world(e.world), conv.snbt(result));
+            let (world, before) = (conv.world(e.world), conv.before(result));
             let r = record!(
                 h,
                 c,
@@ -192,10 +179,10 @@ pub(crate) fn fire(
                     recipe: soulshale_abi::Str::new(e.key),
                 }
             );
-            take_item(e, conv, before.as_deref(), r.result);
+            e.item_out = conv.replaced(before, r.result);
         }
         event::BREWING_FUEL => {
-            let (world, fuel) = (conv.world(e.world), conv.item(e.item));
+            let (world, fuel) = (conv.world(e.world), Conv::item(e.item));
             let r = record!(
                 h,
                 c,
@@ -308,7 +295,7 @@ fn containers(
 ) {
     match e.kind {
         event::INVENTORY_PICKUP_ITEM => {
-            let (world, item) = (conv.world(e.world), conv.item(e.item));
+            let (world, item) = (conv.world(e.world), Conv::item(e.item));
             record!(
                 h,
                 c,
@@ -359,8 +346,8 @@ fn containers(
             e.flags = with_bit(with_bit(0, 1, r.allowed), 2, r.notify);
         }
         event::CRAFTER_CRAFT => {
-            let (world, result) = (conv.world(e.world), conv.item(e.item));
-            let (before, slot) = (conv.snbt(result), conv.items_slot());
+            let (world, result) = (conv.world(e.world), Conv::item(e.item));
+            let (before, slot) = (conv.before(result), conv.items_slot());
             let mut r = record!(
                 h,
                 c,
@@ -379,11 +366,11 @@ fn containers(
             );
             // What the last handler set.
             conv.set_item(&mut r.result, &slot);
-            take_item(e, conv, before.as_deref(), r.result);
+            e.item_out = conv.replaced(before, r.result);
         }
         event::INVENTORY_CREATIVE => {
-            let item = conv.item(e.item);
-            let before = conv.snbt(item);
+            let item = Conv::item(e.item);
+            let before = conv.before(item);
             let r = record!(
                 h,
                 c,
@@ -394,7 +381,7 @@ fn containers(
                     item
                 }
             );
-            take_item(e, conv, before.as_deref(), r.item);
+            e.item_out = conv.replaced(before, r.item);
         }
         event::TRADE_SELECT => {
             record!(
@@ -455,7 +442,7 @@ fn trades(
             );
         }
         event::INVENTORY_SLOT_CHANGE | event::ARMOR_CHANGE => {
-            let (old_item, new_item) = (conv.item(e.other_item), conv.item(e.item));
+            let (old_item, new_item) = (Conv::item(e.other_item), Conv::item(e.item));
             let r = record!(
                 h,
                 c,
@@ -516,7 +503,7 @@ fn menus(
         }
         event::BEACON_EFFECT => beacon(e, text, c, h),
         event::BUNDLE_SELECT => {
-            let bundle = conv.item(e.item);
+            let bundle = Conv::item(e.item);
             let r = record!(
                 h,
                 c,
@@ -547,8 +534,8 @@ fn menus(
             e.value = i64::from(r.damage.clamp(0, 3));
         }
         event::LECTERN_TAKE | event::LECTERN_INSERT | event::LECTERN_PAGE => {
-            let book = conv.item(e.item);
-            let before = conv.snbt(book);
+            let book = Conv::item(e.item);
+            let before = conv.before(book);
             let r = record!(
                 h,
                 c,
@@ -563,7 +550,7 @@ fn menus(
             );
             e.value = i64::from(r.new_page);
             if e.kind == event::LECTERN_INSERT {
-                take_item(e, conv, before.as_deref(), r.book);
+                e.item_out = conv.replaced(before, r.book);
             }
         }
         _ => {}
@@ -571,16 +558,10 @@ fn menus(
 }
 
 /// `ENCHANT_PREPARE`: the offers as an array handlers change in place.
-fn enchant_prepare(
-    e: &mut GameEvent<'_>,
-    text: &mut TextSlot,
-    c: &mut bool,
-    conv: &mut Conv,
-    h: Handlers<'_>,
-) {
+fn enchant_prepare(e: &mut GameEvent<'_>, text: &mut TextSlot, c: &mut bool, h: Handlers<'_>) {
     let mut offers = enchant_offers(e.text);
     let before = offers.clone();
-    let item = conv.item(e.item);
+    let item = Conv::item(e.item);
     record!(
         h,
         c,

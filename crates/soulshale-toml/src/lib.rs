@@ -27,6 +27,19 @@ pub fn document(text: &str) -> Result<DocumentMut, String> {
         .map_err(|e: toml_edit::TomlError| place(text, e.message(), e.span()))
 }
 
+/// The line (from 1) of the key `path` in `text`; `None` where the text does not have it.
+pub fn line_of(text: &str, path: &[&str]) -> Option<usize> {
+    let document = toml_edit::Document::parse(text).ok()?;
+    let (last, tables) = path.split_last()?;
+    let mut table: &dyn toml_edit::TableLike = document.as_table();
+    for name in tables {
+        table = table.get(name)?.as_table_like()?;
+    }
+    let (key, value) = table.get_key_value(last)?;
+    let start = key.span().or_else(|| value.span())?.start;
+    Some(text.get(..start)?.matches('\n').count() + 1)
+}
+
 /// One value in TOML's syntax, `None` when it is none.
 pub fn value(text: &str) -> Option<Value> {
     text.parse().ok()
@@ -84,6 +97,16 @@ fn reason(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_has_its_line() {
+        let text = "a = 1\n[b.c]\n# x\n\"m:d\" = 2\n[e]\nf.g = 3\nh = { i = 4 }\n";
+        assert_eq!(line_of(text, &["a"]), Some(1));
+        assert_eq!(line_of(text, &["b", "c", "m:d"]), Some(4));
+        assert_eq!(line_of(text, &["e", "f", "g"]), Some(6));
+        assert_eq!(line_of(text, &["e", "h", "i"]), Some(7));
+        assert_eq!(line_of(text, &["e", "z"]), None);
+    }
 
     const SECRET: &str = "0f9aSECRETb7";
 

@@ -22,6 +22,8 @@ mod soulshale_debug;
 mod tunnel_cmd;
 mod update_cmd;
 
-pub(crate) use lag_cmd::lag_finished;
+pub(crate) use lag_cmd::{lag_finished, start_measuring};
 pub(crate) use operator::handle as handle_admin;
-pub(crate) use soulshale_cmd::profile_finished;
+pub(crate) use soulshale_cmd::{
+    ServerFacts, profile_finished, rest, server_facts, tick_history_bytes,
+};

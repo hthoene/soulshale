@@ -12,7 +12,7 @@ use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::{ChunkSystem, LivePort, ProtoHolder};
 use crate::chunks::order::{NOT_URGENT, WANTED, job_priority, urgency};
-use crate::chunks::relight_queue::RelightBlocks;
+use crate::chunks::relight_queue::Relight;
 use crate::chunks::{LoadedRecords, MAX_LEVEL, finished, guard};
 
 /// A load waiting for the store: the chunk and the entities record.
@@ -61,9 +61,9 @@ pub(in crate::chunks) enum SystemDone {
         /// Whether a plugin could not be asked ([`soulshale_chunk::slots::give_up_step`]).
         given_up: bool,
     },
-    /// A light update: the changed blocks per chunk, the chunks it read and the new light.
+    /// A light update: what it was for per chunk, the chunks it read and the new light.
     Relit {
-        changes: Vec<(ChunkPos, RelightBlocks)>,
+        changes: Vec<(ChunkPos, Relight)>,
         read: Vec<Arc<ProtoChunk>>,
         light: Vec<(ChunkPos, ChunkLight)>,
         /// How long the light took to compute.
@@ -143,11 +143,13 @@ impl ChunkSystem {
                 (priority, h.urgent)
             },
         );
-        let queued = super::step::spawn_step(
+        let queued = super::job::spawn(
             &self.slots,
+            tx,
             urgent,
             priority,
-            Box::new(move || {
+            super::job::Holds::Load(pos),
+            Box::new(move |_| {
                 let chunk = load_result(chunk).and_then(|record| {
                     guard::decode(pos, || {
                         record
@@ -184,10 +186,10 @@ impl ChunkSystem {
                             .transpose()
                     })
                 });
-                tx.send(SystemDone::Loaded(pos, chunk, (entities, poi)));
+                Some(SystemDone::Loaded(pos, chunk, (entities, poi)))
             }),
         );
-        self.set_job(&[pos], &[], &queued);
+        self.set_job(&queued);
     }
 
     /// A finished load: the chunk (or a new one) goes into its holder with its stored entities;
@@ -353,12 +355,17 @@ impl ChunkSystem {
             } => {
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
-                self.patch_finished(patches, port);
+                if !self.chunks_stand_alone {
+                    self.patch_finished(patches, port);
+                }
                 for mut target in targets {
                     target.reach(status);
                     let pos = target.pos;
                     self.count_unneeded(pos);
                     self.put_back(pos, Arc::new(target), port);
+                    if status == ChunkStatus::InitializeLight {
+                        self.gather_light_of_before(pos, port);
+                    }
                     if let Some(holder) = self.protos.get_mut(&pos) {
                         holder.job_done();
                         holder.unneeded = None;
@@ -441,10 +448,10 @@ impl ChunkSystem {
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
                 self.waste.steps_skipped += 1;
-                self.given_up |= given_up
-                    && (self.wanted.is_empty()
-                        || targets.iter().any(|pos| self.wanted.contains_key(pos)));
                 for &pos in &targets {
+                    if given_up && (self.wanted.is_empty() || self.wanted.contains_key(&pos)) {
+                        self.given_up |= !self.given_up_once.insert(pos);
+                    }
                     if let Some(holder) = self.protos.get_mut(&pos) {
                         holder.job_done();
                         holder.unneeded = None;
@@ -538,6 +545,8 @@ impl ChunkSystem {
     /// Blocks a features job wrote into finished chunks: below full (lit again from a stored
     /// full chunk) they go in here, into full chunks through the world. One that another job
     /// holds (its own light steps) gets them when that job is done: the job puts its copy back.
+    /// Not where the chunks stand alone: an unfinished chunk is made there again and again, and
+    /// what it wrote into a finished one would come back over what players did there.
     fn patch_finished(&mut self, patches: Vec<finished::Patch>, port: &mut impl LivePort) {
         for (pos, blocks) in patches {
             let Some(holder) = self.protos.get_mut(&pos) else {

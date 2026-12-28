@@ -84,7 +84,7 @@ impl Living<'_> {
                 .as_deref_mut()
                 .map(PlayerAdvancements::take),
             inventory: None,
-            menu_out: false,
+            menu_out: None,
             game_mode: self.game_mode,
             selected: self.selected,
             on_ground: self.on_ground,
@@ -209,7 +209,7 @@ impl PlayerData {
         f: impl FnOnce(&mut Level) -> R,
     ) -> R {
         self.acting(level, id, |p, level| {
-            with_inventory(&mut p.inventory, level, false, f)
+            with_inventory(&mut p.inventory, level, None, f)
         })
     }
 
@@ -396,7 +396,7 @@ impl<T: ActingMenu + crate::hooks::LentMenu> crate::hooks::LentPlay for T {
         let changes = self.may_change();
         self.lay_menu_back();
         let (level, inventory) = self.world_mut();
-        let done = with_inventory(inventory, level, false, |level| {
+        let done = with_inventory(inventory, level, None, |level| {
             stand_in::stand_in(level, stands, changes, f)
         });
         self.take_menu_again();

@@ -317,7 +317,6 @@ impl ChunkSystem {
             .max(1);
         self.groups.stats.jobs += 1;
         self.groups.stats.chunks += chunks.len();
-        let writes = written.clone();
         let queued = self.spawn_generation(
             GenerationJob {
                 next,
@@ -332,6 +331,6 @@ impl ChunkSystem {
             false,
             priority,
         );
-        self.set_job(&positions, &writes, &queued);
+        self.set_job(&queued);
     }
 }

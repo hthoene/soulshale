@@ -29,6 +29,23 @@ network::listen(true, packet_state::PLAY, id).handle(|packet| {
 `network::send` sends a packet to a player, `network::receive` handles one as if the player had
 sent it.
 
+A sandboxed plugin (WebAssembly) also needs the right for what a packet does; native plugins need
+none. Without it a listener is not called with the packet, and sending, `set_body` and `insert`
+answer `DENIED`:
+
+| Packet | Right |
+|---|---|
+| Seeing private messages (`/msg`, `/teammsg`) in `player_chat` and `disguised_chat` | `commands.watch` |
+| Sending `disconnect` | `players.kick` |
+| Sending `transfer` | `players.transfer` |
+| Sending cookie packets, seeing `store_cookie` and `cookie_response` | `players.cookies` |
+| Sending `custom_payload` on a channel of BungeeCord or Velocity | `network.proxy` |
+| Sending `login_finished`, `finish_configuration` or `start_configuration` | `network.login` |
+
+`system_chat` packets carry `/tellraw` and the private messages of plugins with commands of their
+own. Nothing in the packet tells them from other messages, so listeners get them without
+`commands.watch`.
+
 ## Packet values
 
 `network::decode` turns a body into a value and `network::encode` a value into a body, with the
@@ -149,9 +166,50 @@ a `REQUEST` event; without a handler the port does not look at the first bytes a
 - Bytes after the head, a request body and further keep-alive requests come as `DATA`; `CLOSED`
   is the last event. A connection is closed after 30 seconds without reading or writing.
 - Handlers run on network threads and may block; like a `CONCURRENT` packet listener they run
-  without a `serialized` plugin's lock, so they and what they touch must be thread-safe. Taken connections count against the server's
-  connection limit and at most 8 per address; they stay open when the handler is removed (without
+  without a `serialized` plugin's lock, so they and what they touch must be thread-safe. At most 512
+  connections are taken at once, apart from the server's own connection limit, and at most 8 per
+  address; this machine and the addresses in `proxy.trusted-proxies` are exempt from the limit per
+  address. They stay open when the handler is removed (without
   further events) and close when the plugin is unloaded.
+
+### HTTPS
+
+The server owner can put a certificate in `soulshale.toml`; without one there is no HTTPS (the
+default):
+
+```toml
+[network]
+tls-cert = "tls/fullchain.pem"
+tls-key = "tls/privkey.pem"
+```
+
+The handlers then also get the requests of `https://` addresses on the Minecraft port, decrypted.
+What they write is encrypted. Plain requests and Minecraft go on as before. Plugins need no change;
+one that builds links asks `is_tls()` of the event (`soulshale.network` 1.8):
+
+```rust
+let scheme = if e.is_tls() { "https" } else { "http" };
+```
+
+- The certificate has to be for the name in the address, such as `play.example.com` in
+  `https://play.example.com:25565/pack.zip`. The server does not get certificates itself. It speaks
+  TLS 1.2 and 1.3 with HTTP/1.1.
+- **Renewing:** `/soulshale reload config` reads both files again. When they cannot be used, the old
+  certificate stays and the command says why. At the start, the server refuses files it cannot use.
+  Both times the console warns when the certificate has ended or ends within 14 days.
+- Links are followed. Usually only `root` may read certbot's files, so copy them in a hook after
+  each renewal (`/etc/letsencrypt/renewal-hooks/deploy/soulshale.sh`, for a server that runs as the
+  user `minecraft`):
+
+  ```sh
+  #!/bin/sh
+  install -D -o minecraft -m 600 "$RENEWED_LINEAGE/fullchain.pem" /srv/minecraft/tls/fullchain.pem
+  install -D -o minecraft -m 600 "$RENEWED_LINEAGE/privkey.pem" /srv/minecraft/tls/privkey.pem
+  ```
+
+- An encrypted connection counts among the taken ones above from its first byte. The server starts
+  one handshake every 10 ms at most; more wait their turn.
+- An encrypted connection no handler takes is closed. HTTPS does not work through the tunnel.
 
 ## Anti-cheat checks
 

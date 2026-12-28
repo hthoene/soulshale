@@ -18,6 +18,20 @@ pub struct Requirement {
     /// The node decides alone when a permission provider or a plugin's registered default
     /// answers it; `level` is only the default (Soulshale's own commands).
     pub node_decides: bool,
+    /// Whether a program a plugin runs commands for reaches it, besides the rest.
+    pub programs: Programs,
+}
+
+/// Whether programs (`soulshale.commands` 1.16) reach a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Programs {
+    /// Like everybody else: the server's own commands.
+    #[default]
+    Open,
+    /// Never: a plugin's command whose plugin does not know them.
+    Closed,
+    /// Only one that was given this permission node on purpose.
+    Granted(&'static str),
 }
 
 impl Requirement {
@@ -165,7 +179,15 @@ impl<C> Builder<C> {
             level,
             permission: Some(node),
             node_decides: true,
+            programs: self.requirement.programs,
         };
+        self
+    }
+
+    /// Whether programs reach the command.
+    #[must_use]
+    pub fn programs(mut self, programs: Programs) -> Self {
+        self.requirement.programs = programs;
         self
     }
 

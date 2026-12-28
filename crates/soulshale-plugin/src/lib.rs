@@ -47,10 +47,26 @@
 //!   Handlers return `Result` too: an error is logged under the plugin's name. A panic in an
 //!   event handler cancels the event, any other panic disables the plugin.
 //! - **Boss bars and scoreboards**: [`bossbar`] and [`scoreboard`], global and per player.
-//! - **Other plugins**: [`calls`], functions and events plugins of every kind offer each other.
+//! - **Other plugins**: [`calls`], functions and events plugins of every kind offer each other;
+//!   [`plugins`], which there are, and turning them on and off.
 //! - **Everything else**: [`raw`] has one function per function of the ABI.
+//!
+//! # Older servers
+//!
+//! A native plugin loads only on a server that has every interface of this SDK at least in the
+//! version the SDK was built with: build with the SDK of the oldest Soulshale you support. What the
+//! documentation says about a server before some version therefore only matters in two cases:
+//!
+//! - **WebAssembly plugins**, which also load there.
+//! - **Optional interfaces.** A server may lack them, or have them in an older version. The plugin
+//!   loads, and every function of such an interface answers [`ErrorCode::Unsupported`]. These are
+//!   `advancements`, `audio`, `backups`, `bedrock`, `client`, `fakeplayers`, `hosting`, `interop`,
+//!   `loot`, `maps`, `menu_storage`, `menu_targets`, `raids`, `recipes`, `services`, `structures`,
+//!   `translations`, `trim` and `worldgen`.
 
+pub mod area;
 pub mod audio;
+pub mod backups;
 mod block_entity;
 pub mod bossbar;
 pub mod calls;
@@ -63,6 +79,7 @@ mod ctx;
 mod data;
 mod data_holder;
 mod data_nbt;
+pub mod edit;
 mod effects;
 mod entity;
 mod entity_view;
@@ -83,7 +100,10 @@ mod npc;
 mod offline;
 mod owner_local;
 pub mod packets;
+mod packs;
 mod player;
+pub mod plugins;
+mod program;
 mod props;
 pub mod raw;
 mod recipe;
@@ -94,6 +114,7 @@ pub mod services;
 pub mod slots;
 mod text;
 pub mod translations;
+pub mod trims;
 mod value;
 pub mod view;
 mod world;
@@ -101,8 +122,9 @@ mod world;
 pub use block_entity::{BannerPattern, ProfileProperty, SignSide, SkullProfile, SpawnerSettings};
 pub use color::Color;
 pub use command::{
-    ArgType, Command, Invocation, Sender, ServerCommand, SuggestRequest, TakenCommand, grant_many,
-    permissions_changed, run_console, server_commands, taken_commands, update,
+    ArgType, Command, Invocation, LaterReply, Sender, ServerCommand, SuggestRequest, TakenCommand,
+    grant_many, permissions_changed, run_console, server_commands, taken_commands, target_list,
+    update,
 };
 pub use container::Container;
 pub use context_goal::{ContextGoal, MobGoal};
@@ -110,8 +132,8 @@ pub use ctx::{Ctx, Owner};
 pub use data::{
     Config, DataVersion, GeneratorType, block_state_count, block_type, data_dir, find_service,
     in_tag, item_type, keep_awake, light_opacities, map_colors, plugin_id, plugins,
-    provide_service, registry_entries, registry_entry, registry_tags, server_rule, tag_entries,
-    upgrade_chunk, withdraw_service,
+    provide_service, registry_entries, registry_entry, registry_tags, server_rule,
+    set_attribute_max, tag_entries, upgrade_chunk, withdraw_service,
 };
 pub use data_holder::{BlockEntityMut, DataHolder, DataType, PluginData};
 pub use effects::{Particles, Sound};
@@ -129,16 +151,19 @@ pub use key::Key;
 pub use load::{Load, On, PermissionDefault, Priority, Subscription, has_handlers};
 pub use map_canvas::{MapCanvas, MapCursor};
 pub use menu::{
-    LockedSlots, Menu, MenuTarget, Offer, OpenMenu, merchant_offers, set_merchant_offers,
+    EnderChest, LockedSlots, Menu, MenuTarget, Offer, OpenMenu, merchant_offers,
+    set_merchant_offers,
 };
 pub use metadata::{BlockMeta, EntityMeta};
 pub use new_world::NewWorld;
 pub use npc::{FakePlayer, Npc};
 pub use offline::{OfflinePlayer, PlayTimes};
 pub use owner_local::OwnerLocal;
-pub use player::{ClientDetails, ModDetails, Player, PlayerMut, ServerLink};
+pub use packs::{PackChange, PackProblem, begin_check_packs, check_packs, reload_packs};
+pub use player::{ClientDetails, ModDetails, Player, PlayerMut, RespawnPoint, ServerLink};
+pub use program::{NewProgram, OpenProgram, Program, ProgramOutput};
 pub use props::{Action, BlockAction, PropValue};
-pub use recipe::{Ingredient, Recipe};
+pub use recipe::{Choice, Ingredient, Recipe};
 pub use soulshale_abi as abi;
 pub use soulshale_abi::entities::prop;
 pub use soulshale_abi::size_of as record_size;
@@ -151,7 +176,10 @@ pub use text::{
 };
 pub use value::Value;
 pub use view::{EquipmentSlot, FakeEntity, PlayerView, TabEntry};
-pub use world::{BlockState, ChunkCapture, ChunkHold, World, WorldMut};
+pub use world::{
+    BlockState, ChunkCapture, ChunkHold, HeldChunks, RegisteredGenerator, SaveMark,
+    SnapshotProgress, World, WorldMut,
+};
 
 /// The usual imports of a plugin.
 pub mod prelude {

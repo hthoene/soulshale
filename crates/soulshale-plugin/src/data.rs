@@ -176,8 +176,9 @@ pub fn item_type(item: Key) -> Result<abi::data::ItemTypeInfo> {
 
 /// The data version a plugin's data was saved with (`DataVersion` in Vanilla's files), to
 /// upgrade data of older Minecraft versions: blocks and biomes back to 1.12 (1139), block entities,
-/// entities and items back to 1.9 (169, at the lowest 165; a server older than `soulshale.data`
-/// 1.12 refuses them below 1139). Save [`DataVersion::current`] next to such data.
+/// entities and items back to 1.9 (169, at the lowest 165; in a WebAssembly plugin a server
+/// before `soulshale.data` 1.12 refuses them below 1139). Save [`DataVersion::current`] next to such
+/// data.
 ///
 /// ```no_run
 /// # use soulshale_plugin::{BlockState, DataVersion, Result};
@@ -252,8 +253,8 @@ impl DataVersion {
 
 /// This plugin's id, as its `plugin.toml` has it: for a library that names things after the plugin
 /// it is built into (`<plugin id>:<name>`). Works in `load` too and never changes while the plugin
-/// runs. A server older than `soulshale.lifecycle` 1.2 answers
-/// [`ErrorCode::Unsupported`](crate::ErrorCode).
+/// runs. [`ErrorCode::Unsupported`](crate::ErrorCode) in a WebAssembly plugin on
+/// a server before `soulshale.lifecycle` 1.2.
 pub fn plugin_id() -> Result<String> {
     raw::lifecycle::plugin_id()
 }
@@ -291,7 +292,17 @@ pub fn upgrade_chunk(dimension: &str, generator: GeneratorType, nbt: &[u8]) -> R
     raw::data::upgrade_chunk(dimension, generator as u32, nbt)
 }
 
-/// The loaded plugins: (id, version).
+/// Sets the highest value of an attribute (`minecraft:max_health`) for the whole server until it
+/// stops, like `[attributes.max]` of `soulshale.toml` does from the start. Base values and modifiers
+/// stay as they are, only the value computed from them is limited: that of a player follows at
+/// once, that of a mob when something changes one of its attributes. `InvalidArgument` for a
+/// maximum that is not finite or below the attribute's lowest value.
+pub fn set_attribute_max(attribute: Key, max: f64) -> Result<()> {
+    raw::data::set_attribute_max(attribute.raw(), max)
+}
+
+/// The running native and WebAssembly plugins: (id, version). [`plugins::all`](crate::plugins::all)
+/// also has Java plugins and those that do not run.
 pub fn plugins() -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     raw::lifecycle::plugins(&mut |e: &abi::lifecycle::PluginEntry| {
@@ -317,8 +328,8 @@ pub fn withdraw_service(name: &str) -> Result<()> {
 
 /// Holds an empty server awake (`performance.sleep`) while `awake` is true: for work in
 /// progress that a sleep would interrupt, such as a running job of a `sleep-safe` plugin.
-/// Ends when the plugin is disabled. A server older than `soulshale.lifecycle` 1.1 answers
-/// [`ErrorCode::Unsupported`](crate::ErrorCode).
+/// Ends when the plugin is disabled. [`ErrorCode::Unsupported`](crate::ErrorCode) in a WebAssembly
+/// plugin on a server before `soulshale.lifecycle` 1.1.
 pub fn keep_awake(awake: bool) -> Result<()> {
     raw::lifecycle::keep_awake(awake)
 }

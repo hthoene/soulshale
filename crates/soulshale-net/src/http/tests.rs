@@ -3,7 +3,10 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
-use super::{HttpError, HttpEvent, HttpHandlers, HttpPlugins, HttpTaker, MAX_BUFFERED};
+use super::{
+    HttpError, HttpEvent, HttpHandlers, HttpPlugins, HttpTaker, MAX_BUFFERED, MAX_TAKEN_PER_IP,
+};
+use crate::limits::{IpNet, Via};
 use crate::{ConfigurationData, HttpSender, NetConfig, Network, StatusInfo};
 
 const PLUGIN: u32 = 3;
@@ -20,6 +23,7 @@ struct Recorder {
     close: bool,
     plugins: OnceLock<Weak<HttpPlugins>>,
     seen: Mutex<Vec<(String, Vec<u8>)>>,
+    tls: Mutex<Vec<bool>>,
 }
 
 impl Recorder {
@@ -30,11 +34,22 @@ impl Recorder {
             .clone()
     }
 
-    fn note(&self, what: &str, data: &[u8]) {
+    fn tls_flags(&self) -> Vec<bool> {
+        self.tls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn note(&self, what: &str, data: &[u8], tls: bool) {
         self.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((what.to_owned(), data.to_vec()));
+        self.tls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(tls);
     }
 }
 
@@ -44,10 +59,11 @@ impl HttpHandlers for Recorder {
         connection: u64,
         _address: SocketAddr,
         head: &[u8],
+        tls: bool,
         ask: &mut dyn FnMut(u32),
     ) -> Option<HttpTaker> {
         ask(PLUGIN);
-        self.note("Request", head);
+        self.note("Request", head, tls);
         let plugins = self.plugins.get().and_then(Weak::upgrade).expect("plugins");
         if self.answer {
             assert_eq!(plugins.write(PLUGIN, connection, ANSWER), Ok(()));
@@ -68,8 +84,9 @@ impl HttpHandlers for Recorder {
         _connection: u64,
         _address: SocketAddr,
         data: &[u8],
+        tls: bool,
     ) {
-        self.note(&format!("{event:?}"), data);
+        self.note(&format!("{event:?}"), data, tls);
     }
 }
 
@@ -79,7 +96,7 @@ fn start(
     nethernet: Option<HttpSender>,
 ) -> (Network, Arc<HttpPlugins>) {
     let plugins = Arc::new(HttpPlugins::default());
-    let network = start_with(recorder, &plugins, nethernet, 1024);
+    let network = start_with_tls(recorder, &plugins, nethernet, None, 1024);
     plugins.set_wanted(wanted);
     (network, plugins)
 }
@@ -91,12 +108,24 @@ fn start_with(
     nethernet: Option<HttpSender>,
     max: usize,
 ) -> Network {
+    start_with_tls(recorder, plugins, nethernet, None, max)
+}
+
+/// Starts a network of `max` Java connections with `plugins` and optional TLS termination.
+fn start_with_tls(
+    recorder: &Arc<Recorder>,
+    plugins: &Arc<HttpPlugins>,
+    nethernet: Option<HttpSender>,
+    http_tls: Option<super::tls::HttpTls>,
+    max: usize,
+) -> Network {
     let _ = recorder.plugins.set(Arc::downgrade(plugins));
     plugins.install(Arc::<Recorder>::clone(recorder));
     plugins.set_wanted(true);
     let config = NetConfig {
         bind: ([127, 0, 0, 1], 0).into(),
         http: nethernet,
+        http_tls: http_tls.into(),
         http_plugins: Some(Arc::clone(plugins)),
         max_connections: max,
         status_timeout: Duration::from_millis(500),
@@ -174,6 +203,7 @@ fn a_taken_request_is_answered() {
             ("Closed".to_owned(), Vec::new()),
         ]
     );
+    assert_eq!(recorder.tls_flags(), [false, false, false]);
     assert_eq!(plugins.open(), 0);
     network.shutdown();
 }
@@ -316,6 +346,37 @@ fn taken_connections_leave_room_for_players() {
     network.shutdown();
 }
 
+/// The visitors behind a trusted proxy share its address: only the total limits them.
+#[test]
+fn trusted_proxies_are_exempt_from_the_limit_per_address() {
+    let max = 32;
+    let plugins = Arc::new(HttpPlugins::with_room(max));
+    let config = NetConfig {
+        bind: ([127, 0, 0, 1], 0).into(),
+        http_plugins: Some(Arc::clone(&plugins)),
+        trusted_proxies: IpNet::parse("10.0.0.0/8").into_iter().collect(),
+        ..NetConfig::default()
+    };
+    let tags = soulshale_protocol::packets::configuration::clientbound::UpdateTags {
+        registries: Vec::new(),
+    };
+    let configuration = ConfigurationData::new(Vec::new(), Vec::new(), &[], &[], &tags);
+    let (network, _arrivals) =
+        Network::start(config, &StatusInfo::default(), configuration, None).expect("start");
+    let take = |ip: [u8; 4], n: usize| -> Vec<_> {
+        (0..n)
+            .map_while(|_| plugins.taken.admit_via(ip.into(), Via::Socket))
+            .collect()
+    };
+    let per_ip = usize::try_from(MAX_TAKEN_PER_IP).expect("limit");
+    let other = take([192, 0, 2, 1], per_ip + 1);
+    assert_eq!(other.len(), per_ip, "any other address");
+    drop(other);
+    assert_eq!(take([127, 0, 0, 1], per_ip + 1).len(), per_ip + 1);
+    assert_eq!(take([10, 0, 0, 1], max + 1).len(), max, "the total holds");
+    network.shutdown();
+}
+
 /// A connection that sends nothing, or only the first byte of a request, is closed at the
 /// handshake timeout, not at twice that.
 #[test]
@@ -373,3 +434,5 @@ fn wait_for(recorder: &Recorder, n: usize) -> Vec<(String, Vec<u8>)> {
     }
     recorder.seen()
 }
+
+mod tls;

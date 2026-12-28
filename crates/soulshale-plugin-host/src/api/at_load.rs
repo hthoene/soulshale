@@ -31,12 +31,14 @@ pub const AT_LOAD: &[(&str, &[&str])] = &[
             "block_state_facts",
             "entity_type",
             "attribute",
+            "set_attribute_max",
             "upgrade_nbt",
             "upgrade_biome",
             "upgrade_chunk",
         ],
     ),
     ("Server", &["version", "resources", "uptime"]),
+    ("Translations", &["vanilla"]),
 ];
 
 /// Whether `function` of the interface table `table` answers before the server runs.

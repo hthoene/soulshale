@@ -35,6 +35,28 @@ rules! {
             invulnerable_end_crystals: bool = "invulnerable-end-crystals", Exploit,
                 vanilla = true, balanced = false;
         }
+        /// Blocks that keep the state they have, for plugins with their own blocks (Nexo and
+        /// others), which use states of these blocks that Vanilla never makes. The keys and what
+        /// they stop are Paper's `block-updates` of `config/paper-global.yml`: a key set to
+        /// `true` there and not set here is on, too.
+        block_updates: BlockUpdateRules = "block-updates" {
+            /// Chorus plants do not connect to their neighbours and stay without support;
+            /// chorus flowers grow and break as always.
+            disable_chorus_plant_updates: bool = "disable-chorus-plant-updates", Gameplay,
+                vanilla = false;
+            /// Mushroom blocks and mushroom stems keep the look of their sides, whatever is next
+            /// to them and when a structure turns them.
+            disable_mushroom_block_updates: bool = "disable-mushroom-block-updates", Gameplay,
+                vanilla = false;
+            /// Note blocks keep their instrument, note and power: the block below or above does
+            /// not matter, a use plays without tuning, and redstone does not play them.
+            disable_noteblock_updates: bool = "disable-noteblock-updates", Gameplay,
+                vanilla = false;
+            /// Tripwire does not connect, and nobody who walks through it or cuts it triggers a
+            /// tripwire hook.
+            disable_tripwire_updates: bool = "disable-tripwire-updates", Gameplay,
+                vanilla = false;
+        }
         /// Limits of what players write into books and signs, so that items stay small enough
         /// to be sent to other players. 0 keeps Vanilla's limits (100 pages of 1024
         /// characters, 384 characters per sign line).

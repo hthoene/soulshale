@@ -246,6 +246,11 @@ pub(super) fn dispense(
                 }
                 return None;
             }
+            let to = if drops {
+                crate::physics::plugin_motion(to)
+            } else {
+                to
+            };
             source.velocity = (drops || aims(step) && to != velocity).then_some(to);
             replaced = item;
         }

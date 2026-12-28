@@ -169,6 +169,18 @@ impl Stacks {
         self.with(handle, |stack| stack.clone())
     }
 
+    /// How many handles are in use.
+    pub fn held(&self) -> usize {
+        let held = |i| {
+            self.shard(i)
+                .slots
+                .iter()
+                .filter(|s| s.stack.is_some())
+                .count()
+        };
+        (0..SHARDS).map(held).sum()
+    }
+
     /// Frees a handle.
     pub fn release(&self, handle: Handle) -> Result<()> {
         self.take(handle).map(drop)
@@ -192,6 +204,64 @@ impl Stacks {
                 Ok(stack)
             }
             None => Err(Error::not_found("unknown or released item stack")),
+        }
+    }
+
+    /// The stacks the plugins put in place of an event's, whose handles are freed: at most a
+    /// stored stack's count and only components the item does not have by itself.
+    pub fn take_new(&self, handles: Vec<Handle>) -> Vec<ItemStack> {
+        let take = |handle| {
+            let mut stack = self.take(handle).ok()?;
+            stack.count = stack.count.min(soulshale_game::menu::CONTAINER_MAX);
+            stack.normalize();
+            Some(stack)
+        };
+        handles.into_iter().filter_map(take).collect()
+    }
+}
+
+/// The handles of stacks the server lends to handlers; they end with this.
+#[derive(Debug)]
+pub struct Lent<'a> {
+    stacks: &'a Stacks,
+    handles: LentHandles,
+}
+
+/// One stack, by far the most, needs no memory of its own.
+#[derive(Debug)]
+enum LentHandles {
+    One([Handle; 1]),
+    List(Vec<Handle>),
+}
+
+impl<'a> Lent<'a> {
+    /// Handles of copies of `items`; the empty stack where no handle is free.
+    pub fn new(stacks: &'a Stacks, items: &[ItemStack]) -> Lent<'a> {
+        let lend = |stack: &ItemStack| stacks.insert(stack.clone()).unwrap_or(item_stack::EMPTY);
+        let handles = match items {
+            [one] => LentHandles::One([lend(one)]),
+            _ => LentHandles::List(items.iter().map(lend).collect()),
+        };
+        Lent { stacks, handles }
+    }
+}
+
+impl std::ops::Deref for Lent<'_> {
+    type Target = [Handle];
+
+    fn deref(&self) -> &[Handle] {
+        match &self.handles {
+            LentHandles::One(one) => one,
+            LentHandles::List(list) => list,
+        }
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        for &handle in &**self {
+            // A handler may have released it.
+            let _ = self.stacks.release(handle);
         }
     }
 }
@@ -347,13 +417,32 @@ fn checked_count(count: u32) -> Result<i32> {
     i32::try_from(count).map_err(|_| Error::invalid("count out of range"))
 }
 
+/// The data a plugin writes, its commands marked when the plugin is sandboxed: command blocks,
+/// their minecarts and signs run them with its limits.
+pub(super) fn own_commands(mut data: Compound) -> Compound {
+    if soulshale_plugin_host::api::calling_sandboxed() {
+        soulshale_game::command_marks::mark_commands(&mut data);
+    }
+    data
+}
+
+/// [`own_commands`] of a value.
+pub(super) fn own_value(mut value: Tag) -> Tag {
+    if soulshale_plugin_host::api::calling_sandboxed() {
+        soulshale_game::command_marks::mark_commands_in(&mut value);
+    }
+    value
+}
+
 /// A plugin's SNBT compound (empty text: an empty compound) of any length: whatever the host
 /// hands out it takes back.
 pub(super) fn snbt_compound(snbt: &str) -> Result<Compound> {
     if snbt.trim().is_empty() {
         return Ok(Compound::new());
     }
-    soulshale_nbt::snbt::parse_compound(snbt).map_err(|e| Error::invalid(format!("SNBT: {e}")))
+    soulshale_nbt::snbt::parse_compound(snbt)
+        .map(own_commands)
+        .map_err(|e| Error::invalid(format!("SNBT: {e}")))
 }
 
 impl ItemsGlobal for Services {
@@ -442,6 +531,12 @@ impl ItemsGlobal for Services {
         } else {
             Some(
                 soulshale_nbt::snbt::parse(snbt)
+                    .map(
+                        |value| match soulshale_data::registry::qualify(name.trim()).as_ref() {
+                            CUSTOM_DATA => value,
+                            _ => own_value(value),
+                        },
+                    )
                     .map_err(|e| Error::invalid(format!("SNBT: {e}")))?,
             )
         };
@@ -606,7 +701,7 @@ impl ItemsGlobal for Services {
                     new.set(*t, v.clone());
                 }
             }
-            s.patch = (!new.is_empty()).then(|| Box::new(new));
+            s.patch = (!new.is_empty()).then(|| std::sync::Arc::new(new));
             s.normalize();
             Ok(())
         })?
@@ -618,7 +713,7 @@ impl ItemsGlobal for Services {
             if s.is_empty() {
                 return Err(Error::invalid("the empty stack has no components"));
             }
-            if let Some(p) = s.patch.as_deref_mut() {
+            if let Some(p) = s.patch.as_mut().map(std::sync::Arc::make_mut) {
                 p.unset(type_id);
                 p.removed.retain(|&t| t != type_id);
                 if p.is_empty() {
@@ -637,10 +732,13 @@ impl ItemsGlobal for Services {
 
     fn from_wire(&self, _caller: &Caller<'_>, wire: &[u8]) -> Result<Handle> {
         let mut r = soulshale_protocol::codec::Reader::new(wire);
-        let stack = ItemStack::decode_plain(&mut r)
+        let mut stack = ItemStack::decode_plain(&mut r)
             .map_err(|e| Error::invalid(format!("item stack: {e}")))?;
         if r.remaining() != 0 {
             return Err(Error::invalid("bytes after the item stack"));
+        }
+        if soulshale_plugin_host::api::calling_sandboxed() {
+            soulshale_game::command_marks::mark_item(&mut stack);
         }
         self.stacks.insert(stack)
     }
@@ -666,6 +764,7 @@ pub(super) fn read_nbt(nbt: &[u8]) -> Result<Compound> {
     let mut input = nbt;
     let mut budget = soulshale_nbt::Budget::input(nbt.len());
     soulshale_nbt::read::read_named(&mut input, &mut budget)
+        .map(own_commands)
         .map_err(|e| Error::invalid(format!("NBT: {e}")))
 }
 

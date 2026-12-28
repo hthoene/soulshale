@@ -36,7 +36,7 @@ pub(in crate::server) fn pause_after(
 
 /// A server whose world `Gone` got a diamond from the overworld since the last save and has just
 /// left: its cut is on the disk, the rest waits until the last result drops.
-fn leaving(name: &str, toml: &str) -> (PathBuf, Server, WorldHandle, mpsc::Sender<()>) {
+pub(super) fn leaving(name: &str, toml: &str) -> (PathBuf, Server, WorldHandle, mpsc::Sender<()>) {
     let chest = u32::from(soulshale_data::block::ids::CHEST.default_state().0);
     let (dir, mut server) = start(name, toml);
     server.set_pause_when_empty(0);
@@ -80,7 +80,11 @@ fn a_world_leaves_while_the_server_ticks_on() {
         assert_eq!(found, gone, "its files are not free yet");
         let deleted = services.delete_world(&Caller::server(), "Gone");
         assert_eq!(deleted.map_err(|e| e.code), Err(status::DENIED));
-        assert!(server.start_backup(None) && server.backup_running());
+        for (name, to) in [("Gone", "kept"), ("kept", "Gone")] {
+            let moved = services.move_world(&Caller::server(), name, to);
+            assert_eq!(moved.map_err(|e| e.code), Err(status::DENIED), "{name}");
+        }
+        assert!(server.start_backup(None).is_ok() && server.backup_running());
 
         for _ in 0..20 {
             server.step_once();
@@ -131,6 +135,28 @@ fn a_stop_and_a_load_wait_for_a_leaving_world() {
     later.join().unwrap();
     assert!(!dir.join("world/soulshale/transfer.redo").exists());
     assert_eq!(after_a_kill(&dir, ""), [0, 1]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A backup that waits for a leaving world is made by the stop, with all of that world in it.
+#[test]
+fn a_stop_makes_the_backup_that_waits() {
+    use soulshale_storage::backup;
+    let (dir, mut server, _, release) = leaving("leaving-backup", "");
+    let (told, archive) = mpsc::channel();
+    let then = Box::new(move |result| told.send(result).unwrap());
+    let began = server.start_backup_then(Some("kept".to_owned()), Some(then));
+    assert_eq!(began, Ok(crate::server::backup::Began::Waits));
+    drop(release);
+    server.shutdown();
+    let archive = archive.recv_timeout(WAIT).unwrap().expect("it is made");
+    let image = dir.with_extension("restored");
+    let _ = fs::remove_dir_all(&image);
+    backup::restore(&archive, &image, false).unwrap();
+    assert_eq!(
+        super::unload_transfers::found_in(&image, "", |_| ()).1,
+        [0, 1]
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

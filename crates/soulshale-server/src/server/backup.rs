@@ -11,12 +11,52 @@ use std::sync::mpsc;
 use soulshale_command_exec::NotSaved;
 use soulshale_config::{BackupFormat, Config};
 use soulshale_storage::backup::remote::Remote;
-use soulshale_storage::backup::{BackupSettings, Format};
+use soulshale_storage::backup::{BackupSettings, Files, Format, KEEP_FREE};
 
+use super::backup_waits::half_created;
 use super::{Server, StartError};
+
+pub(crate) use super::lent::snapshot;
 
 /// Gets the archive of a backup or why it failed.
 pub(crate) type BackupDone = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
+
+/// How a backup that was asked for began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Began {
+    Now,
+    /// It starts when the worlds that are being opened, converted or unloaded are done.
+    Waits,
+}
+
+/// Why a backup did not start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotStarted {
+    Running,
+    Cancelled,
+    /// The server stopped, and not every world was saved or a conversion still moved files.
+    Stopped,
+    /// The system gives no thread for it.
+    Thread(String),
+}
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Running => f.write_str("the previous backup is still running"),
+            Self::Cancelled => f.write_str("a plugin cancelled the backup"),
+            Self::Stopped => f.write_str("the server stopped before the backup could start"),
+            Self::Thread(e) => write!(f, "cannot start the backup thread: {e}"),
+        }
+    }
+}
+
+fn refuse(then: Option<BackupDone>, why: NotStarted) -> Result<Began, NotStarted> {
+    if let Some(then) = then {
+        then(Err(why.to_string()));
+    }
+    Err(why)
+}
 
 /// The backup settings of `config` for the server folder `dir`.
 pub(crate) fn settings(config: &Config, dir: &Path) -> BackupSettings {
@@ -116,6 +156,26 @@ pub(crate) fn apply_pending_restore(dir: &Path, config: &Config) -> Result<(), S
     }
 }
 
+/// Adds the worlds with a folder of their own in the server folder `base` that are not loaded to
+/// the `sources` of a backup, and tells once which folders with a world stay out.
+fn add_own_folders(
+    frame: &crate::frame::Frame,
+    base: &Path,
+    level_name: &str,
+    settings: &BackupSettings,
+    sources: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
+    let own = crate::worlds::own_folder_worlds(base, level_name, sources, &settings.directory)?;
+    sources.extend(own.worlds);
+    for (folder, why) in own.left_out {
+        let shown = folder.strip_prefix(base).unwrap_or(&folder).display();
+        if frame.operator.backups.leave_out(&folder) {
+            log::warn!("Backups leave out the folder {shown}: {why}");
+        }
+    }
+    Ok(())
+}
+
 /// Uploads the backup folder `dir` to `remote` and records the result.
 fn upload(
     frame: &std::sync::Arc<crate::frame::Frame>,
@@ -166,7 +226,17 @@ impl Server {
             self.backup_due
                 .plan(Duration::from_secs(u64::from(minutes) * 60), newest);
         }
-        self.frame.operator.backups.set_location(backups, level);
+        soulshale_storage::backup::clear_unpacked(&backups);
+        let operator = &self.frame.operator.backups;
+        soulshale_storage::backup::clear_unfinished(
+            &self.dir,
+            &level,
+            &settings(&self.config, &self.dir),
+            &operator.open.readers,
+        );
+        let upgrade_old = self.config.server.storage.upgrade_old_worlds;
+        operator.open.set_upgrade_old(upgrade_old);
+        operator.set_location(backups, level);
     }
 
     /// Ticks until the next autosave round.
@@ -174,15 +244,21 @@ impl Server {
         self.ticks_until_autosave
     }
 
-    /// Whether a backup or its upload runs, or one waits for worlds that are being unloaded.
+    /// Whether a backup or its upload runs, or one waits for its start
+    /// ([`super::backup_waits`]).
     pub(crate) fn backup_running(&self) -> bool {
-        self.backup.as_ref().is_some_and(|b| !b.is_finished()) || self.unloads.holds_backup()
+        self.backup_copies() || self.waiting_backup.is_some()
+    }
+
+    /// Whether a backup or its upload runs.
+    pub(super) fn backup_copies(&self) -> bool {
+        self.backup.as_ref().is_some_and(|b| !b.is_finished())
     }
 
     /// Saves everything and archives the world on a background thread once the saves are
-    /// written (`backup.*`), after `SERVER_BACKUP_START`; whether it started. A `label` names the
-    /// archive and keeps it out of the `backup.keep` rotation.
-    pub(crate) fn start_backup(&mut self, label: Option<String>) -> bool {
+    /// written (`backup.*`), after `SERVER_BACKUP_START`. A `label` names the archive and keeps it
+    /// out of the `backup.keep` rotation.
+    pub(crate) fn start_backup(&mut self, label: Option<String>) -> Result<Began, NotStarted> {
         self.start_backup_then(label, None)
     }
 
@@ -192,29 +268,38 @@ impl Server {
         &mut self,
         label: Option<String>,
         then: Option<BackupDone>,
-    ) -> bool {
-        let refuse = |then: Option<BackupDone>, why: &str| {
-            if let Some(then) = then {
-                then(Err(why.to_owned()));
-            }
-            false
-        };
+    ) -> Result<Began, NotStarted> {
         if self.backup_running() {
             log::warn!("Skipping a backup: the previous one is still running");
-            return refuse(then, "the previous backup is still running");
+            return refuse(then, NotStarted::Running);
         }
-        let Some((label, then)) = self.backup_after_leaving((label, then)) else {
-            return true;
-        };
-        if let Some(key) = self.converting.keys().next() {
-            // Its files change place meanwhile: the backup would miss some.
-            log::warn!("Skipping a backup: the files of the world {key} are being converted");
-            return refuse(then, "the files of a world are being converted");
+        if self.backup_must_wait(false) {
+            self.wait_with_backup(label, then);
+            return Ok(Began::Waits);
         }
-        if !crate::operator::events::backup_start(&self.global) {
+        self.begin_backup(label, then)
+    }
+
+    /// Starts a backup while no world's files change their place.
+    pub(super) fn begin_backup(
+        &mut self,
+        label: Option<String>,
+        then: Option<BackupDone>,
+    ) -> Result<Began, NotStarted> {
+        if !crate::operator::events::backup_start(self) {
             log::info!("A plugin cancelled the backup");
-            return refuse(then, "a plugin cancelled the backup");
+            return refuse(then, NotStarted::Cancelled);
         }
+        self.copy_worlds(label, then, false)
+    }
+
+    /// The backup itself; `saved`: the worlds are on the disk already (the server stops).
+    pub(super) fn copy_worlds(
+        &mut self,
+        label: Option<String>,
+        then: Option<BackupDone>,
+        saved: bool,
+    ) -> Result<Began, NotStarted> {
         self.frame.operator.backups.started();
         let settings = settings(&self.config, &self.dir);
         let remote = remote(&self.config);
@@ -229,6 +314,7 @@ impl Server {
         let dims = &self.global.world.dimensions;
         // No world's folder goes until they are copied.
         let copying = dims.copying();
+        let half_created = half_created(dims.clone(), level_dir.clone());
         for world in dims.worlds() {
             let key = dims.name_or_overworld(world);
             let dir = match dims.folder(world) {
@@ -244,23 +330,24 @@ impl Server {
                 sources.push(dir);
             }
         }
-        // Worlds unloaded since the start keep their own folders; nothing writes into them.
-        for (chunks, root) in dims.unloaded() {
-            if !chunks.starts_with(&level_dir)
-                && root.join("level.dat").is_file()
-                && !sources.iter().any(|s| root.starts_with(s))
-            {
-                sources.push(root.to_path_buf());
+        // A closed dimension with a folder of its own.
+        for key in crate::server::VANILLA_DIMENSIONS {
+            let dir = self.layout.world_dir(&self.dir, &level_name, key);
+            if dir.is_dir() && !sources.iter().any(|s| dir.starts_with(s)) {
+                sources.push(dir);
             }
         }
-        let (saved, wait) = mpsc::channel();
-        self.save_everything(
-            false,
-            false,
-            Some(Box::new(move |ok| {
-                let _ = saved.send(ok);
-            })),
-        );
+        let (told, wait) = mpsc::channel();
+        if saved {
+            let _ = told.send(Ok(()));
+        } else {
+            let told = Box::new(move |ok| {
+                let _ = told.send(ok);
+            });
+            self.save_everything(false, false, Some(told));
+        }
+        let (at_stop, stopped) = mpsc::channel();
+        self.backup_at_stop = Some(at_stop);
         let writer = self.global.world.level.writer().clone();
         let frame = Arc::clone(&self.frame);
         let automatic = label.is_none();
@@ -269,32 +356,48 @@ impl Server {
         }
         let thread = soulshale_platform::thread::named("Backup".to_owned()).spawn(move || {
             let copying = copying;
-            let saved = wait.recv().unwrap_or(Err(NotSaved::Failed));
+            let mut sources = sources;
+            let saved = wait.recv().unwrap_or_else(|_| {
+                // A stop drops the save that was under way and saves everything itself.
+                if writer.health().stopping() {
+                    stopped.recv().unwrap_or(Err(NotSaved::Failed))
+                } else {
+                    Err(NotSaved::Failed)
+                }
+            });
             let started = soulshale_platform::time::now();
             let archive = if let Err(why) = saved {
                 Err(why.to_string())
             } else {
                 log::info!("Backing up level '{level_name}'");
-                let create = || {
-                    soulshale_storage::backup::create_backup(
+                let mut create = || {
+                    add_own_folders(&frame, &base, &level_name, &settings, &mut sources)?;
+                    let list = || Files::list(&base, &sources, &settings, &half_created);
+                    let (files, held) = if let Some(j) = writer.journal() {
+                        // All files are of this moment. Saves go on once they are listed.
+                        let _paused = writer.pause();
+                        let files = list()?;
+                        let aside = Files::aside(&settings);
+                        let held = j.hold_files(aside, KEEP_FREE, files.paths())?;
+                        (files, Some(held))
+                    } else {
+                        log::warn!(
+                            "A plugin stores the chunks or the players: this backup may hold a \
+                             world and its players from slightly different moments. For an exact \
+                             one, back up the stopped server"
+                        );
+                        (list()?, None)
+                    };
+                    soulshale_storage::backup::create_backup_of(
                         &level_name,
                         label.as_deref(),
                         &base,
-                        &sources,
+                        (&files, held),
                         &settings,
+                        &frame.operator.backups.open.readers,
                     )
                 };
-                if let Some(j) = writer.journal() {
-                    j.backup(create)
-                } else {
-                    log::warn!(
-                        "A plugin stores the chunks or the players: this backup may hold a world \
-                         and its players from slightly different moments. For an exact one, back \
-                         up the stopped server"
-                    );
-                    create()
-                }
-                .map_err(|e| e.to_string())
+                create().map_err(|e: std::io::Error| e.to_string())
             };
             drop(copying);
             match &archive {
@@ -330,9 +433,9 @@ impl Server {
             Err(e) => {
                 log::error!("Cannot start the backup thread: {e}");
                 crate::operator::backup_finished(&self.frame, Err(e.to_string()), Duration::ZERO);
-                return false;
+                return Err(NotStarted::Thread(e.to_string()));
             }
         }
-        true
+        Ok(Began::Now)
     }
 }

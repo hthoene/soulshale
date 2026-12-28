@@ -455,3 +455,54 @@ fn new_sky_layers_copy_the_light_before_the_change() {
         assert_eq!(light.sky()[3].get(8, (y & 15) as u32, 15), 14, "y {y}");
     }
 }
+
+/// Light that leaves a chunk without light below the world fills the column below the world of
+/// the next chunk (`SkyLightEngine.propagateFromEmptySections`). A platform far above, lit by
+/// several boxes, keeps those columns as bright as Vanilla (End light sweep).
+#[test]
+fn platforms_keep_the_light_filled_below_the_world() {
+    common::install();
+    let info = WorldInfo {
+        min_y: 0,
+        height: HEIGHT as u32,
+        ..common::world_info(Path::new(""))
+    };
+    let stone = palette()[2];
+    let engine = BfsLightEngine::new(&info);
+    let mut ours = Vec::new();
+    for cz in -RADIUS..=RADIUS {
+        for cx in -RADIUS..=RADIUS {
+            let mut chunk = ProtoChunk::empty(ChunkPos::new(cx, cz), &info);
+            chunk.status = ChunkStatus::Full;
+            chunk.light_on = true;
+            // Blocks in the lowest section only from chunk x 1 on: the chunks from x 0 on keep
+            // light below the world, those before them do not.
+            chunk
+                .chunk
+                .set_block(8, if cx >= 1 { 8 } else { 24 }, 8, stone);
+            ours.push(Arc::new(chunk));
+        }
+    }
+    reference(&engine, &mut ours);
+    let mut changes = Vec::new();
+    for z in 0..26 {
+        for x in 0..30 {
+            changes.push(BlockPos::new(x, 70, z));
+        }
+    }
+    for pos in &changes {
+        let chunk = ours
+            .iter_mut()
+            .find(|chunk| chunk.pos == pos.chunk())
+            .expect("chunk");
+        let (x, z) = ((pos.x & 15) as u32, (pos.z & 15) as u32);
+        Arc::make_mut(chunk).chunk.set_block(x, pos.y, z, stone);
+    }
+    let mut theirs = ours.clone();
+    for (pos, light) in engine.relight(&changes, &Neighbours::new(&mut ours)) {
+        let chunk = ours.iter_mut().find(|chunk| chunk.pos == pos);
+        *Arc::make_mut(chunk.expect("chunk")).chunk.light_mut() = light;
+    }
+    reference(&engine, &mut theirs);
+    compare(0, 0, &ours, &theirs);
+}

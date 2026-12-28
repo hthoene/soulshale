@@ -1,6 +1,6 @@
 //! The players' input whose plugin events get every world (joins, chat messages, commands,
-//! plugin messages, quits): a world queues it during the joint input phase and the server
-//! runs it once the world's part of the phase returned, with every world lent
+//! plugin messages, idle kicks, quits): a world queues it during the joint input phase and the
+//! server runs it once the world's part of the phase returned, with every world lent
 //! (`server/joint_input.rs`). Outside that phase it runs in the world as before.
 
 use std::collections::VecDeque;
@@ -26,6 +26,8 @@ pub(crate) enum JointInput {
     },
     /// A player's chat requests (chat messages, commands, plugin messages) in order.
     Requests(u128),
+    /// A player was idle for too long: its kick event, then it leaves unless a plugin keeps it.
+    Idle(u128),
     /// A player leaves: its quit event, then its save and removal.
     Leave(u128, Leave),
 }

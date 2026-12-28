@@ -1,14 +1,20 @@
 //! Backups of a world's folders, made while the server runs: incremental ones (a manifest per
 //! backup and content-addressed objects, so unchanged files are stored once) or zip archives.
 //!
-//! The server saves first, then a background thread reads the files. Small files are written
-//! atomically (temp file and rename) and read as they are; region files are copied aside while
+//! The server saves first, then a background thread lists the files at one moment ([`Files`]) and
+//! reads them as they were then, while saves go on: a save copies a file aside before it changes
+//! it ([`HeldFiles`]). Region files are packed from a copy, so a save never waits for the packing.
+//! Without the server's journal small files are read as they are, and region files are copied while
 //! no chunk is written into them ([`gate`](crate::region::gate)), so every chunk in a backup is
 //! complete. Ticks never wait for a backup.
 //!
 //! Every backup is a complete snapshot: [`restore`] puts it back, [`export`] writes an
 //! incremental one as a zip archive, and [`remote`] mirrors the backups to S3-compatible storage.
 
+mod handing_over;
+mod reading;
+#[cfg(test)]
+mod reading_tests;
 pub mod remote;
 mod restore;
 mod store;
@@ -23,6 +29,11 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
+use crate::journal::{HeldFiles, Taken};
+use soulshale_platform::disk_space::DiskSpace;
+
+pub use handing_over::{begin_export, clear_unfinished, end_export, hand_over};
+pub use reading::{OpenBackup, ReadError, Readers, StoredWorld, clear_unpacked};
 pub use restore::{
     PENDING_RESTORE, RestoreStats, UNFINISHED_RESTORE, apply_pending, cancel_pending, export,
     folders, pending, restore, schedule,
@@ -84,6 +95,19 @@ pub struct BackupEntry {
 }
 
 impl BackupEntry {
+    /// The name of the file.
+    pub fn file_name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// When it was made, from its stamp: Unix seconds.
+    pub fn made_at(&self) -> u64 {
+        stamp_seconds(&self.stamp)
+    }
+
     /// The stamp with the label, e.g. `2026-12-05_15-00-00 [before-update]`.
     pub fn display(&self) -> String {
         match &self.label {
@@ -182,6 +206,14 @@ pub fn list(dir: &Path, name: &str) -> Vec<BackupEntry> {
     list
 }
 
+/// The backup of `name` in `dir` whose file is called `file`, as [`list`] has it. Only a name the
+/// folder has is found, so `file` never becomes a path. Reads no manifest.
+pub fn find(dir: &Path, name: &str, file: &str) -> Option<PathBuf> {
+    archive_parts(file, name)?;
+    let mut entries = fs::read_dir(dir).ok()?.flatten();
+    entries.find(|e| e.file_name() == file).map(|e| e.path())
+}
+
 /// The backup of `name` that `arg` names: `latest`, its stamp, its label (the newest with it)
 /// or its file name.
 pub fn resolve(dir: &Path, name: &str, arg: &str) -> Option<BackupEntry> {
@@ -261,40 +293,145 @@ fn zip_comment<'a>(roots: impl Iterator<Item = &'a Root> + Clone) -> Option<Stri
     })
 }
 
+/// Start and end of the name of the folder in the backup folder for files that change before a
+/// running backup read them.
+const ASIDE: (&str, &str) = ("held.", ".tmp");
+
+/// Disk space that a backup and those files leave to the server, in bytes. Less than a copy of a world leaves
+/// ([`world_copy::KEEP_FREE`](crate::world_copy::KEEP_FREE)): small servers need backups too.
+pub const KEEP_FREE: u64 = soulshale_platform::disk_space::KEEP_FREE;
+
+/// The files of a backup, listed at one moment.
+#[derive(Debug)]
+pub struct Files {
+    roots: Vec<(Root, PathBuf)>,
+    listed: Vec<Listed>,
+    /// When the listing began, Unix seconds.
+    created: u64,
+}
+
+/// A file of a backup: where it is and its path in the backup.
+#[derive(Debug)]
+struct Listed {
+    path: PathBuf,
+    inner: String,
+}
+
+impl Listed {
+    fn name(&self) -> &str {
+        self.inner.rsplit('/').next().unwrap_or_default()
+    }
+}
+
+impl Files {
+    /// Lists the files in the folders `sources` (each under its path relative to the server folder
+    /// `base`), without the folders inside them that `leave_out` names.
+    pub fn list(
+        base: &Path,
+        sources: &[PathBuf],
+        settings: &BackupSettings,
+        leave_out: &dyn Fn(&Path) -> bool,
+    ) -> io::Result<Files> {
+        let created = unix_now();
+        let backups = fs::canonicalize(&settings.directory).ok();
+        let skip = |path: &Path| {
+            let own = |b: &PathBuf| fs::canonicalize(path).is_ok_and(|p| p == *b);
+            backups.as_ref().is_some_and(own) || leave_out(path)
+        };
+        let roots = roots(base, sources)?;
+        let mut listed = Vec::new();
+        for (root, source) in &roots {
+            walk(source, &root.top, &skip, &mut listed)?;
+        }
+        Ok(Files {
+            roots,
+            listed,
+            created,
+        })
+    }
+
+    /// The listed files.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.listed.iter().map(|file| &*file.path)
+    }
+
+    /// Where the files go that change before a backup with `settings` read them.
+    pub fn aside(settings: &BackupSettings) -> PathBuf {
+        let (start, end) = ASIDE;
+        let id = soulshale_platform::process::id();
+        settings.directory.join(format!("{start}{id}{end}"))
+    }
+}
+
+fn unix_now() -> u64 {
+    soulshale_platform::time::wall()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Writes a backup of the folders `sources` (each under its path relative to the server folder
-/// `base`) into `<directory>/<name>-<UTC date and time>[-<label>]` in the
-/// configured format, then deletes the oldest unnamed backups of `name` beyond `keep` and the
-/// objects no backup needs any more; named backups (with a label) and the one whose restore is
-/// scheduled in `base` are never deleted. Returns the backup's file.
+/// `base`), of which nobody writes a file meanwhile ([`create_backup_of`]).
 pub fn create_backup(
     name: &str,
     label: Option<&str>,
     base: &Path,
     sources: &[PathBuf],
     settings: &BackupSettings,
+    readers: &Readers,
 ) -> io::Result<PathBuf> {
-    let path = write_backup(name, label, base, sources, settings)?;
+    let files = Files::list(base, sources, settings, &|_| false)?;
+    create_backup_of(name, label, base, (&files, None), settings, readers)
+}
+
+/// Writes a backup of `files`, as they were when they were held if they are, into
+/// `<directory>/<name>-<UTC date and time>[-<label>]` in the configured format, then deletes the
+/// oldest unnamed backups of `name` beyond `keep` and the objects no backup needs any more; named
+/// backups (with a label) and the one whose restore is scheduled in the server folder `base` are
+/// never deleted, nor are those `readers` has open. A backup that fails leaves nothing behind.
+/// Returns the backup's file.
+pub fn create_backup_of(
+    name: &str,
+    label: Option<&str>,
+    base: &Path,
+    (files, held): (&Files, Option<HeldFiles>),
+    settings: &BackupSettings,
+    readers: &Readers,
+) -> io::Result<PathBuf> {
+    let written = write_backup(name, label, (files, held.as_ref()), settings, KEEP_FREE);
+    // Saves have no more to do with this backup.
+    drop(held);
+    if written.is_err() {
+        // What it stored so far would fill the disk that may have stopped it.
+        delete_unused(settings);
+    }
+    let path = written?;
     prune(
         &settings.directory,
         name,
         settings.keep,
         pending(base).as_deref(),
+        readers,
     )?;
+    delete_unused(settings);
+    Ok(path)
+}
+
+/// Deletes the objects that no backup needs.
+fn delete_unused(settings: &BackupSettings) {
     if (settings.format == Format::Incremental || store::has_objects(&settings.directory))
         && let Err(e) = store::collect_garbage(&settings.directory)
     {
         log::warn!("Cannot delete unused backup data: {e}");
     }
-    Ok(path)
 }
 
-/// Writes a backup without deleting old ones.
+/// Writes a backup without deleting old ones, as long as `keep_free` bytes of the disk stay free.
 fn write_backup(
     name: &str,
     label: Option<&str>,
-    base: &Path,
-    sources: &[PathBuf],
+    (files, held): (&Files, Option<&HeldFiles>),
     settings: &BackupSettings,
+    keep_free: u64,
 ) -> io::Result<PathBuf> {
     if label.is_some_and(|l| !valid_label(l)) {
         return Err(io::Error::new(
@@ -303,32 +440,28 @@ fn write_backup(
         ));
     }
     fs::create_dir_all(&settings.directory)?;
-    let now = soulshale_platform::time::wall()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let (y, mo, d, h, mi, s) = utc(now);
+    let stamp = free_stamp(&settings.directory, name)?;
     let label = label.map(|l| format!("-{l}")).unwrap_or_default();
     let suffix = match settings.format {
         Format::Zip => ".zip",
         Format::Incremental => MANIFEST,
     };
-    let file_name = format!("{name}-{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}{label}{suffix}");
+    let file_name = format!("{name}-{stamp}{label}{suffix}");
     let path = settings.directory.join(&file_name);
     let tmp = settings.directory.join(format!("{file_name}.tmp"));
-    let skip = fs::canonicalize(&settings.directory).ok();
-    let roots = roots(base, sources)?;
+    let mut space = DiskSpace::new(keep_free);
     let result = match settings.format {
-        Format::Zip => write_zip(&tmp, &roots, settings, skip.as_deref()),
+        Format::Zip => write_zip(&tmp, (files, held), settings, &mut space),
         Format::Incremental => {
             let previous = list(&settings.directory, name)
                 .into_iter()
                 .find(|b| b.format == Format::Incremental);
             store::create(
                 &tmp,
-                &roots,
+                (files, held),
                 settings,
-                skip.as_deref(),
                 previous.as_ref().map(|b| b.path.as_path()),
+                &mut space,
             )
         }
     };
@@ -340,19 +473,35 @@ fn write_backup(
     Ok(path)
 }
 
+/// The stamp of a new backup of `name` in `dir`: now, but later than that of every other backup of
+/// `name`. Two in the same second would replace each other, and the rotation goes by the stamps.
+/// One from a clock that was more than a day ahead does not count.
+fn free_stamp(dir: &Path, name: &str) -> io::Result<String> {
+    let now = unix_now();
+    let latest = now.saturating_add(86_400);
+    let mut secs = now;
+    for entry in fs::read_dir(dir)? {
+        let file = entry?.file_name().to_string_lossy().into_owned();
+        let taken = archive_parts(&file, name).map(|(stamp, _)| stamp_seconds(stamp));
+        if let Some(taken) = taken.filter(|&t| t <= latest) {
+            secs = secs.max(taken.saturating_add(1));
+        }
+    }
+    let (y, mo, d, h, mi, s) = utc(secs);
+    Ok(format!("{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}"))
+}
+
 fn write_zip(
     tmp: &Path,
-    roots: &[(Root, PathBuf)],
+    (files, held): (&Files, Option<&HeldFiles>),
     settings: &BackupSettings,
-    skip: Option<&Path>,
+    space: &mut DiskSpace,
 ) -> io::Result<()> {
     let mut zip = ZipWriter::new(io::BufWriter::new(File::create(tmp)?));
-    for (root, source) in roots {
-        walk(source, &root.top, skip, &mut |path, inner, name| {
-            add_file(&mut zip, path, inner, name, settings)
-        })?;
+    for file in &files.listed {
+        add_file(&mut zip, (file, held), settings, space)?;
     }
-    if let Some(comment) = zip_comment(roots.iter().map(|(r, _)| r)) {
+    if let Some(comment) = zip_comment(files.roots.iter().map(|(r, _)| r)) {
         zip.set_comment(comment).map_err(io::Error::other)?;
     }
     let mut out = zip.finish().map_err(io::Error::other)?;
@@ -362,17 +511,16 @@ fn write_zip(
         .sync_all()
 }
 
-/// Calls `f(path, inner name, file name)` for every file below `dir` that belongs into a
-/// backup, sorted by name: not `session.lock`, temp files, deleted worlds or the backup folder
-/// `skip`.
+/// Adds every file below `dir` that belongs into a backup to `files`, sorted by name: not `session.lock`, temp files, deleted worlds or the folders
+/// `skip` names.
 fn walk(
     dir: &Path,
     prefix: &str,
-    skip: Option<&Path>,
-    f: &mut dyn FnMut(&Path, &str, &str) -> io::Result<()>,
+    skip: &dyn Fn(&Path) -> bool,
+    files: &mut Vec<Listed>,
 ) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
-        // Removed since the folder was listed, like a file ([`add_file`]).
+        // Removed since the folder around it was listed.
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         entries => entries?,
     };
@@ -384,14 +532,12 @@ fn walk(
         let kind = entry.file_type()?;
         let inner = format!("{prefix}/{name}");
         if kind.is_dir() {
-            if name == crate::deleted::DIR
-                || skip.is_some_and(|s| fs::canonicalize(&path).is_ok_and(|p| p == s))
-            {
+            if name == crate::deleted::DIR || skip(&path) {
                 continue;
             }
-            walk(&path, &inner, skip, f)?;
+            walk(&path, &inner, skip, files)?;
         } else if kind.is_file() && name != "session.lock" && !has_ext(&name, "tmp") {
-            f(&path, &inner, &name)?;
+            files.push(Listed { path, inner });
         }
     }
     Ok(())
@@ -411,52 +557,122 @@ fn has_ext(name: &str, ext: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
-/// Copies the region file `path` (named `name`) into `directory` while no chunk is written into
-/// it; the caller removes the copy.
-fn copy_region(path: &Path, name: &str, directory: &Path) -> io::Result<PathBuf> {
-    let copy = directory.join(format!(
-        "{name}.{}.copy.tmp",
-        soulshale_platform::process::id()
-    ));
-    let _gate = crate::region::gate(name);
-    fs::copy(path, &copy)?;
-    Ok(copy)
+/// A file of a backup to be read as it was when the backup began.
+struct Source<'a> {
+    file: &'a Listed,
+    /// Its place in the list of files a save may not change before; `None` without a journal.
+    taken: Option<Taken<'a>>,
+    /// When it was changed last.
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+/// The content of a file, for as long as this is kept.
+struct Content<'a> {
+    file: File,
+    _copy: Option<TempCopy>,
+    _aside: Option<Taken<'a>>,
+}
+
+/// A copy of a region file in the backup folder, removed when it is dropped.
+struct TempCopy(PathBuf);
+
+impl Drop for TempCopy {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn missing_is_none<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        other => other.map(Some),
+    }
+}
+
+impl<'a> Source<'a> {
+    /// `None` if the file is gone since it was listed.
+    fn find(file: &'a Listed, held: Option<&'a HeldFiles>) -> io::Result<Option<Source<'a>>> {
+        let taken = match held {
+            None => None,
+            Some(held) => match missing_is_none(held.take(&file.path))? {
+                None => return Ok(None),
+                taken => taken,
+            },
+        };
+        let path = taken.as_ref().map_or(&*file.path, Taken::path);
+        // Its size and time belong together while no chunk is written into it.
+        let gate = is_region(file.name()).then(|| crate::region::gate(file.name()));
+        let meta = missing_is_none(fs::metadata(path))?;
+        drop(gate);
+        Ok(meta.map(|meta| Source {
+            file,
+            modified: (taken.as_ref().and_then(Taken::modified)).or_else(|| meta.modified().ok()),
+            len: meta.len(),
+            taken,
+        }))
+    }
+
+    /// Opens the file; `None` if it is gone. A region file changes in place: it is first copied
+    /// aside on the disk, so saves wait for that copy only, and no file is in memory as a whole.
+    fn open(
+        self,
+        settings: &BackupSettings,
+        space: &mut DiskSpace,
+    ) -> io::Result<Option<Content<'a>>> {
+        let Source {
+            file, taken, len, ..
+        } = self;
+        if let Some(aside) = taken.as_ref().filter(|taken| taken.is_copy()) {
+            let opened = missing_is_none(File::open(aside.path()))?;
+            return Ok(opened.map(|file| Content {
+                file,
+                _copy: None,
+                _aside: taken,
+            }));
+        }
+        let mut copy = None;
+        if is_region(file.name()) {
+            let id = soulshale_platform::process::id();
+            let name = format!("{}.{id}.copy.tmp", file.name());
+            let to = TempCopy(settings.directory.join(name));
+            space.take(&settings.directory, len)?;
+            let _gate = crate::region::gate(file.name());
+            if missing_is_none(fs::copy(&file.path, &to.0))?.is_none() {
+                return Ok(None);
+            }
+            copy = Some(to);
+        }
+        let opened = File::open(copy.as_ref().map_or(&*file.path, |copy| &*copy.0));
+        // Other files are replaced as a whole: the open one stays as it is.
+        drop(taken);
+        Ok(missing_is_none(opened)?.map(|file| Content {
+            file,
+            _copy: copy,
+            _aside: None,
+        }))
+    }
 }
 
 fn add_file<W: Write + io::Seek>(
     zip: &mut ZipWriter<W>,
-    path: &Path,
-    inner: &str,
-    name: &str,
+    (file, held): (&Listed, Option<&HeldFiles>),
     settings: &BackupSettings,
+    space: &mut DiskSpace,
 ) -> io::Result<()> {
-    // Region files change in place: they are copied aside on disk while no chunk is written
-    // into them and archived from the copy, so the gate is held only for the copy and no file
-    // is read into memory as a whole.
-    let copy = if is_region(name) {
-        match copy_region(path, name, &settings.directory) {
-            Ok(copy) => Some(copy),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e),
-        }
-    } else {
-        None
+    let Some(source) = Source::find(file, held)? else {
+        return Ok(());
     };
-    let result = File::open(copy.as_deref().unwrap_or(path)).and_then(|mut file| {
-        let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
-        let len = file.metadata()?.len();
-        let options = zip_options(settings.compression_level, len, modified);
-        zip.start_file(inner, options).map_err(io::Error::other)?;
-        io::copy(&mut file, zip).map(drop)
-    });
-    if let Some(copy) = &copy {
-        let _ = fs::remove_file(copy);
-    }
-    match result {
-        // Renamed or removed since the folder was listed.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
-    }
+    let modified = source.modified;
+    let Some(mut content) = source.open(settings, space)? else {
+        return Ok(());
+    };
+    let len = content.file.metadata()?.len();
+    let options = zip_options(settings.compression_level, len, modified);
+    zip.start_file(&*file.inner, options)
+        .map_err(io::Error::other)?;
+    let mut content = space.taken_by(&settings.directory, &mut content.file);
+    io::copy(&mut content, zip).map(drop)
 }
 
 /// The options of a zip entry of `len` bytes.
@@ -479,8 +695,15 @@ fn zip_options(level: u8, len: u64, modified: Option<SystemTime>) -> SimpleFileO
 }
 
 /// Deletes the oldest unnamed backups `<name>-<stamp>.zip|.manifest` in `dir` so that `keep`
-/// remain (0: all remain) besides the file `scheduled`, which the next start restores.
-fn prune(dir: &Path, name: &str, keep: u32, scheduled: Option<&str>) -> io::Result<()> {
+/// remain (0: all remain) besides the file `scheduled`, which the next start restores. One that
+/// is open stays until a later backup.
+fn prune(
+    dir: &Path,
+    name: &str,
+    keep: u32,
+    scheduled: Option<&str>,
+    readers: &Readers,
+) -> io::Result<()> {
     if keep == 0 {
         return Ok(());
     }
@@ -495,10 +718,34 @@ fn prune(dir: &Path, name: &str, keep: u32, scheduled: Option<&str>) -> io::Resu
         .len()
         .saturating_sub(usize::try_from(keep).unwrap_or(usize::MAX));
     for old in backups.into_iter().take(excess) {
-        log::info!("Deleting old backup {}", old.display());
-        fs::remove_file(old)?;
+        if readers.delete_unread(&old)? {
+            log::info!("Deleted old backup {}", old.display());
+        }
     }
     Ok(())
+}
+
+/// Unix time of the stamp of a backup.
+fn stamp_seconds(stamp: &str) -> u64 {
+    let mut numbers = stamp.split(['-', '_']).map(|n| n.parse().unwrap_or(0));
+    let mut next = || numbers.next().unwrap_or(0);
+    unix_seconds([next(), next(), next(), next(), next(), next()])
+}
+
+/// Unix time of a year, month, day, hour, minute and second (UTC), the inverse of [`utc`]; 0
+/// before 1970.
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "a stamp has four digits for the year and two for the others"
+)]
+fn unix_seconds([year, month, day, hour, minute, second]: [i64; 6]) -> u64 {
+    // Howard Hinnant's `days_from_civil`.
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let yoe = year.rem_euclid(400);
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).unwrap_or(0)
 }
 
 /// Year, month, day, hour, minute, second (UTC) of Unix time `secs`.

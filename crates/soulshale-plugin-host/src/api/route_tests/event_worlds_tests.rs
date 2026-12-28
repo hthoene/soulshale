@@ -27,6 +27,8 @@ struct Stepping<'a> {
     joins: bool,
     /// The step has the entities out of the world.
     out: bool,
+    /// The step has the data of the player out of the world, whose own action runs.
+    acts: bool,
     whole: bool,
 }
 
@@ -44,6 +46,10 @@ impl Owned for Stepping<'_> {
 
     fn may_lack(&self, _: &Subject) -> bool {
         self.out
+    }
+
+    fn lacks_data(&self, _: &Subject) -> bool {
+        self.acts
     }
 
     fn missing_write(&self) -> Error {
@@ -160,6 +166,7 @@ fn during_event_fired<R: Send>(
         drop(host_call);
         world.whole = true;
         world.out = false;
+        world.acts = false;
         while shared.locked.load(Ordering::Acquire) {
             server.slot(OTHER).serve(&mut world, true);
             std::thread::yield_now();
@@ -178,6 +185,7 @@ fn step(behind: &WriteBehind, out: bool) -> Stepping<'_> {
         behind,
         joins: false,
         out,
+        acts: false,
         whole: false,
     }
 }
@@ -223,6 +231,54 @@ fn an_entity_the_step_has_out_of_the_world_is_still_found() {
         .map_err(|e| e.code)
     });
     assert_eq!((read, ended), (Ok(()), false), "it waits for the world");
+}
+
+/// The advancements of a player, which only its data has.
+fn advancements(world: &dyn api::World) -> Result<()> {
+    if world.handle().generation == PUBLISHED {
+        return Err(Error::wrong_owner());
+    }
+    if world.lacks_data(&player_in(OTHER.index)) {
+        return Err(Error::not_found("no such player in this world"));
+    }
+    Ok(())
+}
+
+/// A plugin's own thread reads a player whose own action runs (`HuskSync` saves the advancements
+/// while a player clicks): it waits for the end of the step instead of being refused, whether the
+/// step serves it itself or while an event's handler runs.
+#[test]
+fn a_player_whose_action_runs_is_read_after_it() {
+    let behind = queue();
+    let mut server = Server::default();
+    server.slots.push((OTHER.index, Slot::new("other")));
+    let (_host, plugin, server) = host_with(server);
+    let mut world = step(&behind, false);
+    world.acts = true;
+    let read = std::thread::scope(|scope| {
+        let reader = scope.spawn(|| {
+            let ctx = &mut CallCtx::thread(&plugin);
+            read_on_owner(ctx, &player_in(OTHER.index), |w| advancements(w)).map_err(|e| e.code)
+        });
+        while !reader.is_finished() && server.asked.lock().expect("asked").len() < 2 {
+            server.slot(OTHER).serve(&mut world, false);
+            std::thread::yield_now();
+        }
+        world.whole = true;
+        world.acts = false;
+        while !reader.is_finished() {
+            server.slot(OTHER).serve(&mut world, true);
+            std::thread::yield_now();
+        }
+        reader.join().expect("the plugin's thread")
+    });
+    assert_eq!(read, Ok(()));
+    let mut world = step(&behind, false);
+    world.acts = true;
+    let (read, ended) = during_event(world, WAITS, |ctx| {
+        read_on_owner(ctx, &player_in(OTHER.index), |w| advancements(w)).map_err(|e| e.code)
+    });
+    assert_eq!((read, ended), (Ok(()), false));
 }
 
 /// A player the step has that lacks what is asked (no name, no such data) is no missing player:

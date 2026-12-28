@@ -129,13 +129,12 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let stamp = command_output(Command::new("date").args(["-u", "+%Y%m%dT%H%M%SZ"]))?;
     let out_dir = run_dirs::fresh(&root.join("target/ab"), &stamp)?;
     let [ra, rb] = o.rules.clone();
-    // Pre-generation compares the published build (release, its allocator), like the
-    // measurements it continues; a load test, whose RAM depends on the allocator, the quick
-    // release-fast build with that allocator; the suite that build with the system's.
+    // Pre-generation compares the published build (release), like the measurements it
+    // continues; a load test and the suite the quick release-fast build, as the nights do.
     let target = match (&pregen, &micro) {
-        (Some(_), _) => Target::Server("release", true),
+        (Some(_), _) => Target::Server("release"),
         (_, Some(m)) => Target::Micro(m),
-        _ => Target::Server("release-fast", kind == "loadtest"),
+        _ => Target::Server("release-fast"),
     };
     let mut sides = [
         side(root, "A", a, ra, target)?,
@@ -646,9 +645,8 @@ fn check_inner(inner: &[&str]) -> Result<&'static str> {
 /// What a side builds from a revision: the server, or a micro bench binary.
 #[derive(Clone, Copy)]
 enum Target<'a> {
-    /// The profile, and whether with the allocator of the published builds
-    /// (`release-allocator`) instead of the system's.
-    Server(&'static str, bool),
+    /// The profile; always with the allocator of the published builds (`release-allocator`).
+    Server(&'static str),
     Micro(&'a micro::Args),
 }
 
@@ -689,9 +687,8 @@ fn side(
     )
     .map_err(|_| format!("{name}: neither a file nor a git revision"))?;
     let (dir, file) = match target {
-        Target::Server("release-fast", false) => (commit.clone(), "soulshale"),
-        Target::Server(p @ "release", _) => (format!("{commit}-{p}"), "soulshale"),
-        Target::Server(p, _) => (format!("{commit}-{p}+release-allocator"), "soulshale"),
+        Target::Server(p @ "release") => (format!("{commit}-{p}"), "soulshale"),
+        Target::Server(p) => (format!("{commit}-{p}+release-allocator"), "soulshale"),
         Target::Micro(m) => (m.dir(&commit), "bench"),
     };
     let binary = root.join("target/ab/bin").join(dir).join(file);
@@ -713,18 +710,16 @@ fn side(
 /// `soulshale-bin` offers one: it builds each commit once for every checkout, with the same cargo
 /// arguments as [`build_args`]. False without it, or when it has none to give.
 fn kept(root: &Path, commit: &str, dest: &Path, target: Target) -> bool {
-    let Target::Server(profile, allocator) = target else {
+    let Target::Server(profile) = target else {
         return false;
     };
-    let mut cmd = Command::new("soulshale-bin");
-    cmd.current_dir(root)
+    let status = Command::new("soulshale-bin")
+        .current_dir(root)
         .args(["get", commit, "soulshale", "--profile", profile, "--to"])
         .arg(dest)
-        .stdin(Stdio::null());
-    if !allocator {
-        cmd.arg("--plain");
-    }
-    cmd.status().is_ok_and(|status| status.success()) && dest.is_file()
+        .stdin(Stdio::null())
+        .status();
+    status.is_ok_and(|status| status.success()) && dest.is_file()
 }
 
 /// Builds `commit` in the reused worktree target/ab/tree and copies the binary to `dest`: on the
@@ -746,10 +741,10 @@ fn build(root: &Path, commit: &str, dest: &Path, target: Target) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let (script, what) = match target {
         // The remote command prints where the binary is, as its last line.
-        Target::Server(profile, allocator) => (
+        Target::Server(profile) => (
             format!(
                 "cargo {} >&2 && echo \"$(realpath \"${{CARGO_TARGET_DIR:-target}}\")/{profile}/soulshale\"",
-                build_args(profile, allocator).join(" ")
+                build_args(profile).join(" ")
             ),
             profile.to_owned(),
         ),
@@ -759,8 +754,8 @@ fn build(root: &Path, commit: &str, dest: &Path, target: Target) -> Result<()> {
         return Ok(());
     }
     println!("== building {commit} ({what}) in {tree_arg}");
-    let (profile, allocator) = match target {
-        Target::Server(profile, allocator) => (profile, allocator),
+    let profile = match target {
+        Target::Server(profile) => profile,
         Target::Micro(m) => {
             let built = m.build_local(&tree)?;
             std::fs::copy(&built, dest).map_err(|e| format!("{}: {e}", built.display()))?;
@@ -772,19 +767,17 @@ fn build(root: &Path, commit: &str, dest: &Path, target: Target) -> Result<()> {
         Command::new(cargo)
             .current_dir(&tree)
             .env_remove("CARGO_TARGET_DIR")
-            .args(build_args(profile, allocator)),
+            .args(build_args(profile)),
     )?;
     let built = tree.join("target").join(profile).join("soulshale");
     std::fs::copy(&built, dest).map_err(|e| format!("{}: {e}", built.display()))?;
     Ok(())
 }
 
-/// The cargo arguments of a side's build, with the `allocator` of the published builds or not.
-fn build_args(profile: &str, allocator: bool) -> Vec<&str> {
-    let mut args = vec!["build", "--locked", "--profile", profile, "-p", "soulshale"];
-    if allocator {
-        args.extend(["--features", "release-allocator"]);
-    }
+/// The cargo arguments of a side's build.
+fn build_args(profile: &str) -> Vec<&str> {
+    let mut args = vec!["build", "--locked", "--profile", profile];
+    args.extend(loadtest::SERVER_BUILD);
     args
 }
 
@@ -1182,7 +1175,7 @@ fn summary(
 ) -> String {
     let show = |v: Option<f64>| v.map_or("n/a".to_owned(), |v| format!("{v:.2}"));
     let pct = |v: Option<f64>| v.map_or("n/a".to_owned(), |v| format!("{v:+.1} %"));
-    let allocators = if kind == "loadtest" {
+    let allocators = if ["loadtest", "bench"].contains(&kind) {
         ram::allocators([0, 1].map(|i| ram::jemalloc(&sides[i].binary)))
     } else {
         String::new()

@@ -17,6 +17,7 @@
 pub mod download;
 pub mod files;
 pub mod filter;
+mod left_out;
 mod loader;
 pub mod repository;
 pub mod resource;
@@ -27,9 +28,10 @@ use std::path::{Path, PathBuf};
 
 use soulshale_platform::fs::{self, File};
 
+pub use left_out::LeftOut;
 pub use loader::{
-    DynamicRegistry, Entry, LoadedPacks, OpenedPack, PacksIdentity, RegistryModifier, Tags, load,
-    load_opened, load_opened_with, load_tags_of,
+    BrokenEntry, DynamicRegistry, Entry, LoadedPacks, OpenedPack, PacksIdentity, RegistryModifier,
+    Tags, elements_dir, load, load_opened, load_opened_with, load_tags_of, load_with_broken,
 };
 
 /// Errors of fetching and loading data packs.

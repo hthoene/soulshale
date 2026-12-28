@@ -310,27 +310,31 @@ impl Level {
 
     /// `destroyBlock(pos, drop, breaker)`.
     pub fn destroy_block(&mut self, pos: BlockPos, drop: bool, breaker: Option<EntityId>) -> bool {
-        self.destroy_block_depth(pos, drop, breaker, UPDATE_LIMIT)
+        self.destroy_block_depth(pos, drop, breaker, 0, UPDATE_LIMIT)
     }
 
     /// `destroyBlock(pos, drop, breaker, updateLimit)`: break particles and sound, drops, then
-    /// the block becomes the fluid it holds.
-    pub fn destroy_block_depth(
+    /// the block becomes the fluid it holds. Of `flags` only [`update::NO_LOOT`] counts.
+    fn destroy_block_depth(
         &mut self,
         pos: BlockPos,
         drop: bool,
         breaker: Option<EntityId>,
+        flags: u32,
         limit: i32,
     ) -> bool {
         let state = self.block(pos);
         if state.is_air() {
             return false;
         }
+        let no_loot = flags & update::NO_LOOT;
+        let drop =
+            drop && (no_loot == 0 || state.has(soulshale_data::block::flags::HAS_BLOCK_ENTITY));
         let fluid = self.fluid(pos).block_state();
         if !block::hook_events::destroy(self, pos, state, fluid, drop, breaker) {
             return false;
         }
-        let destroyed = self.set_block_depth(pos, fluid, update::ALL, limit);
+        let destroyed = self.set_block_depth(pos, fluid, update::ALL | no_loot, limit);
         if destroyed {
             let context = game_event::GameEventContext::with_state(breaker, state);
             self.game_event_block(game_event::events().block_destroy, pos, context);
@@ -355,14 +359,16 @@ impl Level {
         self.update_neighbors_at_except(pos, source, None);
     }
 
-    /// `updateNeighborsAtExceptFromFacing(pos, block, skip)`.
+    /// `updateNeighborsAtExceptFromFacing(pos, block, skip)`. With the `redstone_experiments`
+    /// experiment the updates get an orientation away from `skip`.
     pub fn update_neighbors_at_except(
         &mut self,
         pos: BlockPos,
         source: BlockId,
         skip: Option<Direction>,
     ) {
-        self.add_and_run(neighbors::Update::multi(pos, source, skip));
+        let orientation = self.initial_orientation(skip.map(Direction::opposite), None);
+        self.update_neighbors_oriented(pos, source, skip, orientation);
     }
 
     /// `neighborChanged(pos, block)`.
@@ -467,7 +473,8 @@ impl Level {
         if new == old {
             false
         } else if new.is_air() {
-            self.destroy_block_depth(pos, flags & update::SUPPRESS_DROPS == 0, None, limit)
+            let drop = flags & update::SUPPRESS_DROPS == 0;
+            self.destroy_block_depth(pos, drop, None, flags, limit)
         } else {
             self.set_block_depth(pos, new, flags & !update::SUPPRESS_DROPS, limit)
         }
@@ -557,13 +564,16 @@ impl Level {
     /// Whether the block of `state` reacts to entities inside it (`entityInside`).
     pub fn has_entity_inside(&self, state: BlockState) -> bool {
         self.behaviours.get(state.block()).entity_inside.is_some()
+            && !(state.is(soulshale_data::block::ids::TRIPWIRE)
+                && self.settings.kept_states.tripwire)
     }
 
     /// `state.entityInside(level, pos, entity, ...)` of the block at `pos`, behind Paper's
     /// `EntityInsideBlockEvent`.
     pub fn entity_inside(&mut self, pos: BlockPos, entity: EntityId) {
         let state = self.block(pos);
-        if let Some(f) = self.behaviours.get(state.block()).entity_inside
+        if self.has_entity_inside(state)
+            && let Some(f) = self.behaviours.get(state.block()).entity_inside
             && crate::gameplay_actions::allowed_in(
                 self,
                 crate::gameplay_actions::action::INSIDE_BLOCK,

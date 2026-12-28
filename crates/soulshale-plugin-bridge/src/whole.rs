@@ -6,17 +6,90 @@
 use std::sync::Arc;
 
 use soulshale_abi::{Status, Uuid, status};
-use soulshale_command_exec::{CommandFrame, LevelPorts, Parts};
+use soulshale_command_exec::source::CommandSource;
+use soulshale_command_exec::{CommandFrame, Env, LevelPorts, OtherLevels, Parts, select};
 #[cfg(doc)]
 use soulshale_game::hooks::LentPlay;
 use soulshale_game::hooks::{DamageWorld, HookWorld, Stand};
 use soulshale_game::level::Level;
 use soulshale_game::player::Connection;
+use soulshale_handover::{ThreadToken, thread_token};
 use soulshale_plugin_host::api::write_behind::WriteBehind;
-use soulshale_plugin_host::api::{Owned, Subject, World};
+use soulshale_plugin_host::api::{Error, Owned, Result, Subject, World};
 use soulshale_server_state::WorldId;
 
 use super::{Hooks, LevelView, PluginFrame, PluginLevel, PluginPorts, PluginWorld};
+
+/// What a plugin's command, or a call that writes like one, has besides its level.
+#[derive(Clone, Copy)]
+pub struct CommandCall<'a> {
+    frame: &'a dyn PluginFrame,
+    /// Who runs the command, and the other worlds' levels it has at hand; `None` when none runs.
+    runs: Option<(&'a CommandSource, OtherLevels<'a>)>,
+    /// The thread the command runs on: only it reaches the other levels.
+    thread: ThreadToken,
+}
+
+impl std::fmt::Debug for CommandCall<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandCall").finish_non_exhaustive()
+    }
+}
+
+impl<'a> CommandCall<'a> {
+    /// The call of the command that a source runs on this thread with the other levels at hand;
+    /// `None`: of something else.
+    pub fn new(
+        frame: &'a dyn PluginFrame,
+        runs: Option<(&'a CommandSource, OtherLevels<'a>)>,
+    ) -> Self {
+        CommandCall {
+            frame,
+            runs,
+            thread: thread_token(),
+        }
+    }
+
+    /// The players or entities `text` selects for the command, which runs on `level`.
+    fn select(
+        &self,
+        (level, world): (&mut Level, WorldId),
+        players_only: bool,
+        text: &str,
+    ) -> Result<Vec<u128>> {
+        let (source, others) = self.runs.ok_or_else(Error::wrong_phase)?;
+        let parts = self.frame.parts();
+        let frame = self.frame.commands();
+        let mut found = Ok(Vec::new());
+        let mut run = |others: OtherLevels<'_>| {
+            let env = Env {
+                level: &mut *level,
+                global: &parts,
+                frame,
+                world,
+                others,
+            };
+            found = select::text(&env, source, text, players_only);
+        };
+        // The holder of the plugin's lock may run the call while this command's thread lends
+        // its worlds to others.
+        if self.thread == thread_token() {
+            crate::handover::with_open_levels(self.frame, others, &mut run);
+        } else {
+            run(OtherLevels::none());
+        }
+        found
+            .map(|found| found.into_iter().map(|t| t.uuid).collect())
+            .map_err(|e| {
+                let code = if e.key == select::NOT_ALLOWED {
+                    status::DENIED
+                } else {
+                    status::INVALID_ARGUMENT
+                };
+                Error::new(code, frame.english(&e.message()))
+            })
+    }
+}
 
 /// The level of a running command with the server's frame.
 struct CommandLevel<'a> {
@@ -60,15 +133,15 @@ impl PluginLevel for CommandLevel<'_> {
         self.frame.plugin_arc()
     }
 
-    fn ports(&self) -> Result<&dyn PluginPorts, Status> {
+    fn ports(&self) -> std::result::Result<&dyn PluginPorts, Status> {
         Err(status::WRONG_OWNER)
     }
 
-    fn ports_mut(&mut self) -> Result<&mut dyn PluginPorts, Status> {
+    fn ports_mut(&mut self) -> std::result::Result<&mut dyn PluginPorts, Status> {
         Err(status::WRONG_OWNER)
     }
 
-    fn in_order(&self, player: Option<u128>) -> Result<(), Status> {
+    fn in_order(&self, player: Option<u128>) -> std::result::Result<(), Status> {
         let subject = player.map_or(Subject::Any, |p| Subject::Entity(Uuid::from_u128(p)));
         let waits = self.behind.is_some_and(|b| b.precedes(&subject));
         if waits || (player.is_some() && crate::owners::player_out(&self.level.entities)) {
@@ -84,11 +157,11 @@ impl Hooks<'_> {
     pub fn command_view<'v>(
         &'v self,
         level: &'v mut Level,
-        frame: &'v dyn PluginFrame,
+        call: &'v CommandCall<'v>,
     ) -> LevelView<'v> {
         let mut view = self.view(HookWorld::default());
         view.damage = Some(DamageWorld::Level(level));
-        view.command = Some(frame);
+        view.command = Some(call);
         view
     }
 }
@@ -183,16 +256,30 @@ impl LevelView<'_> {
     /// the event's site does not let go of it.
     pub(super) fn standing<R>(
         &mut self,
-        mut f: impl FnMut(&mut dyn World) -> soulshale_plugin_host::api::Result<R>,
-    ) -> soulshale_plugin_host::api::Result<R> {
+        mut f: impl FnMut(&mut dyn World) -> Result<R>,
+    ) -> Result<R> {
         let mut done = None;
         self.on_standing(&mut |w| done = Some(f(w)));
-        done.unwrap_or_else(|| Err(soulshale_plugin_host::api::Error::wrong_owner()))
+        done.unwrap_or_else(|| Err(Error::wrong_owner()))
+    }
+
+    /// The players or entities `text` selects for the view's command, after the writes that wait
+    /// and that the level can make.
+    pub(super) fn select_for_command(&mut self, players: bool, text: &str) -> Result<Vec<u128>> {
+        self.apply_waiting();
+        let (Some(call), Ok(id), Some(DamageWorld::Level(level))) = (
+            self.command,
+            u16::try_from(self.id).map(WorldId),
+            &mut self.damage,
+        ) else {
+            return Err(Error::wrong_phase());
+        };
+        call.select((level, id), players, text)
     }
 
     /// Runs `f` on the level of the view's command; false when the view is not one.
     pub(super) fn on_level(&mut self, f: &mut dyn FnMut(&mut dyn World)) -> bool {
-        let Some(frame) = self.command else {
+        let Some(&CommandCall { frame, .. }) = self.command else {
             return false;
         };
         let (Ok(id), Some(DamageWorld::Level(level))) =

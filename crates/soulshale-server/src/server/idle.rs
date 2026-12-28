@@ -20,9 +20,26 @@ pub(super) const START_RELEASE_TICKS: u64 = 40;
 const HINT_HOLD_TICKS: u64 = 5 * 60 * 20;
 
 impl Server {
-    /// A plugin's `Server.setPauseWhenEmptyTime`: `pause-when-empty-seconds` until restart.
+    /// As a plugin's `server.set_pause_when_empty`.
+    #[cfg(test)]
     pub(crate) fn set_pause_when_empty(&mut self, seconds: i32) {
-        self.config.properties.pause_when_empty_seconds = seconds;
+        let pause = &self.global.ticking.pause_when_empty;
+        pause.store(seconds, Ordering::Relaxed);
+    }
+
+    /// Marks the empty server as paused; the first tick of every pause saves. That is not always
+    /// the tick that reaches the threshold: a plugin may lower it below the ticks the server is
+    /// empty already, or allow the pause again later.
+    pub(super) fn begin_pause(&mut self, seconds: u64) {
+        if self.global.plugin.paused.load(Ordering::Relaxed) {
+            return;
+        }
+        log::info!("Server empty for {seconds} seconds, pausing");
+        // Vanilla's `autoSave`: the held ticks take the save round, so the server thread does not
+        // wait for the disk.
+        self.ticks_until_autosave = self.autosave_interval();
+        self.save_everything(false, false, None);
+        self.global.plugin.paused.store(true, Ordering::Relaxed);
     }
 
     /// A tick without worlds: while the server is paused (`joins`: players may still join) and
@@ -117,8 +134,9 @@ impl Server {
         if self.memory_settle_ticks > 0 {
             self.memory_settle_ticks -= 1;
             if self.memory_settle_ticks == 0 {
-                // On this thread: nobody is online to notice, and the workers stay untouched.
-                self.budget.release_idle_memory();
+                let budget = std::sync::Arc::clone(&self.budget);
+                let writer = self.global.world.level.writer();
+                writer.submit_aside(move || budget.release_idle_memory());
             }
         }
         let Some(seconds) = self.config.server.memory.release_when_empty.get() else {
@@ -264,8 +282,8 @@ impl Server {
         let Some(after) = self.sleep.after else {
             return;
         };
-        // Checked once a second from the due tick on: a running backup or pregeneration job
-        // holds the sleep back until it ended.
+        // Checked once a second from the due tick on: a running backup, copy of a world or
+        // pregeneration job holds the sleep back until it ended.
         if self.empty_ticks < pause_ticks.max(after) || !self.empty_ticks.is_multiple_of(20) {
             return;
         }
@@ -285,10 +303,8 @@ impl Server {
         {
             return;
         }
-        if self
-            .backup
-            .as_ref()
-            .is_some_and(|backup| !backup.is_finished())
+        if self.backup_running()
+            || self.global.world.dimensions.copies_worlds()
             || self
                 .frame
                 .operator

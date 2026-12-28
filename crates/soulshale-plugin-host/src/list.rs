@@ -4,11 +4,36 @@
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
-use crate::{Inner, PluginHost};
+use crate::children::PAUSED;
+use crate::switch::{TURNED_OFF, TargetKind};
+use crate::{Inner, Plugin, PluginHost, off};
+
+/// What a plugin does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PluginState {
+    /// It runs.
+    Running,
+    /// It is turned off.
+    #[default]
+    Disabled,
+    /// It did not start, or crashed.
+    Failed,
+    /// It starts with the next start of the server.
+    NextStart,
+    /// It is being loaded.
+    Starting,
+}
 
 /// A plugin as `/plugins`, `/version <plugin>` and Query show it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PluginEntry {
+    /// Its id; the name of a hosted one.
+    pub id: String,
+    /// What it is.
+    pub kind: TargetKind,
+    /// What it does. [`PluginHost::list`] says [`PluginState::Disabled`] of a hosted plugin that
+    /// does not run, [`PluginHost::overview`] knows more.
+    pub state: PluginState,
     /// The section it is listed under: `None` for native Soulshale plugins, else the group the
     /// hosting plugin reported (`Bukkit`).
     pub group: Option<String>,
@@ -27,7 +52,26 @@ pub struct PluginEntry {
     /// Why it is disabled when the server knows (a failed load, a crash), or, while it is
     /// enabled, what of it failed (its world generator); else empty.
     pub reason: String,
+    /// Its file or folder in the plugins folder, only from [`PluginHost::overview`]; empty when
+    /// it is not known.
+    pub file: String,
 }
+
+impl PluginEntry {
+    /// `<kind>:<id>`, which names it among the plugins of all kinds ([`crate::Target::key`]).
+    pub fn key(&self) -> String {
+        match self.kind {
+            TargetKind::Native => off::key(None, &self.id),
+            TargetKind::Child => {
+                off::key(Some(self.group.as_deref().unwrap_or("plugin")), &self.id)
+            }
+            TargetKind::Hosted => format!("java:{}", self.id),
+        }
+    }
+}
+
+/// The longest reason in bytes.
+const MAX_REASON: usize = 512;
 
 impl PluginHost {
     pub(crate) fn is_loaded(&self, id: &str) -> bool {
@@ -113,6 +157,79 @@ impl PluginHost {
         list
     }
 
+    /// [`Self::list`] with all that is known of each plugin: also the native plugins that are
+    /// being loaded, what the managers of the others tell, and the files. For
+    /// `/soulshale plugins` and `lifecycle.all_plugins`; asks the managers.
+    pub fn overview(&self) -> Vec<PluginEntry> {
+        let mut list = self.list();
+        let packages = self.packages();
+        for package in &packages {
+            let id = &package.manifest.id;
+            let same = |e: &&mut PluginEntry| e.kind == TargetKind::Native && e.id == *id;
+            let state = self.inner.switching(id).then_some(PluginState::Starting);
+            let entry = match list.iter_mut().find(same) {
+                Some(entry) => entry,
+                None if state.is_some() => {
+                    let manifest = &package.manifest;
+                    list.push(PluginEntry {
+                        id: id.clone(),
+                        name: manifest.name.clone(),
+                        version: manifest.version.clone(),
+                        description: manifest.description.clone(),
+                        authors: manifest.authors.clone(),
+                        website: manifest.website.clone(),
+                        state: PluginState::Starting,
+                        ..PluginEntry::default()
+                    });
+                    let Some(entry) = list.last_mut() else {
+                        continue;
+                    };
+                    entry
+                }
+                None => continue,
+            };
+            entry.file = package.path.to_string_lossy().into_owned();
+        }
+        self.add_managed(&mut list);
+        for entry in &mut list {
+            entry.file = self.without_folder(&entry.file, "");
+            entry.reason = self.tidy(&entry.reason);
+        }
+        list
+    }
+
+    /// `text` as others may read it: one line without the folder the server runs in, at most
+    /// [`MAX_REASON`] bytes.
+    pub fn tidy(&self, text: &str) -> String {
+        let line = text.lines().next().unwrap_or_default();
+        let line = self.without_folder(line, "plugins/");
+        let mut line = line.replace(char::is_control, " ");
+        line.truncate(line.floor_char_boundary(MAX_REASON));
+        line
+    }
+
+    /// `text` with `plugins` for the path of the plugins folder, and without that of the folder
+    /// it is in.
+    fn without_folder(&self, text: &str, plugins: &str) -> String {
+        let dir = &self.inner.dir;
+        let full = crate::canonical(dir);
+        let mut text = text.to_owned();
+        let folders = [
+            (Some(full.as_path()), plugins),
+            (Some(dir.as_path()), plugins),
+        ];
+        let around = [(full.parent(), ""), (dir.parent(), "")];
+        for (folder, instead) in folders.into_iter().chain(around) {
+            let folder = folder.map(|f| f.to_string_lossy()).unwrap_or_default();
+            if folder.len() > 1 {
+                for separator in ['/', '\\'] {
+                    text = text.replace(&format!("{folder}{separator}"), instead);
+                }
+            }
+        }
+        text
+    }
+
     fn entries(&self) -> Vec<PluginEntry> {
         let plugins = self
             .inner
@@ -128,6 +245,13 @@ impl PluginHost {
             .iter()
             .filter(|p| !p.removed.load(Ordering::Acquire))
             .map(|p| PluginEntry {
+                id: p.id().to_owned(),
+                kind: match p.parent {
+                    None => TargetKind::Native,
+                    Some(_) => TargetKind::Child,
+                },
+                state: self.state_of(p),
+                file: String::new(),
                 group: p.group.clone(),
                 name: p.manifest.name.clone(),
                 version: p.manifest.version.clone(),
@@ -155,10 +279,36 @@ impl PluginHost {
             let on = enabled(*host);
             list.extend(entries.iter().map(|e| PluginEntry {
                 enabled: e.enabled && on,
+                state: if on { e.state } else { PluginState::Disabled },
                 ..e.clone()
             }));
         }
         list
+    }
+}
+
+impl PluginHost {
+    /// What a loaded plugin does.
+    fn state_of(&self, plugin: &Plugin) -> PluginState {
+        let why = plugin.stopped_by();
+        if plugin.runs() {
+            PluginState::Running
+        } else if plugin.loading.load(Ordering::Acquire) || self.restarts(plugin.local) {
+            PluginState::Starting
+        } else if self.inner.off.contains(&plugin.key())
+            || why.is_some_and(|why| why == TURNED_OFF || why == PAUSED)
+        {
+            PluginState::Disabled
+        } else {
+            PluginState::Failed
+        }
+    }
+
+    fn restarts(&self, local: u32) -> bool {
+        self.inner
+            .restart
+            .reloading()
+            .is_some_and(|(plugin, _)| plugin == local)
     }
 }
 

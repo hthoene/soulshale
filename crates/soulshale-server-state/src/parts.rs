@@ -16,6 +16,8 @@ use crate::player_list::PlayerList;
 pub struct Roster {
     /// Online players.
     pub players: PlayerList,
+    /// The logins on their way into the game.
+    pub logins: crate::logins::Logins,
     /// Operators and whitelist.
     pub access: Access,
     /// Network entity ids of all worlds.
@@ -58,6 +60,9 @@ pub struct WorldState {
     pub spawn_protection: std::sync::atomic::AtomicI32,
     /// `allow-flight`: nobody is kicked for floating too long.
     pub allow_flight: bool,
+    /// The highest value of every attribute: Vanilla's, then those of `[attributes.max]`, then
+    /// what plugins set. The one table of the server; each world and its entities hold handles.
+    pub attribute_limits: soulshale_game::effect::limits::AttributeLimits,
 }
 
 /// The server clock and the tick rate. Owner: the tick loop.
@@ -69,6 +74,9 @@ pub struct Ticking {
     pub tick_rate: std::sync::Mutex<crate::tick_rate::TickRateManager>,
     /// The durations of the last ticks (`/tick query`, `/soulshale tps`).
     pub tick_times: std::sync::Mutex<crate::tick_rate::TickTimes>,
+    /// The seconds without players after which the server pauses (`pause-when-empty-seconds`, or
+    /// what a plugin set since the start); 0 or less: never.
+    pub pause_when_empty: std::sync::atomic::AtomicI32,
     /// How far the running tick is, for the time plugins have left in it.
     pub tick_left: crate::tick_left::TickClock,
 }
@@ -106,12 +114,14 @@ impl WorldState {
 }
 
 impl Ticking {
-    /// Vanilla's tick rate and no ticks yet.
-    pub fn new(clock: Clock) -> Self {
+    /// Vanilla's tick rate and no ticks yet; the empty server pauses after `pause_when_empty`
+    /// seconds.
+    pub fn new(clock: Clock, pause_when_empty: i32) -> Self {
         Ticking {
             clock,
             tick_rate: std::sync::Mutex::default(),
             tick_times: std::sync::Mutex::default(),
+            pause_when_empty: pause_when_empty.into(),
             tick_left: crate::tick_left::TickClock::default(),
         }
     }
@@ -189,6 +199,10 @@ pub struct ChatTypes {
     /// ([`RAW_CHAT_TYPE`](soulshale_protocol::chat::RAW_CHAT_TYPE)), for plugin-formatted chat
     /// lines.
     pub raw: Option<i32>,
+    /// The chat type the server adds outside the `vanilla` profile
+    /// ([`FRAMED_CHAT_TYPE`](soulshale_protocol::chat::FRAMED_CHAT_TYPE)), for chat lines with
+    /// additions of plugins.
+    pub framed: Option<i32>,
 }
 
 /// A server's game data as [`WorldState::game`] hands it out. The game crate gets it

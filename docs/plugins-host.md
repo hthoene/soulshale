@@ -110,7 +110,7 @@ Every function has a tier, listed in
 |---|---|---|
 | core | lifecycle, data, events, commands, scheduler, server, worlds, players | What plugins need to start. Serve these first. |
 | common | entities, blocks, chunks, items, inventories, scoreboard, bossbars, client, recipes, advancements, ai, network, slots, maps, raids, loot, worldgen, interop | The rest of the Vanilla game. |
-| extension | hosting, bedrock, plus single functions of the other tiers | Features only some servers have: operator tools (restarts, backups, pre-generation), `server_rule`, chunk captures and queued chunk I/O, multi-version client info. |
+| extension | hosting, bedrock, plus single functions of the other tiers | Features only some servers have: operator tools (restarts, backups, pre-generation), `server_rule`, chunk captures and queued chunk I/O, areas (chunks generated apart from a world), multi-version client info. |
 
 The Open Bukkit Layer needs, **to start**:
 
@@ -288,8 +288,9 @@ The Open Bukkit Layer starts a Java virtual machine inside the server process. I
 - Block states: a block type's states have consecutive ids, starting at
   `BlockTypeInfo.first_state` (data 1.8). WorldEdit relies on it through the layer.
 - Files: the Open Bukkit Layer reads `server.properties` and writes `bukkit.yml`, `commands.yml` and
-  `config/` in the working directory. Run the server with its server folder as the working
-  directory.
+  `config/` in the working directory, and Java plugins use paths relative to it. Make the server
+  folder the working directory before plugins load. Soulshale does so itself when it is started
+  with `--dir` from another folder.
 
 ## Check a host: the conformance kit
 

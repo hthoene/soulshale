@@ -46,8 +46,14 @@ pub fn player_actor(
         mining_fatigue: effects.amplifier(soulshale_item::effect::MobEffect::MINING_FATIGUE),
         respawn_here: None,
         leads_mobs: false,
-        ranges: crate::player::play::interaction_ranges(data, inventory, game_mode),
+        ranges: crate::player::play::interaction_ranges(
+            data,
+            &effects.modifiers,
+            inventory,
+            game_mode,
+        ),
         own_mining: crate::player::play::own_mining(&effects.modifiers),
+        mining_limits: crate::player::play::mining_limits(&effects.modifiers),
         luck: crate::mob::attack::luck(survival),
         dead: survival.is_dead_or_dying(),
     }

@@ -33,6 +33,7 @@ pub(crate) use crate::locate;
 mod loads;
 pub(crate) mod mob_env;
 mod neighbors;
+mod oriented_updates;
 mod root_vehicle;
 pub(crate) use crate::particles;
 pub(crate) use crate::place_area as place;
@@ -54,6 +55,9 @@ pub use crate::random_sequences::RandomSequences;
 
 mod block_changes;
 mod block_level;
+mod stranded;
+#[cfg(test)]
+mod stranded_tests;
 mod travelled;
 mod unloaded;
 #[cfg(test)]
@@ -73,6 +77,8 @@ mod existing_blocks_tests;
 mod load_tests;
 #[cfg(test)]
 mod physics_batch_tests;
+#[cfg(test)]
+mod shape_event_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
@@ -110,7 +116,9 @@ pub use block_entity::{
     update_packet as block_entity_update_packet, update_tag as block_entity_update_tag,
 };
 pub use border::{MAX_CENTER_COORDINATE, MAX_SIZE, Settings, WorldBorder, initialize_packet};
-pub use explosion::{BlockInteraction, BlockResistance, ExplosionEvent, ExplosionStyle};
+pub use explosion::{
+    BlockInteraction, BlockResistance, ExplosionEvent, ExplosionHurt, ExplosionStyle,
+};
 pub use fluid_shapes::FluidShapes;
 pub use forced::{
     FORCED_TICKET_LEVEL, PortalTicket, SAVED_DATA as FORCED_SAVED_DATA, SavedTickets,
@@ -307,6 +315,16 @@ impl Level {
         }
     }
 
+    /// The apply point between two entities of an explosion
+    /// ([`crate::hooks::GameHooks::turn_point`]) of the entity `held` (0 for none).
+    pub(crate) fn plugin_turn_point(&mut self, held: u128) {
+        if self.plugin_safe_point_due()
+            && let Some(hooks) = self.hooks.clone()
+        {
+            hooks.turn_point(self, held);
+        }
+    }
+
     /// Whether [`Self::plugin_safe_point`] has work: for apply points that first have to put
     /// back what the step took out of the level.
     #[inline]
@@ -425,6 +443,7 @@ impl Level {
         let min_y = info.min_y;
         let max_y = info.min_y + info.height.cast_signed() - 1;
         let mut entities = Entities::new();
+        entities.limits = settings.attribute_limits.clone();
         entities.item_obfuscation = settings.item_obfuscation;
         entities.dimension = info.dimension.as_str().into();
         let mut level = Level {
@@ -445,11 +464,13 @@ impl Level {
             tree_features: None,
             block_entities: BlockEntities::default(),
             pushed_up_players: Vec::new(),
+            carried: crate::state::ridden::Carried::default(),
             own_spawn: crate::state::level::OwnSpawn::default(),
             dragon_fight: crate::state::mob::boss::dragon::fight::FightSlot::default(),
             border: border::WorldBorder::default(),
             forced: forced::ForcedChunks::default(),
             generation: None,
+            feature_planner: None,
             generation_spawns: None,
             pistons: crate::block::piston::Scratch::default(),
             handling_tick: false,
@@ -483,6 +504,7 @@ impl Level {
             game_time: 0,
             output: LevelOutput::default(),
             pending_blast: None,
+            blast_walk: None,
             explosion_scratch: explosion::Scratch::default(),
             path_batch: None,
             lent_path_exclusions: None,
@@ -722,6 +744,7 @@ impl Level {
     pub fn set_settings(&mut self, settings: LevelSettings) {
         self.updater
             .set_max_chained(settings.max_chained_neighbor_updates);
+        self.entities.limits = settings.attribute_limits.clone();
         self.entities.item_obfuscation = settings.item_obfuscation;
         self.settings = settings;
     }
@@ -1011,6 +1034,22 @@ impl Level {
         } else {
             self.is_loaded(pos).then_some(block::VOID_AIR)
         }
+    }
+
+    /// [`Level::loaded_block`] of each of `positions`, in their order, with one chunk lookup per
+    /// chunk.
+    pub fn loaded_blocks(
+        &self,
+        positions: impl IntoIterator<Item = BlockPos>,
+    ) -> impl Iterator<Item = Option<BlockState>> {
+        let mut reader = self.chunks.block_reader();
+        positions.into_iter().map(move |pos| {
+            if self.in_height(pos.y) {
+                reader.block(pos).map(BlockState)
+            } else {
+                self.is_loaded(pos).then_some(block::VOID_AIR)
+            }
+        })
     }
 
     /// The pure read view ([`view`]): reads without side effects for collision, path finding

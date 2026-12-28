@@ -24,6 +24,8 @@ pub struct Frame {
     pub(crate) operator: crate::operator::OperatorState,
     /// The shared state the commands run against.
     pub(crate) global: Arc<Global>,
+    /// For checks of data packs; set at the start.
+    pub(crate) pack_check: OnceLock<crate::packs::check::CheckSettings>,
     /// The players' records, for a plugin's call that saves one inside a step.
     player_store: soulshale_storage::player_data::PlayerDataStore,
     /// This frame itself, for work handed to other worlds and threads.
@@ -41,6 +43,7 @@ impl Frame {
             handle: OnceLock::new(),
             operator,
             global: Arc::clone(global),
+            pack_check: OnceLock::new(),
             player_store,
             this: this.clone(),
         })

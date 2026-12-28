@@ -28,7 +28,7 @@ const SERVER: &str = "minecraft";
 
 /// The plugin that brings the Java plugins and their commands. Its trees for the names the
 /// server keeps (`/help`, `/version`) are no loss: it runs such a line itself.
-const PAPER_LAYER: &str = "openbukkit";
+pub(crate) const PAPER_LAYER: &str = "openbukkit";
 
 /// What became of the name a tree asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]

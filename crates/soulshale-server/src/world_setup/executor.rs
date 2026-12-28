@@ -15,6 +15,10 @@
 //! and the waiting thread alone would generate a new chunk and its neighbours one job after the
 //! other (a plugin's synchronous loads of far chunks stalled the server for a minute).
 //!
+//! A job a worker had already begun before the wait is taken over after a moment: the step runs
+//! again here and the worker's late result is dropped (`chunks/system/job.rs`,
+//! [`Executor::may_stall`]).
+//!
 //! A wait for a synchronous load runs only the steps its chunks need ([`Jobs::Wanted`]). The other
 //! chunk jobs stay queued until it ends: the waiting thread and the helpers would work through
 //! the views of all players first and keep the cores from a worker that already runs one of
@@ -424,6 +428,10 @@ impl Executor for ComputeExecutor {
     fn spawn(&self, priority: u32, job: Box<dyn FnOnce() + Send>) {
         let slot = self.open_slot(priority, job);
         self.queue_slot(priority, slot);
+    }
+
+    fn may_stall(&self) -> fn() -> bool {
+        crate::compute::on_lowered_worker
     }
 
     fn parallelism(&self) -> usize {

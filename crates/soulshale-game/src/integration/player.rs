@@ -1,4 +1,5 @@
 use crate::actions::{Game, PlayerActions, PlayerUse};
+use crate::effect::attribute::Modifiers;
 use crate::event::Place;
 use crate::item::ItemStack;
 use crate::mob_kind::Kind;
@@ -115,19 +116,21 @@ impl PlayerUse for Game {
     #[inline(always)]
     fn equipment_attribute(
         data: Option<&GameData>,
+        limits: &Modifiers,
         inventory: &PlayerInventory,
         name: &str,
         base: f64,
     ) -> f64 {
-        crate::player::play::equipment_attribute(data, inventory, name, base)
+        crate::player::play::equipment_attribute(data, limits, inventory, name, base)
     }
     #[inline(always)]
     fn interaction_ranges(
         data: Option<&GameData>,
+        own: &Modifiers,
         inventory: &PlayerInventory,
         game_mode: GameMode,
     ) -> (f64, f64) {
-        crate::player::interaction_ranges(data, inventory, game_mode)
+        crate::player::interaction_ranges(data, own, inventory, game_mode)
     }
     #[inline(always)]
     fn adventure_allows(

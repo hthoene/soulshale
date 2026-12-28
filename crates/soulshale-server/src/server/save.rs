@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FileWriter, Server, ServerHandle, lent::LentWorlds};
+use soulshale_abi::events::event;
 use soulshale_base::jcast;
 use soulshale_config::VanillaOr;
 use soulshale_platform::time::{Duration, Instant};
@@ -11,6 +12,7 @@ use soulshale_plugin_host::GlobalWorlds;
 use soulshale_world::chunks::SaveFence;
 
 use crate::global::Global;
+use crate::world::WorldId;
 
 /// Vanilla's autosave period in seconds of game time.
 const AUTOSAVE_SECONDS: f32 = 300.0;
@@ -23,10 +25,25 @@ const CUT_WAIT: Duration = Duration::from_secs(10);
 /// The time between two tries meanwhile.
 const CUT_RETRY: Duration = Duration::from_millis(250);
 
+/// Runs while all worlds are at the point in time of a joint cut, before it is published: the
+/// small files it queues belong to that cut.
+pub(crate) type AtCut = Box<dyn FnOnce(&mut LentWorlds<'_>) + Send>;
+
 /// Who waits for a joint cut ([`Server::publish_worlds`]).
 pub(super) struct WaitingSave {
     until: Instant,
+    at_cut: Option<AtCut>,
     done: AfterSave,
+}
+
+impl WaitingSave {
+    fn new(done: AfterSave) -> Self {
+        Self {
+            until: soulshale_platform::time::now() + CUT_WAIT,
+            at_cut: None,
+            done,
+        }
+    }
 }
 
 /// How many ticks in a row a joint cut waits for the commands that wait for their turn in another
@@ -40,6 +57,16 @@ pub(super) struct WaitingSaves {
     next: Option<Instant>,
     /// The ticks the next cut has waited for commands ([`COMMAND_WAIT`]).
     for_commands: u32,
+}
+
+/// The save points plugins asked for ([`soulshale_storage::save_points::SavePoints`]) as the
+/// global owner sees them.
+#[derive(Default)]
+pub(super) struct AskedSaves {
+    /// When the last one began.
+    began: Option<Instant>,
+    /// The newest one plugins were told of.
+    told: u64,
 }
 
 impl WaitingSaves {
@@ -56,6 +83,37 @@ fn written(ok: bool) -> Result<(), NotSaved> {
     if ok { Ok(()) } else { Err(NotSaved::Failed) }
 }
 
+/// The worlds a save took and when, for [`crate::dimensions::Dimensions::last_save`].
+pub(super) struct Taken {
+    dimensions: crate::dimensions::Dimensions,
+    worlds: Vec<(WorldId, u32)>,
+    millis: i64,
+}
+
+impl Taken {
+    /// A save takes `worlds` now.
+    pub(super) fn now(global: &Global, worlds: &[WorldId]) -> Self {
+        let dimensions = global.world.dimensions.clone();
+        let generations = |&id: &WorldId| Some((id, dimensions.generation(id)?));
+        let worlds = worlds.iter().filter_map(generations).collect();
+        let millis = soulshale_platform::time::wall()
+            .duration_since(soulshale_platform::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        Taken {
+            dimensions,
+            worlds,
+            millis,
+        }
+    }
+
+    /// All of it is on the disk.
+    pub(super) fn is_saved(&self) {
+        for &(world, generation) in &self.worlds {
+            self.dimensions.saved(world, generation, self.millis);
+        }
+    }
+}
+
 struct SaveDone {
     remaining: AtomicUsize,
     failed: AtomicBool,
@@ -64,6 +122,8 @@ struct SaveDone {
     group: Option<ServerHandle>,
     then: Mutex<Option<AfterSave>>,
     events: crate::events::Events,
+    /// The worlds it saves as a whole itself; `None` where a joint cut does.
+    taken: Option<Taken>,
 }
 
 impl SaveDone {
@@ -77,7 +137,9 @@ impl SaveDone {
         // Also when a chunk could not be saved: the others are published without it.
         if let Some(handle) = self.group.clone() {
             handle.run_global(move |server| {
-                server.publish_worlds(Some(Box::new(move |saved| self.finish(saved))));
+                // The rounds of large worlds took many ticks.
+                let data = Box::new(|worlds: &mut LentWorlds<'_>| worlds.save_all_data());
+                server.publish_soon(Some(data), Box::new(move |saved| self.finish(saved)));
             });
             return;
         }
@@ -96,6 +158,11 @@ impl SaveDone {
         let saved = drained.and_then(|()| {
             written(!self.failed.load(Ordering::Relaxed) && self.writer.health().unwritten() == 0)
         });
+        if saved.is_ok()
+            && let Some(taken) = &self.taken
+        {
+            taken.is_saved();
+        }
         let then = self
             .then
             .lock()
@@ -141,12 +208,17 @@ impl Server {
     /// changed before. `then` receives the result after the chunk commits and small file writes.
     pub(crate) fn save_everything(&mut self, flush: bool, force: bool, then: Option<AfterSave>) {
         let skip_chunks = !force && !self.global.world.level.auto_save.load(Ordering::Relaxed);
-        self.global.systems.game.save(&self.global.world.level);
-        self.global.world.level.save();
+        let joint = self.global.world.level.writer().journal().is_some();
+        // The joint cut has them otherwise: a kill before it must not find newer scores than items.
+        if skip_chunks || !joint {
+            self.global.systems.game.save(&self.global.world.level);
+            self.global.world.level.save();
+            self.level_saved = Some(self.tick_count / self.commit_ticks());
+        }
         let loaded = self.loaded_worlds();
         let done = Arc::new(SaveDone {
-            group: (!skip_chunks && self.global.world.level.writer().journal().is_some())
-                .then(|| self.handle()),
+            group: (!skip_chunks && joint).then(|| self.handle()),
+            taken: (!skip_chunks && !joint).then(|| Taken::now(&self.global, &loaded)),
             remaining: AtomicUsize::new(loaded.len()),
             failed: AtomicBool::new(false),
             writer: self.global.world.level.writer().clone(),
@@ -177,9 +249,39 @@ impl Server {
     /// [`soulshale_world::chunks::SaveFence`] keeps every later chunk record out of this group.
     /// `done` waits up to [`CUT_WAIT`] while something is on its way between two worlds.
     pub(crate) fn publish_worlds(&mut self, done: Option<AfterSave>) {
-        let until = soulshale_platform::time::now() + CUT_WAIT;
-        let waiting = done.map(|done| WaitingSave { until, done });
-        self.publish_for(waiting.into_iter().collect());
+        self.publish_for(done.map(WaitingSave::new).into_iter().collect());
+    }
+
+    /// [`Server::publish_worlds`] that runs `at_cut` with the cut, but not while a backup or the
+    /// copy of a world may slow down the previous cut, which first copies the files it changes:
+    /// the ticks must not wait for it.
+    pub(crate) fn publish_soon(&mut self, at_cut: Option<AtCut>, done: AfterSave) {
+        let save = WaitingSave {
+            at_cut,
+            ..WaitingSave::new(done)
+        };
+        if self.backup_running() || self.global.world.dimensions.copies_worlds() {
+            self.publish_when_free(save);
+        } else {
+            self.publish_for(vec![save]);
+        }
+    }
+
+    /// [`Server::publish_worlds`] that runs `at_cut` with the cut and does not wait for one still
+    /// being written: its turn comes in a later tick then.
+    pub(crate) fn publish_with(&mut self, at_cut: AtCut, done: AfterSave) {
+        self.publish_when_free(WaitingSave {
+            at_cut: Some(at_cut),
+            ..WaitingSave::new(done)
+        });
+    }
+
+    fn publish_when_free(&mut self, save: WaitingSave) {
+        if !self.factory.save_fence.holding() {
+            return self.publish_for(vec![save]);
+        }
+        self.waiting_saves.saves.push(save);
+        self.waiting_saves.next = Some(soulshale_platform::time::now());
     }
 
     /// Tries again for the saves that wait for a joint cut.
@@ -192,9 +294,26 @@ impl Server {
         }
     }
 
-    fn publish_for(&mut self, waiting: Vec<WaitingSave>) {
+    /// The ticks between two joint cuts (`storage.commit-interval`).
+    fn commit_ticks(&self) -> u64 {
+        u64::from(self.config.server.storage.commit_interval).max(1) * 20
+    }
+
+    /// The first joint cut of each commit interval takes `level.dat` and the main world's rules,
+    /// time and weather with it: without them a crash would put them back to the last autosave.
+    fn save_level_with_cut(&mut self) {
+        let interval = Some(self.tick_count / self.commit_ticks());
+        if self.level_saved != interval {
+            self.level_saved = interval;
+            self.global.world.level.save_with_cut();
+        }
+    }
+
+    fn publish_for(&mut self, mut waiting: Vec<WaitingSave>) {
+        self.save_level_with_cut();
         let writer = self.global.world.level.writer().clone();
         let global = Arc::clone(&self.global);
+        let players = self.player_store.clone();
         let may_wait = self.waiting_saves.for_commands < COMMAND_WAIT;
         let mut worlds = LentWorlds::new(self);
         // The world threads have run the commands sent to them before.
@@ -206,24 +325,40 @@ impl Server {
         }
         // Rare: the previous cut is still being written (a save right after it).
         worlds.wait_for_fence();
+        let asked = writer.journal().and_then(|_| writer.save_points().begin());
         let (begun, ready) = worlds.begin_group();
         if let Err(why) = ready {
             worlds.finish_group(&begun);
+            if asked.is_some() {
+                writer.save_points().put_off();
+            }
             if let Some(j) = writer.journal() {
                 j.not_ready();
                 j.request();
             }
             drop(worlds);
+            self.asked_began(asked);
             self.waiting_saves.for_commands = 0;
             self.wait_for_cut(waiting, why);
             return;
         }
-        worlds.publish_group(&begun, None, move |ok| {
+        for at_cut in waiting.iter_mut().filter_map(|save| save.at_cut.take()) {
+            at_cut(&mut worlds);
+        }
+        let answer = asked.map(|number| {
+            let points = Arc::clone(writer.save_points());
+            move |whole: bool| points.ended(number, whole && !players.any_waits())
+        });
+        worlds.publish_group(&begun, None, move |end| {
+            if let Some(answer) = answer {
+                answer(end.whole);
+            }
             for save in waiting {
-                (save.done)(written(ok));
+                (save.done)(written(end.on_disk));
             }
         });
         drop(worlds);
+        self.asked_began(asked);
         self.waiting_saves.for_commands = 0;
         self.pending_world_saves.clear();
     }
@@ -268,6 +403,7 @@ impl Server {
 
     pub(super) fn commit_transfers(&mut self, advanced: bool) {
         self.tell_unsaved();
+        self.tell_asked();
         // The previous cut is still being written; requests wait for it.
         if self.factory.save_fence.holding() {
             return;
@@ -276,6 +412,7 @@ impl Server {
         self.retry_waiting_saves();
         let level = &self.global.world.level;
         let Some(j) = level.writer().journal() else {
+            self.save_asked_apart();
             return;
         };
         // A save that still waits for its moment is tried again by itself.
@@ -290,6 +427,11 @@ impl Server {
             })));
             return;
         }
+        if self.waiting_saves.saves.is_empty() && !j.paused() && self.asked_due() {
+            j.take_request();
+            self.publish_worlds(None);
+            return;
+        }
         if !level.auto_save.load(Ordering::Relaxed) {
             // `ServerLevel.noSave` holds back the chunks only: who left is written alone.
             if self.crashed.is_empty() && j.take_request() {
@@ -297,12 +439,60 @@ impl Server {
             }
             return;
         }
-        let interval = u64::from(self.config.server.storage.commit_interval).max(1) * 20;
+        let interval = self.commit_ticks();
         if j.take_request() || (advanced && self.tick_count.is_multiple_of(interval) && j.pending())
         {
             self.publish_worlds(None);
         } else if advanced && pre_round_due(self.tick_count, interval) {
             self.start_pre_rounds();
+        }
+    }
+
+    /// Whether a save point plugins asked for begins now.
+    fn asked_due(&self) -> bool {
+        let points = self.global.world.level.writer().save_points();
+        points.wanted()
+            && self.asked_saves.began.is_none_or(|began| {
+                soulshale_platform::time::now().saturating_duration_since(began) >= points.pause()
+            })
+    }
+
+    /// A save began, with its number if plugins wait for it.
+    fn asked_began(&mut self, number: Option<u64>) {
+        if number.is_some() {
+            self.asked_saves.began = Some(soulshale_platform::time::now());
+        }
+    }
+
+    /// Without the journal (a plugin stores the players or the chunks) there is no joint save:
+    /// every world and its players are saved, and each store answers for what it took.
+    fn save_asked_apart(&mut self) {
+        if !self.asked_due() {
+            return;
+        }
+        let points = Arc::clone(self.global.world.level.writer().save_points());
+        let Some(number) = points.begin() else {
+            return;
+        };
+        self.asked_began(Some(number));
+        let players = self.player_store.clone();
+        self.save_everything(
+            false,
+            true,
+            Some(Box::new(move |saved| {
+                points.ended(number, saved.is_ok() && !players.any_waits());
+            })),
+        );
+    }
+
+    /// Tells plugins once of the save points that are on disk (`PLAYERS_SAVED`).
+    fn tell_asked(&mut self) {
+        let upto = self.global.world.level.writer().save_points().on_disk();
+        if upto > self.asked_saves.told {
+            self.asked_saves.told = upto;
+            if self.global.plugin.plugins.wants(event::PLAYERS_SAVED) {
+                self.fire_global(|plugins| plugins.players_saved(upto));
+            }
         }
     }
 

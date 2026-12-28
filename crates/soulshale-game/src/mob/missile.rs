@@ -13,7 +13,7 @@ use crate::actions::{Game, SpearActions};
 use soulshale_data::names;
 
 use soulshale_base::Vec3;
-use soulshale_data::entity::{EntityTypeId, ids};
+use soulshale_data::entity::{ENTITY_TYPES, EntityTypeId, ids};
 use soulshale_nbt::{Compound, Tag};
 use soulshale_world::entity::{EntityId, EntityRef, NetworkIds, NewEntity, Rotation};
 
@@ -25,6 +25,18 @@ use crate::state::Level;
 use crate::state::context::Env;
 
 pub use crate::state::mob::missile::{MissileData, MissileKind};
+
+/// The kind of each entity type: every ticking entity asks for it.
+static BY_TYPE: [Option<MissileKind>; ENTITY_TYPES.len()] = {
+    let mut kinds = [None; ENTITY_TYPES.len()];
+    let mut i = 0;
+    while i < MissileKind::ALL.len() {
+        let kind = MissileKind::ALL[i];
+        kinds[kind.type_id().0 as usize] = Some(kind);
+        i += 1;
+    }
+    kinds
+};
 
 impl MissileKind {
     /// Whether its tick moves before `Projectile.tick` (`ThrowableProjectile`,
@@ -68,7 +80,7 @@ impl MissileKind {
     ];
 
     /// The entity type.
-    pub fn type_id(self) -> EntityTypeId {
+    pub const fn type_id(self) -> EntityTypeId {
         match self {
             MissileKind::SmallFireball => ids::SMALL_FIREBALL,
             MissileKind::Fireball => ids::FIREBALL,
@@ -107,7 +119,7 @@ impl MissileKind {
 
     /// The kind of an entity type.
     pub fn of(t: EntityTypeId) -> Option<MissileKind> {
-        MissileKind::ALL.into_iter().find(|k| k.type_id() == t)
+        BY_TYPE.get(usize::from(t.0)).copied().flatten()
     }
 
     /// The family that implements the projectile's flight and impact.

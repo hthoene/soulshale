@@ -464,7 +464,7 @@ pub fn click_event<S: crate::hooks::LentMenu>(
         if ev.cancelled {
             state.reset_quickcraft();
         } else {
-            state.quickcraft_cursor = ev.item_out.as_deref().and_then(crate::hooks::parse_item);
+            state.quickcraft_cursor = ev.new_item();
         }
     }
     !ev.cancelled
@@ -508,8 +508,8 @@ pub(crate) fn click_record(
             extra: i64::from(st.quickcraft_type),
             cause: crate::hooks::codes::click::QUICK_CRAFT,
             // The stacks of the slots after the drag, then what is left on the cursor.
-            item: crate::hooks::items_snbt(results.iter().map(|(_, stack)| stack).chain([&rest])),
-            other_item: crate::hooks::item_snbt(&st.carried),
+            item: crate::hooks::event_items(results.iter().map(|(_, stack)| stack).chain([&rest])),
+            other_item: crate::hooks::event_item(&st.carried),
             text: serde_json::to_string(&slots).unwrap_or_default(),
             flags: info.flags,
             ..crate::hooks::Event::new(EventKind::InventoryDrag)
@@ -527,7 +527,10 @@ pub(crate) fn click_record(
         let item = usize::try_from(slot)
             .ok()
             .filter(|&i| i < s.slot_count())
-            .map_or_else(|| "{}".to_owned(), |i| crate::hooks::item_snbt(s.item(i)));
+            .map_or_else(
+                || crate::hooks::EventItems::One(ItemStack::EMPTY),
+                |i| crate::hooks::event_item(s.item(i)),
+            );
         crate::hooks::Event {
             entity: info.player,
             key: info.key.to_owned(),
@@ -535,7 +538,7 @@ pub(crate) fn click_record(
             extra: i64::from(button),
             cause: click_code(input),
             item,
-            other_item: crate::hooks::item_snbt(&st.carried),
+            other_item: crate::hooks::event_item(&st.carried),
             flags: info.flags,
             amount: f64::from(action),
             ..crate::hooks::Event::new(EventKind::InventoryClick)
@@ -606,8 +609,8 @@ pub fn craft_item_event<L: crate::hooks::LentMenu>(
         value: i64::from(slot),
         extra: i64::from(button),
         cause: click_code(input),
-        item: crate::hooks::item_snbt(result),
-        other_item: crate::hooks::item_snbt(carried),
+        item: crate::hooks::event_item(result),
+        other_item: crate::hooks::event_item(carried),
         flags: info.flags,
         text: info.key.to_owned(),
         amount: f64::from(action),
@@ -630,7 +633,7 @@ pub fn craft_prepare_event(
 ) -> Option<ItemStack> {
     let mut ev = craft_prepare(data, hooks, player, result, grid, (INVENTORY, 0))?;
     hooks.event(world, &mut ev);
-    ev.item_out.as_deref().and_then(crate::hooks::parse_item)
+    ev.new_item()
 }
 
 /// [`craft_prepare_event`] of an open container's crafting grid: `parts` reads the result and
@@ -648,7 +651,7 @@ pub fn craft_prepare_event_lent<L: crate::hooks::LentMenu>(
     let (result, grid) = parts(lent);
     let mut ev = craft_prepare(data, hooks, player, result, grid, menu)?;
     hooks.event_lent(crate::hooks::HookWorld::NONE, &mut ev, player, lent);
-    ev.item_out.as_deref().and_then(crate::hooks::parse_item)
+    ev.new_item()
 }
 
 /// The `CRAFT_PREPARE` event of a crafting result, `None` when no handler wants it.
@@ -666,7 +669,7 @@ fn craft_prepare(
     Some(crate::hooks::Event {
         entity: player,
         key: crafting_recipe_id(data, grid.0, grid.1, grid.2),
-        item: crate::hooks::item_snbt(result),
+        item: crate::hooks::event_item(result),
         text: menu_type.to_owned(),
         flags,
         ..crate::hooks::Event::new(crate::hooks::EventKind::CraftPrepare)

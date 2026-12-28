@@ -9,15 +9,15 @@ use soulshale_plugin_bridge::TrimPorts;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite, Result, TrimGlobal};
 use soulshale_plugin_host::{GlobalWorlds as _, Text};
 
-const EDITOR: &str = "editor";
+pub(super) const EDITOR: &str = "editor";
 /// The chosen chunk, far from every player.
-const CHOSEN: ChunkPos = ChunkPos::new(40, 40);
+pub(super) const CHOSEN: ChunkPos = ChunkPos::new(40, 40);
 const CHEST: soulshale_abi::BlockPos = soulshale_abi::BlockPos {
     x: 648,
     y: 100,
     z: 648,
 };
-const HOME: WorldId = WorldId(0);
+pub(super) const HOME: WorldId = WorldId(0);
 
 /// Runs `f` on a thread of its own, as a plugin would, while the server ticks.
 pub(super) fn aside<T: Send + 'static>(
@@ -43,13 +43,29 @@ pub(super) fn aside<T: Send + 'static>(
     }
 }
 
-/// Removes `chunks` for the editor: how many went and what became of each. The ticket of a load
-/// right before keeps its chunk for two ticks, and a paused server unloads nothing.
-fn choose(server: &mut Server, run: &str, chunks: &[ChunkPos]) -> (u64, Vec<u32>) {
-    server.set_pause_when_empty(0);
-    for _ in 0..2 {
+/// Ticks until no ticket keeps `chunks`, but not for long: some are kept on purpose. The ticket
+/// of a load right before lasts two ticks, and one more for each in which the server reads the
+/// chunk, as it does to send its changed blocks.
+pub(super) fn let_go(server: &mut Server, world: WorldId, chunks: &[ChunkPos]) {
+    for _ in 0..20 {
         server.step_once();
+        let chunks = chunks.to_vec();
+        let free = on(server, world, move |w| {
+            let level = |&pos: &ChunkPos| w.chunks().holder_level(pos);
+            let kept = |level| level <= soulshale_world::chunks::MAX_LEVEL;
+            !chunks.iter().filter_map(level).any(kept)
+        });
+        if free {
+            break;
+        }
     }
+}
+
+/// Removes `chunks` for the editor: how many went and what became of each. A paused server
+/// unloads nothing.
+pub(super) fn choose(server: &mut Server, run: &str, chunks: &[ChunkPos]) -> (u64, Vec<u32>) {
+    server.set_pause_when_empty(0);
+    let_go(server, HOME, chunks);
     let (run, chunks) = (run.to_owned(), chunks.to_vec());
     aside(server, move |trim| {
         let region = (chunks[0].x >> 5, chunks[0].z >> 5);
@@ -62,7 +78,7 @@ fn choose(server: &mut Server, run: &str, chunks: &[ChunkPos]) -> (u64, Vec<u32>
     })
 }
 
-fn new_run(server: &mut Server, plugin: &'static str) -> String {
+pub(super) fn new_run(server: &mut Server, plugin: &'static str) -> String {
     aside(server, move |trim| trim.run_create(plugin, HOME)).unwrap()
 }
 
@@ -78,7 +94,7 @@ fn restore(server: &mut Server, run: &str) -> (u64, u64) {
 }
 
 /// Loads the chosen chunk and sets a chest with `items` in it.
-fn set_chest(server: &mut Server, items: &str) {
+pub(super) fn set_chest(server: &mut Server, items: &str) {
     let chest = u32::from(soulshale_data::block::ids::CHEST.default_state().0);
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
@@ -93,7 +109,7 @@ fn set_chest(server: &mut Server, items: &str) {
 }
 
 /// The data of the chest (empty without one), the chunk loaded for it.
-fn chest(server: &mut Server) -> String {
+pub(super) fn chest(server: &mut Server) -> String {
     let mut found = String::new();
     let mut worlds = lent::LentWorlds::new(server);
     worlds.lend();
@@ -107,7 +123,7 @@ fn chest(server: &mut Server) -> String {
 }
 
 /// Holds the chosen chunk with a ticket (or no longer), its entities loaded.
-fn hold(server: &mut Server, held: bool) {
+pub(super) fn hold(server: &mut Server, held: bool) {
     on(server, HOME, |w| {
         w.level_mut().set_chunk_forced(CHOSEN, held)
     });
@@ -117,7 +133,7 @@ fn hold(server: &mut Server, held: bool) {
 }
 
 /// The entities at the chest.
-fn entities_there(server: &mut Server) -> usize {
+pub(super) fn entities_there(server: &mut Server) -> usize {
     hold(server, true);
     let found = on(server, HOME, |w| {
         let store = &w.entities().store;
@@ -340,7 +356,7 @@ fn a_trim_belongs_to_the_plugin_that_made_it() {
         assert_eq!(trim.runs("trimmer", HOME).unwrap(), [&*trimmer, &*old]);
         assert_eq!(trim.runs(EDITOR, HOME).unwrap(), [&*editor, &*old]);
         let run = &*editor;
-        not_found(trim.run_remove("trimmer", HOME, run));
+        not_found(trim.run_remove("trimmer", HOME, run, true));
         not_found(trim.run_info("trimmer", HOME, run).map(|_| ()));
         not_found(trim.run_read("trimmer", HOME, run).map(|_| ()));
         not_found(trim.run_write("trimmer", HOME, run, serde_json::json!({})));
@@ -365,8 +381,8 @@ fn a_trim_belongs_to_the_plugin_that_made_it() {
         );
         trim.run_write(EDITOR, HOME, &old, forged).unwrap();
         assert_eq!(trim.runs("another", HOME).unwrap(), [&*old]);
-        trim.run_remove("trimmer", HOME, &old).unwrap();
-        trim.run_remove(EDITOR, HOME, run).unwrap();
+        trim.run_remove("trimmer", HOME, &old, true).unwrap();
+        trim.run_remove(EDITOR, HOME, run, true).unwrap();
         assert_eq!(trim.runs(EDITOR, HOME).unwrap(), <[&str; 0]>::default());
     });
     server.shutdown();

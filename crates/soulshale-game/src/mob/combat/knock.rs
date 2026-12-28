@@ -63,7 +63,7 @@ pub(super) fn knockback_event(
     }) else {
         return Some(v);
     };
-    (!f.cancelled).then(|| velocity + f.to)
+    (!f.cancelled).then(|| crate::physics::plugin_motion(velocity + f.to))
 }
 
 /// `knockback(power, xd, zd)` of a mob, by the attacker `by`.
@@ -89,14 +89,8 @@ pub fn apply_knockback_by(
     }
     let Some(resistance) = ents.mob(target).map(|m| {
         let base = m.attrs.knockback_resistance;
-        super::super::equipment::attribute(
-            data,
-            m,
-            names::attribute::KNOCKBACK_RESISTANCE,
-            base,
-            0.0,
-            1.0,
-        )
+        super::super::equipment::attribute(data, m, names::attribute::KNOCKBACK_RESISTANCE, base)
+            .max(0.0)
     }) else {
         return;
     };

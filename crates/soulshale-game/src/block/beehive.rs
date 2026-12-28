@@ -402,7 +402,12 @@ fn release_occupant(
             Tag::Double(0.0),
         ])),
     );
-    let mut mob = Game::load_mob(&tag, crate::seeds::new_entity_seed(&level.seeds))?.data;
+    let mut mob = Game::load_mob(
+        &tag,
+        crate::seeds::new_entity_seed(&level.seeds),
+        &level.settings.attribute_limits,
+    )?
+    .data;
     if mob.kind != Kind::Bee {
         return None;
     }

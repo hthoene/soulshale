@@ -41,13 +41,13 @@ unsafe impl Sync for Help {}
 
 /// Whether this thread, waiting for the lock of the thread of `helper`, should hand its call to
 /// it: `helper` waits for this thread to go on (it lent this thread the world its call uses, or
-/// waits for a lock this thread holds), or for a world this thread holds or owns and does not
-/// lend it.
+/// waits for a lock this thread holds), or for a world this thread holds or owns and cannot
+/// lend it. A request that came after this thread served last is no reason: it is served next.
 pub(crate) fn needs_help(helper: &Arc<Doorbell>) -> bool {
     match bell::way_to(helper, bell::bell().rank).map(|way| way.last) {
         None => false,
         Some(bell::Hop::Thread) => true,
-        Some(bell::Hop::World) => requested(),
+        Some(bell::Hop::World) => cannot_serve(),
     }
 }
 
@@ -67,6 +67,30 @@ fn requested() -> bool {
                 .borrow()
                 .iter()
                 .any(|core| core.pending.load(Ordering::Relaxed))
+    })
+    .unwrap_or(false)
+}
+
+/// Whether a request waits for a world this thread holds or owns that none of its free frames
+/// lends in a wait.
+fn cannot_serve() -> bool {
+    let me = bell::bell();
+    local(|l| {
+        let holds = l.holds.borrow();
+        let owned = l.owned.borrow();
+        let held = holds.iter().map(|&frame| &registered(frame).core);
+        held.chain(owned.iter())
+            .filter(|core| core.pending.load(Ordering::Relaxed))
+            .any(|core| {
+                let free = |frame: &&Frame| !frame.busy.get() && Arc::ptr_eq(&frame.core, core);
+                lock(&core.state).queue.iter().any(|request| {
+                    !holds
+                        .iter()
+                        .map(|&frame| registered(frame))
+                        .filter(free)
+                        .any(|frame| frame.may_lend(request, &me))
+                })
+            })
     })
     .unwrap_or(false)
 }

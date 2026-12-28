@@ -592,6 +592,27 @@ fn a_joint_save_point_leaves_its_encoding_to_the_pool() {
     );
 }
 
+/// A save round's snapshots count towards the limit above which encode jobs go before
+/// generation: behind explorers' endless generation they kept every chunk unloaded meanwhile in
+/// memory until the next joint save point.
+#[test]
+fn a_save_rounds_snapshots_do_not_pile_up_behind_generation() {
+    for (limit, goes_first) in [(usize::MAX, false), (0, true)] {
+        let (mut chunks, pool) = world();
+        chunks.add_ticket(ChunkPos::new(0, 0), 30);
+        settle(&mut chunks, &pool, 0..=0, 0..=0);
+        let (_, before) = chunks.save.limit_waiting(limit);
+        chunks.save_all(false);
+        chunks.autosave_step(std::time::Duration::from_secs(1));
+        let (waiting, behind) = chunks.save.limit_waiting(limit);
+        assert!(waiting > 0);
+        assert_eq!(behind == before, goes_first, "limit {limit}");
+        pool.run(usize::MAX);
+        chunks.tick();
+        assert_eq!(chunks.save.limit_waiting(limit).0, 0);
+    }
+}
+
 /// A chunk changed in place (`/fillbiome`, plugin writes) is saved by the next save, and so are
 /// block changes made to it afterwards.
 #[test]
@@ -692,6 +713,17 @@ fn a_save_with_light_waits_for_it_without_blocking() {
     chunks.save_with_light();
     chunks.when_saved(Box::new(move |ok| done.send(ok).unwrap()));
     chunks.autosave_step(second);
+    let left: Vec<ChunkPos> = chunks
+        .save
+        .round_chunks()
+        .unwrap()
+        .iter()
+        .copied()
+        .collect();
+    assert!(
+        !left.is_empty() && left.iter().all(|p| p.x.abs() <= 1 && p.z.abs() <= 1),
+        "only the chunks the light can reach wait for it: {left:?}"
+    );
     chunks.begin_group(&|n, job| (0..n).for_each(job));
     chunks.finish_group();
     chunks.autosave_step(second);
@@ -769,6 +801,77 @@ fn nearer_tasks_decorate_first() {
     let at = |x, z| order.iter().position(|&p| p == ChunkPos::new(x, z));
     assert!(at(5, -4) < at(5, -5), "{order:?}");
     assert!(at(-5, 4) < at(-5, 5), "{order:?}");
+}
+
+/// Each features step writes a block of its own into every chunk around its target.
+struct Reaching(WorldInfo, Mutex<Vec<ChunkPos>>);
+
+/// The chunks around one, each with the cell it writes there.
+fn around() -> impl Iterator<Item = (i32, i32, u32)> {
+    let all = (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz)));
+    let numbered = all.zip(0..).map(|((dx, dz), cell)| (dx, dz, cell));
+    numbered.filter(|&(dx, dz, _)| (dx, dz) != (0, 0))
+}
+
+impl ChunkGenerator for Reaching {
+    fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
+        ProtoChunk::empty(pos, &self.0)
+    }
+
+    fn generate(&self, status: ChunkStatus, chunks: &mut [ProtoChunk], area: &mut Neighbours<'_>) {
+        if status != ChunkStatus::Features {
+            return;
+        }
+        for ProtoChunk { pos, .. } in chunks {
+            self.1.lock().unwrap().push(*pos);
+            for (dx, dz, cell) in around() {
+                let beside = area.get_mut(ChunkPos::new(pos.x - dx, pos.z - dz));
+                beside.expect("in reach").chunk.set_block(cell, 0, 0, 1);
+            }
+        }
+    }
+}
+
+/// What `CHUNK_LOAD` of a generated chunk promises plugins: when the chunk becomes full, every
+/// chunk around it has placed its features, also those that came later than its own.
+#[test]
+fn a_full_chunk_has_the_features_of_all_its_neighbours() {
+    let (blank, pool) = world();
+    let info = blank.info().clone();
+    let generator = Arc::new(Reaching(info.clone(), Mutex::default()));
+    let slots = ChunkSlots {
+        store: Arc::new(NullStore),
+        codec: Arc::new(NullCodec),
+        generator: generator.clone(),
+        light: Arc::new(NoLight),
+        executor: pool.clone(),
+    };
+    let mut chunks = Chunks::new(info, ChunkSettings::default(), slots);
+    let _ticket = chunks.add_ticket(ChunkPos::new(0, 0), 31);
+    let square = (-2..=2).flat_map(|x| (-2..=2).map(move |z| ChunkPos::new(x, z)));
+    let mut waiting: Vec<_> = square.collect();
+    let mut later = 0;
+    for _ in 0..20_000 {
+        pool.run(1);
+        chunks.tick();
+        waiting.retain(|&pos| {
+            let Some(full) = chunks.chunk(pos) else {
+                return true;
+            };
+            let order = generator.1.lock().unwrap();
+            let at = |pos| order.iter().position(|&p| p == pos);
+            for (dx, dz, cell) in around() {
+                assert_eq!(full.chunk.block(cell, 0, 0), Some(1), "{pos:?} {dx} {dz}");
+                later += usize::from(at(ChunkPos::new(pos.x + dx, pos.z + dz)) > at(pos));
+            }
+            false
+        });
+        if waiting.is_empty() {
+            break;
+        }
+    }
+    assert!(waiting.is_empty(), "{waiting:?}");
+    assert!(later > 0, "some neighbours came later");
 }
 
 /// A pool that runs its jobs by priority (lowest first, like the server's) and lets the test

@@ -10,6 +10,10 @@ const MAX_WANTED: usize = 32;
 /// jobs: longer than a worker takes for a step.
 const OTHER_JOBS_AFTER: Duration = Duration::from_millis(20);
 
+/// How often a waiting thread looks for jobs to take over
+/// ([`system::ChunkSystem::take_over_stalled`]).
+const STALLED_LOOK: Duration = Duration::from_millis(10);
+
 /// After this many other jobs one by one ([`OTHER_JOBS_AFTER`] apart, so about half a second)
 /// a wait for wanted steps becomes one for all jobs: whatever the chunk still waits for, it is
 /// among them.
@@ -367,11 +371,13 @@ impl<'a, W: LoadWait> Running<'a, W> {
         // What waits for the next tick is wanted now.
         system.release_waiting(waiter.chunks());
         let mut last_progress = soulshale_platform::time::now();
+        let mut last_look = last_progress;
         let mut waiting = None;
         let mut first = true;
         let mut others = 0;
         let mut given_up = None;
         system.given_up = false;
+        system.given_up_once.clear();
         soulshale_handover::refused();
         loop {
             let chunks = waiter.chunks();
@@ -380,8 +386,9 @@ impl<'a, W: LoadWait> Running<'a, W> {
             if done(chunks, system) {
                 return true;
             }
-            // A step needed a plugin that cannot be asked while it waits. If it waits here, or
-            // stays in its call, the step would be given up again and again.
+            // A step needed a plugin that cannot be asked while it waits, twice: the first time
+            // may be left over from a load the plugin's call before this one waited for. If it
+            // waits here, or stays in its call, the step would be given up again and again.
             if std::mem::take(&mut system.given_up) {
                 let since = *given_up.get_or_insert_with(soulshale_platform::time::now);
                 if soulshale_handover::refused() || since.elapsed() > GIVEN_UP_AFTER {
@@ -409,6 +416,14 @@ impl<'a, W: LoadWait> Running<'a, W> {
             }
             if !system.may_progress() {
                 return false;
+            }
+            // What a thread without a core began, this one runs again below.
+            if told.is_some() && last_look.elapsed() >= STALLED_LOOK {
+                last_look = soulshale_platform::time::now();
+                if system.take_over_stalled(system::STALLED_AFTER, chunks) {
+                    last_progress = last_look;
+                    continue;
+                }
             }
             // An owner's wait: it declines the generators it waits for what it cannot lend
             // them (H).

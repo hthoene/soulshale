@@ -40,7 +40,8 @@ impl ClientMods {
     }
 
     /// Adds a payload to what the client sent before. An error (Vanilla disconnects) for a
-    /// payload that does not decode, too many mods or properties, and a property sent twice.
+    /// payload that does not decode, too many mods or properties, and a property sent twice; it
+    /// adds nothing then (plugins may keep the player).
     pub(crate) fn append(&mut self, payload: &[u8]) -> Result<()> {
         let mut r = Reader::new(payload);
         let sent = read(&mut r, MAX_MODS)?;
@@ -51,35 +52,37 @@ impl ClientMods {
     }
 
     fn add(&mut self, sent: BTreeMap<String, Properties>) -> Result<()> {
-        for (name, properties) in sent {
-            if properties.is_empty() {
-                self.charge(name.len())?;
+        let (mut stored, mut used) = (self.properties, self.used);
+        let mut charge = |characters: usize| {
+            used = used.saturating_add(characters);
+            if used > QUOTA {
+                return Err(Error::Invalid("mod properties too long"));
             }
-            for (key, value) in &properties {
-                if self.properties >= MAX_STORED {
+            Ok(())
+        };
+        for (name, properties) in &sent {
+            let known = self.mods.get(name);
+            if properties.is_empty() {
+                charge(name.len())?;
+            }
+            for (key, value) in properties {
+                if stored >= MAX_STORED {
                     return Err(Error::Invalid("too many mod properties"));
                 }
-                self.properties = self.properties.saturating_add(1);
-                self.charge(
+                if known.is_some_and(|k| k.contains_key(key)) {
+                    return Err(Error::Invalid("a mod property sent twice"));
+                }
+                stored = stored.saturating_add(1);
+                charge(
                     name.len()
                         .saturating_add(key.len())
                         .saturating_add(value.encode_utf16().count()),
                 )?;
             }
-            let known = self.mods.entry(name).or_default();
-            for (key, value) in properties {
-                if known.insert(key, value).is_some() {
-                    return Err(Error::Invalid("a mod property sent twice"));
-                }
-            }
         }
-        Ok(())
-    }
-
-    fn charge(&mut self, characters: usize) -> Result<()> {
-        self.used = self.used.saturating_add(characters);
-        if self.used > QUOTA {
-            return Err(Error::Invalid("mod properties too long"));
+        (self.properties, self.used) = (stored, used);
+        for (name, properties) in sent {
+            self.mods.entry(name).or_default().extend(properties);
         }
         Ok(())
     }

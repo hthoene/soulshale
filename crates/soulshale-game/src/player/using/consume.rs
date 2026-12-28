@@ -152,7 +152,7 @@ fn consume_event(
     Some(Event {
         entity: ents.store.get(player)?.uuid(),
         entity_type: names::entity_type::PLAYER.to_owned(),
-        item: crate::hooks::item_snbt(stack),
+        item: crate::hooks::event_item(stack),
         cause: match hand {
             Hand::MainHand => crate::hooks::codes::hand::MAIN,
             Hand::OffHand => crate::hooks::codes::hand::OFF,

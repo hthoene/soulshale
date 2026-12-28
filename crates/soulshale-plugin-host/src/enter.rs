@@ -24,13 +24,14 @@ pub(crate) enum NotRun {
 
 impl Plugin {
     /// A call that runs also while the plugin is disabled.
-    pub(crate) fn enter_always(
+    pub(crate) fn enter_always<H: context::Held>(
         &self,
         what: &str,
         event: Option<(u32, bool)>,
-        f: impl FnOnce() -> Status,
+        held: H,
+        f: impl FnOnce(H) -> Status,
     ) -> Status {
-        self.enter_if(|_| true, what, event, true, (), |()| f())
+        self.enter_if(|_| true, what, event, true, held, f)
     }
 
     /// A call that runs only while the plugin takes calls.
@@ -43,6 +44,28 @@ impl Plugin {
         f: impl FnOnce(H) -> Status,
     ) -> Status {
         self.enter_if(Plugin::takes_calls, what, event, locked, held, f)
+    }
+
+    /// [`Plugin::call`] for chunks a plugin generates apart from a world ([`crate::areas`]) on a
+    /// thread of its own. Its `disable` may wait for that thread (a join the host does not see)
+    /// while it holds the lock this call needs, so the call does not run once `disable` does.
+    pub(crate) fn call_for_area(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
+        let given_up = || self.disabling.load(Ordering::SeqCst) || !self.takes_calls();
+        lockcheck::assert_free(self.id(), what);
+        let _entered = match crash::enter(self.tag, false) {
+            Ok(entered) => entered,
+            Err(refused) => return self.refuse(refused, what, None),
+        };
+        let _lock = match &self.serialized {
+            Some(serial) => match serial.lock_unless(given_up) {
+                Some(guard) => Some(guard),
+                None => return status::DISABLED,
+            },
+            None if given_up() => return status::DISABLED,
+            None => None,
+        };
+        let result = self.run((), |()| f());
+        self.panicked(result, what, None)
     }
 
     /// `may_run` is asked right before the plugin runs, when the thread is known to be in it
@@ -244,6 +267,7 @@ impl Plugin {
                 self.id()
             );
             if let Some((inner, _)) = Inner::resolve(self.abi_id) {
+                inner.programs.drop_plugin(self);
                 inner.tell_apis(self.local, false);
             }
         }

@@ -60,7 +60,7 @@ fn sent(
     change(&mut level, at_once);
     let mut ticks = Vec::new();
     for tick in 0..2 {
-        updates.chunk_source_tick(&mut level);
+        updates.collect_changes(&mut level, |_, _| true);
         if tick == 0 {
             later(&mut level, at_once);
         }
@@ -182,6 +182,41 @@ fn a_section_nobody_sees_makes_no_packets() {
         assert_eq!(packets, if seen { 1 + 4096 + 2 } else { 2 });
         assert_eq!(output.block_entity_updates.len(), 0);
     }
+}
+
+/// No states are read for a section written at once that nobody sees. A player who has the chunk
+/// by the broadcast gets the blocks all the same, also one changed in between.
+#[test]
+fn a_section_nobody_sees_reads_no_states() {
+    let mut sent = Vec::new();
+    for seen in [true, false] {
+        let mut level = level();
+        write(&mut level, 0, 4096, |_| Some(state("minecraft:stone")));
+        single(&mut level, 1, 40, 1, "minecraft:dirt");
+        let mut updates = WorldUpdates::default();
+        updates.collect_changes(&mut level, |_, _| seen);
+        let alone = BlockPos::new(1, 40, 1).section();
+        assert_eq!(updates.ready_states.len(), if seen { 2 } else { 1 });
+        assert_eq!(updates.ready_states[&alone], [state("minecraft:dirt")]);
+        if !seen {
+            single(&mut level, 3, 4, 5, "minecraft:gold_block");
+        }
+        let mut output = LevelOutput {
+            changed: std::mem::take(&mut updates.ready),
+            ..LevelOutput::default()
+        };
+        updates.encode_chunks(&level, &mut output, |_| true);
+        let blocks = &updates.per_chunk[&CHUNK].blocks;
+        sent.push(blocks.iter().map(|p| p.body().to_vec()).collect::<Vec<_>>());
+    }
+    // The same but for the state of the one block.
+    assert_eq!(sent[0].len(), 2);
+    assert_eq!(sent[0][1], sent[1][1]);
+    assert_ne!(sent[0][0], sent[1][0]);
+    let gold = i64::from(state("minecraft:gold_block").0) << 12 | (3 << 8 | 5 << 4 | 4);
+    let mut entry = Vec::new();
+    write_varlong(&mut entry, gold);
+    assert!(sent[1][0].windows(entry.len()).any(|w| w == entry));
 }
 
 /// Between an edit and its light, no packet carries the light layers no block keeps any more: a

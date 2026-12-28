@@ -72,6 +72,8 @@ pub struct FallingBlockData {
     pub water_touched: bool,
     /// `stuckSpeedMultiplier`: cobwebs and powder snow slow the next move.
     pub stuck: soulshale_base::Vec3,
+    /// `mainSupportingBlockPos` after the last move (not saved).
+    pub supporting: crate::state::motion::SupportingBlock,
     /// The seed of the entity's own random (`Entity.random`), drawn once by an anvil's chip
     /// roll.
     pub seed: i64,
@@ -96,6 +98,8 @@ pub struct PrimedTntData {
     pub fluid_tracked: bool,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
+    /// `mainSupportingBlockPos` after the last move (not saved).
+    pub supporting: crate::state::motion::SupportingBlock,
     /// `usedPortal`: it came through a portal (not saved), so its explosion spares nether
     /// portal blocks.
     pub used_portal: bool,
@@ -147,6 +151,8 @@ pub struct Entities {
     /// Whether the world has the `minecart_improvements` experiment
     /// (`AbstractMinecart.useExperimentalMovement`): minecarts move with `NewMinecartBehavior`.
     pub minecart_improvements: bool,
+    /// The highest values of attributes, the server's one table (the level's settings').
+    pub limits: soulshale_item::effect::limits::AttributeLimits,
     /// What the world hides of the items other players see (`anticheat.obfuscation.items`).
     pub item_obfuscation: crate::item_obfuscation::ItemObfuscation,
     /// The level's game time now, for what a mob reads of its level when it is created
@@ -236,6 +242,9 @@ pub struct Entities {
     /// The entities whose removal began and whose own exit event runs now: removing one of them
     /// again does nothing.
     pub(crate) removing: Vec<EntityId>,
+    /// The entities removed now whose effects' events run: a handler that removes one of them
+    /// again takes it out at once.
+    pub(crate) ending_effects: Vec<EntityId>,
     /// What waits for [`crate::level::Level::post_dismounts`].
     pub(crate) left_behind: Vec<LeftBehind>,
     /// The source of the game event being posted when it may be gone, with its UUID.
@@ -243,6 +252,9 @@ pub struct Entities {
     /// The source of the explosion whose damage and blocks wait, with its UUID and type: it may
     /// be gone before them (an end crystal hit outside the tick, [`Entities::damager`]).
     pub(crate) exploded: Option<(EntityId, u128, soulshale_data::entity::EntityTypeId)>,
+    /// The UUID of the last entity whose damage a plugin cancelled (Paper's
+    /// `lastDamageCancelled`), 0 for none: an explosion does not push it.
+    pub(crate) refused_damage: u128,
     /// The leashed entities and what holds them (`leashHolder`): a player, mob or leash knot.
     pub(crate) leashes:
         crate::state::cut::TrackedMap<EntityId, EntityId, soulshale_base::hash::FxBuildHasher>,
@@ -353,7 +365,8 @@ pub fn java_hash_order_sized<T>(items: &mut [T], entries: usize, hash_code: impl
         let h = u32::from_ne_bytes(h.to_ne_bytes());
         usize::try_from(h ^ (h >> 16)).unwrap_or(0) & (capacity - 1)
     };
-    items.sort_by_key(|item| bucket(hash_code(item)));
+    // Once per item: hashing the strings again in every comparison took most of a long sort.
+    items.sort_by_cached_key(|item| bucket(hash_code(item)));
 }
 
 impl Entities {
@@ -371,9 +384,17 @@ impl Entities {
     }
 
     /// Whether the acting player's inventory here misses its open menu, which its event's site
-    /// holds: its cursor and slots cannot be read.
+    /// holds: its slots cannot be read.
     pub fn menu_out(&self) -> bool {
-        self.acting.as_deref().is_some_and(|a| a.menu_out)
+        self.acting.as_deref().is_some_and(|a| a.menu_out.is_some())
+    }
+
+    /// The open menu that the inventory of the acting player `player` here misses
+    /// ([`Self::menu_out`]).
+    pub fn menu_out_of(&self, player: u128) -> Option<&crate::state::acting::MenuOut> {
+        let acting = self.acting.as_deref()?.find(|a| a.uuid == player)?;
+        acting.inventory.as_ref()?;
+        acting.menu_out.as_ref()
     }
 
     /// Whether this is the empty set a level has while a step holds its entities

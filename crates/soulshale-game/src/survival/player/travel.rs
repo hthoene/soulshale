@@ -314,13 +314,9 @@ pub(super) fn player_water_slow_down(player: &PlayerData, flags: EntityFlags) ->
     } else {
         0.8
     };
-    let mut walker = Game::player_data_attribute(
-        player,
-        names::attribute::WATER_MOVEMENT_EFFICIENCY,
-        0.0,
-        0.0,
-        1.0,
-    ) as f32;
+    let mut walker =
+        Game::player_data_attribute(player, names::attribute::WATER_MOVEMENT_EFFICIENCY, 0.0)
+            as f32;
     if !flags.contains(EntityFlags::ON_GROUND) {
         walker *= 0.5;
     }
@@ -498,8 +494,7 @@ pub(super) fn block_speed_factor(
         here
     };
     let efficiency =
-        Game::player_data_attribute(player, names::attribute::MOVEMENT_EFFICIENCY, 0.0, 0.0, 1.0)
-            as f32;
+        Game::player_data_attribute(player, names::attribute::MOVEMENT_EFFICIENCY, 0.0) as f32;
     factor + efficiency * (1.0 - factor)
 }
 
@@ -534,7 +529,7 @@ pub(super) fn restitute_after_collisions(
     let own = if crouching {
         0.0
     } else {
-        Game::player_data_attribute(player, names::attribute::BOUNCINESS, 0.0, 0.0, 1.0)
+        Game::player_data_attribute(player, names::attribute::BOUNCINESS, 0.0)
     };
     let current = entity.as_ref().velocity();
     let mut v = current;
@@ -608,11 +603,5 @@ pub(super) fn java_equal(a: f64, b: f64) -> bool {
 /// `getAttributeValue(KNOCKBACK_RESISTANCE)` of a player: its equipment's and effects'
 /// modifiers on the base.
 pub(super) fn knockback_resistance(player: &PlayerData) -> f64 {
-    Game::player_data_attribute(
-        player,
-        names::attribute::KNOCKBACK_RESISTANCE,
-        0.0,
-        0.0,
-        1.0,
-    )
+    Game::player_data_attribute(player, names::attribute::KNOCKBACK_RESISTANCE, 0.0).max(0.0)
 }

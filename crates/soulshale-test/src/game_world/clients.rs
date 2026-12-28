@@ -268,7 +268,7 @@ impl GameWorld {
             match handled {
                 Handled::Ok => {}
                 Handled::Disconnected => kicked = Some(format!("{id:?} disconnected")),
-                Handled::Kick(reason) => kicked = Some(format!("{id:?} kicked: {reason:?}")),
+                Handled::Kick(kick) => kicked = Some(format!("{id:?} kicked: {:?}", kick.reason)),
                 Handled::Reconfigure => kicked = Some(format!("{id:?} reconfigures")),
             }
             let Some(mut entity) = self.level.entities.store.get_mut(id) else {

@@ -33,6 +33,7 @@ use crate::item::EquipmentSlot;
 use crate::scoreboard::CriteriaKind;
 use crate::state::PlayerData;
 use crate::stats::custom;
+use soulshale_item::effect::limits::AttributeLimits;
 
 use crate::advancements::tracking::reset_fall_distance;
 
@@ -466,9 +467,6 @@ impl Survival {
 
     /// `getMaxHealth`: the base maximum with the effect modifiers (Health Boost).
     pub fn max_health(&self) -> f32 {
-        if self.effects.modifiers.is_empty() {
-            return MAX_HEALTH;
-        }
         self.effects.attribute(
             crate::status::attribute::Attribute::MAX_HEALTH,
             f64::from(MAX_HEALTH),
@@ -481,12 +479,14 @@ impl Survival {
             .attribute(crate::status::attribute::Attribute::MAX_ABSORPTION, 0.0) as f32
     }
 
-    /// Reads the survival fields of a player data file.
-    pub fn load(data: &Compound) -> Survival {
+    /// Reads the survival fields of a player data file, with the server's highest attribute
+    /// values.
+    pub fn load(data: &Compound, limits: &AttributeLimits) -> Survival {
         let mut s = Survival {
             food: FoodData::load(data),
             ..Survival::default()
         };
+        s.effects.modifiers.set_limits(limits);
         // The effects (with their modifiers) first: Health Boost raises the maximum.
         s.effects.load(data.get("active_effects"));
         s.effects.resend_all();
@@ -578,8 +578,8 @@ impl Survival {
     /// an online player, Paper's `Player.loadData`): what [`Survival::load`] reads replaces
     /// the live value, the rest (cooldowns, the item in use, what clients were last sent, ...)
     /// stays. The equipment's attribute modifiers count as not applied, as after a join.
-    pub fn reload(&mut self, data: &Compound) {
-        let l = Survival::load(data);
+    pub fn reload(&mut self, data: &Compound, limits: &AttributeLimits) {
+        let l = Survival::load(data, limits);
         self.food = l.food;
         self.effects = l.effects;
         self.attributes = l.attributes;
@@ -759,6 +759,7 @@ impl Survival {
             }
         }
         s.xp.seed = self.xp.seed;
+        s.effects.modifiers.share_limits(&self.effects.modifiers);
         s.attributes = self.attributes.clone();
         if keep_modifiers {
             let mut effects = self.effects.clone();
@@ -798,7 +799,7 @@ impl Survival {
         use crate::status::attribute::Attribute;
         use soulshale_data::entity::ids;
         let a = Attribute::MOVEMENT_SPEED;
-        let base = a.sanitize(f64::from(speed));
+        let base = self.effects.modifiers.sanitize(a, f64::from(speed));
         let default = base.to_bits() == a.base_of(ids::PLAYER).to_bits();
         if default {
             self.effects.modifiers.clear_base(a);
@@ -817,7 +818,7 @@ impl Survival {
     fn load_attributes(&mut self, tag: Option<&Tag>) {
         use soulshale_data::entity::ids;
         for a in Game::entity_nbt_read_attributes(ids::PLAYER, tag) {
-            let base = a.attribute.sanitize(a.base);
+            let base = a.finite_base(&self.effects.modifiers);
             if base.to_bits() != a.attribute.base_of(ids::PLAYER).to_bits() {
                 self.effects.modifiers.set_base(a.attribute, base);
             }

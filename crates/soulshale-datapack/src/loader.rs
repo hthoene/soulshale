@@ -10,7 +10,7 @@ use serde_json::value::RawValue;
 use soulshale_data::dynamic_registries::{DIMENSION, WORLD};
 use soulshale_data::registry::{HolderSetRef, Registry, qualify_entry};
 
-use crate::{Error, io_err};
+use crate::{Error, LeftOut, io_err};
 
 /// One registry entry: its id and its JSON, kept as validated raw text until it is used.
 #[derive(Debug)]
@@ -67,7 +67,7 @@ pub struct LoadedPacks {
     /// ([`LoadedPacks::all_tags`]).
     tags: Arc<Tags>,
     /// Problems that Vanilla logs and skips (for example tags with missing references).
-    pub warnings: Vec<String>,
+    pub warnings: Vec<LeftOut>,
     /// The pack directories in load order (each contains `data/`), for resources that are read
     /// on demand instead of at load time, such as structure templates.
     roots: Vec<PathBuf>,
@@ -108,6 +108,30 @@ impl LoadedPacks {
     /// All loaded dynamic registries, in Vanilla's load order.
     pub fn registries(&self) -> &[DynamicRegistry] {
         self.registries.as_slice()
+    }
+
+    /// Adds entries (id and JSON) behind those of the packs, so no protocol id changes. Only
+    /// before these packs are shared; ids the registry has already are left as they are.
+    pub fn add_entries(
+        &mut self,
+        registry: &str,
+        added: Vec<(String, Box<RawValue>)>,
+    ) -> Result<(), Error> {
+        let registry = Arc::get_mut(&mut self.registries)
+            .and_then(|all| all.iter_mut().find(|r| r.name == registry))
+            .ok_or_else(|| Error::Unknown(format!("{registry} takes no more entries")))?;
+        for (id, json) in added {
+            if registry.index.contains_key(&id) {
+                continue;
+            }
+            registry.index.insert(id.clone(), registry.entries.len());
+            registry.entries.push(Entry {
+                id,
+                json,
+                known: false,
+            });
+        }
+        Ok(())
     }
 
     /// Tags of a registry: tag id → resolved entry ids.
@@ -217,11 +241,10 @@ pub fn load_opened_with(
     packs: &[OpenedPack],
     modifier: Option<&dyn RegistryModifier>,
 ) -> Result<LoadedPacks, Error> {
-    let names: Vec<&'static str> = WORLD.iter().chain(DIMENSION.iter()).copied().collect();
-    // Thousands of small files: the registries are read on all cores (#325).
-    let mut registries = par_map(&names, |&name| load_registry(packs, name))
-        .into_iter()
-        .collect::<Result<Vec<_>, Error>>()?;
+    let (mut registries, broken) = load_registries(packs)?;
+    if let Some(first) = broken.into_iter().next() {
+        return Err(first.error);
+    }
     let mut warnings = Vec::new();
     if let Some(modifier) = modifier {
         for registry in &mut registries {
@@ -235,11 +258,45 @@ pub fn load_opened_with(
     Ok(loaded)
 }
 
+/// [`load_opened`] with every broken entry left out and listed, where that fails with the first.
+///
+/// # Errors
+/// When a folder or a tag file cannot be read.
+pub fn load_with_broken(packs: &[OpenedPack]) -> Result<(LoadedPacks, Vec<BrokenEntry>), Error> {
+    let (registries, broken) = load_registries(packs)?;
+    Ok((with_tags(Arc::new(registries), packs)?, broken))
+}
+
+/// An entry of a dynamic registry whose file cannot be read or is no JSON.
+#[derive(Debug)]
+pub struct BrokenEntry {
+    pub registry: &'static str,
+    pub id: String,
+    /// Has the file.
+    pub error: Error,
+}
+
+/// The dynamic registries of `packs` and the entries that are broken, both in load order.
+fn load_registries(
+    packs: &[OpenedPack],
+) -> Result<(Vec<DynamicRegistry>, Vec<BrokenEntry>), Error> {
+    let names: Vec<&'static str> = WORLD.iter().chain(DIMENSION.iter()).copied().collect();
+    let mut registries = Vec::with_capacity(names.len());
+    let mut all_broken: Vec<BrokenEntry> = Vec::new();
+    // Thousands of small files: the registries are read on all cores (#325).
+    for loaded in par_map(&names, |&name| load_registry(packs, name)) {
+        let (registry, broken) = loaded?;
+        registries.push(registry);
+        all_broken.extend(broken);
+    }
+    Ok((registries, all_broken))
+}
+
 /// The entries of `registry` passed through `modifier`.
 fn modify_registry(
     registry: &mut DynamicRegistry,
     modifier: &dyn RegistryModifier,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<LeftOut>,
 ) {
     for entry in &mut registry.entries {
         let Some(json) = modifier.modify(registry.name, &entry.id, entry.json.get()) else {
@@ -250,16 +307,26 @@ fn modify_registry(
                 entry.json = json;
                 entry.known = false;
             }
-            Err(e) => warnings.push(format!(
-                "a plugin's change of {} {} is not valid JSON ({e}); it stays as loaded",
-                registry.name, entry.id
-            )),
+            Err(e) => warnings.push(LeftOut {
+                registry: registry.name.to_owned(),
+                id: entry.id.clone(),
+                file: None,
+                message: format!("a plugin's change is not valid JSON ({e})"),
+                line: format!(
+                    "a plugin's change of {} {} is not valid JSON ({e}); it stays as loaded",
+                    registry.name, entry.id
+                ),
+            }),
         }
     }
 }
 
-/// The registry `name` from the files of `packs` (later packs override earlier ones).
-fn load_registry(packs: &[OpenedPack], name: &'static str) -> Result<DynamicRegistry, Error> {
+/// The registry `name` from the files of `packs` (later packs override earlier ones), without the
+/// broken entries, which are listed.
+fn load_registry(
+    packs: &[OpenedPack],
+    name: &'static str,
+) -> Result<(DynamicRegistry, Vec<BrokenEntry>), Error> {
     let mut files: BTreeMap<String, (PathBuf, bool)> = BTreeMap::new();
     let dir = elements_dir(name);
     for pack in packs {
@@ -277,22 +344,38 @@ fn load_registry(packs: &[OpenedPack], name: &'static str) -> Result<DynamicRegi
     files.sort_by(|a, b| identifier_cmp(&a.0, &b.0));
     let mut entries = Vec::with_capacity(files.len());
     let mut index = HashMap::with_capacity(files.len());
+    let mut broken = Vec::new();
     for (id, (path, known)) in files {
-        let text = crate::resource::read_text(&path).map_err(io_err(&path))?;
-        // Kept without the files' indentation (about 40 % of their size, #403); a broken file
-        // reports the position in its original text.
-        let json = match RawValue::from_string(compact_json(&text)) {
+        let json = match read_entry(&path) {
             Ok(json) => json,
-            Err(_) => RawValue::from_string(text).map_err(|e| Error::Json(path.clone(), e))?,
+            Err(error) => {
+                broken.push(BrokenEntry {
+                    registry: name,
+                    id,
+                    error,
+                });
+                continue;
+            }
         };
         index.insert(id.clone(), entries.len());
         entries.push(Entry { id, json, known });
     }
-    Ok(DynamicRegistry {
+    let registry = DynamicRegistry {
         name,
         entries,
         index,
-    })
+    };
+    Ok((registry, broken))
+}
+
+/// The JSON of an entry's file, kept without its indentation (about 40 % of the files' size,
+/// #403); a broken file reports the position in its original text.
+fn read_entry(path: &Path) -> Result<Box<RawValue>, Error> {
+    let text = crate::resource::read_text(path).map_err(io_err(path))?;
+    match RawValue::from_string(compact_json(&text)) {
+        Ok(json) => Ok(json),
+        Err(_) => RawValue::from_string(text).map_err(|e| Error::Json(path.to_owned(), e)),
+    }
 }
 
 /// `text` without the whitespace next to a structural character or string quote. Two other
@@ -413,9 +496,9 @@ fn with_tags(
                 Ok(entries) => {
                     tags.insert(tag, entries);
                 }
-                Err(missing) => loaded.warnings.push(format!(
-                    "couldn't load tag {tag} of {registry}: missing references {missing:?}"
-                )),
+                Err(missing) => loaded
+                    .warnings
+                    .push(LeftOut::missing_references(registry, &tag, &missing)),
             }
         }
         all_tags.insert(registry.to_owned(), tags);
@@ -437,7 +520,7 @@ pub fn load_tags_of(
     roots: &[PathBuf],
     registry: &str,
     exists: impl Fn(&str) -> bool,
-) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
+) -> (BTreeMap<String, Vec<String>>, Vec<LeftOut>) {
     let packs: Vec<OpenedPack> = roots
         .iter()
         .map(|r| OpenedPack {
@@ -449,7 +532,13 @@ pub fn load_tags_of(
     let raw = match read_tags(&packs, registry, &mut warnings) {
         Ok(raw) => raw,
         Err(e) => {
-            warnings.push(format!("couldn't read the tags of {registry}: {e}"));
+            warnings.push(LeftOut {
+                registry: registry.to_owned(),
+                id: String::new(),
+                file: e.path().map(Path::to_owned),
+                message: format!("couldn't read the tags: {}", e.reason()),
+                line: format!("couldn't read the tags of {registry}: {e}"),
+            });
             return (BTreeMap::new(), warnings);
         }
     };
@@ -459,9 +548,9 @@ pub fn load_tags_of(
             Ok(entries) => {
                 tags.insert(tag, entries);
             }
-            Err(missing) => warnings.push(format!(
-                "couldn't load tag {tag} of {registry}: missing references {missing:?}"
-            )),
+            Err(missing) => {
+                warnings.push(LeftOut::missing_references(registry, &tag, &missing));
+            }
         }
     }
     (tags, warnings)
@@ -479,7 +568,7 @@ fn identifier_cmp(a: &str, b: &str) -> Ordering {
 }
 
 /// `minecraft:worldgen/biome` → `worldgen/biome`; other namespaces keep theirs as a prefix.
-fn elements_dir(registry: &str) -> String {
+pub fn elements_dir(registry: &str) -> String {
     match registry.split_once(':') {
         Some(("minecraft", path)) => path.to_owned(),
         Some((ns, path)) => format!("{ns}/{path}"),
@@ -550,7 +639,7 @@ type TagValue = (String, bool);
 fn read_tags(
     packs: &[OpenedPack],
     registry: &str,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<LeftOut>,
 ) -> Result<BTreeMap<String, Vec<TagValue>>, Error> {
     let dir = format!("tags/{}", elements_dir(registry));
     let mut tags: BTreeMap<String, Vec<TagValue>> = BTreeMap::new();
@@ -570,10 +659,7 @@ fn read_tags(
             let json = match json {
                 Ok(json) => json,
                 Err(e) => {
-                    warnings.push(format!(
-                        "couldn't read tag list {tag} from {}: {e}",
-                        path.display()
-                    ));
+                    warnings.push(LeftOut::unreadable_tag(registry, &tag, &path, &e));
                     continue;
                 }
             };
@@ -724,7 +810,7 @@ mod tests {
         let sharpness = entry(&packs, "minecraft:sharpness");
         assert_eq!(sharpness.json.get(), r#"{"max_level":5}"#);
         assert!(sharpness.known);
-        assert_eq!(packs.warnings, Vec::<String>::new());
+        assert_eq!(packs.warnings, []);
         let _ = soulshale_platform::fs::remove_dir_all(dir);
     }
 

@@ -487,7 +487,7 @@ fn loot_event(
         entity,
         player: super::hook_events::uuid(level, player),
         key: table.to_owned(),
-        item: crate::hooks::items_snbt(&loot),
+        item: crate::hooks::event_items(&loot),
         ..crate::hooks::Event::new(kind)
     };
     let mut lent = crate::hooks::LentLevel::slots(level, container, player.is_some());

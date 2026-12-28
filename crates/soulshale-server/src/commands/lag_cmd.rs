@@ -3,7 +3,7 @@
 //! [`crate::profiler`]); at its end the source gets a summary of every ranking, the full
 //! rankings stay for their pages until the next measurement. A click on a chunk fills in the teleport there.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use soulshale_command::Parsed;
 use soulshale_command::error::CommandError;
@@ -59,9 +59,8 @@ pub(super) fn run(
                 .diagnostics
                 .stats
                 .lag
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
+                .get()
+                .map(|(_, report)| report)
                 .ok_or_else(|| {
                     err_hint(
                         t("lag.no_report", "There is no lag report yet.", vec![]),
@@ -79,6 +78,20 @@ pub(super) fn run(
     }
 }
 
+/// Starts a measurement with the times of the plugins' calls and returns its number; `None` while
+/// another one runs or is being evaluated.
+pub(crate) fn start_measuring(
+    global: &Global,
+    source: CommandSource,
+    kind: Kind,
+    seconds: u32,
+) -> Option<u64> {
+    let stats = &global.diagnostics.stats;
+    let number = stats.profiler.start(source, kind, seconds)?;
+    global.plugin.plugins.start_timings();
+    Some(number)
+}
+
 /// `soulshale lag [<seconds>]`: starts a measurement.
 fn start(
     parsed: &Parsed<CommandId>,
@@ -87,12 +100,7 @@ fn start(
 ) -> Result<i32, CommandError> {
     let seconds = parsed.args.int("seconds").copied().unwrap_or(SECONDS);
     let seconds = u32::try_from(seconds).unwrap_or(1).max(1);
-    if !global
-        .diagnostics
-        .stats
-        .profiler
-        .start(source.clone(), Kind::Lag, seconds)
-    {
+    if start_measuring(global, source.clone(), Kind::Lag, seconds).is_none() {
         return Err(err_hint(
             t("lag.running", "A measurement is running already.", vec![]),
             t(
@@ -102,7 +110,6 @@ fn start(
             ),
         ));
     }
-    global.plugin.plugins.start_timings();
     source.answer(
         &global.parts(),
         [style::joined([
@@ -128,12 +135,8 @@ pub(crate) fn lag_finished(
     worlds: &[(String, WorldProfile)],
 ) {
     let report = Arc::new(lag::report(finished, worlds));
-    *global
-        .diagnostics
-        .stats
-        .lag
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&report));
+    let stats = &global.diagnostics.stats;
+    stats.lag.set(stats.uptime_millis(), Arc::clone(&report));
     finished
         .source
         .answer(&global.parts(), summary_lines(&report));
@@ -278,6 +281,7 @@ mod tests {
             );
         }
         let finished = Finished {
+            number: 1,
             source: (),
             kind: Kind::Lag,
             wall: Duration::from_secs(1),

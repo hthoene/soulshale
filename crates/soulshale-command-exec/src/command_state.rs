@@ -96,6 +96,12 @@ impl TimerQueue {
             .map(|(id, _)| id.as_str())
     }
 
+    /// Whether an event is due at `current`.
+    pub fn is_due(&self, current: i64) -> bool {
+        let next = self.queue.first_key_value();
+        next.is_some_and(|(_, event)| event.trigger_time <= current)
+    }
+
     /// One step of `tick`: the next event due at `current`, taken out of the queue. Like
     /// Vanilla, the id's entry at `current` (not at the trigger time) is forgotten.
     pub fn next_due(&mut self, current: i64) -> Option<TimerEvent> {

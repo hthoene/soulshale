@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use soulshale_abi::players::{
     BlockChange, ChatSpec, ClientInfo, ClientMod, EquipmentItem, KnownPlayer, ParticleSpec,
-    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ResourcePackSpec, SignSpec, SoundSpec,
-    TitleSpec, client_edition, client_flag, input_key, player_flag, position_flag, sound_source,
+    PlayTimes, PlayerInfo, PlayerPosition, PlayerState, ProfileLookupSpec, ResourcePackSpec,
+    RespawnPoint, SignSpec, SoundSpec, TitleSpec, client_edition, client_flag, input_key,
+    player_flag, position_flag, sound_source,
 };
 use soulshale_abi::{
     Aabb, BlockPos as AbiPos, ItemStack as Handle, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3,
@@ -232,6 +233,13 @@ impl PlayersGlobal for Services {
             }
         }
         Ok(())
+    }
+
+    fn locale(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<String> {
+        self.entry(player)?;
+        let global = self.live()?;
+        let locale = global.plugin().plugins.player_locale(player.to_u128());
+        Ok(locale.map(String::from).unwrap_or_default())
     }
 
     fn item_use_hand(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<i32> {
@@ -572,7 +580,7 @@ impl PlayersGlobal for Services {
         let world = u32::from(entry.world.0);
         if let Some(reason) = super::player_kick(
             &global.plugin().plugins,
-            (world, None),
+            (world, soulshale_plugin_host::EventWorlds::Own(None)),
             player.to_u128(),
             component(reason),
             soulshale_abi::events::kick_cause::PLUGIN,
@@ -621,7 +629,7 @@ impl PlayersGlobal for Services {
             }
             let frame = w.plugin_frame();
             if dest != w.id() {
-                w.teleport_to_world(player, dest, pos, Some(rotation), Some(cause));
+                w.teleport_to_world(player, dest, pos, Some(rotation), 0, Some(cause));
                 return;
             }
             let entities = w.entities();
@@ -650,7 +658,7 @@ impl PlayersGlobal for Services {
             .player_store
             .load_nbt(player)
             .map_err(|e| {
-                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                self.player_store.log_unreadable(player, &e);
                 Error::new(status::ERROR, "cannot read the player's data")
             })?
             .ok_or_else(|| Error::not_found("the player has no saved data"))?;
@@ -662,6 +670,17 @@ impl PlayersGlobal for Services {
 
     fn data_on_disk(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<bool> {
         Ok(self.player_store.on_disk(player.to_u128()))
+    }
+
+    fn save_soon(&self, _caller: &Caller<'_>, _player: AbiUuid) -> Result<u64> {
+        Ok(self
+            .live()?
+            .parts()
+            .world
+            .level
+            .writer()
+            .save_points()
+            .ask())
     }
 
     fn known(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&KnownPlayer)) -> Result<()> {
@@ -705,6 +724,17 @@ impl PlayersGlobal for Services {
         super::profiles::lookup_profile(self, caller.may_wait(), name, id, flags)
     }
 
+    fn begin_lookup_profile(
+        &self,
+        caller: &Caller<'_>,
+        name: &str,
+        id: AbiUuid,
+        flags: u32,
+        spec: &ProfileLookupSpec,
+    ) -> Result<()> {
+        super::profiles::begin_lookup_profile(self, *caller, (name, id, flags), spec)
+    }
+
     fn compass_target(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<Location> {
         super::player_views::compass_target(self, player.to_u128())
     }
@@ -728,7 +758,7 @@ impl PlayersGlobal for Services {
             .player_store
             .play_times(player)
             .map_err(|e| {
-                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                self.player_store.log_unreadable(player, &e);
                 Error::new(status::ERROR, "cannot read the player's data")
             })?
             .ok_or_else(|| Error::not_found("the player never played"))?;
@@ -745,6 +775,7 @@ impl PlayersGlobal for Services {
     fn save_data(&self, _caller: &Caller<'_>, player: AbiUuid, mut nbt: &[u8]) -> Result<()> {
         let root =
             soulshale_nbt::read::read_named(&mut nbt, &mut soulshale_nbt::read::Budget::file())
+                .map(super::items::own_commands)
                 .map_err(|_| Error::invalid("the data is no NBT compound"))?;
         let global = self.live()?;
         let player = Uuid(player.to_u128());
@@ -1221,6 +1252,14 @@ macro_rules! players_read {
                 statistic(self, player.to_u128(), name)
             }
 
+            fn respawn_point(
+                &self,
+                player: AbiUuid,
+                out: &mut dyn FnMut(&RespawnPoint),
+            ) -> Result<()> {
+                super::spawn_change::respawn_point(self, player.to_u128(), out)
+            }
+
             fn records(&self, player: AbiUuid) -> Result<String> {
                 records(self, player.to_u128())
             }
@@ -1256,6 +1295,10 @@ impl PlayersWrite for PluginWorld<'_> {
         granted: bool,
     ) -> Result<()> {
         set_advancement(self, player.to_u128(), advancement, criterion, granted)
+    }
+
+    fn set_advancements(&mut self, player: AbiUuid, progress: &str) -> Result<()> {
+        super::advancements::set_progress(self, player.to_u128(), progress)
     }
 
     fn set_profile(&mut self, player: AbiUuid, name: &str, properties: &str) -> Result<()> {
@@ -1301,15 +1344,21 @@ impl PlayersWrite for PluginWorld<'_> {
         set_entity_hidden(self, player.to_u128(), entity.to_u128(), None)
     }
 
+    fn set_respawn_point(&mut self, player: AbiUuid, point: &RespawnPoint) -> Result<()> {
+        super::spawn_change::set_respawn_point(self, player.to_u128(), point)
+    }
+
+    fn clear_respawn_point(&mut self, player: AbiUuid) -> Result<()> {
+        super::spawn_change::clear_respawn_point(self, player.to_u128())
+    }
+
     fn load_data(&mut self, player: AbiUuid) -> Result<()> {
         let player = player.to_u128();
         match self.0.ports_mut()?.reload_player(player) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Error::not_found("no such player in this world")),
-            Err(e) => {
-                log::warn!("Cannot read the data of player {player:032x}: {e}");
-                Err(Error::new(status::ERROR, "cannot read the player's data"))
-            }
+            // The world logged why.
+            Err(_) => Err(Error::new(status::ERROR, "cannot read the player's data")),
         }
     }
 
