@@ -107,6 +107,12 @@ impl Chunks {
         });
     }
 
+    /// Somebody waits for the running save round: its chunks are encoded within a few seconds
+    /// also where other programs keep every core busy.
+    pub fn await_save_round(&mut self) {
+        self.save.await_round();
+    }
+
     /// Whether the running save round may capture every chunk: once the light it waits for is
     /// applied, the chunks lit again join it.
     fn round_has_light(&mut self, system: &mut system::ChunkSystem) -> bool {
@@ -500,6 +506,7 @@ impl Chunks {
                 if done(world, system) {
                     break;
                 }
+                world.save.take_over(system::STALLED_AFTER, true);
                 // Like a synchronous load: a queued job runs here rather than waiting for a
                 // worker of lower priority that may not get a core.
                 if !world.off_tick && world.slots.executor.help(Jobs::Any) {

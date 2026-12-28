@@ -5,11 +5,6 @@ use soulshale_storage::backup;
 use super::super::unload_transfers::{killed, open as open_gone};
 use super::*;
 
-/// The first region file a copy or backup comes to. No server opens it: whoever holds its gate
-/// stops them before the files with the chests. No file of the test shares that gate (that of
-/// `r.-99.-99.swr` is also that of `r.1.-1.swr`): the saves would wait for the test.
-const FIRST: &str = "r.-98.-98.swr";
-
 /// Saves everything in the background, as an autosave does.
 fn saved(server: &mut Server) -> bool {
     let (told, wait) = std::sync::mpsc::channel();
@@ -17,14 +12,44 @@ fn saved(server: &mut Server) -> bool {
         let _ = told.send(saved.is_ok());
     });
     server.save_everything(false, false, Some(told));
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
         if let Ok(saved) = wait.try_recv() {
             return saved;
         }
         server.step_once();
     }
-    false
+    panic!("no answer to the save: {}", save_waits_for(server));
+}
+
+/// What a save that got no answer waits for.
+fn save_waits_for(server: &mut Server) -> String {
+    use std::fmt::Write as _;
+
+    let fence = &server.factory.save_fence;
+    let mut text = format!(
+        "saves waiting for a joint cut {}, cut being written {}, all encoded {}",
+        server.waiting_saves.waiting(),
+        fence.holding(),
+        fence.drained(),
+    );
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    for index in 0..16 {
+        let Some(world) = worlds.world(index) else {
+            continue;
+        };
+        let name = world.dimension().to_owned();
+        let chunks = &world.level().chunks;
+        let _ = write!(
+            text,
+            "; {name}: round {}, unconfirmed commit {:?}, not stored {}",
+            chunks.save_round_running(),
+            chunks.unconfirmed_commit(),
+            chunks.left_out().len(),
+        );
+    }
+    text
 }
 
 /// The state of the world `Gone` that a server started after a kill finds.
@@ -65,8 +90,8 @@ fn saves_go_on(format: Option<&str>) {
     let other = open_in(&server.services(), "other", 0, environment::NORMAL).unwrap();
     server.step_until_loaded(id(other));
     let region = folder(&dir, "gone/region");
-    fs::write(region.join(FIRST), "held").unwrap();
-    let gate = soulshale_storage::region::gate(FIRST);
+    fs::write(region.join(HELD), "held").unwrap();
+    let gate = soulshale_storage::region::gate(HELD);
     let backups = dir.join("backups");
     if format.is_some() {
         assert!(server.start_backup(None).is_ok());

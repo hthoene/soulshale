@@ -28,8 +28,10 @@ const CHESTS: [soulshale_abi::BlockPos; 2] = [
     },
 ];
 
-/// A region file no server opens: whoever holds its gate stops a copy among the chunk records.
-const HELD: &str = "r.99.99.swr";
+/// The first region file a copy or backup comes to. No server opens it: whoever holds its gate
+/// stops them before the files with the chests. No file of the tests shares that gate (that of
+/// `r.-99.-99.swr` is also that of `r.1.-1.swr`): the saves would wait for the test.
+const HELD: &str = "r.-98.-98.swr";
 
 /// What the event told: the copied dimension, the name, whether it is there, and why not.
 static TOLD: Mutex<Vec<(String, String, bool, String)>> = Mutex::new(Vec::new());
@@ -165,6 +167,12 @@ fn copied_under_load(parallel: bool) {
     // The state changes in every tick, before, during and after the copy.
     let (asked, mut n) = (5, 1);
     let mut copying = false;
+    // Keeps the copy running until the unload is refused: after the copy the world would go.
+    let region = folder(&dir, "gone/region");
+    fs::create_dir_all(&region).unwrap();
+    fs::write(region.join(HELD), "held").unwrap();
+    let mut gate = Some(soulshale_storage::region::gate(HELD));
+    let gone_id = WorldId(u16::try_from(gone.index).unwrap());
     // The count starts again at 1 when the copies take long.
     let mut again = false;
     let deadline = Instant::now() + WAIT;
@@ -183,12 +191,16 @@ fn copied_under_load(parallel: bool) {
             snapshot(&server, main, "main_copy").unwrap();
             assert_eq!(snapshot(&server, gone, "copy"), Err(status::DENIED));
             assert!(open(&services, "copy", 0).is_err());
-            // Refused in the next global phase: the world goes on below.
+            // Refused while the world is copied: it goes on below.
             services.unload(&Caller::server(), gone, true).unwrap();
             copying = true;
         }
         server.step_once();
+        if copying && server.global.world.dimensions.closing(gone_id).is_none() {
+            gate = None;
+        }
     }
+    assert!(gate.is_none(), "the unload is refused");
     let mut told = std::mem::take(&mut *TOLD.lock().unwrap());
     told.sort();
     let fine = |from: &str, name: &str| (from.to_owned(), name.to_owned(), true, String::new());
