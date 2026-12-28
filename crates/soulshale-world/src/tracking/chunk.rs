@@ -216,8 +216,6 @@ pub struct ChunkTracker {
     /// (`Int2ObjectOpenHashMap`): its iteration order is the order the tracker walks the
     /// entities in.
     entity_map: JavaIntMap<u32>,
-    /// The rows of the tracked entities in [`Self::entity_map`]'s order at this update.
-    order: Vec<u32>,
     /// Viewer slot by entity index ([`NONE`] = not a viewer).
     viewer_slot: Vec<u32>,
     viewers: Vec<Option<ViewerState>>,
@@ -262,7 +260,6 @@ impl ChunkTracker {
             radius,
             tracked: Vec::new(),
             entity_map: JavaIntMap::new(),
-            order: Vec::new(),
             viewer_slot: Vec::new(),
             viewers: Vec::new(),
             free_viewers: Vec::new(),
@@ -481,7 +478,7 @@ impl ChunkTracker {
             crowd,
             changed,
             changes,
-            order,
+            entity_map,
             stamp,
             ..
         } = self;
@@ -490,20 +487,25 @@ impl ChunkTracker {
         // this update's positions, so they run first, in parallel; the loop below applies the
         // pairs that change in Vanilla's order.
         changed.clear();
-        changed.extend(order.iter().filter_map(|&row| {
-            let row = row as usize;
-            let id = core.id[row];
-            let same = tracked
-                .get(index(id) as usize)
-                .and_then(Option::as_ref)
-                .is_some_and(|t| t.id == id && t.section == Some(core.section[row]));
+        // One pass over all entities finds the few that changed; the loop below visits only those.
+        for (_, i) in entity_map.iter() {
+            let Some(Some(entry)) = tracked.get_mut(i as usize) else {
+                continue;
+            };
+            let Some(row) = row_of(input, entry.id) else {
+                continue;
+            };
+            entry.row = u32::try_from(row).unwrap_or(u32::MAX);
+            entry.stamp = stamp;
             let moved = settings.move_rechecks_viewers()
                 && !input.moved_viewers.is_empty()
-                && viewer_of(viewer_slot, viewers, id)
+                && viewer_of(viewer_slot, viewers, entry.id)
                     .and_then(|slot| viewers.get(slot as usize)?.as_ref())
                     .is_some_and(|state| state.client_moved == stamp);
-            (!same || moved).then(|| u32::try_from(row).unwrap_or(u32::MAX))
-        }));
+            if moved || entry.section != Some(core.section[row]) {
+                changed.push(entry.row);
+            }
+        }
         changes.clear();
         {
             let (tracked, viewer_slot) = (&*tracked, &*viewer_slot);
@@ -547,24 +549,14 @@ fn queue(moved: &mut Vec<u32>, state: &mut ViewerState, slot: u32, stamp: u32) {
     }
 }
 
-/// Forgets a tracked entity and sends `Remove` to its viewers.
-/// The rows of the tracked entities in the iteration order of `entity_map` (Vanilla's
-/// `ChunkMap.entityMap`).
-fn fill_order(
-    entity_map: &JavaIntMap<u32>,
-    tracked: &[Option<Tracked>],
-    input: &TrackerInput<'_>,
-    order: &mut Vec<u32>,
-) {
-    let core = input.entities.columns();
-    order.clear();
-    order.extend(entity_map.iter().filter_map(|(_, i)| {
-        let id = tracked.get(i as usize)?.as_ref()?.id;
-        let row = input.entities.row(id)?;
-        (core.id.get(row) == Some(&id)).then(|| u32::try_from(row).unwrap_or(u32::MAX))
-    }));
+/// The row of a tracked entity, `None` once it left the store.
+#[inline]
+fn row_of(input: &TrackerInput<'_>, id: EntityId) -> Option<usize> {
+    let row = input.entities.row(id)?;
+    (input.entities.columns().id.get(row) == Some(&id)).then_some(row)
 }
 
+/// Forgets a tracked entity and sends `Remove` to its viewers.
 #[allow(clippy::too_many_arguments, reason = "the tracker's parts it changes")]
 fn forget(
     tracked: &Tracked,
@@ -695,25 +687,23 @@ impl EntityTracker for ChunkTracker {
     fn send_changes(&mut self, input: &TrackerInput<'_>, seen: &SeenBy, out: &mut TrackerOutput) {
         let core = input.entities.columns();
         let scale = input.update_scale;
-        fill_order(&self.entity_map, &self.tracked, input, &mut self.order);
         let ChunkTracker {
             tracked,
             viewer_slot,
             viewers,
             crowd,
-            order,
+            entity_map,
             ..
         } = self;
         // `ChunkMap.sendEntityChanges` walks `entityMap`.
-        for &row in order.iter() {
-            let row = row as usize;
-            let id = core.id[row];
-            let Some(Some(entry)) = tracked.get_mut(index(id) as usize) else {
+        for (_, i) in entity_map.iter() {
+            let Some(Some(entry)) = tracked.get_mut(i as usize) else {
                 continue;
             };
-            if entry.id != id {
+            let id = entry.id;
+            let Some(row) = row_of(input, id) else {
                 continue;
-            }
+            };
             entry.row = u32::try_from(row).unwrap_or(u32::MAX);
             let is_viewer = viewer_of(viewer_slot, viewers, id).is_some();
             let seen_by = seen.get(id);
@@ -870,7 +860,6 @@ impl EntityTracker for ChunkTracker {
             }
         }
         self.admit_new(input, seen, out);
-        fill_order(&self.entity_map, &self.tracked, input, &mut self.order);
         let groups = self.groups(input);
         self.find_section_changes(input, groups.as_ref());
 
@@ -891,7 +880,7 @@ impl EntityTracker for ChunkTracker {
             rechecks,
             lite,
             entity_map,
-            order,
+            changed,
             ..
         } = self;
         let radius = *radius;
@@ -910,8 +899,9 @@ impl EntityTracker for ChunkTracker {
         };
 
         // `ChunkMap.tick`: section changes update the entity's viewers (`sendChanges` runs
-        // after the entities ticked, in `send_changes`), in the order of `entityMap`.
-        for &row in order.iter() {
+        // after the entities ticked, in `send_changes`), in the order of `entityMap`. Only
+        // entities with a section change or a viewer the server moved have anything to do.
+        for &row in changed.iter() {
             let row = row as usize;
             let id = core.id[row];
             let section = core.section[row];
