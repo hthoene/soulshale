@@ -376,7 +376,12 @@ impl ServerWorld {
         arrival: crate::players::Arrival,
     ) {
         if let Some(connection) = &arrival.details {
-            global.roster.logins.arrived(connection);
+            let presence = global
+                .roster
+                .players
+                .presence(crate::player_list::Uuid(arrival.uuid));
+            let presence = presence.as_ref().map(|(_, presence)| &**presence);
+            global.roster.logins.arrived(connection, presence);
         }
         let weather = self.survival.join_weather();
         let (uuid, name) = (arrival.uuid, arrival.profile.name.clone());

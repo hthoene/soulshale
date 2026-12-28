@@ -21,6 +21,7 @@ use soulshale_world::entity::EntityId;
 
 use crate::mob::Kind;
 use crate::mob_kind::default_max_air;
+use crate::presence::{Presence, PushSide};
 use crate::state::Entities;
 
 /// Paper's saved key of [`PaperState::aware`].
@@ -51,6 +52,7 @@ impl Default for PaperState {
     fn default() -> Self {
         PaperState {
             collidable: true,
+            unpushed: false,
             exemptions: Vec::new(),
             aware: true,
             incendiary: None,
@@ -160,16 +162,24 @@ impl Entities {
         }
         let uuid = |e: EntityId| self.store.get(e).map_or(0, |e| e.uuid());
         let own = self.paper(id);
-        if own.is_some_and(|p| !p.collidable) {
+        if own.is_some_and(|p| !p.collidable || p.unpushed) {
             ids.clear();
             return;
         }
         let me = uuid(id);
         ids.retain(|&o| {
             let other = self.paper(o);
-            !(other.is_some_and(|p| !p.collidable || p.exemptions.contains(&me))
+            !(other.is_some_and(|p| !p.collidable || p.unpushed || p.exemptions.contains(&me))
                 || own.is_some_and(|p| p.exemptions.contains(&uuid(o))))
         });
+    }
+
+    /// Takes over what plugins said last about pushing the player `id`, whose `presence` it is.
+    pub fn read_pushing(&mut self, id: EntityId, presence: &Presence) {
+        let unpushed = !presence.pushed(PushSide::Server);
+        if unpushed != self.paper(id).is_some_and(|p| p.unpushed) {
+            self.change_paper(id, |p| p.unpushed = unpushed);
+        }
     }
 
     /// Changes the Paper state of a living entity, fireball or TNT (`false` when it is gone);

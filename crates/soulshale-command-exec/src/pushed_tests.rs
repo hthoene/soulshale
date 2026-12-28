@@ -183,7 +183,9 @@ impl Game {
                 );
             }
             13 => {
-                self.pushes.left(ALEX, true);
+                let pushed = self.pushes.pushed(ALEX);
+                self.pushes.left(ALEX);
+                (self.pushes).set((ALEX, "Alex"), &self.sink, None, || pushed);
                 self.receives = false;
                 self.flush();
                 self.give();
@@ -192,7 +194,7 @@ impl Game {
             14 | 15 if off => {
                 self.flush();
                 let board = &self.boards[self.shown].0;
-                (self.pushes).set((ALEX, "Alex"), &self.sink, Some(board), what == 15);
+                (self.pushes).set((ALEX, "Alex"), &self.sink, Some(board), || what == 15);
             }
             _ => {}
         }

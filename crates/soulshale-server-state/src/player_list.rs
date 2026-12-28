@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_game::player::{ChatInbox, ChatMessage, InfoEntry, LevelInfo, PacketSink};
-use soulshale_game::presence::may_see;
+use soulshale_game::presence::{Presence, may_see};
 use soulshale_protocol::chat::ChatTypeBound;
 use soulshale_protocol::packets::play::clientbound::{
     GameEvent, PlayerInfoUpdate, SetDefaultSpawnPosition, SetTime, SystemChat,
@@ -203,6 +203,28 @@ impl PlayerEntry {
             chat_type,
             max_pending,
         )
+    }
+}
+
+/// A player that a disabled plugin no longer keeps from being pushed
+/// ([`PlayerList::withdraw_pushing`]).
+pub struct PushedAgain {
+    /// The player's UUID.
+    pub player: Uuid,
+    /// Its name in teams.
+    pub name: String,
+    /// Its connection.
+    pub sink: Arc<dyn PacketSink>,
+    /// What the other plugins say.
+    pub presence: Arc<Presence>,
+}
+
+impl fmt::Debug for PushedAgain {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PushedAgain")
+            .field("player", &self.player)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -1044,6 +1066,28 @@ impl PlayerList {
             }
         }
         (tabs, viewers)
+    }
+
+    /// Takes back what the plugin with this number said against pushing players, also those of
+    /// `logins` that are back in their configuration. The players that are pushed again
+    /// somewhere.
+    pub fn withdraw_pushing(
+        &self,
+        plugin: u32,
+        logins: &crate::logins::Logins,
+    ) -> Vec<PushedAgain> {
+        let players = self.lock();
+        // Under the list's lock: a player on its way between the two is in one of them.
+        logins.withdraw_pushing(plugin);
+        (players.iter())
+            .filter(|p| p.presence.withdraw_pushing(plugin))
+            .map(|p| PushedAgain {
+                player: p.uuid,
+                name: p.name.clone(),
+                sink: Arc::clone(&p.sink),
+                presence: Arc::clone(&p.presence),
+            })
+            .collect()
     }
 
     /// Sends an encoded packet to every player except `except`.

@@ -23932,6 +23932,9 @@ struct SoulInterop {
 #define SOUL_PROP_OWNER 298u
 #define SOUL_PROP_LEASH_HOLDER 299u
 #define SOUL_PROP_PUSHED_ON_CLIENT 300u
+#define SOUL_PROP_PUSHED_ON_SERVER 301u
+#define SOUL_PROP_PUSHED_ON_CLIENT_NOW 302u
+#define SOUL_PROP_PUSHED_ON_SERVER_NOW 303u
 
 /**
  * Since 1.13. Why an experience orb was added (`prop::XP_ORB_REASON`; Paper's

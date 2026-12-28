@@ -329,10 +329,11 @@ impl ServerWorld {
             x_rot: body.x_rot,
             y_head_rot: body.y_rot,
         };
-        let id = self
-            .level
-            .entities
-            .spawn_player_as(network_id, uuid, body.pos, rotation, data);
+        let presence = Arc::clone(&data.connection.presence);
+        let entities = &mut self.level.entities;
+        let id = entities.spawn_player_as(network_id, uuid, body.pos, rotation, data);
+        // Plugins may have changed it on the way.
+        entities.read_pushing(id, &presence);
         if let Some(died) = died {
             self.hand_over_menus(global, from_world, died, id);
         }

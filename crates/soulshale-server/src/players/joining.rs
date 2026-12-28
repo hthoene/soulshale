@@ -21,6 +21,7 @@ use soulshale_game::player::{
     self, Actor, Body, ChatContext, ChunkView, Connection, EQUIPMENT_SLOTS, Handled, MoveContext,
     PacketSink, PlayContext, PlayerData, PlayerState, Swing, effective_view_distance,
 };
+use soulshale_game::presence::PushSide;
 use soulshale_game::stats::StatsCounter;
 use soulshale_game::survival::Survival;
 use soulshale_nbt::Tag;
@@ -143,8 +144,13 @@ impl WorldPlayers {
             data.connection.presence = presence;
         }
         data.connection.paper.transferred = arrival.transferred;
-        // Off since before a reconfiguration.
-        data.connection.paper.unpushed = !global.systems.game.pushes.pushed(arrival.uuid);
+        // Said before a reconfiguration.
+        let presence = Arc::clone(&data.connection.presence);
+        if !presence.pushed(PushSide::Client) {
+            let pushed = || presence.pushed(PushSide::Client);
+            let pushes = &global.systems.game.pushes;
+            pushes.set((arrival.uuid, &name), sink.as_ref(), None, pushed);
+        }
         let id = entities.spawn_player(
             &global.roster.network_ids,
             arrival.uuid,
@@ -156,6 +162,7 @@ impl WorldPlayers {
             },
             data,
         );
+        entities.read_pushing(id, &presence);
         entities.set_tags(id, tags);
         entities.set_persistent_data(id, persistent);
         entities.record_player_origin(id);

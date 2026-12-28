@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use soulshale_abi::client::client_limits;
 use soulshale_game::player::PacketSink;
+use soulshale_game::presence::{Presence, PushSide};
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_plugin_host::lockcheck::{CheckedMutex, CheckedMutexGuard};
 use soulshale_protocol::SharedPacket;
@@ -266,16 +267,18 @@ pub fn send_scoreboard(global: &dyn PluginFrame, sink: &dyn PacketSink, player: 
     soulshale_command_exec::scoreboard::send_all(&global.parts(), sink, player);
 }
 
-/// `PUSHED_ON_CLIENT` of an online player with this name in teams.
+/// What plugins say about pushing an online player on its client changed; `name`: in teams.
 pub fn set_pushed(
     global: &dyn PluginFrame,
     (player, name): (u128, &str),
     sink: &dyn PacketSink,
-    pushed: bool,
+    presence: &Presence,
 ) {
     boards::with_seen(global, player, true, |board| {
         let pushes = &global.parts().systems.game.pushes;
-        pushes.set((player, name), sink, board, pushed);
+        pushes.set((player, name), sink, board, || {
+            presence.pushed(PushSide::Client)
+        });
     });
 }
 
@@ -342,7 +345,7 @@ pub fn left(global: &dyn PluginFrame, player: u128, reconfigured: bool) {
     if !reconfigured {
         global.plugin().plugins.forget_entity_views(player);
     }
-    (global.parts().systems.game.pushes).left(player, reconfigured);
+    (global.parts().systems.game.pushes).left(player);
     let views = &global.plugin().client_views;
     if !views.used() {
         return;

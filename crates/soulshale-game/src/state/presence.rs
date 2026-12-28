@@ -81,6 +81,15 @@ pub struct Told {
     pub(crate) votes: Vec<(Option<u32>, bool)>,
 }
 
+/// Where a player is pushed away from other entities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PushSide {
+    /// By its world.
+    Server = 1,
+    /// By its own client.
+    Client = 2,
+}
+
 /// What a player's world last published of it ([`Presence::publish`]).
 #[derive(Debug, Default)]
 pub struct Presence {
@@ -94,6 +103,11 @@ pub struct Presence {
     pub(crate) told: std::sync::RwLock<soulshale_base::hash::FxHashMap<u128, Told>>,
     /// Whether `told` holds anything: what everybody asks first.
     pub(crate) has_told: std::sync::atomic::AtomicBool,
+    /// The number of each plugin that keeps the player from being pushed (`None`: the server
+    /// itself), and on which sides ([`PushSide`] bits).
+    pub(crate) pushing: Mutex<Vec<(Option<u32>, u8)>>,
+    /// The sides anybody in `pushing` names.
+    pub(crate) unpushed: std::sync::atomic::AtomicU8,
     pub(crate) item_use: std::sync::atomic::AtomicU8,
     /// The respawns of this login (`PlayerList.respawn` makes a new `ServerPlayer`).
     pub(crate) lives: std::sync::atomic::AtomicU32,
@@ -170,6 +184,10 @@ pub trait PlayersElsewhere: Send + Sync {
     fn find(&self, uuid: u128) -> Option<RemotePlayer>;
     /// The name of the player `uuid` when it is online in another world.
     fn name(&self, _uuid: u128) -> Option<String> {
+        None
+    }
+    /// The presence of the online player `uuid`, in this world or another.
+    fn presence(&self, _uuid: u128) -> Option<Arc<Presence>> {
         None
     }
     /// The server tick the world runs now (what [`Self::find`] reads is from before it).

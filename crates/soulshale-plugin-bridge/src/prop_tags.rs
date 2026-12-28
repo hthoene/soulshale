@@ -35,6 +35,9 @@ fn prop_tag(p: u32) -> u32 {
         | prop::READY_TO_SHEAR
         | prop::COLLIDABLE
         | prop::PUSHED_ON_CLIENT
+        | prop::PUSHED_ON_SERVER
+        | prop::PUSHED_ON_CLIENT_NOW
+        | prop::PUSHED_ON_SERVER_NOW
         | prop::AWARE
         | prop::MOB_PICKUP
         | prop::ARMOR_STAND_TICKS

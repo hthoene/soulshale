@@ -60,6 +60,12 @@ fn collidable_state_filters_pushes() {
     ents.retain_collidable(b, &mut of_b);
     ents.retain_collidable(c, &mut of_c);
     assert_eq!((of_b, of_c), (vec![a], vec![a]));
+    // A plugin's own say counts next to it, also while it collides.
+    assert!(ents.change_paper(a, |p| p.unpushed = true));
+    let (mut of_a, mut of_b) = (vec![b, c], vec![a]);
+    ents.retain_collidable(a, &mut of_a);
+    ents.retain_collidable(b, &mut of_b);
+    assert_eq!((of_a, of_b), (vec![], vec![]));
 }
 
 /// An unaware mob (`Mob.setAware(false)`, saved as Paper's `Bukkit.Aware`) runs no goals but

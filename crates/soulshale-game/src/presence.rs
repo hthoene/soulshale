@@ -13,8 +13,8 @@ use soulshale_base::Vec3;
 use soulshale_protocol::packets::play::serverbound::Hand;
 
 pub use crate::state::presence::{
-    Elsewhere, PLAYER_PROPS, PlayerValues, PlayersElsewhere, Presence, RemotePlayer, SentTag, Told,
-    life,
+    Elsewhere, PLAYER_PROPS, PlayerValues, PlayersElsewhere, Presence, PushSide, RemotePlayer,
+    SentTag, Told, life,
 };
 
 pub use soulshale_world::tracking::may_see;
@@ -153,6 +153,60 @@ impl Presence {
         });
         self.has_told.store(!told.is_empty(), Ordering::Release);
         changed
+    }
+
+    /// Whether no plugin keeps the player from being pushed on `side`.
+    #[inline]
+    pub fn pushed(&self, side: PushSide) -> bool {
+        self.unpushed.load(Ordering::Acquire) & side as u8 == 0
+    }
+
+    /// Whether `plugin` (its number, `None` for the server itself) has nothing against pushing
+    /// the player on `side`.
+    pub fn says_pushed(&self, side: PushSide, plugin: Option<u32>) -> bool {
+        let says = self.pushing.lock().unwrap_or_else(PoisonError::into_inner);
+        !says.iter().any(|s| s.0 == plugin && s.1 & side as u8 != 0)
+    }
+
+    /// The say of `plugin`: the player is not pushed on `side`, or (`pushed`) it takes that back.
+    pub fn say_pushed(&self, side: PushSide, plugin: Option<u32>, pushed: bool) {
+        self.change_pushing(|says| {
+            if !says.iter().any(|s| s.0 == plugin) {
+                says.push((plugin, 0));
+            }
+            for (_, sides) in says.iter_mut().filter(|s| s.0 == plugin) {
+                *sides = if pushed {
+                    *sides & !(side as u8)
+                } else {
+                    *sides | side as u8
+                };
+            }
+        });
+    }
+
+    /// Takes back what `plugin` said against pushing the player; whether it is pushed again on
+    /// a side.
+    pub fn withdraw_pushing(&self, plugin: u32) -> bool {
+        self.unpushed.load(Ordering::Acquire) != 0
+            && self.change_pushing(|says| says.retain(|s| s.0 != Some(plugin)))
+    }
+
+    /// The player came back from its configuration, before which it was `old`: what plugins said
+    /// about pushing it stays.
+    pub fn keep_pushing(&self, old: &Presence) {
+        let says = (old.pushing.lock().unwrap_or_else(PoisonError::into_inner)).clone();
+        if !says.is_empty() {
+            self.change_pushing(|new| *new = says);
+        }
+    }
+
+    /// Whether `change` made a difference to the result.
+    fn change_pushing(&self, change: impl FnOnce(&mut Vec<(Option<u32>, u8)>)) -> bool {
+        let mut says = self.pushing.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut says);
+        says.retain(|s| s.1 != 0);
+        let sides = says.iter().fold(0, |all, s| all | s.1);
+        self.unpushed.swap(sides, Ordering::AcqRel) != sides
     }
 
     /// Everything plugins told this player ([`Presence::told`]).
@@ -321,6 +375,11 @@ impl Elsewhere {
         self.0.as_ref()?.values(uuid)
     }
 
+    /// [`PlayersElsewhere::presence`].
+    pub fn presence(&self, uuid: u128) -> Option<Arc<Presence>> {
+        self.0.as_ref()?.presence(uuid)
+    }
+
     /// The name of the player `uuid` online in another world.
     pub fn name(&self, uuid: u128) -> Option<String> {
         self.0.as_ref()?.name(uuid)
@@ -411,6 +470,37 @@ mod tests {
         assert_eq!(p.told(7), Some(true));
         assert_eq!(p.withdraw(1).len(), 2);
         assert!(!p.has_told());
+    }
+
+    /// Not pushed while one plugin says so, whichever says or takes back first; a plugin that is
+    /// turned off takes back only its own say, on both sides.
+    #[test]
+    fn each_plugin_takes_back_only_its_own_say_against_pushing() {
+        use PushSide::{Client, Server};
+        for (first, last) in [(0, 1), (1, 0)] {
+            for side in [Server, Client] {
+                let p = Presence::default();
+                p.say_pushed(side, Some(0), false);
+                p.say_pushed(side, Some(1), false);
+                p.say_pushed(side, Some(first), true);
+                assert!(!p.pushed(side), "{last} still says so");
+                assert!(p.says_pushed(side, Some(first)) && !p.says_pushed(side, Some(last)));
+                p.say_pushed(side, Some(last), true);
+                assert!(p.pushed(side) && p.pushing.lock().unwrap().is_empty());
+            }
+        }
+        let p = Presence::default();
+        p.say_pushed(Server, Some(0), false);
+        p.say_pushed(Client, Some(0), false);
+        p.say_pushed(Client, Some(1), false);
+        assert!(p.withdraw_pushing(0));
+        assert!(p.pushed(Server) && !p.pushed(Client));
+        assert!(!p.withdraw_pushing(0));
+        // Through a configuration.
+        let back = Presence::default();
+        back.keep_pushing(&p);
+        assert!(!back.says_pushed(Client, Some(1)) && !back.pushed(Client));
+        assert!(back.withdraw_pushing(1) && back.pushed(Client));
     }
 
     /// Tags a command of another world sent count for it at once and until they are applied, also

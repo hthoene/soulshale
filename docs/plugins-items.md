@@ -333,20 +333,24 @@ In the Rust SDK these are methods of `PlayerView` ([Client views](plugins-packet
   lasts until the player respawns or changes its world, or until `/setworldspawn`. Set it again
   after the player arrived (`PLAYER_RESPAWN`, `PLAYER_CHANGE_WORLD`). In another world than the
   target's the compass spins.
-- `COLLIDABLE` = 0 (`set_collidable`) works on the server's side only, as on Paper: a
-  player's client still moves its own player away from others, unless the collision rule of one of the
-  two teams forbids it (`/team modify <team> collisionRule never`).
-- `PUSHED_ON_CLIENT` = 0 (`set_pushed_on_client`, since `soulshale.entities` 1.39) stops that for one
-  player: their own client no longer moves them away from others. Set both properties for a player
-  whom nobody should push. No team changes for it: names, colours, name tags, the player list, `/team`
-  and what other plugins read stay as they are.
-  - A client moves only its own player. So somebody who does not have the property still moves away
-    from this player. In an area where nobody should push anybody, set it for everybody there.
-  - It is one state for all plugins and is not saved. It stays through deaths and world changes, and
-    also when your plugin is disabled, until the player leaves the server. Set it back to 1 when you no
-    longer need it.
+- `PUSHED_ON_SERVER` = 0 (`set_pushed_on_server`) and `PUSHED_ON_CLIENT` = 0
+  (`set_pushed_on_client`, both since `soulshale.entities` 1.39) keep a player from being pushed. The
+  server and the player's own client both push, so set both for a player whom nobody should push. No
+  team changes for it: names, colours, name tags, the player list, `/team` and what other plugins read
+  stay as they are.
+  - Every plugin has its own say. The player is pushed only while no plugin says 0, and 1 takes back
+    only your own 0. Reading them gives your own say; `PUSHED_ON_SERVER_NOW` and
+    `PUSHED_ON_CLIENT_NOW` (`pushed_on_server_now`, `pushed_on_client_now`) give the result of all.
+  - Your say stays through deaths and world changes. It ends when the player leaves the server and when
+    your plugin is turned off or reloaded: set it again for the players who are online when it starts.
+  - A client moves only its own player. So somebody without `PUSHED_ON_CLIENT` = 0 still moves away from
+    this player. In an area where nobody should push anybody, set it for everybody there.
   - If a plugin puts the player into a team with a packet of its own (`SET_PLAYER_TEAM`), the
     collision rule in that packet counts.
+- `COLLIDABLE` = 0 (`set_collidable`) is Bukkit's `setCollidable`, for all living entities, and works on
+  the server's side only, as on Paper. It is one state for all plugins: the last call wins, and it stays
+  when your plugin is turned off. For players, use `PUSHED_ON_SERVER` instead. The server pushes a
+  player only if neither forbids it.
 - `cooldown` and `set_cooldown` read and set item cooldowns by group (the `use_cooldown`
   group or the item id, e.g. `minecraft:ender_pearl`).
 - `open_book` opens a book's screen without touching the player's items; `open_sign` opens
