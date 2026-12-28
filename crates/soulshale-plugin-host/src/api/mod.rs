@@ -794,12 +794,7 @@ pub(crate) fn write_or_queue<R>(
     queue: impl FnOnce(&write_behind::keep::CallArgs, &dyn World) -> Result<(R, write_behind::Queued)>,
     out: impl FnOnce(R) -> Result<()>,
 ) -> Result<()> {
-    with_context(raw, |ctx| {
-        ctx.plugin
-            .writes
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        on_owner_or_queue(ctx, &subject, f, queue).and_then(out)
-    })
+    route::count_write_or_queue(raw, &subject, f, queue).and_then(out)
 }
 
 /// Runs a `[write]` function on the world that owns `subject`, counted as a `[write]` call of
