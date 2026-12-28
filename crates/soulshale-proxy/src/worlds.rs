@@ -9,6 +9,7 @@
 
 mod command;
 mod delete;
+mod folder;
 mod limit;
 mod saver;
 mod store;
@@ -47,9 +48,13 @@ pub(crate) struct Target {
     pub(crate) settings: Arc<OnDemand>,
 }
 
-/// The folder of a new world, made once by the first connection that needs it: `true` once
-/// it is there.
-type Making = Arc<tokio::sync::OnceCell<bool>>;
+/// The folder of a new world, made once by the first connection that needs it: `Ok` once it is
+/// there, else why it is not, for the player.
+type Making = Arc<tokio::sync::OnceCell<Result<(), &'static str>>>;
+
+const NOT_CREATED: &str = "the world could not be created, please try again later";
+const NO_SPACE: &str = "the world could not be created: the server has too little disk space. \
+                        Please tell an admin";
 
 /// A world's state in memory besides what is saved.
 #[derive(Debug, Clone, Copy)]
@@ -128,6 +133,7 @@ impl Worlds {
         let folder = dir.join(&settings.folder);
         std::fs::create_dir_all(&folder)
             .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+        folder::remove_unfinished(&folder);
         let file = folder.join("worlds.json");
         let (mut worlds, changes) = store::load(&file)?;
         let bound = store::bind_names(&mut worlds);
@@ -443,9 +449,9 @@ impl Worlds {
             .get_or_init(|| {
                 let (template, dir) = (self.template(), self.world_dir(owner));
                 async move {
-                    tokio::task::spawn_blocking(move || make_folder(template.as_deref(), &dir))
+                    tokio::task::spawn_blocking(move || folder::make(template.as_deref(), &dir))
                         .await
-                        .unwrap_or(false)
+                        .unwrap_or(Err(NOT_CREATED))
                 }
             })
             .await;
@@ -455,17 +461,17 @@ impl Worlds {
             .making
             .get(&owner)
             .is_some_and(|m| Arc::ptr_eq(m, &making));
-        if made {
+        let Err(why) = made else {
             if current {
                 state.making.remove(&owner);
             }
             return Ok(());
-        }
+        };
         if current {
             // The next connection tries again.
             state.making.insert(owner, Making::default());
         }
-        Err("the world could not be created, please try again later".to_owned())
+        Err(why.to_owned())
     }
 
     /// Every few seconds: players on a world who are neither its owner nor invited (any
@@ -531,25 +537,6 @@ fn port_free(host: &str, port: u16) -> bool {
     }
 }
 
-/// Makes a new world's folder from `template` (or empty); a folder that is already there is
-/// kept. `false` if it failed (a half-copied folder is removed).
-fn make_folder(template: Option<&Path>, dir: &Path) -> bool {
-    if dir.exists() {
-        return true;
-    }
-    let made = match template {
-        Some(t) => copy_tree(t, dir),
-        None => std::fs::create_dir_all(dir),
-    };
-    if let Err(e) = made {
-        log::warn!("Cannot create the world folder {}: {e}", dir.display());
-        // A half-copied folder would be taken as the world next time.
-        let _ = std::fs::remove_dir_all(dir);
-        return false;
-    }
-    true
-}
-
 /// Deletes a world's folder: renamed first, so what a failed removal leaves behind is never
 /// taken as the next world of the same owner. `false` if the folder is still in place.
 fn discard(dir: &Path) -> bool {
@@ -570,28 +557,6 @@ fn discard(dir: &Path) -> bool {
         log::warn!("Cannot delete {} completely: {e}", trash.display());
     }
     true
-}
-
-/// Copies the template folder into a new world's folder; symbolic links stay links (a shared
-/// data cache, for example).
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let target = to.join(entry.file_name());
-        if kind.is_symlink() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &target)?;
-            #[cfg(not(unix))]
-            std::fs::copy(entry.path(), &target)?;
-        } else if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

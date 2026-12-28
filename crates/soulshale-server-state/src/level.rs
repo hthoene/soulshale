@@ -50,9 +50,14 @@ pub struct LevelSetup {
     pub values: ValuesSetup,
 }
 
-/// What the server needs of a dimension type beyond the world's height and sky light.
+/// What the server needs of a dimension type, read once when its dimension is registered: a
+/// reload of the data packs keeps the dimension types, as in Vanilla.
 #[derive(Clone, Copy, Debug)]
 pub struct DimensionFacts {
+    /// `min_y`: the lowest block Y.
+    pub min_y: i32,
+    /// `height`: the blocks from [`Self::min_y`] up.
+    pub height: u32,
     /// `coordinate_scale`: nether portals scale positions by the ratio of two of these.
     pub coordinate_scale: f64,
     /// `logical_height`: exit portals are built below it.
@@ -469,14 +474,6 @@ impl LevelState {
     /// `setRespawnData`.
     pub fn set_spawn(&self, spawn: Spawn) {
         lock(&self.level_data).spawn = Some(spawn);
-    }
-
-    /// `getDataConfiguration().dataPacks().getDisabled()`.
-    pub fn disabled_packs(&self) -> Vec<String> {
-        lock(&self.level_data)
-            .data_packs()
-            .map(|(_, disabled)| disabled)
-            .unwrap_or_default()
     }
 
     /// `getDataConfiguration().dataPacks()`; `None` before it is set.

@@ -605,6 +605,12 @@ macro_rules! shim {
             $crate::api::generate::shim!(@call [<dyn $crate::api::WorldRead as WorldsRead>::locate_biome] (world) $out ($world, $search) $ret)
         })
     };
+    (@owner [$g:ident WorldsRead $w:ident $h:ident] [read ($s:ident)] $first:ident $out:ident states_at ($world:ident,$positions:ident,$states:ident) [] $types:tt) => {
+        $crate::api::read($first, $crate::api::Subject::from($s), |world| {
+            <dyn $crate::api::WorldRead as WorldsRead>::states_at(world, $world, $positions, &mut *$states)?;
+            $crate::api::write_behind::overlay::patch_states(world, $world, $positions, $states)
+        })
+    };
     // So does a structure search that marks nothing.
     (@owner [$g:ident $r:ident WorldsWrite $h:ident] [write ($s:ident)] $first:ident $out:ident locate_structure ($world:ident,$from:ident,$structure:ident,$radius:ident,$skip_known:ident) $ret:tt $types:tt) => {
         $crate::api::worlds::locate_structure_beside($first, $world, $from, $structure, $radius, $skip_known)

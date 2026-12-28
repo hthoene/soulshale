@@ -441,6 +441,14 @@ impl EventKind for BlockExp {
 ///  Handlers write its blocks, block entities and entities at once: the
 ///  place to furnish a chunk that was generated now, as a task they schedule may run after
 ///  the chunk has unloaded again.
+///
+///  With `generated`, which comes once for a chunk, all chunks around it have placed
+///  their features: none writes into it any more. This is where a plugin corrects what
+///  features of neighbours put over the blocks of its populator
+///  (`gen_stage::AFTER_FEATURES`), biomes
+///  included. One exception, as in Vanilla: after a kill, a chunk beside it that was not
+///  on disk yet generates again and can still place ores in its stone. No chunk of an
+///  area (`worldgen.area_open`) fires it.
 #[derive(Debug)]
 pub enum ChunkLoad {}
 
@@ -1045,4 +1053,33 @@ pub enum ReportFinish {}
 impl EventKind for ReportFinish {
     const KIND: u32 = abi::events::event::REPORT_FINISH;
     type Event<'a> = ReportEvent<'a>;
+}
+
+///  Since 1.104. A reload of the data packs ended
+///  (`ReloadFinishEvent`), whoever started it:
+///  after `RESOURCES_RELOADED` when the new data is in use, alone when the reload
+///  failed. Not cancellable. Runs on the global owner.
+#[derive(Debug)]
+pub enum ResourcesReloadFinish {}
+
+impl EventKind for ResourcesReloadFinish {
+    const KIND: u32 = abi::events::event::RESOURCES_RELOAD_FINISH;
+    type Event<'a> = ReloadFinishEvent<'a>;
+}
+
+///  Since 1.106. Payments with a number are on disk
+///  (`PaymentsSavedEvent`): the economy that keeps
+///  them said so with
+///  `Services::economy_payments_saved`.
+///  Not cancellable. Every plugin gets it, also for the payments of others, so look for
+///  your own numbers. Everything an economy told since the last tick comes as one event.
+///  Runs on the global owner between the ticks. None at the server's stop, and none from
+///  an economy that does not tell: ask `services.economy_payment` at the start for the
+///  payments you still wait for.
+#[derive(Debug)]
+pub enum EconomyPaymentsSaved {}
+
+impl EventKind for EconomyPaymentsSaved {
+    const KIND: u32 = abi::events::event::ECONOMY_PAYMENTS_SAVED;
+    type Event<'a> = PaymentsSavedEvent<'a>;
 }

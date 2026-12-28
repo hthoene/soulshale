@@ -9,7 +9,7 @@ use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, NO_PLACE, from_location};
 use super::later::{BlockDrops, SignLines};
-use super::text::{json_numbers, positions, positions_text};
+use super::text::json_numbers;
 use crate::events::bus::{Handlers, record};
 use crate::events::{GameEvent, NewText, PlannedBlocks, TextSlot};
 
@@ -71,7 +71,7 @@ pub(crate) fn fire(
     let handled = match e.kind >> 8 {
         1 => player(e, text, c, conv, h),
         // Entities, projectiles and vehicles.
-        2..=4 => entity(e, text, c, conv, h),
+        2..=4 => entity(e, c, conv, h),
         5 => block(e, text, c, conv, h),
         6 => inventory(e, text, c, conv, h),
         7 => world(e, c, conv, h),
@@ -323,13 +323,7 @@ fn player_more(
     true
 }
 
-fn entity(
-    e: &mut GameEvent<'_>,
-    text: &mut TextSlot,
-    c: &mut bool,
-    conv: &mut Conv,
-    h: Handlers<'_>,
-) -> bool {
+fn entity(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) -> bool {
     use soulshale_abi::events::event as k;
     let (entity, kind) = (u(e.entity), Conv::key(e.entity_type));
     match e.kind {
@@ -385,7 +379,7 @@ fn entity(
                 }
             );
         }
-        k::ENTITY_EXPLODE => explode(e, text, c, conv, h),
+        k::ENTITY_EXPLODE => explode(e, c, conv, h),
         k::EXPLOSION_BLOCKS => explosion_blocks(e, c, conv, h),
         k::ENTITY_PICKUP_ITEM => {
             let item = Conv::item(e.item);
@@ -573,17 +567,12 @@ fn entity_more(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers
     true
 }
 
-/// `ENTITY_EXPLODE`: the blocks as a list with a keep flag each; a cleared flag is read back into
-/// the generic record's block list.
-fn explode(
-    e: &mut GameEvent<'_>,
-    text: &mut TextSlot,
-    c: &mut bool,
-    conv: &mut Conv,
-    h: Handlers<'_>,
-) {
-    let blocks = positions(e.text);
-    let mut destroy = vec![1u8; blocks.len()];
+/// `ENTITY_EXPLODE`: the blocks as a list with a byte each (`EXPLOSION_BLOCKS` has a
+/// [`Bool`](soulshale_abi::Bool)), which come back as the list's flags.
+fn explode(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) {
+    let mut none = PlannedBlocks::default();
+    let planned = e.blocks.as_deref_mut().unwrap_or(&mut none);
+    let mut destroy = vec![1u8; planned.blocks.len()];
     let (world, source_state) = (conv.world(e.world), conv.state_or(e.block_state, e.state));
     #[allow(clippy::cast_possible_truncation, reason = "an explosion radius")]
     let radius = e.amount as f32;
@@ -599,7 +588,7 @@ fn explode(
             center: v3(e.to.pos),
             radius,
             flags: e.flags,
-            blocks: Items::new(&blocks),
+            blocks: Items::new(&planned.blocks),
             destroy: ItemsMut {
                 ptr: destroy.as_mut_ptr(),
                 len: destroy.len()
@@ -608,14 +597,10 @@ fn explode(
     );
     e.amount = f64::from(r.radius);
     e.flags = r.flags;
-    if destroy.contains(&0) {
-        let kept = blocks
-            .iter()
-            .zip(&destroy)
-            .filter(|&(_, &d)| d != 0)
-            .map(|(b, _)| *b);
-        text.set(NewText::Plain(positions_text(kept)));
+    for (keep, destroy) in planned.keep.iter_mut().zip(&destroy) {
+        *keep = u32::from(*destroy);
     }
+    note_left_out(planned);
 }
 
 /// `EXPLOSION_BLOCKS`: the blocks with a flag each, which come back in the list itself.
@@ -647,7 +632,11 @@ fn explosion_blocks(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Han
         }
     );
     e.amount = f64::from(r.drop_chance);
-    // The list is outside the record: a change in it counts as the record's change.
+    note_left_out(planned);
+}
+
+/// Counts a block a handler left out as a change of the event: the list is outside its record.
+pub(super) fn note_left_out(planned: &PlannedBlocks) {
     if planned.keep.contains(&0) {
         crate::events::bus::note_out_write();
     }
@@ -860,7 +849,8 @@ fn block_more(
             );
         }
         k::BLOCK_PISTON => {
-            let (state, all) = (conv.state_or(e.block_state, e.state), positions(e.text));
+            let state = conv.state_or(e.block_state, e.state);
+            let all = e.blocks.as_deref().map_or(&[][..], |b| &b.blocks);
             // The game lists the moved blocks first, `extra` of them, then the broken ones.
             let (moved, broken) =
                 all.split_at(usize::try_from(e.extra).unwrap_or(0).min(all.len()));
@@ -997,7 +987,8 @@ fn world(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) 
             e.value = r.ticks;
         }
         k::PORTAL_CREATE => {
-            let (blocks, states) = super::text::blocks_with_states(e.text);
+            let none = PlannedBlocks::default();
+            let planned = e.blocks.as_deref().unwrap_or(&none);
             record!(
                 h,
                 c,
@@ -1006,8 +997,8 @@ fn world(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) 
                     world,
                     pos: pos(e.pos),
                     entity: u(e.entity),
-                    blocks: Items::new(&blocks),
-                    states: Items::new(&states),
+                    blocks: Items::new(&planned.blocks),
+                    states: Items::new(&planned.states),
                     kind: e.cause
                 }
             );

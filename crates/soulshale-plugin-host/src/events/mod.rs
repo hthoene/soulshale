@@ -16,6 +16,8 @@ use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
 mod chat;
+#[cfg(test)]
+mod chat_tests;
 pub(crate) mod edits;
 mod exit_portal;
 pub(crate) mod failure;
@@ -32,7 +34,7 @@ pub(crate) mod server_events;
 pub use bus::BatchTaker;
 use bus::record;
 pub(crate) use bus::{Events, Slot};
-pub use chat::{ChatLine, ChatRenderer, ChatSignature};
+pub use chat::{ChatLine, ChatPieces, ChatRenderer, ChatSignature};
 pub use edits::{EditSource, EditedChunk};
 pub use game::{GameEvent, PlannedBlocks};
 pub use packs::{ConfiguringPlayer, OfferedPack, check_resource_pack};
@@ -390,6 +392,12 @@ impl PluginHost {
         } else {
             std::ptr::null()
         };
+        let pieces = chat::PiecesSlot::new();
+        let pieces_out = if kind == event::PLAYER_CHAT {
+            pieces.out()
+        } else {
+            std::ptr::null()
+        };
         let mut unlogged = false;
         let cancelled = self.inner.fire_kind_in(
             kind,
@@ -412,6 +420,7 @@ impl PluginHost {
                         timestamp: signature.timestamp,
                         salt: signature.salt,
                         unlogged: 0,
+                        pieces_out,
                     },
                     later | r,
                     _ | {
@@ -443,6 +452,7 @@ impl PluginHost {
             recipients,
             renderer: renderer.take(),
             unlogged,
+            pieces: pieces.take(),
         }
     }
 
@@ -611,6 +621,7 @@ impl PluginHost {
                             .and_then(|(_, state)| state)
                             .map_or(abi::block_state::NONE, u32::from),
                         direct_kind: by.direct_kind.map_or(abi::key::NONE, Conv::key),
+                        origin: by.origin,
                     }
                 );
                 amount.set(r.amount);
@@ -732,6 +743,8 @@ pub struct DamagedBy {
     pub direct_kind: Option<&'static str>,
     /// The block that hurts and its state, `None` when unknown.
     pub block: Option<([i32; 3], Option<u16>)>,
+    /// What its type does not tell ([`damage_origin`](soulshale_abi::events::damage_origin)).
+    pub origin: u32,
 }
 
 /// How a player places a block (`BLOCK_PLACE`).
@@ -888,6 +901,8 @@ pub struct TextDecision {
     pub renderer: Option<ChatRenderer>,
     /// Chat only: the server leaves the message out of its log.
     pub unlogged: bool,
+    /// Chat only: what stands around the line.
+    pub pieces: ChatPieces,
 }
 
 /// What the plugins decided about a login.

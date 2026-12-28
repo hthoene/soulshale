@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use soulshale_abi::server::report_kind;
 use soulshale_abi::{Status, status};
+use soulshale_command_exec::pack_problems::PackProblem;
+use soulshale_command_exec::packs::PackChange;
 use soulshale_game::boss_bar::BossBar;
 use soulshale_game::level::{Level, VoidDamage};
 use soulshale_plugin_bridge::{
-    GlobalTask, MobPorts, PluginFrame, PluginLevel, PluginParts, PluginPorts, PluginTask,
-    PluginTickets,
+    GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
+    PluginPorts, PluginTask, PluginTickets,
 };
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime};
@@ -179,7 +181,14 @@ impl PluginFrame for Frame {
         let saved = crate::worlds::saved_world(&folder.path, &key, spec.environment)
             .map_err(|e| refused(&e))?;
         let kind = match &saved {
-            Some(saved) => saved.kind.clone(),
+            Some(saved) => {
+                let biomes = crate::world_setup::biome_names(
+                    global.systems.packs.loaded().map(|packs| &**packs),
+                );
+                crate::world_setup::pattern::of_saved(&folder.path, (&key, &saved.files), &biomes)
+                    .map_err(|e| refused(&e))?;
+                saved.kind.clone()
+            }
             None if !create => {
                 return Err(Error::not_found(format!("there is no world {}", spec.name)));
             }
@@ -239,6 +248,7 @@ impl PluginFrame for Frame {
         &self,
         world: WorldId,
         name: &str,
+        limit: u64,
         dir: &Path,
         level_name: &str,
     ) -> ApiResult<()> {
@@ -263,12 +273,14 @@ impl PluginFrame for Frame {
             return Err(denied("a backup is running, try again later".into()));
         }
         crate::worlds::refuse_fixed(dims, level_name, name, &target.key)?;
-        let claim = dims.begin_copy(&target.key).map_err(denied)?;
+        let source = dims.name_or_overworld(world);
+        let claim = dims.begin_copy(source, &target.key).map_err(denied)?;
         target.check_free(dir)?;
         let request = crate::server::backup::snapshot::Request {
             world,
             generation: dims.generation(world),
             target,
+            limit,
             claim,
         };
         if self.on_server(move |server| server.snapshot_world(request)) {
@@ -276,6 +288,11 @@ impl PluginFrame for Frame {
         } else {
             Err(Error::wrong_phase())
         }
+    }
+
+    fn snapshot_progress(&self, name: &str) -> Option<(u64, u64)> {
+        let key = crate::worlds::dimension_key(name).ok()?;
+        self.global.world.dimensions.copy_progress(&key)
     }
 
     fn move_world(
@@ -461,6 +478,20 @@ impl PluginFrame for Frame {
         let kind = crate::profiler::Kind::Lag;
         crate::commands::start_measuring(&self.global, source, kind, seconds)
             .ok_or_else(|| Error::new(status::LIMIT, "a measurement is running already"))
+    }
+
+    fn change_packs(&self, change: PackChange<'_>) -> ApiResult<u64> {
+        self.handle.get().ok_or_else(Error::wrong_phase)?;
+        crate::packs::reload_changed(&self.shared(), change)
+            .map_err(|e| crate::packs::check::refused(&e))
+    }
+
+    fn check_packs(&self, packs: PackSelection<'_>) -> ApiResult<Vec<PackProblem>> {
+        crate::packs::check::check(&self.shared(), packs)
+    }
+
+    fn begin_check_packs(&self, packs: PackSelection<'_>, reply: PackProblems) -> ApiResult<()> {
+        crate::packs::check::begin(&self.shared(), packs, reply)
     }
 
     fn report(&self, kind: u32) -> ApiResult<String> {

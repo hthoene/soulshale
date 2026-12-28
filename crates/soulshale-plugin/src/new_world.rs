@@ -74,8 +74,10 @@ impl<'a> NewWorld<'a> {
 
     /// The settings of its generator as JSON ([`WorldCreate::generator_settings`]): the layers
     /// and the biome of a `flat` world in the form of Vanilla's `generator-settings`, the biome
-    /// of a `single_biome_surface` one. A mistake in them is an error with its reason, and no
-    /// world is created. Since `soulshale.worlds` 1.28; older servers ignore it.
+    /// of a `single_biome_surface` one, the repeating columns of a `pattern` one (since
+    /// `soulshale.worlds` 1.37; older servers answer `INVALID_ARGUMENT`). A mistake in them is an error with its reason, and no
+    /// world is created. Since `soulshale.worlds` 1.28; in a WebAssembly plugin older servers
+    /// ignore it.
     ///
     /// ```no_run
     /// # use soulshale_plugin::{NewWorld, prelude::*};
@@ -118,7 +120,7 @@ impl<'a> NewWorld<'a> {
     }
 
     /// The pitch at the spawn point of [`Self::spawn`]: -90 looks up, 90 down. Since
-    /// `soulshale.worlds` 1.34; older servers ignore it and look straight ahead.
+    /// `soulshale.worlds` 1.34; in a WebAssembly plugin older servers ignore it and look straight ahead.
     ///
     /// ```no_run
     /// # use soulshale_plugin::{NewWorld, prelude::*};
@@ -133,7 +135,7 @@ impl<'a> NewWorld<'a> {
     }
 
     /// A new world gets a bonus chest near the spawn it searches (none with [`Self::spawn`]).
-    /// Since `soulshale.worlds` 1.25; older servers ignore it.
+    /// Since `soulshale.worlds` 1.25; in a WebAssembly plugin older servers ignore it.
     #[must_use]
     pub const fn bonus_chest(mut self) -> NewWorld<'a> {
         self.flags |= world_create_flag::BONUS_CHEST;
@@ -143,8 +145,8 @@ impl<'a> NewWorld<'a> {
     /// [`Self::generator`], a plugin's, takes an existing world that is not loaded over from the
     /// generator `from`, as the world stores it ([`WorldCreate::replaces`]): `bukkit:<Plugin>[:<id>]`,
     /// `plugin:<name>[:<id>]`, or `server` for the server's own. An empty `from` replaces only a
-    /// generator that is missing. Since `soulshale.worlds` 1.32; older servers ignore it, and the
-    /// world keeps its generator.
+    /// generator that is missing. Since `soulshale.worlds` 1.32; in a WebAssembly plugin
+    /// older servers ignore it, and the world keeps its generator.
     ///
     /// ```no_run
     /// # use soulshale_plugin::{NewWorld, prelude::*};

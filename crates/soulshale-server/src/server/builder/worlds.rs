@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::world_setup::pattern;
 
 /// The slots and shared parts the [`crate::worlds::WorldFactory`] is made of, and what the
 /// worlds of the start are built with besides it.
@@ -103,8 +104,18 @@ pub(super) fn create_worlds(
         if worlds.is_empty() {
             plugin_overworld = crate::generator_choice::is_plugin(&generator);
         }
+        let world_dir = env.layout.dimension_dir(dir, level_name, dimension);
+        let pattern = pattern::is_record(&generator)
+            .then(|| {
+                pattern::load(
+                    &world_dir,
+                    &crate::world_setup::biome_names(packs.as_deref()),
+                )
+            })
+            .transpose()
+            .map_err(|e| StartError::Io(format!("{dimension}: {e}")))?;
         let place = crate::worlds::WorldPlace {
-            dir: env.layout.dimension_dir(dir, level_name, dimension),
+            dir: world_dir,
             root: dir.join(level_name),
             seed: world_gen.seed_of(dimension),
             format: world_format,
@@ -114,6 +125,7 @@ pub(super) fn create_worlds(
             generator,
             keep_without_generator: spawn_known && !dimension.starts_with("minecraft:"),
             ahead: None,
+            pattern,
         };
         worlds.push(factory.build(
             global,

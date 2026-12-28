@@ -1,0 +1,111 @@
+{
+  "description": "A player falls through two blocks of lava onto the ground: the lava halves the fall once per move, not in the tick as well.",
+  "tier": "fast",
+  "time": 1000,
+  "difficulty": "hard",
+  "region": [
+    [
+      0,
+      -62,
+      0
+    ],
+    [
+      15,
+      -36,
+      15
+    ]
+  ],
+  "ticks": 59,
+  "setup": [
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -62,
+        8
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "place",
+      "pos": [
+        10,
+        -61,
+        8
+      ],
+      "block": "minecraft:lava"
+    }
+  ],
+  "entities": [
+    {
+      "name": "p",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        12.5,
+        -44.0,
+        9.5
+      ],
+      "rot": [
+        45.0,
+        0.0
+      ],
+      "inventory": [
+        [
+          0,
+          "minecraft:lava_bucket",
+          1
+        ],
+        [
+          1,
+          "minecraft:sand",
+          16
+        ],
+        [
+          15,
+          "minecraft:bow",
+          1
+        ],
+        [
+          18,
+          "minecraft:flint_and_steel",
+          1
+        ]
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 54,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4024c5b7ea3696f2c04c00343e62be04401e1a6718741fae00",
+      "what": "MovePlayerPos { x: 10.386168784297727, y: -56.001594351018895, z: 7.52578390320552, flags: MoveFlags { on_ground: false, horizontal_collision: false } }"
+    },
+    {
+      "tick": 55,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4024c2141cb2c6b6c04ca02617746d9f401edf797427f12900",
+      "what": "MovePlayerPos { x: 10.379059693167942, y: -57.25116246399852, z: 7.718236746728771, flags: MoveFlags { on_ground: false, horizontal_collision: false } }"
+    },
+    {
+      "tick": 58,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4024bc7fa88e5698c04ea874e4b251114020a847b0caf9ba00",
+      "what": "MovePlayerPos { x: 10.368161456465984, y: -61.316067301815686, z: 8.328671955849916, flags: MoveFlags { on_ground: false, horizontal_collision: false } }"
+    },
+    {
+      "tick": 59,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4024bc0fcba5ab54c04f0000000000004020ddef258fc2d201",
+      "what": "MovePlayerPos { x: 10.367308010075853, y: -62.0, z: 8.433465169714882, flags: MoveFlags { on_ground: true, horizontal_collision: false } }"
+    }
+  ]
+}

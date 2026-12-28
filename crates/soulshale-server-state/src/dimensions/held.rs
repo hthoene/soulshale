@@ -1,7 +1,10 @@
 //! Who holds the key of a world: while it is opened, deleted, moved or copied to, nobody else does
 //! what would get in the way.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
+
+use soulshale_storage::world_copy::Progress;
 
 use super::{Dimension, Dimensions, now, within};
 
@@ -82,6 +85,14 @@ impl Drop for Deleting {
 pub struct Copying {
     dimensions: Dimensions,
     key: String,
+    progress: Arc<Progress>,
+}
+
+impl Copying {
+    /// Told how far the copy is ([`Dimensions::copy_progress`]).
+    pub fn progress(&self) -> &Arc<Progress> {
+        &self.progress
+    }
 }
 
 impl Drop for Copying {
@@ -127,7 +138,7 @@ impl Dimensions {
         if let Some(gone) = changes.deleting.iter().find(|gone| within(key, gone)) {
             return Err(format!("world {gone} is being deleted or moved"));
         }
-        if changes.copies.contains(key) {
+        if changes.copies.contains_key(key) {
             return Err(format!("world {key} is still being copied"));
         }
         *changes.reserved.entry(key.to_owned()).or_default() += 1;
@@ -165,7 +176,7 @@ impl Dimensions {
         }
         if let Some(copy) = changes
             .copies
-            .iter()
+            .keys()
             .find(|k| within(k, key) || within(key, k))
         {
             return Err(format!("world {copy} is still being copied"));
@@ -177,13 +188,13 @@ impl Dimensions {
         })
     }
 
-    /// Reserves the key of the world a running one is about to be copied to. Fails while it is
-    /// loaded, being opened, deleted or copied to already.
-    pub fn begin_copy(&self, key: &str) -> Result<Copying, String> {
+    /// Reserves the key of the world that the running world `source` is about to be copied to. Fails
+    /// while it is loaded, being opened, deleted or copied to already.
+    pub fn begin_copy(&self, source: &str, key: &str) -> Result<Copying, String> {
         let mut changes = self.0.changes();
         let loaded = |d: &Dimension| d.folder.is_none() || d.loaded.load(Ordering::Acquire);
         if changes.reserved.contains_key(key)
-            || changes.copies.contains(key)
+            || changes.copies.contains_key(key)
             || self
                 .index_of(key)
                 .and_then(|i| self.slot(i))
@@ -198,10 +209,13 @@ impl Dimensions {
         {
             return Err(format!("world {gone} is being deleted or moved"));
         }
-        changes.copies.insert(key.to_owned());
+        let progress = Arc::new(Progress::default());
+        let copy = (source.to_owned(), Arc::clone(&progress));
+        changes.copies.insert(key.to_owned(), copy);
         Ok(Copying {
             dimensions: self.clone(),
             key: key.to_owned(),
+            progress,
         })
     }
 }

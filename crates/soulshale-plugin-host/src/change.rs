@@ -3,14 +3,13 @@
 //! ([`ServerHost::change_plugin`](crate::ServerHost::change_plugin)).
 
 use std::ffi::c_void;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use soulshale_abi::lifecycle::{ChangeFn, ChangeSpec, PluginChange, change_result};
-use soulshale_abi::{self as abi, Status, Str, status};
+use soulshale_abi::{self as abi, Status, Str};
 
 use crate::api::{Caller, Error, Result};
-use crate::interop::{contained, global_owner, schedule};
-use crate::lockcheck::CheckedMutex;
+use crate::told::{self, End};
 use crate::user::UserData;
 use crate::{Inner, Plugin};
 
@@ -40,49 +39,19 @@ pub type ChangeReply = Box<dyn FnOnce(ChangeEnd) + Send>;
 /// The longest id, name or file name in bytes.
 const MAX_NAME: usize = 256;
 
-/// The calling plugin's side of a change.
-struct Asker {
-    inner: Arc<Inner>,
-    plugin: Arc<Plugin>,
-    done: ChangeFn,
-    user: UserData,
-}
+impl End for ChangeEnd {
+    type Done = ChangeFn;
 
-struct EndTask {
-    asker: Asker,
-    end: ChangeEnd,
-}
-
-impl Asker {
-    /// Runs the plugin's `done` as its task on the global owner.
-    fn tell(self, end: ChangeEnd) {
-        let (inner, plugin) = (Arc::clone(&self.inner), Arc::clone(&self.plugin));
-        if plugin.takes_calls() {
-            let task = Box::new(EndTask { asker: self, end });
-            let _ = schedule(&inner, &plugin, global_owner(), (run_end, drop_end), task);
-        }
+    unsafe fn give(&self, done: ChangeFn, user: *mut c_void, ctx: abi::Ctx) -> Status {
+        let end = PluginChange {
+            size: abi::size_of::<PluginChange>(),
+            result: self.result,
+            text: Str::new(&self.text),
+        };
+        // SAFETY: the plugin's function with its data (the caller's promise); the record lives for
+        // the call.
+        unsafe { done(user, ctx, &raw const end) }
     }
-}
-
-unsafe extern "C" fn run_end(user: *mut c_void, ctx: abi::Ctx) -> Status {
-    // SAFETY: the scheduler passes the box of `Asker::tell`, which it keeps until the drop.
-    let task = unsafe { &*user.cast::<EndTask>() };
-    let end = PluginChange {
-        size: abi::size_of::<PluginChange>(),
-        result: task.end.result,
-        text: Str::new(&task.end.text),
-    };
-    // SAFETY: the plugin's function with its data; the record and the context live for the call.
-    unsafe { (task.asker.done)(task.asker.user.ptr(), ctx, &raw const end) }
-}
-
-unsafe extern "C" fn drop_end(user: *mut c_void) {
-    // SAFETY: the scheduler hands the box of `Asker::tell` back once.
-    let task = unsafe { Box::from_raw(user.cast::<EndTask>()) };
-    contained(|| {
-        drop(task);
-        status::OK
-    });
 }
 
 impl Inner {
@@ -102,30 +71,11 @@ impl Inner {
             return Err(Error::invalid("a plugin's name has 1 to 256 bytes"));
         }
         let server = self.server().ok_or_else(Error::wrong_phase)?;
-        let asker = Asker {
-            inner: Arc::clone(self),
-            plugin: Arc::clone(plugin),
-            done: spec.done,
-            user: UserData::new(plugin, spec.user, spec.drop, "dropping a change's data"),
-        };
-        // Here until the end takes it: a refused change gives the data back.
-        let asker = Arc::new(CheckedMutex::new("host.change", Some(asker)));
-        let of_end = Arc::clone(&asker);
-        let take = |from: &CheckedMutex<Option<Asker>>| {
-            from.lock().unwrap_or_else(PoisonError::into_inner).take()
-        };
-        let reply = Box::new(move |end| {
-            if let Some(asker) = take(&of_end) {
-                asker.tell(end);
-            }
-        });
-        let asked = server.change_plugin(&Caller::new(plugin), change, reply);
-        if asked.is_err()
-            && let Some(asker) = take(&asker)
-        {
-            asker.user.refuse();
-        }
-        asked
+        let caller = Caller::new(plugin);
+        let user = UserData::new(plugin, spec.user, spec.drop, "dropping a change's data");
+        told::asked((self, plugin), (spec.done, user), |reply| {
+            server.change_plugin(&caller, change, reply)
+        })
     }
 }
 

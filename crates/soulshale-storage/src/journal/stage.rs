@@ -72,6 +72,11 @@ impl Staging {
         }))
     }
 
+    /// Returns once no running backup or copy needs the file `path` as it is.
+    pub fn before_change(&self, path: &Path) {
+        self.journal.copies().before_change(path);
+    }
+
     pub fn backlog(&self) -> usize {
         self.stage.bytes.load(Ordering::Relaxed)
     }

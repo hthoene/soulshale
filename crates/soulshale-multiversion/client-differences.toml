@@ -13,7 +13,7 @@
 [[difference]]
 versions = ["*"]
 key = "configuration: registry minecraft:chat_type entries"
-cause = "Soulshale registers the chat type minecraft:raw for plugin chat that must reach the client unformatted."
+cause = "Soulshale registers the chat types minecraft:raw, for plugin chat that must reach the client unformatted, and soulshale:framed, for chat lines plugins add texts to."
 owner = "network developer (by design)"
 
 [[difference]]

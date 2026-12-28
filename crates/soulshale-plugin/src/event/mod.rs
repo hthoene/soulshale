@@ -170,6 +170,15 @@ impl Lent {
         unsafe { crate::raw::records(lines) }.map(|line| LogLine::new(&Lent(()), line))
     }
 
+    /// The data pack problems of the lent record.
+    pub(crate) fn pack_problems(
+        &self,
+        problems: abi::Items<abi::data::PackProblem>,
+    ) -> Vec<crate::PackProblem> {
+        // SAFETY: as `str`, also for the strings of each record.
+        unsafe { crate::raw::records(problems).map(|p| crate::PackProblem::read(p)) }.collect()
+    }
+
     /// A changeable list of the lent record; only the view of the record uses it.
     pub(crate) fn items_mut<'a, T>(&self, items: abi::ItemsMut<T>) -> &'a mut [T] {
         // SAFETY: as `str`; the view hands it out for its own `&mut self` only.

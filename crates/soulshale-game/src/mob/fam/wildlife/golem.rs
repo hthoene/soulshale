@@ -123,7 +123,8 @@ fn snow_golem_melts(level: &crate::state::Level, pos: BlockPos) -> bool {
 pub(super) fn snow_ai_step(t: &mut Tick<'_, '_>) {
     let at = t.pos();
     if snow_golem_melts(t.level, BlockPos::containing(at.x, at.y, at.z)) {
-        let source = crate::state::damage::DamageSource::of(t.env.types.on_fire);
+        let source = crate::state::damage::DamageSource::of(t.env.types.on_fire)
+            .from_origin(crate::hooks::codes::damage_origin::MELTING);
         let id = t.id;
         crate::mob::combat::hurt(t.level, t.ents, t.env, t.cx, id, source, 1.0);
         if !t.exists() {

@@ -215,7 +215,7 @@ impl Session {
                 }
             }
         }
-        if a.reset {
+        if a.reset || !a.show_advancements {
             return;
         }
         let shown: Vec<(String, String)> = a

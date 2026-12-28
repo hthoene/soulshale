@@ -3,11 +3,13 @@
 //! the server reads and changes the world's records.
 
 use soulshale_abi::trim::{
-    TrimArea, TrimChunk, TrimRegion, TrimRemoved, TrimRestored, TrimRun, TrimWorld, trim_folder,
+    TrimArea, TrimChunk, TrimJobSpec, TrimRegion, TrimRemoved, TrimRestored, TrimRun, TrimWorld,
+    trim_folder,
 };
 use soulshale_abi::{WorldHandle, status};
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashSet;
+use soulshale_plugin_host::TrimReply;
 use soulshale_plugin_host::api::{Caller, Error, Result, TrimGlobal};
 use soulshale_server_state::WorldId;
 
@@ -18,6 +20,9 @@ const MAX_RUN_JSON: usize = 64 << 20;
 
 /// Chunks of a region.
 const REGION_CHUNKS: usize = 32 * 32;
+
+/// The most chunks of a job ([`TrimGlobal::begin_remove_chosen`]).
+const JOB_CHUNKS: usize = 16 * REGION_CHUNKS;
 
 /// A trim in a world's undo store.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,8 +35,17 @@ pub struct StoredRun {
     pub bytes: u64,
 }
 
-/// The world storage of trims, implemented by the server. Every function may block (files,
-/// the world's owner); plugins call them from threads of their own.
+/// The trim a removal in the background goes to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrimTo {
+    /// This one of the plugin.
+    Run(String),
+    /// A new one with this `run.json`, a JSON object.
+    New(serde_json::Value),
+}
+
+/// The world storage of trims, implemented by the server. Every function may block for files;
+/// `places`, `remove`, `remove_chosen`, `restore` and `backup` wait for the world too.
 pub trait TrimPorts: Send + Sync {
     /// Facts about a world for a trim.
     fn world(&self, world: WorldId) -> Result<TrimWorld>;
@@ -79,8 +93,9 @@ pub trait TrimPorts: Send + Sync {
         run: &str,
         json: serde_json::Value,
     ) -> Result<()>;
-    /// Deletes a trim's undo store.
-    fn run_remove(&self, plugin: &str, world: WorldId, run: &str) -> Result<()>;
+    /// Deletes a trim's undo store; `BUSY` while a removal or undo of the world goes on, with
+    /// `wait` after up to a minute, else at once.
+    fn run_remove(&self, plugin: &str, world: WorldId, run: &str, wait: bool) -> Result<()>;
     /// Removes `chunks` (with their stamps) of `region` into trim `run`.
     fn remove(
         &self,
@@ -106,6 +121,25 @@ pub trait TrimPorts: Send + Sync {
     fn undo_files(&self, plugin: &str, world: WorldId, run: &str) -> Result<u32>;
     /// Puts back the chunks of undo file `index` of a trim.
     fn restore(&self, plugin: &str, world: WorldId, run: &str, index: u32) -> Result<TrimRestored>;
+    /// Removes `chunks` (each once) in the background as [`Self::remove_chosen`] does; `reply` gets
+    /// the end unless this fails.
+    fn begin_remove_chosen(
+        &self,
+        plugin: &str,
+        world: WorldId,
+        to: TrimTo,
+        chunks: Vec<ChunkPos>,
+        reply: TrimReply,
+    ) -> Result<()>;
+    /// Puts back every undo file of a trim in the background; `reply` gets the end unless this
+    /// fails.
+    fn begin_restore(
+        &self,
+        plugin: &str,
+        world: WorldId,
+        run: &str,
+        reply: TrimReply,
+    ) -> Result<()>;
     /// Makes the named backup `label` (or waits for the running one); blocks.
     fn backup(&self, label: &str) -> Result<()>;
     /// Whether the last ticks used most of their time.
@@ -154,6 +188,43 @@ fn run_id(run: &str) -> Result<&str> {
     } else {
         Err(Error::not_found("no trim with that id"))
     }
+}
+
+/// The `run.json` a plugin passes, checked.
+fn run_json(json: &[u8]) -> Result<serde_json::Value> {
+    if json.len() > MAX_RUN_JSON {
+        return Err(Error::invalid("run.json is larger than 64 MiB"));
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(json).map_err(|e| Error::invalid(e.to_string()))?;
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(Error::invalid("run.json must be a JSON object"))
+    }
+}
+
+/// Refuses a list that names a chunk twice.
+fn each_once(chunks: &[ChunkPos]) -> Result<()> {
+    let mut seen = FxHashSet::default();
+    if chunks.iter().all(|&pos| seen.insert(pos)) {
+        Ok(())
+    } else {
+        Err(Error::invalid("a chunk is named twice"))
+    }
+}
+
+/// The chunks of a background job: 1 to [`JOB_CHUNKS`], each once and inside the world.
+fn job_chunks(chunks: &[i64]) -> Result<Vec<ChunkPos>> {
+    if chunks.is_empty() || chunks.len() > JOB_CHUNKS {
+        return Err(Error::invalid("a job has 1 to 16384 chunks"));
+    }
+    let chunks: Vec<ChunkPos> = chunks.iter().map(|&c| ChunkPos::from_long(c)).collect();
+    for c in &chunks {
+        super::bounds::valid_chunk(c.x, c.z)?;
+    }
+    each_once(&chunks)?;
+    Ok(chunks)
 }
 
 /// The chunks a plugin passes, checked: all of one region, at most a region's worth.
@@ -269,7 +340,6 @@ impl TrimGlobal for Services {
     }
 
     fn run_create(&self, caller: &Caller<'_>, world: WorldHandle) -> Result<String> {
-        may_wait_for_world(*caller)?;
         let (frame, world) = self.trim_world(world)?;
         frame.trim().run_create(caller.id(), world)
     }
@@ -306,14 +376,7 @@ impl TrimGlobal for Services {
         run: &str,
         json: &[u8],
     ) -> Result<()> {
-        if json.len() > MAX_RUN_JSON {
-            return Err(Error::invalid("run.json is larger than 64 MiB"));
-        }
-        let value: serde_json::Value =
-            serde_json::from_slice(json).map_err(|e| Error::invalid(e.to_string()))?;
-        if !value.is_object() {
-            return Err(Error::invalid("run.json must be a JSON object"));
-        }
+        let value = run_json(json)?;
         let (frame, world) = self.trim_world(world)?;
         frame
             .trim()
@@ -322,7 +385,12 @@ impl TrimGlobal for Services {
 
     fn run_remove(&self, caller: &Caller<'_>, world: WorldHandle, run: &str) -> Result<()> {
         let (frame, world) = self.trim_world(world)?;
-        frame.trim().run_remove(caller.id(), world, run_id(run)?)
+        frame.trim().run_remove(
+            caller.id(),
+            world,
+            run_id(run)?,
+            caller.may_wait_for_world(),
+        )
     }
 
     fn remove(
@@ -367,13 +435,46 @@ impl TrimGlobal for Services {
         let Some((region, chunks)) = region_chunks(chunks)? else {
             return Ok(NONE_REMOVED);
         };
-        let mut seen = FxHashSet::default();
-        if !chunks.iter().all(|&pos| seen.insert(pos)) {
-            return Err(Error::invalid("a chunk is named twice"));
-        }
+        each_once(&chunks)?;
         frame
             .trim()
             .remove_chosen(caller.id(), world, run, region, &chunks, results)
+    }
+
+    fn begin_remove_chosen(
+        &self,
+        caller: &Caller<'_>,
+        world: WorldHandle,
+        run: &str,
+        json: &[u8],
+        chunks: &[i64],
+        spec: &TrimJobSpec,
+    ) -> Result<()> {
+        let to = match (run, json) {
+            ("", []) => TrimTo::New(serde_json::json!({})),
+            ("", json) => TrimTo::New(run_json(json)?),
+            (run, []) => TrimTo::Run(run_id(run)?.to_owned()),
+            _ => return Err(Error::invalid("run.json is only for a new trim")),
+        };
+        let chunks = job_chunks(chunks)?;
+        let (frame, world) = self.trim_world(world)?;
+        caller.trim_job(spec, |reply| {
+            (frame.trim()).begin_remove_chosen(caller.id(), world, to, chunks, reply)
+        })
+    }
+
+    fn begin_restore(
+        &self,
+        caller: &Caller<'_>,
+        world: WorldHandle,
+        run: &str,
+        spec: &TrimJobSpec,
+    ) -> Result<()> {
+        let run = run_id(run)?;
+        let (frame, world) = self.trim_world(world)?;
+        caller.trim_job(spec, |reply| {
+            (frame.trim()).begin_restore(caller.id(), world, run, reply)
+        })
     }
 
     fn undo_files(&self, caller: &Caller<'_>, world: WorldHandle, run: &str) -> Result<u32> {
@@ -424,6 +525,22 @@ mod tests {
         assert!(run_id("20261213-155700").is_ok());
         for bad in ["", "..", "../x", "a/b", "a\\b", "a.b", &"x".repeat(65)] {
             assert!(run_id(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_job_takes_chunks_of_the_world_once() {
+        let pack = |x: i32, z: i32| ChunkPos::new(x, z).as_long();
+        let code = |chunks: &[i64]| job_chunks(chunks).map_err(|e| e.code);
+        let edges = [pack(-1_875_000, 1_874_999), pack(1_874_999, -1_875_000)];
+        assert_eq!(code(&edges).map(|c| c.len()), Ok(2));
+        for outside in [(-1_875_001, 0), (0, 1_875_000), (i32::MIN, i32::MAX)] {
+            let chunks = [pack(0, 0), pack(outside.0, outside.1)];
+            assert_eq!(code(&chunks), Err(status::INVALID_ARGUMENT), "{outside:?}");
+        }
+        let many: Vec<i64> = (0..=16_384).map(|x| pack(x, 0)).collect();
+        for bad in [&[], &many[..], &[pack(1, 1); 2]] {
+            assert_eq!(code(bad), Err(status::INVALID_ARGUMENT));
         }
     }
 

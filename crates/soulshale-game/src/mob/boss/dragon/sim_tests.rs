@@ -630,15 +630,12 @@ impl crate::hooks::GameHooks for WallHooks {
     }
 
     fn event(&self, world: crate::hooks::HookWorld<'_>, event: &mut crate::hooks::Event) {
-        let blocks: Vec<_> = crate::hooks::parse_positions(&event.text).collect();
+        let blocks: Vec<_> = event.blocks.iter().map(|b| b.pos).collect();
         let level = world.level.expect("the handlers can read the level");
         assert!(blocks.iter().all(|p| !level.block(*p).is_air()));
         event.cancelled = self.cancel;
-        if self.keep.is_some() {
-            let left = blocks.iter().filter(|p| Some(**p) != self.keep);
-            event.text_out = Some(crate::hooks::NewText::Plain(crate::hooks::positions_text(
-                left,
-            )));
+        for block in &mut event.blocks {
+            block.keep = Some(block.pos) != self.keep;
         }
         let seen = (
             event.entity,

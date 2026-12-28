@@ -88,7 +88,7 @@ fn a_kept_portal_stays_while_the_fence_follows() {
     // The same for an editor's update of the portal itself.
     let mut mask = BlockMask::EMPTY;
     mask.insert(BlockMask::index(PORTAL));
-    assert_eq!(level.update_marked_shapes(PORTAL.section(), &mask), 0);
+    assert_eq!(level.update_marked_shapes(PORTAL.section(), &mask, true), 0);
     assert_eq!(level.block(PORTAL), portal);
 }
 

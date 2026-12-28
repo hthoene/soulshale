@@ -360,9 +360,8 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
 
     /// Lets programs that plugins run commands for ([`Sender::Program`]) run the whole command,
     /// when they have the permission `soulshale.program.<name>` too. Set it on the command's first
-    /// literal, and only when the command tells such a sender from the console. A server before
-    /// commands 1.16 refuses the command. In a WebAssembly plugin it changes nothing: no program reaches
-    /// its commands.
+    /// literal, and only when the command tells such a sender from the console. In a
+    /// WebAssembly plugin it changes nothing: no program reaches its commands.
     #[must_use]
     pub fn programs(mut self) -> Self {
         self.programs = true;
@@ -902,8 +901,8 @@ impl Invocation<'_> {
         unsafe { str(self.raw.line) }
     }
 
-    /// Whether the line was typed at the server console; `None` on a server before commands 1.17,
-    /// which does not tell, and in a WebAssembly plugin built before its layer did.
+    /// Whether the line was typed at the server console; `None` only in a WebAssembly plugin, on a
+    /// server before commands 1.17 or when it was built before its layer could tell.
     ///
     /// `Some(false)` for everything else that runs as the console: RCON, the control socket,
     /// scheduled tasks, plugins, every line of a function (also when a typed line called it), and
@@ -954,9 +953,9 @@ impl Invocation<'_> {
     ///
     /// Until it is dropped, an RCON client waits for the command's answer, for at most 5 seconds; so
     /// does the [`Done`](crate::ProgramOutput::Done) of a program's line.
-    /// It works for every sender; on a server before commands 1.9, and when the plugin lets this
-    /// answer wait 16 times already, only without the waiting. A WebAssembly plugin's texts for
-    /// the console and RCON go to the log.
+    /// It works for every sender; when the plugin lets this answer wait 16 times already, only
+    /// without the waiting, as in a WebAssembly plugin on a server before commands 1.9. A
+    /// WebAssembly plugin's texts for the console and RCON go to the log.
     pub fn later(&self) -> LaterReply {
         LaterReply::new(self.reply_to())
     }
@@ -971,8 +970,8 @@ impl Invocation<'_> {
 
 impl crate::event::ServerCommandEvent<'_> {
     /// Whether the line was typed at the server console, as [`Invocation::attended`] tells it
-    /// (`None` on a server before events 1.95). Once a handler set a line, also the same one, it is
-    /// `Some(false)` for the handlers after it and for the command.
+    /// (`None` only in a WebAssembly plugin, on a server before events 1.95). Once a handler set a
+    /// line, also the same one, it is `Some(false)` for the handlers after it and for the command.
     pub fn attended(&self) -> Option<bool> {
         attended(self.raw().typed)
     }
@@ -1022,7 +1021,8 @@ impl SuggestRequest<'_> {
     ///
     /// # Errors
     /// [`ErrorCode::InvalidArgument`] for an offset behind the text or inside a character,
-    /// [`ErrorCode::Unsupported`] on a server before commands 1.7. The start stays as it was.
+    /// [`ErrorCode::Unsupported`] in a WebAssembly plugin on a server before commands 1.7. The start
+    /// stays as it was.
     pub fn set_start(&self, offset: usize) -> Result<()> {
         let start = self.start.as_ref().ok_or_else(|| {
             Error::new(
@@ -1049,8 +1049,8 @@ impl SuggestRequest<'_> {
     /// its path (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
     ///
     /// # Errors
-    /// [`ErrorCode::Unsupported`] on a server before commands 1.13, which then leaves out what
-    /// does not match (there `minecraft:stone` for `stone` too).
+    /// [`ErrorCode::Unsupported`] in a WebAssembly plugin on a server before commands 1.13, which then
+    /// leaves out what does not match (there `minecraft:stone` for `stone` too).
     pub fn show_all(&self) -> Result<()> {
         let show_all = self.show_all.as_ref().ok_or_else(|| {
             Error::new(
@@ -1105,7 +1105,8 @@ pub struct ServerCommand {
     /// Whether it is another name of a command (`tp` of `teleport`).
     pub alias: bool,
     /// The id of the plugin that added it: `openbukkit` for the commands of Java plugins.
-    /// `None` for the server's own ones, and for all on a server before commands 1.11.
+    /// `None` for the server's own ones, and in a WebAssembly plugin for all on a server before
+    /// commands 1.11.
     pub owner: Option<String>,
 }
 
@@ -1167,7 +1168,8 @@ pub fn server_commands() -> Result<Vec<ServerCommand>> {
 /// plugins loaded before: ask again in `enable` to hear of all.
 ///
 /// # Errors
-/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.11.
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on a server
+/// before commands 1.11.
 pub fn taken_commands() -> Result<Vec<TakenCommand>> {
     let texts = raw::strings(|text| {
         raw::commands::taken_commands(&mut |c| {
@@ -1203,8 +1205,8 @@ pub fn update(player: Uuid) -> Result<()> {
 ///
 /// # Errors
 /// [`ErrorCode::Denied`](crate::ErrorCode::Denied) when another plugin or none is the permission
-/// provider, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
-/// commands 1.12.
+/// provider, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on
+/// a server before commands 1.12.
 pub fn permissions_changed(player: Option<Uuid>) -> Result<()> {
     raw::commands::permissions_changed(player.as_ref(), true)
 }
@@ -1220,10 +1222,10 @@ pub fn permissions_changed(player: Option<Uuid>) -> Result<()> {
 /// Nothing is granted then: [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for
 /// an empty or too long list and for a node that is empty or longer than 256 bytes,
 /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a player who is offline,
-/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.14. In
-/// a sandbox also [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a node of somebody else and
-/// [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 1024 granted nodes of the player
-/// at once.
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on a server
+/// before commands 1.14. In a sandbox also [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a
+/// node of somebody else and [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 1024
+/// granted nodes of the player at once.
 pub fn grant_many(player: Uuid, nodes: &[&str], value: bool, ticks: u32) -> Result<u64> {
     let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
     // SAFETY: every string of the list is borrowed for the call.

@@ -2,9 +2,9 @@
 
 use super::super::sink::PacketSink;
 use super::{
-    Digging, FAST_BREAK_GRACE_TICKS, LevelRandom, LevelReader, PlayContext,
-    block_action_restricted, block_update, crack_state, destroy_progress, dig_events,
-    drop_resources, events_ids, is_double_plant, is_game_master_block, item_use, wear,
+    Digging, FAST_BREAK_GRACE_TICKS, LevelReader, PlayContext, block_action_restricted,
+    block_update, crack_state, destroy_progress, dig_events, drop_resources, events_ids,
+    is_double_plant, is_game_master_block, item_use, wear,
 };
 use crate::block::place;
 use crate::item;
@@ -17,6 +17,7 @@ use soulshale_base::jcast;
 use soulshale_data::block::{BlockKind, BlockState, flags as block_flags};
 use soulshale_protocol::packets::play::serverbound::{DigAction, Hand};
 use wear::break_event_stack;
+use wear::durability_change;
 use wear::equipment_broken;
 use wear::item_break_event;
 use wear::item_damage_event;
@@ -339,12 +340,12 @@ impl Digging {
             ctx.data.tools.damage_per_block(tool)
         };
         let infinite = ctx.actor.creative();
-        let amount = crate::durability::change(
-            Some(ctx.data),
+        let amount = durability_change(
+            &mut *ctx.level,
+            ctx.data,
             ctx.inventory.selected_item(),
             i32::try_from(damage).unwrap_or(i32::MAX),
             infinite,
-            &mut LevelRandom(&mut *ctx.level),
         );
         let tool = ctx.inventory.selected_item().clone();
         let amount = item_damage_event(
@@ -824,8 +825,11 @@ fn remove_block(
     }
     let player = ctx.actor.entity;
     let replacement = state.fluid_state().block_state();
+    let unseen = breaks_unseen(ctx, state);
     let changed = ctx.lend_level(|level| {
-        level.game_event(events_ids().block_destroy, pos, player, Some(state));
+        if !unseen {
+            level.game_event(events_ids().block_destroy, pos, player, Some(state));
+        }
         match level.level_mut() {
             Some(level) => level.remove_for_player(pos, replacement, &mut drops),
             None => level.set_block(pos, replacement, update::ALL),
@@ -1007,6 +1011,13 @@ fn player_will_destroy(
     state
 }
 
+/// Whether the players and mobs around notice nothing of the break: Paper's tripwire that keeps its
+/// state skips all of `Block.playerWillDestroy`.
+fn breaks_unseen(ctx: &PlayContext<'_>, state: BlockState) -> bool {
+    state.block() == soulshale_data::block::ids::TRIPWIRE
+        && (ctx.level.level()).is_some_and(|level| level.settings.kept_states.tripwire)
+}
+
 /// `playerWillDestroy`: the break particles, the other half of double blocks and the shulker
 /// box loot.
 fn will_destroy_effects(
@@ -1017,12 +1028,14 @@ fn will_destroy_effects(
 ) {
     // `playerWillDestroy`: break particles and sound for everyone else, and the other half
     // of double blocks.
-    ctx.level.level_event(
-        Some(ctx.actor.network_id),
-        events::PARTICLES_DESTROY_BLOCK,
-        pos,
-        i32::from(state.0),
-    );
+    if !breaks_unseen(ctx, state) {
+        ctx.level.level_event(
+            Some(ctx.actor.network_id),
+            events::PARTICLES_DESTROY_BLOCK,
+            pos,
+            i32::from(state.0),
+        );
+    }
     // `DoorBlock.playerWillDestroy`: also without the correct tool for drops the lower
     // half goes without dropping (`preventDropFromBottomPart`).
     let door = matches!(

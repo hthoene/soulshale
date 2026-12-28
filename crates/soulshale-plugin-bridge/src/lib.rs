@@ -30,8 +30,8 @@ use soulshale_server_state::{WorldId, access, dimensions, player_list};
 
 pub use bounds::valid_position;
 pub use frame::{
-    GlobalTask, MobPorts, PluginFrame, PluginLevel, PluginParts, PluginPorts, PluginTask,
-    RestartPlan,
+    GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
+    PluginPorts, PluginTask, RestartPlan,
 };
 
 mod advancements;
@@ -129,6 +129,7 @@ mod players;
 pub mod plugin_run;
 mod populators;
 mod prepared;
+mod profile_lookups;
 mod profiles;
 mod projectile_acts;
 mod prop_tags;
@@ -193,8 +194,9 @@ pub use player_events::{
     plugin_game_mode, virtual_host,
 };
 pub use populators::with_populators;
+pub use profile_lookups::ProfileLookups;
 pub use state_text::{parse_state, state_text};
-pub use trim::{StoredRun, TrimPorts};
+pub use trim::{StoredRun, TrimPorts, TrimTo};
 pub use world_hooks::WorldHooks;
 
 /// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the
@@ -375,8 +377,6 @@ pub struct Services {
     batches: chunk_batch::Queues,
     /// The item stacks plugins hold ([`PluginParts::item_stacks`]).
     stacks: Arc<Stacks>,
-    /// Cached, rate-limited profile lookups (`lookup_profile`).
-    profiles: soulshale_net::profiles::ProfileLookup,
 }
 
 impl Services {
@@ -397,7 +397,6 @@ impl Services {
             level_name: config.properties.level_name.clone(),
             player_store: player_store.clone(),
             batches: chunk_batch::Queues::default(),
-            profiles: soulshale_net::profiles::ProfileLookup::default(),
             stacks,
         }
     }
@@ -1204,6 +1203,7 @@ impl GameHooks for Hooks<'_> {
                 block: by
                     .block
                     .map(|(pos, state)| ([pos.x, pos.y, pos.z], state.map(|s| s.0))),
+                origin: by.origin,
             },
         )
     }
@@ -1316,6 +1316,8 @@ impl GameHooks for Hooks<'_> {
                 entity,
                 kind: entity_type,
                 damage_type,
+                // ENTITY_DEATH does not tell it.
+                origin: 0,
                 killer,
             },
         );

@@ -125,6 +125,7 @@ impl Test {
         let key = tree.root.executes.unwrap();
         self.host
             .execute_command(key, &Sender::default(), &tree.root.name, &[], None)
+            .result()
     }
 
     fn runs(&self, id: &str) -> bool {
@@ -253,7 +254,8 @@ fn events_of_a_found_plugin(test: &mut Test) {
         let sender = Sender::default();
         let ran = test
             .host
-            .execute_command(key, &sender, "setprice", &args, None);
+            .execute_command(key, &sender, "setprice", &args, None)
+            .result();
         assert_eq!(ran, Some(1));
         test.calls()
     };

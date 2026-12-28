@@ -240,7 +240,6 @@ Command::<Self>::literal("region").programs().executes(|this, _ctx, inv| {
 
 - `inv.reply` sends the program a message. `program.name()` is its name. These work while the line
   runs; for work that goes on longer, take [`inv.later()`](#answer-later).
-- A server before commands 1.16 refuses a command with `.programs()` (`InvalidArgument`).
 - `requires("node")` asks the program's `permission` as it asks for a player.
 
 The log names the plugin, the program and the line. WebAssembly plugins cannot open a sender
@@ -293,6 +292,7 @@ After a plugin took the name of a server command:
 - Functions of data packs still run the server's command, as on Paper. Nobody has to change a data
   pack because of a plugin.
 - `commands.blocked` blocks both commands.
+- A WebAssembly plugin never takes the name of a server command. No capability changes that.
 - Paper's `/version` stays as `/bukkit:version`, because `/minecraft:version` is Vanilla's.
 
 The plugin that loads first gets a name. `depends` and `soft-depends` in `plugin.toml` change the
@@ -358,8 +358,8 @@ is offline. Its answer `Permission::Unknown` (commands 1.19) counts as `Undefine
 | `Permission::Undefined` | Nobody set it, or the permission plugin does not make the difference |
 | `Permission::Unknown` | The permission plugin cannot tell: ask again later, or do not decide on it |
 
-Grants still answer first. Without a permission plugin, and on a server before commands 1.19, the
-answer is `Undefined`.
+Grants still answer first. Without a permission plugin, and in a WebAssembly plugin on a server
+before commands 1.19, the answer is `Undefined`.
 
 After a player's permissions change, `soulshale_plugin::update(player)` sends the player its
 command tree again.
@@ -468,8 +468,8 @@ Command::<Self>::literal("place").then(
   id also matches without its namespace: `stone` finds `minecraft:stone` and `sto` finds
   `minecraft:end_stone`.
 - A provider that chooses its suggestions itself calls `req.show_all()?` (commands 1.13): the player
-  sees all of them, for example `50%stone,dirt` for the typed `50%stone,di`. An older server answers
-  `Unsupported`.
+  sees all of them, for example `50%stone,dirt` for the typed `50%stone,di`. In a WebAssembly
+  plugin an older server answers `Unsupported`.
 - When several arguments are possible at the same place, each provider has its own start. The
   client knows only one, so the server takes the earliest and puts the typed text before the
   suggestions that begin later.

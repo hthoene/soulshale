@@ -120,7 +120,9 @@ impl Economy {
 
     /// What became of the payment with the number `id` in the economy of the plugin `economy`;
     /// [`PaymentState::Unknown`] when that plugin has no economy now. Economies keep numbers for at
-    /// least 30 days: do not ask for older ones. The only error to expect is [`ErrorCode::Busy`]
+    /// least 30 days: do not ask for older ones. No need to ask again and again for one that is
+    /// [`PaymentState::Pending`]: [`EconomyPaymentsSaved`](crate::event::EconomyPaymentsSaved) tells
+    /// when it is saved. The only error to expect is [`ErrorCode::Busy`]
     /// inside [`calls::no_wait`](crate::calls::no_wait).
     pub fn payment(economy: &str, id: Uuid) -> Result<PaymentState> {
         match raw::services::economy_payment(economy, id) {
@@ -209,11 +211,25 @@ pub trait NumberedEconomyProvider: EconomyProvider {
     fn pay(&self, id: Uuid, payment: &NumberedPayment<'_>) -> Result<Outcome>;
     /// What became of the payment `id`. [`PaymentState::Saved`] only once it is on disk (after an
     /// `fsync`, or a commit of the database that waits for one). [`PaymentState::No`] only for
-    /// certain: [`PaymentState::Unknown`] while the numbers are not loaded or cannot be read.
+    /// certain: [`PaymentState::Unknown`] while the numbers are not loaded or cannot be read. Tell
+    /// of each payment that becomes [`PaymentState::Saved`] with [`payments_saved`].
     fn payment(&self, id: Uuid) -> PaymentState;
 }
 
 type NumberedBox = Arc<dyn NumberedEconomyProvider>;
+
+/// Tells the plugins that these payments of this plugin's [`NumberedEconomyProvider`] are
+/// [`PaymentState::Saved`] now ([`EconomyPaymentsSaved`](crate::event::EconomyPaymentsSaved)): call
+/// it after the `fsync` or commit that wrote them, never before, once for each payment and with all
+/// payments of one write together. It works from any thread, also under the lock of the books, and
+/// costs next to nothing while nobody listens.
+///
+/// # Errors
+/// Nothing is told then: [`ErrorCode::Denied`] when this plugin has no economy now,
+/// [`ErrorCode::Limit`] when more than 65,536 numbers would wait for the next tick.
+pub fn payments_saved(payments: &[Uuid]) -> Result<()> {
+    raw::services::economy_payments_saved(payments)
+}
 
 /// The side of a [`NumberedEconomyProvider`] without numbers.
 struct Plain(NumberedBox);
@@ -267,8 +283,9 @@ impl EconomyProvider for Plain {
 }
 
 /// Becomes an economy provider that takes payments with a number; replaces this plugin's earlier
-/// one. [`unregister_economy`] removes it. An error with [`ErrorCode::Unsupported`] on a server
-/// without `soulshale.services` 1.4: there [`register_economy`] still works.
+/// one. [`unregister_economy`] removes it. An error with [`ErrorCode::Unsupported`] in a
+/// WebAssembly plugin on a server before `soulshale.services` 1.4: there [`register_economy`] still
+/// works.
 pub fn register_numbered_economy(
     priority: ServicePriority,
     provider: impl NumberedEconomyProvider,

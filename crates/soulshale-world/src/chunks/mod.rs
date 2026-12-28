@@ -46,6 +46,8 @@
 //! Full chunks carry their scheduled block and fluid ticks in the world's [`LevelTicks`] while
 //! they are live; they go back into the chunk when it is saved or unloaded. Simulation tickets
 //! (Vanilla's `SimulationChunkTracker`) decide which chunks tick.
+#[cfg(test)]
+mod awaited_save_tests;
 mod block_changes;
 mod cold;
 mod finished;
@@ -92,6 +94,7 @@ pub use view::ChunkView;
 use view::full_blocks_in;
 pub use waste::{ChunkWaste, RELOAD_WINDOW_TICKS};
 mod access;
+pub use access::{MAX_RELIGHT_CHUNKS, RelightRefused};
 mod checkpoint;
 mod completion;
 mod reads;
@@ -165,7 +168,8 @@ pub trait Executor: Send + Sync {
     fn spawn(&self, priority: u32, job: Box<dyn FnOnce() + Send>);
 
     /// Queues a job a player waits for: a step or load of a chunk in an urgent area
-    /// ([`Chunks::set_urgent`]: a join's spawn, a traveller's destination). An executor whose
+    /// ([`Chunks::set_urgent`]: a join's spawn, a traveller's destination), or a save somebody
+    /// waits for ([`Chunks::await_stored`]). An executor whose
     /// workers run below the tick threads' OS priority may also run it at the normal priority,
     /// so it does not wait for cores that other processes keep busy.
     fn spawn_awaited(&self, priority: u32, job: Box<dyn FnOnce() + Send>) {

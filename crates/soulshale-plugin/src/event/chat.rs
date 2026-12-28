@@ -1,5 +1,5 @@
-//! What a `PLAYER_CHAT` handler puts in place of the chat line: one line for everybody, or a
-//! renderer (Paper's `ChatRenderer`).
+//! What a `PLAYER_CHAT` handler puts in place of the chat line, one line for everybody or a
+//! renderer (Paper's `ChatRenderer`), and what it adds around the line.
 
 use std::ffi::c_void;
 
@@ -9,6 +9,7 @@ use soulshale_abi::{self as abi, Status, Uuid, status};
 use super::{Event as _, PlayerTextEvent};
 use crate::ctx::Ctx;
 use crate::entry::guard;
+use crate::error::{Result, check};
 use crate::text::{Component, Text};
 
 /// Renders a chat message for one viewer: the whole line it sees, `None` for the server's.
@@ -99,6 +100,54 @@ impl PlayerTextEvent<'_> {
     }
 }
 
+/// Additions around the line (need events 1.105): several plugins can add to one message.
+impl PlayerTextEvent<'_> {
+    /// Chat only: adds `text` in front of the whole line, the sender's name included
+    /// ([`PlayerTextEvent::add_before_at`] with the order 0). `ctx` is the handler's.
+    pub fn add_before(&mut self, ctx: &Ctx<'_>, text: &Text) -> Result<()> {
+        self.add_before_at(ctx, 0, text)
+    }
+
+    /// Chat only: adds `text` behind the whole line ([`PlayerTextEvent::add_after_at`] with the
+    /// order 0). `ctx` is the handler's.
+    pub fn add_after(&mut self, ctx: &Ctx<'_>, text: &Text) -> Result<()> {
+        self.add_after_at(ctx, 0, text)
+    }
+
+    /// Chat only: adds `text` in front of the whole line. The additions of all plugins stand from
+    /// left to right by `order`, then by plugin id, then in the order of the calls. They stay
+    /// around the line when a handler replaces it ([`PlayerTextEvent::set_line`],
+    /// [`PlayerTextEvent::set_renderer`]), all viewers and the console see them, and the message
+    /// stays signed. A plugin can add 16 texts of up to 8 KiB to a message; a server before events
+    /// 1.105 answers `UNSUPPORTED`, and so does the event of a command.
+    pub fn add_before_at(&mut self, ctx: &Ctx<'_>, order: i32, text: &Text) -> Result<()> {
+        self.add_piece(ctx, ev::chat_side::BEFORE, order, text)
+    }
+
+    /// Chat only: adds `text` behind the whole line, with the rules of
+    /// [`PlayerTextEvent::add_before_at`]: a lower `order` stands further left, next to the line.
+    pub fn add_after_at(&mut self, ctx: &Ctx<'_>, order: i32, text: &Text) -> Result<()> {
+        self.add_piece(ctx, ev::chat_side::AFTER, order, text)
+    }
+
+    fn add_piece(&mut self, ctx: &Ctx<'_>, side: u32, order: i32, text: &Text) -> Result<()> {
+        let raw = self.raw();
+        if (raw.header.size as usize)
+            < std::mem::offset_of!(ev::PlayerTextEvent, pieces_out) + size_of::<usize>()
+        {
+            return check(status::UNSUPPORTED);
+        }
+        let text = text.raw();
+        // SAFETY: the record is lent to the handler: `pieces_out` is null or the host's record,
+        // valid for the call; its function takes its own state and copies the text.
+        check(unsafe {
+            raw.pieces_out.as_ref().map_or(status::UNSUPPORTED, |out| {
+                (out.add)(out.state, ctx.raw(), side, order, text.text, text.format)
+            })
+        })
+    }
+}
+
 /// Calls the [`ChatRenderFn`] passed as `user`.
 unsafe extern "C" fn render_line(
     user: *mut c_void,
@@ -125,4 +174,51 @@ unsafe extern "C" fn render_line(
         }
         status::OK
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::event::Lent;
+
+    /// A server from before events 1.105 passes a shorter record.
+    #[test]
+    fn an_older_server_refuses_additions() {
+        let mut raw = ev::PlayerTextEvent {
+            header: abi::EventHeader {
+                size: u32::try_from(offset_of!(ev::PlayerTextEvent, pieces_out))
+                    .unwrap_or_default(),
+                kind: ev::event::PLAYER_CHAT,
+                cancelled: 0,
+            },
+            player: Uuid::NIL,
+            name: abi::Str::EMPTY,
+            text: abi::Str::EMPTY,
+            text_out: std::ptr::null(),
+            recipients: abi::Items::EMPTY,
+            receives: abi::ItemsMut {
+                ptr: std::ptr::null_mut(),
+                len: 0,
+            },
+            renderer_out: std::ptr::null(),
+            signature: abi::Bytes::EMPTY,
+            timestamp: 0,
+            salt: 0,
+            unlogged: 0,
+            // What lies behind a shorter record is not the host's: it must not be read.
+            pieces_out: std::ptr::dangling(),
+        };
+        // SAFETY: the test's own record, whose strings and lists are empty.
+        let mut e = PlayerTextEvent::wrap(&mut raw, unsafe { Lent::new() });
+        let ctx = Ctx::new(std::ptr::null_mut());
+        for added in [
+            e.add_before(&ctx, &Text::plain("x")),
+            e.add_after_at(&ctx, 3, &Text::plain("x")),
+        ] {
+            assert_eq!(added.map_err(|e| e.code()), Err(ErrorCode::Unsupported));
+        }
+    }
 }

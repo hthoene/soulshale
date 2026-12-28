@@ -13,7 +13,7 @@ use super::{valid_biome, valid_state};
 /// The geometry of a [`GenChunk`]'s arrays: `w` block columns per side (`2 * radius + 1`
 /// chunks), the world's height.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Area {
+pub(crate) struct Area {
     pub(super) radius: u32,
     pub(super) w: usize,
     pub(super) min_y: i32,
@@ -22,7 +22,7 @@ pub(super) struct Area {
 }
 
 impl Area {
-    pub(super) fn new(radius: u32, world: &WorldInfo) -> Self {
+    pub(crate) fn new(radius: u32, world: &WorldInfo) -> Self {
         Area {
             radius,
             w: 16 * (2 * radius as usize + 1),
@@ -36,7 +36,7 @@ impl Area {
         self.w * self.w * self.height
     }
 
-    pub(super) fn biomes_len(&self) -> usize {
+    pub(crate) fn biomes_len(&self) -> usize {
         (self.w / 4) * (self.w / 4) * (self.height / 4)
     }
 
@@ -179,7 +179,7 @@ impl Area {
 
     /// Copies the chunk at offset `ox`, `oz` into the arrays; returns the number of sections
     /// it has there.
-    pub(super) fn read(
+    pub(crate) fn read(
         &self,
         chunk: &Chunk,
         ox: usize,
@@ -284,7 +284,7 @@ impl Area {
     /// Writes the biome cells that differ from what the plugin was given into the chunk at
     /// offset `at`, each into its 4³ blocks: the cells of `noise`, or without it the biomes of
     /// the cells' first blocks.
-    pub(super) fn write_biomes(
+    pub(crate) fn write_biomes(
         &self,
         chunk: &mut Chunk,
         at: (usize, usize),

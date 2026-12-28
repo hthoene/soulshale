@@ -70,13 +70,15 @@ pub(crate) struct Struck {
     pub(crate) fixed: bool,
 }
 
-/// An explosion plugins listen to: each entity takes its damage and its push before the next
-/// one is looked at ([`Level::next_explosion_hurt`]).
+/// An explosion plugins listen to or that reaches a ridden vehicle: each entity takes its damage
+/// and its push before the next one is looked at ([`Level::next_explosion_hurt`]).
 ///
 /// [`Level::next_explosion_hurt`]: crate::state::Level::next_explosion_hurt
 #[derive(Debug)]
 pub(crate) struct BlastWalk {
     pub(crate) reach: Reach,
+    /// Plugins listen to it.
+    pub(crate) heard: bool,
     /// The next of [`Reach::entities`].
     pub(crate) next: usize,
     /// The chunk table's read key [`Reach::shapes`] was read under.

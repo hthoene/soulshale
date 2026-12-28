@@ -1,6 +1,7 @@
 //! `soulshale.network` for plugins: packets and plugin messages of players.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use soulshale_abi::network::{packet_send, packet_state};
 use soulshale_abi::players::{ClientMod, ModProperty};
@@ -114,6 +115,38 @@ impl Services {
             .ok_or_else(Error::wrong_phase)
     }
 
+    /// Sends `body` to a connection with `send`; a team packet in play as one to its player
+    /// ([`super::client_views::send_packet`]).
+    fn send_followed(
+        &self,
+        connections: &soulshale_net::Connections,
+        connection: u64,
+        body: &[u8],
+        send: impl FnOnce() -> std::result::Result<(), soulshale_net::ConnectionError>,
+    ) -> std::result::Result<(), soulshale_net::ConnectionError> {
+        use soulshale_protocol::{Packet as _, packets::play::clientbound::SetPlayerTeam};
+        if soulshale_protocol::tap::packet_id(body) != Some(SetPlayerTeam::ID)
+            || connections.state(connection)? != State::Play
+        {
+            return send();
+        }
+        let details = connections.details(connection)?;
+        let Ok(global) = self.live() else {
+            return send();
+        };
+        let player = (global.parts().roster.players)
+            .uuid_that(|p| p.details.as_ref().is_some_and(|d| Arc::ptr_eq(d, &details)));
+        let Some(player) = player else {
+            return send();
+        };
+        let mut sent = Err(soulshale_net::ConnectionError::NotFound);
+        super::client_views::send_packet(&*global, player.0, body, || {
+            sent = send();
+            sent.is_ok()
+        });
+        sent
+    }
+
     /// The body to send of a packet a plugin sends as `player` (0: not known). What a sandboxed
     /// one makes the server run with it has the limits of that plugin.
     fn noted(&self, caller: Caller<'_>, player: u128, body: &[u8]) -> Result<Vec<u8>> {
@@ -146,9 +179,11 @@ impl NetworkGlobal for Services {
             let global = self.live()?;
             let host = &global.plugin().plugins;
             host.require_to_send(caller, abi_state(state), body)?;
-            connections.send_in(connection, state, body.to_vec())
+            let send = || connections.send_in(connection, state, body.to_vec());
+            self.send_followed(&connections, connection, body, send)
         } else {
-            connections.send(connection, body.to_vec())
+            let send = || connections.send(connection, body.to_vec());
+            self.send_followed(&connections, connection, body, send)
         };
         sent.map_err(connection_error)
     }
@@ -216,11 +251,15 @@ impl NetworkGlobal for Services {
         let (sink, _) = self
             .connection(player.to_u128())
             .ok_or_else(|| Error::not_found("the player is offline"))?;
-        let sent = if skip {
-            sink.send_untapped(body.to_vec())
-        } else {
-            sink.send_body(body.to_vec())
+        let send = || {
+            if skip {
+                sink.send_untapped(body.to_vec())
+            } else {
+                sink.send_body(body.to_vec())
+            }
         };
+        let global = self.live()?;
+        let sent = super::client_views::send_packet(&*global, player.to_u128(), body, send);
         if sent {
             Ok(())
         } else {

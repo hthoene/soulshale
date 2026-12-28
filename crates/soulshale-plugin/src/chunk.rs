@@ -643,6 +643,15 @@ pub enum BlockUpdates {
     Neighbors,
     /// [`BlockUpdates::Shapes`] for all blocks of the call, then [`BlockUpdates::Neighbors`].
     Both,
+    /// [`BlockUpdates::Shapes`] where what breaks drops no items and no experience
+    /// (`soulshale.chunks` 1.18), for ground that was just written, such as a restored landscape;
+    /// not where players built.
+    ///
+    /// Blocks with a block entity still drop, so no contents are lost, as does what breaks later in
+    /// a tick of its own (cactus, sugar cane, falling sand) or by a neighbour update (rails,
+    /// redstone wire, repeaters, comparators). Blocks beyond the marked ones can break too: a torch a
+    /// player hung on one of them is gone without its item.
+    ShapesWithoutDrops,
 }
 
 impl BlockUpdates {
@@ -651,6 +660,9 @@ impl BlockUpdates {
             BlockUpdates::Shapes => block_update_flag::SHAPES,
             BlockUpdates::Neighbors => block_update_flag::NEIGHBORS,
             BlockUpdates::Both => block_update_flag::SHAPES | block_update_flag::NEIGHBORS,
+            BlockUpdates::ShapesWithoutDrops => {
+                block_update_flag::SHAPES | block_update_flag::NO_DROPS
+            }
         }
     }
 }

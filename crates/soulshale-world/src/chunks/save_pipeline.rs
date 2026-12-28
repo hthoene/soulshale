@@ -48,6 +48,8 @@ struct Encoding {
     moment: u32,
     /// A record could not be made: what the store gets is not all that was captured.
     failed: bool,
+    /// Its started jobs run at the normal priority ([`SavePipeline::await_saved`]).
+    awaited: bool,
 }
 
 impl Encoding {
@@ -59,6 +61,7 @@ impl Encoding {
             batch: Token(0),
             moment: 0,
             failed: false,
+            awaited: false,
         }
     }
 }
@@ -135,9 +138,18 @@ impl Drop for InFlight {
     }
 }
 
-/// A started encode job until a worker takes it. The pool may hold it twice, at its own
-/// priority and at a save point's ([`SavePipeline::submit_group`]): it runs once.
+/// A started encode job until a worker takes it. The pool may hold it several times, at its own
+/// priority, at a save point's ([`SavePipeline::submit_group`]) and as an awaited one
+/// ([`SavePipeline::await_saved`]): it runs once.
 type Waiting = Mutex<Option<(EncodeJob, InFlight)>>;
+
+/// A started encode job, to be queued again ahead of others.
+struct Started {
+    job: Weak<Waiting>,
+    chunks: Box<[ChunkPos]>,
+    /// It was queued behind all generation and not brought forward yet.
+    behind: bool,
+}
 
 fn run_waiting(waiting: &Waiting) {
     let job = waiting
@@ -186,8 +198,10 @@ pub(super) struct SavePipeline {
     submit_order: Arc<Mutex<()>>,
     /// Encode jobs whose records are not submitted yet.
     encode_jobs: usize,
-    /// Those started behind all generation, for the next save point to bring forward.
-    behind: Vec<Weak<Waiting>>,
+    /// Those started, for the next save point or a wait for a chunk to bring forward.
+    started: Vec<Started>,
+    /// Chunks somebody waits for, and until which tick ([`SavePipeline::await_saved`]).
+    awaited: FxHashMap<ChunkPos, u64>,
     /// Heap bytes of the unloaded chunks in `encoding` (their only copy).
     unloaded_bytes: usize,
     /// Bytes of the snapshots in the encode jobs whose records are not submitted yet, but for
@@ -242,7 +256,8 @@ impl SavePipeline {
             encoding: FxHashMap::default(),
             submit_order: Arc::default(),
             encode_jobs: 0,
-            behind: Vec::new(),
+            started: Vec::new(),
+            awaited: FxHashMap::default(),
             unloaded_bytes: 0,
             waiting_bytes: 0,
             unsaved_unloaded: Vec::new(),
@@ -284,25 +299,69 @@ impl SavePipeline {
     }
 
     fn start(&mut self, priority: u32, job: EncodeJob) {
-        let waiting = Arc::new(Mutex::new(Some((job, InFlight::new(&self.fence)))));
-        if priority != FIRST {
-            if self.behind.len() > 2 * self.encode_jobs + 64 {
-                self.behind.retain(|job| job.strong_count() > 0);
+        let chunks: Box<[ChunkPos]> = job.batch.iter().map(|s| s.chunk.pos).collect();
+        let awaited =
+            !self.awaited.is_empty() && chunks.iter().any(|pos| self.awaited.contains_key(pos));
+        for pos in &chunks {
+            if let Some(encoding) = self.encoding.get_mut(pos) {
+                encoding.awaited &= awaited;
             }
-            self.behind.push(Arc::downgrade(&waiting));
         }
-        self.slots
-            .executor
-            .spawn(priority, Box::new(move || run_waiting(&waiting)));
+        let waiting = Arc::new(Mutex::new(Some((job, InFlight::new(&self.fence)))));
+        if self.started.len() > 2 * self.encode_jobs + 64 {
+            self.started.retain(|s| s.job.strong_count() > 0);
+        }
+        self.started.push(Started {
+            job: Arc::downgrade(&waiting),
+            chunks,
+            behind: priority != FIRST && !awaited,
+        });
+        let run = Box::new(move || run_waiting(&waiting));
+        if awaited {
+            self.slots.executor.spawn_awaited(FIRST, run);
+        } else {
+            self.slots.executor.spawn(priority, run);
+        }
     }
 
     /// Puts the started encode jobs no worker took yet ahead of generation.
     fn bring_forward(&mut self) {
-        for waiting in std::mem::take(&mut self.behind) {
-            if let Some(waiting) = waiting.upgrade() {
+        self.started.retain_mut(|started| {
+            let Some(waiting) = started.job.upgrade() else {
+                return false;
+            };
+            if std::mem::take(&mut started.behind) {
                 self.slots
                     .executor
                     .spawn(FIRST, Box::new(move || run_waiting(&waiting)));
+            }
+            true
+        });
+    }
+
+    /// Somebody waits until tick `until` for the store to have the last state of `chunks`: their
+    /// encode jobs, those started already and those to come, run before generation and at the
+    /// normal OS priority ([`super::Executor::spawn_awaited`]).
+    pub(super) fn await_saved(&mut self, chunks: &[ChunkPos], until: u64) {
+        let mut waiting = false;
+        for &pos in chunks {
+            self.awaited.insert(pos, until);
+            if let Some(encoding) = self.encoding.get_mut(&pos) {
+                waiting |= !std::mem::replace(&mut encoding.awaited, true);
+            }
+        }
+        if !waiting {
+            return;
+        }
+        for started in &mut self.started {
+            if !started.chunks.iter().any(|pos| chunks.contains(pos)) {
+                continue;
+            }
+            if let Some(waiting) = started.job.upgrade() {
+                started.behind = false;
+                self.slots
+                    .executor
+                    .spawn_awaited(FIRST, Box::new(move || run_waiting(&waiting)));
             }
         }
     }
@@ -312,7 +371,8 @@ impl SavePipeline {
     #[cfg(test)]
     pub(super) fn limit_waiting(&mut self, bytes: usize) -> (usize, usize) {
         self.settings.max_unsaved_unloaded = bytes;
-        (self.waiting_bytes, self.behind.len())
+        let behind = self.started.iter().filter(|s| s.behind).count();
+        (self.waiting_bytes, behind)
     }
 
     /// The version of a chunk being saved, which a load must take.
@@ -472,6 +532,7 @@ impl SavePipeline {
     /// Seals and commits the round once every chunk is captured and submitted; else commits
     /// the saves of unloaded chunks every commit interval.
     pub(super) fn seal(&mut self, tick: u64) {
+        self.awaited.retain(|_, until| *until > tick);
         self.release_held();
         let sealed = self
             .round

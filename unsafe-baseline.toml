@@ -41,7 +41,11 @@
 # 104: + `EconomyPayFn` and `EconomyPaymentStateFn` of services 1.4's payments with a number, C ABI
 # callbacks the host calls.
 # 105: + the type of a populator's question whether it runs in a world (`PopulatorAppliesFn`).
-"crates/soulshale-abi" = 105
+# 106: + the type of the end of a trim job (`TrimDoneFn` of trim 1.3), a C ABI callback.
+# 107: + `ChatPieceAddFn` of events 1.105, the C ABI callback that adds a text to a chat line.
+# 108: + the type of the end of a data pack check (`PackCheckDoneFn` of data 1.15), a C ABI callback.
+# 109: + the type of the end of a profile lookup (`ProfileLookupDoneFn` of players 1.38), a C ABI callback.
+"crates/soulshale-abi" = 109
 # 17: the floating point environment, prefetching and the FMA kernels (CPU instructions without a
 # safe function) and the counting allocator of the memory tests.
 "crates/soulshale-base" = 17
@@ -71,7 +75,9 @@
 # `thread::Inbox`: threads at the idle priority must never hold a lock a tick thread waits for
 # (priority inversion), and std offers neither a futex nor a lock-free list.
 # 99: + `thread::leave_idle`: std has no call for the scheduling class of another thread.
-"crates/soulshale-platform" = 99
+# 100: + `File` clones for world copies: std has no call for `FICLONE`.
+# 101: + `GetDiskFreeSpaceExW` for the free space on Windows: std has no call for it.
+"crates/soulshale-platform" = 101
 # 125: + the SDK's player data store (`slots::player_data`): its five C callbacks and the
 # reads of the host's records and sinks in them.
 # 134: + the generator's optional biome lookup and population (`slots::Generator`): their
@@ -149,7 +155,16 @@
 # 443: + `raw::records` reads every list whose records begin with their size, in one place instead of
 # three, now also the chunks and block entities of generators; with its test.
 # 444: + the texts of a backup in the list of them (`backups.rs`), read during the push.
-"crates/soulshale-plugin" = 444
+# 445: + `slots::generator_ids`: its list of strings is borrowed for the call.
+# 455: + data packs (`packs.rs`): the read of a problem with its texts and the calls of
+# `check_packs` and `reload_packs`, whose records hold a path; the same read for the event. Trims
+# (`trims.rs`): the two calls that start a job and the C callback of its end with its two reads.
+# 457: + the call of the host's `ChatPiecesOut::add` (`event/chat.rs`), and its test lends its own record.
+# 461: + the call that begins a data pack check (`packs.rs`) and the C callback of its end with its two
+# reads, as for trims.
+# 465: + the call that begins a profile lookup (`offline/lookup.rs`) and the C callback of its end with
+# its two reads, as for data pack checks.
+"crates/soulshale-plugin" = 465
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.
@@ -241,7 +256,16 @@
 # 395: + the owner of the state lent to handlers (`held.rs`): the two reads of its value and the
 # two ways to free it (a `Box` ends the pointers taken from it when it moves), and the two writes
 # through a lent pointer in its test.
-"crates/soulshale-plugin-host" = 395
+# 396: + reading the strings of the list a plugin gives `slots.generator_ids`.
+# 402: + the end of a piece of work for any kind of `done` (`told.rs`, taken out of `change.rs`): the
+# trait's function, and its two implementations with their call (`change.rs`, `trim_end.rs`); the C
+# event handler of the saved payments' test, which reads the record it is lent.
+# 406: + `ChatPiecesOut::add` with its reads of the plugin's text (`events/chat.rs`), and in its tests
+# the C event handler, which reads the record it is lent, and its call.
+# 408: + telling a plugin what its data pack check found (`pack_check.rs`): the function that calls its C
+# callback, and that call, as for the end of a trim job.
+# 410: + telling a plugin how its profile lookup ended (`profile_lookup.rs`), as for a data pack check.
+"crates/soulshale-plugin-host" = 410
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
@@ -260,8 +284,10 @@
 # (`server/extra_worlds_tests/plugin_switching.rs`): both ends are C callbacks without a safe wrapper.
 # 18: + a test plugin gives a child a join gate with the raw `hosting.set_join_gate`, which has no safe
 # call (`server/extra_worlds_tests/waiting_joins.rs`).
-# 19: + the allocator setting jemalloc reads by symbol name, in the chunk benchmark.
-"crates/soulshale-server" = 19
+# 25: + a test plugin that hosts a busy child (`server/extra_worlds_tests/busy_commands_tests.rs`):
+# the raw `hosting.add_child` and `commands.register`, and the C functions of both ends.
+# 26: + the allocator setting jemalloc reads by symbol name, in the chunk benchmark.
+"crates/soulshale-server" = 26
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

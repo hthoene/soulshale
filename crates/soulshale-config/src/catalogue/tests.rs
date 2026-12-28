@@ -34,6 +34,15 @@ fn plugin_generators_are_parsed_and_checked() {
     assert!(matches!(plugin_generator("plugin:a/b"), Some(Err(_))));
     assert!(matches!(plugin_generator("bukkit::x"), Some(Err(_))));
     assert_eq!(plugin_generator("minecraft:overworld"), None);
+    for (name, id, value) in [
+        ("bukkit", "VoidGen", "bukkit:VoidGen"),
+        ("bukkit", "VoidGen:x", "bukkit:VoidGen:x"),
+        ("bukkit", ":x", "plugin:bukkit::x"),
+        ("terra", "over world", "plugin:terra:over world"),
+    ] {
+        assert_eq!(crate::plugin_generator_value(name, id), value);
+        assert_eq!(plugin_generator(value), Some(Ok((name, id))));
+    }
     let config = |text: &str| {
         Config::from_parts(
             ServerProperties::default(),

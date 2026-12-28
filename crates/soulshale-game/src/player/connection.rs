@@ -235,6 +235,7 @@ impl crate::hooks::SeenConnection {
             loaded: connection.movement.has_client_loaded(),
             view_distance: connection.paper.view_distance,
             simulation_distance: connection.paper.simulation_distance,
+            unpushed: connection.paper.unpushed,
         }
     }
 }

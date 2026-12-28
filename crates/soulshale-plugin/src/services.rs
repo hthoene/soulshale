@@ -985,7 +985,8 @@ pub use area::{
     may_area, register_area_protection,
 };
 pub use payments::{
-    NumberedEconomyProvider, NumberedPayment, PaymentKind, PaymentState, register_numbered_economy,
+    NumberedEconomyProvider, NumberedPayment, PaymentKind, PaymentState, payments_saved,
+    register_numbered_economy,
 };
 
 /// A registered provider.

@@ -478,8 +478,8 @@ only grows within major version 1, so a plugin keeps running on every newer 1.x 
 for the interface versions it was built against, and an older server refuses the plugin with
 `this server lacks the plugin interface <name>`. Build against the SDK of the oldest Soulshale
 release you support (`soulshale-plugin` pinned to its release tag) and say which in the README.
-An optional newer function can be called anyway; an older server answers it `UNSUPPORTED`, so
-handle that answer. A project that also builds for WASM takes both dependency lines from
+Only functions of optional interfaces (the crate docs list them) and, in WebAssembly
+plugins, newer functions can meet an older server: it answers `UNSUPPORTED`, so handle that answer. A project that also builds for WASM takes both dependency lines from
 `soulshale-wasm versions --server <tag>` instead: the SDK of the release tag itself can be newer
 than the release's WASM layer, and the `.wasm` would not load (`the WebAssembly layer this plugin is
 built for (soulshale-wasm-guest) lacks the plugin interface <name>`).
@@ -518,6 +518,7 @@ services for addons; `AGENTS.md` from the [template](plugin-agents-template.md);
 | Packets, plugin channels | `network::listen` (runs on network threads, no plugin state: share with `Arc`), client views | [`examples/packets`](../examples/packets), [Packets](plugins-packets.md) |
 | Anti-cheat check | Concurrent plugin, `OwnerLocal`, the server's movement state | [`examples/anticheat`](../examples/anticheat) |
 | Chunk generator | `slots::generator(name, replace, ..)`; worlds choose it with `generator = "plugin:<name>"`; `replace = true` (the generator of worlds without one) also needs `provides = ["chunk-generator"]` (native only) | [`examples/generator`](../examples/generator), [Providers](plugins-providers.md#chunk-generators) |
+| Reload, switch or check data packs | `reload_packs(change)` returns a number, `event::ResourcesReloadFinish` has the result; `check_packs(change)` finds what would fail, also at the next start, in `scheduler::run_concurrent`; `begin_check_packs(change, done)` from any place (the only one for WebAssembly) | [Data packs](plugins.md#check-reload-and-switch-data-packs) |
 | Custom music disc or sound | A `jukebox_song` in the plugin's data pack, the `minecraft:jukebox_playable` component, the audio in a resource pack; `Player::sound` without a jukebox | [Custom music discs](plugins-items.md#custom-music-discs) |
 | Functions for other plugins | Standard contracts, else `load.offer(..)` with `.open(..)` or `.restricted(..)`; between native plugins also `provide_service` | [`examples/shop-api`](../examples/shop-api), [`examples/service`](../examples/service), [Functions other plugins call](plugins-calls.md) |
 | Tools for AI agents | `load.offer_tools()` with `Tool::read`, `Tool::change` or `Tool::danger` (0.1.0-beta.41, SDK 2.2.0; before: `load.offer("<plugin id>:tools", (1, 4))` with an open `describe`, and [limits](plugins-calls.md#limits) refused by hand); which tools to offer: [below](#tools-for-ai-agents) | [`examples/shop-api`](../examples/shop-api), [Functions for AI agents](plugins-calls.md#functions-for-ai-agents) |

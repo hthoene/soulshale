@@ -46,6 +46,7 @@ use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
 use crate::world_setup::flat_settings::OwnSettings;
+use crate::world_setup::pattern::{self, Pattern};
 
 pub(crate) mod copying;
 mod deleting;
@@ -105,7 +106,7 @@ pub(crate) struct WorldSpec {
     /// The folder and name.
     pub(crate) name: String,
     pub(crate) environment: Environment,
-    /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, `single_biome_surface`, a
+    /// `normal`, `flat`, `void`, `amplified`, `large_biomes`, `single_biome_surface`, `pattern`, a
     /// dimension key whose generator it takes, or a named plugin generator (`plugin:<name>[:<id>]`,
     /// `bukkit:<Plugin>[:<id>]`).
     pub(crate) generator: String,
@@ -274,12 +275,33 @@ impl WorldSpec {
         }
     }
 
+    /// The pattern of a new world of the generator `pattern`; `None` for other generators.
+    pub(crate) fn pattern(
+        &self,
+        packs: Option<&LoadedPacks>,
+    ) -> Result<Option<Arc<Pattern>>, String> {
+        (self.generator == pattern::NAME)
+            .then(|| {
+                let biomes = crate::world_setup::biome_names(packs);
+                Pattern::parse(&self.generator_settings, &biomes).map(Arc::new)
+            })
+            .transpose()
+    }
+
+    /// Whether [`WorldSpec::own_settings`] can refuse a new world.
+    pub(crate) fn has_settings(&self) -> bool {
+        !self.generator_settings.is_empty() || self.generator == pattern::NAME
+    }
+
     /// What `generator_settings` replace in the generator's preset, checked: nothing is left
     /// out, as it would be of the server's own `generator-settings`.
     pub(crate) fn own_settings(
         &self,
         packs: Option<&LoadedPacks>,
     ) -> Result<Option<OwnSettings>, String> {
+        if self.pattern(packs)?.is_some() {
+            return Ok(None);
+        }
         crate::world_setup::flat_settings::own(self.base_type(), &self.generator_settings, packs)
     }
 
@@ -319,7 +341,8 @@ impl WorldSpec {
                     || serde_json::json!({ "type": names::worldgen::chunk_generator::FLAT }),
                 ))
             }
-            "void" => Some(serde_json::json!({
+            // A pattern is in a file of its own: other servers see a void world.
+            "void" | pattern::NAME => Some(serde_json::json!({
                 "type": names::worldgen::chunk_generator::FLAT,
                 "settings": {
                     "layers": [],
@@ -410,6 +433,8 @@ pub(crate) struct WorldPlace<'a> {
     pub(crate) keep_without_generator: bool,
     /// What a thread already made for it.
     pub(crate) ahead: Option<crate::world_setup::MadeAhead>,
+    /// The pattern its files keep, which `generator` may name.
+    pub(crate) pattern: Option<Arc<Pattern>>,
 }
 
 impl WorldPlace<'_> {
@@ -566,11 +591,14 @@ impl WorldFactory {
         let info = crate::world_setup::world_info(packs, place.dir.clone(), dimension, kind, seed)?;
         place.record(&global.world.dimensions, id, dimension);
         let (store, codec) = self.chunk_storage(global, config, id, place, &info)?;
+        let pattern =
+            pattern::provider(&place.generator, place.pattern.as_ref()).map_err(StartError::Io)?;
         let generator = crate::generator_choice::create(
             &global.plugin.plugins,
-            match &place.ahead {
-                Some(ahead) => ahead,
-                None => &self.generator,
+            match (&pattern, &place.ahead) {
+                (Some(pattern), _) => pattern,
+                (None, Some(ahead)) => ahead,
+                (None, None) => &self.generator,
             },
             &info,
             (place.name, global.world.dimensions.uid(id)),
@@ -584,7 +612,14 @@ impl WorldFactory {
         // Trims (#715) watch what the world writes while they work. After the generator is known:
         // they leave a plugin's worlds alone.
         let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(store);
-        crate::operator::trim::open(frame, (id, dimension), &*store, watch, place.format);
+        let opened = crate::operator::trim::Opened {
+            store: Arc::clone(&store),
+            watch,
+            codec: Arc::clone(&codec),
+            format: place.format,
+            dir: info.dir.clone(),
+        };
+        crate::operator::trim::open(frame, (id, dimension), opened);
         // Plugins' structure events (`STRUCTURE_GENERATE`) of this world.
         let compute = self.compute.clone();
         generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook::new(
@@ -825,12 +860,12 @@ impl WorldFactory {
         id: WorldId,
     ) -> Arc<crate::commands::LentLevels> {
         level.chunks.share_save_fence(Arc::clone(&self.save_fence));
-        level.entities.minecart_improvements = global
-            .systems
-            .packs
-            .features
-            .iter()
-            .any(|f| f == "minecraft:minecart_improvements");
+        let features = &global.systems.packs.features;
+        let experiment = |name| features.iter().any(|f| f == name);
+        level.entities.minecart_improvements = experiment("minecraft:minecart_improvements");
+        if experiment("minecraft:redstone_experiments") {
+            level.set_redstone_experiments();
+        }
         level.set_maps(Arc::clone(&global.world.level.maps));
         level.entities.elsewhere = soulshale_game::presence::Elsewhere(Some(Arc::new(
             crate::world_elsewhere::WorldElsewhere::new(global, id),
@@ -1137,6 +1172,19 @@ pub(crate) fn read_level_data(
         }
         (level, overrides) => level.or(overrides),
     })
+}
+
+/// The generator choice in the `level.dat` of an extra world with the dimension `key`; that of its
+/// dimension in the `files` if those are a copy of another extra world's.
+pub(crate) fn stored_generator(
+    level: &soulshale_storage::level_dat::LevelData,
+    key: &str,
+    files: &str,
+) -> Option<soulshale_storage::level_dat::GeneratorRecord> {
+    let copied = !crate::server::VANILLA_DIMENSIONS.contains(&files);
+    level
+        .generator(key)
+        .or_else(|| level.generator(files).filter(|_| copied))
 }
 
 /// What Paper 26 gives a world it creates in `level_overrides.dat` besides the spawn

@@ -44,6 +44,7 @@ As before, a plugin needs a server that is at least as new as the SDK it was bui
 | `raw::client::map_update` | `PlayerView::map` with a `MapCanvas` |
 | `raw::chunks::read`, `write`, `read_queued`, `write_queued` | `WorldMut::read_chunk`, `write_chunk`, `World::read_chunk_queued`, `write_chunk_queued` ([Whole sections](plugins-worlds.md#reading-and-writing-whole-sections)) |
 | `raw::chunks::update_blocks` | `WorldMut::update_blocks` with `SectionMask` ([Updates](plugins-worlds.md#updates-for-blocks-that-are-already-there)) |
+| `raw::chunks::relight` | `WorldMut::relight_chunks` ([Repairing light](plugins-worlds.md#repairing-light)) |
 | `raw::chunks::set_persistent` | `WorldMut::set_chunk_persistent` ([Chunks that are not saved](plugins-worlds.md#chunks-that-are-not-saved)) |
 | `raw::chunks::write_as`, `write_as_queued`, `raw::blocks::set_box_as` | `ChunkWrite::source`, `WorldMut::set_blocks_as` ([Bulk edits](plugins-events.md#bulk-edits)) |
 | `raw::entities::set`, `act`, `set_data`, `add_modifier` | The functions of `EntityMut`, `DataHolder::put_data` |
@@ -52,7 +53,7 @@ As before, a plugin needs a server that is at least as new as the SDK it was bui
 | `raw::worlds::create`, `open` | `NewWorld` |
 | `raw::worlds::place_feature`, `plan_feature`, `locate_biome`, `locate_structure` | `Feature`, `WorldMut::place_feature`, `World::locate_biome`, `World::locate_structure` ([Searches](plugins-worlds.md#search-for-structures-and-biomes)) |
 | `raw::worldgen::transform` | `transform_blocks` and `transform_entities` of the `StructureGenerate` event |
-| `raw::worldgen::area_*` | `World::open_area`, `WorldMut::copy_area` and `Area` ([Generating chunks apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world), [Planning features](plugins-worlds.md#planning-features)) |
+| `raw::worldgen::area_*` | `World::open_area`, `World::load_area`, `WorldMut::copy_area` and `Area` ([Generating chunks apart from a world](plugins-worlds.md#generating-chunks-apart-from-a-world), [Planning features](plugins-worlds.md#planning-features)) |
 | `raw::worldgen::structure_start`, `area_structure`, `structure_release` | `World::structure_start`, `StructureStart` and `Area::structure` ([Planning structures](plugins-worlds.md#planning-structures)) |
 | `raw::recipes::add` | `Recipe` |
 | `raw::events::subscribe`, `raw::commands::add`, `raw::data::modify_registry` | `Load::on`, `Load::command`, `Load::modify_registry` |

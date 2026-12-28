@@ -10,6 +10,15 @@ use soulshale_data::version::DATA_VERSION;
 use soulshale_plugin_host::api::Error as ApiError;
 
 use super::world_convert::{Chosen, Done, Opening, Work, WorldFiles};
+use crate::world_setup::pattern::{self, Pattern};
+
+/// A new extra world's dimension type, settings, chunk dimension and pattern.
+type NewFiles = (
+    String,
+    crate::world_setup::WorldGen,
+    String,
+    Option<Arc<Pattern>>,
+);
 
 /// Where a player stands at a saved spawn (the middle of its block), and its yaw.
 fn middle_of_spawn(spawn: &soulshale_storage::level_dat::Spawn) -> (soulshale_base::Vec3, f32) {
@@ -198,8 +207,11 @@ impl Server {
         let saved = crate::worlds::saved_world(&folder, &key, spec.environment)?;
         let new_world = saved.is_none();
         self.world_gen.forget_check(&key);
-        let (kind, world_gen, files) = match saved {
+        let (kind, world_gen, files, pattern) = match saved {
             Some(saved) => {
+                let biomes = crate::world_setup::biome_names(packs.as_deref());
+                let pattern = pattern::of_saved(&folder, (&key, &saved.files), &biomes)
+                    .map_err(StartError::Io)?;
                 let dir = place.dimension_dir(&saved.files);
                 let kind = self.world_gen.extra_world_type(
                     &key,
@@ -207,7 +219,7 @@ impl Server {
                     packs.as_deref(),
                     &dir,
                 )?;
-                (kind, saved.world_gen, saved.files)
+                (kind, saved.world_gen, saved.files, pattern)
             }
             None if !create => {
                 return Err(StartError::Io(format!("there is no world in {name}/")));
@@ -258,6 +270,7 @@ impl Server {
             kind,
             packs,
             world_gen,
+            pattern,
             threads: self.compute.scheduler().workers(),
             copied: dims.is_copying(),
         };
@@ -304,6 +317,7 @@ impl Server {
                 let make = world_convert::MakeAhead {
                     built_in: Arc::clone(built_in),
                     trees,
+                    pattern: pattern::is_record(&chosen.generator),
                 };
                 self.work_later(opening, Work::Generator(files, Box::new(chosen), make));
                 Ok(id)
@@ -401,13 +415,13 @@ impl Server {
     }
 
     /// Creates the world settings of the new extra world of `spec` in `place` (key `key`);
-    /// returns its dimension type, settings and chunk dimension.
+    /// returns its dimension type, settings, chunk dimension and pattern.
     fn create_world_files(
         &self,
         spec: &crate::worlds::WorldSpec,
         place: &crate::worlds::WorldFolder,
         key: &str,
-    ) -> Result<(String, crate::world_setup::WorldGen, String), StartError> {
+    ) -> Result<NewFiles, StartError> {
         let name = spec.name.as_str();
         let folder = &place.path;
         let packs = self.factory.packs.clone();
@@ -420,6 +434,13 @@ impl Server {
         let generator = spec
             .generator_json(packs.as_deref(), &self.world_gen)
             .map_err(StartError::Io)?;
+        let pattern = spec.pattern(packs.as_deref()).map_err(StartError::Io)?;
+        // On the disk before anything names it.
+        match &pattern {
+            Some(_) => pattern::save(folder, &spec.generator_settings),
+            None => pattern::forget(folder),
+        }
+        .map_err(|e| StartError::io(folder, &e))?;
         let seed = spec.seed.unwrap_or_else(crate::world_setup::random_seed);
         let kind = spec.kind(packs.as_deref()).map_err(StartError::Io)?;
         // In a dimension folder the settings hold the dimension under the Vanilla key
@@ -445,7 +466,7 @@ impl Server {
             spec.type_name(),
             spec.generator
         );
-        Ok((kind.to_owned(), world_gen, key.to_owned()))
+        Ok((kind.to_owned(), world_gen, key.to_owned(), pattern))
     }
 
     /// Attaches the opened extra world `id` (`key`) once it is prepared, holding its folder's
@@ -564,6 +585,10 @@ impl Server {
             // still a world (Multiverse checks the folder).
             let mut level = soulshale_storage::level_dat::LevelData::new(&name);
             level.initialized = false;
+            if files.pattern.is_some() {
+                // A creation that stops before the spawn is known leaves no void world.
+                level.set_generator(key, &pattern::record());
+            }
             place
                 .write(|| level.write(folder))
                 .map_err(|e| StartError::io(folder, &e))?;
@@ -580,11 +605,11 @@ impl Server {
             .filter(|l| l.initialized)
             .and_then(|l| l.spawn.clone());
         let generation = self.config.world_rules(key).generation;
-        let stored = level_data.as_ref().and_then(|l| {
-            let copied = !VANILLA_DIMENSIONS.contains(&&*files.files);
-            l.generator(key)
-                .or_else(|| l.generator(&files.files).filter(|_| copied))
-        });
+        let stored = (level_data.as_ref())
+            .and_then(|l| crate::worlds::stored_generator(l, key, &files.files));
+        // The file says it when a creation stopped before the record was stored.
+        let unrecorded = stored.is_none() && files.pattern.is_some();
+        let stored = stored.or_else(|| unrecorded.then(pattern::record));
         let configured = crate::generator_choice::configured(
             &generation,
             Some(generator),
@@ -611,8 +636,8 @@ impl Server {
             upgrades,
             level_data,
             saved_spawn,
+            store: store || unrecorded,
             generator,
-            store,
             ahead: None,
         })
     }
@@ -678,6 +703,7 @@ impl Server {
             generator,
             keep_without_generator: false,
             ahead,
+            pattern: files.pattern.clone(),
         };
         // A plugin generator runs plugin code while the world is built (its `WorldInitEvent`):
         // reads of the spawn get the level data's until the world is attached (finish_open).
@@ -732,7 +758,12 @@ impl Server {
                 level_data.unwrap_or_else(|| soulshale_storage::level_dat::LevelData::new(&name));
             level_data.set_uuid_in_file(uuid_in_file);
             NewSpawn {
-                flat_height: world_gen.flat_spawn_height_of(key),
+                // Without a safe place: on the pattern's column there, below which -1 is.
+                flat_height: if pattern::is_record(&build.generator) {
+                    Some(-1)
+                } else {
+                    world_gen.flat_spawn_height_of(key)
+                },
                 plugin_generator,
                 has_ceiling: crate::dimensions::facts_of(packs.as_deref(), kind).has_ceiling,
                 key: key.to_owned(),

@@ -4,10 +4,10 @@ use soulshale_abi::worldgen::{self as abi, area_feature_flag, structure_plan_fla
 use soulshale_abi::worlds::FeatureBlock;
 use soulshale_abi::{self, BlockBox, Str};
 
-use super::{Area, AreaChunks, Placement, compounds};
+use super::{Area, AreaChunks, Placement, RawPlacement, Sinks};
 use crate::error::Result;
 use crate::raw;
-use crate::world::{BlockState, World};
+use crate::world::World;
 
 /// A structure laid out by [`World::structure_start`]: which pieces it has and where, but no
 /// blocks yet. It is no part of the world; dropped, it is freed.
@@ -135,27 +135,28 @@ impl Area {
     /// [`ErrorCode::NotLoaded`](crate::ErrorCode::NotLoaded) when the structure reads a chunk the
     /// area does not have.
     /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when the world was unloaded.
-    #[expect(clippy::needless_pass_by_value, reason = "a start is placed once")]
     pub fn structure(
         &mut self,
         start: StructureStart,
         seed: i64,
         offset_y: i32,
     ) -> Result<Placement> {
-        let mut blocks = Vec::new();
-        let (mut block_entities, mut entities) = (Vec::new(), Vec::new());
-        raw::with_sink(&mut block_entities, |block_entities_out| {
-            raw::with_sink(&mut entities, |entities_out| {
-                let block = &mut |b: &FeatureBlock| blocks.push((b.pos, BlockState(b.state)));
-                let sinks = (block_entities_out, entities_out);
-                self.place(&start, (seed, offset_y), sinks, block)
-            })
-        })?;
-        Ok(Placement {
-            blocks,
-            block_entities: compounds(&block_entities, "block_entities")?,
-            entities: compounds(&entities, "entities")?,
-        })
+        self.structure_raw(start, seed, offset_y)?.decode()
+    }
+
+    /// [`Self::structure`] without decoding the NBT of what it placed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::structure`].
+    #[expect(clippy::needless_pass_by_value, reason = "a start is placed once")]
+    pub fn structure_raw(
+        &mut self,
+        start: StructureStart,
+        seed: i64,
+        offset_y: i32,
+    ) -> Result<RawPlacement> {
+        RawPlacement::collect(|sinks, block| self.place(&start, (seed, offset_y), sinks, block))
     }
 
     /// As [`Self::structure`] without the list of what it placed, for large ones (a woodland
@@ -199,12 +200,6 @@ impl Area {
         unsafe { raw::worldgen::area_structure(self.0, start.handle, &spec, block) }
     }
 }
-
-/// Where the block entities and the entities go; null to skip.
-type Sinks = (
-    *const soulshale_abi::ByteSink,
-    *const soulshale_abi::ByteSink,
-);
 
 #[cfg(test)]
 mod tests {

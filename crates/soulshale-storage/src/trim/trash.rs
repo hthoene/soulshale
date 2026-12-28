@@ -59,13 +59,18 @@ fn invalid(path: &Path, what: &str) -> io::Error {
     )
 }
 
-/// Encodes a batch.
-fn encode(entries: &[Entry]) -> Vec<u8> {
+/// Bytes of the batch file of `entries`.
+pub(crate) fn batch_len(entries: &[Entry]) -> usize {
     let size = entries
         .iter()
         .map(|e| ENTRY_HEAD.saturating_add(e.bytes.len()))
         .sum::<usize>();
-    let mut out = Vec::with_capacity(size.saturating_add(MAGIC.len()).saturating_add(16));
+    size.saturating_add(MAGIC.len()).saturating_add(16)
+}
+
+/// Encodes a batch.
+fn encode(entries: &[Entry]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(batch_len(entries));
     out.extend_from_slice(MAGIC);
     for e in entries {
         out.push(e.stream as u8);
@@ -198,7 +203,14 @@ impl RunDir {
             };
             let path = parent.join(id);
             match fs::create_dir(&path) {
-                Ok(()) => return Ok(RunDir { path }),
+                Ok(()) => {
+                    // What it keeps is removed from the world: a power cut must not take it.
+                    crate::files::sync_directory(&path)?;
+                    for folder in [&path, &parent, root] {
+                        crate::files::sync_parent(folder)?;
+                    }
+                    return Ok(RunDir { path });
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }

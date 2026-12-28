@@ -2,8 +2,8 @@
 //!
 //! All worlds are saved together between two ticks, with the world's saved data. The file writer
 //! hands the world over to the thread that copies it right after that save, before it writes
-//! anything newer: first it waits until the small files are copied, then the journal keeps later
-//! chunks out of the region files until those are copied too, as for a backup.
+//! anything newer: it waits until the small files are copied and the region files are listed. A
+//! later save copies a listed file aside before it changes it, as for a backup.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -14,16 +14,14 @@ use std::thread::JoinHandle;
 use soulshale_command_exec::NotSaved;
 use soulshale_platform::fs;
 use soulshale_plugin_host::GlobalWorlds as _;
-use soulshale_storage::{deleted, world_copy, writer::FileWriter};
+use soulshale_storage::world_copy::{self, KEEP_FREE, Pace, Progress};
+use soulshale_storage::{deleted, writer::FileWriter};
 
 use super::LentWorlds;
 use crate::dimensions::Copying;
 use crate::server::Server;
 use crate::world::{ServerWorld, WorldId};
 use crate::worlds::copying::{Source, Target};
-
-/// Disk space a copy leaves to the server, in bytes.
-const KEEP_FREE: u64 = 1 << 30;
 
 /// The running copies of worlds.
 #[derive(Debug, Default)]
@@ -68,6 +66,8 @@ pub(crate) struct Request {
     pub(crate) world: WorldId,
     pub(crate) generation: Option<u32>,
     pub(crate) target: Target,
+    /// Bytes per second, 0 for no limit.
+    pub(crate) limit: u64,
     /// Nobody opens a world of the copy's name meanwhile.
     pub(crate) claim: Copying,
 }
@@ -83,8 +83,10 @@ impl Server {
             world,
             generation,
             target,
+            limit,
             claim,
         } = request;
+        let progress = Arc::clone(claim.progress());
         let dims = &self.global.world.dimensions;
         let source = dims.name_or_overworld(world).to_owned();
         let handle = self.handle();
@@ -103,7 +105,7 @@ impl Server {
             });
         };
         let gone = !dims.is_loaded(world) || dims.generation(world) != generation;
-        // An unload asked for since then is refused: a world is being copied.
+        // An unload asked for since then is refused: the world is being copied.
         if gone {
             return tell(Err("the world is not loaded any more".into()));
         }
@@ -116,7 +118,9 @@ impl Server {
         let (send, saved) = mpsc::channel::<Saved>();
         let (journal, stop) = (writer.clone(), Arc::clone(&copies.stopping));
         let spawned = soulshale_platform::thread::named("World copy".to_owned()).spawn(move || {
-            let copied = catch_unwind(AssertUnwindSafe(|| copy(&saved, &journal, &target, &stop)));
+            let copied = catch_unwind(AssertUnwindSafe(|| {
+                copy(&saved, &journal, &target, (limit, &progress), &stop)
+            }));
             // A writer that waits goes on.
             drop(saved);
             tell(copied.unwrap_or_else(|_| Err("the copying crashed".into())));
@@ -223,12 +227,13 @@ fn copy(
     saved: &mpsc::Receiver<Saved>,
     writer: &FileWriter,
     target: &Target,
+    (limit, progress): (u64, &Progress),
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let started = soulshale_platform::time::now();
     let Saved {
         source,
-        _writer: held,
+        _writer: writer_waits,
     } = saved.recv().map_err(|_| "the server stops".to_owned())?;
     let source = source?;
     let (dir, size) = (source.dir.clone(), world_copy::records_size(&source.dir));
@@ -243,17 +248,22 @@ fn copy(
     let staged = deleted::staging(&target.level_dir).map_err(|e| e.to_string())?;
     let staged = Staged(staged);
     let journal = writer.journal().ok_or("the worlds have no common save")?;
-    journal
-        .backup(|| {
-            source
-                .write_data(target, &staged.0, stop)
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            // From here on only the chunk records have to stay as they are.
-            drop(held);
-            world_copy::records(&dir, &staged.0, stop)
-        })
-        .and_then(|()| world_copy::finish(&staged.0, &target.folder(), stop))
+    source
+        .write_data(target, &staged.0, stop)
         .map_err(|e| e.to_string())?;
+    let copied = || {
+        let files = world_copy::list_records(&dir)?;
+        let paths = files.iter().map(|(path, _)| &**path);
+        let aside = staged.0.join(world_copy::ASIDE);
+        let records = journal.hold_files(aside, KEEP_FREE, paths)?;
+        // Saves go on from here.
+        drop(writer_waits);
+        let pace = Pace::new(limit, KEEP_FREE);
+        world_copy::records(&files, &records, (&dir, &staged.0), pace, progress, stop)?;
+        drop(records);
+        world_copy::finish(&staged.0, &target.folder(), stop)
+    };
+    copied().map_err(|e: std::io::Error| e.to_string())?;
     log::info!(
         "Copied {} ({:.1}s)",
         crate::diagnostics::bytes(size),

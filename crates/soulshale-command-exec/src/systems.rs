@@ -168,6 +168,8 @@ pub struct GameSystems {
     scoreboard: CheckedMutex<Scoreboard>,
     /// What the clients know of the scoreboard; locked before the scoreboard.
     scoreboard_sync: CheckedMutex<crate::scoreboard::ScoreboardSync>,
+    /// The players whose client gets another collision rule; locked after the scoreboard.
+    pub pushes: crate::pushed::Pushes,
     storage: CheckedMutex<CommandStorage>,
     functions: CheckedRwLock<Arc<FunctionLibrary>>,
     /// `None` until first needed ([`GameSystems::advancements`]) and again after
@@ -253,6 +255,7 @@ impl GameSystems {
                 "systems.scoreboard_sync",
                 crate::scoreboard::ScoreboardSync::default(),
             ),
+            pushes: crate::pushed::Pushes::default(),
             storage: CheckedMutex::new("systems.storage", CommandStorage::default()),
             functions: CheckedRwLock::new(
                 "systems.functions",

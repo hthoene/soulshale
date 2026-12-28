@@ -36,6 +36,7 @@ pub mod pack_cmd;
 pub mod particle;
 pub mod player_data;
 pub mod prepared;
+pub mod pushed;
 pub mod schedule;
 pub mod scores;
 pub mod select;
@@ -56,6 +57,7 @@ pub mod world_cmd;
 
 pub mod bossbars;
 pub mod command_state;
+pub mod pack_problems;
 pub mod packs;
 pub mod plugin_recipes;
 pub mod scoreboard;
@@ -388,10 +390,13 @@ pub fn load_game_systems(
         .systems
         .game
         .set_advancement_roots(packs.iter().flat_map(|p| p.layers.clone()).collect());
-    global
-        .systems
-        .game
-        .set_functions(functions::load(global, frame, packs, None, None, None));
+    global.systems.game.set_functions(functions::load(
+        global,
+        frame,
+        packs,
+        (None, None, None),
+        &mut functions::Omissions::default(),
+    ));
     global.systems.game.load(&global.world.level);
 }
 

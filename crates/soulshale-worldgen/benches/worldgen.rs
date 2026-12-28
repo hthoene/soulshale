@@ -34,7 +34,9 @@ use microbench::{BatchSize, Bench, bench_group, bench_main};
 use serde_json::json;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::facts;
-use soulshale_chunk::slots::{Apart, ChunkGenerator, DensitySource, PluginDensity, WorldInfo};
+use soulshale_chunk::slots::{
+    Apart, ApartPopulators, ChunkGenerator, DensitySource, PluginDensity, WorldInfo,
+};
 use soulshale_data::block::{BlockState, STATE_COUNT};
 use soulshale_datapack::LoadedPacks;
 use soulshale_world::area::ChunkArea;
@@ -329,6 +331,7 @@ fn generate_area(live: &VanillaChunkGenerator, x: i32) -> (ChunkArea, usize) {
         seed: None,
         structures: true,
         plugin: "bench",
+        populators: ApartPopulators::All,
         own: None,
     };
     let detached = live.detached(&apart).unwrap();

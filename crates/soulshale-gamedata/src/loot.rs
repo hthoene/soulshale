@@ -538,6 +538,8 @@ pub struct LootTables {
     predicate_json: HashMap<String, Value>,
     /// Files that failed to parse, with the reason.
     broken: Vec<crate::registry_errors::ElementError>,
+    /// The tags that are left out.
+    left_out: Vec<soulshale_datapack::LeftOut>,
     /// Unsupported features met while parsing, with the first file using each.
     unsupported: Vec<String>,
     /// The block tags of the same packs (sorted block ids by tag id), for block predicates

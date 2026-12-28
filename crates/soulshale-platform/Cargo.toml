@@ -44,8 +44,8 @@ socket2.workspace = true
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# The memory limit of a job object, the figures of the process, the exception handlers
-# (`fault`).
+# The memory limit of a job object, the figures of the process, the free disk space, the
+# exception handlers (`fault`).
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",

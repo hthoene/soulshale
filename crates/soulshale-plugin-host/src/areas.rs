@@ -70,13 +70,28 @@ pub struct AreaRequest<'a> {
     pub structures: bool,
     /// The plugin that opens it.
     pub plugin: &'a str,
+    /// Which chunk populators run.
+    pub populators: AreaPopulators<'a>,
+}
+
+/// The chunk populators that run for an area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AreaPopulators<'a> {
+    /// Those of the world.
+    All,
+    /// Those of the world without the ones of the native plugin with this id
+    /// ([`PluginPopulator::native_plugin`](crate::PluginPopulator::native_plugin)).
+    NotOf(&'a str),
+    /// None.
+    None,
 }
 
 /// The generator of a loaded world, for areas ([`PluginHost::set_area_source`]).
 pub trait AreaSource: Send + Sync {
     /// The world's seed.
     fn seed(&self) -> i64;
-    /// Whether the generator's steps call plugins.
+    /// Whether the steps of the world's generator call plugins; an area's own can differ
+    /// ([`Area::calls_plugins`]).
     fn calls_plugins(&self) -> bool;
     /// Whether its areas with the world's seed have tables of their own: they count as another
     /// seed ([`area_limits::MAX_SERVER_SEEDS`]).
@@ -96,6 +111,8 @@ pub trait AreaSource: Send + Sync {
 
 /// An area being generated or finished. Dropping it frees its chunks.
 pub trait Area: Send + Sync {
+    /// Whether its steps call plugins. Fixed from the start.
+    fn calls_plugins(&self) -> bool;
     /// Runs the next step; an error when it cannot be finished.
     fn advance(&mut self) -> Result<()>;
     /// The steps done and all steps.
@@ -178,6 +195,8 @@ struct Entry {
     bytes: u64,
     /// The seed of the tables it uses, when they are not the world's.
     tables: Option<i64>,
+    /// [`Area::calls_plugins`].
+    calls_plugins: bool,
     state: State,
 }
 
@@ -257,7 +276,11 @@ impl Areas {
         world: WorldHandle,
         spec: &AreaSpec,
     ) -> Result<u64> {
-        check_spec(spec, area_flag::SEED | area_flag::NO_STRUCTURES)?;
+        let known = area_flag::SEED
+            | area_flag::NO_STRUCTURES
+            | area_flag::NO_POPULATORS
+            | area_flag::NO_OWN_POPULATORS;
+        check_spec(spec, known)?;
         let source = self.source(inner, world)?;
         let seed = (spec.flags & area_flag::SEED != 0)
             .then_some(spec.seed)
@@ -269,6 +292,13 @@ impl Areas {
             seed,
             structures: spec.flags & area_flag::NO_STRUCTURES == 0,
             plugin: plugin.id(),
+            populators: if spec.flags & area_flag::NO_POPULATORS != 0 {
+                AreaPopulators::None
+            } else if spec.flags & area_flag::NO_OWN_POPULATORS != 0 {
+                AreaPopulators::NotOf(plugin.native_id())
+            } else {
+                AreaPopulators::All
+            },
         })?;
         let entry = Entry {
             plugin: plugin.abi_id,
@@ -277,6 +307,7 @@ impl Areas {
             chunks: spec.width * spec.depth,
             bytes: working_bytes(spec.width, spec.depth),
             tables,
+            calls_plugins: area.calls_plugins(),
             state: State::Idle(area),
         };
         self.insert(plugin, entry)
@@ -321,6 +352,7 @@ impl Areas {
             chunks,
             bytes: finished_bytes(chunks),
             tables: None,
+            calls_plugins: false,
             state: State::Finished(Arc::from(copy()?)),
         };
         self.insert(plugin, entry)
@@ -366,11 +398,11 @@ impl Areas {
             };
             // A step's call into the plugin that runs here would be refused and fail it, and one
             // into another plugin could wait for its lock while that waits for this one's.
-            if entry.source.calls_plugins() && crate::crash::in_plugin_call() {
+            if entry.calls_plugins && crate::crash::in_plugin_call() {
                 return Err(Error::new(
                     status::WRONG_OWNER,
-                    "this world's generation calls plugins: generate its areas on a thread of \
-                     your own, not in a plugin callback",
+                    "this area's generation calls plugins: generate it on a thread of your own, \
+                     not in a plugin callback, or open it without populators",
                 ));
             }
             before

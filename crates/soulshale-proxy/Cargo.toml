@@ -50,6 +50,8 @@ tikv-jemallocator = { version = "0.6", optional = true }
 release-allocator = ["dep:tikv-jemallocator"]
 
 [dev-dependencies]
+# A simulated full disk.
+soulshale-platform = { workspace = true, features = ["fault-injection"] }
 soulshale-server.workspace = true
 
 # SEC-07: input-handling crate. Cargo cannot extend `[lints] workspace = true`,

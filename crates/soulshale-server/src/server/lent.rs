@@ -254,7 +254,7 @@ impl<'a> LentWorlds<'a> {
         let known = self.server.preparing.contains_key(&key)
             || (self.global.world.dimensions.world(&key))
                 .is_some_and(|w| self.global.world.dimensions.is_loaded(w));
-        if !create || !(known || spec.generator_settings.is_empty()) {
+        if !create || (!known && spec.has_settings()) {
             let dir = &self.server.dir;
             let saved = crate::worlds::settled_folder(
                 &self.global.world.dimensions,
@@ -494,6 +494,7 @@ impl GlobalWorlds for LentWorlds<'_> {
             && self.global.world.dimensions.generation(id) == Some(world.generation)
             && !self.global.world.dimensions.is_loaded(id)
         {
+            self.writer_is_free()?;
             // It was asked to go before: the caller finds its files written.
             self.server.settle_leaving(id);
             if !self.global.world.dimensions.is_loaded(id) {

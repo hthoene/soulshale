@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::packs::check::CheckSettings;
 use crate::world_setup::GeneratorSlot;
 use soulshale_datapack::LoadedPacks;
 
@@ -1046,6 +1047,7 @@ fn new_global(
     });
     phases.lap("global");
     let frame = crate::frame::Frame::new(&global, operator, env.player_store.clone());
+    let _ = (frame.pack_check).set(CheckSettings::new(config, env.budget.memory_plan()));
     if let Some(packs) = packs {
         global
             .systems
@@ -1053,8 +1055,7 @@ fn new_global(
             .set_tags(crate::packs::registry_tags(packs));
     }
     let services = crate::plugins::services(&frame, env.compute, config, dir, env.player_store);
-    let memory_limit = env.budget.limits().memory;
-    crate::plugins::connect(&global, services, env.compute, memory_limit);
+    crate::plugins::connect(&global, services, env.compute, env.budget.limits().memory);
     phases.lap("registry tags");
     global.systems.game.set_spawn(parts.level_setup.spawn.0);
     if let Some(table) = parts.spawn_table {
@@ -1297,6 +1298,10 @@ impl Server {
     /// The last steps of the start: backups, autosave, remote consoles, extra worlds, plugins
     /// and test bots.
     fn finish_start(&mut self, phases: &mut crate::startup::StartupPhases) {
+        // The first generator build after the start needs them in any case
+        // ([`Server::warm_up`]); starting them in that tick made it wait for the process's
+        // memory map, which busy workers change.
+        self.compute.scheduler().has_normal_threads();
         self.init_backups();
         self.ticks_until_autosave = self.autosave_interval();
         let _ = self.frame.handle.set(self.handle());

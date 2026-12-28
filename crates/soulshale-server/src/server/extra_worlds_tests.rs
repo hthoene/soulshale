@@ -686,6 +686,8 @@ fn save_all_reports_level_dat_failure_and_recovery() {
 #[path = "extra_worlds_tests/world_save.rs"]
 mod world_save;
 
+#[path = "extra_worlds_tests/pattern_worlds_tests.rs"]
+mod pattern_worlds_tests;
 #[path = "extra_worlds_tests/read_backups.rs"]
 mod read_backups;
 #[path = "extra_worlds_tests/save_moment.rs"]
@@ -1103,6 +1105,13 @@ mod own_process;
 #[path = "extra_worlds_tests/plugin_data_packs_tests.rs"]
 mod plugin_data_packs_tests;
 
+#[cfg(unix)]
+#[path = "extra_worlds_tests/plugin_reloads_tests.rs"]
+mod plugin_reloads_tests;
+
+#[path = "extra_worlds_tests/profile_lookups_tests.rs"]
+mod profile_lookups_tests;
+
 #[path = "extra_worlds_tests/failed_reloads.rs"]
 mod failed_reloads;
 
@@ -1119,6 +1128,12 @@ mod event_write_tests;
 mod background_task_tests;
 #[path = "extra_worlds_tests/trims_with_a_lock_tests.rs"]
 mod trims_with_a_lock_tests;
+
+#[path = "extra_worlds_tests/trim_jobs_tests.rs"]
+mod trim_jobs_tests;
+
+#[path = "extra_worlds_tests/busy_commands_tests.rs"]
+mod busy_commands_tests;
 
 #[path = "extra_worlds_tests/structure_event_tests.rs"]
 mod structure_event_tests;

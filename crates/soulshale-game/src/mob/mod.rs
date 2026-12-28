@@ -156,7 +156,7 @@ pub use fam::village::trader::spawner::{
     TraderData, TraderInput, TraderSpawner, tick as spawner_tick,
 };
 pub use fam::village::villager::{
-    start_sleeping, stop_sleeping, vs as villager_vs, vs_mut as villager_vs_mut,
+    start_sleeping, stop_sleeping, villager_data_of, vs as villager_vs, vs_mut as villager_vs_mut,
 };
 pub use fam::wildlife::bee::enter_hive;
 pub use fam::wildlife::ender_pearl::{

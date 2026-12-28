@@ -598,6 +598,7 @@ fn sonic_boom_tick(t: &mut Tick<'_, '_>) {
         cause_creative_player: false,
         event_damager: None,
         event_block: None,
+        event_origin: crate::hooks::codes::damage_origin::TYPE,
     };
     let hurt = combat::hurt(t.level, t.ents, t.env, t.cx, target, damage, 10.0);
     if hurt {

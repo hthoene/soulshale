@@ -18,6 +18,12 @@ decl! {
             player: Uuid,
             payload: Str,
         ) -> Status;
+        /// Since 1.38. Takes how a lookup ended ([`ProfileLookupSpec::done`]), on the global owner.
+        pub type ProfileLookupDoneFn = unsafe extern "C" fn(
+            user: *mut c_void,
+            ctx: Ctx,
+            done: *const ProfileLookupDone,
+        ) -> Status;
     }
     consts {
         /// Sound categories ([`SoundSpec::source`], `stop_sound`), as `/playsound`'s sources.
@@ -152,7 +158,8 @@ decl! {
             /// `saddle`.
             SADDLE = 7,
         }
-        /// Since 1.21. Bits of the `flags` of [`Players::lookup_profile`].
+        /// Since 1.21. Bits of the `flags` of [`Players::lookup_profile`] and
+        /// [`Players::begin_lookup_profile`].
         pub mod profile_flag: u32 {
             /// Also the profile's properties with the skin (`textures`): in online mode
             /// fetched from the session server when the server has none of the player
@@ -455,6 +462,29 @@ decl! {
             /// sets it.
             pub forced: Bool,
         }
+        /// Since 1.38. How a lookup of [`Players::begin_lookup_profile`] ended.
+        pub struct ProfileLookupDone {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// [`status::OK`], else why there is no profile, as `lookup_profile` answers it:
+            /// [`status::NOT_FOUND`], [`status::LIMIT`] or [`status::ERROR`].
+            pub status: Status,
+            /// The reason beside `status`; empty when it is OK.
+            pub message: Str,
+            /// The JSON object `lookup_profile` answers; empty unless `status` is OK.
+            pub profile: Str,
+        }
+        /// Since 1.38. Who gets the end of a lookup ([`Players::begin_lookup_profile`]).
+        pub struct ProfileLookupSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once with the end; not when the calling plugin or the server stops before.
+            pub done: ProfileLookupDoneFn,
+            /// Frees `user` after `done`, or without it.
+            pub drop: Option<DropFn>,
+            /// Passed to `done` and `drop`.
+            pub user: *mut c_void,
+        }
     }
 }
 
@@ -462,7 +492,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 36), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 38), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -712,6 +742,8 @@ interface! {
         /// `properties` as `profile_properties` gives them, the format `set_profile` takes.
         /// Waits for the services: call it from a background task or the plugin's own threads;
         /// [`status::WRONG_OWNER`] from another callback unless [`profile_flag::CACHED`].
+        /// [`begin_lookup_profile`](Self::begin_lookup_profile) does not wait: the better one in
+        /// a sandbox, where a plugin that waits can hold the server.
         /// [`status::NOT_FOUND`] for an unknown account (or, cached only, one the server does
         /// not know), [`status::LIMIT`] when rate-limited, [`status::ERROR`] when the services
         /// do not answer, [`status::INVALID_ARGUMENT`] without name and UUID, for an invalid
@@ -860,6 +892,33 @@ interface! {
         /// before the change, a mark with the player (its persistent data), and compare both
         /// at the next start.
         fn save_soon(plugin: PluginId, player: Uuid) -> u64 [global];
+        /// Since 1.37. Replaces the player's whole advancement progress without its effects, for
+        /// plugins that keep a player's progress more than once, e.g. for each group of worlds:
+        /// no rewards (experience, items, recipes, functions), no chat message, no toast and no
+        /// event. `progress` is the `advancements` object of [`records`](Self::records):
+        /// `{"minecraft:story/root": {"crafting_table": 1766456000000}}`, with when each
+        /// criterion was obtained (epoch milliseconds). What it does not name the player no
+        /// longer has; `{}` takes everything. Advancements and criteria the server does not
+        /// know are left out. The client gets the changes at once, and what the player lacks
+        /// now it can earn from now on, with its rewards. Rewards it had already earned at the
+        /// call and not yet got still come. [`status::INVALID_ARGUMENT`] for other JSON, and
+        /// then nothing changes; [`status::WRONG_PHASE`] as in `records`.
+        fn set_advancements(ctx: Ctx, player: Uuid, progress: Str) [write(player)];
+        /// Since 1.38. `lookup_profile` that does not wait: `done` of `spec` gets the profile, as a
+        /// task on the global owner, also when the server knew the answer already. Any thread, also
+        /// in a callback. A thread of the server's own asks the services.
+        ///
+        /// Refused at once, without a call of `done` or `drop`: [`status::INVALID_ARGUMENT`] as in
+        /// `lookup_profile`, and [`status::LIMIT`] while 32 lookups of the plugin have not ended
+        /// (one ends when its `done` returned). Everything else `done` hears, also the
+        /// [`status::LIMIT`] of the requests of all plugins.
+        fn begin_lookup_profile(
+            plugin: PluginId,
+            name: Str,
+            id: Uuid,
+            flags: u32,
+            spec: In<ProfileLookupSpec>,
+        ) [global];
     }
 }
 

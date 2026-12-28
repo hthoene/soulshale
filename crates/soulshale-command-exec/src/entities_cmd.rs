@@ -1009,6 +1009,7 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
             .is_some_and(|t| t.is_player() && t.game_mode == soulshale_config::GameMode::Creative),
         event_damager: None,
         event_block: None,
+        event_origin: soulshale_game::hooks::codes::damage_origin::TYPE,
     };
     let hurt = if let Some(id) = target.entity {
         let dimension = env.global.world.dimensions.name_or_overworld(target.world);

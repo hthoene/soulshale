@@ -1,19 +1,21 @@
 //! Populators for chosen worlds (`PopulatorSpec::applies`), in a test binary of its own: a process
 //! links one plugin.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{ChunkGenerator, ChunkStatus, Neighbours, ProtoChunk, WorldInfo};
-use soulshale_plugin::Concurrent;
 use soulshale_plugin::prelude::{ConcurrentPlugin, Load, Result, Uuid};
 use soulshale_plugin::slots::{self, GenChunkView};
+use soulshale_plugin::{Concurrent, ErrorCode};
 use soulshale_plugin_bridge::with_populators;
 use soulshale_plugin_host::PluginHost;
 
 const MARK: u16 = 7;
 const SKIPPED: u16 = 6;
+/// The biome cell a populator changes: x 4 to 7, y 4 to 7, z 8 to 11.
+const CELL: usize = (4 + 2) * 4 + 1;
 
 fn put_mark(chunk: &mut GenChunkView<'_>, z: usize, block: u16) {
     let w = chunk.width();
@@ -60,6 +62,42 @@ impl ConcurrentPlugin for Filtered {
                 }
                 Ok(())
             })?;
+        let biomes = |stage| {
+            slots::Populator::at(stage)
+                .when(|w| w.name() == "biomes")
+                .biomes()
+        };
+        let refused = biomes(gen_stage::AFTER_SURFACE).register(|_, _| Ok(()));
+        assert_eq!(refused.unwrap_err().code(), ErrorCode::InvalidArgument);
+        biomes(gen_stage::AFTER_FEATURES).register(|w, chunks| {
+            let desert = w.biomes().iter().position(|b| *b == "minecraft:desert");
+            for chunk in chunks {
+                let cells = chunk.biomes();
+                assert_eq!(cells.len(), 4 * 4 * 8);
+                assert!(cells.iter().all(|&cell| cell == 0));
+                cells[CELL] = u32::try_from(desert.unwrap()).unwrap();
+                // No biome of the world: ignored.
+                cells[0] = 99;
+            }
+            Ok(())
+        })?;
+        // It sees what the one before wrote.
+        biomes(gen_stage::AFTER_FEATURES).register(|_, chunks| {
+            for chunk in chunks {
+                assert_eq!(chunk.biomes()[CELL], 1);
+                put_mark(chunk, 3, MARK);
+            }
+            Ok(())
+        })?;
+        slots::Populator::at(gen_stage::AFTER_FEATURES)
+            .when(|w| w.name() == "biomes")
+            .register(|w, chunks| {
+                assert!(w.biomes().is_empty() && chunks.iter_mut().all(|c| c.biomes().is_empty()));
+                for chunk in chunks {
+                    put_mark(chunk, 4, MARK);
+                }
+                Ok(())
+            })?;
         Ok(Filtered)
     }
 }
@@ -77,6 +115,14 @@ library = "filtered"
 threading = "concurrent"
 "#;
 
+/// The plugin is linked into the test, so it loads once.
+static HOST: LazyLock<PluginHost> = LazyLock::new(|| {
+    let host = PluginHost::empty();
+    host.load_linked(MANIFEST, entry)
+        .expect("filtered plugin loads");
+    host
+});
+
 fn world() -> WorldInfo {
     soulshale_chunk::facts::install_vanilla(&[], &[], 1);
     WorldInfo {
@@ -86,7 +132,7 @@ fn world() -> WorldInfo {
         height: 32,
         seed: 1,
         has_sky_light: true,
-        biomes: vec!["minecraft:plains".to_owned()].into(),
+        biomes: vec!["minecraft:plains".to_owned(), "minecraft:desert".to_owned()].into(),
         default_biome: 0,
         air: 0,
     }
@@ -114,9 +160,7 @@ fn generate_marks(generator: &Arc<dyn ChunkGenerator>) -> (u16, u16) {
 
 #[test]
 fn populators_run_in_the_worlds_they_choose() {
-    let host = PluginHost::empty();
-    host.load_linked(MANIFEST, entry)
-        .expect("filtered plugin loads");
+    let host = &*HOST;
     let info = world();
 
     let other = with_populators(
@@ -138,4 +182,25 @@ fn populators_run_in_the_worlds_they_choose() {
     assert!(!chosen.generates_groups());
     assert!(chosen.plugins_write_blocks());
     assert_eq!(generate_marks(&chosen), (MARK, 0));
+}
+
+#[test]
+fn a_populator_that_asks_for_biomes_changes_them() {
+    let info = world();
+    let generator = with_populators(
+        Arc::new(EmptyGen(info.clone())),
+        &info,
+        ("biomes", 5),
+        HOST.chunk_populators(),
+    );
+    let mut chunk = generator.new_chunk(ChunkPos { x: 0, z: 0 });
+    let target = std::slice::from_mut(&mut chunk);
+    generator.generate(ChunkStatus::Features, target, &mut Neighbours::new(&mut []));
+    for z in [3, 4] {
+        assert_eq!(chunk.chunk.block(0, 0, z), Some(MARK), "it ran to its end");
+    }
+    let section = &chunk.chunk.biome_sections()[0];
+    let desert = |x: u32, y: u32, z: u32| section.biome(x, y, z) == 1;
+    assert!(desert(4, 4, 8) && desert(7, 7, 11));
+    assert!(!desert(3, 4, 8) && !desert(4, 3, 8) && !desert(4, 4, 7) && !desert(0, 0, 0));
 }

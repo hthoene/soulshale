@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use soulshale_command_exec::NotSaved;
 use soulshale_config::{BackupFormat, Config};
 use soulshale_storage::backup::remote::Remote;
-use soulshale_storage::backup::{BackupSettings, Format};
+use soulshale_storage::backup::{BackupSettings, Files, Format, KEEP_FREE};
 
 use super::backup_waits::half_created;
 use super::{Server, StartError};
@@ -228,6 +228,12 @@ impl Server {
         }
         soulshale_storage::backup::clear_unpacked(&backups);
         let operator = &self.frame.operator.backups;
+        soulshale_storage::backup::clear_unfinished(
+            &self.dir,
+            &level,
+            &settings(&self.config, &self.dir),
+            &operator.open.readers,
+        );
         let upgrade_old = self.config.server.storage.upgrade_old_worlds;
         operator.open.set_upgrade_old(upgrade_old);
         operator.set_location(backups, level);
@@ -366,27 +372,32 @@ impl Server {
                 log::info!("Backing up level '{level_name}'");
                 let mut create = || {
                     add_own_folders(&frame, &base, &level_name, &settings, &mut sources)?;
-                    soulshale_storage::backup::create_backup_without(
+                    let list = || Files::list(&base, &sources, &settings, &half_created);
+                    let (files, held) = if let Some(j) = writer.journal() {
+                        // All files are of this moment. Saves go on once they are listed.
+                        let _paused = writer.pause();
+                        let files = list()?;
+                        let aside = Files::aside(&settings);
+                        let held = j.hold_files(aside, KEEP_FREE, files.paths())?;
+                        (files, Some(held))
+                    } else {
+                        log::warn!(
+                            "A plugin stores the chunks or the players: this backup may hold a \
+                             world and its players from slightly different moments. For an exact \
+                             one, back up the stopped server"
+                        );
+                        (list()?, None)
+                    };
+                    soulshale_storage::backup::create_backup_of(
                         &level_name,
                         label.as_deref(),
                         &base,
-                        &sources,
+                        (&files, held),
                         &settings,
                         &frame.operator.backups.open.readers,
-                        &half_created,
                     )
                 };
-                if let Some(j) = writer.journal() {
-                    j.backup(create)
-                } else {
-                    log::warn!(
-                        "A plugin stores the chunks or the players: this backup may hold a world \
-                         and its players from slightly different moments. For an exact one, back \
-                         up the stopped server"
-                    );
-                    create()
-                }
-                .map_err(|e| e.to_string())
+                create().map_err(|e: std::io::Error| e.to_string())
             };
             drop(copying);
             match &archive {

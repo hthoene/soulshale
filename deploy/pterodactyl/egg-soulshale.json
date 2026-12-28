@@ -3354,6 +3354,46 @@
       "field_type": "text"
     },
     {
+      "name": "Block Updates: Disable Chorus Plant Updates",
+      "description": "Chorus plants do not connect to their neighbours and stay without support; chorus flowers grow and break as always. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: block-updates.disable-chorus-plant-updates.",
+      "env_variable": "SOULSHALE_BLOCK_UPDATES__DISABLE_CHORUS_PLANT_UPDATES",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
+      "name": "Block Updates: Disable Mushroom Block Updates",
+      "description": "Mushroom blocks and mushroom stems keep the look of their sides, whatever is next to them and when a structure turns them. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: block-updates.disable-mushroom-block-updates.",
+      "env_variable": "SOULSHALE_BLOCK_UPDATES__DISABLE_MUSHROOM_BLOCK_UPDATES",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
+      "name": "Block Updates: Disable Noteblock Updates",
+      "description": "Note blocks keep their instrument, note and power: the block below or above does not matter, a use plays without tuning, and redstone does not play them. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: block-updates.disable-noteblock-updates.",
+      "env_variable": "SOULSHALE_BLOCK_UPDATES__DISABLE_NOTEBLOCK_UPDATES",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
+      "name": "Block Updates: Disable Tripwire Updates",
+      "description": "Tripwire does not connect, and nobody who walks through it or cuts it triggers a tripwire hook. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: block-updates.disable-tripwire-updates.",
+      "env_variable": "SOULSHALE_BLOCK_UPDATES__DISABLE_TRIPWIRE_UPDATES",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
       "name": "Writing: Book Page Max Bytes",
       "description": "Most bytes (UTF-8) of one page a player saves in a writable book; a longer page refuses the whole edit. Applies to every world. Range: 0 to 1048576. Empty: soulshale.toml decides, else the profile (balanced profile: 2560). soulshale.toml: writing.book-page-max-bytes.",
       "env_variable": "SOULSHALE_WRITING__BOOK_PAGE_MAX_BYTES",

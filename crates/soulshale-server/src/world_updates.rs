@@ -40,7 +40,8 @@ pub(crate) struct WorldUpdates {
     /// The states of the [`Self::ready`] positions at [`Self::chunk_source_tick`]: Vanilla's
     /// chunk holders read them there, so a block an entity or block entity changes again
     /// later in the tick goes out with its new state only the next tick. In the order of the
-    /// section's positions.
+    /// section's positions. Without the sections written at once in chunks no player has: should
+    /// one get such a chunk before the broadcast, its blocks are read there.
     ready_states: FxHashMap<SectionPos, Vec<BlockState>>,
     /// Light changes of chunks a neighbour's light step may still change, held back until
     /// none can ([`Self::hold_light`]).
@@ -109,6 +110,14 @@ fn gets_light(chunks: &PlayerChunks, pos: ChunkPos, stamp: u64) -> bool {
             }))
 }
 
+/// Whether a player has the chunk at `pos`.
+fn has_player(level: &Level, pos: ChunkPos) -> bool {
+    level.entities.all_players().any(|(_, player)| {
+        let chunks = &player.connection.chunks;
+        chunks.view().is_some() && !chunks.lacks_terrain(pos)
+    })
+}
+
 impl WorldUpdates {
     /// The light changes of this tick, for the chunk packet cache and the broadcast, and the
     /// block changes this tick's broadcast sends.
@@ -137,11 +146,24 @@ impl WorldUpdates {
     /// go out with this tick's [`Self::broadcast`]. Those of block events, the dragon fight,
     /// entities, block entities and players later in the tick go out the next tick.
     pub(crate) fn chunk_source_tick(&mut self, level: &mut Level) {
+        self.collect_changes(level, has_player);
+    }
+
+    /// [`Self::chunk_source_tick`]; `tracked` tells whether a player has a chunk.
+    fn collect_changes(&mut self, level: &mut Level, tracked: impl Fn(&Level, ChunkPos) -> bool) {
         let out = level.output();
         out.before_chunks = out.order.len();
         let changed = std::mem::take(&mut out.changed);
         merge_changes(&mut self.ready, changed);
+        self.ready_states.clear();
         for (&section, changes) in &self.ready {
+            if changes.is_bulk() && !tracked(level, section.chunk()) {
+                // The read keeps the chunk's ticket, as in `states_of`.
+                if let Some(first) = changes.positions().next() {
+                    let _ = level.block(first);
+                }
+                continue;
+            }
             self.ready_states
                 .insert(section, states_of(level, section, changes));
         }
@@ -159,13 +181,7 @@ impl WorldUpdates {
     ) {
         let mut output = std::mem::take(level.output());
         let later = std::mem::replace(&mut output.changed, std::mem::take(&mut self.ready));
-        self.encode_chunks(level, &mut output, |chunk| {
-            let mut players = level.entities.all_players();
-            players.any(|(_, player)| {
-                let chunks = &player.connection.chunks;
-                chunks.view().is_some() && !chunks.lacks_terrain(chunk)
-            })
-        });
+        self.encode_chunks(level, &mut output, |chunk| has_player(level, chunk));
         // `sendBlockUpdated` after `broadcastChangedChunks`: the block entity's data goes out
         // with its block in the next tick's broadcast.
         output

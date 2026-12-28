@@ -192,7 +192,15 @@ pub(crate) fn wear_of(
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
     let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-    crate::durability::change_by(env.data, stack, 1, creative, env.random, owner)
+    crate::durability::change_by(
+        env.data,
+        stack,
+        1,
+        creative,
+        &crate::loot::EffectLevel::item(env.level),
+        env.random,
+        owner,
+    )
 }
 
 /// `stack` wears by `points`, never by the last one.

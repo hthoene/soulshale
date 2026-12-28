@@ -186,10 +186,11 @@ fn portal_may_form(level: &Level, shape: &PortalShape) -> bool {
         shape.bottom_left.z.min(far.z),
     );
     let state = shape.portal_state();
-    let blocks: Vec<_> = shape.inner().map(|p| (p, state)).collect();
     let mut ev = crate::hooks::Event {
         pos: corner,
-        text: blocks_text(&blocks),
+        blocks: (shape.inner())
+            .map(|p| crate::hooks::PlannedBlock::new(p, state))
+            .collect(),
         ..crate::hooks::Event::new(crate::hooks::EventKind::PortalCreate)
     };
     hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
@@ -590,7 +591,9 @@ pub fn podium_may_form(
         pos: origin.offset(-3, -1, -3),
         entity: dragon,
         cause: crate::hooks::codes::portal_kind::END,
-        text: blocks_text(&blocks),
+        blocks: (blocks.into_iter())
+            .map(|(p, state)| crate::hooks::PlannedBlock::new(p, state))
+            .collect(),
         ..crate::hooks::Event::new(crate::hooks::EventKind::PortalCreate)
     };
     hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
@@ -856,17 +859,4 @@ fn place_end_island(level: &mut Level, origin: BlockPos, random: &mut LegacyRand
         size -= random.next_int_bounded(2) as f32 + 0.5;
         y -= 1;
     }
-}
-
-/// Blocks and states as the text of `PORTAL_CREATE` (`x,y,z,state;...`).
-pub(crate) fn blocks_text(blocks: &[(BlockPos, BlockState)]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    for (p, state) in blocks {
-        if !out.is_empty() {
-            out.push(';');
-        }
-        let _ = write!(out, "{},{},{},{}", p.x, p.y, p.z, u32::from(state.0));
-    }
-    out
 }

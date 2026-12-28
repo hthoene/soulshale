@@ -1,6 +1,8 @@
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState};
 
+use super::orientation::Orientation;
+
 /// One queued update (`CollectingNeighborUpdater.NeighborUpdates`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Update {
@@ -29,6 +31,22 @@ pub(crate) enum Update {
         skip: Option<Direction>,
         index: usize,
     },
+    /// `SimpleNeighborUpdate`, or with a `state` `FullNeighborUpdate`, with an orientation: only
+    /// in levels with the `redstone_experiments` experiment.
+    Oriented {
+        state: Option<BlockState>,
+        pos: BlockPos,
+        source: BlockId,
+        orientation: Orientation,
+    },
+    /// [`Self::Multi`] with an orientation: only in levels with that experiment.
+    OrientedMulti {
+        source_pos: BlockPos,
+        source: BlockId,
+        skip: Option<Direction>,
+        index: usize,
+        orientation: Orientation,
+    },
 }
 
 /// The updater state of a level.
@@ -52,6 +70,11 @@ pub struct NeighborUpdater {
     /// The running batch ends with that event: the stack holds only updates that end with the
     /// batch's other events ([`crate::state::Level::end_batched_updates`]).
     pub(crate) own_last: bool,
+    /// The level has the `redstone_experiments` experiment: neighbour updates carry an
+    /// [`Orientation`].
+    pub(crate) oriented: bool,
+    /// The orientation of the neighbour update whose `neighborChanged` runs.
+    pub(crate) orientation: Option<Orientation>,
 }
 
 /// The blocks a multi-neighbour update read around its source (`center`) while reads were

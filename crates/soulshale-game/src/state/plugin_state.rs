@@ -126,6 +126,9 @@ pub(crate) mod extra {
         pub no_jump_delay: u8,
         /// The blocks a plugin breaks for the player at its next tick (`Player.breakBlock`).
         pub breaks: Vec<BlockPos>,
+        /// The player's client does not push it away from others (`PUSHED_ON_CLIENT` off), as
+        /// the server's teams of that client have it.
+        pub unpushed: bool,
     }
 }
 

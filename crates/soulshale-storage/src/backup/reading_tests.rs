@@ -91,6 +91,7 @@ fn converting() -> ConvertSettings {
         backup: None,
         light: None,
         old_chunks: OldChunks::default(),
+        keep_free: 0,
     }
 }
 

@@ -95,6 +95,10 @@ advancements and functions are the new ones too. The registries (blocks, biomes,
 stay as they were at the start, as in Vanilla: `registry_entries` and `registry_entry` change only
 with a restart.
 
+`event::ResourcesReloadFinish` (since events 1.104) comes at the end of every reload, also of one that
+failed: with its number, whether it failed, and what was wrong in which file. See
+[Check, reload and switch data packs](plugins.md#check-reload-and-switch-data-packs).
+
 The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
 
@@ -375,8 +379,8 @@ delete the message later: `raw::players::delete_chat(player, signature)` removes
 player's chat, so call it for every player who got it. Do so after the event, since the message is
 sent only then. The signature stays the same when a plugin replaces the text; `e.timestamp()` and
 `e.salt()` are the time and the random number the client signed with it. Messages of clients
-without chat signing have none, and with `profile = "vanilla"` a line that a plugin sets or renders
-goes out as a system message, which cannot be deleted.
+without chat signing have none, and with `profile = "vanilla"` a line that a plugin sets, renders
+or adds to goes out as a system message, which cannot be deleted.
 
 ```rust
 fn line(_ctx: &Ctx<'_>, msg: &ChatRender<'_>) -> Option<Text> {
@@ -388,6 +392,34 @@ load.on::<event::PlayerChat>().handle(|_, ctx, e| {
     Ok(())
 })?;
 ```
+
+### Several plugins in one chat line
+
+`e.add_before(ctx, &text)` and `e.add_after(ctx, &text)` (events 1.105) add a text in front of or
+behind the whole line. Several plugins can do so for the same message: a rank from one, a clan from
+another. Nobody has to replace the line for it.
+
+```rust
+load.on::<event::PlayerChat>().handle(|this, ctx, e| {
+    if let Some(clan) = this.clan_of(e.player()) {
+        e.add_before(ctx, &Text::plain(format!("[{clan}] ")))?;
+    }
+    Ok(())
+})?;
+```
+
+- **Order:** on each side the additions stand from left to right by a number, then by plugin id, then
+  in the order of the plugin's calls. `add_before_at` and `add_after_at` take the number; without one
+  it is 0. The order in which plugins load makes no difference.
+- **With other changes:** the additions stay around the line when a plugin uses `set_text`,
+  `set_line` or `set_renderer`. All viewers and the server's log get the same ones; use a renderer for
+  a line that differs per viewer.
+- **Spaces** are part of the text: `"[Clan] "` in front, `" *"` behind.
+- **Signature:** the message stays signed and can be deleted as before. Players who only show secure
+  chat see the additions too.
+- **Limits:** 16 texts per plugin and message, 8 KiB each. More fail with `LIMIT`.
+- **Older servers** answer `UNSUPPORTED`; a plugin can use `set_line` there.
+- **`profile = "vanilla"`:** a line with additions goes out as a system message.
 
 ## Growing trees and bone meal
 

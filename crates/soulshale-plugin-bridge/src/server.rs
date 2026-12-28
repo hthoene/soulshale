@@ -604,7 +604,7 @@ impl ServerGlobal for Services {
                 pos,
                 spawn.yaw,
                 spawn.pitch,
-                true,
+                soulshale_command_exec::world_cmd::TellSpawn::KeepOwn,
             );
         });
         Ok(())

@@ -43,9 +43,9 @@ use std::time::{Duration, Instant};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
-    Apart, ChunkCodec, ChunkGenerator, ChunkStatus, CustomBiomes, Decoded, FeatureSteps,
-    LayoutError, LightEngine, Neighbours, ProtoChunk, RecordMeta, StructureHook, StructureLayout,
-    TerrainHook, TerrainSteps, WorldInfo,
+    Apart, ApartPopulators, ChunkCodec, ChunkGenerator, ChunkStatus, CustomBiomes, Decoded,
+    FeatureSteps, LayoutError, LightEngine, LightFromBlocks, Neighbours, ProtoChunk, RecordMeta,
+    StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
 };
 use soulshale_server::{Compute, ComputePool};
 use soulshale_world::area::ChunkArea;
@@ -272,6 +272,10 @@ impl LightEngine for TimedLight {
         self.0.relight_part(changes, area)
     }
 
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        self.0.light_from_blocks()
+    }
+
     fn changes_light(&self, old: u16, new: u16) -> bool {
         self.0.changes_light(old, new)
     }
@@ -463,6 +467,7 @@ fn areas(generator: &dyn ChunkGenerator, n: i32, done: &AtomicBool) -> usize {
         seed: None,
         structures: true,
         plugin: "bench",
+        populators: ApartPopulators::All,
         own: None,
     };
     let mut made = 0;

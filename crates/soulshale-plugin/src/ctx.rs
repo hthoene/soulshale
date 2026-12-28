@@ -67,8 +67,8 @@ impl Ctx<'_> {
     /// [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a selector when the sender may not use
     /// them, [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a text that does not
     /// parse, [`ErrorCode::WrongPhase`](crate::ErrorCode::WrongPhase) outside the handler of a
-    /// command, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
-    /// commands 1.18.
+    /// command, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly
+    /// plugin on a server before commands 1.18.
     pub fn select_players(&self, text: &str) -> Result<Vec<Uuid>> {
         self.select(abi::commands::arg::PLAYERS, text)
     }

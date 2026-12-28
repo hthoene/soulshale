@@ -63,7 +63,7 @@ lost.
 |---|---|
 | `soulshale convert [--to soulshale\|anvil]` | Converts a stopped world into the given format (default: `storage.world-format`). |
 | `storage.convert-world = true` | The same before a world loads: at startup, and for an [extra world](#extra-worlds) that a plugin loads later while the other worlds go on. |
-| `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. |
+| `soulshale export <folder> [--to anvil\|soulshale]` | Writes a copy of the world in the other format into `<folder>`: by default a Vanilla (Anvil) copy of an own-format world, with `--to soulshale` an own-format copy of an Anvil world. Every file is copied, every record verified; the world itself stays unchanged. The copy appears in `<folder>` only once it is complete: until then it is in `.soulshale-unfinished-export-<folder>` beside it, or in `.soulshale-unfinished-export` inside if `<folder>` exists already. If an export was killed, run it again: it removes the unfinished copy and starts anew. `<folder>` must be outside the world folder. With `storage.layout = "spigot"` and a `<folder>` that exists already, the world folders are moved into it one after the other, the main world last: if the export is killed just then, delete the ones that are there before you run it again. |
 | `soulshale upgrade-world` | Rewrites every chunk of an own-format world that an older Minecraft version wrote (otherwise chunks are upgraded when they are saved). |
 
 A conversion never risks the original: the new files are written next to the old ones, read
@@ -316,7 +316,7 @@ It also removes what a failed creation (`WorldLoadFailed`) left in the world's f
 **Copying a running world:** a plugin can copy a loaded world to a new extra world while players are
 in it (`World::snapshot`, see [Copy a running world](plugins-worlds.md#copy-a-running-world)). All
 worlds are saved together, then the files are copied in the background to `.deleted-worlds/` in the
-default world, and at the end the finished copy moves to `dimensions/minecraft/<name>/` in one step.
+default world, while the server goes on saving as during a [backup](#backups), and at the end the finished copy moves to `dimensions/minecraft/<name>/` in one step.
 A crash or stop leaves no half world; the next start clears the rest away.
 
 **Moving a world to another name:** `World::move_to` gives a world that is not loaded another name,
@@ -462,8 +462,10 @@ Registry loading errors:
   disabled, so the next normal start or `/reload` enables them again.
 - **`/reload`**, `/datapack enable` and a plugin's `Bukkit.reloadData()` fail with "Reload
   failed; keeping old data": the packs, functions, loot tables, recipes and advancements loaded
-  before stay. The selection in `level.dat` stays as it was, so the next `/reload` tries the
-  pack again once it is fixed.
+  before stay. The selection in `level.dat` changes only when the new packs are loaded. So the next
+  `/reload` tries the pack again once it is fixed, and a server that stops during a reload starts with
+  the packs it had before. Plugins can
+  [check packs first](plugins.md#check-reload-and-switch-data-packs), also for the next start.
 
 A function file that does not parse only leaves out that function (`Failed to load function`),
 and a broken tag file only that tag, both logged, as in Vanilla. Broken JSON in the other
@@ -531,7 +533,9 @@ at the start) stops the start.
   that can be read again. Until then the player cannot join. If the server stops first, it tries for
   30 seconds, then saves the player's last state in place of the file and keeps the file as
   `<uuid>.dat.unreadable-<time>`. After a crash or a kill the next start does the same with
-  `<uuid>.dat.waiting`. A file that can be read again by then is kept as `<uuid>.dat.replaced-<time>`.
+  `<uuid>.dat.waiting`, or with the newer state from `soulshale/transfer.redo` if the file only became
+  unreadable while the server wrote it. A file that can be read again by then is kept as
+  `<uuid>.dat.replaced-<time>`.
   Only if it was saved later than the waiting state, it stays, and the waiting state gets
   that name. The console names the files.
 - **Fresh terrain:** to generate terrain again, stop the server and delete the `region/` folder of
@@ -661,7 +665,9 @@ removed chunks the same way again.
 - An undo store belongs to the world it was made in, by the world's UUID. When another world gets
   the name, or folders were exchanged by hand, the trims of the old one are not offered there; the
   console names them when the world opens, and they work again when the old world is back.
-- The trim refuses to start when the disk has too little free space for the undo store. Before
+- The trim refuses to start when the disk has too little free space for the undo store. It also
+  looks before each region and stops before less than 256 MiB of the disk are free: the chunks of that
+  region stay in the world, and `/trim undo` still puts back what was removed before. Before
   the first trim of a world a named backup `pre-trim` is made when backups are set up
   (`backup.interval`, the plugin's `backup-first`).
 - The world must stay in its format between a trim and its undo.
@@ -675,8 +681,12 @@ before stay usable.
 
 `backup.interval` (minutes, off by default) makes backups of the world in `backup.directory`
 while the server runs: the server saves, then a background thread reads the files, so ticks
-never wait. Region files are read while no chunk is written into them, so every chunk in a
-backup is complete. `/soulshale backup [<name>]` makes one at once; a backup with a name is
+never wait. The backup holds all worlds and players as they were at one moment, its start. The server
+goes on saving meanwhile: before a save changes a file that the backup has not read yet, it copies
+that file to `backup.directory/held.<number>.tmp/`, which is removed at the end of the backup. If the
+backup would leave less than 256 MiB of the disk free, it fails, never the save.
+What a failed backup has written is removed.
+`/soulshale backup [<name>]` makes one at once; a backup with a name is
 never deleted by `backup.keep`, which limits the number of the others (the oldest go first).
 
 **Which worlds are in it:** the default world with everything in its folder, and every
@@ -757,12 +767,14 @@ From the command line, with the server stopped:
 ```sh
 soulshale backup list
 soulshale backup restore latest                # in place; the worlds are kept as before-restore
-soulshale backup restore 2026-12-05_15-00-00 --to /srv/copy   # into a new folder
+soulshale backup restore 2026-12-05_15-00-00 --to /srv/copy   # into a new folder outside the world
 soulshale backup export latest --to world.zip  # an incremental backup as one zip archive
 ```
 
 Restoring an incremental backup checks every file against its hash. `/soulshale backup export
 <backup>` writes the zip archive into `backup.directory/exports/` while the server runs.
+An export and a restore with `--to` stop before less than 256 MiB of the disk are free; `--to` can
+name a folder on another disk.
 
 **Remote copies** (`backup.remote`): with an `endpoint`, each backup is uploaded in the
 background to an S3-compatible bucket (AWS S3, MinIO, Backblaze B2, Cloudflare R2), objects

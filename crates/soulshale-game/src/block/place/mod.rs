@@ -72,6 +72,11 @@ pub trait BlockReader {
     fn level(&self) -> Option<&crate::state::Level> {
         None
     }
+    /// The blocks that are placed in their default state and keep it.
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.level()
+            .map_or_else(Default::default, |level| level.settings.kept_states)
+    }
 }
 
 /// `BlockPlaceContext`: a block item used on a block.

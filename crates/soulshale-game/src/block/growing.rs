@@ -231,6 +231,10 @@ impl BlockLevel for Plan<'_> {
             .unwrap_or_else(|| self.level.block(pos))
     }
 
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.level.settings.kept_states
+    }
+
     fn min_y(&self) -> i32 {
         self.level.min_y()
     }
@@ -330,6 +334,10 @@ struct Planned<'p, 'l> {
 }
 
 impl LiveLevel for Planned<'_, '_> {
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        BlockLevel::kept_states(self.plan)
+    }
+
     fn set_block(&mut self, pos: BlockPos, state: BlockState, flags: i32) -> bool {
         Grow::set_block(self.plan, pos, state, flags.cast_unsigned())
     }

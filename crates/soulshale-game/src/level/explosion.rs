@@ -14,6 +14,8 @@
 //! one for its blocks after the damage ([`EventKind::ExplosionBlocks`]). While they listen to the
 //! damage or the push, each entity takes both before the next one is looked at
 //! ([`Level::next_explosion_hurt`]), so what a handler does counts for the rest.
+//! It is the same when a ridden boat or minecart is in range: broken, it lets its passengers off
+//! before the explosion hits them.
 //!
 //! Items lose health and are destroyed, boats take damage like living entities.
 //!
@@ -176,10 +178,7 @@ impl BlastBlocks {
             to: Place::at(self.center),
             cause: self.effect,
             amount: f64::from(self.drop_chance),
-            blocks: blocks
-                .into_iter()
-                .map(|pos| PlannedBlock::new(pos, BlockState::AIR))
-                .collect(),
+            blocks: PlannedBlock::at(blocks),
             ..Event::new(EventKind::ExplosionBlocks)
         };
         hooks.event_level(&mut LentLevel::of(level), &mut event);
@@ -342,10 +341,14 @@ impl Level {
             wind_sound: style.wind_sound,
             look: self.custom_explosion.as_ref().map(|c| c.look.clone()),
         };
+        let heard = self.explosion_heard();
         match reach {
-            Some(reach) if style.damages_entities && self.explosion_heard() => {
+            Some(reach)
+                if style.damages_entities && (heard || self.reaches_ridden_vehicle(&reach)) =>
+            {
                 self.blast_walk = Some(Box::new(BlastWalk {
                     reach,
+                    heard,
                     next: 0,
                     key: self.chunks.view().read_key(),
                     struck: None,
@@ -422,8 +425,8 @@ impl Level {
             to: crate::hooks::Place::at(center),
             amount: f64::from(radius),
             flags,
-            text: crate::hooks::positions_text(
-                targets.iter().filter(|p| !self.block(**p).is_air()),
+            blocks: PlannedBlock::at(
+                (targets.iter().copied()).filter(|p| !self.block(*p).is_air()),
             ),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityExplode)
         };
@@ -431,10 +434,7 @@ impl Level {
         if ev.cancelled {
             return None;
         }
-        let kept = ev
-            .text_out
-            .as_ref()
-            .map(|t| crate::hooks::parse_positions(t.as_str()).collect());
+        let kept = ev.left_blocks().map(Iterator::collect);
         let radius = if ev.amount.is_finite() {
             ev.amount.clamp(0.0, crate::hooks::MAX_EXPLOSION_RADIUS) as f32
         } else {

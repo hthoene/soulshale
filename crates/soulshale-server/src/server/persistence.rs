@@ -208,6 +208,19 @@ impl LentWorlds<'_> {
         (begun, ready)
     }
 
+    /// Queues the saved data of the server and of every world as it is at the cut: scores and
+    /// command storage must not be older than the chunks and players they belong to.
+    pub(crate) fn save_all_data(&mut self) {
+        let global = Arc::clone(&self.global);
+        global.systems.game.save(&global.world.level);
+        global.world.level.save();
+        for id in self.server.loaded_worlds() {
+            if let Some(world) = self.world(id.index()) {
+                world.save_data();
+            }
+        }
+    }
+
     /// Hands the cut of [`LentWorlds::begin_group`] to the writer, which publishes it once its
     /// records are encoded and tells `done`. Until then the fence keeps later records out of it.
     /// `first`: a dimension whose files come first, and who is told once they are written.
@@ -321,12 +334,13 @@ impl LentWorlds<'_> {
         let id = self.current(handle)?;
         let index = handle.index;
         let mut menus = self.server.remote_menus.iter();
-        let why = if self.global.world.dimensions.folder(id).is_none() {
+        let dims = &self.global.world.dimensions;
+        let why = if dims.folder(id).is_none() {
             "the default world's dimensions stay loaded"
         } else if self.server.backup_holds_worlds() {
             "a backup is running"
-        } else if self.global.world.dimensions.copies_worlds() {
-            "a world is being copied"
+        } else if dims.is_copied(dims.name_or_overworld(id)) {
+            "it is being copied"
         } else if self.server.frame.operator.pregen.of(id).is_some() {
             "its chunks are being pregenerated"
         } else if menus.any(|m| m.home.index == index || m.target.index == index) {
@@ -348,6 +362,18 @@ impl LentWorlds<'_> {
             return Ok(id);
         };
         Err(denied(why))
+    }
+
+    /// Refuses what would wait for the file writer on this thread while a world is copied: the
+    /// writer first copies aside each file it changes.
+    pub(super) fn writer_is_free(&self) -> ApiResult<()> {
+        if self.global.world.dimensions.copies_worlds() {
+            return Err(denied(
+                "another world is being copied: unload it with a save and without waiting, or \
+                 try again after the copy",
+            ));
+        }
+        Ok(())
     }
 
     /// Whether the joint cut of [`LentWorlds::save_checked`] took everything of the closing world
@@ -503,6 +529,7 @@ impl LentWorlds<'_> {
 
     pub(super) fn unload_checked(&mut self, handle: WorldHandle, save: bool) -> ApiResult<()> {
         let id = self.removable(handle)?;
+        self.writer_is_free()?;
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;

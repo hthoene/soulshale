@@ -1,6 +1,8 @@
 //! Enchantment effect requirements (`LootItemCondition`s of effect components).
 
-use super::{EnchantContext, EnchantmentSources, FloatRandom, LevelBased, LootTest, Target};
+use super::{
+    EffectWorld, EnchantContext, EnchantmentSources, FloatRandom, LevelBased, LootTest, Target,
+};
 use crate::advancements::predicate::{self as full, LocationPredicate, StateMatcher};
 use crate::predicate::{DamageSourcePredicate, EntityPredicate};
 use serde_json::{Map, Value};
@@ -168,6 +170,7 @@ impl Requirement {
             | "int_value_check"
             | "float_value_check"
             | "killed_by_player"
+            | "random_chance_with_enchanted_bonus"
             | "survives_explosion" => Self::loot(v, kind, cx),
             _ => {
                 report(&format!("the condition `{kind}`"));
@@ -202,30 +205,6 @@ impl Requirement {
                 }
                 Requirement::Unsupported
             }
-        }
-    }
-
-    /// Turns the requirement of the effect component `component` off (with a warning) if it
-    /// asks for the level, or with `entity` for the entity, which its effects do not have here.
-    pub(super) fn restrict_to_item(
-        &mut self,
-        component: &str,
-        entity: bool,
-        report: &dyn Fn(&str),
-    ) {
-        let missing = self.any(&mut |r| match r {
-            Requirement::WeatherCheck { .. } => true,
-            Requirement::Loot(l) => l.reads_level(),
-            Requirement::Entity(..)
-            | Requirement::EntityFull(..)
-            | Requirement::LocationCheck(..) => entity,
-            _ => false,
-        });
-        if missing {
-            report(&format!(
-                "a condition on the level or the entity in `{component}`"
-            ));
-            *self = Requirement::Unsupported;
         }
     }
 
@@ -351,6 +330,18 @@ impl Requirement {
     /// ([`super::ContextWorld`]).
     pub fn reads_world(&self) -> bool {
         self.any(&mut |r| matches!(r, Requirement::EntityFull(..) | Requirement::Loot(_)))
+    }
+
+    /// Whether testing it for an effect on an item asks its [`EffectWorld`].
+    pub(super) fn reads_context(&self) -> bool {
+        self.any(&mut |r| match r {
+            Requirement::Loot(l) => l.reads_context(),
+            Requirement::Entity(..)
+            | Requirement::EntityFull(..)
+            | Requirement::WeatherCheck { .. }
+            | Requirement::LocationCheck(..) => true,
+            _ => false,
+        })
     }
 
     /// Its tests of the entities themselves and the level.
@@ -508,7 +499,7 @@ impl Requirement {
                     })
                 }) && properties.matches(s)
             }),
-            Requirement::Loot(l) => l.test(game_data, cx, level, random),
+            Requirement::Loot(l) => l.test(game_data, cx, None, level, random),
             // `table_bonus` and `match_tool` need the tool: item contexts only.
             Requirement::TableBonus(..) | Requirement::MatchTool(_) | Requirement::Unsupported => {
                 false
@@ -527,11 +518,14 @@ impl Requirement {
         random.next_float() < chance
     }
 
-    /// The test in an item context (`Enchantment.itemContext`: only the tool is known).
+    /// The test in an item context (`Enchantment.itemContext`: the tool and the level), or for
+    /// an effect with a holder in `Enchantment.entityContext`. `world` is asked only for the
+    /// conditions on the level and the holder.
     pub(super) fn test_item(
         &self,
         data: Option<&crate::GameData>,
         tool: Option<&ItemStack>,
+        world: &dyn EffectWorld,
         level: i32,
         random: &mut dyn FloatRandom,
     ) -> bool {
@@ -543,9 +537,13 @@ impl Requirement {
                         HolderSetRef::Id(id) => soulshale_item::item::item_id(t).name() == id,
                     })
             }),
-            Requirement::AllOf(l) => l.iter().all(|r| r.test_item(data, tool, level, random)),
-            Requirement::AnyOf(l) => l.iter().any(|r| r.test_item(data, tool, level, random)),
-            Requirement::Inverted(r) => !r.test_item(data, tool, level, random),
+            Requirement::AllOf(l) => l
+                .iter()
+                .all(|r| r.test_item(data, tool, world, level, random)),
+            Requirement::AnyOf(l) => l
+                .iter()
+                .any(|r| r.test_item(data, tool, world, level, random)),
+            Requirement::Inverted(r) => !r.test_item(data, tool, world, level, random),
             Requirement::RandomChance(c) => random.next_float() < c.calculate(level),
             Requirement::TableBonus(enchantment, chances) => {
                 let tool_level = match (tool, data) {
@@ -554,15 +552,24 @@ impl Requirement {
                 };
                 Self::table_bonus(chances, tool_level, random)
             }
-            Requirement::Loot(l) => l.test_item(data, tool, level, random),
+            Requirement::Loot(l) if !l.reads_context() => l.test_item(data, tool, level, random),
+            Requirement::Loot(l) => {
+                let mut holds = false;
+                world.with_context(&mut |cx| holds = l.test(data, cx, tool, level, random));
+                holds
+            }
             Requirement::Entity(..)
             | Requirement::EntityFull(..)
             | Requirement::DamageSource(_)
             | Requirement::WeatherCheck { .. }
             | Requirement::LocationCheck(..)
             | Requirement::EnchantmentActive(_)
-            | Requirement::MatchBlock(..)
-            | Requirement::Unsupported => false,
+            | Requirement::MatchBlock(..) => {
+                let mut holds = false;
+                world.with_context(&mut |cx| holds = self.test(data, cx, level, random));
+                holds
+            }
+            Requirement::Unsupported => false,
         }
     }
 }

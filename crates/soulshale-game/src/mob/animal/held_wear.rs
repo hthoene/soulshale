@@ -18,6 +18,7 @@ pub fn hurt_held(
         &held(ents, player, hand),
         amount,
         infinite(ents, player),
+        &crate::loot::EffectLevel::item(env.level),
         env.random,
         owner,
     );

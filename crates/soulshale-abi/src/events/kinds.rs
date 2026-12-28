@@ -788,6 +788,14 @@ decl! {
             /// Handlers write its blocks, block entities and entities at once: the
             /// place to furnish a chunk that was generated now, as a task they schedule may run after
             /// the chunk has unloaded again.
+            ///
+            /// With `generated`, which comes once for a chunk, all chunks around it have placed
+            /// their features: none writes into it any more. This is where a plugin corrects what
+            /// features of neighbours put over the blocks of its populator
+            /// ([`gen_stage::AFTER_FEATURES`](crate::slots::gen_stage::AFTER_FEATURES)), biomes
+            /// included. One exception, as in Vanilla: after a kill, a chunk beside it that was not
+            /// on disk yet generates again and can still place ores in its stone. No chunk of an
+            /// area (`worldgen.area_open`) fires it.
             CHUNK_LOAD = 0x701,
             /// A chunk is about to be unloaded ([`ChunkEvent`](crate::events::ChunkEvent)).
             CHUNK_UNLOAD = 0x702,
@@ -1065,6 +1073,21 @@ decl! {
             /// unloaded just then: compare the numbers. The next one may start from the handler.
             /// None at the server's stop. Runs on the global owner.
             REPORT_FINISH = 0xA14,
+            /// Since 1.104. A reload of the data packs ended
+            /// ([`ReloadFinishEvent`](crate::events::ReloadFinishEvent)), whoever started it:
+            /// after `RESOURCES_RELOADED` when the new data is in use, alone when the reload
+            /// failed. Not cancellable. Runs on the global owner.
+            RESOURCES_RELOAD_FINISH = 0xA15,
+            /// Since 1.106. Payments with a number are on disk
+            /// ([`PaymentsSavedEvent`](crate::events::PaymentsSavedEvent)): the economy that keeps
+            /// them said so with
+            /// [`Services::economy_payments_saved`](crate::services::Services::economy_payments_saved).
+            /// Not cancellable. Every plugin gets it, also for the payments of others, so look for
+            /// your own numbers. Everything an economy told since the last tick comes as one event.
+            /// Runs on the global owner between the ticks. None at the server's stop, and none from
+            /// an economy that does not tell: ask `services.economy_payment` at the start for the
+            /// payments you still wait for.
+            ECONOMY_PAYMENTS_SAVED = 0xA16,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

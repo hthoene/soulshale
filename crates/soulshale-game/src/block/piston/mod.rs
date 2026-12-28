@@ -236,8 +236,10 @@ fn base_trigger_event(
             state: Some(state),
             cause: u32::from(extending),
             value: direction as i64,
-            text: crate::hooks::positions_text(moved.to_push.iter().chain(&moved.to_destroy)),
-            // The first `extra` positions move, the others break.
+            blocks: crate::hooks::PlannedBlock::at(
+                moved.to_push.iter().chain(&moved.to_destroy).copied(),
+            ),
+            // The first `extra` blocks move, the others break.
             extra: i64::try_from(moved.to_push.len()).unwrap_or(i64::MAX),
             ..crate::hooks::Event::new(crate::hooks::EventKind::BlockPiston)
         };
@@ -356,6 +358,11 @@ fn move_blocks(
     delete.clear();
     shapes.clear();
     to_update.clear();
+    let push_direction = if extending {
+        direction
+    } else {
+        direction.opposite()
+    };
     // From here until the old places are cleared the blocks are read, set and in two places:
     // plugin writes in the events of these changes wait, so they cannot copy or lose one.
     level.while_moving_items(|level| {
@@ -364,11 +371,6 @@ fn move_blocks(
             shapes.push(state);
             delete.push((pos, state, true));
         }
-        let push_direction = if extending {
-            direction
-        } else {
-            direction.opposite()
-        };
         for &pos in s.to_destroy.iter().rev() {
             let state = level.block(pos);
             super::drops::drop_resources_by(level, pos, state, None, Some(piston_pos));
@@ -438,21 +440,22 @@ fn move_blocks(
         level.update_neighbour_shapes(BlockState::AIR, pos, update::CLIENTS, UPDATE_LIMIT);
         level.update_indirect_neighbour_shapes(BlockState::AIR, pos, update::CLIENTS, UPDATE_LIMIT);
     }
+    let orientation = level.initial_orientation(Some(push_direction), None);
     let mut index = 0;
     for &pos in s.to_destroy.iter().rev() {
         let state = to_update[index];
         index += 1;
         level.affect_neighbors_after_removal(state, pos, false);
         level.update_indirect_neighbour_shapes(state, pos, update::CLIENTS, UPDATE_LIMIT);
-        level.update_neighbors_at(pos, state.block());
+        level.update_neighbors_oriented(pos, state.block(), None, orientation);
     }
     for &pos in s.to_push.iter().rev() {
         let block = to_update[index].block();
         index += 1;
-        level.update_neighbors_at(pos, block);
+        level.update_neighbors_oriented(pos, block, None, orientation);
     }
     if extending {
-        level.update_neighbors_at(arm, ids::PISTON_HEAD);
+        level.update_neighbors_oriented(arm, ids::PISTON_HEAD, None, orientation);
     }
     level.pistons.structure = s;
     level.pistons.delete = delete;
@@ -517,7 +520,9 @@ fn head_neighbor_changed(
     _: bool,
 ) {
     if level.can_survive(state, pos) {
-        level.neighbor_changed(pos.relative(facing(state).opposite()), source);
+        let base = facing(state).opposite();
+        let orientation = level.update_orientation().map(|o| o.with_front(base));
+        level.neighbor_changed_oriented(pos.relative(base), source, orientation);
     }
 }
 

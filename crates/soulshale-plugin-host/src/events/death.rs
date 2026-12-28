@@ -36,6 +36,8 @@ pub struct Victim<'a> {
     pub kind: &'a str,
     /// The damage type.
     pub damage_type: &'a str,
+    /// What the type does not tell ([`damage_origin`](soulshale_abi::events::damage_origin)).
+    pub origin: u32,
     /// The entity responsible.
     pub killer: Option<u128>,
 }
@@ -159,6 +161,7 @@ impl PluginHost {
                         full_message: abi::Str::new(full),
                         screen_message_out: screen.out(),
                         screen_message: abi::Str::EMPTY,
+                        origin: victim.origin,
                     },
                     later | r,
                     _ | {
@@ -241,6 +244,7 @@ impl PluginHost {
                         sound_pitch: d.sound.pitch,
                         play_sound: u32::from(d.sound.plays),
                         revive_health: d.revive_health,
+                        origin: victim.origin,
                     },
                     later | r,
                     _ | {

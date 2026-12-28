@@ -16,7 +16,71 @@ fn around(pos: ChunkPos) -> impl Iterator<Item = ChunkPos> {
     (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
 }
 
+/// The most chunks of a world that wait for [`Chunks::relight_chunks`] at once: each is a full
+/// light computation, and a flushing save and the stop wait for them.
+pub const MAX_RELIGHT_CHUNKS: usize = 1024;
+
+/// Why [`Chunks::relight_chunks`] did nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelightRefused {
+    /// The world's light engine cannot light chunks from the blocks alone.
+    Unsupported,
+    /// One of the chunks is not loaded.
+    NotLoaded,
+    /// More than [`MAX_RELIGHT_CHUNKS`] would wait.
+    Limit,
+}
+
+/// Reads of many scattered blocks ([`Chunks::block_reader`]) with one map lookup per chunk while
+/// the blocks lie within 4 x 4 chunks, in any order.
+#[derive(Debug)]
+pub struct BlockReader<'a> {
+    chunks: &'a Chunks,
+    recent: [Option<(ChunkPos, Option<&'a ProtoChunk>)>; 16],
+}
+
+impl BlockReader<'_> {
+    /// [`Chunks::accessible_block`].
+    #[inline]
+    pub fn block(&mut self, pos: BlockPos) -> Option<BlockStateId> {
+        let chunk_pos = pos.chunk();
+        let slot = ((chunk_pos.x & 3) | (chunk_pos.z & 3) << 2).cast_unsigned() as usize;
+        let chunk = match self.recent[slot] {
+            Some((at, chunk)) if at == chunk_pos => chunk,
+            _ => {
+                let chunk = self.chunks.read_accessible(chunk_pos);
+                self.recent[slot] = Some((chunk_pos, chunk));
+                chunk
+            }
+        };
+        holders::chunk_block(&chunk?.chunk, pos)
+    }
+}
+
 impl Chunks {
+    /// A reader of many scattered blocks.
+    pub fn block_reader(&self) -> BlockReader<'_> {
+        BlockReader {
+            chunks: self,
+            recent: [None; 16],
+        }
+    }
+
+    /// The chunk of a read ([`Chunks::accessible_block`]); `None` if it is not accessible.
+    #[inline]
+    fn read_accessible(&self, chunk_pos: ChunkPos) -> Option<&ProtoChunk> {
+        let holder = self.holders.get(&chunk_pos)?;
+        if !holder.accessible {
+            return None;
+        }
+        let chunk = holder.chunk.as_ref()?;
+        if holder.level <= FULL_LEVEL {
+            self.holders.stamp(holder);
+            self.note_read(chunk_pos);
+        }
+        Some(chunk)
+    }
+
     /// A full chunk.
     #[inline]
     pub fn chunk(&self, pos: ChunkPos) -> Option<&Arc<ProtoChunk>> {
@@ -117,17 +181,7 @@ impl Chunks {
     /// lookup; `None` if the chunk is not accessible or `pos` is outside the build height.
     #[inline]
     pub fn accessible_block(&self, pos: BlockPos) -> Option<BlockStateId> {
-        let chunk_pos = pos.chunk();
-        let holder = self.holders.get(&chunk_pos)?;
-        if !holder.accessible {
-            return None;
-        }
-        let chunk = holder.chunk.as_ref()?;
-        if holder.level <= FULL_LEVEL {
-            self.holders.stamp(holder);
-            self.note_read(chunk_pos);
-        }
-        holders::chunk_block(&chunk.chunk, pos)
+        holders::chunk_block(&self.read_accessible(pos.chunk())?.chunk, pos)
     }
 
     /// [`Chunks::accessible_block`] of all 4096 blocks of a section, in section index order
@@ -486,6 +540,31 @@ impl Chunks {
             return SectionMask::default();
         };
         borrowed_layers(chunk.chunk.light(), &chunk.chunk).or(&self.stale_layers(pos))
+    }
+
+    /// Computes the light of loaded chunks anew from their blocks and those around them, whatever
+    /// light they have, in the background like the light of changed blocks. The chunks around
+    /// them keep theirs. Nothing is queued if one of them is refused.
+    pub fn relight_chunks(&mut self, chunks: &[ChunkPos]) -> Result<(), RelightRefused> {
+        if !(self.system.as_ref()).is_some_and(|system| system.lights_from_blocks()) {
+            return Err(RelightRefused::Unsupported);
+        }
+        let mut new = FxHashSet::default();
+        for &pos in chunks {
+            if !self.is_loaded_full(pos) {
+                return Err(RelightRefused::NotLoaded);
+            }
+            if !self.relight.is_whole(pos) {
+                new.insert(pos);
+                if self.relight.wholes() + new.len() > MAX_RELIGHT_CHUNKS {
+                    return Err(RelightRefused::Limit);
+                }
+            }
+        }
+        for pos in new {
+            self.relight.add_whole(pos);
+        }
+        Ok(())
     }
 
     /// Recomputes the light around changed chunks now and applies the results that are done:

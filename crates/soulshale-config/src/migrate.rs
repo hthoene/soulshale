@@ -58,12 +58,16 @@ const OWN_BUKKIT_YML: &str = "Soulshale's own settings are in";
 /// Whether `dir` is the folder of a Bukkit, Spigot or Paper server. The `bukkit.yml` the Bukkit
 /// layer writes into Soulshale's own folder does not count (#712).
 pub fn is_bukkit_folder(dir: &Path) -> bool {
-    let own_bukkit_yml = fs::read_to_string(dir.join(BUKKIT_YML))
-        .is_ok_and(|text| text.lines().take(3).any(|l| l.contains(OWN_BUKKIT_YML)));
     [SPIGOT_YML, PAPER_GLOBAL, PAPER_WORLD_DEFAULTS, "paper.yml"]
         .iter()
         .any(|f| dir.join(f).is_file())
-        || (!own_bukkit_yml && dir.join(BUKKIT_YML).is_file())
+        || (!has_own_bukkit_yml(dir) && dir.join(BUKKIT_YML).is_file())
+}
+
+/// Whether the `bukkit.yml` in `dir` is one the Open Bukkit Layer wrote.
+pub fn has_own_bukkit_yml(dir: &Path) -> bool {
+    fs::read_to_string(dir.join(BUKKIT_YML))
+        .is_ok_and(|text| text.lines().take(3).any(|l| l.contains(OWN_BUKKIT_YML)))
 }
 
 /// The result of a migration.

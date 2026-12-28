@@ -29,6 +29,10 @@ mod commands;
 mod console;
 mod context;
 mod density;
+mod pack_check;
+mod profile_lookup;
+mod told;
+mod trim_end;
 pub use context::{PlayerWorlds, with_player_worlds};
 pub mod crash;
 mod enter;
@@ -90,19 +94,21 @@ pub use blocks::{BlockBox, SetMode};
 pub use change::{Change, ChangeEnd, ChangeReply};
 pub use click::CLICK_CALLBACK_PREFIX;
 pub use commands::{
-    Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested, TypedArg,
+    Arg, ArgValue, CommandEnd, CommandNode, CommandTree, SUGGEST_PREFIX, Sender, Suggested,
+    TypedArg,
 };
 pub use density::PluginDensity;
 pub use entity_views::EntityView;
 pub use events::{
-    BatchTaker, ChatLine, ChatRenderer, ChatSignature, ConfiguringPlayer, DamageReductions,
-    DamagedBy, DeathSound, EditSource, EditedChunk, EntityDying, EventWorlds, GameEvent,
-    InteractTarget, LoginOutcome, NewText, OfferedPack, PingStatus, PlaceFacts, PlannedBlocks,
-    PlayerDeath, RespawnPlace, SpawnPoint, TextDecision, Victim, check_resource_pack,
+    BatchTaker, ChatLine, ChatPieces, ChatRenderer, ChatSignature, ConfiguringPlayer,
+    DamageReductions, DamagedBy, DeathSound, EditSource, EditedChunk, EntityDying, EventWorlds,
+    GameEvent, InteractTarget, LoginOutcome, NewText, OfferedPack, PingStatus, PlaceFacts,
+    PlannedBlocks, PlayerDeath, RespawnPlace, SpawnPoint, TextDecision, Victim,
+    check_resource_pack,
 };
 pub use generator::{
     ForArea, GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, Marks,
-    MissingGeneratorGuard, PluginPopulator,
+    MissingGeneratorGuard, PluginPopulator, PopulatedChunk,
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
@@ -112,11 +118,13 @@ pub use manager::{
     CHILD_MANAGER_SERVICE, MANAGER_SERVICE, ManagedPlugin, ManagerEnd, ManagerRequest,
     ManagerTable, PushManaged, manager_end, manager_op,
 };
+pub use pack_check::{PackCheckEnd, PackCheckReply, Problem};
 pub use packets::{
     Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Sent, Verdict, packet_id,
 };
 pub use permissions::{EndedGrant, Nodes};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
+pub use profile_lookup::{ProfileLookupEnd, ProfileLookupReply};
 pub use programs::{ProgramLine, is_program};
 pub use required::{Admission, MissingPlugin};
 pub use restart::RestartDone;
@@ -127,6 +135,7 @@ pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
 pub use stop::{HeldUp, StopLimits, StuckDisable};
 pub use switch::{SwitchReply, Switched, Target, TargetKind};
+pub use trim_end::{TrimEnd, TrimReply};
 
 /// A message for players.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -365,6 +374,13 @@ impl Plugin {
         &self.manifest.id
     }
 
+    /// The id of the native plugin it is: its own, or of the one that hosts it.
+    pub(crate) fn native_id(&self) -> &str {
+        self.parent
+            .as_ref()
+            .map_or_else(|| self.id(), |host| host.native_id())
+    }
+
     /// Whether the plugin takes calls: it is enabled, and so is its hosting plugin.
     fn takes_calls(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
@@ -502,24 +518,7 @@ impl Plugin {
             .unwrap_or_else(PoisonError::into_inner)
             .insert((why, kind));
         if first {
-            match why {
-                crash::Refused::TooDeep => log::warn!(
-                    "Plugin {} was called {} calls deep ({what}); the call is dropped \
-                     (logged once)",
-                    self.id(),
-                    abi::limits::MAX_CALL_DEPTH
-                ),
-                crash::Refused::Reentered => log::warn!(
-                    "Plugin {} was called again while in a call ({what}); the call is \
-                     dropped (logged once)",
-                    self.id()
-                ),
-                crash::Refused::InUse => log::warn!(
-                    "Plugin {} could not be asked ({what}): its own call that runs waits for \
-                     this one; an event is cancelled if it can be (logged once)",
-                    self.id()
-                ),
-            }
+            log::warn!("{}", self.refusal(why, what, kind));
         }
         status::WRONG_PHASE
     }
@@ -637,9 +636,8 @@ pub(crate) struct Inner {
     /// Plugin message channels: (plugin, channel).
     pub(crate) channels: CheckedRwLock<Vec<(u32, String)>>,
     pub(crate) generator: CheckedMutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
-    /// Named generators (`register_generator`): name, plugin, provider.
-    pub(crate) named_generators:
-        CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
+    /// Named generators (`register_generator`).
+    pub(crate) named_generators: CheckedMutex<Vec<generator::NamedGenerator>>,
     /// Density function types (`density_function`): `<plugin>:<name>`, plugin, spec.
     pub(crate) density_functions: CheckedMutex<Vec<density::DensityType>>,
     /// Chunks generated apart from their worlds (`soulshale.worldgen`, `area_*`).
@@ -1352,6 +1350,7 @@ impl PluginHost {
         self.inner.tick.store(tick, Ordering::Release);
         self.inner.expire_later_calls();
         self.inner.tell_handler_changes(worlds);
+        self.inner.tell_saved_payments(worlds);
         self.inner.tasks.run_global(&self.inner, tick, worlds);
     }
 

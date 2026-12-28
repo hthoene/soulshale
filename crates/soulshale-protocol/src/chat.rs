@@ -236,6 +236,11 @@ impl Decode for FilterMask {
 /// Paper does): the decoration is the content alone (`%s`), the sender is not shown.
 pub const RAW_CHAT_TYPE: &str = "minecraft:raw";
 
+/// The chat type the server adds to `minecraft:chat_type` for chat lines plugins add texts to: the
+/// sender (what stands before the message, its name included), the message and the target (what
+/// stands behind it) one after the other.
+pub const FRAMED_CHAT_TYPE: &str = "soulshale:framed";
+
 /// `ChatType.Bound`: a chat type from the `minecraft:chat_type` registry with the sender's name
 /// and the optional target name.
 #[derive(Debug, Clone, PartialEq, Eq)]

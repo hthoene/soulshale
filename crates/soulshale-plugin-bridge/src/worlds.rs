@@ -2,15 +2,16 @@
 //! their time, weather and game rules (as `/time`, `/weather` and `/gamerule` change them),
 //! spawn, border, explosions, ray traces and the physics queries of the movement checks.
 
+use soulshale_command_exec::world_cmd::TellSpawn;
 use soulshale_data::names;
 use std::path::Path;
 use std::sync::Arc;
 
 use soulshale_abi::worlds::{
     BiomeHit, BiomeSearch, BorderInfo, ClockInfo, DragonFightInfo, ExplosionSpec, FeatureBlock,
-    FeatureSpec, GeneratorEntry, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, StructureHit,
-    WeatherInfo, WorldCreate, WorldInfo, collide_flag, distance_limits, environment, explode_flag,
-    feature_flag, lightning_flag, move_flag, query_limits, raytrace_flag, weather,
+    FeatureSpec, GeneratorEntry, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, SnapshotProgress,
+    StructureHit, WeatherInfo, WorldCreate, WorldInfo, collide_flag, distance_limits, environment,
+    explode_flag, feature_flag, lightning_flag, move_flag, query_limits, raytrace_flag, weather,
     world_create_flag, world_flag, world_prop,
 };
 use soulshale_abi::{
@@ -47,6 +48,43 @@ fn current(global: &dyn PluginFrame, world: WorldHandle) -> Result<WorldId> {
         .ok_or_else(|| Error::not_found("no such world (or it was unloaded since)"))
 }
 
+/// `worlds.set_spawn` and `set_spawn_silently`.
+fn set_spawn(world: &mut PluginWorld<'_>, to: &Location, tell: TellSpawn) -> Result<()> {
+    // Any block position, as Paper's `setSpawnLocation` takes it (`BlockPos` of ints).
+    let block = [to.pos.x, to.pos.y, to.pos.z].iter().all(|c| {
+        c.is_finite() && c.floor() >= f64::from(i32::MIN) && c.floor() <= f64::from(i32::MAX)
+    });
+    if !block || !to.yaw.is_finite() || !to.pitch.is_finite() {
+        return Err(Error::invalid(
+            "the spawn is not finite or outside the world",
+        ));
+    }
+    let pos = [to.pos.x, to.pos.y, to.pos.z];
+    block_spawn::set_spawn(world, pos, to.yaw, to.pitch, tell)?;
+    Ok(())
+}
+
+/// `worlds.states_at`: `blocks.get` at each of `positions`, none where it is not loaded.
+fn states_at(
+    w: &impl ReadWorld,
+    positions: &[AbiPos],
+    out: &mut [soulshale_abi::BlockState],
+) -> Result<()> {
+    if positions.len() > query_limits::MAX_STATES_AT as usize {
+        return Err(Error::new(status::LIMIT, "too many positions for one call"));
+    }
+    if out.len() != positions.len() {
+        return Err(Error::invalid("the call needs one state per position"));
+    }
+    let positions = positions
+        .iter()
+        .map(|p| soulshale_base::BlockPos::new(p.x, p.y, p.z));
+    for (out, state) in out.iter_mut().zip(w.level()?.loaded_blocks(positions)) {
+        *out = state.map_or(soulshale_abi::block_state::NONE, |s| u32::from(s.0));
+    }
+    Ok(())
+}
+
 /// Whether a position is finite and inside the world's coordinate limits.
 fn valid_pos(v: Vec3) -> bool {
     super::bounds::valid_position([v.x, v.y, v.z])
@@ -66,32 +104,6 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
 pub(super) unsafe fn str_of<'a>(s: Str) -> Option<&'a str> {
     // SAFETY: guaranteed by the caller.
     unsafe { s.to_str() }
-}
-
-/// The lowest Y and the height of a dimension type (`min_y`, `height`), Vanilla's without the
-/// registry.
-fn bounds(global: &dyn PluginFrame, kind: &str) -> (i32, u32) {
-    let json: Option<serde_json::Value> = global
-        .parts()
-        .systems
-        .packs
-        .loaded()
-        .and_then(|p| p.registry(names::registry::DIMENSION_TYPE))
-        .and_then(|r| r.get(kind))
-        .and_then(|e| serde_json::from_str(e.json.get()).ok());
-    let field = |key: &str| json.as_ref()?.get(key)?.as_i64();
-    let vanilla = match kind {
-        names::dimension_type::THE_NETHER | names::dimension_type::THE_END => (0, 256),
-        _ => (-64, 384),
-    };
-    (
-        field("min_y")
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(vanilla.0),
-        field("height")
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(vanilla.1),
-    )
 }
 
 fn feature_blocks(
@@ -199,7 +211,9 @@ impl WorldsGlobal for Services {
         if global.parts().world.level.separate_values() {
             flags |= world_flag::SEPARATE_VALUES;
         }
-        let (min_y, height) = bounds(&*global, kind);
+        let facts = dims
+            .facts(id)
+            .ok_or_else(|| Error::not_found("no such world"))?;
         // A plugin's dimension (not `minecraft:`) lives in the default world's dimension folder,
         // also when it belongs to the default world: Paper's World.getWorldFolder (#763).
         let key_dir = dims
@@ -238,8 +252,8 @@ impl WorldsGlobal for Services {
             seed: dims.seed(id).unwrap_or(0),
             dimension: Str::new(dims.name(id).unwrap_or_default()),
             folder: Str::new(key_dir.as_deref().or(folder).unwrap_or(&self.level_name)),
-            min_y,
-            height,
+            min_y: facts.min_y,
+            height: facts.height,
             dimension_type: Str::new(kind),
             dimension_dir: Str::new(&dimension_dir),
             uid: Uuid::from_u128(dims.uid(id)),
@@ -315,10 +329,36 @@ impl WorldsGlobal for Services {
             .delete_world(name, caller.id(), &self.dir, &self.level_name)
     }
 
-    fn snapshot(&self, _caller: &Caller<'_>, world: WorldHandle, name: &str) -> Result<()> {
+    fn snapshot(&self, caller: &Caller<'_>, world: WorldHandle, name: &str) -> Result<()> {
+        self.snapshot_limited(caller, world, name, 0)
+    }
+
+    fn snapshot_limited(
+        &self,
+        _caller: &Caller<'_>,
+        world: WorldHandle,
+        name: &str,
+        bytes_per_second: u64,
+    ) -> Result<()> {
+        if (1..1 << 20).contains(&bytes_per_second) {
+            return Err(Error::invalid(
+                "the limit is below 1 MiB per second (0 for no limit)",
+            ));
+        }
         let global = global(self)?;
         let id = current(&*global, world)?;
-        global.snapshot_world(id, name, &self.dir, &self.level_name)
+        global.snapshot_world(id, name, bytes_per_second, &self.dir, &self.level_name)
+    }
+
+    fn snapshot_progress(&self, _caller: &Caller<'_>, name: &str) -> Result<SnapshotProgress> {
+        let (done, total) = global(self)?
+            .snapshot_progress(name)
+            .ok_or_else(|| Error::not_found("no world is being copied to that name"))?;
+        Ok(SnapshotProgress {
+            size: soulshale_abi::size_of::<SnapshotProgress>(),
+            done,
+            total,
+        })
     }
 
     fn move_world(&self, caller: &Caller<'_>, name: &str, to: &str) -> Result<()> {
@@ -342,13 +382,17 @@ impl WorldsGlobal for Services {
     }
 
     fn generators(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&GeneratorEntry)) -> Result<()> {
-        for (name, generator) in global(self)?.plugin().plugins.generators() {
-            let name = format!("plugin:{name}");
-            out(&GeneratorEntry {
-                size: soulshale_abi::size_of::<GeneratorEntry>(),
-                plugin: Str::new(generator.plugin()),
-                name: Str::new(&name),
-            });
+        for (name, generator, ids) in global(self)?.plugin().plugins.generators() {
+            let named = ids
+                .iter()
+                .map(|id| soulshale_config::plugin_generator_value(&name, id));
+            for name in std::iter::once(format!("plugin:{name}")).chain(named) {
+                out(&GeneratorEntry {
+                    size: soulshale_abi::size_of::<GeneratorEntry>(),
+                    plugin: Str::new(generator.plugin()),
+                    name: Str::new(&name),
+                });
+            }
         }
         Ok(())
     }
@@ -690,6 +734,15 @@ macro_rules! world_reads {
             collision_boxes(self, area, flags, out)
         }
 
+        fn states_at(
+            &self,
+            _world: WorldHandle,
+            positions: &[AbiPos],
+            out: &mut [soulshale_abi::BlockState],
+        ) -> Result<()> {
+            states_at(self, positions, out)
+        }
+
         fn box_check(&self, _world: WorldHandle, area: Aabb, flags: u32) -> Result<u32> {
             box_check(self, area, flags)
         }
@@ -863,17 +916,11 @@ impl WorldsWrite for PluginWorld<'_> {
     }
 
     fn set_spawn(&mut self, _world: WorldHandle, to: &Location) -> Result<()> {
-        // Any block position, as Paper's `setSpawnLocation` takes it (`BlockPos` of ints).
-        let block = [to.pos.x, to.pos.y, to.pos.z].iter().all(|c| {
-            c.is_finite() && c.floor() >= f64::from(i32::MIN) && c.floor() <= f64::from(i32::MAX)
-        });
-        if !block || !to.yaw.is_finite() || !to.pitch.is_finite() {
-            return Err(Error::invalid(
-                "the spawn is not finite or outside the world",
-            ));
-        }
-        block_spawn::set_spawn(self, [to.pos.x, to.pos.y, to.pos.z], to.yaw, to.pitch)?;
-        Ok(())
+        set_spawn(self, to, TellSpawn::KeepOwn)
+    }
+
+    fn set_spawn_silently(&mut self, _world: WorldHandle, to: &Location) -> Result<()> {
+        set_spawn(self, to, TellSpawn::Nobody)
     }
 
     fn set_border(&mut self, _world: WorldHandle, b: &BorderInfo) -> Result<()> {

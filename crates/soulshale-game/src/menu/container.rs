@@ -42,6 +42,8 @@ mod kind;
 pub mod plugin;
 pub mod remote;
 pub mod shared_click;
+mod shown_loot;
+pub(crate) use shown_loot::roll_before_click;
 
 pub use data::{
     AnvilFields, anvil_fields, anvil_text, open_container, open_menu_data, set_anvil_fields,
@@ -1210,6 +1212,9 @@ pub fn prepare_crafters(level: &mut Level, only: Option<&[EntityId]>) {
 /// inventory triggers; what entities later in the walk or block entities change in the
 /// container goes out with the next tick's walk, as in Vanilla.
 pub fn broadcast_container_slots(level: &mut Level, player: EntityId) {
+    if let Some(shown) = open_container(&level.entities, player).map(shown_loot::Shown::of) {
+        shown.roll(level);
+    }
     prepare_crafters(level, Some(&[player]));
     let Some(row) = level.entities.player_row(player) else {
         return;

@@ -34,6 +34,8 @@ pub struct PluginParts {
     pub http: Arc<soulshale_net::http::HttpPlugins>,
     /// The item stacks plugins hold (`soulshale.items`).
     pub item_stacks: Arc<crate::Stacks>,
+    /// Profile lookups of all plugins (`lookup_profile`, `begin_lookup_profile`).
+    pub profiles: Arc<crate::ProfileLookups>,
     /// What only some clients see (`soulshale.client`), per viewer.
     pub client_views: crate::client_views::ClientViews,
     /// A plugin asked for chunks since the last tick (a chunk ticket or request): an empty
@@ -74,6 +76,7 @@ impl PluginParts {
             packet_tap: hooks.tap,
             http: hooks.http,
             item_stacks: Arc::new(crate::Stacks::new(journal)),
+            profiles: Arc::default(),
             client_views: crate::client_views::ClientViews::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             plugins_disabled: std::sync::atomic::AtomicU64::new(0),
@@ -219,14 +222,19 @@ pub trait PluginFrame: CommandFrame {
     ) -> soulshale_plugin_host::api::Result<()>;
 
     /// Copies the loaded world `world` to a new world `name` in the server folder `dir` with the
-    /// default world `level_name`: saved in the next global phase, written in the background.
+    /// default world `level_name`: saved in the next global phase, written in the background with at
+    /// most `limit` bytes per second, 0 for no limit.
     fn snapshot_world(
         &self,
         world: WorldId,
         name: &str,
+        limit: u64,
         dir: &Path,
         level_name: &str,
     ) -> soulshale_plugin_host::api::Result<()>;
+
+    /// The bytes that are done and all bytes of the copy to `name`, `None` when none is under way.
+    fn snapshot_progress(&self, name: &str) -> Option<(u64, u64)>;
 
     /// Gives the extra world of the first of `names`, which is not loaded, the second one, in the
     /// server folder `dir` with the default world `level_name` for `plugin`.
@@ -336,8 +344,48 @@ pub trait PluginFrame: CommandFrame {
     /// (`soulshale.server`'s `start_lag`); `LIMIT` while a measurement runs.
     fn start_lag(&self, seconds: u32) -> soulshale_plugin_host::api::Result<u64>;
 
+    /// Reloads the data packs with `change` and returns the number of the reload
+    /// (`soulshale.data`'s `reload_packs`).
+    fn change_packs(
+        &self,
+        change: soulshale_command_exec::packs::PackChange<'_>,
+    ) -> soulshale_plugin_host::api::Result<u64>;
+
+    /// What a reload and a start would make of `packs` (`soulshale.data`'s `check_packs`); waits
+    /// for it.
+    fn check_packs(
+        &self,
+        packs: PackSelection<'_>,
+    ) -> soulshale_plugin_host::api::Result<Vec<soulshale_command_exec::pack_problems::PackProblem>>;
+
+    /// [`Self::check_packs`] that does not wait; `reply` gets the end unless this fails
+    /// (`soulshale.data`'s `begin_check_packs`).
+    fn begin_check_packs(
+        &self,
+        packs: PackSelection<'_>,
+        reply: PackProblems,
+    ) -> soulshale_plugin_host::api::Result<()>;
+
     /// The latest performance report of a `report_kind` as JSON (`soulshale.server`'s `report`).
     fn report(&self, kind: u32) -> soulshale_plugin_host::api::Result<String>;
+}
+
+/// Gets what a check of data packs found, on any thread ([`PluginFrame::begin_check_packs`]).
+pub type PackProblems = Box<
+    dyn FnOnce(
+            soulshale_plugin_host::api::Result<
+                Vec<soulshale_command_exec::pack_problems::PackProblem>,
+            >,
+        ) + Send,
+>;
+
+/// The data packs of a check ([`PluginFrame::check_packs`]).
+#[derive(Clone, Copy, Debug)]
+pub enum PackSelection<'a> {
+    /// Those a change of the selected packs selects.
+    Of(soulshale_command_exec::packs::PackChange<'a>),
+    /// The selected packs with the folder or zip file at this path.
+    WithFile(&'a std::path::Path),
 }
 
 /// A scheduled restart ([`PluginFrame::planned_restart`]).

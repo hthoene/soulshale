@@ -11,13 +11,14 @@
 
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    Apart, BuiltInChanges, ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, CustomBiomes,
-    LayoutError, Neighbours, ProtoChunk, SavedTick, StructureLayout, WorldInfo,
+    Apart, ApartPopulators, BuiltInChanges, ChunkGenerator, ChunkGeneratorProvider, ChunkStatus,
+    CustomBiomes, LayoutError, Neighbours, ProtoChunk, SavedTick, StructureLayout, WorldInfo,
 };
 use soulshale_data::block::ids;
 use soulshale_plugin::abi::WorldHandle;
@@ -39,6 +40,11 @@ use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator}
 const FAILS: i32 = 100;
 /// The populator panics for this chunk X.
 const PANICS: i32 = 500;
+
+/// The populator notes its thread for this chunk X, which only the areas of
+/// [`an_area_can_leave_out_populators`] reach: an area also populates the chunks around it.
+const NOTED: i32 = 50;
+static POPULATED_ON: Mutex<Option<ThreadId>> = Mutex::new(None);
 
 /// Instances of [`Lands`] that exist.
 static INSTANCES: AtomicU32 = AtomicU32::new(0);
@@ -131,6 +137,9 @@ impl ConcurrentPlugin for Plugin {
             .biomes_at()
             .register(move |_| Ok(Box::new(lands(gen_step::STRUCTURES, gen_step::BIOMES))))?;
         slots::populator(gen_stage::AFTER_FEATURES, |_, chunks| {
+            if chunks.iter().any(|chunk| chunk.x() == NOTED) {
+                *POPULATED_ON.lock().unwrap() = Some(std::thread::current().id());
+            }
             for chunk in chunks {
                 assert!(chunk.x() != PANICS, "a populator's bug");
                 let layer = chunk.width() * chunk.width();
@@ -559,6 +568,45 @@ fn an_area_has_what_the_populators_add() {
     assert_eq!(at(&updates.marks), [(128, 0, -16)]);
     assert_eq!(at(&updates.fluid_ticks), [(129, 0, -16)]);
     assert_eq!(at(&updates.block_ticks), at(&[]));
+}
+
+/// The world's own chunks keep the populators whatever an area leaves out, and a populator runs
+/// on the thread that generates the area.
+#[test]
+fn an_area_can_leave_out_populators() {
+    let built_in: Arc<dyn ChunkGenerator> = Arc::new(BuiltIn::new(&info()));
+    let generator = with_populators(built_in, &info(), ("world", 1), HOST.chunk_populators());
+    let world = load(&generator, false);
+    let places = [(0, 0), (1, 0), (0, 2)];
+    let [dirt, planks, glass] = [ids::DIRT, ids::OAK_PLANKS, ids::GLASS].map(state);
+    let options = AreaOptions::new();
+    for (options, populated) in [
+        (options, glass),
+        (options.without_own_populators(), 0),
+        (options.without_populators(), 0),
+    ] {
+        let area = finished(world, NOTED - 1, options).unwrap();
+        assert_eq!(blocks(&area, NOTED, places), [dirt, planks, populated]);
+        let thread = POPULATED_ON.lock().unwrap().take();
+        let here = (populated != 0).then(|| std::thread::current().id());
+        assert_eq!(thread, here);
+    }
+
+    // Only what its plugin asked for: those of others stay.
+    let calls = |populators| {
+        let apart = Apart {
+            seed: None,
+            structures: true,
+            plugin: "test",
+            populators,
+            own: None,
+        };
+        generator.detached(&apart).unwrap().calls_plugins()
+    };
+    assert!(calls(ApartPopulators::NotOf("other")));
+    assert!(!calls(ApartPopulators::NotOf("lands")));
+    assert!(!calls(ApartPopulators::None));
+    assert!(generator.calls_plugins());
 }
 
 #[test]

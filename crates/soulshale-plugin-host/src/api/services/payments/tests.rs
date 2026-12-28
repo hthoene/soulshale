@@ -7,16 +7,18 @@ use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use soulshale_abi::events::{PaymentsSavedEvent, SubscribeSpec};
 use soulshale_abi::services::economy_change::{DEPOSIT, TRANSFER, WITHDRAW};
 use soulshale_abi::services::payment_state::{NO, PENDING, SAVED, UNKNOWN};
 use soulshale_abi::services::{EconomySpec, service_priority};
-use soulshale_abi::{Bool, ByteSink, Status, Str};
+use soulshale_abi::{Bool, ByteSink, Ctx, EventHeader, Status, Str, priority};
 
 use super::*;
+use crate::api::events::EventsHost as _;
 use crate::api::route::tests::plugin_named;
 use crate::api::services::ServicesHost as _;
 use crate::lockcheck::CheckedMutex;
-use crate::{Plugin, PluginHost};
+use crate::{NoWorlds, Plugin, PluginHost};
 
 const ANNA: Uuid = Uuid::from_u128(1);
 const BEN: Uuid = Uuid::from_u128(2);
@@ -520,5 +522,126 @@ fn a_provider_that_cannot_say_leaves_a_payment_unknown() {
     ] {
         *bank.says.lock().unwrap() = Some(says);
         assert_eq!(state_of(&on, 1), answer, "{says:?}");
+    }
+}
+
+/// A shop that listens: what each event told, and the bank's file as a kill during it leaves it.
+struct Shop {
+    file: std::path::PathBuf,
+    heard: CheckedMutex<Vec<(String, Vec<u128>, String)>>,
+}
+
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "the header is the start of a whole record of the kind"
+)]
+extern "C" fn hear(user: *mut c_void, _: Ctx, header: *mut EventHeader) -> Status {
+    // SAFETY: the test keeps the shop, and the host lends the record of the kind for the call.
+    let (shop, economy, payments) = unsafe {
+        let e = &*header.cast::<PaymentsSavedEvent>();
+        (
+            &*user.cast::<Shop>(),
+            e.economy.to_str().unwrap().to_owned(),
+            e.payments
+                .as_slice()
+                .iter()
+                .map(|id| id.to_u128())
+                .collect(),
+        )
+    };
+    let image = std::fs::read_to_string(&shop.file).unwrap();
+    shop.heard.lock().unwrap().push((economy, payments, image));
+    status::OK
+}
+
+/// The event of a payment comes in the tick after the bank wrote it, once, from the bank that keeps
+/// it, and a kill during the event keeps the payment.
+#[test]
+fn saved_payments_are_told_once_they_are_on_disk() {
+    let (bank, other) = (Bank::new(), Bank::new());
+    let host = PluginHost::empty();
+    let plugins = ["bank", "other", "shop"].map(|id| plugin_named(&host, id, None));
+    let [on_bank, on_other, on_shop] = plugins.each_ref().map(|plugin| on(&host, plugin));
+    let ids = |ids: &[u128]| {
+        ids.iter()
+            .map(|&id| Uuid::from_u128(id))
+            .collect::<Vec<_>>()
+    };
+    let denied = on_bank.economy_payments_saved(&ids(&[1]));
+    assert_eq!(denied.map_err(|e| e.code), Err(status::DENIED));
+    bank.open(&on_bank);
+    other.open(&on_other);
+
+    let name = format!("soulshale-saved-payments-{}", std::process::id());
+    let shop = Shop {
+        file: std::env::temp_dir().join(name),
+        heard: CheckedMutex::new("test.heard", Vec::new()),
+    };
+    std::fs::write(&shop.file, "").unwrap();
+    let tick = || {
+        host.run_global_tasks(1, &mut NoWorlds);
+        std::mem::take(&mut *shop.heard.lock().unwrap())
+    };
+
+    // Nobody listens: nothing is kept for later.
+    on_bank.economy_payments_saved(&ids(&[1])).unwrap();
+    let spec = SubscribeSpec {
+        size: size_of::<SubscribeSpec>(),
+        kind: event::ECONOMY_PAYMENTS_SAVED,
+        priority: priority::NORMAL,
+        flags: 0,
+        run: hear,
+        drop: None,
+        user: std::ptr::from_ref(&shop).cast_mut().cast(),
+    };
+    on_shop.subscribe(&spec).unwrap();
+    assert_eq!(tick().len(), 0);
+
+    for id in [1, 2] {
+        assert_eq!(
+            once(&on_shop, id, WITHDRAW, 1.0),
+            Ok(economy_reason::SUCCESS)
+        );
+    }
+    let same = payment(2, WITHDRAW, [ANNA, BEN], "", 1.0);
+    on_shop.economy_change_once("other", &same).unwrap();
+    assert!(tick().is_empty(), "nothing is on disk");
+
+    let mut file = std::fs::File::create(&shop.file).unwrap();
+    std::io::Write::write_all(&mut file, b"1 2").unwrap();
+    file.sync_all().unwrap();
+    bank.save();
+    on_bank.economy_payments_saved(&ids(&[1])).unwrap();
+    on_bank.economy_payments_saved(&ids(&[2, 1])).unwrap();
+    other.save();
+    on_other.economy_payments_saved(&ids(&[2])).unwrap();
+    let too_many = on_bank.economy_payments_saved(&vec![ANNA; MAX_SAVED]);
+    assert_eq!(too_many.map_err(|e| e.code), Err(status::LIMIT));
+
+    let told = tick();
+    let image = "1 2".to_owned();
+    assert_eq!(
+        told,
+        [
+            ("bank".to_owned(), vec![1, 2], image.clone()),
+            ("other".to_owned(), vec![2], image)
+        ]
+    );
+    assert!(tick().is_empty(), "each payment is told once");
+    std::fs::remove_file(&shop.file).unwrap();
+
+    // The server is killed during the event and starts again with that file.
+    let bank = Bank::new();
+    let host = PluginHost::empty();
+    for id in told[0].2.split(' ') {
+        let made = (WITHDRAW, ANNA, Uuid::from_u128(0), String::new(), 0, true);
+        let id = Uuid::from_u128(id.parse().unwrap());
+        bank.books.lock().unwrap().1.insert(id, made);
+    }
+    let plugin = plugin_named(&host, "bank", None);
+    let on = on(&host, &plugin);
+    bank.open(&on);
+    for &id in &told[0].1 {
+        assert_eq!(state_of(&on, id), Ok(SAVED));
     }
 }

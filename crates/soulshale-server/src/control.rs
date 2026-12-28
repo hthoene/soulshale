@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::commands::RconOutput;
+use crate::server::backup::NotStarted;
 use crate::server::{Server, ServerHandle};
 
 /// The longest command line the control socket takes.
@@ -309,27 +310,31 @@ impl Server {
     /// A backup of the world (all dimensions, `level.dat`, player data), moved to `path` as one
     /// zip archive, in the world's format (`storage.world-format`: `anvil` for Vanilla's).
     fn control_export(&mut self, path: PathBuf, reply: ControlReply) {
-        let zip = self.config().server.backup.format == soulshale_config::BackupFormat::Zip;
-        let level = self.config().server.backup.compression_level;
+        use soulshale_storage::backup;
+        // Its backup must not end that of another export.
+        if self.backup_running() {
+            return reply(error(NotStarted::Running.to_string()));
+        }
+        let dir = self.dir().to_path_buf();
+        let settings = crate::server::backup::settings(self.config(), &dir);
+        let name = &self.config().properties.level_name;
+        let label = match backup::begin_export(name, &settings) {
+            Ok(label) => label,
+            Err(e) => return reply(error(format!("{}: {e}", settings.directory.display()))),
+        };
+        let frame = std::sync::Arc::clone(self.frame());
         let _ = self.start_backup_then(
-            Some(format!("export-{}", soulshale_platform::process::id())),
+            Some(label),
             Some(Box::new(move |archive| {
-                let moved = archive.and_then(|backup| {
-                    if let Some(parent) = path.parent() {
-                        soulshale_platform::fs::create_dir_all(parent)
-                            .map_err(|e| e.to_string())?;
-                    }
-                    let result = if zip {
-                        soulshale_platform::fs::rename(&backup, &path).or_else(|_| {
-                            soulshale_platform::fs::copy(&backup, &path).map(|_| ())?;
-                            soulshale_platform::fs::remove_file(&backup)
-                        })
-                    } else {
-                        soulshale_storage::backup::export(&backup, &path, level)
-                            .and_then(|_| soulshale_platform::fs::remove_file(&backup))
-                    };
-                    result.map_err(|e| format!("{}: {e}", path.display()))
+                let level = settings.compression_level;
+                let moved = archive.and_then(|made| {
+                    backup::hand_over(&made, &path, level)
+                        .map_err(|e| format!("{}: {e}", path.display()))
                 });
+                let readers = &frame.operator.backups.open.readers;
+                if let Err(e) = backup::end_export(&dir, &settings, readers) {
+                    log::warn!("Cannot delete the backup of an export: {e}");
+                }
                 reply(match moved {
                     Ok(()) => json!({"ok": true, "path": path.display().to_string()}),
                     Err(e) => error(e),

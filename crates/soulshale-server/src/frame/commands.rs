@@ -267,7 +267,7 @@ impl CommandFrame for Frame {
         command: u64,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
-    ) -> Option<i32> {
+    ) -> soulshale_plugin_host::CommandEnd {
         let hooks = crate::plugins::hooks_of_world(&self.global, env.world);
         let call = crate::plugins::CommandCall::new(self, Some((source, env.others)));
         let mut view = hooks.command_view(env.level, &call);

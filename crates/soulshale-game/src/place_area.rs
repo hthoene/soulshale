@@ -68,6 +68,8 @@ pub struct PlaceArea {
     entities: Vec<NewEntity>,
     /// The scheduled ticks in call order, among the writes.
     ticks: Vec<WrittenTick>,
+    /// The level's blocks whose state nothing around them changes.
+    kept_states: soulshale_block::KeptStates,
 }
 
 impl PlaceArea {
@@ -137,6 +139,7 @@ impl PlaceArea {
             template_writes: 0,
             entities: Vec::new(),
             ticks: Vec::new(),
+            kept_states: level.settings.kept_states,
         }
     }
 
@@ -168,6 +171,7 @@ impl PlaceArea {
     ) -> R {
         let mut region = generator.region(self.chunks.iter_mut().collect(), self.radius);
         region.set_far_blocks(beyond);
+        region.set_kept_states(self.kept_states);
         region.record_writes();
         let result = f(&mut region);
         let before = self.writes.len();
@@ -193,6 +197,7 @@ impl PlaceArea {
             &random_state,
             63,
         );
+        region.set_kept_states(self.kept_states);
         region.record_writes();
         let result = f(&mut region);
         self.template_writes = self.writes.len() + region.template_writes();

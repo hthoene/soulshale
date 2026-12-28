@@ -362,6 +362,8 @@ On a machine with fewer than two cores, background work and disk writers run bet
    wait for that thread, which needs nothing from the server thread. Bukkit's `unloadWorld`
    (`worlds.unload_now`) has to be done when it returns: it takes the same cut, waits until the
    journal and the files of its own world are on the disk, and leaves the other files to the writer.
+   While a world is copied it is refused, like an unload without a save: the writer first copies
+   aside what it changes, and the tick would wait for that.
 6. What is slow before an extra world is built happens on a preparation thread
    (`server/world_convert.rs`): its files, if `storage.convert-world` may convert them, then the
    built-in generator (`MadeAhead`). That thread owns the folder's lock meanwhile and needs

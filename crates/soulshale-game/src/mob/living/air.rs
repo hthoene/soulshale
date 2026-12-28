@@ -36,6 +36,11 @@ pub(in crate::mob) fn dry_out(
     t.mob().air = pre_air - 1;
     if t.mob_ref().air <= -20 {
         t.mob().air = 0;
-        hurt_self(t, DamageSource::of(damage), 2.0);
+        let mut source = DamageSource::of(damage);
+        // Drowning is wider than this; the type `dry_out` says it itself.
+        if damage == t.env.types.drown {
+            source = source.from_origin(crate::hooks::codes::damage_origin::DRY_OUT);
+        }
+        hurt_self(t, source, 2.0);
     }
 }

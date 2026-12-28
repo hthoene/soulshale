@@ -1,6 +1,7 @@
 //! Making the written records durable, and dropping writes another log keeps.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
@@ -8,8 +9,28 @@ use soulshale_base::ChunkPos;
 use soulshale_chunk::store::{Stream, Token};
 
 use super::{FileKey, RegionStore, StoreInner, Work, lock, region};
+use crate::format::WorldFormat;
 
 impl RegionStore {
+    /// The files that a write of `chunks`, all in `region`, may change.
+    pub(crate) fn files_of(
+        &self,
+        stream: Stream,
+        region: (i32, i32),
+        chunks: impl Iterator<Item = ChunkPos>,
+    ) -> Vec<PathBuf> {
+        let key = (stream, region.0, region.1);
+        let path = self.inner.path(key);
+        let mut files = Vec::new();
+        if self.inner.format_for(key) == WorldFormat::Anvil {
+            // Chunks too large for the region file have one of their own.
+            let name = |pos: ChunkPos| format!("c.{}.{}.mcc", pos.x, pos.z);
+            files.extend(chunks.map(|pos| path.with_file_name(name(pos))));
+        }
+        files.push(path);
+        files
+    }
+
     /// Writes and syncs everything submitted so far, on this thread. Returns the files whose
     /// sync failed with the first error.
     pub(crate) fn commit_files(&self) -> (Vec<FileKey>, Option<io::Error>) {

@@ -887,16 +887,6 @@ impl Enchantment {
             ..Parsing::new(&report, predicates)
         };
         let values = |k: &str| conditionals(get(k), cx, ValueEffect::parse);
-        // Effects this server runs with the item alone; `entity`: Vanilla has the holder, too.
-        let item_values = |k: &str, entity: bool| {
-            let mut list = values(k);
-            for c in &mut list {
-                if let Some(r) = &mut c.requirements {
-                    r.restrict_to_item(k, entity, &report);
-                }
-            }
-            list
-        };
         Enchantment {
             id: id.to_owned(),
             slots: slot_groups(v.get("slots")),
@@ -938,20 +928,13 @@ impl Enchantment {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(ChargingSounds::parse).collect())
             .unwrap_or_default(),
-            projectile_count: item_values(
-                names::enchantment_effect_component_type::PROJECTILE_COUNT,
-                true,
-            ),
-            projectile_spread: item_values(
-                names::enchantment_effect_component_type::PROJECTILE_SPREAD,
-                true,
-            ),
-            projectile_piercing: item_values(
+            projectile_count: values(names::enchantment_effect_component_type::PROJECTILE_COUNT),
+            projectile_spread: values(names::enchantment_effect_component_type::PROJECTILE_SPREAD),
+            projectile_piercing: values(
                 names::enchantment_effect_component_type::PROJECTILE_PIERCING,
-                false,
             ),
-            ammo_use: item_values(names::enchantment_effect_component_type::AMMO_USE, false),
-            item_damage: item_values(names::enchantment_effect_component_type::ITEM_DAMAGE, false),
+            ammo_use: values(names::enchantment_effect_component_type::AMMO_USE),
+            item_damage: values(names::enchantment_effect_component_type::ITEM_DAMAGE),
             trident_spin_attack_strength: get(
                 names::enchantment_effect_component_type::TRIDENT_SPIN_ATTACK_STRENGTH,
             )
@@ -965,17 +948,14 @@ impl Enchantment {
                         .collect()
                 })
                 .unwrap_or_default(),
-            trident_return_acceleration: item_values(
+            trident_return_acceleration: values(
                 names::enchantment_effect_component_type::TRIDENT_RETURN_ACCELERATION,
-                true,
             ),
-            fishing_time_reduction: item_values(
+            fishing_time_reduction: values(
                 names::enchantment_effect_component_type::FISHING_TIME_REDUCTION,
-                true,
             ),
-            fishing_luck_bonus: item_values(
+            fishing_luck_bonus: values(
                 names::enchantment_effect_component_type::FISHING_LUCK_BONUS,
-                true,
             ),
             hit_block: conditionals(
                 get(names::enchantment_effect_component_type::HIT_BLOCK),
@@ -987,10 +967,7 @@ impl Enchantment {
                 cx,
                 |e| Some(EntityEffect::parse(e)),
             ),
-            block_experience: item_values(
-                names::enchantment_effect_component_type::BLOCK_EXPERIENCE,
-                false,
-            ),
+            block_experience: values(names::enchantment_effect_component_type::BLOCK_EXPERIENCE),
             mob_experience: values(names::enchantment_effect_component_type::MOB_EXPERIENCE),
             equipment_drops: equipment_drops(
                 get(names::enchantment_effect_component_type::EQUIPMENT_DROPS),
@@ -1060,6 +1037,25 @@ pub trait ContextWorld: std::fmt::Debug {
         condition: &crate::loot::LootCondition,
         eval: &mut crate::loot::LootEval<'_>,
     ) -> bool;
+
+    /// `EnchantmentHelper.getEnchantmentLevel(enchantment, entity)`; 0 for what is not living.
+    fn enchantment_level(&self, data: &crate::GameData, entity: EntityId, name: &str) -> i32;
+}
+
+/// The level behind an effect on an item and, for the effects of `Enchantment.entityContext`,
+/// its holder. Only a requirement that reads them asks, so the context is not built for others.
+pub trait EffectWorld {
+    /// Runs `f` with the context, or not at all where nothing of the level is known: a
+    /// condition that reads it does not hold then.
+    fn with_context(&self, f: &mut dyn FnMut(&EnchantContext<'_>));
+}
+
+/// An effect outside of a level.
+#[derive(Clone, Copy, Debug)]
+pub struct NoWorld;
+
+impl EffectWorld for NoWorld {
+    fn with_context(&self, _: &mut dyn FnMut(&EnchantContext<'_>)) {}
 }
 
 /// The entities of a context behind its facts.
@@ -1107,6 +1103,11 @@ impl ContextWorld for WorldAnswers<'_> {
     ) -> bool {
         let answer = self.loot.iter().find(|(c, _)| std::ptr::eq(*c, condition));
         answer.is_some_and(|(_, matches)| *matches)
+    }
+
+    /// Part of the answers of [`Self::loot_matches`].
+    fn enchantment_level(&self, _: &crate::GameData, _: EntityId, _: &str) -> i32 {
+        0
     }
 }
 

@@ -46,6 +46,11 @@ pub trait LiveLevel {
         None
     }
 
+    /// The blocks whose state nothing around them changes.
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        soulshale_block::KeptStates::default()
+    }
+
     /// `setBlock(pos, state, flags)` in the world, with neighbour and shape updates.
     fn set_block(&mut self, pos: BlockPos, state: BlockState, flags: i32) -> bool;
     /// `scheduleTick(pos, block, delay)`.
@@ -218,6 +223,8 @@ pub struct WorldGenRegion<'a> {
     read_only: u64,
     /// The blocks written into read-only chunks past `setBlock` ([`Self::take_read_only_writes`]).
     read_only_writes: Vec<(BlockPos, BlockState)>,
+    /// The blocks whose state nothing around them changes ([`Self::set_kept_states`]).
+    kept_states: soulshale_block::KeptStates,
 }
 
 impl<'a> WorldGenRegion<'a> {
@@ -297,7 +304,18 @@ impl<'a> WorldGenRegion<'a> {
             structure_writes: None,
             read_only: 0,
             read_only_writes: Vec::new(),
+            kept_states: soulshale_block::KeptStates::default(),
         }
+    }
+
+    /// The blocks whose state nothing around them changes.
+    pub(crate) fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.kept_states
+    }
+
+    /// Sets the blocks whose state neither their neighbours nor a turned template change.
+    pub fn set_kept_states(&mut self, kept: soulshale_block::KeptStates) {
+        self.kept_states = kept;
     }
 
     /// Makes a finished chunk of the region read-only, as Vanilla's `ImposterProtoChunk`
@@ -481,6 +499,7 @@ impl<'a> WorldGenRegion<'a> {
     /// post-processing marks) and the chunks, copies of the world's, follow every block the
     /// world changes, so later reads see the world as it is.
     pub fn set_live(&mut self, live: Box<dyn LiveLevel + 'a>) {
+        self.kept_states = live.kept_states();
         self.live = Some(live);
     }
 

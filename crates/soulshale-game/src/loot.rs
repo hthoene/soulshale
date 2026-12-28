@@ -10,6 +10,9 @@ use soulshale_data::block::BlockState;
 use crate::item::ItemStack;
 use crate::state::Level;
 
+mod effect_level;
+pub use effect_level::{EffectLevel, durability_change, hurt_and_break};
+
 pub use crate::state::context::EnchantWorld;
 pub use crate::state::loot::LootAccess;
 
@@ -255,5 +258,15 @@ impl soulshale_gamedata::enchant::ContextWorld for EnchantWorld<'_> {
                 additional_cost_allowed: false,
             },
         )
+    }
+
+    fn enchantment_level(
+        &self,
+        data: &soulshale_gamedata::GameData,
+        entity: soulshale_world::entity::EntityId,
+        name: &str,
+    ) -> i32 {
+        let equipment = Game::enchanted_equipment(self.ents, entity);
+        data.equipment_enchantment_level(&equipment, name)
     }
 }

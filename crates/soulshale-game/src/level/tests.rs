@@ -1272,6 +1272,8 @@ mod event_names;
 mod explosion_ignores_tests;
 
 mod hook_reads;
+/// Paper's `block-updates` settings.
+mod kept_states;
 /// Containers with a loot table: what stays of it once it was rolled.
 mod loot;
 /// Plugin hooks that read the world they are lent while the level fires its events.

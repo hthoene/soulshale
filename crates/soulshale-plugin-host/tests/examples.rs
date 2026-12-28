@@ -273,6 +273,7 @@ fn plugins_call_each_other(host: &PluginHost) {
             .collect();
         let command = node.executes.expect("it can be run");
         host.execute_command(command, &Sender::default(), name, &args, None)
+            .result()
     };
     let item = |item: &str| ("item", ArgValue::Text(item.to_owned()));
     assert_eq!(run("price", &[item("diamond")]), Some(1));

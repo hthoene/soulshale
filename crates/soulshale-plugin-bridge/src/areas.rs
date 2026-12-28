@@ -9,7 +9,8 @@ use soulshale_abi::worldgen::{AreaSpec, area_flag, area_limits, area_status};
 use soulshale_abi::{BlockPos, status};
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
-    Apart, BlockEntityData, ChunkGenerator, ChunkStatus, ProtoChunk, SavedTick, WorldInfo,
+    Apart, ApartPopulators, BlockEntityData, ChunkGenerator, ChunkStatus, ProtoChunk, SavedTick,
+    WorldInfo,
 };
 use soulshale_data::block::BlockState;
 use soulshale_game::level::Level;
@@ -17,7 +18,7 @@ use soulshale_nbt::{Budget, Compound, List, Tag};
 use soulshale_plugin_host::api::chunks::ChunkRead;
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_plugin_host::areas::{
-    Area, AreaRequest, AreaSource, FeatureRequest, FeatureResult, LaidOut, Layout,
+    Area, AreaPopulators, AreaRequest, AreaSource, FeatureRequest, FeatureResult, LaidOut, Layout,
     StructurePlacing, StructureRequest,
 };
 use soulshale_world::area::ChunkArea;
@@ -99,6 +100,11 @@ impl AreaSource for WorldAreas {
             seed: request.seed,
             structures: request.structures,
             plugin: request.plugin,
+            populators: match request.populators {
+                AreaPopulators::All => ApartPopulators::All,
+                AreaPopulators::NotOf(id) => ApartPopulators::NotOf(id),
+                AreaPopulators::None => ApartPopulators::None,
+            },
             own: None,
         };
         let generator = self
@@ -108,6 +114,7 @@ impl AreaSource for WorldAreas {
         let [x, z] = request.min;
         let [width, depth] = request.size;
         Ok(Box::new(Work {
+            calls_plugins: generator.calls_plugins(),
             chunks: Held::Generated(ChunkArea::new(
                 generator,
                 ChunkPos::new(x, z),
@@ -156,6 +163,7 @@ impl Shared {
 
 /// An area of a plugin.
 struct Work {
+    calls_plugins: bool,
     chunks: Held,
     shares: Option<Shared>,
     /// Weak as [`Shared::world`]; `None` in a world without data packs.
@@ -238,6 +246,7 @@ pub(crate) fn copy(level: &Level, spec: &AreaSpec) -> Result<Box<dyn Area>> {
         Ok(LazyLock::new(Box::new(complete) as Box<_>))
     });
     Ok(Box::new(Work {
+        calls_plugins: false,
         chunks: Held::Copied(Copied {
             min,
             size,
@@ -308,6 +317,10 @@ fn outside() -> Error {
 }
 
 impl Area for Work {
+    fn calls_plugins(&self) -> bool {
+        self.calls_plugins
+    }
+
     fn advance(&mut self) -> Result<()> {
         if let Some(shared) = &self.shares {
             shared.used();

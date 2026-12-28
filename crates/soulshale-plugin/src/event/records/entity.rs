@@ -146,6 +146,12 @@ impl<'a> EntityDamageEvent<'a> {
     pub fn direct_kind(&self) -> abi::Key {
         self.raw.direct_kind
     }
+
+    ///  Since 1.107. One of `damage_origin`: what dealt the damage where `damage_type`
+    ///  names something wider, as `magic` for poison.
+    pub fn origin(&self) -> u32 {
+        self.raw.origin
+    }
 }
 
 ///  `ENTITY_DEATH`.

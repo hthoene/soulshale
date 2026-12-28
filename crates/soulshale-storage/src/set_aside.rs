@@ -11,7 +11,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_nbt::read::{Budget, Cursor};
@@ -21,6 +21,7 @@ use soulshale_platform::time::{Duration, Instant};
 
 use crate::compression::MAX_RECORD;
 use crate::files;
+use crate::journal::held::Copies;
 
 /// Largest sum of values written into one record: room for everything around them.
 pub(crate) const MAX_VALUES: usize = MAX_RECORD - (64 << 20);
@@ -67,6 +68,9 @@ pub(crate) struct SetAside {
     used: AtomicBool,
     /// The content last written to each file, and when that was told.
     written: Mutex<FxHashMap<String, (u64, Instant)>>,
+    /// The running backups and copies that still have to read files here. `None` where only the
+    /// file writer writes, which asks them anyway.
+    copies: Option<Arc<Copies>>,
 }
 
 impl SetAside {
@@ -75,7 +79,14 @@ impl SetAside {
             used: dir.is_dir().into(),
             dir,
             written: Mutex::default(),
+            copies: None,
         }
+    }
+
+    /// Every thread asks `copies` before it replaces a file.
+    pub(crate) fn asking(mut self, copies: Option<Arc<Copies>>) -> Self {
+        self.copies = copies;
+        self
     }
 
     /// Whether a record may hold a mark.
@@ -135,7 +146,12 @@ impl SetAside {
         // The file form has a root name.
         out.write_all(&[*kind, 0, 0])?;
         out.write_all(payload)?;
-        files::write_atomic(&path, &out.finish()?, path.exists())?;
+        let bytes = out.finish()?;
+        let write = || files::write_atomic(&path, &bytes, path.exists());
+        match &self.copies {
+            Some(copies) => copies.change(&[&path, &files::with_suffix(&path, "_old")], write)?,
+            None => write()?,
+        }
         // Durable before the record that refers to it.
         files::sync_parent(&path)?;
         self.used.store(true, Ordering::Release);

@@ -240,7 +240,7 @@ pub fn moving_piston_tick(level: &mut Level, pos: BlockPos, _state: BlockState) 
     entity.last_ticked = game_time;
     entity.progress_o = entity.progress;
     if entity.progress_o >= 1.0 {
-        let moved = entity.moved_state;
+        let (moved, push) = (entity.moved_state, entity.movement_direction());
         level.remove_block_entity(pos);
         if level.block(pos).is(ids::MOVING_PISTON) {
             let new = shared::update_from_neighbour_shapes(level, moved, pos);
@@ -258,7 +258,8 @@ pub fn moving_piston_tick(level: &mut Level, pos: BlockPos, _state: BlockState) 
                     new
                 };
                 level.set_block(pos, new, update::ALL | update::MOVE_BY_PISTON);
-                level.neighbor_changed(pos, new.block());
+                let orientation = level.initial_orientation(Some(push), None);
+                level.neighbor_changed_oriented(pos, new.block(), orientation);
             }
         }
     } else {
@@ -283,6 +284,7 @@ pub fn final_tick(level: &mut Level, pos: BlockPos) {
     entity.progress = 1.0;
     entity.progress_o = 1.0;
     let (moved, source) = (entity.moved_state, entity.source);
+    let push = entity.movement_direction();
     level.remove_block_entity(pos);
     if level.block(pos).is(ids::MOVING_PISTON) {
         let new = if source {
@@ -293,7 +295,8 @@ pub fn final_tick(level: &mut Level, pos: BlockPos) {
         level.pistons.in_final_tick += 1;
         level.set_block_and_update(pos, new);
         level.pistons.in_final_tick -= 1;
-        level.neighbor_changed(pos, new.block());
+        let orientation = level.initial_orientation(Some(push), None);
+        level.neighbor_changed_oriented(pos, new.block(), orientation);
     }
 }
 

@@ -25,6 +25,10 @@ pub const SKIP_ON_PLACE: u32 = 512;
 pub const LEND: u32 = 1 << 30;
 /// Not Vanilla's: no plugin event of the changed block (`BLOCK_PHYSICS`).
 pub const NO_OWN_EVENT: u32 = 1 << 29;
+/// Not Vanilla's: what breaks because its shape changed drops nothing, unless it has a block
+/// entity, whose contents its drops can hold. Unlike [`SUPPRESS_DROPS`] it goes on to the
+/// neighbours of what broke.
+pub const NO_LOOT: u32 = 1 << 28;
 /// No updates at all (`UPDATE_NONE`).
 pub const NONE: u32 = KNOWN_SHAPE | INVISIBLE;
 /// Neighbours and clients (`UPDATE_ALL`).

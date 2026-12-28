@@ -7,12 +7,12 @@ use std::sync::Arc;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos, jcast};
 use soulshale_chunk::light::{ChunkLight, LightNibbles};
-use soulshale_chunk::slots::Neighbours;
+use soulshale_chunk::slots::{LightEngine, Neighbours};
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::{ChunkSystem, LivePort, SystemDone};
 use crate::chunks::LightChange;
-use crate::chunks::relight_queue::{RelightBlocks, RelightQueue};
+use crate::chunks::relight_queue::{Relight, RelightQueue};
 
 /// Which chunk of a 3 × 3 area a position is.
 fn area_index(center: ChunkPos, at: ChunkPos) -> usize {
@@ -45,6 +45,15 @@ const MAX_RELIGHT_JOBS: usize = 4;
 /// The most chunks of a tile of a backlog.
 const MAX_TILE: usize = 1024;
 
+/// What a light update in flight does for a chunk.
+#[derive(Debug)]
+pub(in crate::chunks) struct Running {
+    /// The [`RelightQueue::since`] of its work.
+    pub(super) since: u64,
+    /// It is lit from the blocks alone.
+    whole: bool,
+}
+
 /// The chunks with changes of a light update: the smallest rectangle around them.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Changed {
@@ -54,7 +63,7 @@ pub(super) struct Changed {
 
 impl Changed {
     /// `None` without changes.
-    fn of(changes: &[(ChunkPos, RelightBlocks)]) -> Option<Self> {
+    fn of(changes: &[(ChunkPos, Relight)]) -> Option<Self> {
         let first = changes.first()?.0;
         let mut area = Changed {
             min: first,
@@ -94,6 +103,42 @@ impl Changed {
 /// The 3 × 3 area around `center`, x fastest.
 pub(super) fn around(center: ChunkPos) -> impl Iterator<Item = ChunkPos> {
     (0..9).map(move |i: i32| ChunkPos::new(center.x + i % 3 - 1, center.z + i / 3 - 1))
+}
+
+/// The chunks with work. Those with changed blocks come first, as somebody may look at them, then
+/// the whole chunks such changes wait for ([`waits_for_whole`]).
+fn pending(queue: &RelightQueue) -> Vec<ChunkPos> {
+    let mut pending: Vec<ChunkPos> = queue.chunks().collect();
+    if queue.wholes() > 0 {
+        let beside: FxHashSet<ChunkPos> = queue.changed().flat_map(around).collect();
+        pending.sort_by_cached_key(|pos| (queue.is_whole(*pos), !beside.contains(pos)));
+    }
+    pending
+}
+
+/// Whether the next work of `center` are changed blocks in reach of light that is still to be
+/// computed from the blocks alone: it may be wrong, and the update would carry it on.
+fn waits_for_whole(queue: &RelightQueue, center: ChunkPos) -> bool {
+    queue.wholes() > 0 && !queue.is_whole(center) && around(center).any(|pos| queue.is_whole(pos))
+}
+
+/// The light of `chunks` from the blocks of `area` alone, without those that have it already.
+fn light_whole(
+    engine: &dyn LightEngine,
+    chunks: impl Iterator<Item = ChunkPos>,
+    area: &Neighbours<'_>,
+) -> Vec<(ChunkPos, ChunkLight)> {
+    let Some(engine) = engine.light_from_blocks() else {
+        return Vec::new();
+    };
+    chunks
+        .filter_map(|pos| {
+            // A chunk without light gets it from its light step.
+            let chunk = area.get(pos).filter(|chunk| chunk.light_on)?;
+            let light = engine.light_chunk(pos, area)?;
+            (light != *chunk.chunk.light()).then_some((pos, light))
+        })
+        .collect()
 }
 
 impl ChunkSystem {
@@ -188,6 +233,10 @@ impl ChunkSystem {
     /// edit), they are split into tiles of chunks, and several tiles are updated at once. The
     /// tiles in flight keep two unchanged chunks between them: an update reads and writes the
     /// chunks next to the changed ones, so those of different tiles never share a chunk.
+    ///
+    /// Chunks to light from the blocks alone ([`RelightQueue::add_whole`]) get updates of their
+    /// own, and changed blocks beside them wait for those. From then on until nothing is left all
+    /// updates are such parts: the light around a change may be that of the blocks after it already.
     pub(in crate::chunks) fn start_relights(&mut self, port: &mut impl LivePort) {
         let queue = port.relight_queue();
         if queue.is_empty() {
@@ -196,11 +245,11 @@ impl ChunkSystem {
         }
         let max = self.settings.max_relights.min(self.relight_cap).max(1);
         // A few changes in each of many chunks cost less in one update than in parts.
-        self.light_parts |=
-            queue.blocks() > RELIGHT_BLOCKS && queue.blocks() / queue.len() >= PART_BLOCKS;
+        self.light_parts |= queue.wholes() > 0
+            || queue.blocks() > RELIGHT_BLOCKS && queue.blocks() / queue.len() >= PART_BLOCKS;
         if !self.light_parts || queue.blocks() <= RELIGHT_BLOCKS {
             if self.relight_jobs.is_empty() {
-                let pending = queue.chunks().collect();
+                let pending = pending(queue);
                 self.start_relight(pending, max, port);
             }
             return;
@@ -220,7 +269,7 @@ impl ChunkSystem {
             .clamp(1, max.min(MAX_TILE))
             .ilog2()
             / 2;
-        let pending: Vec<ChunkPos> = queue.chunks().collect();
+        let pending = pending(queue);
         let mut tried = FxHashSet::default();
         for pos in pending {
             let tile = Changed::tile(pos, side);
@@ -248,6 +297,8 @@ impl ChunkSystem {
         let mut count = 0;
         let mut read: Vec<Arc<ProtoChunk>> = Vec::new();
         let mut in_read = FxHashSet::default();
+        // One update has whole chunks or changes, not both.
+        let mut whole = None;
         for center in pending {
             if changes.len() >= max {
                 break;
@@ -260,24 +311,32 @@ impl ChunkSystem {
             };
             if !lit {
                 // Unloaded: its light was saved as it was.
-                port.relight_queue().take(center);
-                self.awaited_light.remove(&center);
+                while port.relight_queue().take(center).is_some() {}
+                self.awaited_light.remove(&(center, false));
+                self.awaited_light.remove(&(center, true));
                 self.wake(center, port);
+                continue;
+            }
+            let queue = port.relight_queue();
+            let is_whole = queue.is_whole(center);
+            if whole.is_some_and(|whole| whole != is_whole) || waits_for_whole(queue, center) {
                 continue;
             }
             // A job writes the chunks around it or reads their blocks for its light: wait.
             // Light steps further away only add light their own blocks give (`Lit`).
-            let busy = around(center).any(|pos| {
-                self.protos
-                    .get(&pos)
-                    .is_some_and(|h| h.chunk.is_some() && h.busy)
-            });
+            let busy = |pos: ChunkPos| {
+                let holder = self.protos.get(&pos);
+                holder.is_some_and(|h| h.chunk.is_some() && h.busy)
+            };
+            // The chunks two away tell which layers those beside a whole chunk keep.
+            let busy =
+                around(center).any(busy) || is_whole && around(center).flat_map(around).any(busy);
             if busy {
                 continue;
             }
             if self.light_parts
                 && count > 0
-                && count + port.relight_queue().blocks_of(center) > RELIGHT_BLOCKS
+                && count + port.relight_queue().next_weight(center) > RELIGHT_BLOCKS
             {
                 break;
             }
@@ -294,10 +353,17 @@ impl ChunkSystem {
             }
             let queue = port.relight_queue();
             let since = queue.since(center).unwrap_or(queue.round);
-            if let Some(blocks) = queue.take(center) {
-                self.relighting.insert(center, since);
-                count += blocks.len();
-                changes.push((center, blocks));
+            if let Some(relight) = queue.take(center) {
+                whole = Some(is_whole);
+                self.relighting.insert(
+                    center,
+                    Running {
+                        since,
+                        whole: is_whole,
+                    },
+                );
+                count += relight.weight();
+                changes.push((center, relight));
                 self.mark_light_read(center);
             }
         }
@@ -319,17 +385,22 @@ impl ChunkSystem {
         let job = Box::new(move || {
             let start = soulshale_platform::time::now();
             let mut read = read;
-            let mut blocks: Vec<BlockPos> = Vec::with_capacity(count);
-            for (_, changed) in &changes {
-                changed.copy_to(&mut blocks);
-            }
             let area = Neighbours::new(&mut read);
-            let light = if part {
-                light.relight_part(&blocks, &area)
+            let light = if whole == Some(true) {
+                light_whole(&*light, changes.iter().map(|(pos, _)| *pos), &area)
             } else {
-                light.relight(&blocks, &area)
+                let mut blocks: Vec<BlockPos> = Vec::with_capacity(count);
+                for (_, relight) in &changes {
+                    if let Relight::Changes(changed) = relight {
+                        changed.copy_to(&mut blocks);
+                    }
+                }
+                if part {
+                    light.relight_part(&blocks, &area)
+                } else {
+                    light.relight(&blocks, &area)
+                }
             };
-            drop(blocks);
             tx.send(SystemDone::Relit {
                 changes,
                 read,
@@ -347,10 +418,10 @@ impl ChunkSystem {
     }
 
     /// The light update of `changes` is done.
-    pub(super) fn relight_ended(&mut self, changes: &[(ChunkPos, RelightBlocks)]) {
+    pub(super) fn relight_ended(&mut self, changes: &[(ChunkPos, Relight)]) {
         for (center, _) in changes {
-            if let Some(since) = self.relighting.remove(center) {
-                self.just_relit.insert(*center, since);
+            if let Some(run) = self.relighting.remove(center) {
+                self.just_relit.insert(*center, run.since);
             }
         }
         let ended = Changed::of(changes);
@@ -368,8 +439,11 @@ impl ChunkSystem {
     /// many new ones come meanwhile.
     pub(in crate::chunks) fn await_light(&mut self, queue: &RelightQueue) {
         self.awaited_light.clear();
-        for center in self.relighting.keys().copied().chain(queue.chunks()) {
-            *self.awaited_light.entry(center).or_default() += 1;
+        let running = self.relighting.iter().map(|(&pos, run)| (pos, run.whole));
+        let whole = queue.chunks().filter(|&pos| queue.is_whole(pos));
+        let queued = queue.changed().map(|pos| (pos, false));
+        for work in running.chain(queued).chain(whole.map(|pos| (pos, true))) {
+            *self.awaited_light.entry(work).or_default() += 1;
         }
     }
 
@@ -381,17 +455,22 @@ impl ChunkSystem {
     /// Whether light noted by [`ChunkSystem::await_light`] may still change the light of `pos`.
     pub(in crate::chunks) fn awaited_light_reaches(&self, pos: ChunkPos) -> bool {
         !self.awaited_light.is_empty()
-            && around(pos).any(|center| self.awaited_light.contains_key(&center))
+            && around(pos).any(|center| {
+                [false, true].map(|whole| self.awaited_light.contains_key(&(center, whole)))
+                    != [false; 2]
+            })
     }
 
-    /// The update of `center` is applied, or queued `again` together with its queued changes.
-    fn light_applied(&mut self, center: ChunkPos, again: bool) {
-        if let Some(left) = self.awaited_light.get_mut(&center)
+    /// The update of `center`, as a `whole` chunk or of its changes, is applied, or queued `again`
+    /// together with what is queued of the same kind.
+    fn light_applied(&mut self, center: ChunkPos, whole: bool, again: bool) {
+        let work = (center, whole);
+        if let Some(left) = self.awaited_light.get_mut(&work)
             && (*left > 1 || !again)
         {
             *left -= 1;
             if *left == 0 {
-                self.awaited_light.remove(&center);
+                self.awaited_light.remove(&work);
             }
         }
     }
@@ -407,7 +486,7 @@ impl ChunkSystem {
     /// or queued again on its own.
     pub(super) fn apply_relit(
         &mut self,
-        changes: Vec<(ChunkPos, RelightBlocks)>,
+        changes: Vec<(ChunkPos, Relight)>,
         read: Vec<Arc<ProtoChunk>>,
         mut light: Vec<(ChunkPos, ChunkLight)>,
         port: &mut impl LivePort,
@@ -442,6 +521,21 @@ impl ChunkSystem {
                 }
             }
         }
+        for (index, (center, _)) in changes.iter().enumerate().filter(|(_, c)| c.1.is_whole()) {
+            // A light step beside it merged its light into the one replaced now, where that may
+            // have hidden it, or a chunk beside it came or went.
+            let lit = |chunk: &ProtoChunk| {
+                (chunk.status >= ChunkStatus::InitializeLight).then_some(chunk.light_on)
+            };
+            let changed = around(*center).any(|pos| {
+                let before = read.binary_search_by_key(&pos, |chunk| chunk.pos);
+                let before = before.ok().and_then(|index| lit(&read[index]));
+                before != self.lit_chunk(pos, port).and_then(|chunk| lit(&chunk))
+            });
+            if changed {
+                conflict[groups.root(index)] = true;
+            }
+        }
         // The snapshots share the chunks with the holders: gone before the light is written,
         // `Arc::make_mut` below copies no chunk that only the holder holds.
         drop(read);
@@ -451,13 +545,13 @@ impl ChunkSystem {
         let computed = changes.len();
         self.relights.computed += computed as u64;
         let mut thrown = 0;
-        for (center, blocks) in changes {
+        for (center, relight) in changes {
             let again = discarded(&mut groups, center);
-            self.light_applied(center, again);
+            self.light_applied(center, relight.is_whole(), again);
             if again {
                 thrown += 1;
                 let since = self.just_relit.get(&center).copied().unwrap_or(0);
-                port.relight_queue().give_back(center, blocks, since);
+                port.relight_queue().give_back(center, relight, since);
             }
         }
         self.relights.discarded += thrown as u64;

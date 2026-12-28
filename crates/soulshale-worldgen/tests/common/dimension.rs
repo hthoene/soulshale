@@ -6,7 +6,9 @@ use std::sync::Arc;
 use serde_json::json;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::Section;
-use soulshale_chunk::slots::{Apart, ChunkGenerator, ProtoChunk as Stored, WorldInfo};
+use soulshale_chunk::slots::{
+    Apart, ApartPopulators, ChunkGenerator, ProtoChunk as Stored, WorldInfo,
+};
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_data::names;
 use soulshale_datapack::LoadedPacks;
@@ -88,6 +90,7 @@ impl Dimension {
             seed: None,
             structures: true,
             plugin: "test",
+            populators: ApartPopulators::All,
             own: None,
         };
         let corner = ChunkPos::new(center.x - side / 2, center.z - side / 2);

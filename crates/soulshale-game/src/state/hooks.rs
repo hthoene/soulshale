@@ -125,6 +125,8 @@ pub struct SeenConnection {
     pub view_distance: Option<u8>,
     /// Personal simulation distance override.
     pub simulation_distance: Option<u8>,
+    /// The player's client does not push it away from others (`PUSHED_ON_CLIENT` off).
+    pub unpushed: bool,
 }
 
 /// Finds what a player has besides its action's pieces ([`WorldTypes::Stand`]) by its UUID.
@@ -363,6 +365,8 @@ pub struct DamagedBy {
     /// The block that hurts (a cactus, lava, a conduit), and its state: as it was for a bed or
     /// respawn anchor that exploded, `None` where the blocks are not at hand.
     pub block: Option<(BlockPos, Option<BlockState>)>,
+    /// What the damage type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
 }
 
 impl DamagedBy {
@@ -384,6 +388,7 @@ impl DamagedBy {
             direct: direct.map(|(uuid, _)| uuid),
             direct_kind: direct.map(|(_, kind)| kind),
             block,
+            origin: source.event_origin,
         }
     }
 }

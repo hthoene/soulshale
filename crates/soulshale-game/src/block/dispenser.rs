@@ -810,8 +810,7 @@ fn drop_movement(level: &mut Level, facing: Direction) -> Vec3 {
 /// `ItemStack.hurtAndBreak(amount, level, null, ...)`: durability loss through the
 /// `item_damage` effects (Unbreaking) from the level random; the stack breaks at its maximum.
 fn hurt_and_break(level: &mut Level, stack: &mut ItemStack, amount: i32) {
-    let level_data = level.game_data_arc().cloned();
-    crate::durability::hurt_and_break(level_data.as_deref(), stack, amount, level.random());
+    crate::loot::hurt_and_break(level, stack, amount);
 }
 
 // --- Flint and steel, shears, honeycomb, bottles ---------------------------------------------
