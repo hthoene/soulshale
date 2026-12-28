@@ -6,7 +6,8 @@ use super::{
     FamilyHooks, Hooks, Hurt, Interact, MALUS, NoGoal, ReputationEvent, SpawnContext, SpawnReason,
     entity_event, is_sleeping, is_villager_bed, lobotomized, maybe_decay_gossip, pick_up, plains,
     pos_in_bed, profession, rebuild_brain, refresh_brain, release_all_pois, reputation_event,
-    set_profession, stop_sleeping, type_id, vs, vs_mut, wants_to_pick_up, work_while_trapped,
+    set_profession, stop_sleeping, type_id, villager_data, vs, vs_mut, wants_to_pick_up,
+    work_while_trapped,
 };
 use crate::entity_data::DataWriter;
 use crate::entity_data::serializer;
@@ -293,23 +294,9 @@ impl FamilyHooks for Hooks {
         out.insert("AgeLocked", m.age_locked);
         merchant::save(&state(m).merchant, out);
         let v = vs(m);
-        let name = |r: &soulshale_data::registry::Registry, id: u16| {
-            r.name(id)
-                .unwrap_or(names::villager_profession::NONE)
-                .to_owned()
-        };
         out.insert(
             "VillagerData",
-            Compound::new()
-                .with(
-                    "type",
-                    name(&soulshale_data::registry::VILLAGER_TYPE, v.villager_type),
-                )
-                .with(
-                    "profession",
-                    name(&soulshale_data::registry::VILLAGER_PROFESSION, v.profession),
-                )
-                .with("level", v.level),
+            villager_data(v.villager_type, v.profession, v.level),
         );
         out.insert("VillagerDataFinalized", v.data_finalized);
         out.insert("FoodLevel", Tag::Byte(v.food_level as i8));

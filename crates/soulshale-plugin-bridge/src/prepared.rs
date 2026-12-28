@@ -108,6 +108,10 @@ impl Draft {
         if mob::is_zombie(kind) || matches!(kind, mob::Kind::Piglin | mob::Kind::Zoglin) {
             out.insert("IsBaby", self.mob.data.baby);
         }
+        // The type of its biome, which a consumer that gives only a profession leaves.
+        if let Some(data) = mob::villager_data_of(&self.mob.data) {
+            out.insert("VillagerData", data);
+        }
         if !self.saved {
             out.insert("Bukkit.persist", false);
         }
