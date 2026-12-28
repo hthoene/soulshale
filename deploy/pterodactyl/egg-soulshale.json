@@ -2904,26 +2904,6 @@
       "field_type": "text"
     },
     {
-      "name": "Bedrock: Resource Packs",
-      "description": "Directory containing Bedrock resource packs (.mcpack or .zip). Empty disables loading. Empty: soulshale.toml decides, else the profile (balanced profile: ). soulshale.toml: bedrock.resource-packs.",
-      "env_variable": "SOULSHALE_BEDROCK__RESOURCE_PACKS",
-      "default_value": "",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|string",
-      "field_type": "text"
-    },
-    {
-      "name": "Bedrock: Require Resource Packs",
-      "description": "Require Bedrock players to accept the available resource packs. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: bedrock.require-resource-packs.",
-      "env_variable": "SOULSHALE_BEDROCK__REQUIRE_RESOURCE_PACKS",
-      "default_value": "default",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|string|in:default,true,false",
-      "field_type": "text"
-    },
-    {
       "name": "Bedrock: Port",
       "description": "UDP and TCP port (Bedrock 1.26.60 and newer join over NetherNet: UDP, after a short handshake over TCP). May be the Java port (`server-port`): the Java listener then hands the handshake on. Bedrock's default is 19132. Range: 1 to 65535. Empty: the server's port, the same number as Java (Java owns TCP there and hands the Bedrock handshake on). soulshale.toml: bedrock.port.",
       "env_variable": "SOULSHALE_BEDROCK__PORT",
@@ -3041,6 +3021,26 @@
       "user_viewable": true,
       "user_editable": true,
       "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
+      "name": "Bedrock: Resource Packs",
+      "description": "Folder with resource packs for Bedrock players (`.mcpack` or `.zip`), relative to the server folder. Players are asked to download them when they join. Several packs are used in the order of their file names, the first one on top. The packs are read when the server starts. Empty: none. Empty: soulshale.toml decides, else the profile (balanced profile: ). soulshale.toml: bedrock.resource-packs.",
+      "env_variable": "SOULSHALE_BEDROCK__RESOURCE_PACKS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
+      "name": "Bedrock: Require Resource Packs",
+      "description": "Only Bedrock players who take the packs of `resource-packs` may join. default: soulshale.toml decides, else the profile (balanced profile: false). soulshale.toml: bedrock.require-resource-packs.",
+      "env_variable": "SOULSHALE_BEDROCK__REQUIRE_RESOURCE_PACKS",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
       "field_type": "text"
     },
     {

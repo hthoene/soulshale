@@ -51,6 +51,11 @@ version shows its section.
 
 ### Worlds, mobs and players
 
+- **Your own resource packs for Bedrock players.** Put `.mcpack` or `.zip` files into a folder and name
+  it in `soulshale.toml`: `resource-packs` under `[bedrock]`. Players are asked to download the packs
+  when they join; with `require-resource-packs = true` only those who take them may play. It is off by
+  default. We have tested this only with our own test client, not with a real Bedrock client. How to
+  add packs: [Resource packs for Bedrock players](docs/bedrock.md).
 - **Paper's `block-updates` settings work.** Servers with plugins that add their own blocks can switch
   off automatic changes of note blocks, mushroom blocks, tripwire and chorus plants, in
   `config/paper-global.yml` as on Paper or in `soulshale.toml`. More in the

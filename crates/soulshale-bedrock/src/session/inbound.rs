@@ -171,10 +171,10 @@ impl Session {
                 self.client_to_server_handshake(now);
             }
             (Phase::Packs, id::RESOURCE_PACK_CLIENT_RESPONSE) => {
-                self.pack_client_response(body, now)?;
+                self.pack_response(body, now)?;
             }
             (Phase::Packs, id::RESOURCE_PACK_CHUNK_REQUEST) => {
-                self.pack_chunk_request(body, now)?;
+                self.pack_chunk_request(body)?;
             }
             (Phase::Joining | Phase::Playing, id::REQUEST_CHUNK_RADIUS) => {
                 let requested = bp::read_chunk_radius(body)?;

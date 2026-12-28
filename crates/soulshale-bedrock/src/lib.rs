@@ -53,6 +53,7 @@ mod nbt;
 mod nethernet;
 mod num;
 mod packets;
+mod packs;
 mod png;
 mod properties;
 mod raknet;
@@ -81,15 +82,9 @@ pub use version::Version;
 /// Opens the Java connection of a Bedrock player (a virtual connection in the server).
 pub type Connector = Arc<dyn Fn(GameProfile, SocketAddr) -> VirtualConnection + Send + Sync>;
 
-mod packs;
-
 /// Settings of the frontend.
 #[derive(Debug, Clone)]
 pub struct BedrockConfig {
-    /// Directory of Bedrock resource pack archives (.mcpack or .zip); empty disables loading.
-    pub resource_packs: String,
-    /// Require clients to accept resource packs.
-    pub require_resource_packs: bool,
     /// UDP address to listen on.
     pub bind: SocketAddr,
     /// Require an Xbox Live identity. Off accepts any claimed identity: tests only.
@@ -147,6 +142,10 @@ pub struct BedrockConfig {
     pub lan_discovery: Option<SocketAddr>,
     /// Where the attack cooldown shows (`bedrock.attack-indicator`).
     pub attack_indicator: AttackIndicator,
+    /// Folder with the resource packs for the players (empty: none).
+    pub resource_packs: String,
+    /// Only players who take the resource packs may join.
+    pub require_resource_packs: bool,
 }
 
 /// Where the attack cooldown indicator shows (the Java client draws it at the crosshair).
@@ -163,8 +162,6 @@ pub enum AttackIndicator {
 impl Default for BedrockConfig {
     fn default() -> Self {
         Self {
-            resource_packs: String::new(),
-            require_resource_packs: false,
             bind: SocketAddr::from(([0, 0, 0, 0], 19132)),
             online_mode: true,
             min_protocol: 0,
@@ -191,6 +188,8 @@ impl Default for BedrockConfig {
             log_ips: true,
             lan_discovery: None,
             attack_indicator: AttackIndicator::default(),
+            resource_packs: String::new(),
+            require_resource_packs: false,
         }
     }
 }
@@ -366,6 +365,7 @@ impl Frontend {
     ) -> std::io::Result<Self> {
         login::check_name_prefix(&config.name_prefix)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        let packs = packs::Packs::load(&config.resource_packs, login_places(&config));
         #[expect(
             clippy::disallowed_methods,
             reason = "its threads get the server's stack below"
@@ -441,15 +441,9 @@ impl Frontend {
         );
         let entity_types = entity_types();
         let forms = Arc::new(forms::FormRegistry::default());
-        let packs = packs::Packs::load(&config.resource_packs);
         let shared = Arc::new(session::Shared {
-            packs,
             cache: chunk::ChunkCache::new(config.chunk_cache_sections),
-            pending: {
-                let pending = places(config.max_pending_logins, config.max_connections_per_ip);
-                pending.set_trusted_networks(config.trusted_proxies.clone());
-                pending
-            },
+            pending: login_places(&config),
             offered: places(
                 MAX_OFFERED,
                 MAX_OFFERED_PER_IP.min(config.max_connections_per_ip),
@@ -469,6 +463,7 @@ impl Frontend {
             joins: Mutex::default(),
             skin_bytes: Mutex::new(session::skin_budget()),
             restarting: std::sync::atomic::AtomicBool::new(false),
+            packs,
         });
         let socket = Arc::new(socket);
         let signaling = signaling.map(|incoming| {
@@ -604,6 +599,13 @@ const MAX_OFFERED_PER_IP: u32 = 4;
 /// group, fewer when most are taken.
 pub(crate) fn places(max: u32, per_ip: u32) -> Arc<ConnectionLimiter> {
     ConnectionLimiter::new(usize::try_from(max).unwrap_or(usize::MAX), per_ip)
+}
+
+/// Places of players who are logging in.
+fn login_places(config: &BedrockConfig) -> Arc<ConnectionLimiter> {
+    let places = places(config.max_pending_logins, config.max_connections_per_ip);
+    places.set_trusted_networks(config.trusted_proxies.clone());
+    places
 }
 
 /// Runs its closure when dropped, also when the task that holds it panics.

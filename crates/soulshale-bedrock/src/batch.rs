@@ -244,6 +244,17 @@ impl Codec {
         }
         out
     }
+
+    /// [`Codec::encode`] without compressing: DEFLATE that only stores the bytes, which every
+    /// client reads like any other batch.
+    pub fn encode_stored(&mut self, plain: &[u8]) -> Vec<u8> {
+        let store = libdeflater::CompressionLvl::new(0).unwrap_or_default();
+        let store = libdeflater::Compressor::new(store);
+        let deflater = std::mem::replace(&mut self.deflater, store);
+        let out = self.encode(plain);
+        self.deflater = deflater;
+        out
+    }
 }
 
 /// Appends one packet (`header + body`) to a batch being built.

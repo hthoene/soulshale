@@ -810,10 +810,6 @@ rules! {
         /// Bedrock Edition players (`soulshale-bedrock`): a RakNet listener on UDP that
         /// translates Bedrock clients into virtual connections. The address is `server-ip`.
         bedrock: BedrockRules = "bedrock" {
-            /// Directory containing Bedrock resource packs (.mcpack or .zip). Empty disables loading.
-            resource_packs: String = "resource-packs", Setting, restart = true, vanilla = String::new();
-            /// Require Bedrock players to accept the available resource packs.
-            require_resource_packs: bool = "require-resource-packs", Setting, restart = true, vanilla = false;
             /// Accept Bedrock players.
             enabled: bool = "enabled", Setting, restart = true, vanilla = false;
             /// UDP and TCP port (Bedrock 1.26.60 and newer join over NetherNet: UDP, after a
@@ -871,6 +867,15 @@ rules! {
             /// namespace each (Docker macvlan).
             lan_discovery_bind: String = "lan-discovery-bind", Setting, restart = true,
                 vanilla = String::from("0.0.0.0:7551");
+            /// Folder with resource packs for Bedrock players (`.mcpack` or `.zip`), relative to
+            /// the server folder. Players are asked to download them when they join. Several
+            /// packs are used in the order of their file names, the first one on top. The packs
+            /// are read when the server starts. Empty: none.
+            resource_packs: String = "resource-packs", Setting, restart = true,
+                vanilla = String::new();
+            /// Only Bedrock players who take the packs of `resource-packs` may join.
+            require_resource_packs: bool = "require-resource-packs", Setting, restart = true,
+                vanilla = false;
         }
         /// Play with friends without port forwarding (`/soulshale tunnel`): the server connects
         /// outward to a relay, and players join the address the relay gives it. Off costs

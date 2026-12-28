@@ -4,7 +4,9 @@
 //! written for Soulshale.
 
 use crate::io::{self, Reader, Result};
+use crate::packs::{self, Pack};
 use crate::version::Version;
+use std::sync::Arc;
 
 mod auth_input;
 mod inventory;
@@ -23,9 +25,6 @@ pub mod id {
     pub const RESOURCE_PACKS_INFO: u32 = 6;
     pub const RESOURCE_PACK_STACK: u32 = 7;
     pub const RESOURCE_PACK_CLIENT_RESPONSE: u32 = 8;
-    pub const RESOURCE_PACK_DATA_INFO: u32 = 82;
-    pub const RESOURCE_PACK_CHUNK_DATA: u32 = 83;
-    pub const RESOURCE_PACK_CHUNK_REQUEST: u32 = 84;
     pub const TEXT: u32 = 9;
     pub const START_GAME: u32 = 11;
     pub const ADD_PLAYER: u32 = 12;
@@ -84,6 +83,9 @@ pub mod id {
     pub const SET_DIFFICULTY: u32 = 60;
     pub const CHANGE_DIMENSION: u32 = 61;
     pub const BOSS_EVENT: u32 = 74;
+    pub const RESOURCE_PACK_DATA_INFO: u32 = 82;
+    pub const RESOURCE_PACK_CHUNK_DATA: u32 = 83;
+    pub const RESOURCE_PACK_CHUNK_REQUEST: u32 = 84;
     pub const PLAY_SOUND: u32 = 86;
     pub const SET_TITLE: u32 = 88;
     pub const PLAYER_SKIN: u32 = 93;
@@ -619,103 +621,108 @@ pub fn disconnect(message: &str) -> Vec<u8> {
     out
 }
 
-/// Advertises the resource packs available for this connection.
-pub fn resource_packs_info(packs: &crate::packs::Packs, force: bool) -> Vec<u8> {
-    let mut out = vec![u8::from(force && !packs.all().is_empty()), 0, 0, 0];
+/// `resource_packs_info`: the packs the server offers.
+pub fn resource_packs_info(packs: &[Arc<Pack>], require: bool) -> Vec<u8> {
+    let mut out = vec![u8::from(require && !packs.is_empty()), 0, 0, 0];
     io::write_uuid(&mut out, 0);
     io::write_str(&mut out, "");
-    io::write_varu32(&mut out, u32::try_from(packs.all().len()).unwrap_or(0));
-    for pack in packs.all() {
+    io::write_len(&mut out, packs.len());
+    for pack in packs {
         io::write_uuid(&mut out, pack.uuid);
         io::write_str(&mut out, &pack.version);
-        out.extend_from_slice(
-            &u64::try_from(pack.bytes.len())
-                .unwrap_or(u64::MAX)
-                .to_le_bytes(),
-        );
+        out.extend_from_slice(&pack.size.to_le_bytes());
+        // Content key, subpack, content identity.
         for _ in 0..3 {
             io::write_str(&mut out, "");
         }
+        // Scripts, add-on, ray tracing.
         out.extend_from_slice(&[0, 0, u8::from(pack.ray_tracing)]);
+        // Download address.
         io::write_str(&mut out, "");
     }
     out
 }
 
-/// Sends the resource stack after the client has the packs.
-pub fn resource_pack_stack(packs: &crate::packs::Packs, force: bool) -> Vec<u8> {
-    let mut out = vec![u8::from(force && !packs.all().is_empty())];
-    io::write_varu32(&mut out, u32::try_from(packs.all().len()).unwrap_or(0));
-    for pack in packs.all() {
-        io::write_str(&mut out, &pack.id);
+/// `resource_pack_stack`: the packs to use, the first one on top.
+pub fn resource_pack_stack(packs: &[Arc<Pack>], require: bool) -> Vec<u8> {
+    let mut out = vec![u8::from(require && !packs.is_empty())];
+    io::write_len(&mut out, packs.len());
+    for pack in packs {
+        io::write_str(&mut out, &pack.id());
         io::write_str(&mut out, &pack.version);
         io::write_str(&mut out, "");
     }
     io::write_str(&mut out, "*");
     out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&[0, 0]);
+    out.push(0);
+    out.push(0);
     out
 }
 
-/// Describes a pack transfer. The hash is the raw SHA-256 digest.
-pub fn resource_pack_data_info(id: &str, pack: &crate::packs::Pack) -> Vec<u8> {
+/// `resource_pack_data_info`: a download begins.
+pub fn resource_pack_data_info(pack: &Pack) -> Vec<u8> {
+    /// Pack type "resources".
+    const RESOURCES: u8 = 6;
     let mut out = Vec::new();
-    io::write_str(&mut out, id);
-    out.extend_from_slice(
-        &u32::try_from(crate::packs::CHUNK_SIZE)
-            .unwrap_or(0)
-            .to_le_bytes(),
-    );
+    io::write_str(&mut out, &pack.name);
+    out.extend_from_slice(&packs::CHUNK_SIZE.to_le_bytes());
     out.extend_from_slice(&pack.chunks().to_le_bytes());
-    out.extend_from_slice(
-        &u64::try_from(pack.bytes.len())
-            .unwrap_or(u64::MAX)
-            .to_le_bytes(),
-    );
+    out.extend_from_slice(&pack.size.to_le_bytes());
     io::write_bytes(&mut out, &pack.hash);
-    out.extend_from_slice(&[0, 6]); // non-premium resource pack
+    // Not premium.
+    out.extend_from_slice(&[0, RESOURCES]);
     out
 }
 
-/// Encodes a requested chunk after checking its bounds.
-pub fn resource_pack_chunk(id: &str, pack: &crate::packs::Pack, index: u32) -> Option<Vec<u8>> {
-    let (offset, bytes) = pack.chunk(index)?;
-    let mut out = Vec::new();
-    io::write_str(&mut out, id);
+/// `resource_pack_chunk_data` with chunk `index` of `pack`.
+pub fn resource_pack_chunk(pack: &Pack, index: u32, data: &[u8]) -> Vec<u8> {
+    let (offset, _) = pack.chunk(index);
+    let mut out = Vec::with_capacity(data.len().saturating_add(128));
+    io::write_str(&mut out, &pack.name);
     out.extend_from_slice(&index.to_le_bytes());
     out.extend_from_slice(&offset.to_le_bytes());
-    io::write_bytes(&mut out, bytes);
-    Some(out)
+    io::write_bytes(&mut out, data);
+    out
 }
 
-/// Reads a bounded client response and its requested pack identifiers.
-pub fn read_pack_response(body: &[u8]) -> Result<(u32, Vec<String>)> {
-    let mut r = Reader::new(body);
-    let status = r.varu32()?;
-    if status > 3 {
-        return Err(io::Error::Invalid("pack response"));
-    }
-    // Since 1.26.40 the numeric status is followed by its textual name.
-    r.string("pack response name", 128)?;
-    let mut ids = Vec::new();
-    if status == 1 {
-        let count = usize::try_from(r.varu32()?).map_err(|_| io::Error::TooLong("pack ids"))?;
-        if count > 128 {
-            return Err(io::Error::TooLong("pack ids"));
-        }
-        for _ in 0..count {
-            ids.push(r.string("pack id", 128)?.to_owned());
-        }
-    }
-    Ok((status, ids))
+/// The client's answer to the packs.
+#[derive(Debug)]
+pub enum PackResponse<'a> {
+    /// The player does not want them.
+    Refused,
+    /// These packs are missing (`<uuid>_<version>` each).
+    Download(Vec<&'a str>),
+    /// All packs are there.
+    HaveAll,
+    /// The pack stack is loaded.
+    Done,
 }
 
-/// Reads the pack identifier and chunk index.
-pub fn read_pack_chunk_request(body: &[u8]) -> Result<(String, u32)> {
+/// Longest name of a pack in a request.
+const PACK_NAME: usize = 128;
+
+/// Reads a `resource_pack_client_response` (`None`: an unknown one).
+pub fn read_pack_response(body: &[u8]) -> Result<Option<PackResponse<'_>>> {
     let mut r = Reader::new(body);
-    let id = r.string("pack id", 128)?.to_owned();
-    let index = r.u32()?;
-    Ok((id, index))
+    Ok(Some(match r.varu32()? {
+        0 => PackResponse::Refused,
+        1 => {
+            // The name of the response.
+            r.string("pack response", PACK_NAME)?;
+            let count = r.len("resource packs", packs::MAX_PACKS)?;
+            let names = (0..count).map(|_| r.string("resource pack", PACK_NAME));
+            PackResponse::Download(names.collect::<Result<_>>()?)
+        }
+        2 => PackResponse::HaveAll,
+        3 => PackResponse::Done,
+        _ => return Ok(None),
+    }))
+}
+
+/// Reads a `resource_pack_chunk_request`: the pack's name and the chunk.
+pub fn read_pack_chunk_request(body: &[u8]) -> Result<(&str, u32)> {
+    let mut r = Reader::new(body);
+    Ok((r.string("resource pack", PACK_NAME)?, r.u32()?))
 }
 
 /// What `start_game` needs.

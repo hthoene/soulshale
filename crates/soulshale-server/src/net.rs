@@ -794,8 +794,6 @@ fn start_bedrock(
     ));
     let bedrock = soulshale_bedrock::BedrockConfig {
         bind,
-        resource_packs: b.resource_packs.clone(),
-        require_resource_packs: b.require_resource_packs,
         online_mode: b.online_mode,
         min_protocol: i32::try_from(b.min_protocol).unwrap_or(i32::MAX),
         name_prefix: b.name_prefix.clone(),
@@ -817,6 +815,8 @@ fn start_bedrock(
             soulshale_config::AttackIndicator::Title => soulshale_bedrock::AttackIndicator::Title,
             soulshale_config::AttackIndicator::Off => soulshale_bedrock::AttackIndicator::Off,
         },
+        resource_packs: b.resource_packs.clone(),
+        require_resource_packs: b.require_resource_packs,
         ..soulshale_bedrock::BedrockConfig::default()
     };
     let frontend = soulshale_bedrock::Frontend::start_inherited(

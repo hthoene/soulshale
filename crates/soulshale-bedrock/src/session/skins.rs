@@ -240,7 +240,6 @@ pub(crate) mod tests {
     pub(crate) fn shared() -> Arc<Shared> {
         let config = crate::BedrockConfig::default();
         Arc::new(Shared {
-            packs: crate::packs::Packs::default(),
             cache: crate::chunk::ChunkCache::new(1),
             config,
             connector: Arc::new(|_, _| unreachable!("no Java connection")),
@@ -259,6 +258,7 @@ pub(crate) mod tests {
             joins: std::sync::Mutex::default(),
             skin_bytes: std::sync::Mutex::new(crate::session::skin_budget()),
             restarting: std::sync::atomic::AtomicBool::new(false),
+            packs: crate::packs::Packs::load("", crate::places(64, 8)),
         })
     }
 

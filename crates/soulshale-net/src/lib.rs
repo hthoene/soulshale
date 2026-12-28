@@ -52,6 +52,7 @@ pub use config::{
 pub use configuration::{ConfigurationData, network_tags};
 pub use conn::rand_bytes;
 pub use connections::{ConnectionError, Connections, NetMemory};
+pub use http::off_worker;
 pub use limits::{
     AddressMap, Admission, ConnectionGuard, ConnectionLimiter, ConnectionLimits, IpNet, Slot,
     ip_key,
