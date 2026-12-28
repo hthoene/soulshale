@@ -14,6 +14,10 @@ version shows its section.
   while a plugin copies a running world. The backup still holds all worlds and players
   as they were at one moment. While it runs it can need more space in `backup.directory`: files that
   change before it has read them are kept there. More in [Backups](docs/worlds.md#backups).
+- **Saves no longer take half a minute on a machine that other programs keep busy.** The server
+  prepared the chunks for the disk on threads that only get the processor time nobody else wants. On
+  a fully busy machine a save, and every later one, waited for them. After one second they now run
+  like the rest of the server.
 - **Scores, command storage and other data of the world are saved at the same moment as blocks and
   players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
 - **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the

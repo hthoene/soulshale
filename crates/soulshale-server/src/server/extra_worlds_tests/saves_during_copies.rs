@@ -17,14 +17,44 @@ fn saved(server: &mut Server) -> bool {
         let _ = told.send(saved.is_ok());
     });
     server.save_everything(false, false, Some(told));
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
         if let Ok(saved) = wait.try_recv() {
             return saved;
         }
         server.step_once();
     }
-    false
+    panic!("no answer to the save: {}", save_waits_for(server));
+}
+
+/// What a save that got no answer waits for.
+fn save_waits_for(server: &mut Server) -> String {
+    use std::fmt::Write as _;
+
+    let fence = &server.factory.save_fence;
+    let mut text = format!(
+        "saves waiting for a joint cut {}, cut being written {}, all encoded {}",
+        server.waiting_saves.waiting(),
+        fence.holding(),
+        fence.drained(),
+    );
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    for index in 0..16 {
+        let Some(world) = worlds.world(index) else {
+            continue;
+        };
+        let name = world.dimension().to_owned();
+        let chunks = &world.level().chunks;
+        let _ = write!(
+            text,
+            "; {name}: round {}, unconfirmed commit {:?}, not stored {}",
+            chunks.save_round_running(),
+            chunks.unconfirmed_commit(),
+            chunks.left_out().len(),
+        );
+    }
+    text
 }
 
 /// The state of the world `Gone` that a server started after a kill finds.

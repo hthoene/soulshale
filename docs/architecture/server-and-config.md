@@ -173,6 +173,10 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   their jobs still waiting in the pool forward to its own priority, so exploring players
   never hold up its publication. The saves of chunks somebody waits for (`Chunks::await_stored`, a
   plugin that removes chosen chunks) run before generation, too, and at the normal OS priority.
+  The encode jobs of a cut, and of a save round somebody waits for (`Chunks::await_save_round`),
+  go to threads at the normal priority once they waited for a second, or 50 ms while a thread is
+  blocked: queued ones, and those an idle-class worker began (`SavePipeline::take_over`). Both
+  threads may encode such a job; the first one done submits its records.
   The cut serializes the block entities and entities whose
   items, chunk membership or riding changed on the compute pool and writes them back in order;
   record rounds before it write the rest ([journal cut](journal-cut.md)). Chunks still being

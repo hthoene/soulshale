@@ -70,6 +70,11 @@ pub(super) struct AskedSaves {
 }
 
 impl WaitingSaves {
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> usize {
+        self.saves.len()
+    }
+
     /// Answers all of them at the stop, after the last save and before the server waits for a
     /// backup that is one of them.
     pub(super) fn answer(&mut self, saved: Result<(), NotSaved>) {
@@ -216,6 +221,7 @@ impl Server {
             self.level_saved = Some(self.tick_count / self.commit_ticks());
         }
         let loaded = self.loaded_worlds();
+        let awaited = then.is_some();
         let done = Arc::new(SaveDone {
             group: (!skip_chunks && joint).then(|| self.handle()),
             taken: (!skip_chunks && !joint).then(|| Taken::now(&self.global, &loaded)),
@@ -234,6 +240,9 @@ impl Server {
                 Box::new(move |w| {
                     // The autosave writes the entities like a journal cut.
                     w.save_in_ticks(flush, skip_chunks, force);
+                    if awaited {
+                        w.level_mut().chunks.await_save_round();
+                    }
                     w.when_saved(Box::new(move |ok| done.world_saved(ok)));
                 }),
             );
