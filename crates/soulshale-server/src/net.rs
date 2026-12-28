@@ -624,12 +624,7 @@ impl NetState {
         };
         warn_unprotected_bungee(&net);
         let trusted = net.trusted_proxies.clone();
-        if direct_players_unverified(&net) {
-            log::warn!(
-                "proxy.allow-direct-connections is on while online-mode=false: players who \
-                 connect directly can join under any name"
-            );
-        }
+        warn_unverified_direct_players(&net);
         let status = StatusInfo {
             description: Component::text(p.motd.clone()),
             max_players: p.max_players,
@@ -1027,6 +1022,15 @@ pub(crate) fn load_http_tls(
         log::warn!("{ending}");
     }
     Ok(Some(tls))
+}
+
+fn warn_unverified_direct_players(net: &NetConfig) {
+    if direct_players_unverified(net) {
+        log::warn!(
+            "proxy.allow-direct-connections is on while online-mode=false: players who \
+             connect directly can join under any name"
+        );
+    }
 }
 
 /// How long a player may leave a keepalive unanswered. Vanilla and Spigot wait 15 s; the other

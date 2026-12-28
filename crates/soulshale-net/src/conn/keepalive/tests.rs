@@ -88,13 +88,13 @@ fn the_wait_for_an_answer_can_be_longer_than_the_interval() {
         client.send(&psb::ClientTickEnd).expect("send");
         let (after, cut) = ends(&mut client, &joined, false);
         assert_eq!(cut, Some(Cut::Silent));
-        assert!(after >= interval * 2 - early, "dropped after {after:?}");
+        assert!(after + early >= interval * 2, "dropped after {after:?}");
 
         let (mut client, joined) = join(&network, &arrivals, "Mute");
         next_keepalive(&mut client);
         let (after, cut) = ends(&mut client, &joined, true);
         assert_eq!(cut, Some(Cut::Unanswered));
-        assert!(after >= timeout - early, "dropped after {after:?}");
+        assert!(after + early >= timeout, "dropped after {after:?}");
         assert!(after < timeout + interval, "dropped after {after:?}");
 
         if timeout > interval {

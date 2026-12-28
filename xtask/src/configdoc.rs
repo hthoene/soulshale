@@ -180,6 +180,38 @@ const VERSION_PACKS: &str = "\n\
          - Packs that plugins send are not changed, and neither are Bedrock players. Soulshale \
          does not convert packs between versions.\n";
 
+/// What a profile is for, for the table of the profiles.
+fn profile_text(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Vanilla => {
+            "Vanilla behaviour, tick for tick: the most exact Vanilla behaviour. Deviates only \
+                 to close security holes."
+        }
+        Profile::Balanced => {
+            "The default: faster than Vanilla without changing anything players notice. \
+                 Redstone, farms and plugins keep working; known exploits (TNT, rail and carpet \
+                 duplication, ...) are off."
+        }
+        Profile::Spigot => "Spigot's defaults, including Spigot's world folder layout.",
+        Profile::Performance => {
+            "`balanced` plus Soulshale's strongest optimisations that change Vanilla behaviour \
+                 only a little (activation range, merge radii, spawn intervals and despawn \
+                 tuning, overload protection, only the chunks of the \
+                 client's view circle loaded fully: farms and redstone in the corners of the \
+                 simulation distance stop while the player is away). The simulation distance \
+                 stays Vanilla's, also under overload; who lowers it \
+                 (`performance.distances.simulation-distance`, \
+                 `performance.overload.min-simulation-distance`) stops farms, redstone and chunk \
+                 loaders outside it. Rules it does not set take the `balanced` value."
+        }
+        Profile::Crowd => {
+            "`performance` plus crowd mode (`performance.crowd`) for thousands of players in \
+                 one place: far players move less smoothly, each player sees only the nearest \
+                 players, the locator bar updates less often."
+        }
+    }
+}
+
 /// The reference as Markdown.
 pub fn render() -> String {
     let mut out = String::from(
@@ -233,35 +265,7 @@ pub fn render() -> String {
          | Profile | What |\n|---|---|\n",
     );
     for profile in Profile::ALL {
-        let what = match profile {
-            Profile::Vanilla => {
-                "Vanilla behaviour, tick for tick: the most exact Vanilla behaviour. Deviates only \
-                 to close security holes."
-            }
-            Profile::Balanced => {
-                "The default: faster than Vanilla without changing anything players notice. \
-                 Redstone, farms and plugins keep working; known exploits (TNT, rail and carpet \
-                 duplication, ...) are off."
-            }
-            Profile::Spigot => "Spigot's defaults, including Spigot's world folder layout.",
-            Profile::Performance => {
-                "`balanced` plus Soulshale's strongest optimisations that change Vanilla behaviour \
-                 only a little (activation range, merge radii, spawn intervals and despawn \
-                 tuning, overload protection, only the chunks of the \
-                 client's view circle loaded fully: farms and redstone in the corners of the \
-                 simulation distance stop while the player is away). The simulation distance \
-                 stays Vanilla's, also under overload; who lowers it \
-                 (`performance.distances.simulation-distance`, \
-                 `performance.overload.min-simulation-distance`) stops farms, redstone and chunk \
-                 loaders outside it. Rules it does not set take the `balanced` value."
-            }
-            Profile::Crowd => {
-                "`performance` plus crowd mode (`performance.crowd`) for thousands of players in \
-                 one place: far players move less smoothly, each player sees only the nearest \
-                 players, the locator bar updates less often."
-            }
-        };
-        let _ = writeln!(out, "| `{}` | {what} |", profile.name());
+        let _ = writeln!(out, "| `{}` | {} |", profile.name(), profile_text(profile));
     }
     out.push_str(
         "\nThe profile also decides how long a player may stop answering the server, for example \
