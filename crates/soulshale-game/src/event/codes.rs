@@ -22,6 +22,21 @@ macro_rules! codes {
 }
 
 codes! {
+    /// What dealt damage where its type names something wider (`DamageSource::event_origin`).
+    pub mod damage_origin {
+        /// Nothing more is known than the damage type says.
+        TYPE = 0,
+        /// The Poison effect (type `magic`).
+        POISON = 1,
+        /// A snow golem melts (type `on_fire`).
+        MELTING = 2,
+        /// A sweep attack hits an entity beside its target (type `player_attack`).
+        SWEEP_ATTACK = 3,
+        /// A water animal is out of the water (type `drown`).
+        DRY_OUT = 4,
+        /// The touch of a sulfur cube (the type its archetype names).
+        TOUCH = 5,
+    }
     /// What the water of a breaking potion does to an entity besides hurting it.
     pub mod potion_water {
         /// It puts out the burning entity.
@@ -896,6 +911,24 @@ codes! {
         UNLOAD = 12,
         /// Anything else.
         DISCARD = 13,
+    }
+
+    /// Why a player is kicked (`KickEvent::cause`): the causes the handling of its packets has.
+    pub mod kick_cause {
+        /// A move with impossible numbers.
+        INVALID_PLAYER_MOVEMENT = 13,
+        /// A vehicle's move with impossible numbers.
+        INVALID_VEHICLE_MOVEMENT = 14,
+        /// Something a Vanilla client never does (a book too large, items dropped too fast).
+        ILLEGAL_ACTION = 15,
+        /// Illegal characters in a chat message or command.
+        ILLEGAL_CHARACTERS = 16,
+        /// A signed chat message or its acknowledgements do not fit.
+        CHAT_VALIDATION = 17,
+        /// The key of the client's chat session expired.
+        EXPIRED_PUBLIC_KEY = 18,
+        /// The key of the client's chat session is not signed by Mojang.
+        INVALID_PUBLIC_KEY = 19,
     }
 
     /// Resource pack statuses (`ResourcePackEvent::status`), Vanilla's action ids.

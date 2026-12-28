@@ -16,7 +16,8 @@ use soulshale_storage::writer::FileWriter;
 use soulshale_world::chunks::Jobs;
 
 use super::super::super::world_thread::WorldThread;
-use super::super::super::{Server, attach_world, backup::BackupDone};
+use super::super::super::{Server, attach_world};
+use super::super::snapshot;
 use super::{
     ApiResult, Arc, Closing, Error, LentWorlds, NO_JOINT_SAVE, PoisonError, WorldHandle, WorldId,
     denied, status,
@@ -42,8 +43,8 @@ pub(in crate::server) struct Unloads {
     left: u64,
     /// The ticks they have waited for commands ([`COMMAND_WAIT`]).
     for_commands: u32,
-    /// Backups that start when no world is leaving any more: they would miss its last records.
-    backups: Vec<(Option<String>, Option<BackupDone>)>,
+    /// Copies of worlds that start when no world is leaving any more.
+    copies: Vec<snapshot::Request>,
     /// Told when the cut of the next leaving world is on the disk; the rest waits for the answer.
     #[cfg(test)]
     pub(in crate::server) before_rest: Option<(mpsc::Sender<()>, Receiver<()>)>,
@@ -95,9 +96,9 @@ struct Going {
 }
 
 impl Unloads {
-    /// Whether a backup waits for the leaving worlds.
+    /// Whether a world is leaving: a backup would miss its last records.
     pub(in crate::server) fn holds_backup(&self) -> bool {
-        !self.backups.is_empty()
+        !self.leaving.is_empty()
     }
 
     /// Whether the world `id` was asked to go or is leaving; it opens again with `reopen` then.
@@ -138,15 +139,15 @@ impl Server {
         closing && (self.unloads).open_later(id, &mut Some((spec.clone(), create)))
     }
 
-    /// Keeps a backup until no world is leaving; gives it back if none is.
-    pub(in crate::server) fn backup_after_leaving(
+    /// Keeps the copy of a world until no world is leaving; gives it back if none is.
+    pub(in crate::server) fn snapshot_after_leaving(
         &mut self,
-        backup: (Option<String>, Option<BackupDone>),
-    ) -> Option<(Option<String>, Option<BackupDone>)> {
+        copy: snapshot::Request,
+    ) -> Option<snapshot::Request> {
         if self.unloads.leaving.is_empty() {
-            return Some(backup);
+            return Some(copy);
         }
-        self.unloads.backups.push(backup);
+        self.unloads.copies.push(copy);
         None
     }
 
@@ -246,10 +247,11 @@ impl Server {
         drop(leaving.reserved);
         self.reopen(leaving.reopen);
         if self.unloads.leaving.is_empty() {
-            for (label, then) in std::mem::take(&mut self.unloads.backups) {
-                self.handle().run_global(move |server| {
-                    server.start_backup_then(label, then);
-                });
+            if self.waiting_backup.is_some() {
+                self.handle().run_global(Server::start_waiting_backup);
+            }
+            for copy in std::mem::take(&mut self.unloads.copies) {
+                (self.handle()).run_global(move |server| server.snapshot_world(copy));
             }
         }
     }
@@ -464,7 +466,8 @@ impl LentWorlds<'_> {
             return Ok(Vec::new());
         }
         let global = Arc::clone(&self.global);
-        global.world.level.save_level_dat();
+        global.world.level.save_with_cut();
+        self.wait_for_fence();
         let (begun, ready) = self.cut_worlds(|_| true);
         if ready.is_err() {
             self.finish_group(&begun);
@@ -474,9 +477,9 @@ impl LentWorlds<'_> {
             return Err(denied(NO_JOINT_SAVE));
         }
         let (senders, cuts): (Vec<_>, Vec<_>) = (0..count).map(|_| mpsc::channel()).unzip();
-        self.publish_group(&begun, None, move |ok| {
+        self.publish_group(&begun, None, move |end| {
             for sender in senders {
-                let _ = sender.send(ok);
+                let _ = sender.send(end.on_disk);
             }
         });
         self.server.pending_world_saves.clear();

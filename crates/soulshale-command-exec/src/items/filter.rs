@@ -428,6 +428,8 @@ fn clear_player(
     inventory.craft.iter_mut().for_each(&mut take);
     take(inventory.carried_mut());
     if !counting {
+        // `ClearInventoryCommands` calls `inventoryMenu.slotsChanged` after it.
+        soulshale_game::menu::MenuSlots::inventory_slots_changed(inventory, data);
         sync_inventory(level, id);
     }
     count
@@ -462,7 +464,7 @@ pub fn clear(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i
             }
             0
         });
-        tracker.track(&player.display(env.global), count);
+        tracker.track_with(|| player.display(env.global), count);
     }
     if tracker.total() == 0 {
         return Err(match tracker.pick(true) {

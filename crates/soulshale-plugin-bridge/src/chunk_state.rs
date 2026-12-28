@@ -6,11 +6,13 @@
 )]
 
 use super::ReadWorld;
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use soulshale_abi::{chunks::chunk_state, status};
+use soulshale_abi::chunks::{ChunkHold, chunk_hold, chunk_state};
+use soulshale_abi::{Str, size_of, status};
 use soulshale_base::ChunkPos;
-use soulshale_base::hash::FxHashMap;
+use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 use soulshale_game::level::{FORCED_TICKET_LEVEL, Level};
 use soulshale_plugin_host::api::chunks::{ChunkCaptured, ChunkRead};
@@ -43,6 +45,19 @@ pub(super) fn chunk_capture(w: &impl ReadWorld, x: i32, z: i32) -> Result<Arc<dy
     Ok(Arc::new(Captured::of(w.level()?, ChunkPos::new(x, z))))
 }
 
+/// The loaded chunk at `pos` as it is now, for a reader of the sections `sections` takes: the
+/// block entities of the others are not copied, so it gives no chunk NBT.
+pub(super) fn captured_sections(
+    level: &Level,
+    pos: ChunkPos,
+    sections: impl Fn(i32) -> bool,
+) -> Arc<dyn ChunkCaptured> {
+    Arc::new(Captured {
+        partial: true,
+        ..Captured::with(level, level.capture_sections_for_reader(pos, sections))
+    })
+}
+
 /// A captured chunk and its world's names and ids (for Vanilla's chunk NBT).
 struct Captured {
     capture: ChunkCapture,
@@ -50,14 +65,21 @@ struct Captured {
     /// sees the same chunk; `None` in it for one that was never generated.
     record: OnceLock<Option<Arc<ProtoChunk>>>,
     info: soulshale_chunk::slots::WorldInfo,
+    /// Whether block entities are left out ([`captured_sections`]).
+    partial: bool,
 }
 
 impl Captured {
     fn of(level: &Level, pos: ChunkPos) -> Self {
+        Captured::with(level, level.capture_for_reader(pos))
+    }
+
+    fn with(level: &Level, capture: ChunkCapture) -> Self {
         Captured {
-            capture: level.capture_for_reader(pos),
+            capture,
             record: OnceLock::new(),
             info: level.chunks.info().clone(),
+            partial: false,
         }
     }
 
@@ -129,6 +151,10 @@ impl ChunkCaptured for Captured {
     }
 
     fn nbt(&self) -> Result<Option<Vec<u8>>> {
+        // Whoever restored the chunk from it would lose the block entities left out.
+        if self.partial {
+            return Err(status::UNSUPPORTED);
+        }
         let chunk = match &self.capture {
             ChunkCapture::Live(live) => live.to_chunk(),
             ChunkCapture::Stored {
@@ -212,7 +238,41 @@ impl KeptChunks {
     }
 }
 
+/// What keeps chunks of a world loaded (`chunks.holds`).
+pub(super) fn holds(world: &dyn crate::PluginPorts, out: &mut dyn FnMut(&ChunkHold)) {
+    let mut hold = |kind, plugin: &str, chunks: usize| {
+        if chunks > 0 {
+            out(&ChunkHold {
+                size: size_of::<ChunkHold>(),
+                kind,
+                plugin: Str::new(plugin),
+                chunks: chunks as u64,
+            });
+        }
+    };
+    let tickets = world.held_by_plugins();
+    hold(chunk_hold::FORCED, "", world.level().forced.len());
+    for (plugin, chunks) in tickets.by_plugin() {
+        hold(chunk_hold::PLUGIN, plugin, chunks.len());
+    }
+    hold(chunk_hold::KEPT, "", tickets.kept.0.len());
+    hold(chunk_hold::TRAVEL, "", world.held_by_travel());
+}
+
 impl PluginTickets {
+    /// The chunks each plugin has a ticket, a hold or an open request on.
+    fn by_plugin(&self) -> BTreeMap<&str, FxHashSet<ChunkPos>> {
+        let mut held: BTreeMap<&str, FxHashSet<ChunkPos>> = BTreeMap::new();
+        let tickets = self
+            .chunks
+            .iter()
+            .flat_map(|(pos, (holders, ..))| holders.iter().map(|(plugin, _)| (&**plugin, *pos)));
+        for (plugin, pos) in tickets.chain(self.requests.wanted()) {
+            held.entry(plugin).or_default().insert(pos);
+        }
+        held
+    }
+
     /// Adds (`Some`: the time of the [`Holder`]) or removes `plugin`'s ticket on a chunk.
     fn set(&mut self, chunks: &mut Chunks, plugin: &str, pos: ChunkPos, add: Option<u64>) {
         use std::collections::hash_map::Entry;
@@ -357,7 +417,14 @@ mod tests {
         ] {
             tickets.set(&mut level.chunks, plugin, pos, Some(at));
         }
+        let held = |tickets: &PluginTickets| -> Vec<(String, usize)> {
+            let held = tickets.by_plugin().into_iter();
+            held.map(|(plugin, chunks)| (plugin.to_owned(), chunks.len()))
+                .collect()
+        };
+        assert_eq!(held(&tickets), [("bank".into(), 2), ("shop".into(), 2)]);
         tickets.drop_plugin(&mut level.chunks, "shop", 1);
+        assert_eq!(held(&tickets), [("bank".into(), 2), ("shop".into(), 1)]);
         let mut left: Vec<(i32, String)> = tickets
             .chunks
             .iter()
@@ -562,6 +629,7 @@ mod tests {
             capture: chunks.capture_for_reader(ChunkPos::new(x, 2)),
             record: OnceLock::new(),
             info: info.clone(),
+            partial: false,
         };
         let first = |captured: &Captured, may_wait: bool| {
             section(-4, |read| captured.read(read, may_wait)).map(|s| (s.states[0], s.pos))

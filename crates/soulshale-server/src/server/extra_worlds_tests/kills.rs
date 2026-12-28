@@ -134,7 +134,7 @@ fn a_player_kill_outside_the_tick_awards_both_once_at_once() {
 }
 
 /// An RCON command's answer.
-fn rcon(server: &mut Server, line: &str) -> String {
+pub(super) fn rcon(server: &mut Server, line: &str) -> String {
     let out = Arc::new(Mutex::new(None));
     let sink = Arc::clone(&out);
     server.run_remote_command(

@@ -16,10 +16,10 @@ pub(crate) mod stat_events;
 pub use stat_events::{StatEventsExt, listened};
 
 pub use crate::event::{
-    Death, DeathSound, Dying, Event, EventKind, FishCatch, GoalAction, GoalMob, LevelFate,
-    MAX_DROPS, MAX_EXPERIENCE, MAX_EXPLOSION_RADIUS, MAX_PHYSICS_BATCH, NewText, PhysicsEntry,
-    Place, PlannedBlock, drops_out, experience_value, ids_text, item_snbt, items_snbt, parse_ids,
-    parse_item, parse_items, parse_positions, positions_text,
+    Death, DeathSound, Dying, Event, EventItems, EventKind, FishCatch, GoalAction, GoalMob,
+    LevelFate, MAX_DROPS, MAX_EXPERIENCE, MAX_EXPLOSION_RADIUS, MAX_PHYSICS_BATCH, NewText,
+    PhysicsEntry, Place, PlannedBlock, drops_out, event_item, event_items, experience_value,
+    ids_text, parse_ids,
 };
 
 use crate::state::Entities;
@@ -56,6 +56,24 @@ impl DamageWorld<'_> {
             Self::Level(level) => HookWorld::of(level),
             Self::Split(level, entities) => HookWorld::split(*level, entities),
             Self::Read(world) => *world,
+        }
+    }
+
+    /// The same world for one call.
+    pub(crate) fn lend(&mut self) -> DamageWorld<'_> {
+        match self {
+            Self::Level(level) => DamageWorld::Level(&mut **level),
+            Self::Split(level, entities) => DamageWorld::Split(*level, &mut **entities),
+            Self::Read(world) => DamageWorld::Read(*world),
+        }
+    }
+
+    /// Notes that a plugin cancelled the damage of `entity`.
+    pub(crate) fn refused(&mut self, entity: u128) {
+        match self {
+            Self::Level(level) => level.entities.refused_damage = entity,
+            Self::Split(_, entities) => entities.refused_damage = entity,
+            Self::Read(_) => {}
         }
     }
 }

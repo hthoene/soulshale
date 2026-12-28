@@ -7,14 +7,14 @@ use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
 use soulshale_chunk::slots::ChunkStatus;
 
-use super::{Chunks, Snapshot, system};
+use super::{Chunks, Saving, Snapshot, system};
 
 impl Chunks {
     /// What is not on disk yet: chunks changed since the last save round started, chunks of
     /// the running round still to capture (`None`: no round runs), and bytes of saves waiting
     /// for the disk.
     pub fn save_state(&self) -> (usize, Option<usize>, usize) {
-        let saved = |pos: &&ChunkPos| self.holders.get(pos).is_none_or(|h| !h.unsaveable);
+        let saved = |pos: &&ChunkPos| self.holders.get(pos).is_none_or(|h| !h.skipped());
         (
             self.changed.iter().filter(saved).count(),
             self.save
@@ -31,7 +31,7 @@ impl Chunks {
         // seen: such a chunk counts as unsaved. So do a refused one and one left out of the saves
         // ([`Chunks::set_persistent`]), which are never saved.
         let unsaved = match self.holders.get(&pos) {
-            Some(holder) => holder.unsaveable || holder.unsaved(),
+            Some(holder) => holder.saving == Saving::Never || holder.unsaved(),
             None => self.system.as_ref().is_none_or(|system| {
                 system
                     .protos
@@ -55,21 +55,69 @@ impl Chunks {
     /// the saves then, what a player took from it would be there again after the next load.
     /// `None`: no full chunk is loaded there.
     pub fn set_persistent(&mut self, pos: ChunkPos, persistent: bool) -> Option<bool> {
+        self.set_saving(
+            pos,
+            if persistent {
+                Saving::Always
+            } else {
+                Saving::Never
+            },
+        )
+    }
+
+    /// Leaves the full chunk at `pos` out of the saves until something in it changes, for
+    /// terrain that is made again. From then on it is saved as always, with everything in it. What
+    /// counts as a change is everything but its light and the marks its post-processing uses up.
+    /// `Some(false)`, and no change: as with [`Chunks::set_persistent`], where something changed
+    /// since the chunk was generated, also in the same tick, or mobs of the generation joined
+    /// ([`Chunks::note_generated_mobs`]), and for a chunk not [`Chunks::generated_now`]. `None`: no
+    /// full chunk is loaded there.
+    ///
+    /// Live entities, block entities and POI the game did not write back yet are not seen here:
+    /// they count once they are.
+    pub fn save_from_first_change(&mut self, pos: ChunkPos) -> Option<bool> {
+        self.set_saving(pos, Saving::FromFirstChange)
+    }
+
+    /// Mobs of its generation joined the world in the full chunk at `pos`. Its stored entities do
+    /// not have them, so nothing would tell that they left it or died before a save; made again,
+    /// the chunk would have new ones beside them. They count as its first change, also for a later
+    /// [`Chunks::save_from_first_change`].
+    pub fn note_generated_mobs(&mut self, pos: ChunkPos) {
+        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            holder.as_generated = false;
+            if holder.saving == Saving::FromFirstChange {
+                holder.touch_entities(pos, &mut self.changed);
+            }
+        }
+    }
+
+    fn set_saving(&mut self, pos: ChunkPos, saving: Saving) -> Option<bool> {
         let refused = self.save.left_out().contains_key(&pos)
             || (self.save.encoding(pos))
                 .is_some_and(|c| c.highest_generated() == ChunkStatus::Full);
+        let new = self.generated_now(pos);
         let holder = self.holders.map_mut().get_mut(&pos)?;
-        if holder.unsaveable != persistent {
+        if holder.saving == saving {
             return Some(true);
         }
-        if !persistent && (refused || holder.full_stored || holder.entities_stored) {
+        let stored = refused || holder.full_stored || holder.entities_stored;
+        let possible = match saving {
+            Saving::Always => true,
+            Saving::Never => !stored,
+            Saving::FromFirstChange => {
+                !stored && holder.as_generated && (new || holder.saving == Saving::Never)
+            }
+        };
+        if !possible {
             return Some(false);
         }
-        holder.unsaveable = !persistent;
-        holder.dirty = true;
-        holder.entities_dirty = true;
-        holder.poi_dirty = true;
-        if persistent {
+        holder.saving = saving;
+        let marked = saving != Saving::FromFirstChange;
+        holder.dirty = marked;
+        holder.entities_dirty = marked;
+        holder.poi_dirty = marked;
+        if saving == Saving::Always {
             // Its changes queued it for no save round.
             self.changed.push(pos);
         }
@@ -86,7 +134,7 @@ impl Chunks {
         if errors.is_empty() {
             return;
         }
-        let saved = |pos: &ChunkPos| self.holders.get(pos).is_none_or(|h| !h.unsaveable);
+        let saved = |pos: &ChunkPos| self.holders.get(pos).is_none_or(|h| !h.skipped());
         errors.retain(|(pos, _)| saved(pos));
         failed.retain(|snapshot| saved(&snapshot.chunk.pos));
     }
@@ -181,6 +229,7 @@ impl Chunks {
             blocks,
             entities,
             poi,
+            moment: self.marks.moment(pos),
         })
     }
 }

@@ -485,3 +485,78 @@ fn only_input_with_a_listened_event_makes_its_world_joint() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+const RECEIVER: u128 = 0x540b;
+
+/// Gives the clicking player's diamond to the other player, into the first free slot.
+struct Giver;
+
+impl Plugin for Giver {
+    fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::InventoryClick>().handle(|_, ctx, e| {
+            let (from, to) = (e.player(), ctx.entity(Uuid::from_u128(RECEIVER)));
+            let stack = ctx.entity(from).slot("container.1")?;
+            let free = ["container.0", "container.1"]
+                .into_iter()
+                .find(|slot| to.slot(slot).is_ok_and(|s| s.is_empty()));
+            to.set_slot(free.expect("a free slot"), &stack)?;
+            let empty = soulshale_abi::item_stack::EMPTY;
+            let empty = soulshale_plugin::ItemStack::from_handle(empty);
+            ctx.entity(from).set_slot("container.1", &empty)
+        })?;
+        Ok(Self)
+    }
+}
+
+extern "C" fn giver() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Giver>>()
+}
+
+/// A plugin that hears clicks but none of the events that move the input into the joint phase
+/// still finds the other players in the world.
+#[test]
+fn a_click_heard_in_the_step_finds_the_other_players() {
+    use super::player_commands::{PLAYER, with_plugin};
+    use soulshale_data::item::ids::{DIAMOND, EMERALD};
+    use soulshale_game::item::ItemStack;
+
+    if !own_process::is_own(
+        module_path!(),
+        "a_click_heard_in_the_step_finds_the_other_players",
+    ) {
+        return;
+    }
+    let (dir, mut server, inbound) = with_plugin("click-in-step", "giver", giver);
+    let _other = server.join_unread("Receiver", RECEIVER, None, 2);
+    server.step_until_held(WorldId(0), RECEIVER);
+    let slots = |server: &mut Server, uuid, put: Option<(usize, u16)>| {
+        on(server, WorldId(0), |w| {
+            let entities = w.entities_mut();
+            let id = entities.player_by_uuid(uuid).unwrap();
+            let items = &mut entities.player_mut(id).unwrap().inventory.items;
+            if let Some((slot, item)) = put {
+                items[slot] = ItemStack::new(item, 1);
+            }
+            [items[0].item, items[1].item]
+        })
+    };
+    slots(&mut server, RECEIVER, Some((0, EMERALD.0)));
+    slots(&mut server, PLAYER, Some((1, DIAMOND.0)));
+    let click = ContainerClick {
+        container_id: 0,
+        state_id: 0,
+        slot: 20,
+        button: 0,
+        input: ContainerInput::Pickup,
+        changed: Vec::new(),
+        carried: HashedStack { item: None },
+    };
+    send(&inbound, ServerboundPlay::ContainerClick(Box::new(click)));
+    server.step_once();
+    server.step_once();
+    let none = ItemStack::EMPTY.item;
+    assert_eq!(slots(&mut server, PLAYER, None), [none; 2]);
+    assert_eq!(slots(&mut server, RECEIVER, None), [EMERALD.0, DIAMOND.0]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

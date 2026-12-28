@@ -21,6 +21,9 @@ const SPAWN: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 0, y: 100, z
 
 const STONE: BlockState = BlockState(1);
 
+/// Why the last world was not loaded, as the event tells it.
+static REASON: Mutex<String> = Mutex::new(String::new());
+
 struct Reader;
 
 /// Writes a block of the overworld at its spawn and reads it.
@@ -56,7 +59,12 @@ impl Plugin for Reader {
     fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
         listen!(load: ServerRestartSchedule ServerRestartCancel ServerBackupStart
             ServerBackupFinish WorldPregenStart WorldPregenFinish WorldLoadFailed
-            WorldUnloadFailed WorldInit WorldLoad PermissionsChanged);
+            WorldUnloadFailed WorldInit WorldLoad WorldSnapshotFinish PermissionsChanged
+            PluginEnable PluginDisable);
+        load.on::<event::WorldLoadFailed>().handle(|_, _, e| {
+            *REASON.lock().unwrap() = e.reason().to_owned();
+            Ok(())
+        })?;
         load.on::<event::WorldUnload>().handle(|_, _, e| {
             e.cancel();
             Ok(())
@@ -152,6 +160,9 @@ fn handlers_use_worlds(name: &str, parallel: bool) {
     services.start_pregen(&caller, lobby, 0, 0, 1).unwrap();
     expect(&mut server, &["WorldPregenStart", "WorldPregenFinish"]);
 
+    services.snapshot(&caller, lobby, "copy").unwrap();
+    expect(&mut server, &["WorldSnapshotFinish"]);
+
     services.unload(&caller, lobby, true).unwrap();
     expect(&mut server, &["WorldUnloadFailed"]);
     // Its folder is in use when the server gets to it.
@@ -161,6 +172,13 @@ fn handlers_use_worlds(name: &str, parallel: bool) {
     let lock = crate::server::lock_world(&folder).unwrap();
     expect(&mut server, &["WorldLoadFailed"]);
     drop(lock);
+    // No path of the server's machine.
+    let reason = REASON.lock().unwrap().clone();
+    assert!(
+        reason.contains("(world/dimensions/minecraft/arena/"),
+        "{reason}"
+    );
+    assert!(!reason.contains(&*dir.to_string_lossy()), "{reason}");
     open_in(&services, "arena", 0, environment::NORMAL).unwrap();
     expect(&mut server, &["WorldInit", "WorldLoad"]);
 
@@ -171,6 +189,16 @@ fn handlers_use_worlds(name: &str, parallel: bool) {
     expect(&mut server, &["PermissionsChanged"]);
     server.run_console_command("op Bob");
     expect(&mut server, &["PermissionsChanged"]);
+
+    let manifest = "id = \"guest\"\nname = \"guest\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"guest\"\n";
+    host.load_empty(manifest).expect("the plugin loads");
+    host.enable_linked("guest", &mut lent::LentWorlds::new(&mut server));
+    expect(&mut server, &["PluginEnable"]);
+    let mut worlds = lent::LentWorlds::new(&mut server);
+    let off = host.turn_off("guest", &mut worlds, Box::new(|_| {}));
+    drop(worlds);
+    assert!(off.is_ok(), "{off:?}");
+    expect(&mut server, &["PluginDisable"]);
 
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);

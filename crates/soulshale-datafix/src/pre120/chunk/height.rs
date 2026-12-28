@@ -193,6 +193,13 @@ fn block_states(
 
 /// `makeOptimizedPalettedContainer`: a single state without data; otherwise the palette padded
 /// with air up to the size the data's bits per block need.
+///
+/// Differs from Vanilla on purpose: data of exactly the length the palette needs gets no padding.
+/// Vanilla takes `longs / 64` for the bits, which is 12 for the 820 longs of 11-bit data (five
+/// blocks to a long). Its padded palette then makes readers take 12 bits from 11-bit data, and
+/// a section of 1,025 to 2,048 states is scrambled (one of 4,097 as well: 13 bits count as 16).
+/// 12-bit data has 820 longs too, but every
+/// version writes the bits of the palette, and `BitStorageAlignFix` relies on it as well.
 fn optimized_container(
     palette: &[Tag],
     data: &[i64],
@@ -203,8 +210,11 @@ fn optimized_container(
     }
     let mut palette = palette.to_vec();
     let estimated_bits = i64::try_from(data.len() / 64).unwrap_or(i64::MAX);
-    let expected_bits = i64::from(ceil_log2(palette.len()));
-    if estimated_bits > expected_bits {
+    let palette_bits = ceil_log2(palette.len());
+    let exact = 64usize
+        .checked_div(palette_bits as usize)
+        .is_some_and(|per_long| per_long > 0 && data.len() == 4096usize.div_ceil(per_long));
+    if !exact && estimated_bits > i64::from(palette_bits) {
         // Java's int shift (the distance taken modulo 32) and wrapping arithmetic.
         let shift = u32::try_from(estimated_bits.wrapping_sub(1) & 31).unwrap_or(0);
         let minimum = 1i32.wrapping_shl(shift).wrapping_add(1);

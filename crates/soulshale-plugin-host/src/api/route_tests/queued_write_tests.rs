@@ -59,6 +59,14 @@ fn a_world_waiting_for_the_lock_queues_writes_and_counts_what_it_cannot_serve() 
         });
         assert!(read.is_ok());
         assert_eq!(state, Some(7));
+        // So has a read of many blocks, which leaves the others as the world answered.
+        let mut states = [1, 1];
+        let read = read_on_owner(&mut ctx, &Subject::World(OTHER), |w| {
+            let asked = [BlockPos { x: 2, ..pos }, pos];
+            overlay::patch_states(w, OTHER, &asked, &mut states)
+        });
+        assert!(read.is_ok());
+        assert_eq!(states, [1, 7]);
         // The owner leaves the lend of its view and is back in its wait for the lock: a request
         // it saw while still lending would be declined as a wait cycle instead.
         let seen = checks.load(Ordering::Acquire);
@@ -108,7 +116,7 @@ fn a_write_over_a_slot_that_waits_is_queued_behind() {
         };
         let result = on_owner_or_queue(&mut ctx, &block, write, |_, _| {
             let write: QueuedWrite = Box::new(|_| Ok(()));
-            let seen = vec![(Aspect::HolderSlot((&chest).into(), slot), Seen::Block(7))];
+            let seen = vec![(Aspect::numbered(&chest, slot), Seen::Block(7))];
             Ok(((), (None, seen, write)))
         });
         assert!(result.is_ok());
@@ -258,7 +266,7 @@ fn a_move_to_a_place_out_of_reach_is_made_whole_or_not_at_all() {
                 Ok(())
             });
             let stack = args.stack(stack).expect("a copy");
-            let seen = vec![(Aspect::HolderSlot((&at).into(), 0), Seen::Stack(stack))];
+            let seen = vec![(Aspect::numbered(&at, 0), Seen::Stack(stack))];
             let take = Some(Take::Slots(at, 0, 1));
             behind
                 .queue(&step, Subject::from(&at), "", (take, seen, write))

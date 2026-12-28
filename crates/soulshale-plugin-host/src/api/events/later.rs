@@ -164,32 +164,26 @@ impl Conv<'_> {
 
     /// `at` takes the stacks a handler set; whether one did.
     pub(crate) fn set_items(&mut self, at: &mut Items<ItemStack>, slot: &ItemsSlot) -> bool {
-        let Some(list) = slot.fresh() else {
+        let Some(stacks) = slot.fresh(self) else {
             return false;
         };
-        *at = self.kept_items(&list);
+        let stacks = Conv::items(&stacks);
+        *at = self.keep_stacks(stacks);
         true
     }
 
     /// [`Self::set_items`] of slots: an empty stack keeps its place.
     pub(super) fn set_slots(&mut self, at: &mut Items<ItemStack>, slot: &ItemsSlot) {
-        if let Some(list) = slot.fresh() {
-            let stacks = self.slots(&list);
+        if let Some(stacks) = slot.fresh(self) {
             *at = self.keep_stacks(stacks);
         }
     }
 
     /// `at` takes the one stack a handler set.
     pub(super) fn set_item(&mut self, at: &mut ItemStack, slot: &ItemsSlot) {
-        if let Some(list) = slot.fresh() {
-            *at = self.items(&list).pop().unwrap_or(item_stack::EMPTY);
+        if let Some(stacks) = slot.fresh(self) {
+            *at = Conv::items(&stacks).pop().unwrap_or(item_stack::EMPTY);
         }
-    }
-
-    /// The stacks of an SNBT list, for a record.
-    pub(crate) fn kept_items(&mut self, list: &str) -> Items<ItemStack> {
-        let stacks = self.items(list);
-        self.keep_stacks(stacks)
     }
 }
 
@@ -313,7 +307,7 @@ impl<'a> BlockDrops<'a> {
         slot: &ItemsSlot,
         add: &[Cell<u8>],
     ) -> Items<ItemStack> {
-        let set = slot.fresh().map(|list| conv.items(&list));
+        let set = slot.fresh(conv).map(|stacks| Conv::items(&stacks));
         let mut new = set.map(|mut stacks| {
             stacks.truncate(MAX_STACKS);
             stacks.into_iter()
@@ -368,11 +362,10 @@ impl<'a> BlockDrops<'a> {
         conv.keep_stacks(now)
     }
 
-    /// What drops as an SNBT list, once a handler set the list and another one ran.
-    pub(super) fn list(&self, conv: &Conv<'_>) -> Option<String> {
+    /// What drops, for the caller to release, once a handler set the list and another one ran.
+    pub(super) fn list(&self, conv: &Conv<'_>) -> Option<Vec<ItemStack>> {
         let stacks = self.set.then_some(&self.now)?;
-        let stacks: Vec<_> = stacks.iter().filter_map(|&s| conv.snbt(s)).collect();
-        Some(format!("[{}]", stacks.join(",")))
+        Some(stacks.iter().filter_map(|&s| conv.copy(s)).collect())
     }
 }
 

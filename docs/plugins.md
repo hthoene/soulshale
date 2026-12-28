@@ -47,8 +47,11 @@ plugin and as a [WebAssembly plugin](#webassembly-plugins), from the same code.
 1. Install [Rust](https://rustup.rs), [git](https://git-scm.com) and the tool:
 
    ```sh
-   cargo install --locked --git https://github.com/hthoene/soulshale-wasm soulshale-wasm-pack
+   cargo install --locked --git https://github.com/hthoene/soulshale-wasm --tag v0.1.6 soulshale-wasm-pack
    ```
+
+   `--tag` names the tool that fits this Soulshale version. When you update your server, run the
+   command from this page again.
 
 2. Create the plugin and build it. The folder's name becomes the plugin's id:
 
@@ -93,7 +96,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK of the server version you build for (a release tag, or a path to a checkout).
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.39+mc26.4.1" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.41+mc26.4.1" }
 ```
 
 `src/lib.rs`:
@@ -165,6 +168,75 @@ loot tables, recipes, advancements, structures, tags, ...) loads as the data pac
 is enabled at its first start and can be turned off with `/datapack disable "plugin/<id>"`;
 `/datapack list` shows it. Removing the plugin removes the pack at the next start.
 
+### Check, reload and switch data packs
+
+A plugin can do what `/reload` and `/datapack` do, and it learns how that ended. It can also ask
+first what would go wrong (`soulshale.data` 1.14 and 1.15, events 1.104).
+
+| Step | Call | What you get |
+| --- | --- | --- |
+| Check | `check_packs(change)` | a list of problems, empty when all is well. Nothing on the server changes. |
+| Check without waiting | `begin_check_packs(change, done)` | the same list, later, as the argument of `done` (1.15). The only one for WebAssembly plugins. |
+| Reload or switch | `reload_packs(change)` | the number of the reload, at once. It loads beside the ticks. |
+| Result | `event::ResourcesReloadFinish` | the same number, whether the reload failed, and the problems |
+
+`change` says what to do:
+
+| `PackChange` | Meaning |
+| --- | --- |
+| `Reload` | read the selected packs again |
+| `Enable("file/my-pack")`, `Disable("file/my-pack")` | the selected packs with or without this one |
+| `EnableFile(path)` | only for a check: with a folder or zip file from anywhere on the disk, before you put it into the world's `datapacks` folder |
+
+As with `/reload`, packs that are new in the `datapacks` folder are taken in each time.
+
+```rust,ignore
+load.on::<event::ResourcesReloadFinish>().handle(|_, _, e| {
+    for problem in e.problems() {
+        log::warn!("{} {}: {}", problem.pack, problem.file, problem.message);
+    }
+    Ok(())
+})?;
+
+// From any place: the check runs on a thread of the server's own.
+begin_check_packs(PackChange::Reload, |_ctx, problems| {
+    log::info!("{} problems", problems?.len());
+    Ok(())
+})?;
+
+// Or in `scheduler::run_concurrent`: this one waits, and a check takes seconds.
+let problems = check_packs(PackChange::EnableFile(&new_pack))?;
+if problems.iter().any(|p| p.fails_reload() || p.fails_start()) {
+    return Ok(()); // keep the old pack
+}
+```
+
+Each problem names the pack, the file, the entry and the reason, as far as they are known, and what
+it leads to:
+
+| Method | Meaning |
+| --- | --- |
+| `fails_reload()` | the reload fails. The old data and the old selection stay, also in `level.dat`. |
+| `fails_start()` | the next start of the server fails. Only a check tells this. |
+| `is_left_out()` | only this function, tag or pack is missing, everything else works |
+
+- **Biomes, dimensions and world generation** are read only at a start, so a reload does not find
+  their mistakes, but a check does. For each dimension it finds the first mistake of the generator:
+  fix it, then check again.
+- **A check needs time and memory.** It takes about as long as a `/reload`. With packs that have
+  biomes, dimensions or world generation it takes as long as the start needs for them. Meanwhile there
+  is a second set of game data in memory. Run it with
+  [`scheduler::run_concurrent`](plugins-scheduler.md#background-tasks) or on a thread of your plugin; in
+  an event or a command it is refused with `WrongOwner`; `begin_check_packs` works there. One check runs at a time, a second one gets `Limit`.
+- **Not checked:** what plugins change in the registries at the start, generators of plugins, worlds
+  that are not dimensions of the main world, and saved chunks with a biome of a pack you turn off.
+- **The event can be faster than the call** when the call comes from your own thread. Hold a lock over
+  the call that the handler takes too, or call `reload_packs` on `Owner::Global`.
+- `reload_packs` is refused with `Denied` while `commands.blocked` has the command that does the same.
+- **At most 4 reloads at a time.** While 4 have not ended, whoever started them, the next call gets
+  `Limit` and nothing happens. Try again after the next `ResourcesReloadFinish`.
+- A reload the server's stop cuts off has no event. The selection from before it stays.
+
 ### Plugin translations
 
 The server translates a plugin's own text keys for each player, as Paper renders the
@@ -184,24 +256,42 @@ with any other `%`, or one that names a missing argument, is shown as written (a
 does). Send the key as a translatable text: `Component::translatable("myplugin.greeting")
 .args([name])` (MiniMessage: `<lang:myplugin.greeting>`). Each player gets the
 pattern of their client's language, else of its language alone, else of the plugin's default
-locale (`translations::set_default_locale`, `en_us` unless set), else of `en_us`; plugins are
+locale (`translations::set_default_locale`, `en_us` unless set), else of `en_us`. Players with
+another English, such as `en_gb`, get the plugin's `en_us` texts before its default locale. Plugins are
 asked in load order, the first that has the key wins. The texts keep their colours, clicks and
 hovers; arguments and children may be translatable texts too.
 
 Rendered are the texts of chat and system messages, the action bar, titles, boss bars,
 scoreboards and teams, the tab list, menu titles, death messages, kicks and entity names.
 Item names and lore stay as they are, as on Paper: for those, take the pattern with
-`translations::pattern(key, locale)`. Keys of Minecraft and keys no plugin has reach the client
+`translations::pattern(key, locale)`, or with `translations::find`, which also tells the locale the text
+is from. `Player::locale` gives the language of a player's client. Keys of Minecraft and keys no plugin has reach the client
 unchanged, and while no plugin has a pattern the server does no work for it at all.
 
 The files are read when the plugin loads (and again on a reload or restart). At runtime,
 `soulshale_plugin::translations::register(locale, json)` adds patterns (a WebAssembly plugin,
 which has no package, registers its files this way with `include_str!`), and `clear` removes
-them all. The C ABI is `soulshale.translations` 1.0. See the `hello` example.
+them all. The C ABI is `soulshale.translations` 1.2. See the `hello` example.
+
+### Minecraft's texts in English
+
+`translations::vanilla(key)` gives Minecraft's own text of a key, for example to find an item by the
+name players see: `translations::vanilla("block.minecraft.iron_block")`. It is the text of the
+language file with its placeholders (`%s`). `translations::plain(text)` turns a whole text into words
+as the server's console shows it, without colours and with Minecraft's and the plugins' keys
+translated, for a log or a search.
+
+**Both are in English only,** whatever language a player uses: the server has no other one. For a
+text in the player's own language send `Component::translatable(key)`. `vanilla` also answers in
+`load`; there it waits until the server has the file, which it downloads at its first start. A key
+Minecraft does not have is `NotFound`. `plain` answers once the server runs, cuts its result at
+32 KiB and refuses texts of more than 256 KiB.
 
 ## Development and operation
 
-- **Reload while developing:** with `plugins.development = true`, the console command
+- **Reload while developing:** `soulshale.toml` already has a `[plugins]` section with the line
+  `#development = false`. Change this line to `development = true` and restart the server. Do not add
+  a second `[plugins]`: the server then stops with `duplicate key`. Now the console command
   `soulshale plugin reload <id>` loads a new build at runtime. The old build stays in memory;
   `Plugin::save_state` and `restore_state` move the state across. New and changed commands work at
   once. Everything else the old build registered (listeners, tasks, recipes, granted permissions,
@@ -240,6 +330,14 @@ until you enable it.
 
 - At the start the console names the native and WebAssembly plugins that are off and the command that
   turns them on.
+- The server waits until the plugin's `disable` is done; nothing else runs meanwhile. After 10
+  seconds the console names the plugin. After `max-tick-time` in `server.properties` (60 seconds)
+  the server **saves worlds and players and stops** without the plugin, with exit code 1, so that a
+  service manager starts it again. The same goes for `/soulshale plugins reload`, where each plugin
+  has this time, and for the development reload.
+- `stop` on the console, by RCON or as a signal (Ctrl-C, `docker stop`) works while the server waits: it
+  saves and stops as soon as the plugin has had 10 seconds. With `max-tick-time=-1` the server waits
+  until you do that.
 - `/wasm disable` only pauses a WebAssembly plugin until the next start.
 - WebAssembly plugins cannot manage plugins, whatever they are allowed to run: no
   `/soulshale plugins enable|disable`, no `/wasm`, no settings under `[plugins]`.
@@ -248,6 +346,8 @@ until you enable it.
 - The data pack of a native plugin stays on when the plugin is turned off (`/datapack disable`), and
   one that was off at the start loads its pack at the next start.
 - If the list cannot be read, the server starts with all plugins and the console says so.
+- Native plugins can list, turn on, turn off and load plugins too:
+  [Managing other plugins](plugins-concepts.md#managing-other-plugins).
 
 Some native plugins stay on while the server runs. The answer names the reason:
 
@@ -311,7 +411,11 @@ WebAssembly (WASM) plugins for Soulshale. To get a plugin listed:
 2. Add the topic **`soulshale-plugin`** to the repository (the gear next to "About" on the
    repository page).
 3. Give the repository a short description of what the plugin does. It is shown in the directory.
-4. Optional: add a file `soulshale-plugin.toml` to the main folder of the repository. It sets the
+4. Make a [GitHub release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+   and attach the `.soul` and the `.wasm` file. The directory takes the version, the downloads and the
+   platforms from it. Take the files your GitHub workflow built: its `.soul` runs on every system.
+   Make a new release for each new version.
+5. Optional: add a file `soulshale-plugin.toml` to the main folder of the repository. It sets the
    name, description, authors, links and image the directory shows:
 
    ```toml
@@ -331,7 +435,7 @@ WebAssembly (WASM) plugins for Soulshale. To get a plugin listed:
    Try your file and image at [soulshale.org/plugins/check](https://soulshale.org/plugins/check).
    It is not the `plugin.toml` of the package, which the server reads.
 
-Nothing else is needed: there is no form and no account to create. The directory finds the
+That is all: there is no form and no account to create. The directory finds the
 repository by its topic, a moderator reviews it and assigns a category, and it appears in the
 directory. This takes up to 48 hours. If it is not listed after 48 hours, ask on
 [Discord](https://discord.gg/yb9GuaCCjr).

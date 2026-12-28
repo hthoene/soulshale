@@ -10,6 +10,7 @@
 
 mod adopt;
 mod crowd;
+mod groups;
 mod send;
 mod square;
 mod visible;
@@ -30,6 +31,7 @@ use super::{
 use crate::entity::push_grown;
 use crate::entity::{CoreColumns, EntityFlags, EntityId, EntityStore, LevelChange, NetworkId};
 use crowd::Crowd;
+use groups::{Groups, Lite, fill_lite, in_candidate_order};
 use square::{cell_of, for_square, in_square, move_square, remove_from, remove_unordered};
 use visible::is_visible;
 
@@ -214,8 +216,6 @@ pub struct ChunkTracker {
     /// (`Int2ObjectOpenHashMap`): its iteration order is the order the tracker walks the
     /// entities in.
     entity_map: JavaIntMap<u32>,
-    /// The rows of the tracked entities in [`Self::entity_map`]'s order at this update.
-    order: Vec<u32>,
     /// Viewer slot by entity index ([`NONE`] = not a viewer).
     viewer_slot: Vec<u32>,
     viewers: Vec<Option<ViewerState>>,
@@ -243,18 +243,11 @@ pub struct ChunkTracker {
     /// What the re-checks read of each tracked entity, by entity index: one compact record
     /// instead of the entity's [`Tracked`] and its store columns.
     lite: Vec<Lite>,
+    /// Moved viewers and entities from which the pairs are checked by [`Groups`].
+    group_from: usize,
     /// Entity indices taken over since the last [`EntityTracker::pair_changes`]
     /// ([`EntityTracker::adopt`]), which re-checks their viewers.
     adopted: Vec<u32>,
-}
-
-/// What a viewer's re-check reads of one tracked entity this update ([`ChunkTracker::lite`]).
-#[derive(Clone, Copy, Debug)]
-struct Lite {
-    /// The update it was last tracked in ([`Tracked::stamp`]).
-    stamp: u32,
-    id: EntityId,
-    target: Target,
 }
 
 impl ChunkTracker {
@@ -267,7 +260,6 @@ impl ChunkTracker {
             radius,
             tracked: Vec::new(),
             entity_map: JavaIntMap::new(),
-            order: Vec::new(),
             viewer_slot: Vec::new(),
             viewers: Vec::new(),
             free_viewers: Vec::new(),
@@ -284,6 +276,7 @@ impl ChunkTracker {
             changes: Vec::new(),
             rechecks: Vec::new(),
             lite: Vec::new(),
+            group_from: 16,
             adopted: Vec::new(),
         }
     }
@@ -474,7 +467,7 @@ impl ChunkTracker {
     /// client: `ChunkMap.move` updates the moved player's own entity with every player
     /// (`updatePlayers`), whether or not its section changed
     /// ([`TrackerSettings::move_rechecks_viewers`]).
-    fn find_section_changes(&mut self, input: &TrackerInput<'_>) {
+    fn find_section_changes(&mut self, input: &TrackerInput<'_>, groups: Option<&Groups>) {
         let core = input.entities.columns();
         let ChunkTracker {
             settings,
@@ -485,7 +478,7 @@ impl ChunkTracker {
             crowd,
             changed,
             changes,
-            order,
+            entity_map,
             stamp,
             ..
         } = self;
@@ -494,24 +487,29 @@ impl ChunkTracker {
         // this update's positions, so they run first, in parallel; the loop below applies the
         // pairs that change in Vanilla's order.
         changed.clear();
-        changed.extend(order.iter().filter_map(|&row| {
-            let row = row as usize;
-            let id = core.id[row];
-            let same = tracked
-                .get(index(id) as usize)
-                .and_then(Option::as_ref)
-                .is_some_and(|t| t.id == id && t.section == Some(core.section[row]));
+        // One pass over all entities finds the few that changed; the loop below visits only those.
+        for (_, i) in entity_map.iter() {
+            let Some(Some(entry)) = tracked.get_mut(i as usize) else {
+                continue;
+            };
+            let Some(row) = row_of(input, entry.id) else {
+                continue;
+            };
+            entry.row = u32::try_from(row).unwrap_or(u32::MAX);
+            entry.stamp = stamp;
             let moved = settings.move_rechecks_viewers()
                 && !input.moved_viewers.is_empty()
-                && viewer_of(viewer_slot, viewers, id)
+                && viewer_of(viewer_slot, viewers, entry.id)
                     .and_then(|slot| viewers.get(slot as usize)?.as_ref())
                     .is_some_and(|state| state.client_moved == stamp);
-            (!same || moved).then(|| u32::try_from(row).unwrap_or(u32::MAX))
-        }));
+            if moved || entry.section != Some(core.section[row]) {
+                changed.push(entry.row);
+            }
+        }
         changes.clear();
         {
-            let (tracked, viewers, nearby, crowd) =
-                (&*tracked, &*viewers, &*nearby, crowd.as_deref());
+            let (tracked, viewer_slot) = (&*tracked, &*viewer_slot);
+            let (viewers, nearby, crowd) = (&*viewers, &*nearby, crowd.as_deref());
             map_parts(
                 input,
                 changed.len() * viewers.len(),
@@ -525,8 +523,10 @@ impl ChunkTracker {
                             input,
                             settings,
                             tracked,
+                            viewer_slot,
                             viewers,
                             nearby,
+                            groups,
                             crowd,
                             row as usize,
                             &mut near_set,
@@ -549,24 +549,14 @@ fn queue(moved: &mut Vec<u32>, state: &mut ViewerState, slot: u32, stamp: u32) {
     }
 }
 
-/// Forgets a tracked entity and sends `Remove` to its viewers.
-/// The rows of the tracked entities in the iteration order of `entity_map` (Vanilla's
-/// `ChunkMap.entityMap`).
-fn fill_order(
-    entity_map: &JavaIntMap<u32>,
-    tracked: &[Option<Tracked>],
-    input: &TrackerInput<'_>,
-    order: &mut Vec<u32>,
-) {
-    let core = input.entities.columns();
-    order.clear();
-    order.extend(entity_map.iter().filter_map(|(_, i)| {
-        let id = tracked.get(i as usize)?.as_ref()?.id;
-        let row = input.entities.row(id)?;
-        (core.id.get(row) == Some(&id)).then(|| u32::try_from(row).unwrap_or(u32::MAX))
-    }));
+/// The row of a tracked entity, `None` once it left the store.
+#[inline]
+fn row_of(input: &TrackerInput<'_>, id: EntityId) -> Option<usize> {
+    let row = input.entities.row(id)?;
+    (input.entities.columns().id.get(row) == Some(&id)).then_some(row)
 }
 
+/// Forgets a tracked entity and sends `Remove` to its viewers.
 #[allow(clippy::too_many_arguments, reason = "the tracker's parts it changes")]
 fn forget(
     tracked: &Tracked,
@@ -697,25 +687,23 @@ impl EntityTracker for ChunkTracker {
     fn send_changes(&mut self, input: &TrackerInput<'_>, seen: &SeenBy, out: &mut TrackerOutput) {
         let core = input.entities.columns();
         let scale = input.update_scale;
-        fill_order(&self.entity_map, &self.tracked, input, &mut self.order);
         let ChunkTracker {
             tracked,
             viewer_slot,
             viewers,
             crowd,
-            order,
+            entity_map,
             ..
         } = self;
         // `ChunkMap.sendEntityChanges` walks `entityMap`.
-        for &row in order.iter() {
-            let row = row as usize;
-            let id = core.id[row];
-            let Some(Some(entry)) = tracked.get_mut(index(id) as usize) else {
+        for (_, i) in entity_map.iter() {
+            let Some(Some(entry)) = tracked.get_mut(i as usize) else {
                 continue;
             };
-            if entry.id != id {
+            let id = entry.id;
+            let Some(row) = row_of(input, id) else {
                 continue;
-            }
+            };
             entry.row = u32::try_from(row).unwrap_or(u32::MAX);
             let is_viewer = viewer_of(viewer_slot, viewers, id).is_some();
             let seen_by = seen.get(id);
@@ -872,8 +860,8 @@ impl EntityTracker for ChunkTracker {
             }
         }
         self.admit_new(input, seen, out);
-        fill_order(&self.entity_map, &self.tracked, input, &mut self.order);
-        self.find_section_changes(input);
+        let groups = self.groups(input);
+        self.find_section_changes(input, groups.as_ref());
 
         let ChunkTracker {
             settings,
@@ -892,7 +880,7 @@ impl EntityTracker for ChunkTracker {
             rechecks,
             lite,
             entity_map,
-            order,
+            changed,
             ..
         } = self;
         let radius = *radius;
@@ -911,8 +899,9 @@ impl EntityTracker for ChunkTracker {
         };
 
         // `ChunkMap.tick`: section changes update the entity's viewers (`sendChanges` runs
-        // after the entities ticked, in `send_changes`), in the order of `entityMap`.
-        for &row in order.iter() {
+        // after the entities ticked, in `send_changes`), in the order of `entityMap`. Only
+        // entities with a section change or a viewer the server moved have anything to do.
+        for &row in changed.iter() {
             let row = row as usize;
             let id = core.id[row];
             let section = core.section[row];
@@ -995,7 +984,7 @@ impl EntityTracker for ChunkTracker {
         // Viewers that moved to another section (or joined) re-check what they can see: the
         // checks in parallel (each reads its own viewer's pairs), the changes in their order.
         rechecks.clear();
-        if !moved.is_empty() {
+        if !moved.is_empty() && groups.is_none() {
             fill_lite(lite, input, settings, stamp);
         }
         let view = RecheckView {
@@ -1003,40 +992,13 @@ impl EntityTracker for ChunkTracker {
             viewers: &*pairing.viewers,
             by_chunk: &*by_chunk,
             lite: &*lite,
+            groups: groups.as_ref(),
             crowd: pairing.crowd.as_deref(),
             radius,
             stamp,
         };
         collect_rechecks(input, view, moved, rechecks);
         apply_rechecks(rechecks, tracked, &mut pairing, out);
-    }
-}
-
-/// The records the re-checks read, by entity index, in one pass over the rows.
-fn fill_lite(
-    lite: &mut Vec<Lite>,
-    input: &TrackerInput<'_>,
-    settings: &TrackerSettings,
-    stamp: u32,
-) {
-    let core = input.entities.columns();
-    for row in 0..core.id.len() {
-        let id = core.id[row];
-        let i = index(id) as usize;
-        let entry = Lite {
-            stamp,
-            id,
-            target: Target::new(input, settings, row),
-        };
-        if lite.len() <= i {
-            // Indices without an entity this update: an older stamp.
-            let stale = Lite {
-                stamp: stamp.wrapping_sub(1),
-                ..entry
-            };
-            lite.resize(i + 1, stale);
-        }
-        lite[i] = entry;
     }
 }
 
@@ -1047,6 +1009,7 @@ struct RecheckView<'a> {
     viewers: &'a [Option<ViewerState>],
     by_chunk: &'a FxHashMap<i64, Vec<u32>>,
     lite: &'a [Lite],
+    groups: Option<&'a Groups>,
     crowd: Option<&'a Crowd>,
     radius: i32,
     stamp: u32,
@@ -1064,6 +1027,7 @@ fn collect_rechecks(
         viewers,
         by_chunk,
         lite,
+        groups,
         crowd,
         radius,
         stamp,
@@ -1078,7 +1042,14 @@ fn collect_rechecks(
             let mut candidates = Vec::new();
             let mut distances = Vec::new();
             for &slot in slots {
-                if let Some(Some(state)) = viewers.get(slot as usize) {
+                let Some(Some(state)) = viewers.get(slot as usize) else {
+                    continue;
+                };
+                let found = &mut candidates;
+                if groups.is_some_and(|g| g.targets_changed(input, lite, state, slot, found)) {
+                    in_candidate_order(by_chunk, lite, radius, state, found);
+                    out.extend(found.iter().map(|&i| Recheck::Pair(slot, i)));
+                } else {
                     viewer_changes(
                         input,
                         tracked,
@@ -1175,8 +1146,10 @@ fn section_changes(
     input: &TrackerInput<'_>,
     settings: &TrackerSettings,
     tracked: &[Option<Tracked>],
+    viewer_slot: &[u32],
     viewers: &[Option<ViewerState>],
     nearby: &FxHashMap<i64, Vec<u32>>,
+    groups: Option<&Groups>,
     crowd: Option<&Crowd>,
     row: usize,
     near_set: &mut SlotSet,
@@ -1191,6 +1164,18 @@ fn section_changes(
         .and_then(Option::as_ref)
         .filter(|t| t.id == id)
         .map(|t| &t.seen_slots);
+    let target = Target::new(input, settings, row);
+    if let (Some(groups), Some(seen)) = (groups, seen) {
+        let own = viewer_of(viewer_slot, viewers, id).unwrap_or(NONE);
+        let entity = (index(id), &target);
+        if groups.viewers_changed(input, viewers, entity, (seen, own), candidates) {
+            let near = nearby.get(&cell_of(chunk)).map_or(&[][..], Vec::as_slice);
+            candidates.sort_unstable_by_key(|slot| (near.binary_search(slot).is_err(), *slot));
+            let row = u32::try_from(row).unwrap_or(u32::MAX);
+            out.extend(candidates.iter().map(|&slot| (row, slot)));
+            return;
+        }
+    }
     candidates.clear();
     if let Some(list) = nearby.get(&cell_of(chunk)) {
         candidates.extend_from_slice(list);
@@ -1212,7 +1197,6 @@ fn section_changes(
             near_set.remove(slot);
         }
     }
-    let target = Target::new(input, settings, row);
     let row = u32::try_from(row).unwrap_or(u32::MAX);
     for &slot in candidates.iter() {
         let Some(Some(state)) = viewers.get(slot as usize) else {

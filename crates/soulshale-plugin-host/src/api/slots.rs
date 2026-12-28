@@ -28,7 +28,12 @@ use std::sync::atomic::Ordering;
 use soulshale_abi::status;
 
 use crate::api::{Error, HostCall, Result};
+use crate::generator::NamedGenerator;
 use crate::{Inner, PermissionCheck, PermissionProvider, Plugin, Shared};
+
+/// Most ids listed behind one generator, and the longest of them in bytes.
+const MAX_GENERATOR_IDS: usize = 1024;
+const MAX_GENERATOR_ID: usize = 256;
 
 impl Inner {
     /// Refuses a registration of a provider outside `load`; `Ok(false)` during a development
@@ -146,13 +151,16 @@ impl Inner {
             .named_generators
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, other, kept)) = named.iter_mut().find(|(n, _, _)| n == name) {
+        if let Some(kept) = named.iter_mut().find(|g| g.name == name) {
             // A restarted plugin registers its generator again: worlds that use it keep it.
-            if *other == plugin.local && self.is_restarting(plugin) {
-                *kept = Shared(*spec);
+            if kept.plugin == plugin.local && self.is_restarting(plugin) {
+                kept.spec = Shared(*spec);
+                kept.ids.clear();
                 return Ok(());
             }
-            let other = self.plugin(*other).map_or_default(|p| p.id().to_owned());
+            let other = self
+                .plugin(kept.plugin)
+                .map_or_default(|p| p.id().to_owned());
             log::error!(
                 "Generator {name} is already registered by plugin {other}; plugin {} cannot \
                  register it too",
@@ -160,7 +168,46 @@ impl Inner {
             );
             return Err(Error::new(status::ERROR, "the name is taken"));
         }
-        named.push((name.to_owned(), plugin.local, Shared(*spec)));
+        named.push(NamedGenerator {
+            name: name.to_owned(),
+            plugin: plugin.local,
+            spec: Shared(*spec),
+            ids: Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Replaces the ids listed behind the plugin's generator `name`.
+    pub(crate) fn set_generator_ids(
+        &self,
+        plugin: &Plugin,
+        name: &str,
+        ids: &[&str],
+    ) -> Result<()> {
+        if ids.len() > MAX_GENERATOR_IDS {
+            return Err(Error::invalid(format!(
+                "more than {MAX_GENERATOR_IDS} generator ids"
+            )));
+        }
+        let mut kept: Vec<String> = Vec::with_capacity(ids.len());
+        let mut seen = std::collections::HashSet::new();
+        for &id in ids {
+            if id.is_empty() || id.len() > MAX_GENERATOR_ID || id.contains(char::is_control) {
+                return Err(Error::invalid(format!("{id:?} is no generator id")));
+            }
+            if seen.insert(id) {
+                kept.push(id.to_owned());
+            }
+        }
+        let mut named = self
+            .named_generators
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let own = |g: &&mut NamedGenerator| g.name == name && g.plugin == plugin.local;
+        let Some(generator) = named.iter_mut().find(own) else {
+            return Err(Error::not_found("the plugin registered no such generator"));
+        };
+        generator.ids = kept;
         Ok(())
     }
 
@@ -212,6 +259,14 @@ impl Inner {
         ) {
             return Err(Error::invalid("invalid populator"));
         }
+        if spec.flags & !populator_flag::BIOMES != 0 {
+            return Err(Error::invalid("unknown populator flags"));
+        }
+        if spec.flags & populator_flag::BIOMES != 0 && spec.stage != gen_stage::AFTER_FEATURES {
+            return Err(Error::invalid(
+                "a populator changes biomes only after the features",
+            ));
+        }
         self.populators
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -258,66 +313,6 @@ impl Inner {
 
 impl SlotsHost for HostCall<'_> {
     fn generator(&self, spec: &GeneratorSpec) -> Result<()> {
-        // Records of plugins built before `biomes` end before it.
-        let size = spec.size as usize;
-        if size < std::mem::offset_of!(GeneratorSpec, biomes) {
-            return Err(Error::invalid("the generator spec is too small"));
-        }
-        let spec = &GeneratorSpec {
-            size: soulshale_abi::size_of::<GeneratorSpec>(),
-            name: spec.name,
-            flags: spec.flags,
-            user: spec.user,
-            create: spec.create,
-            destroy: spec.destroy,
-            steps: spec.steps,
-            run_step: spec.run_step,
-            biomes: if size >= std::mem::offset_of!(GeneratorSpec, populate) {
-                spec.biomes
-            } else {
-                None
-            },
-            populate: if size >= std::mem::offset_of!(GeneratorSpec, populate_with_data) {
-                spec.populate
-            } else {
-                None
-            },
-            populate_with_data: if size >= std::mem::offset_of!(GeneratorSpec, densities) {
-                spec.populate_with_data
-            } else {
-                None
-            },
-            densities: if size >= std::mem::offset_of!(GeneratorSpec, features) {
-                spec.densities
-            } else {
-                None
-            },
-            features: if size >= std::mem::offset_of!(GeneratorSpec, spawn) {
-                spec.features
-            } else {
-                None
-            },
-            spawn: if size >= std::mem::offset_of!(GeneratorSpec, feature_factors) {
-                spec.spawn
-            } else {
-                None
-            },
-            feature_factors: if size >= std::mem::offset_of!(GeneratorSpec, carvers) {
-                spec.feature_factors
-            } else {
-                None
-            },
-            carvers: if size >= std::mem::offset_of!(GeneratorSpec, populates) {
-                spec.carvers
-            } else {
-                None
-            },
-            populates: if size >= size_of::<GeneratorSpec>() {
-                spec.populates
-            } else {
-                None
-            },
-        };
         if spec.flags & generator_flag::REPLACE != 0 {
             self.inner.provide_generator(self.plugin, spec)
         } else {
@@ -327,10 +322,16 @@ impl SlotsHost for HostCall<'_> {
         }
     }
 
+    fn generator_ids(&self, name: &str, ids: &[Str]) -> Result<()> {
+        let ids = ids
+            .iter()
+            // SAFETY: the strings of the list the plugin passed, valid for the call.
+            .map(|id| unsafe { crate::api::record_str(*id) })
+            .collect::<Result<Vec<_>>>()?;
+        self.inner.set_generator_ids(self.plugin, name, &ids)
+    }
+
     fn populator(&self, spec: &PopulatorSpec) -> Result<()> {
-        if (spec.size as usize) < size_of::<PopulatorSpec>() {
-            return Err(Error::invalid("the populator spec is too small"));
-        }
         self.inner.add_populator(self.plugin, spec)
     }
 

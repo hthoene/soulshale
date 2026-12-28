@@ -98,7 +98,10 @@ impl Session {
                     payload: None,
                 });
             }
-            ClientboundPlay::LevelChunkWithLight(c) => self.chunk(c.x, c.z, &c.data.0),
+            ClientboundPlay::LevelChunkWithLight(c) => {
+                self.chunk(c.x, c.z, &c.data.0);
+                self.show_chunk_frames((c.x, c.z));
+            }
             ClientboundPlay::ChunkBatchFinished(_) => {
                 if let Some(w) = &mut self.world {
                     w.batch_ack_due = true;
@@ -140,12 +143,8 @@ impl Session {
             }
             ClientboundPlay::PlayerChat(c) => self.java_player_chat(&c),
             ClientboundPlay::DisguisedChat(c) => {
-                let line = format!(
-                    "<{}§r> {}",
-                    self.text(&c.chat_type.name),
-                    self.text(&c.message)
-                );
-                self.send(id::TEXT, &bp::text_raw(&line));
+                let content = self.text(&c.message);
+                self.java_chat_line(&c.chat_type, &content);
             }
             ClientboundPlay::Commands(t) => {
                 let (body, probes) = crate::commands::available_commands(&t.0);

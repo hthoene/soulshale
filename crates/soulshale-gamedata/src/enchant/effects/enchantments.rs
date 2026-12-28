@@ -1,8 +1,8 @@
 //! The loaded enchantments and the queries over their effect components.
 
 use super::{
-    ChargingSounds, Conditional, EnchantContext, Enchantment, Enchantments, EntityEffect,
-    FloatRandom, Party, Requirement, ValueEffect, WorldAnswers,
+    ChargingSounds, Conditional, EffectWorld, EnchantContext, Enchantment, Enchantments,
+    EntityEffect, FloatRandom, Party, Requirement, ValueEffect, WorldAnswers, WorldTest,
 };
 use soulshale_item::item::{EquipmentSlot, ItemStack};
 
@@ -34,11 +34,14 @@ impl Enchantments {
     /// for [`Self::modify_armor_effectiveness`] once the entities are lent out.
     pub fn armor_effectiveness_answers<'a>(
         &'a self,
+        game_data: Option<&crate::GameData>,
         weapon: &ItemStack,
         cx: &EnchantContext<'_>,
+        random: &mut dyn FloatRandom,
     ) -> WorldAnswers<'a> {
-        let mut tests = Vec::new();
-        for (e, _) in self.of(weapon) {
+        let mut answers = WorldAnswers::default();
+        for (e, level) in self.of(weapon) {
+            let mut tests = Vec::new();
             for r in e
                 .armor_effectiveness
                 .iter()
@@ -46,12 +49,22 @@ impl Enchantments {
             {
                 r.world_tests(&mut tests);
             }
+            for test in tests {
+                match test {
+                    WorldTest::Entity(target, p) => {
+                        if let Some(id) = cx.entity_of(target) {
+                            let matches = cx.entity_matches(target, p);
+                            answers.entities.push((id, p, matches));
+                        }
+                    }
+                    WorldTest::Loot(l) => {
+                        let matches = l.test(game_data, cx, None, level, random);
+                        answers.loot.push((l.condition(), matches));
+                    }
+                }
+            }
         }
-        let answer = |(target, p)| {
-            let id = cx.entity_of(target)?;
-            Some((id, p, cx.entity_matches(target, p)))
-        };
-        WorldAnswers(tests.into_iter().filter_map(answer).collect())
+        answers
     }
 
     /// The enchantments of `stack` with their definitions.
@@ -90,13 +103,19 @@ impl Enchantments {
     }
 
     /// The value effects of `stack` in an item context (`itemContext(level, enchantmentLevel,
-    /// tool)`): requirements see only `tool`.
+    /// tool)`), or with a `world` that knows the holder in its `entityContext`: requirements see
+    /// `tool` and what `world` tells when one of them asks it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one evaluation, all of it borrowed"
+    )]
     fn run_item(
         &self,
         game_data: Option<&crate::GameData>,
         stack: &ItemStack,
         pick: impl Fn(&Enchantment) -> &[Conditional<ValueEffect>],
         tool: Option<&ItemStack>,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
         value: f32,
     ) -> f32 {
@@ -108,7 +127,7 @@ impl Enchantments {
             for c in pick(e) {
                 if c.requirements
                     .as_ref()
-                    .is_none_or(|r| r.test_item(game_data, tool, level, random))
+                    .is_none_or(|r| r.test_item(game_data, tool, world, level, random))
                 {
                     value = c.effect.process(level, random, value);
                 }
@@ -164,12 +183,13 @@ impl Enchantments {
         e.trident_sound.get(i).map(String::as_str)
     }
 
-    /// `EnchantmentHelper.getTridentReturnToOwnerAcceleration` (Loyalty), the requirements in
-    /// an entity context without one (`None` holds only requirement-free effects).
+    /// `EnchantmentHelper.getTridentReturnToOwnerAcceleration` (Loyalty); the holder is the
+    /// trident.
     pub fn trident_return_acceleration(
         &self,
         game_data: Option<&crate::GameData>,
         stack: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
     ) -> i32 {
         self.run_item(
@@ -177,9 +197,19 @@ impl Enchantments {
             stack,
             |e| &e.trident_return_acceleration,
             None,
+            world,
             random,
             0.0,
         ) as i32
+    }
+
+    /// Whether [`Self::trident_return_acceleration`] of `stack` depends on the level or the
+    /// trident.
+    pub fn trident_return_reads_level(&self, stack: &ItemStack) -> bool {
+        self.of(stack)
+            .flat_map(|(e, _)| &e.trident_return_acceleration)
+            .filter_map(|c| c.requirements.as_ref())
+            .any(Requirement::reads_context)
     }
 
     /// `EnchantmentHelper.getFishingTimeReduction` (Lure), in seconds.
@@ -187,6 +217,7 @@ impl Enchantments {
         &self,
         game_data: Option<&crate::GameData>,
         rod: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
     ) -> f32 {
         self.run_item(
@@ -194,6 +225,7 @@ impl Enchantments {
             rod,
             |e| &e.fishing_time_reduction,
             None,
+            world,
             random,
             0.0,
         )
@@ -206,9 +238,18 @@ impl Enchantments {
         &self,
         game_data: Option<&crate::GameData>,
         rod: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
     ) -> i32 {
-        let v = self.run_item(game_data, rod, |e| &e.fishing_luck_bonus, None, random, 0.0) as i32;
+        let v = self.run_item(
+            game_data,
+            rod,
+            |e| &e.fishing_luck_bonus,
+            None,
+            world,
+            random,
+            0.0,
+        ) as i32;
         v.max(0)
     }
 
@@ -278,12 +319,12 @@ impl Enchantments {
         e.crossbow_charging_sounds.get(i)
     }
 
-    /// `EnchantmentHelper.processProjectileCount`: at least 0 (the entity requirements of the
-    /// shooter are not evaluated; Vanilla's data has none).
+    /// `EnchantmentHelper.processProjectileCount`: at least 0; the holder is the shooter.
     pub fn projectile_count(
         &self,
         game_data: Option<&crate::GameData>,
         weapon: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
         count: i32,
     ) -> i32 {
@@ -292,6 +333,7 @@ impl Enchantments {
             weapon,
             |e| &e.projectile_count,
             None,
+            world,
             random,
             count as f32,
         ) as i32;
@@ -303,6 +345,7 @@ impl Enchantments {
         &self,
         game_data: Option<&crate::GameData>,
         tool: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
         amount: i32,
     ) -> i32 {
@@ -311,6 +354,7 @@ impl Enchantments {
             tool,
             |e| &e.block_experience,
             None,
+            world,
             random,
             amount as f32,
         ) as i32
@@ -400,6 +444,7 @@ impl Enchantments {
         &self,
         game_data: Option<&crate::GameData>,
         weapon: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
         angle: f32,
     ) -> f32 {
@@ -408,6 +453,7 @@ impl Enchantments {
             weapon,
             |e| &e.projectile_spread,
             None,
+            world,
             random,
             angle,
         )
@@ -420,6 +466,7 @@ impl Enchantments {
         game_data: Option<&crate::GameData>,
         weapon: &ItemStack,
         ammo: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
     ) -> i32 {
         let v = self.run_item(
@@ -427,6 +474,7 @@ impl Enchantments {
             weapon,
             |e| &e.projectile_piercing,
             Some(ammo),
+            world,
             random,
             0.0,
         ) as i32;
@@ -439,6 +487,7 @@ impl Enchantments {
         &self,
         game_data: Option<&crate::GameData>,
         stack: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
         amount: i32,
     ) -> i32 {
@@ -447,6 +496,7 @@ impl Enchantments {
             stack,
             |e| &e.item_damage,
             Some(stack),
+            world,
             random,
             amount as f32,
         ) as i32
@@ -458,6 +508,7 @@ impl Enchantments {
         game_data: Option<&crate::GameData>,
         weapon: &ItemStack,
         ammo: &ItemStack,
+        world: &dyn EffectWorld,
         random: &mut dyn FloatRandom,
         amount: i32,
     ) -> i32 {
@@ -466,6 +517,7 @@ impl Enchantments {
             weapon,
             |e| &e.ammo_use,
             Some(ammo),
+            world,
             random,
             amount as f32,
         ) as i32

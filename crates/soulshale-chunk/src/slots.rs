@@ -8,6 +8,7 @@
 //! The storage slot is the asynchronous record store of [`crate::store`].
 
 use soulshale_data::names;
+use std::any::Any;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -707,6 +708,79 @@ impl TerrainChunk for ProtoChunk {
     }
 }
 
+/// What a generator apart from its world does differently ([`ChunkGenerator::detached`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Apart<'a> {
+    /// The seed instead of the world's.
+    pub seed: Option<i64>,
+    /// Whether structures are generated, if the world does.
+    pub structures: bool,
+    /// The plugin it works for, named in the log when another plugin's step fails.
+    pub plugin: &'a str,
+    /// Which chunk populators of plugins run.
+    pub populators: ApartPopulators<'a>,
+    /// Tables of its own instead of the world's ([`ChunkGenerator::own_tables_apart`]).
+    pub own: Option<&'a OwnTables>,
+}
+
+/// The chunk populators a generator [`Apart`] from its world runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApartPopulators<'a> {
+    /// Those of the world.
+    All,
+    /// Those of the world without the ones of the plugin with this id.
+    NotOf(&'a str),
+    /// None.
+    None,
+}
+
+/// What the tables of a generator [`Apart`] from its world ask a plugin for, when they are not
+/// the world's: the same plugin, whose failure then says nothing about the world.
+#[derive(Clone, Debug, Default)]
+pub struct OwnTables {
+    /// As the world's ([`ChunkGeneratorProvider::create_with`]).
+    pub changes: BuiltInChanges,
+    /// As the world's ([`ChunkGenerator::set_custom_biomes`]).
+    pub biomes: Option<Arc<dyn CustomBiomes>>,
+}
+
+/// A structure laid out for a plugin ([`ChunkGenerator::lay_out`]): it belongs to no chunk.
+pub struct StructureLayout {
+    /// The number of its pieces.
+    pub pieces: usize,
+    /// Whether at least one of them finds its height only while it is placed.
+    pub settles: bool,
+    /// The lowest and the highest block of the box around them.
+    pub bounds: (BlockPos, BlockPos),
+    /// What places it; its type is the generator's.
+    pub start: Box<dyn Any + Send + Sync>,
+    /// What `start` needs until it is dropped.
+    pub keeps: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl std::fmt::Debug for StructureLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StructureLayout")
+            .field("pieces", &self.pieces)
+            .field("settles", &self.settles)
+            .field("bounds", &self.bounds)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a structure was not laid out ([`ChunkGenerator::lay_out`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutError {
+    /// The world's generator lays out none, and why.
+    Unsupported(&'static str),
+    /// There is no structure of that id.
+    Unknown,
+    /// It cannot start in that chunk.
+    NoStart,
+    /// A plugin the generator asked failed.
+    Failed,
+}
+
 /// The `chunk-generator` slot: produces the generation statuses up to `Features`. A wrapper around
 /// another generator denies `clippy::missing_trait_methods` on its `impl`, so a method it does not
 /// pass on fails the lints instead of answering with its default.
@@ -783,12 +857,55 @@ pub trait ChunkGenerator: Send + Sync {
         false
     }
 
+    /// Whether no chunk of the generator reaches into another one, so that each can be made again
+    /// alone at any time: unfinished chunks are then not saved. Asked once per world.
+    fn chunks_stand_alone(&self) -> bool {
+        false
+    }
+
     /// Whether the steps call plugin code (a plugin's generator): the world's chunk work then
     /// runs on threads at the normal OS priority, below which the compute workers may run.
     /// A plugin's threads, started from a step, inherit the priority, and steps of the world
     /// that ran at the workers' priority would wait behind them.
     fn runs_plugin_code(&self) -> bool {
         false
+    }
+
+    /// Whether a step can call a plugin at all: also where [`Self::runs_plugin_code`] says no
+    /// because the calls are too short to change the threads' priority (chunk populators).
+    fn calls_plugins(&self) -> bool {
+        self.runs_plugin_code()
+    }
+
+    /// Whether one [apart](Self::detached) from the world with the world's seed has tables of its
+    /// own, because a plugin's answers go into them: they take memory like those of another seed.
+    fn own_tables_apart(&self) -> bool {
+        false
+    }
+
+    /// A generator that makes the chunks of this one apart from the world, for an area a plugin
+    /// opens (`soulshale.worldgen`, `area_open`): it shares the tables, but nothing it does
+    /// changes what the world's generator keeps (its structure starts, its dense chunks, whether
+    /// it [failed](Self::failed)). Must be cheap: what another seed needs is built by the first
+    /// step. It is dropped before the world [stops](Self::stop). The default has none.
+    fn detached(&self, _apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        Err("this world's generator cannot run apart from it")
+    }
+
+    /// Lays out the structure with the id `structure` for the chunk `chunk` as `/place structure`
+    /// does, on any thread; the world and what its generator keeps do not change. Where a plugin's
+    /// answers go into the tables, they are those of the [areas](Self::own_tables_apart), and
+    /// `plugin`, for which it works, is named in the log when one fails. Dropped before the
+    /// world [stops](Self::stop).
+    fn lay_out(
+        &self,
+        _structure: &str,
+        _chunk: ChunkPos,
+        _plugin: &str,
+    ) -> Result<StructureLayout, LayoutError> {
+        Err(LayoutError::Unsupported(
+            "this world has no built-in generator to lay out structures",
+        ))
     }
 
     /// Whether plugins write blocks in the steps (a plugin's generator, chunk populators).
@@ -939,10 +1056,16 @@ pub trait StructureHook: Send + Sync + std::fmt::Debug {
     fn placing(&self, part: &StructurePart<'_>) -> StructureDecision;
 }
 
+pub use crate::step_claim::{StepClaim, commit_step};
+
 std::thread_local! {
     /// Whether the running step is given up ([`give_up_step`]).
     static GIVEN_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What to do if the running step is given up ([`undo_on_give_up`]); `None` outside a step.
+    static UNDO: std::cell::RefCell<Option<Vec<Undo>>> = const { std::cell::RefCell::new(None) };
 }
+
+type Undo = Box<dyn FnOnce()>;
 
 /// Gives up the generation step that runs on this thread: a plugin that must be asked in it cannot
 /// answer now. The chunks stay as they were before the step, which runs again later.
@@ -955,12 +1078,29 @@ pub fn step_given_up() -> bool {
     GIVEN_UP.get()
 }
 
-/// Runs the generation step `step`; whether it was given up ([`give_up_step`]).
-pub fn run_step(step: impl FnOnce()) -> bool {
+/// Takes back what the running step changed outside its chunks if it is given up
+/// ([`give_up_step`]): the step runs again and must find everything as the first time.
+pub fn undo_on_give_up(undo: impl FnOnce() + 'static) {
+    UNDO.with_borrow_mut(|list| {
+        if let Some(list) = list {
+            list.push(Box::new(undo));
+        }
+    });
+}
+
+/// Runs the generation step `step` of the job of `claim`; whether it was given up
+/// ([`give_up_step`]).
+pub fn run_step(claim: &std::sync::Arc<StepClaim>, step: impl FnOnce()) -> bool {
     // A handler inside a step may load a chunk, whose steps this thread may run too.
     let outer = GIVEN_UP.replace(false);
-    step();
-    GIVEN_UP.replace(outer)
+    let outer_undo = UNDO.replace(Some(Vec::new()));
+    crate::step_claim::run_claimed(claim, step);
+    let undo = UNDO.replace(outer_undo);
+    let given_up = GIVEN_UP.replace(outer);
+    if given_up {
+        undo.into_iter().flatten().for_each(|undo| undo());
+    }
+    given_up
 }
 
 /// Creates the generator of each world.
@@ -1139,6 +1279,14 @@ impl ChunkGenerator for FlatGenerator {
     fn spawns_original_mobs(&self) -> bool {
         false
     }
+
+    /// The same layers whatever the seed.
+    fn detached(&self, _apart: &Apart<'_>) -> Result<Arc<dyn ChunkGenerator>, &'static str> {
+        Ok(Arc::new(FlatGenerator {
+            world: self.world.clone(),
+            template: self.template.clone(),
+        }))
+    }
 }
 
 /// Provider of [`FlatGenerator`] with the classic layers.
@@ -1185,6 +1333,12 @@ pub trait LightEngine: Send + Sync {
         self.relight(changes, area)
     }
 
+    /// The light of single chunks from the blocks alone, to repair wrong light; `None` (the
+    /// default) if the engine has no way to compute it: it is not repaired then.
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        None
+    }
+
     /// Whether changing a block from `old` to `new` can change any light level. The runtime
     /// only recomputes the light around changes where this is `true` (the default).
     fn changes_light(&self, old: BlockStateId, new: BlockStateId) -> bool {
@@ -1195,6 +1349,15 @@ pub trait LightEngine: Send + Sync {
     /// Frees the buffers the engine reuses from job to job. Called when no chunk job has run
     /// for a while and when the server is empty; light results must not change.
     fn release_memory(&self) {}
+}
+
+/// Lights a chunk whose stored light is not trusted ([`LightEngine::light_from_blocks`]).
+pub trait LightFromBlocks {
+    /// The light the lit chunk at `center` has when it and the lit chunks around it are lit
+    /// anew, whatever light they hold. `area` holds the chunks within 2 of it as far as they are
+    /// loaded; the light sources of those that are not lit yet are left out: their light step
+    /// adds them. `None` if `area` does not hold the chunk.
+    fn light_chunk(&self, center: ChunkPos, area: &Neighbours<'_>) -> Option<ChunkLight>;
 }
 
 /// Creates the light engine of each world.

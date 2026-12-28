@@ -376,8 +376,9 @@ pub fn skeleton_shoot(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
     let weapon = (!weapon.is_empty()).then_some(weapon);
     let pierce = match (&weapon, t.level.game_data()) {
         (Some(w), Some(d)) => {
+            let world = crate::loot::EffectLevel::item(Some(t.level));
             d.enchants
-                .piercing_count(t.level.game_data(), w, &item, t.env.random)
+                .piercing_count(t.level.game_data(), w, &item, &world, t.env.random)
         }
         _ => 0,
     };

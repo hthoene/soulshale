@@ -668,10 +668,21 @@ impl FamilyHooks for Hooks {
 
     fn before_tick(t: &mut Tick<'_, '_>) {
         match t.mob_ref().kind {
-            Kind::Axolotl => axolotl::before_tick(t),
             Kind::Armadillo => armadillo::before_tick(t),
             Kind::Sniffer => sniffer::before_tick(t),
             Kind::Piglin => piglin::before_tick(t),
+            _ => {}
+        }
+    }
+
+    fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
+        match t.mob_ref().kind {
+            Kind::Axolotl => axolotl::after_base_tick(t, pre_air),
+            // `WaterAnimal.handleAirSupply`.
+            Kind::Tadpole => {
+                let (wet, drown) = (t.mob_ref().fluids.in_water(), t.env.types.drown);
+                crate::mob::living::dry_out(t, pre_air, wet, 300, drown);
+            }
             _ => {}
         }
     }
@@ -958,10 +969,13 @@ pub fn save_ageable(m: &MobData, out: &mut Compound) {
 /// Reads `Age`, `ForcedAge`, `InLove`.
 pub fn load_ageable(m: &mut MobData, tag: &Compound) {
     let int = |k: &str| crate::mob::entity_nbt::get_int(tag, k);
-    m.age = int("Age").unwrap_or(0);
-    m.baby = m.age < 0;
-    m.forced_age = int("ForcedAge").unwrap_or(0);
-    m.age_locked = tag.get_bool_or("AgeLocked", false);
+    // `AgeableMob.readAdditionalSaveData`: only kinds that `canBeABaby`.
+    if m.kind != Kind::Frog {
+        m.age = int("Age").unwrap_or(0);
+        m.baby = m.age < 0;
+        m.forced_age = int("ForcedAge").unwrap_or(0);
+        m.age_locked = tag.get_bool_or("AgeLocked", false);
+    }
     m.in_love = int("InLove").unwrap_or(0);
 }
 

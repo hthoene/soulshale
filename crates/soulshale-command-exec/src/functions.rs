@@ -13,8 +13,8 @@ use crate::syntax::CommandId;
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args, FunctionRef, GameValue};
 use soulshale_data::registry::HolderSetRef;
-use soulshale_datapack::OpenedPack;
 use soulshale_datapack::resource::java_trim;
+use soulshale_datapack::{LeftOut, OpenedPack};
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::text::{Arg, Component};
 
@@ -294,17 +294,56 @@ pub fn list(roots: &[PathBuf], dir: &str, ext: &str) -> BTreeMap<String, PathBuf
     out
 }
 
+/// What a load of the functions leaves out.
+#[derive(Debug, Default)]
+pub struct Omissions {
+    /// Nothing is logged: the functions are only checked.
+    pub quiet: bool,
+    /// The functions and function tags.
+    pub list: Vec<LeftOut>,
+}
+
+impl Omissions {
+    /// Notes the function or `#tag` `id`, with its `line` for the log.
+    fn add(&mut self, id: &str, file: Option<&Path>, message: String, line: String) {
+        if !self.quiet {
+            log::error!("{line}");
+        }
+        self.list.push(LeftOut {
+            registry: FUNCTION.to_owned(),
+            id: id.to_owned(),
+            file: file.map(Path::to_owned),
+            message,
+            line,
+        });
+    }
+
+    fn function(&mut self, id: &str, file: &Path, error: &str) {
+        let line = format!("Failed to load function {id}: {error}");
+        self.add(id, Some(file), error.to_owned(), line);
+    }
+}
+
+/// Functions as a registry.
+const FUNCTION: &str = "minecraft:function";
+
+/// The loot data, tags and advancements of a reload.
+pub type NewData = (
+    Option<Arc<soulshale_gamedata::GameData>>,
+    Option<Arc<crate::systems::RegistryTags>>,
+    Option<Arc<soulshale_game::advancements::Advancements>>,
+);
+
 /// Loads every function and function tag of the selected data packs in load order
 /// (`ServerFunctionLibrary.reload`).
 /// `game`, `tags` and `advancements` are a reload's new loot data, tags and advancements the
-/// commands are checked against (`None`: the server's).
+/// commands are checked against (`None`: the server's). `omissions` gets what is left out.
 pub fn load(
     global: &Parts<'_>,
     frame: &dyn crate::CommandFrame,
     packs: &[OpenedPack],
-    game: Option<Arc<soulshale_gamedata::GameData>>,
-    tags: Option<Arc<crate::systems::RegistryTags>>,
-    advancements: Option<Arc<soulshale_game::advancements::Advancements>>,
+    (game, tags, advancements): NewData,
+    omissions: &mut Omissions,
 ) -> FunctionLibrary {
     let mut source = compile_source(global, frame);
     source.game = game;
@@ -316,7 +355,7 @@ pub fn load(
         let text = match soulshale_datapack::resource::read_text(&file) {
             Ok(t) => t,
             Err(e) => {
-                log::error!("Failed to load function {id}: {e}");
+                omissions.function(&id, &file, &e.to_string());
                 continue;
             }
         };
@@ -324,11 +363,13 @@ pub fn load(
             Ok(f) => {
                 functions.insert(id, Arc::new(f));
             }
-            Err(e) => log::error!("Failed to load function {id}: {e}"),
+            Err(e) => omissions.function(&id, &file, &e),
         }
     }
-    let tags = load_tags(packs, &functions);
-    log::info!("Loaded {} functions", functions.len());
+    let tags = load_tags(packs, &functions, omissions);
+    if !omissions.quiet {
+        log::info!("Loaded {} functions", functions.len());
+    }
     FunctionLibrary {
         functions: functions.into_iter().collect(),
         tags: tags.into_iter().collect(),
@@ -496,6 +537,7 @@ enum TagValue {
 fn load_tags(
     packs: &[OpenedPack],
     functions: &BTreeMap<String, Arc<Function>>,
+    omissions: &mut Omissions,
 ) -> BTreeMap<String, Vec<Arc<Function>>> {
     let mut raw: BTreeMap<String, Vec<TagValue>> = BTreeMap::new();
     for pack in packs {
@@ -512,9 +554,13 @@ fn load_tags(
             let Ok(text) = soulshale_datapack::resource::read_text(&file) else {
                 continue;
             };
-            let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
-                log::error!("Couldn't read tag list {id} from {}", file.display());
-                continue;
+            let json = match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(json) => json,
+                Err(e) => {
+                    let line = format!("Couldn't read tag list {id} from {}", file.display());
+                    omissions.add(&format!("#{id}"), Some(&file), e.to_string(), line);
+                    continue;
+                }
             };
             let entry = raw.entry(id).or_default();
             if json.get("replace").and_then(serde_json::Value::as_bool) == Some(true) {
@@ -555,7 +601,13 @@ fn load_tags(
     let mut resolved: BTreeMap<String, Option<Vec<Arc<Function>>>> = BTreeMap::new();
     let names: Vec<String> = raw.keys().cloned().collect();
     for name in names {
-        resolve_tag(&name, &raw, functions, &mut resolved, &mut Vec::new());
+        resolve_tag(
+            &name,
+            (&raw, functions),
+            &mut resolved,
+            &mut Vec::new(),
+            omissions,
+        );
     }
     resolved
         .into_iter()
@@ -563,18 +615,30 @@ fn load_tags(
         .collect()
 }
 
+/// The function tags as written, and the functions.
+type Read<'a> = (
+    &'a BTreeMap<String, Vec<TagValue>>,
+    &'a BTreeMap<String, Arc<Function>>,
+);
+
 fn resolve_tag(
     name: &str,
-    raw: &BTreeMap<String, Vec<TagValue>>,
-    functions: &BTreeMap<String, Arc<Function>>,
+    (raw, functions): Read<'_>,
     resolved: &mut BTreeMap<String, Option<Vec<Arc<Function>>>>,
     visiting: &mut Vec<String>,
+    omissions: &mut Omissions,
 ) -> Option<Vec<Arc<Function>>> {
     if let Some(done) = resolved.get(name) {
         return done.clone();
     }
     if visiting.iter().any(|v| v == name) {
-        log::error!("Tag cycle at {name}");
+        let line = format!("Tag cycle at {name}");
+        omissions.add(
+            &format!("#{name}"),
+            None,
+            "the tag names itself".into(),
+            line,
+        );
         return None;
     }
     let values = raw.get(name)?;
@@ -594,7 +658,7 @@ fn resolve_tag(
                 None => {}
             },
             TagValue::Tag { id, required } => {
-                match resolve_tag(id, raw, functions, resolved, visiting) {
+                match resolve_tag(id, (raw, functions), resolved, visiting, omissions) {
                     Some(fs) => fs.iter().for_each(|f| add(f, &mut out)),
                     None if *required => missing.push(format!("#{id}")),
                     None => {}
@@ -606,10 +670,11 @@ fn resolve_tag(
     let result = if missing.is_empty() {
         Some(out)
     } else {
-        log::error!(
-            "Couldn't load tag {name} as it is missing following references: {}",
-            missing.join(", ")
-        );
+        let missing = missing.join(", ");
+        let line =
+            format!("Couldn't load tag {name} as it is missing following references: {missing}");
+        let message = format!("missing references: {missing}");
+        omissions.add(&format!("#{name}"), None, message, line);
         None
     };
     resolved.insert(name.to_owned(), result.clone());
@@ -704,10 +769,12 @@ fn picked(all: &Compound, found: &[Arc<Function>]) -> Compound {
     out
 }
 
-/// `FunctionCommand.modifySenderForExecution`: silent, at least game master level.
+/// `FunctionCommand.modifySenderForExecution`: silent, at least game master level. Nobody typed the
+/// lines of a function, whoever called it.
 pub fn function_sender(source: &CommandSource) -> CommandSource {
     let mut out = source.clone();
     out.silent = true;
+    out.attended = false;
     out.level = out.level.max(crate::syntax::level::GAMEMASTERS);
     out
 }

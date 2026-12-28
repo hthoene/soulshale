@@ -91,23 +91,14 @@ pub fn save(game_data: Option<&soulshale_gamedata::GameData>, m: &MobData, out: 
     let z = zs(m).cloned().unwrap_or_default();
     match m.kind {
         Kind::ZombieVillager => {
-            let mut data = Compound::new();
-            let name = |r: &soulshale_data::registry::Registry, i: u16| {
-                r.entries
-                    .get(usize::from(i))
-                    .copied()
-                    .unwrap_or(names::villager_profession::NONE)
-            };
-            data.insert(
-                "type",
-                name(&soulshale_data::registry::VILLAGER_TYPE, z.villager_type),
+            out.insert(
+                "VillagerData",
+                crate::mob::fam::village::villager::villager_data(
+                    z.villager_type,
+                    z.profession,
+                    z.villager_level.max(1),
+                ),
             );
-            data.insert(
-                "profession",
-                name(&soulshale_data::registry::VILLAGER_PROFESSION, z.profession),
-            );
-            data.insert("level", z.villager_level.max(1));
-            out.insert("VillagerData", data);
             out.insert("VillagerDataFinalized", z.data_finalized);
             out.insert("ConversionTime", if z.curing { z.cure_time } else { -1 });
             if let Some(u) = z.cure_starter {

@@ -79,7 +79,7 @@ pub use bell::{
 };
 pub use lend::{
     Back, Owned, Slot, as_event, as_generator, as_job, as_part, as_server, away, back, end_leases,
-    generating, in_event_world, nested, open_inside, opens_worlds, withdraw,
+    generating, in_event_world, job, nested, open_inside, opens_worlds, withdraw,
 };
 
 use sync::Duration;

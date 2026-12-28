@@ -24,6 +24,7 @@ use soulshale_world::entity::{EntityFlags, EntityId, EntityMut};
 
 use super::attribute::{self, Attribute};
 use super::{ActiveEffects, EffectEvent, EffectHost, EffectInstance, HurtKind, MobEffect, active};
+use crate::hooks::codes::damage_origin;
 use crate::state::Entities;
 use crate::state::Level;
 use crate::state::PlayerData;
@@ -50,6 +51,7 @@ pub use add::add_queued_from;
 pub use add::add_to_entity;
 pub use add::add_to_entity_by;
 pub use add::add_to_player;
+pub(crate) use add::clear_removed;
 pub use add::{remove_detached_by, remove_queued};
 pub use equipment::{player_equipment_modifiers, player_equipment_update};
 pub(crate) use limited::enter_world;
@@ -60,6 +62,7 @@ pub(super) use state_modifiers::state_modifier;
 fn source_of(env: &Env<'_>, kind: HurtKind) -> DamageSource {
     match kind {
         HurtKind::Magic => DamageSource::of(env.types.magic),
+        HurtKind::Poison => DamageSource::of(env.types.magic).from_origin(damage_origin::POISON),
         HurtKind::Wither => DamageSource::of(env.types.wither),
         HurtKind::IndirectMagic { direct, owner } => DamageSource {
             cause: owner,
@@ -803,8 +806,11 @@ pub fn update_dirty_flags(ents: &mut Entities) {
         }
         // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
         // stays (`isCurrentlyGlowing`: the effect or the tag).
+        let stand = m.kind == crate::mob_kind::Kind::ArmorStand;
         if let Some(s) = Game::stand_state(m) {
-            entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
+            if stand {
+                entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
+            }
             if s.glowing {
                 entity.set_flags(EntityFlags::GLOWING, true);
             }

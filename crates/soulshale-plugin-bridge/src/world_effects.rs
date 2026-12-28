@@ -163,6 +163,17 @@ fn indirect_source(
     (entities.player(id).is_some() || entities.mob(id).is_some()).then_some(id)
 }
 
+/// The damage and blocks of an explosion a plugin's call set off (it hurt an end crystal, made a
+/// creeper explode), before the call returns as on Paper: the next explosion would end this one
+/// early, with every push before its damage and the damage without its source.
+pub(super) fn settle_explosion(w: &mut PluginWorld<'_>) {
+    if w.0.level_mut().explosion_waits() {
+        let dimension = w.0.dimension().to_owned();
+        let (level, frame) = w.0.level_and_frame();
+        frame.settle_explosion(level, &dimension);
+    }
+}
+
 /// `ServerLevel.explode` without breaking blocks unless asked, with fire when asked; the damage
 /// applies at once. As with Paper's `createExplosion` all drops of an explosion without a source
 /// stay, primed TNT and TNT minecarts take `tnt_explosion_drop_decay`, every other source
@@ -175,6 +186,7 @@ pub(super) fn explode(
     source: Option<u128>,
 ) -> Result<()> {
     w.0.ports()?;
+    settle_explosion(w);
     let (source, indirect) = match source {
         Some(uuid) => {
             let entities = w.0.entities();

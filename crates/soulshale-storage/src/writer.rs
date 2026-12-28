@@ -247,6 +247,13 @@ fn on_caller(job: WriterJob) {
     }
 }
 
+/// The writer stands still until this is dropped ([`FileWriter::pause`]).
+#[derive(Debug)]
+#[must_use]
+pub struct Paused {
+    _go_on: mpsc::Sender<()>,
+}
+
 /// The handle of the writer thread. Cloned handles share the thread; it ends when the last
 /// handle is dropped, after the queued jobs ran.
 #[derive(Clone)]
@@ -254,6 +261,7 @@ pub struct FileWriter {
     journal: Option<Arc<crate::journal::Journal>>,
     jobs: Sender<Job>,
     kept: Arc<Kept>,
+    points: Arc<crate::save_points::SavePoints>,
 }
 
 impl std::fmt::Debug for FileWriter {
@@ -297,18 +305,28 @@ impl FileWriter {
             jobs,
             kept,
             journal: None,
+            points: Arc::default(),
         })
     }
 
     /// Enable joint commits when both storage slots belong to this server.
     pub fn enable_journal(&mut self, base: &std::path::Path, level: &std::path::Path) {
         let journal = crate::journal::Journal::new(base, level);
-        self.journal = Some(Arc::new(journal.with_health(self.kept.health.clone())));
+        let journal = Arc::new(journal.with_health(self.kept.health.clone()));
+        let copies = Arc::clone(journal.copies());
+        self.journal = Some(journal);
+        // The small files of a world are written on that thread only.
+        let _ = (self.jobs).send(Job::Run(Box::new(|| crate::journal::held::attach(copies))));
     }
 
     /// Joint commit state for the built-in stores.
     pub fn journal(&self) -> Option<&Arc<crate::journal::Journal>> {
         self.journal.as_ref()
+    }
+
+    /// The joint saves plugins asked for.
+    pub fn save_points(&self) -> &Arc<crate::save_points::SavePoints> {
+        &self.points
     }
 
     /// Close the current group behind its writes. A later write always belongs to the next group.
@@ -321,20 +339,21 @@ impl FileWriter {
     /// [`FileWriter::publish`] of a cut whose records are still being encoded: until `drained`
     /// holds, the records queued with [`FileWriter::submit_record`] run in this group ahead of
     /// every job queued after this call. Then `complete` runs, after which
-    /// records go to the next group again, and the group closes. `first`: a dimension whose
+    /// records go to the next group again, and the group closes; `done` gets what `complete`
+    /// returned and whether the group is on the disk. `first`: a dimension whose
     /// files are written before the others', and who is told then.
-    pub fn publish_when(
+    pub fn publish_when<T>(
         &self,
         drained: impl Fn() -> bool + Send + 'static,
-        complete: impl FnOnce() + Send + 'static,
+        complete: impl FnOnce() -> T + Send + 'static,
         first: Option<crate::journal::First>,
-        done: impl FnOnce(bool) + Send + 'static,
+        done: impl FnOnce(T, bool) + Send + 'static,
     ) {
         let sequence = self.journal().map_or(0, |j| j.sequence());
         let writer = self.clone();
         let finish = Box::new(move || {
-            complete();
-            done(writer.close_group(sequence, first));
+            let completed = complete();
+            done(completed, writer.close_group(sequence, first));
         });
         // No lock: the writer thread alone decides which records join the cut, in queue order.
         if let Err(mpsc::SendError(job)) = self.jobs.send(Job::Cut(Box::new(drained), finish)) {
@@ -454,6 +473,22 @@ impl FileWriter {
             .unwrap_or(false)
     }
 
+    /// Stops the writer behind every queued write until the result is dropped: the files of the
+    /// worlds stay as they are. Whoever holds it must not wait for a write.
+    pub fn pause(&self) -> Paused {
+        let (reached, wait) = mpsc::channel();
+        let (go_on, dropped) = mpsc::channel();
+        let hold = Box::new(move || {
+            let _ = reached.send(());
+            let _ = dropped.recv();
+        });
+        // A stopped writer writes nothing.
+        if self.jobs.send(Job::Run(hold)).is_ok() {
+            let _ = wait.recv();
+        }
+        Paused { _go_on: go_on }
+    }
+
     /// Runs `job` on the writer behind every queued write and waits for its result.
     fn answer<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> io::Result<T> {
         let (send, wait) = mpsc::channel();
@@ -480,6 +515,12 @@ impl FileWriter {
     /// Queues a write. Without the thread (it panicked) the job runs on the calling thread.
     pub fn submit(&self, job: impl FnOnce() + Send + 'static) {
         self.enqueue(job);
+    }
+
+    /// [`FileWriter::submit`] for work other than writes that must never run on the calling
+    /// thread: without the writer thread it is dropped.
+    pub fn submit_aside(&self, job: impl FnOnce() + Send + 'static) {
+        let _ = self.jobs.send(Job::Run(Box::new(job)));
     }
 
     fn enqueue(&self, job: impl FnOnce() + Send + 'static) -> bool {
@@ -641,7 +682,7 @@ mod tests {
             move || ready.load(Ordering::SeqCst),
             || {},
             None,
-            move |ok| {
+            move |(), ok| {
                 assert!(ok);
                 publish();
             },

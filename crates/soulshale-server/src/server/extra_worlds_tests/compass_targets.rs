@@ -4,6 +4,7 @@
 use super::travel::on;
 use super::*;
 use soulshale_abi::{Location, Uuid as AbiUuid, Vec3 as AbiVec3};
+use soulshale_command_exec::world_cmd::TellSpawn;
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::Packet;
 use soulshale_protocol::packets::play::clientbound::SetDefaultSpawnPosition;
@@ -81,6 +82,18 @@ impl Scene {
         let id = AbiUuid::from_u128(UUID);
         let at = PlayersGlobal::compass_target(&self.services, &Caller::server(), id).unwrap();
         (at.world.index, [at.pos.x, at.pos.y, at.pos.z])
+    }
+
+    /// A plugin sets the main world's spawn.
+    fn world_spawn(&mut self, pos: [f64; 3], tell: TellSpawn) {
+        let frame = Arc::clone(&self.server.frame);
+        let mut worlds = lent::LentWorlds::new(&mut self.server);
+        worlds.lend();
+        let overworld = worlds.world(0).unwrap();
+        let mut world = crate::plugins::PluginWorld(overworld, &*frame);
+        soulshale_plugin_bridge::block_spawn::set_spawn(&mut world, pos, 0.0, 0.0, tell).unwrap();
+        drop(worlds);
+        self.server.step_once();
     }
 
     fn step_until(&mut self, what: &str, done: impl Fn(&mut Server) -> bool) {
@@ -167,15 +180,7 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
 
     // A plugin's new world spawn leaves the target, the command replaces it.
     point(&s);
-    let frame = Arc::clone(&s.server.frame);
-    let mut worlds = lent::LentWorlds::new(&mut s.server);
-    worlds.lend();
-    let overworld = worlds.world(0).unwrap();
-    let mut world = crate::plugins::PluginWorld(overworld, &*frame);
-    soulshale_plugin_bridge::block_spawn::set_spawn(&mut world, [5.0, 70.0, 5.0], 0.0, 0.0)
-        .unwrap();
-    drop(worlds);
-    s.server.step_once();
+    s.world_spawn([5.0, 70.0, 5.0], TellSpawn::KeepOwn);
     assert_eq!(s.client.told(), (0, None));
     assert_eq!(s.target(), TARGET);
     s.server.run_console_command("setworldspawn 6 70 6");
@@ -183,6 +188,19 @@ fn a_target_lasts_until_the_client_is_told_the_spawn_again() {
     let spawn = packet("minecraft:overworld", [6, 70, 6], 0.0, 0.0);
     assert_eq!(s.client.told(), (1, Some(spawn)));
     assert_eq!(s.target(), (0, [6.0, 70.0, 6.0]));
+
+    // Without a target of its own the compass follows a plugin's spawn, but not a silent one.
+    s.world_spawn([7.0, 70.0, 7.0], TellSpawn::KeepOwn);
+    let spawn = packet("minecraft:overworld", [7, 70, 7], 0.0, 0.0);
+    assert_eq!(s.client.told(), (1, Some(spawn)));
+    s.world_spawn([8.0, 70.0, 8.0], TellSpawn::Nobody);
+    assert_eq!(s.client.told(), (0, None));
+    assert_eq!(s.target(), (0, [7.0, 70.0, 7.0]));
+    // The next world change tells it.
+    s.server
+        .run_console_command("execute in minecraft:the_nether run tp Lost 0 100 0");
+    s.step_until("travels", |server| server.holds_player(NETHER, UUID));
+    assert_eq!(s.target(), (0, [8.0, 70.0, 8.0]));
     s.server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

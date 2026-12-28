@@ -6,6 +6,8 @@ use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite};
 
 use super::*;
+use crate::server::backup::Began;
+use crate::server::world_convert::Converting;
 
 const AT: soulshale_abi::BlockPos = soulshale_abi::BlockPos { x: 8, y: 80, z: 8 };
 const ANVIL: &str = "[storage]\nworld-format = \"anvil\"\n";
@@ -14,12 +16,15 @@ const ARENA: WorldCreator<'static> = WorldCreator {
     name: "arena",
     environment: environment::NORMAL,
     generator: "void",
+    generator_settings: "",
     seed: Some(7),
     structures: false,
     bonus_chest: false,
     dimension_type: "",
     spawn: None,
     base: "",
+    replaces: None,
+    only_new: false,
 };
 
 fn stone() -> u32 {
@@ -79,7 +84,7 @@ fn anvil_files(dir: &Path) -> usize {
         .sum()
 }
 
-/// The world is converted while the others tick; a backup does not start meanwhile, and a
+/// The world is converted while the others tick; a backup starts when that is done, and a
 /// plugin that opens the world waits for it. The originals are kept.
 #[test]
 fn worlds_convert_off_the_server_thread() {
@@ -91,7 +96,15 @@ fn worlds_convert_off_the_server_thread() {
         let arena = server.open_world_in_background(&spec, false).unwrap();
         assert!(!server.global.world.dimensions.is_loaded(arena));
         assert_eq!(server.converting.len(), 1);
-        assert!(!server.start_backup(None), "files change their place");
+        assert_eq!(server.start_backup(None), Ok(Began::Waits));
+        // However long the conversion takes. One that no thread has begun leaves the files alone.
+        let end = Instant::now() + WAIT;
+        while !server.converting.values().all(Converting::moving) && Instant::now() < end {
+            std::thread::yield_now();
+        }
+        server.waiting_backup.as_mut().unwrap().until = Instant::now();
+        let backups = || soulshale_storage::backup::list(&dir.join("backups"), "world");
+        assert!(backups().is_empty(), "files change their place");
         let index = u32::from(arena.0);
         if waits {
             let mut worlds = lent::LentWorlds::new(&mut server);
@@ -112,6 +125,13 @@ fn worlds_convert_off_the_server_thread() {
         }
         assert_eq!(server.preparations.counts(), (0, 0));
         assert!(server.converting.is_empty() && server.preparing.is_empty());
+        while server.backup_running() && Instant::now() < end {
+            server.step_once();
+        }
+        let copy = dir.join("copy");
+        soulshale_storage::backup::restore(&backups()[0].path, &copy, false).unwrap();
+        let copied = copy.join(region.strip_prefix(&dir).unwrap());
+        assert!(!copied.exists() && copied.with_extension("swr").is_file());
         server.shutdown();
         let _ = fs::remove_dir_all(&dir);
     }
@@ -168,6 +188,12 @@ impl Plugin for Listener {
         })?;
         load.on::<event::WorldUnloadFailed>().handle(|_, _, e| {
             let told = ("unload", e.dimension().to_owned(), e.reason().to_owned());
+            TOLD.lock().unwrap().push(told);
+            Ok(())
+        })?;
+        load.on::<event::ServerBackupFinish>().handle(|_, _, e| {
+            assert_eq!(e.ok(), e.reason().is_empty());
+            let told = ("backup", e.path().to_owned(), e.reason().to_owned());
             TOLD.lock().unwrap().push(told);
             Ok(())
         })?;
@@ -237,6 +263,41 @@ fn plugins_learn_why_worlds_do_not_load_or_unload() {
     let again = open_in(&services, "arena", 0, environment::NORMAL).unwrap();
     assert_eq!(again.index, arena.index);
     server.step_until_loaded(WorldId(u16::try_from(again.index).unwrap()));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plugins_learn_why_a_backup_failed() {
+    if !own_process::is_own(module_path!(), "plugins_learn_why_a_backup_failed") {
+        return;
+    }
+    let (dir, mut server) = start("failed-backups", "backup.directory = \"copies\"\n");
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"listener\"\nname = \"listener\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"listener\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    host.enable_linked("listener", &mut lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    let mut backup = || {
+        assert!(server.start_backup(None).is_ok());
+        let end = Instant::now() + WAIT;
+        while (TOLD.lock().unwrap().is_empty() || server.backup_running()) && Instant::now() < end {
+            server.step_once();
+        }
+        let told = std::mem::take(&mut *TOLD.lock().unwrap());
+        assert_eq!(told.len(), 1, "{told:?}");
+        told.into_iter().next().unwrap()
+    };
+
+    // A file is where the backup folder belongs.
+    fs::write(dir.join("copies"), "").unwrap();
+    let (_, path, reason) = backup();
+    assert_eq!(path, "");
+    assert!(reason.contains("os error"), "{reason}");
+    fs::remove_file(dir.join("copies")).unwrap();
+    let (_, path, reason) = backup();
+    assert!(path.contains("copies"), "{path}");
+    assert_eq!(reason, "");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

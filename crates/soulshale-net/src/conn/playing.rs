@@ -147,7 +147,13 @@ impl Conn {
                 ServerboundPlay::CustomPayload(p)
                     if p.channel.as_str() == soulshale_protocol::packets::common::MOD_LIST =>
                 {
-                    self.details.append_mods(&p.data.0)?;
+                    if let Err(e) = self.details.append_mods(&p.data.0) {
+                        // Paper's reason; without a plugin that listens, Vanilla's.
+                        let reason = Component::text("Invalid custom payload payload!");
+                        if !self.game_kicks(&reason, crate::KickCause::InvalidPayload) {
+                            return Err(e.into());
+                        }
+                    }
                 }
                 packet => {
                     // Resource pack statuses are answered here; the world still gets them

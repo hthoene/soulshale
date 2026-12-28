@@ -59,13 +59,18 @@ fn invalid(path: &Path, what: &str) -> io::Error {
     )
 }
 
-/// Encodes a batch.
-fn encode(entries: &[Entry]) -> Vec<u8> {
+/// Bytes of the batch file of `entries`.
+pub(crate) fn batch_len(entries: &[Entry]) -> usize {
     let size = entries
         .iter()
         .map(|e| ENTRY_HEAD.saturating_add(e.bytes.len()))
         .sum::<usize>();
-    let mut out = Vec::with_capacity(size.saturating_add(MAGIC.len()).saturating_add(16));
+    size.saturating_add(MAGIC.len()).saturating_add(16)
+}
+
+/// Encodes a batch.
+fn encode(entries: &[Entry]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(batch_len(entries));
     out.extend_from_slice(MAGIC);
     for e in entries {
         out.push(e.stream as u8);
@@ -198,7 +203,14 @@ impl RunDir {
             };
             let path = parent.join(id);
             match fs::create_dir(&path) {
-                Ok(()) => return Ok(RunDir { path }),
+                Ok(()) => {
+                    // What it keeps is removed from the world: a power cut must not take it.
+                    crate::files::sync_directory(&path)?;
+                    for folder in [&path, &parent, root] {
+                        crate::files::sync_parent(folder)?;
+                    }
+                    return Ok(RunDir { path });
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
             }
@@ -234,6 +246,27 @@ impl RunDir {
             Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(true),
             Err(e) => Err(e),
         }
+    }
+
+    /// Tells its `run.json` that its world has the key `dimension` now. A damaged one stays.
+    ///
+    /// # Errors
+    /// When the file cannot be read or written.
+    pub fn rename_dimension(&self, dimension: &str) -> io::Result<()> {
+        let mut meta = match self.read_meta() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let Some(name) = meta.get_mut("dimension") else {
+            return Ok(());
+        };
+        if name.as_str() == Some(dimension) {
+            return Ok(());
+        }
+        *name = dimension.into();
+        self.write_meta(&meta)?;
+        crate::files::sync_parent(&self.path.join(RUN_FILE))
     }
 
     /// Its id (the folder name).
@@ -351,7 +384,7 @@ impl RunDir {
 /// Removes the run folders of `dimension` that a crash left before their `run.json` was written:
 /// no list has them, so nobody else could. One that holds anything but the unfinished
 /// `run.json` stays.
-pub(crate) fn remove_unfinished(root: &Path, dimension: &str) {
+pub fn remove_unfinished(root: &Path, dimension: &str) {
     let Ok(entries) = fs::read_dir(dimension_dir(root, dimension)) else {
         return;
     };

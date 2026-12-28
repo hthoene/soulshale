@@ -347,6 +347,9 @@ pub fn nearest_structure_claiming(
                     if !x_edge && z != -radius && z != radius {
                         continue;
                     }
+                    if terrain.search_control().stopped() {
+                        return Err(StillSearching);
+                    }
                     let sector_x = cx.saturating_add(spacing.saturating_mul(x));
                     let sector_z = cz.saturating_add(spacing.saturating_mul(z));
                     let Some(chunk) = placement.potential_structure_chunk(seed, sector_x, sector_z)

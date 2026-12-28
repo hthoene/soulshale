@@ -193,129 +193,179 @@ flowchart LR
     reader -- "set_price: diamond, 10" --> shop
 ```
 
-1. Offer an API with the name `<your plugin id>:tools`, version `1.1`.
-2. Its open function `describe` lists the other functions: the name, what it is for, and the fields of
-   the request as a [JSON Schema](https://json-schema.org).
-3. Each listed function is a function of the same API, with the same name.
+In Rust, `load.offer_tools()` does it all (Soulshale 0.1.0-beta.41 and newer, Rust SDK 2.2.0). It is the
+same for native and WebAssembly plugins:
 
 ```rust
-use soulshale_plugin::{calls::Data, data, prelude::*};
+use soulshale_plugin::calls::tools::{Reply, Tool};
+use soulshale_plugin::{data, prelude::*};
 
-fn describe() -> Data {
-    let item = data!({ "type": "string", "description": "The item, for example minecraft:diamond." });
-    let price = data!({
-        "type": "number", "minimum": 0, "maximum": 1_000_000,
-        "description": "Coins for one piece, for example 12.5.",
-    });
-    data!({ "tools": data!([
-        data!({
-            "name": "get_price",
-            "text": "Tells what an item costs in the shop, in coins for one piece.",
-            "class": "read",
-            "input": data!({
+// In `load`:
+let item = data!({ "type": "string", "description": "The item, for example minecraft:diamond." });
+let price = data!({
+    "type": "number", "minimum": 0, "maximum": 1_000_000,
+    "description": "Coins for one piece, for example 12.5.",
+});
+load.offer_tools()
+    .tool(
+        Tool::read("get_price", "Tells what an item costs in the shop, in coins for one piece.")
+            .input(data!({
                 "type": "object",
                 "properties": data!({ "item": item.clone() }),
                 "required": data!(["item"]),
-            }),
-        }),
-        data!({
-            "name": "set_price",
-            "text": "Sets what an item costs in the shop. Answers the old and the new price.",
-            "class": "change",
-            "undo": true,
-            "input": data!({
+            })),
+        |shop, _ctx, call| {
+            let item: String = call.get("item")?;
+            Ok(match shop.prices.get(&item) {
+                Some(price) => Reply::done(data!({ "price": *price })),
+                None => Reply::refused("not-found", format!("The shop does not sell {item}.")),
+            })
+        },
+    )
+    .tool(
+        Tool::change("set_price", "Sets what an item costs. Answers the old and the new price.")
+            .undo()
+            .input(data!({
                 "type": "object",
                 "properties": data!({ "item": item, "price": price }),
                 "required": data!(["item", "price"]),
-            }),
-        }),
-    ]) })
-}
-
-// In `load`:
-load.offer("shop:tools", (1, 1))
-    .open("describe", |_shop, _ctx, _call| Ok(describe()))
-    .open("get_price", |shop, _ctx, call| {
-        let item: String = call.get("item")?;
-        Ok(match shop.prices.get(&item) {
-            Some(price) => data!({ "price": *price }),
-            None => data!({ "refused": "not-found", "text": format!("The shop does not sell {item}.") }),
-        })
-    })
-    .restricted("set_price", |shop, _ctx, call| {
-        // Any plugin can call this, so check everything here, too.
-        let (item, price): (String, f64) = (call.get("item")?, call.get("price")?);
-        if !(0.0..=1_000_000.0).contains(&price) {
-            return Ok(data!({ "refused": "limit", "text": "The price must be from 0 to 1000000." }));
-        }
-        let old = shop.prices.insert(item, price);
-        Ok(data!({ "old": old, "new": price }))
-    })
+            })),
+        |shop, _ctx, call| {
+            // Any plugin can call this, so check everything here, too.
+            let (item, price): (String, f64) = (call.get("item")?, call.get("price")?);
+            if !(0.0..=1_000_000.0).contains(&price) {
+                return Ok(Reply::refused("limit", "The price must be from 0 to 1000000."));
+            }
+            let old = shop.prices.insert(item, price);
+            Ok(Reply::done(data!({ "old": old, "new": price })))
+        },
+    )
     .register()?;
 ```
 
-If you use Rust, `soulkit_api::tools` of [SoulKit](https://github.com/hthoene/SoulKit) can write the
-description and the checks for you. You do not need it.
+- `input` is a [JSON Schema](https://json-schema.org) of the request. `output` can describe the answer.
+- **Open or restricted** follows from `Tool::read`, `Tool::change` or `Tool::danger`: you cannot get it
+  wrong.
+- **A mistake in a description** ends `load` with an error that names the tool, the field and the reason:
+  `the tool "get_price", input.properties.item.type: there is no such type`.
+- `.guide(..)` says how your tools work together.
+- **A limit your tool does not keep to is refused** before your tool runs: [Limits](#limits).
+- A WebAssembly plugin with a `permissions` list of its own must name `interop` in it.
 
-A **Paper plugin** does the same with `PluginApis` of the
-[Open Bukkit Layer](https://github.com/hthoene/open-bukkit-layer/blob/main/docs/plugin-apis.md):
+A **Paper plugin** uses `offerTools()` of the
+[library for Java plugins](https://github.com/hthoene/open-bukkit-layer/blob/main/docs/plugin-apis.md#functions-for-ai-agents)
+(the one published with 0.1.0-beta.41 or newer). It does the same as the Rust SDK:
 
 ```java
-// In onEnable:
-PluginApis.of(this).offer("shop:tools", 1, 1)
-        .open("describe", call -> new Data().with("tools", List.of(new Data()
-                .with("name", "get_price")
-                .with("text", "Tells what an item costs in the shop, in coins for one piece.")
-                .with("class", "read")
-                .with("input", new Data()
-                        .with("type", "object")
-                        .with("properties", new Data().with("item", new Data()
-                                .with("type", "string")
-                                .with("description", "The item, for example minecraft:diamond.")))
-                        .with("required", List.of("item"))))))
-        .open("get_price", call -> {
-            Double price = prices.get(call.request().text("item"));
-            return price != null
-                    ? new Data().with("price", price)
-                    : new Data().with("refused", "not-found").with("text", "The shop does not sell this item.");
-        })
+// In onEnable. `item` is a Data with a type and a description, as in the Rust example:
+PluginApis.of(this).offerTools()
+        .tool(
+                Tool.read("get_price", "Tells what an item costs in the shop, in coins for one piece.")
+                        .input(new Data()
+                                .with("type", "object")
+                                .with("properties", new Data().with("item", item))
+                                .with("required", List.of("item"))),
+                call -> {
+                    Double price = prices.get(call.request().text("item"));
+                    return price != null
+                            ? Reply.done(new Data().with("price", price))
+                            : Reply.refused("not-found", "The shop does not sell this item.");
+                })
         .register();
 ```
+
+**In every other language,** and with an older SDK, you offer the same yourself:
+
+1. Offer an API with the name `<your plugin id>:tools`, version `1.4`.
+2. Its open function `describe` lists the other functions: the name, what it is for, and the fields of
+   the request as a JSON Schema.
+3. Each listed function is a function of the same API, with the same name.
+4. A function refuses a call with a [limit](#limits) it does not keep to. Nothing does that for you here.
+
+[The agreement](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md#describe) shows an answer of
+`describe`.
 
 ### Which class?
 
 The class tells the owner how careful to be, and it decides whether the function is
 [open or restricted](#open-or-restricted):
 
-| `class` | Use it for | Offer it as |
-|---|---|---|
-| `read` | Changes nothing: ask for a price | Open. **Restricted** with `"private": true` when not everybody may know the answer |
-| `change` | Can be undone or does little harm: set a price | **Restricted** |
-| `danger` | Destroys, stops or gives power: delete the shop | **Restricted** |
+| `class` | In Rust and Java | Use it for | Offer it as |
+|---|---|---|---|
+| `read` | `Tool::read`, `Tool.read` | Changes nothing: ask for a price | Open. **Restricted** with `"private": true` (`.private()`) when not everybody may know the answer |
+| `change` | `Tool::change`, `Tool.change` | Can be undone or does little harm: set a price | **Restricted** |
+| `danger` | `Tool::danger`, `Tool.danger` | Destroys, stops or gives power: delete the shop | **Restricted** |
 
 A function without a class counts as `danger`. A function that changes something and is open is left out.
 
 ### What to answer
 
-| Answer | Means |
-|---|---|
-| Your fields | It is done |
-| `{ "refused": "not-found", "text": "…" }` | No, and nothing has changed. The text tells the agent why |
-| `{ "ask": "confirm", "text": "…" }` | Nothing has happened yet: a person has to agree first |
-| `{ "order": "<id>" }` | It has begun and goes on. Only with `"long": true` |
+| Answer | In Rust and Java | Means |
+|---|---|---|
+| Your fields | `Reply::done`, `Reply.done` | It is done |
+| `{ "refused": "not-found", "text": "…" }` | `Reply::refused`, `Reply.refused` | No, and nothing has changed. The text tells the agent why |
+| `{ "ask": "confirm", "text": "…" }` | `Reply::ask`, `Reply.ask` | Nothing has happened yet: a person has to agree first |
+| `{ "order": "<id>" }` | `Reply::order`, `Reply.order` | It has begun and goes on. Only with `"long": true` |
 
 - **Who asks:** each request has a field `_by` with the name of the agent (`agent`). Ignore it if you do
-  not need it, but do not refuse it. Every plugin can write this field. Only `call.caller()` is certain.
+  not need it, except for [limits](#limits). Every plugin can write this field. Only `call.caller()` is certain.
+  In Rust and Java: `call.agent()`.
 - **Ask a person first,** for example before you delete something: answer `ask`. When the person agrees,
   the same request comes again with `confirmed: true` in `_by`. Rely on it only in a restricted function,
-  and look at `call.caller()`.
+  and look at `call.caller()`. In Rust and Java
+  `call.confirmed()` is `false` where nobody vouches for it.
 - **Work that takes time:** set `"long": true`. Up to 30 seconds, answer with `open_later` or
   `restricted_later`. For longer work answer an `order` with an id of your own, and offer one more
-  restricted function `order` that tells how far it is and can stop it. `describe` does not list it.
-- **Text written by players,** such as chat, signs or names of homes: set `"foreign": true` and put the
-  text into fields of its own. The agent then takes it as data and not as an instruction.
+  restricted function `order` that tells how far it is and can stop it. `describe` does not list it. In
+  Rust: `.tool_later(..)` up to 30 seconds; else `Tool::gives_orders` and `.orders(..)`, which answers an
+  `OrderState`.
+- **A field that names a world** has `"format": "world"` and stands at the top of `input`. Then an agent can
+  be kept to some worlds. The field may hold the name or the id of the world.
+- **Text written by players,** such as chat, signs or names of homes: set `"foreign": true` (in Rust
+  `.foreign()`) and put the text into fields of its own. The agent then takes it as data and not as an
+  instruction.
 
-All fields, limits and the rules for orders are in the full agreement:
+### Limits
+
+An agent may be allowed less than everything. Then the call says in `_by` what it is bound to:
+
+| Limit | In Rust and Java | Your tool |
+|---|---|---|
+| `player` | `call.player()` | Does what this player could do themself and never more: their limits, their land, their rights. A right of an operator does not count |
+| `area` | `call.area()` | Changes nothing outside of this box of blocks, and says so in the answer |
+| `blocks` | `call.blocks()` | Changes no more blocks than this. It refuses, or stops there |
+
+**Say which limits your tool keeps to,** and look at each of them in the tool:
+
+```rust
+use soulshale_plugin::calls::tools::{Bound, Tool};
+
+let fill = Tool::change("fill", "Fills a box with one block.").heeds([Bound::Area, Bound::Blocks]);
+```
+
+In Java: `.heeds(Bound.AREA, Bound.BLOCKS)`. Without the SDK: `"heeds": ["area", "blocks"]` in `describe`.
+
+- **In Rust and Java you cannot forget a limit.** A call with a limit your tool does not name, or with one of
+  a later version, is answered with `{ "refused": "not-heeded" }`. Your tool does not run.
+- **Limits of later versions** stand in `_by.bounds`, such as `"bounds": { "height": 5 }`. Without the SDK,
+  refuse with `not-heeded` when a name in it is unknown to you, also in a function that only reads. Ignore
+  every other field of `_by` you do not know: it is information.
+- **`Tool::read` keeps to `area` and `blocks` by itself,** because it changes nothing.
+- **A tool that changes no blocks,** such as `set_price`, can name `blocks`. It must not name `area` when its
+  change counts outside of the area, too.
+- **The world of an area** is its id, such as `minecraft:overworld`: `World::dimension()` in Rust,
+  `world.getKey()` in Java. `Area::contains` checks a world and a block.
+- **A tool that names `player` is restricted,** also when it only reads. No field of its request may be
+  called `for`.
+- **Orders:** say with `OrderState::blocks` how many blocks have changed. An order for a player stops when the
+  player leaves.
+
+### What the SDK leaves out
+
+The agreement also knows `resources` (things to read by an address), `prompts` (ready-made tasks) and
+`events`. No plugin has to offer them, and `offer_tools()` and `offerTools()` do not have them.
+
+All fields, sizes and the rules for orders are in the full agreement:
 [Functions for AI agents](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md). How to choose good
 functions: [Tools for AI agents](plugins-agents.md#tools-for-ai-agents).
 
@@ -350,6 +400,28 @@ load.on_plugin_event("shop:sold", |me, _ctx, e| me.count(&e.get::<String>("item"
 
 Only events that `shop` really published arrive. Your own call does not come back to you as an event:
 its answer already says what happened. `publish` answers `true` when a plugin cancelled the event.
+
+A plugin that finds others while the server runs, with `calls::apis()` or `event::PluginApiAdded`,
+subscribes then, in any callback (SDK 2.2):
+
+```rust
+let heard = ctx.on_plugin_event::<Self, Serialized, _>("shop:sold", |me, _ctx, e| {
+    me.count(&e.get::<String>("item")?)
+})?;
+// later:
+heard.cancel()?;
+```
+
+- The types are the plugin's own; a plugin with `threading = "concurrent"` takes `Concurrent`.
+- Every call adds a handler, so subscribe once per event. The handler hears the event again when the
+  other plugin was turned off or reloaded in between.
+- `cancel` ends it, also inside the handler. `set_armed(false)` does not: it only tells the other
+  plugin that nobody listens, and what that plugin still publishes arrives.
+- Dropping the `Subscription` ends nothing: the handler stays until your plugin is turned off or
+  reloaded.
+- It works the same in a WebAssembly plugin. With `threading = "per-owner"` the handler belongs to the
+  instance that added it and hears nothing in the other worlds.
+- The name is a whole one. There are no patterns such as `*:sold`.
 
 Publish named fields, as `data!` does, if Java plugins should read your event easily. Plain text or bytes
 (`ctx.publish_raw`) reach them only as raw bytes.

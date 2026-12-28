@@ -817,7 +817,7 @@ fn frame_change_event(
         player: uuid(player),
         entity: uuid(id),
         cause: action,
-        item: crate::hooks::item_snbt(item),
+        item: crate::hooks::event_item(item),
         ..crate::hooks::Event::new(kind)
     };
     let world = crate::hooks::HookWorld {
@@ -833,11 +833,8 @@ fn frame_change_event(
     if action == crate::hooks::codes::item_frame_action::ROTATE {
         return Some(item.clone());
     }
-    let out = ev.item_out.as_deref().and_then(crate::hooks::parse_items);
-    Some(match out {
-        Some(mut list) => list.pop().map_or(ItemStack::EMPTY, |s| s.with_count(1)),
-        None => item.clone(),
-    })
+    let out = ev.new_item();
+    Some(out.map_or_else(|| item.clone(), |s| s.with_count(1)))
 }
 
 /// `ItemFrame.interact`: puts the held item in, or turns the framed item.

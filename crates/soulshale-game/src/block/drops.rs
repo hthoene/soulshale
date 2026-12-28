@@ -76,7 +76,7 @@ pub fn drop_resources_by(
                         ],
                         ..crate::hooks::Place::default()
                     },
-                    item: crate::hooks::items_snbt(&stacks),
+                    item: crate::hooks::event_items(&stacks),
                     ..base
                 }
             })
@@ -367,7 +367,7 @@ impl BreakDrops {
             pos,
             state: Some(state),
             text: std::mem::take(&mut self.snapshot),
-            item: crate::hooks::items_snbt(stacks),
+            item: crate::hooks::event_items(stacks),
             value: i64::from(experience),
             entities: self.made.iter().map(uuid).collect(),
             ..crate::hooks::Event::new(crate::hooks::EventKind::BlockDrop)

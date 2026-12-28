@@ -105,6 +105,7 @@ pub(super) fn die_start(
     entity: &EntityMut<'_>,
     player: &PlayerData,
     env: &Env<'_>,
+    source: &DamageSource,
     loud: bool,
 ) -> crate::hooks::Death {
     let uuid = entity.as_ref().uuid();
@@ -153,6 +154,7 @@ pub(super) fn die_start(
             plays: loud && !(asked && player.survival.silent),
         },
         revive_health: f64::from(player.survival.max_health()),
+        origin: source.event_origin,
     }
 }
 
@@ -282,7 +284,7 @@ pub(super) fn die_drops(
                 entity: uuid,
                 entity_type: soulshale_data::entity::ids::PLAYER.name().to_owned(),
                 key: env.types.get(source.kind).id.clone(),
-                item: crate::hooks::items_snbt(&drops),
+                item: crate::hooks::event_items(&drops),
                 value: i64::from(amount),
                 to: crate::hooks::Place::at(pos),
                 ..crate::hooks::Event::new(crate::hooks::EventKind::EntityDrops)

@@ -3,13 +3,17 @@
 //! lists. Everything here works from any thread; reading saved data reads files on the
 //! calling thread, so do it off the game ([`scheduler::run_async`](crate::scheduler::run_async)).
 
+use soulshale_abi::Uuid;
 use soulshale_abi::players::KnownPlayer;
-use soulshale_abi::server::{AccessEntry, access_list};
-use soulshale_abi::{self as abi, Uuid};
+use soulshale_abi::server::access_list;
 
+use crate::ctx::Ctx;
 use crate::error::{ErrorCode, Result};
 use crate::player::Player;
 use crate::raw;
+use crate::server::{self, Ban};
+
+mod lookup;
 
 /// When a player played, in milliseconds since the Unix epoch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,9 +96,9 @@ impl OfflinePlayer {
 
     /// Its profile completed (`soulshale.players` `lookup_profile` by UUID): the session
     /// server's JSON object `{"id", "name", "properties"}`. With
-    /// [`profile_flag::TEXTURES`](abi::players::profile_flag::TEXTURES) it carries the skin.
+    /// [`profile_flag::TEXTURES`](soulshale_abi::players::profile_flag::TEXTURES) it carries the skin.
     /// Waits for Mojang's services: call it from a background task or an own thread, or pass
-    /// [`profile_flag::CACHED`](abi::players::profile_flag::CACHED).
+    /// [`profile_flag::CACHED`](soulshale_abi::players::profile_flag::CACHED).
     pub fn profile(&self, flags: u32) -> Result<String> {
         raw::players::lookup_profile("", self.uuid, flags)
     }
@@ -103,6 +107,33 @@ impl OfflinePlayer {
     /// online mode the account service resolves a name the server does not know.
     pub fn lookup(name: &str, flags: u32) -> Result<String> {
         raw::players::lookup_profile(name, Uuid::from_u128(0), flags)
+    }
+
+    /// [`OfflinePlayer::profile`] that does not wait, from any place: `done` gets the profile on the
+    /// global owner, once, unless this plugin or the server stops before. WebAssembly plugins use
+    /// this one: while they wait for `profile`, the server can have to wait for them.
+    ///
+    /// # Errors
+    /// [`ErrorCode::Limit`] while 32 lookups of the plugin have not ended, and for unknown flags.
+    /// `done` does not run then; what else goes wrong it gets as its result.
+    pub fn begin_profile(
+        &self,
+        flags: u32,
+        done: impl FnOnce(&Ctx<'_>, Result<String>) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        lookup::begin("", self.uuid, flags, Box::new(done))
+    }
+
+    /// [`OfflinePlayer::lookup`] that does not wait, as [`OfflinePlayer::begin_profile`].
+    ///
+    /// # Errors
+    /// As [`OfflinePlayer::begin_profile`], and for a name no player can have.
+    pub fn begin_lookup(
+        name: &str,
+        flags: u32,
+        done: impl FnOnce(&Ctx<'_>, Result<String>) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        lookup::begin(name, Uuid::from_u128(0), flags, Box::new(done))
     }
 
     /// The online player, if it is online.
@@ -127,7 +158,8 @@ impl OfflinePlayer {
             .map(|(_, n)| n))
     }
 
-    /// When it played; `None` for a player that never played.
+    /// When it played; `None` for a player that never played. Saved data that is there and cannot
+    /// be read (damaged) is an error, never `None`.
     pub fn play_times(self) -> Result<Option<PlayTimes>> {
         Ok(
             not_found_none(raw::players::play_times(self.uuid))?.map(|t| PlayTimes {
@@ -147,7 +179,8 @@ impl OfflinePlayer {
 
     /// Its saved data (`players/data/<uuid>.dat`) as uncompressed NBT with a named root
     /// compound, in this version's format; for an online player the last save. `None` for
-    /// none. The save may still be on its way to the file: whether it survives a kill of the
+    /// none; data that is there and cannot be read (damaged) is an error
+    /// ([`ErrorCode::Other`](crate::ErrorCode::Other)), never `None`. The save may still be on its way to the file: whether it survives a kill of the
     /// server tells [`OfflinePlayer::data_on_disk`].
     pub fn saved_data(self) -> Result<Option<Vec<u8>>> {
         not_found_none(raw::players::saved_data(self.uuid))
@@ -173,16 +206,7 @@ impl OfflinePlayer {
     }
 
     fn set_on(self, list: u32, on: bool, reason: &str) -> Result<()> {
-        let name = self.name()?.unwrap_or_default();
-        let entry = AccessEntry {
-            size: abi::size_of::<AccessEntry>(),
-            list,
-            player: self.uuid,
-            name: abi::Str::new(&name),
-            reason: abi::Str::new(reason),
-        };
-        // SAFETY: every pointer in the record is borrowed for the call.
-        unsafe { raw::server::access_set(&entry, on) }
+        server::set_access(list, (self.uuid, ""), on, &Ban::new(reason))
     }
 
     /// Whether it is an operator.
@@ -195,7 +219,10 @@ impl OfflinePlayer {
         self.set_on(access_list::OPERATOR, op, "")
     }
 
-    /// Whether it is on the whitelist.
+    /// Whether the whitelist lets it in (`PlayerList.isWhiteListed`): also `true` for operators, and
+    /// for everybody while the whitelist is off, so it does not tell whether the whitelist is on
+    /// ([`server::whitelist_on`]) or who is on it ([`OfflinePlayer::whitelisted`]). For whether the
+    /// player could join, bans included: [`OfflinePlayer::may_join`].
     pub fn is_whitelisted(self) -> Result<bool> {
         self.on(access_list::WHITELIST)
     }
@@ -205,12 +232,22 @@ impl OfflinePlayer {
         self.set_on(access_list::WHITELIST, on, "")
     }
 
-    /// Whether it is banned.
+    /// Whether it is banned now; a ban that is over does not count.
     pub fn is_banned(self) -> Result<bool> {
         self.on(access_list::BAN)
     }
 
-    /// Bans it with a reason (empty: none). An online player stays until kicked.
+    /// Whether the server's lists let it join now, as the login decides it: it is not banned (a ban
+    /// that is over does not count, one of an operator does), and the whitelist is off, or it is on
+    /// it or an operator. Says nothing about what else can refuse a login: a ban of its IP address
+    /// ([`server::is_ip_banned`]), the player limit, maintenance and plugins.
+    pub fn may_join(self) -> Result<bool> {
+        Ok(!self.is_banned()? && self.is_whitelisted()?)
+    }
+
+    /// Bans it for good with a reason (empty: none). An online player is kicked. A ban with an
+    /// end or by somebody: [`server::ban`]; one that kicks nobody: `access_write` of
+    /// [`raw::server`].
     pub fn ban(self, reason: &str) -> Result<()> {
         self.set_on(access_list::BAN, true, reason)
     }

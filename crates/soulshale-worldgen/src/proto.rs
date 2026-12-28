@@ -21,6 +21,7 @@ use soulshale_nbt::Compound;
 use crate::structure::start::ChunkStarts;
 use crate::structure::{LongOpenHashSet, StructureId, StructureStart};
 
+mod plans;
 mod plugin_writes;
 mod retrogen;
 

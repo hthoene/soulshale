@@ -5,6 +5,7 @@
 //! one. A crash leaves the old or the new file, both complete; ops that arrive meanwhile wait
 //! and run on the new file.
 
+use soulshale_platform::disk_space::{DiskSpace, KEEP_FREE};
 use soulshale_platform::fs;
 use std::io;
 use std::path::Path;
@@ -73,7 +74,7 @@ impl StoreInner {
         let (region_file, outcome) = match result {
             Ok((region_file, before, after)) => {
                 // Everything the old file held is durable, in the new one or in it.
-                file.dirty = false;
+                file.synced(true);
                 (region_file, Ok((before, after)))
             }
             Err((region_file, e)) => (region_file, Err(e)),
@@ -103,6 +104,9 @@ impl StoreInner {
         outcome
     }
 }
+
+/// The unit of a region file: a record takes whole ones.
+const SECTOR: u64 = 4096;
 
 /// Rewrites the file at `path` with the records `held` (or the file on disk) holds. On an
 /// error the old file stays and is handed back open.
@@ -152,7 +156,13 @@ fn rewrite(
             Err(e) => Err((OpenFile::open(format, path, false).ok().flatten(), e)),
         };
     }
-    if let Err(e) = write_copy(format, &tmp, &records) {
+    // Beside the old file until it is complete.
+    let needed = records.iter().fold(2 * SECTOR, |sum, (_, _, bytes)| {
+        sum.saturating_add(bytes.len() as u64)
+            .saturating_add(SECTOR)
+    });
+    let room = DiskSpace::new(KEEP_FREE).take(path, needed);
+    if let Err(e) = room.and_then(|()| write_copy(format, &tmp, &records)) {
         let _ = fs::remove_file(&tmp);
         return Err((Some(old), e));
     }

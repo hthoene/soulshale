@@ -245,10 +245,19 @@ fn wrap_degrees(v: f32) -> f32 {
     }
 }
 
+/// Whose compasses point to a new world spawn at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TellSpawn {
+    /// The command: all, with own values per world those of the players there.
+    Everyone,
+    /// All but those a plugin gave a target.
+    KeepOwn,
+    /// None, as Paper's `World.setSpawnLocation`.
+    Nobody,
+}
+
 /// `MinecraftServer.setRespawnData`: `level.dat`, the server's command position, every world's
-/// spawn and the clients (`/setworldspawn`, plugins' `world_set_spawn`). A plugin
-/// (`by_plugin`) leaves the compass targets plugins chose for players: on Paper only the
-/// command tells the clients.
+/// spawn and, as `tell` says, the clients (`/setworldspawn`, plugins' `set_spawn`).
 pub fn set_respawn(
     global: &Parts<'_>,
     (frame, level): (&dyn crate::CommandFrame, Option<&Level>),
@@ -256,7 +265,7 @@ pub fn set_respawn(
     pos: BlockPos,
     yaw: f32,
     pitch: f32,
-    by_plugin: bool,
+    tell: TellSpawn,
 ) {
     let spawn = Spawn {
         dimension: dimension.to_owned(),
@@ -313,6 +322,10 @@ pub fn set_respawn(
         for index in global.world.dimensions.worlds().map(|w| w.0) {
             frame.run_in_world(WorldId(index), move |w| w.set_spawn(at, yaw));
         }
+        if tell == TellSpawn::Nobody {
+            return;
+        }
+        let keep_own = tell == TellSpawn::KeepOwn;
         let world = global.world.dimensions.world(dimension);
         if let Ok(dimension) = Identifier::new(dimension) {
             let target = CompassTarget {
@@ -323,7 +336,7 @@ pub fn set_respawn(
                 own: false,
             };
             // Paper's worlds have their own spawns: its command tells the players there.
-            let there = global.world.level.separate_values() && !by_plugin;
+            let there = global.world.level.separate_values() && !keep_own;
             global.roster.players.broadcast_spawn(
                 &SetDefaultSpawnPosition {
                     pos: GlobalPos { dimension, pos },
@@ -331,7 +344,7 @@ pub fn set_respawn(
                     pitch,
                 },
                 target,
-                by_plugin,
+                keep_own,
                 |w| !there || world == Some(w),
             );
         }
@@ -358,7 +371,7 @@ pub fn set_world_spawn(
         pos,
         yaw,
         pitch,
-        false,
+        TellSpawn::Everyone,
     );
     // Paper: also the world's own spawn (`World.getSpawnLocation`); its save keeps it.
     if global.world.level.separate_values() && source.world != WorldId(0) {
@@ -522,6 +535,7 @@ pub fn difficulty_set(
             extra: i64::from(previous.id()),
             flags: 1,
             player,
+            source: source.program_id().into(),
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::DifficultyChange)
         };
         source.frame.fire_event(source.world, level, &mut ev);
@@ -825,9 +839,8 @@ fn move_entity(env: &mut Env<'_>, target: &Target, pos: Vec3) -> Result<(), Comm
             soulshale_abi::events::teleport_cause::COMMAND,
         );
     }
-    let entities = &mut env.level.entities;
-    if let Some(mut entity) = entities.store.get_mut(id) {
-        entity.set_pos(pos);
+    if let Some(rot) = env.level.entities.store.get(id).map(|e| e.rot()) {
+        exec::teleport_entity(env.level, id, pos, rot.y_rot, rot.x_rot, 0, false);
     }
     Ok(())
 }

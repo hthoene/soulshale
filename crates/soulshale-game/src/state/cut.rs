@@ -243,6 +243,8 @@ impl<T: CutState + ?Sized> CutState for std::sync::Arc<T> {}
 impl<T: CutState, const N: usize> CutState for [T; N] {}
 impl CutState for soulshale_base::LegacyRandom {}
 impl CutState for soulshale_protocol::text::Component {}
+/// An item a particle shows is a picture, no stack.
+impl CutState for soulshale_protocol::packets::play::clientbound::Particle {}
 impl CutState for soulshale_item::effect::EffectInstance {}
 impl CutState for soulshale_item::effect::potion::PotionContents {}
 impl CutState for soulshale_item::effect::attribute::Modifiers {}

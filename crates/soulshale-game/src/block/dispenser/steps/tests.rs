@@ -24,7 +24,7 @@ fn with(mut stack: ItemStack, behavior: &serde_json::Value) -> ItemStack {
 }
 
 /// Handles `BLOCK_DISPENSE` with the function and keeps the items it saw.
-struct On(fn(&mut Event), Mutex<Vec<String>>);
+struct On(fn(&mut Event), Mutex<Vec<ItemStack>>);
 
 impl GameHooks for On {
     fn wants(&self, kind: EventKind) -> bool {
@@ -32,7 +32,7 @@ impl GameHooks for On {
     }
 
     fn event(&self, _: HookWorld<'_>, event: &mut Event) {
-        self.1.lock().unwrap().push(event.item.clone());
+        self.1.lock().unwrap().extend_from_slice(&event.item);
         (self.0)(event);
     }
 
@@ -110,8 +110,8 @@ fn a_handler_sees_the_component_and_doubles_nothing() {
     let nothing: fn(&mut Event) = |_| {};
     let cancel: fn(&mut Event) = |e| e.cancelled = true;
     let replace: fn(&mut Event) = |e| {
-        if e.item.contains("stone") {
-            e.item_out = Some("{id:\"minecraft:dirt\",count:1}".into());
+        if e.item[0].item == items::STONE.0 {
+            e.item_out = Some(vec![stack(items::DIRT, 1)]);
         }
     };
     for (handle, left, placed, dropped) in [
@@ -123,7 +123,7 @@ fn a_handler_sees_the_component_and_doubles_nothing() {
         let on = listen(&mut level, handle);
         fire(&mut level);
         let seen = on.1.lock().unwrap().clone();
-        assert!(seen[0].contains("dispense_behavior") && seen[0].contains("place_block"));
+        assert!(seen[0].same_item_same_components(&with(stack(items::STONE, 1), &place)));
         assert_eq!(contents(&level)[0].count, left);
         assert_eq!(level.block(TARGET).is(ids::STONE), placed);
         assert_eq!(items_on_ground(&level), dropped);

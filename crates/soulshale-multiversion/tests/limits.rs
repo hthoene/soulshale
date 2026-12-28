@@ -24,7 +24,7 @@ fn stack(item: &str, component: &str, value: &Value) -> ItemStack {
     ItemStack {
         item: soulshale_data::registry::ITEM.id(item).unwrap(),
         count: 1,
-        patch: Some(Box::new(patch)),
+        patch: Some(patch.into()),
     }
 }
 

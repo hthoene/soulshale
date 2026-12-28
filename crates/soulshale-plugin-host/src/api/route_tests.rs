@@ -24,7 +24,7 @@ use crate::{Handover, Plugin, PluginHost, ServerHost, WorldTask, entry};
 #[path = "route_generator_tests.rs"]
 mod generators;
 
-const WORLD: WorldHandle = WorldHandle {
+pub(crate) const WORLD: WorldHandle = WorldHandle {
     index: 1,
     generation: 1,
 };
@@ -99,6 +99,7 @@ macro_rules! no_functions_but_entity_reads {
         impl api::RecipesWrite for $t {}
         impl api::StructuresRead for $t {}
         impl api::StructuresWrite for $t {}
+        impl api::WorldgenRead for $t {}
         impl api::WorldsRead for $t {}
         impl api::WorldsWrite for $t {}
     };
@@ -161,6 +162,8 @@ pub(crate) struct Server {
     unloaded: AtomicBool,
     /// [`OTHER`] has a current handle too.
     two_worlds: bool,
+    /// Who waits for the changes of plugins taken ([`ServerHost::change_plugin`]).
+    pub(crate) changes: CheckedMutex<Vec<crate::ChangeReply>>,
 }
 
 impl Handover for Server {
@@ -270,6 +273,20 @@ impl ServerHost for Server {
         Ok(())
     }
 
+    /// Refuses a change of the plugin that asks itself.
+    fn change_plugin(
+        &self,
+        caller: &Caller<'_>,
+        change: crate::Change<'_>,
+        reply: crate::ChangeReply,
+    ) -> Result<()> {
+        if change == crate::Change::Off(caller.id()) {
+            return Err(Error::new(status::DENIED, "itself"));
+        }
+        self.changes.lock().expect("changes").push(reply);
+        Ok(())
+    }
+
     fn release_chunks(&self, _world: u32, tokens: Vec<u64>, _unload: bool) {
         self.released.lock().expect("released").extend(tokens);
     }
@@ -321,10 +338,12 @@ impl api::ServerGlobal for Server {}
 impl api::AiGlobal for Server {}
 impl api::EntitiesGlobal for Server {}
 impl api::StructuresGlobal for Server {}
+impl api::TranslationsGlobal for Server {}
+impl api::BackupsGlobal for Server {}
 impl api::TrimGlobal for Server {}
 
 /// A host with one plugin (a child entry: nothing to load) and the test server.
-fn host() -> (PluginHost, Arc<Plugin>, Arc<Server>) {
+pub(crate) fn host() -> (PluginHost, Arc<Plugin>, Arc<Server>) {
     host_with(Server::default())
 }
 
@@ -1225,76 +1244,6 @@ fn a_world_waiting_for_the_plugin_lock_hands_its_handler_to_the_holder() {
     assert_eq!(plugin.gate.lock_holder.load(Ordering::Relaxed), 0);
 }
 
-/// A plugin's own thread loads a chunk that was never generated: it waits for the chunk request
-/// without the world, which ticks on and is never lent meanwhile, until the world reports the
-/// chunk loaded.
-#[test]
-fn a_plugin_thread_waits_for_its_chunk_while_the_world_ticks_on() {
-    let (host, plugin, server) = host();
-    let ticks = AtomicU64::new(0);
-    let loaded = AtomicBool::new(false);
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            let mut asked_at = None;
-            while !loaded.load(Ordering::Acquire) {
-                let tick = ticks.fetch_add(1, Ordering::Relaxed);
-                let token = server
-                    .chunk_requests
-                    .lock()
-                    .expect("requests")
-                    .first()
-                    .copied();
-                if let Some(token) = token {
-                    // The chunk generates over a few ticks, then the world reports it.
-                    if tick >= *asked_at.get_or_insert(tick) + 5 {
-                        loaded.store(true, Ordering::Release);
-                        let done = [crate::ChunkRequestDone { token, held: false }];
-                        host.chunk_requests_done(&mut Lent { whole: true }, &done);
-                    }
-                }
-                soulshale_platform::thread::sleep(Duration::from_millis(1));
-            }
-        });
-        let before = ticks.load(Ordering::Relaxed);
-        crate::api::chunks::await_off_owner(crate::context::thread_ctx(&plugin), WORLD, 5, 7);
-        assert!(
-            loaded.load(Ordering::Acquire),
-            "the wait ended before the chunk loaded"
-        );
-        assert!(
-            ticks.load(Ordering::Relaxed) >= before + 5,
-            "the world stood"
-        );
-    });
-    assert_eq!(server.chunk_requests.lock().expect("requests").len(), 1);
-    assert!(
-        server.asked.lock().expect("asked").is_empty(),
-        "the world was lent"
-    );
-}
-
-/// The world unloads while a plugin's thread waits for its chunk: the wait ends, and the
-/// request's late end finds no waiter.
-#[test]
-fn a_chunk_wait_ends_when_its_world_unloads() {
-    let (host, plugin, server) = host();
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            while server.chunk_requests.lock().expect("requests").is_empty() {
-                soulshale_platform::thread::sleep(Duration::from_millis(1));
-            }
-            server.unloaded.store(true, Ordering::Relaxed);
-        });
-        crate::api::chunks::await_off_owner(crate::context::thread_ctx(&plugin), WORLD, 5, 7);
-    });
-    let token = server.chunk_requests.lock().expect("requests")[0];
-    host.chunk_requests_done(
-        &mut Lent { whole: true },
-        &[crate::ChunkRequestDone { token, held: false }],
-    );
-    assert!(server.asked.lock().expect("asked").is_empty());
-}
-
 /// A read a world answers from what it publishes (a biome search on its generator) is made
 /// there without asking the owner; one it does not answer there goes to the owner.
 #[test]
@@ -1410,6 +1359,10 @@ mod event_worlds_tests;
 
 #[path = "route_tests/chunk_holds.rs"]
 mod chunk_holds;
+#[path = "route_tests/chunk_waits.rs"]
+mod chunk_waits;
+#[path = "route_tests/edits_tests.rs"]
+mod edits;
 
 #[path = "route_tests/tick_time_left.rs"]
 mod tick_time_left;

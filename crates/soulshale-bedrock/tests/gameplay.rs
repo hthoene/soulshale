@@ -481,6 +481,27 @@ fn varint(body: &[u8]) -> u64 {
     value
 }
 
+/// The zigzag `VarInt` at the start of `body`. The top flag (eating) makes a flags word negative.
+fn zigzag(body: &[u8]) -> i64 {
+    let value = varint(body);
+    (value >> 1).cast_signed() ^ -(value & 1).cast_signed()
+}
+
+/// Whether the entity data in `body` shows a mob sitting; `None` without flags.
+fn sits(body: &[u8]) -> Option<bool> {
+    let at = body.windows(3).position(|w| w == [0, 7, 7])?;
+    Some(zigzag(&body[at + 3..]) & (1 << 24) != 0)
+}
+
+/// Camels also graze while they sit.
+#[test]
+fn an_eating_mob_sits() {
+    let eating = [
+        3, 0, 7, 7, 255, 255, 255, 239, 255, 253, 255, 252, 255, 1, 16, 7, 7, 64,
+    ];
+    assert_eq!(sits(&eating), Some(true));
+}
+
 /// Waits for a `set_actor_data` that `f` accepts. The client plays the sounds of a mob's
 /// animations itself: none of `sounds` may arrive meanwhile. It stands still and sends its input
 /// like a real client: the server shows entities to players that move.
@@ -554,8 +575,7 @@ async fn pose(c: &mut (Client, [f32; 3]), what: &str, pose: i64) -> u64 {
     watch(c, what, &sounds, |body| {
         // `FLAGS_TWO` (key 92) of type long (7, written twice): a zigzag VarInt.
         let at = body.windows(3).position(|w| w == [92, 7, 7])?;
-        let zigzag = varint(&body[at + 3..]);
-        let flags = (zigzag >> 1).cast_signed() ^ -(zigzag & 1).cast_signed();
+        let flags = zigzag(&body[at + 3..]);
         (flags & (ROARING | EMERGING | SNIFFING | DIGGING) == pose).then(|| varint(body))
     })
     .await
@@ -711,10 +731,6 @@ fn a_camel_sits() {
         .enable_all()
         .build()
         .unwrap();
-    let sits = |body: &[u8]| {
-        let at = body.windows(3).position(|w| w == [0, 7, 7])?;
-        Some((varint(&body[at + 3..]) >> 1) & (1 << 24) != 0)
-    };
     runtime.block_on(async {
         let mut c = join(bedrock_addr, "2535400000000011", "Watcher").await;
         let pose = |tick: i32| {
@@ -757,7 +773,7 @@ fn look(body: &[u8]) -> (Option<f32>, Option<u64>, bool) {
         body.get(at + 3..)
     };
     let scale = entry([38, 3, 3]).and_then(|b| b.first_chunk::<4>());
-    let flags = entry([0, 7, 7]).map_or(0, varint) >> 1;
+    let flags = entry([0, 7, 7]).map_or(0, zigzag);
     (
         scale.map(|b| f32::from_le_bytes(*b)),
         entry([2, 2, 2]).map(|b| varint(b) >> 1),
@@ -918,7 +934,7 @@ fn a_held_button_is_one_use() {
             if p == id::SET_ACTOR_DATA
                 && let Some(at) = body.windows(3).position(|w| w == [92, 7, 7])
             {
-                let flags = varint(&body[at + 3..]) >> 1;
+                let flags = zigzag(&body[at + 3..]);
                 assert_eq!(flags & (1 << (72 - 64)), 0, "the shield stays raised");
             }
         }
@@ -933,8 +949,7 @@ async fn fuse(c: &mut (Client, [f32; 3]), what: &str) -> i64 {
     watch(c, what, &["random.fuse"], |body| {
         // Key 55 of type int (2, written twice): a zigzag `VarInt`.
         let at = body.windows(3).position(|w| w == [55, 2, 2])?;
-        let zigzag = varint(&body[at + 3..]);
-        Some((zigzag >> 1).cast_signed() ^ -(zigzag & 1).cast_signed())
+        Some(zigzag(&body[at + 3..]))
     })
     .await
 }

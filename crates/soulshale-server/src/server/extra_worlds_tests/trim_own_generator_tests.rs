@@ -14,7 +14,7 @@ use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite};
 use soulshale_storage::level_dat::GeneratorRecord;
 use soulshale_storage::trim::trash::RunDir;
 
-use super::chosen_chunks::aside;
+use super::chosen_chunks::{aside, let_go};
 use super::travel::on;
 use super::*;
 
@@ -82,10 +82,7 @@ fn choose(
     plugin: &'static str,
     run: &str,
 ) -> std::result::Result<(u64, u32), i32> {
-    // The ticket of a load right before keeps its chunk for two ticks.
-    for _ in 0..2 {
-        server.step_once();
-    }
+    let_go(server, world, &[CHOSEN]);
     let run = run.to_owned();
     aside(server, move |trim| {
         let mut results = [u32::MAX];
@@ -181,6 +178,7 @@ fn a_plugin_removes_chosen_chunks_of_its_own_generator() {
         let record = GeneratorRecord {
             generator: other.to_owned(),
             engine: own.engine.clone(),
+            replaced: String::new(),
         };
         dims.set_generator(lands, &record);
         assert_eq!(create(&mut server, PLOTS).map(drop), REFUSED, "{other}");

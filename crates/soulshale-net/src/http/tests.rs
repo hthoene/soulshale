@@ -23,6 +23,7 @@ struct Recorder {
     close: bool,
     plugins: OnceLock<Weak<HttpPlugins>>,
     seen: Mutex<Vec<(String, Vec<u8>)>>,
+    tls: Mutex<Vec<bool>>,
 }
 
 impl Recorder {
@@ -33,11 +34,22 @@ impl Recorder {
             .clone()
     }
 
-    fn note(&self, what: &str, data: &[u8]) {
+    fn tls_flags(&self) -> Vec<bool> {
+        self.tls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn note(&self, what: &str, data: &[u8], tls: bool) {
         self.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((what.to_owned(), data.to_vec()));
+        self.tls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(tls);
     }
 }
 
@@ -47,10 +59,11 @@ impl HttpHandlers for Recorder {
         connection: u64,
         _address: SocketAddr,
         head: &[u8],
+        tls: bool,
         ask: &mut dyn FnMut(u32),
     ) -> Option<HttpTaker> {
         ask(PLUGIN);
-        self.note("Request", head);
+        self.note("Request", head, tls);
         let plugins = self.plugins.get().and_then(Weak::upgrade).expect("plugins");
         if self.answer {
             assert_eq!(plugins.write(PLUGIN, connection, ANSWER), Ok(()));
@@ -71,8 +84,9 @@ impl HttpHandlers for Recorder {
         _connection: u64,
         _address: SocketAddr,
         data: &[u8],
+        tls: bool,
     ) {
-        self.note(&format!("{event:?}"), data);
+        self.note(&format!("{event:?}"), data, tls);
     }
 }
 
@@ -82,7 +96,7 @@ fn start(
     nethernet: Option<HttpSender>,
 ) -> (Network, Arc<HttpPlugins>) {
     let plugins = Arc::new(HttpPlugins::default());
-    let network = start_with(recorder, &plugins, nethernet, 1024);
+    let network = start_with_tls(recorder, &plugins, nethernet, None, 1024);
     plugins.set_wanted(wanted);
     (network, plugins)
 }
@@ -94,12 +108,24 @@ fn start_with(
     nethernet: Option<HttpSender>,
     max: usize,
 ) -> Network {
+    start_with_tls(recorder, plugins, nethernet, None, max)
+}
+
+/// Starts a network of `max` Java connections with `plugins` and optional TLS termination.
+fn start_with_tls(
+    recorder: &Arc<Recorder>,
+    plugins: &Arc<HttpPlugins>,
+    nethernet: Option<HttpSender>,
+    http_tls: Option<super::tls::HttpTls>,
+    max: usize,
+) -> Network {
     let _ = recorder.plugins.set(Arc::downgrade(plugins));
     plugins.install(Arc::<Recorder>::clone(recorder));
     plugins.set_wanted(true);
     let config = NetConfig {
         bind: ([127, 0, 0, 1], 0).into(),
         http: nethernet,
+        http_tls: http_tls.into(),
         http_plugins: Some(Arc::clone(plugins)),
         max_connections: max,
         status_timeout: Duration::from_millis(500),
@@ -177,6 +203,7 @@ fn a_taken_request_is_answered() {
             ("Closed".to_owned(), Vec::new()),
         ]
     );
+    assert_eq!(recorder.tls_flags(), [false, false, false]);
     assert_eq!(plugins.open(), 0);
     network.shutdown();
 }
@@ -407,3 +434,5 @@ fn wait_for(recorder: &Recorder, n: usize) -> Vec<(String, Vec<u8>)> {
     }
     recorder.seen()
 }
+
+mod tls;

@@ -24,10 +24,11 @@ rules! {
             /// Dimensions tick in parallel, each on its own thread (decision D2). Cross-dimension
             /// effects then apply at the end of the tick instead of immediately: an entity
             /// entering a portal from the overworld arrives one tick later, `execute in` other
-            /// dimensions runs at the end of the tick, and so does a line of a function for its
-            /// targets in other dimensions (`execute as @a at @s`). A following line that reads
-            /// such a target at once still sees its old state. `false` (the `vanilla` profile)
-            /// ticks the dimensions one after another in Vanilla's exact order.
+            /// dimensions runs at the end of the tick. Tick functions, load functions and
+            /// scheduled functions of data packs are not affected: they run before the dimensions
+            /// tick and reach every dimension at once, line by line, as in Vanilla. What functions
+            /// that a command block, a player, an advancement or a plugin starts leave out is under
+            /// "Commands and other dimensions". `false` (the `vanilla` profile) ticks the dimensions one after another in Vanilla's exact order.
             parallel_dimensions: bool = "parallel-dimensions", Performance, restart = true,
                 vanilla = false, balanced = true, spigot = true, performance = true;
         }
@@ -613,7 +614,9 @@ rules! {
             /// by tick. When the first player joins, every dimension is saved and its chunks are
             /// copied (each dimension's tick waits for its copy); then every tick the players'
             /// serverbound play packets and their changes of dimension are written, until the
-            /// last player has left. Chat,
+            /// last player has left. The recording ends by itself before less than 256 MiB of the
+            /// disk are free, what it has so far can be replayed, and the next one starts once
+            /// 1 GiB is free. Chat,
             /// commands other than the game commands of game masters, signs, books and plugin
             /// messages are left out, and players get anonymous ids instead of their names,
             /// addresses and UUIDs. Where a command of the console, RCON or the server, an own
@@ -657,6 +660,14 @@ rules! {
             /// chunk packet compressed at a slower level is kept and serves every player.
             compression_level: AutoOr<u8> = "compression-level", Performance, range = [1, 12],
                 restart = true, vanilla = AutoOr::Auto;
+            /// PEM file with the certificate chain (certbot's `fullchain.pem`) for HTTPS on the game
+            /// port: plugins that answer web requests there then also answer encrypted ones.
+            /// Needs `tls-key` too; empty: no HTTPS. A relative path starts at the server folder.
+            /// `/soulshale reload config` reads both files again, for a renewed certificate.
+            tls_cert: String = "tls-cert", Setting, vanilla = String::new();
+            /// PEM file with the private key of `tls-cert` (certbot's `privkey.pem`), without a
+            /// password. Only the server's user should be able to read it.
+            tls_key: String = "tls-key", Setting, secret = true, vanilla = String::new();
         }
         /// Player info forwarding from a proxy in front of the server: Velocity "modern"
         /// forwarding (also used by `soulshale-proxy`) or `BungeeCord` "legacy" forwarding.
@@ -681,8 +692,9 @@ rules! {
             bungeeguard_tokens: Vec<String> = "bungeeguard-tokens", Setting, restart = true,
                 secret = true, vanilla = Vec::new();
             /// Addresses or networks (`"10.0.0.0/8"`) of proxies and NAT gateways: exempt from
-            /// the per-address connection limits. With `bungeecord`, forwarded data is then
-            /// only taken from them (with `velocity-secret` also set: from them or with a token).
+            /// the per-address connection limits, also those of Bedrock. With `bungeecord`,
+            /// forwarded data is then only taken from them (with `velocity-secret` also set:
+            /// from them or with a token).
             trusted_proxies: Vec<String> = "trusted-proxies", Setting, restart = true,
                 vanilla = Vec::new();
             /// Whether the proxy checks its players' accounts (its own `online-mode`), like

@@ -108,6 +108,7 @@ impl BoatData {
             in_lava: false,
             fire_ticks: 0,
             stuck: Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
             first_tick: true,
             steps: crate::state::motion::StepDistance::default(),
         }
@@ -460,11 +461,10 @@ pub fn tick_boat(
         };
         if e.flags().contains(EntityFlags::ON_GROUND) {
             let pos = e.pos();
-            let on = BlockPos::new(
-                floor(pos.x),
-                floor(pos.y - f64::from(0.2_f32)),
-                floor(pos.z),
-            );
+            let supporting = ents
+                .boat(id)
+                .map_or_else(Default::default, |b| b.supporting);
+            let on = supporting.on_pos(&level.view(), pos, 0.2);
             let block = level.block(on).block();
             if block == soulshale_data::block::ids::SLIME_BLOCK {
                 let v = e.velocity();
@@ -1044,16 +1044,25 @@ fn move_boat(
     } else {
         pos
     };
+    let dims = ents.store.get(id)?.dims();
+    let supporting = {
+        let b = ents.boat_mut(id)?;
+        b.supporting.check(
+            &level.view(),
+            landed,
+            &dims.bounding_box(new_pos),
+            new_pos,
+            Some(movement),
+            physics::SnowCollision::None,
+        );
+        b.supporting
+    };
     let mut bounced = None;
     if delta.y != movement.y {
         // The bounce of slime blocks, beds and shelf mushrooms below (`getBlockBounciness`
         // of a non-living entity) unless the fall is slower than the gravity of 0.04.
         let gravity = if no_gravity { 0.0 } else { 0.04 };
-        let effect_state = level.block(BlockPos::new(
-            soulshale_base::math::floor(new_pos.x),
-            soulshale_base::math::floor(new_pos.y - f64::from(0.2_f32)),
-            soulshale_base::math::floor(new_pos.z),
-        ));
+        let effect_state = level.block(supporting.on_pos(&level.view(), new_pos, 0.2));
         let restitution = if landed
             && -v.y > gravity
             && !crate::block::block_tags()
@@ -1074,6 +1083,14 @@ fn move_boat(
             v.y = (0.0 - v.y) * 0.0;
         }
     }
+    // `getBlockSpeedFactor` (soul sand, honey) slows the horizontal motion.
+    let factor = f64::from(crate::item_entity::block_speed_factor(
+        &level.view(),
+        new_pos,
+        supporting.pos,
+        0.500_001,
+    ));
+    v = v.multiply(factor, 1.0, factor);
     if let Some(mut e) = ents.store.get_mut(id) {
         e.set_pos(new_pos);
         e.set_flags(EntityFlags::ON_GROUND, landed);

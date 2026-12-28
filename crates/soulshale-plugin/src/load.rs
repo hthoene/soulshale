@@ -182,24 +182,33 @@ impl Priority {
 /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for a kind of the server;
 /// [`ErrorCode::Denied`](crate::ErrorCode::Denied) in a WebAssembly plugin for an event whose name
 /// does not begin with the plugin's id;
-/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before events 1.66.
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on a server
+/// before events 1.66.
 pub fn has_handlers(kind: u32) -> Result<bool> {
     raw::events::has_handlers(kind)
 }
 
-/// A registered handler, to unsubscribe or rest it.
+/// A registered handler, to unsubscribe or rest it. Only a number: when it is dropped, the handler
+/// stays until the plugin is turned off or reloaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Subscription(pub u64);
 
 impl Subscription {
-    /// Removes the handler.
+    /// Removes the handler, at any time and from any thread, also in the handler itself. No event
+    /// reaches it from then on but one that is on its way already; what it holds is dropped after
+    /// its last call.
+    ///
+    /// # Errors
+    /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) when it was removed before.
     pub fn cancel(self) -> Result<()> {
         raw::events::unsubscribe(self.0)
     }
 
     /// Rests the handler (`false`) or arms it again, at any time and from any thread. While
     /// every handler of a kind rests, the server builds no such event, as if nobody listened.
-    /// A resting handler still runs when another one of the kind is armed.
+    /// A resting handler still runs when another one of the kind is armed. An event of a plugin
+    /// ([`Load::on_plugin_event`]) reaches it in any case: resting only tells the other plugin that
+    /// nobody listens ([`has_handlers`]). Use [`Subscription::cancel`] to hear no more of it.
     pub fn set_armed(self, armed: bool) -> Result<()> {
         raw::events::set_armed(self.0, armed)
     }
@@ -229,14 +238,15 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
     /// Leaves out the events of the plugin's own calls without a warning in the log: for a
     /// handler of `EntitySpawn` in a plugin that spawns entities itself. Without it such an event
     /// does not reach the handler either, but the first of a kind is logged. Not with
-    /// [`On::nested`]. A server before events 1.84 refuses such a handler.
+    /// [`On::nested`]. In a WebAssembly plugin a server before events 1.84 refuses such a handler.
     pub fn skip_own(mut self) -> Self {
         self.flags |= abi::events::subscribe_flag::SKIP_OWN;
         self
     }
 
     /// Starts the handler at rest: the server builds no event for it until
-    /// [`Subscription::set_armed`] arms it. A server before events 1.67 refuses such a handler.
+    /// [`Subscription::set_armed`] arms it. In a WebAssembly plugin a server before events
+    /// 1.67 refuses such a handler.
     pub fn rested(mut self) -> Self {
         self.flags |= abi::events::subscribe_flag::RESTED;
         self
@@ -311,8 +321,8 @@ where
 
 impl<P: Send + 'static, M: Mode<P>> On<'_, P, M, Custom> {
     /// Hears only the events the plugin named before the `:` really fired: `shop:sold` of the
-    /// plugin `shop`, not what another plugin fires under that name. A server before events 1.65
-    /// refuses such a handler.
+    /// plugin `shop`, not what another plugin fires under that name. In a WebAssembly plugin a
+    /// server before events 1.65 refuses such a handler.
     pub fn genuine(mut self) -> Self {
         self.flags |= abi::events::subscribe_flag::GENUINE;
         self

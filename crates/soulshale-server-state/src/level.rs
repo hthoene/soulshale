@@ -50,9 +50,14 @@ pub struct LevelSetup {
     pub values: ValuesSetup,
 }
 
-/// What the server needs of a dimension type beyond the world's height and sky light.
+/// What the server needs of a dimension type, read once when its dimension is registered: a
+/// reload of the data packs keeps the dimension types, as in Vanilla.
 #[derive(Clone, Copy, Debug)]
 pub struct DimensionFacts {
+    /// `min_y`: the lowest block Y.
+    pub min_y: i32,
+    /// `height`: the blocks from [`Self::min_y`] up.
+    pub height: u32,
     /// `coordinate_scale`: nether portals scale positions by the ratio of two of these.
     pub coordinate_scale: f64,
     /// `logical_height`: exit portals are built below it.
@@ -336,15 +341,9 @@ impl LevelState {
             block_facts,
             spawn_reader: SpawnReader(Arc::clone(&level_data)),
             level_data,
-            maps: {
-                let dir = data.dir().to_owned();
-                Arc::new(soulshale_game::map::Maps::new(Box::new(move |id| {
-                    soulshale_storage::saved_data::read_saved_data(&dir, id).unwrap_or_else(|e| {
-                        log::error!("Cannot read {id}: {e}");
-                        None
-                    })
-                })))
-            },
+            maps: Arc::new(soulshale_game::map::Maps::new(Box::new(
+                crate::map_files::WorldMaps::new(data.dir()),
+            ))),
             data,
             loaded,
             auto_save: AtomicBool::new(true),
@@ -477,14 +476,6 @@ impl LevelState {
         lock(&self.level_data).spawn = Some(spawn);
     }
 
-    /// `getDataConfiguration().dataPacks().getDisabled()`.
-    pub fn disabled_packs(&self) -> Vec<String> {
-        lock(&self.level_data)
-            .data_packs()
-            .map(|(_, disabled)| disabled)
-            .unwrap_or_default()
-    }
-
     /// `getDataConfiguration().dataPacks()`; `None` before it is set.
     pub fn data_pack_config(&self) -> Option<soulshale_datapack::repository::DataPackConfig> {
         lock(&self.level_data)
@@ -518,6 +509,22 @@ impl LevelState {
     /// Queues the writes of `level.dat`, the main world's clocks, rules and weather and of
     /// every registered world-wide saved data (Vanilla saves these also with `/save-off`).
     pub fn save(&self) {
+        self.save_main_values();
+        for (id, data) in self.maps.take_dirty() {
+            self.data.write(&id, data);
+        }
+        self.data.save();
+        self.save_level_dat();
+    }
+
+    /// Queues the writes of `level.dat` and the main world's clocks, rules and weather ahead of a
+    /// joint cut of the chunks and players: after a crash they are no older than those.
+    pub fn save_with_cut(&self) {
+        self.save_main_values();
+        self.save_level_dat();
+    }
+
+    fn save_main_values(&self) {
         let improved = improved_minecarts(&lock(&self.level_data));
         for (id, data) in world_values::merged(&self.values, &self.loaded, improved) {
             if let Some(per_world) = &self.per_world {
@@ -533,11 +540,6 @@ impl LevelState {
             self.overrides(&self.values, self.separate.is_some(), spawn)
                 .write(per_world);
         }
-        for (id, data) in self.maps.take_dirty() {
-            self.data.write(&id, data);
-        }
-        self.data.save();
-        self.save_level_dat();
     }
 
     /// The generator choice `level.dat` stores for `dimension`.
@@ -803,14 +805,7 @@ pub fn load_damage_types(packs: &LoadedPacks) -> DamageTypes {
         .into_iter()
         .map(|(id, json)| {
             let s = |k: &str| json.get(k).and_then(Value::as_str).unwrap_or("");
-            let mut bits = 0;
-            if let Some(tags) = tags {
-                for (name, bit) in tag::NAMES {
-                    if tags.get(name).is_some_and(|members| members.contains(&id)) {
-                        bits |= bit;
-                    }
-                }
-            }
+            let bits = tag::of(&id, |name| tags?.get(name).map(Vec::as_slice));
             let exhaustion = json
                 .get("exhaustion")
                 .and_then(Value::as_f64)

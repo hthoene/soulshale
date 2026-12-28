@@ -1,6 +1,8 @@
 //! Enchantment effect requirements (`LootItemCondition`s of effect components).
 
-use super::{EnchantContext, FloatRandom, LevelBased, Target};
+use super::{
+    EffectWorld, EnchantContext, EnchantmentSources, FloatRandom, LevelBased, LootTest, Target,
+};
 use crate::advancements::predicate::{self as full, LocationPredicate, StateMatcher};
 use crate::predicate::{DamageSourcePredicate, EntityPredicate};
 use serde_json::{Map, Value};
@@ -16,11 +18,13 @@ pub struct Parsing<'a, 'p> {
     pub report: &'a dyn Fn(&str),
     /// The JSON of a predicate of the data packs (`data/<ns>/predicate/`) by id.
     pub predicates: &'a dyn Fn(&str) -> Option<&'p Value>,
+    /// The rest of the data packs; without it only conditions that need none of it are known.
+    pub(super) sources: Option<EnchantmentSources<'a>>,
     /// The predicate being parsed, inside the ones that refer to it.
-    within: Option<&'a Within<'a>>,
+    pub(super) within: Option<&'a Within<'a>>,
 }
 
-struct Within<'a> {
+pub(super) struct Within<'a> {
     id: &'a str,
     outer: Option<&'a Within<'a>>,
 }
@@ -33,6 +37,7 @@ impl<'a, 'p> Parsing<'a, 'p> {
         Parsing {
             report,
             predicates,
+            sources: None,
             within: None,
         }
     }
@@ -78,8 +83,17 @@ pub enum Requirement {
     /// `table_bonus`: a roll against the chance for the tool's level of the enchantment
     /// (level 0 without a tool, outside item contexts).
     TableBonus(String, Vec<f32>),
+    /// A condition type loot evaluates (`time_check`, `entity_scores`, …).
+    Loot(LootTest),
     /// Never holds.
     Unsupported,
+}
+
+/// A test of [`Requirement::world_tests`].
+#[derive(Debug)]
+pub(super) enum WorldTest<'r> {
+    Entity(Target, &'r full::EntityPredicate),
+    Loot(&'r LootTest),
 }
 
 impl Requirement {
@@ -90,11 +104,6 @@ impl Requirement {
         }
         let Some(o) = v.as_object() else {
             return Requirement::Unsupported;
-        };
-        let list = |k: &str| {
-            o.get(k)
-                .and_then(Value::as_array)
-                .map(|a| a.iter().map(|r| Requirement::parse(r, cx)).collect())
         };
         let kind = o
             .get("type")
@@ -119,10 +128,10 @@ impl Requirement {
                     })
             }
             "damage_source_properties" => {
-                Self::damage_source(o.get("predicate").unwrap_or(&Value::Null), kind, report)
+                Self::damage_source(o.get("predicate").unwrap_or(&Value::Null), kind, cx)
             }
-            "all_of" => list("terms").map_or(Requirement::Unsupported, Requirement::AllOf),
-            "any_of" => list("terms").map_or(Requirement::Unsupported, Requirement::AnyOf),
+            "all_of" => Requirement::AllOf(Self::terms(o, cx)),
+            "any_of" => Requirement::AnyOf(Self::terms(o, cx)),
             // The inversion of a term that is not understood does not hold either.
             "inverted" => match o.get("term").map(|r| Requirement::parse(r, cx)) {
                 Some(term) if term.is_supported() => Requirement::Inverted(Box::new(term)),
@@ -141,7 +150,7 @@ impl Requirement {
                             LevelBased::parse(c)
                         }
                     })
-                    .map_or(Requirement::Unsupported, Requirement::RandomChance)
+                    .map_or_else(|| Self::loot(v, kind, cx), Requirement::RandomChance)
             }
             "weather_check" => Requirement::WeatherCheck {
                 raining: o.get("raining").and_then(Value::as_bool),
@@ -154,9 +163,46 @@ impl Requirement {
                 .map_or(Requirement::Unsupported, Requirement::EnchantmentActive),
             "match_block" => Self::parse_match_block(o),
             "table_bonus" => Self::parse_table_bonus(o),
-            "match_tool" => Self::parse_match_tool(o),
+            "match_tool" => Self::parse_match_tool(o).unwrap_or_else(|| Self::loot(v, kind, cx)),
+            "time_check"
+            | "entity_scores"
+            | "environment_attribute_check"
+            | "int_value_check"
+            | "float_value_check"
+            | "killed_by_player"
+            | "random_chance_with_enchanted_bonus"
+            | "survives_explosion" => Self::loot(v, kind, cx),
             _ => {
                 report(&format!("the condition `{kind}`"));
+                Requirement::Unsupported
+            }
+        }
+    }
+
+    /// The holder set `terms`: a list, one condition or a tag of predicates.
+    fn terms(o: &Map<String, Value>, cx: Parsing<'_, '_>) -> Vec<Requirement> {
+        let v = o.get("terms").unwrap_or(&Value::Null);
+        if let Some(HolderSetRef::Tag(tag)) = v.as_str().map(HolderSetRef::parse) {
+            let Some(ids) = cx.sources.and_then(|s| s.loot.predicate_tag(&tag)) else {
+                (cx.report)(&format!("the unknown predicate tag `#{tag}`"));
+                return vec![Requirement::Unsupported];
+            };
+            return ids.iter().map(|id| Self::referenced(id, cx)).collect();
+        }
+        match v {
+            Value::Array(list) => list.iter().map(|r| Self::parse(r, cx)).collect(),
+            v => vec![Self::parse(v, cx)],
+        }
+    }
+
+    /// The condition `v` of the type `kind` as loot evaluates it.
+    fn loot(v: &Value, kind: &str, cx: Parsing<'_, '_>) -> Requirement {
+        match LootTest::parse(v, cx.sources.map(|s| s.loot)) {
+            Ok(test) => Requirement::Loot(test),
+            Err(parts) => {
+                for part in parts {
+                    (cx.report)(&format!("the condition `{kind}` ({part})"));
+                }
                 Requirement::Unsupported
             }
         }
@@ -192,7 +238,8 @@ impl Requirement {
 
     /// `DamageSourcePredicate`: its entities are the attackers of the context
     /// (`Enchantment.damageContext`).
-    fn damage_source(v: &Value, of: &str, report: &dyn Fn(&str)) -> Requirement {
+    fn damage_source(v: &Value, of: &str, cx: Parsing<'_, '_>) -> Requirement {
+        let report = cx.report;
         let mut own = v.clone();
         let mut terms = Vec::new();
         for (key, target) in [
@@ -208,9 +255,12 @@ impl Requirement {
                 ));
             }
         }
-        let p = DamageSourcePredicate::parse(&own);
+        let mut p = DamageSourcePredicate::parse(&own);
         if p.unsupported {
             return Self::unsupported(of, &own, &[], report);
+        }
+        if let Some(s) = cx.sources {
+            p.resolve(s.damage_types);
         }
         let source = Requirement::DamageSource(Box::new(p));
         if terms.is_empty() {
@@ -241,8 +291,8 @@ impl Requirement {
         let report = |what: &str| (cx.report)(&format!("{what} in the predicate `{id}`"));
         let inner = Parsing {
             report: &report,
-            predicates: cx.predicates,
             within: Some(&within),
+            ..cx
         };
         match json {
             Value::Array(list) => {
@@ -276,15 +326,29 @@ impl Requirement {
         self.any(&mut |r| matches!(r, Requirement::Entity(target, _) if *target != Target::This))
     }
 
-    /// Whether testing it may ask the entities themselves ([`super::ContextWorld`]).
+    /// Whether testing it may ask the entities themselves or the level
+    /// ([`super::ContextWorld`]).
     pub fn reads_world(&self) -> bool {
-        self.any(&mut |r| matches!(r, Requirement::EntityFull(..)))
+        self.any(&mut |r| matches!(r, Requirement::EntityFull(..) | Requirement::Loot(_)))
     }
 
-    /// Its tests of the entities themselves.
-    pub(super) fn world_tests<'r>(&'r self, out: &mut Vec<(Target, &'r full::EntityPredicate)>) {
+    /// Whether testing it for an effect on an item asks its [`EffectWorld`].
+    pub(super) fn reads_context(&self) -> bool {
+        self.any(&mut |r| match r {
+            Requirement::Loot(l) => l.reads_context(),
+            Requirement::Entity(..)
+            | Requirement::EntityFull(..)
+            | Requirement::WeatherCheck { .. }
+            | Requirement::LocationCheck(..) => true,
+            _ => false,
+        })
+    }
+
+    /// Its tests of the entities themselves and the level.
+    pub(super) fn world_tests<'r>(&'r self, out: &mut Vec<WorldTest<'r>>) {
         match self {
-            Requirement::EntityFull(target, p) => out.push((*target, p)),
+            Requirement::EntityFull(target, p) => out.push(WorldTest::Entity(*target, p)),
+            Requirement::Loot(l) => out.push(WorldTest::Loot(l)),
             Requirement::AllOf(l) | Requirement::AnyOf(l) => {
                 for r in l {
                     r.world_tests(out);
@@ -367,12 +431,13 @@ impl Requirement {
         }
     }
 
-    fn parse_match_tool(o: &Map<String, Value>) -> Requirement {
+    /// `match_tool` with only `items`.
+    fn parse_match_tool(o: &Map<String, Value>) -> Option<Requirement> {
         let predicate = o.get("predicate").and_then(Value::as_object);
         let items = predicate
             .filter(|p| p.len() == 1)
             .and_then(|p| p.get("items"));
-        match items {
+        Some(match items {
             Some(Value::String(s)) => Requirement::MatchTool(vec![qualify_entry(s).into_owned()]),
             Some(Value::Array(a)) => Requirement::MatchTool(
                 a.iter()
@@ -380,8 +445,8 @@ impl Requirement {
                     .map(|s| qualify(s).into_owned())
                     .collect(),
             ),
-            _ => Requirement::Unsupported,
-        }
+            _ => return None,
+        })
     }
 
     pub fn test(
@@ -434,6 +499,7 @@ impl Requirement {
                     })
                 }) && properties.matches(s)
             }),
+            Requirement::Loot(l) => l.test(game_data, cx, None, level, random),
             // `table_bonus` and `match_tool` need the tool: item contexts only.
             Requirement::TableBonus(..) | Requirement::MatchTool(_) | Requirement::Unsupported => {
                 false
@@ -452,11 +518,14 @@ impl Requirement {
         random.next_float() < chance
     }
 
-    /// The test in an item context (`Enchantment.itemContext`: only the tool is known).
+    /// The test in an item context (`Enchantment.itemContext`: the tool and the level), or for
+    /// an effect with a holder in `Enchantment.entityContext`. `world` is asked only for the
+    /// conditions on the level and the holder.
     pub(super) fn test_item(
         &self,
         data: Option<&crate::GameData>,
         tool: Option<&ItemStack>,
+        world: &dyn EffectWorld,
         level: i32,
         random: &mut dyn FloatRandom,
     ) -> bool {
@@ -468,9 +537,13 @@ impl Requirement {
                         HolderSetRef::Id(id) => soulshale_item::item::item_id(t).name() == id,
                     })
             }),
-            Requirement::AllOf(l) => l.iter().all(|r| r.test_item(data, tool, level, random)),
-            Requirement::AnyOf(l) => l.iter().any(|r| r.test_item(data, tool, level, random)),
-            Requirement::Inverted(r) => !r.test_item(data, tool, level, random),
+            Requirement::AllOf(l) => l
+                .iter()
+                .all(|r| r.test_item(data, tool, world, level, random)),
+            Requirement::AnyOf(l) => l
+                .iter()
+                .any(|r| r.test_item(data, tool, world, level, random)),
+            Requirement::Inverted(r) => !r.test_item(data, tool, world, level, random),
             Requirement::RandomChance(c) => random.next_float() < c.calculate(level),
             Requirement::TableBonus(enchantment, chances) => {
                 let tool_level = match (tool, data) {
@@ -479,14 +552,24 @@ impl Requirement {
                 };
                 Self::table_bonus(chances, tool_level, random)
             }
+            Requirement::Loot(l) if !l.reads_context() => l.test_item(data, tool, level, random),
+            Requirement::Loot(l) => {
+                let mut holds = false;
+                world.with_context(&mut |cx| holds = l.test(data, cx, tool, level, random));
+                holds
+            }
             Requirement::Entity(..)
             | Requirement::EntityFull(..)
             | Requirement::DamageSource(_)
             | Requirement::WeatherCheck { .. }
             | Requirement::LocationCheck(..)
             | Requirement::EnchantmentActive(_)
-            | Requirement::MatchBlock(..)
-            | Requirement::Unsupported => false,
+            | Requirement::MatchBlock(..) => {
+                let mut holds = false;
+                world.with_context(&mut |cx| holds = self.test(data, cx, level, random));
+                holds
+            }
+            Requirement::Unsupported => false,
         }
     }
 }

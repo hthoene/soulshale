@@ -2,11 +2,12 @@
 //! (Paper's `eventEntityDamager`), and the fire that is asked for with `BlockIgniteEvent`.
 
 use super::*;
-use crate::hooks::codes::ignite_cause;
+use crate::hooks::codes::{damage_origin, ignite_cause};
 use crate::hooks::{
-    DamageReductions, DamageWorld, DamagedBy, Event, EventKind, GameHooks, HookWorld,
+    DamageReductions, DamageWorld, DamagedBy, Death, Dying, Event, EventKind, GameHooks, HookWorld,
 };
 use crate::level::mob_env::with_mob_env;
+use crate::state::Entities;
 use soulshale_base::Vec3;
 use soulshale_world::entity::EntityId;
 
@@ -20,6 +21,9 @@ struct Seen {
     damage: Mutex<Vec<(u128, u128, u128)>>,
     /// The block that hurts and its state.
     blocks: Mutex<Vec<Option<StateAt>>>,
+    /// Victim and what its damage type does not tell, of the hits and the deaths.
+    origins: Mutex<Vec<(u128, u32)>>,
+    deaths: Mutex<Vec<(u128, u32)>>,
     /// Block, cause, entity.
     fire: Mutex<Vec<(BlockPos, u32, u128)>>,
 }
@@ -28,7 +32,11 @@ impl GameHooks for Seen {
     fn wants(&self, kind: EventKind) -> bool {
         matches!(
             kind,
-            EventKind::EntityDamage | EventKind::VehicleDamage | EventKind::BlockIgnite
+            EventKind::EntityDamage
+                | EventKind::PlayerDeath
+                | EventKind::EntityDying
+                | EventKind::VehicleDamage
+                | EventKind::BlockIgnite
         )
     }
 
@@ -46,6 +54,22 @@ impl GameHooks for Seen {
         }
     }
 
+    fn player_death(
+        &self,
+        _: DamageWorld<'_>,
+        player: u128,
+        _: &str,
+        _: Option<u128>,
+        death: &mut Death,
+    ) {
+        self.deaths.lock().unwrap().push((player, death.origin));
+    }
+
+    fn entity_dying(&self, _: Option<&Level>, _: &mut Entities, dying: &mut Dying) {
+        let seen = (dying.entity, dying.origin);
+        self.deaths.lock().unwrap().push(seen);
+    }
+
     fn entity_damage(
         &self,
         _world: DamageWorld<'_>,
@@ -59,6 +83,7 @@ impl GameHooks for Seen {
         let seen = (entity, by.attacker.unwrap_or(0), by.direct.unwrap_or(0));
         self.damage.lock().unwrap().push(seen);
         self.blocks.lock().unwrap().push(by.block);
+        self.origins.lock().unwrap().push((entity, by.origin));
         (!self.cancel).then_some(amount)
     }
 }
@@ -151,6 +176,72 @@ fn the_damage_event_names_the_block() {
     assert_eq!(
         *hooks.blocks.lock().unwrap(),
         [Some((pos, Some(conduit))), Some((pos, Some(bed)))]
+    );
+}
+
+/// Poison, a melting snow golem and a fish on land share their damage type with other damage: the
+/// damage and death events tell them apart.
+#[test]
+fn the_damage_event_tells_what_the_type_does_not() {
+    let hooks = Arc::new(Seen::default());
+    let kinds = [
+        "id:\"minecraft:cow\",active_effects:[{id:\"minecraft:poison\",duration:50}]",
+        "id:\"minecraft:snow_golem\",Health:1.0f",
+        "id:\"minecraft:cod\",Air:-19s",
+        "id:\"minecraft:tadpole\",Air:-30s",
+        "id:\"minecraft:cow\",Fire:20s",
+    ];
+    let (mut level, ids, _) = level_of(&kinds, &hooks);
+    level.settings.snow_golem_melts = true;
+    with_mob_env(&mut level, |level, ents, env, cx| {
+        for &id in &ids {
+            crate::mob::tick(level, ents, env, cx, id);
+        }
+    });
+    let expected = [
+        (1, damage_origin::POISON),
+        (2, damage_origin::MELTING),
+        (3, damage_origin::DRY_OUT),
+        (4, damage_origin::DRY_OUT),
+        (5, damage_origin::TYPE),
+    ];
+    assert_eq!(*hooks.origins.lock().unwrap(), expected);
+    assert_eq!(*hooks.deaths.lock().unwrap(), expected[1..2]);
+}
+
+/// Only the entities beside the target of a sweep attack are hit by the sweep.
+#[test]
+fn a_sweep_attack_names_itself_beside_its_target() {
+    let hooks = Arc::new(Seen::default());
+    let cow = "id:\"minecraft:cow\"";
+    let (mut level, ids, player) = level_of(&[cow, cow], &hooks);
+    level.set_game_data(Some(soulshale_gamedata::test_support::vanilla_data()));
+    let sword = soulshale_data::item::ids::IRON_SWORD;
+    if let Some(p) = level.entities.player_mut(player) {
+        p.inventory.set(0, crate::item::ItemStack::new(sword.0, 1));
+        p.survival.attack_ticker = 100;
+    }
+    if let Some(mut e) = level.entities.store.get_mut(player) {
+        e.set_flags(soulshale_world::entity::EntityFlags::ON_GROUND, true);
+    }
+    with_mob_env(&mut level, |level, ents, env, cx| {
+        crate::mob::player_attack(level, ents, env, cx, player, ids[0]);
+    });
+    assert_eq!(
+        *hooks.origins.lock().unwrap(),
+        [(1, damage_origin::TYPE), (2, damage_origin::SWEEP_ATTACK)]
+    );
+    with_mob_env(&mut level, |level, ents, env, cx| {
+        let source = crate::state::damage::DamageSource::of(env.types.generic_kill)
+            .from_origin(damage_origin::SWEEP_ATTACK);
+        crate::mob::combat::hurt(level, ents, env, cx, player, source, 100.0);
+    });
+    let of = level.entities.store.get(player).map_or(0, |e| e.uuid());
+    let deaths = [(of, damage_origin::SWEEP_ATTACK)];
+    assert_eq!(
+        *hooks.deaths.lock().unwrap(),
+        deaths,
+        "the death tells it too"
     );
 }
 

@@ -115,7 +115,9 @@ impl ServerWorld {
             cooldown,
             ..
         } = traveller;
+        let uuid = soulshale_game::mob::uuid_of(&nbt).unwrap_or(0);
         let Some(id) = self.level.load_travelled_entity(nbt) else {
+            log::error!("Entity {uuid:032x} is lost on its way back: its UUID is in use here too");
             return;
         };
         self.level.travelled(id);

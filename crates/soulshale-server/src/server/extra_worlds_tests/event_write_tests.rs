@@ -571,3 +571,241 @@ fn writes_to_the_acting_players_slots_keep_their_order() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The two names of the slot a handler moves the player's gold out of, and whether it empties the
+/// slot by the first one.
+static NAMES: Mutex<(&str, u32, bool)> = Mutex::new(("", 0, false));
+
+/// The item of the player's slot by its name and by its number.
+fn both_names(ctx: &Ctx<'_>, name: &str, slot: u32) -> soulshale_plugin::Result<Vec<String>> {
+    let uuid = Uuid::from_u128(PLAYER);
+    let all = ctx.player(uuid).all_slots()?;
+    let slot = usize::try_from(slot).expect("small");
+    let named = ctx.entity(uuid).slot(name)?;
+    let item = |s: &ItemStack| {
+        if s.is_empty() {
+            return Ok(String::new());
+        }
+        s.kind()?.name()
+    };
+    Ok(vec![item(&named)?, item(&all[slot])?])
+}
+
+/// The gold goes into the chest, and an emerald into its slot by the slot's other name.
+fn trade_by_two_names(ctx: &Ctx<'_>, world: WorldHandle) -> soulshale_plugin::Result<()> {
+    let (name, slot, by_name) = *NAMES.lock().unwrap();
+    let uuid = Uuid::from_u128(PLAYER);
+    let write = |by_name: bool, item: &str| {
+        if by_name {
+            ctx.entity(uuid).set_slot(name, &one(item)?)
+        } else {
+            ctx.player(uuid).set_all_slots(slot, &[one(item)?])
+        }
+    };
+    write(by_name, "")?;
+    let seen = both_names(ctx, name, slot)?;
+    SEEN.lock().unwrap().push(seen);
+    put(ctx, world, 0, GOLD)?;
+    write(!by_name, EMERALD)?;
+    let seen = both_names(ctx, name, slot)?;
+    SEEN.lock().unwrap().push(seen);
+    Ok(())
+}
+
+/// What happens to the player between the handler and its writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Meanwhile {
+    Nothing,
+    /// The game takes the gold out of the slot.
+    Taken,
+    /// The player disconnects.
+    Left,
+}
+
+/// Removes the gold on the ground: how many items it was.
+fn take_lying_gold(server: &mut Server) -> usize {
+    travel::on(server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let ids: Vec<_> = entities.store.ids().collect();
+        let gold = ids.into_iter().filter(|&id| {
+            let item = entities.item(id).map(|item| item.stack.item);
+            item == Some(soulshale_data::item::ids::GOLD_INGOT.0) && entities.remove_by_plugin(id)
+        });
+        gold.count()
+    })
+}
+
+/// A slot has two names: a handler that empties it by one of them does not find the item by the
+/// other, and the item is there once whatever the game does before the writes apply.
+#[test]
+fn an_item_moved_by_two_names_of_its_slot_is_there_once() {
+    use soulshale_game::inventory::PlayerInventory;
+    use soulshale_game::item::ItemStack as Item;
+
+    if !own_process::is_own(
+        module_path!(),
+        "an_item_moved_by_two_names_of_its_slot_is_there_once",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start("event-writes-two-names", "");
+    let world = trader(&mut server);
+    let (mut seen, mut want) = (Vec::new(), Vec::new());
+    let slots = [("enderchest.3", 49), ("player.cursor", 41)];
+    let all = [Meanwhile::Nothing, Meanwhile::Taken, Meanwhile::Left];
+    for (meanwhile, (name, slot), by_name) in all.into_iter().flat_map(|m| {
+        let both = move |s| [(m, s, true), (m, s, false)];
+        slots.into_iter().flat_map(both)
+    }) {
+        let inbound = server.join_unread("Trader", PLAYER, None, 2);
+        server.step_until_held(WorldId(0), PLAYER);
+        scheduler::run_on(Owner::World(world), 0, move |ctx| {
+            let chest = u32::from(soulshale_data::block::ids::CHEST.default_state().0);
+            raw::chunks::set_ticket(ctx, world, 0, 0, true)?;
+            raw::chunks::load(ctx, world, 0, 0)?;
+            let here = ctx.world(world);
+            here.set_block_quietly(CHEST, BlockState(chest))?;
+            (0..3).try_for_each(|slot| put(ctx, world, slot, ""))
+        })
+        .unwrap();
+        server.step_once();
+        let set = |inventory: &mut PlayerInventory, stack: Item| {
+            if slot == 41 {
+                *inventory.carried_mut() = stack;
+            } else {
+                inventory.ender_chest[3] = stack;
+            }
+        };
+        let gold = Item::new(soulshale_data::item::ids::GOLD_INGOT.0, 1);
+        *NAMES.lock().unwrap() = (name, slot, by_name);
+        *HANDLER.lock().unwrap() = Some(trade_by_two_names);
+        travel::on(&mut server, WorldId(0), |w| {
+            let (level, _) = w.level_and_frame();
+            let id = level.entities.player_by_uuid(PLAYER).unwrap();
+            let player = level.entities.player_mut(id).unwrap();
+            player.inventory.items = [const { Item::EMPTY }; 36];
+            set(&mut player.inventory, gold);
+            let kind = soulshale_game::hooks::EventKind::BlockFertilize;
+            soulshale_game::block::hook_events_fire(level, kind, |event| event)
+                .expect("the plugin listens");
+            let player = level.entities.player_mut(id).unwrap();
+            if meanwhile == Meanwhile::Taken {
+                set(&mut player.inventory, Item::EMPTY);
+            }
+        });
+        *HANDLER.lock().unwrap() = None;
+        let connected = (meanwhile != Meanwhile::Left).then_some(inbound);
+        server.step_once();
+        let case = (meanwhile, name, by_name);
+        let read = std::mem::take(&mut *SEEN.lock().unwrap());
+        let both = |item: &str| vec![item.to_owned(), item.to_owned()];
+        assert_eq!(read, [both(""), both(EMERALD)], "{case:?}");
+        if connected.is_some() {
+            scheduler::run_on(Owner::World(world), 0, move |ctx| {
+                let there = both_names(ctx, name, slot)?;
+                SEEN.lock().unwrap().push(there);
+                look(ctx, world)
+            })
+            .unwrap();
+            server.step_once();
+            let there = match meanwhile {
+                Meanwhile::Nothing => [EMERALD, GOLD],
+                _ => ["", ""],
+            };
+            let chest = vec![there[1].to_owned(), String::new(), String::new()];
+            seen.push((case, std::mem::take(&mut *SEEN.lock().unwrap())));
+            want.push((case, vec![both(there[0]), chest]));
+        }
+        drop(connected);
+        let deadline = Instant::now() + WAIT;
+        while server.holds_player(WorldId(0), PLAYER) {
+            assert!(Instant::now() < deadline, "the player did not leave");
+            server.step_once();
+        }
+        // The cursor of a player that leaves falls to the ground. The save can take more of these
+        // unthrottled ticks than an item lies there before it despawns.
+        let mut lying = take_lying_gold(&mut server);
+        while !server.player_store.on_disk(PLAYER) {
+            assert!(Instant::now() < deadline, "the player is not saved");
+            server.step_once();
+        }
+        lying += take_lying_gold(&mut server);
+        if meanwhile == Meanwhile::Left {
+            scheduler::run_on(Owner::World(world), 0, move |ctx| look(ctx, world)).unwrap();
+            server.step_once();
+            let data = server.player_store.load(PLAYER).unwrap().unwrap();
+            let left = PlayerInventory::load(&data.other);
+            let gold = |s: &&Item| s.item == soulshale_data::item::ids::GOLD_INGOT.0;
+            let kept = left.items.iter().chain(&left.ender_chest);
+            let kept = kept.filter(gold).count();
+            let chest = std::mem::take(&mut *SEEN.lock().unwrap());
+            let stored = chest[0].iter().filter(|s| *s == GOLD).count();
+            assert_eq!(
+                kept + lying + stored,
+                1,
+                "{case:?}: {kept} {lying} {chest:?}"
+            );
+        }
+    }
+    assert_eq!(seen, want);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Brings a cow with `UUID` 5 back as a plugin's spawn consumer that loads a saved mob's data into
+/// the new one: what it finds of it, or why the server refused.
+fn bring_back(ctx: &Ctx<'_>, world: WorldHandle) -> soulshale_plugin::Result<Vec<String>> {
+    use soulshale_abi::entities::prop;
+    let kind = soulshale_plugin::Key::of("minecraft:cow")?;
+    let pos = Vec3 {
+        x: 8.5,
+        y: 90.0,
+        z: 8.5,
+    };
+    let draft = raw::entities::prepare_mob(ctx, world, kind.raw(), pos)?;
+    let nbt = r#"{UUID:[I;0,0,0,5],Health:5.0f,PersistenceRequired:1b,equipment:{head:{id:"minecraft:stone",count:1}},attributes:[{id:"minecraft:max_health",base:30.0d}]}"#;
+    let cow = match ctx
+        .world(world)
+        .spawn_prepared(draft, kind, pos, 0.0, 0.0, nbt)
+    {
+        Ok(cow) => cow,
+        Err(e) => return Ok(vec![e.to_string()]),
+    };
+    let number = |p| raw::entities::get(ctx, cow, p).map(|v| v.f.to_string());
+    Ok(vec![
+        cow.to_u128().to_string(),
+        number(prop::HEALTH)?,
+        number(prop::MAX_HEALTH)?,
+    ])
+}
+
+/// A prepared mob takes the health, attributes and equipment of the data given last (Prism's rollback
+/// of a killed mob); the same mob a second time is refused with the reason.
+#[test]
+fn a_prepared_mob_takes_the_data_of_a_saved_one() {
+    if !own_process::is_own(
+        module_path!(),
+        "a_prepared_mob_takes_the_data_of_a_saved_one",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start("prepared-saved-mob", "");
+    let world = trader(&mut server);
+    scheduler::run_on(Owner::World(world), 0, move |ctx| {
+        raw::chunks::set_ticket(ctx, world, 0, 0, true)?;
+        raw::chunks::load(ctx, world, 0, 0)?;
+        let both = vec![bring_back(ctx, world)?, bring_back(ctx, world)?];
+        *SEEN.lock().unwrap() = both;
+        Ok(())
+    })
+    .unwrap();
+    server.step_once();
+    let seen = std::mem::take(&mut *SEEN.lock().unwrap());
+    assert_eq!(seen[0], ["5", "5", "30"]);
+    assert!(
+        seen[1][0].contains("commands.summon.failed.uuid"),
+        "{seen:?}"
+    );
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

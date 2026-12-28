@@ -21,10 +21,10 @@ use crate::text::str as text;
 /// A call another plugin makes, as the function gets it.
 #[derive(Debug)]
 pub struct Call<'a> {
-    caller: &'a str,
-    kind: PluginKind,
-    no_wait: bool,
-    data: Data,
+    pub(super) caller: &'a str,
+    pub(super) kind: PluginKind,
+    pub(super) no_wait: bool,
+    pub(super) data: Data,
 }
 
 impl Call<'_> {
@@ -74,14 +74,14 @@ type RunLater<P, M> = Box<
         + 'static,
 >;
 
-enum Run<P: 'static, M: Mode<P>> {
+pub(super) enum Run<P: 'static, M: Mode<P>> {
     Now(RunNow<P, M>),
     Later(RunLater<P, M>),
 }
 
-struct Function<P: 'static, M: Mode<P>> {
-    name: String,
-    access: u32,
+pub(super) struct Function<P: 'static, M: Mode<P>> {
+    pub(super) name: String,
+    pub(super) access: u32,
     flags: u32,
     run: Run<P, M>,
 }
@@ -94,7 +94,7 @@ pub struct ApiOffer<'l, P: 'static, M: Mode<P> = Serialized> {
     name: String,
     version: (u32, u32),
     later: Owner,
-    functions: Vec<Function<P, M>>,
+    pub(super) functions: Vec<Function<P, M>>,
     _load: PhantomData<&'l mut Load<P, M>>,
 }
 
@@ -179,7 +179,7 @@ impl<P: Send + 'static, M: Mode<P>> ApiOffer<'_, P, M> {
         self
     }
 
-    fn add(mut self, function: &str, access: u32, run: Run<P, M>) -> Self {
+    pub(super) fn add(mut self, function: &str, access: u32, run: Run<P, M>) -> Self {
         self.functions.push(Function {
             name: function.to_owned(),
             access,

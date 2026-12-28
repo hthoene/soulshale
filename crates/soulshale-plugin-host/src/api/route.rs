@@ -280,7 +280,10 @@ fn try_or_queue(
         }
         let waits = copied.as_ref().is_some_and(|(_, (_, seen, _))| {
             let behind = world.writes_to(subject);
-            behind.is_some_and(|b| seen.iter().any(|(aspect, _)| b.changed(aspect)))
+            behind.is_some_and(|b| {
+                seen.iter()
+                    .any(|(aspect, _)| b.changed(&aspect.clone().resolved(world)))
+            })
         });
         if !waits {
             match f(world) {
@@ -368,19 +371,40 @@ pub(crate) fn read_published_first(
     subject: &Subject,
     mut f: impl FnMut(&mut dyn World) -> Result<()>,
 ) -> Result<()> {
-    if !ctx.world.as_deref().is_some_and(|w| w.owns(subject))
-        && let Some((inner, _)) = crate::Inner::resolve(ctx.plugin.abi_id)
-        && let Some(handover) = inner.server().and_then(|server| server.handover())
-    {
-        let mut result = None;
-        handover.published(subject, &mut |world| result = Some(f(world)));
-        match result {
-            Some(Err(e)) if matches!(e.code, status::UNSUPPORTED | status::WRONG_OWNER) => {}
-            Some(result) => return result,
-            None => {}
-        }
+    search_published(ctx, subject, &mut f).unwrap_or_else(|| read_on(ctx, subject, false, f))
+}
+
+/// The search `f` on what the world `subject` publishes for every thread; `None` when the
+/// context's own world or the owner must answer it. A caller without a world waits for a place
+/// ([`crate::searches`]), one with a world would hold up its tick.
+pub(super) fn search_published(
+    ctx: &mut CallCtx<'_, '_>,
+    subject: &Subject,
+    f: &mut Call<'_>,
+) -> Option<Result<()>> {
+    if ctx.world.as_deref().is_some_and(|w| w.owns(subject)) {
+        return None;
     }
-    read_on(ctx, subject, false, f)
+    let (inner, _) = crate::Inner::resolve(ctx.plugin.abi_id)?;
+    let handover = inner.server()?.handover()?;
+    let counted =
+        matches!(subject, Subject::World(world) if !inner.areas.calls_plugins(world.index));
+    let _place = (counted && !has_worlds(ctx)).then(|| inner.searches.place());
+    let mut result = None;
+    handover.published(subject, &mut |world| result = Some(f(world)));
+    result.filter(|result| {
+        !matches!(result, Err(e) if matches!(e.code, status::UNSUPPORTED | status::WRONG_OWNER))
+    })
+}
+
+/// Whether the call `ctx`, or a callback around it on this thread, has a world or all of them.
+fn has_worlds(ctx: &CallCtx<'_, '_>) -> bool {
+    let has = |ctx: &CallCtx<'_, '_>| ctx.world.is_some() || ctx.worlds.is_some();
+    let mut around = has(ctx);
+    if ctx.thread {
+        crate::context::visit_enclosing(&mut |ctx| around |= has(ctx));
+    }
+    around
 }
 
 /// [`read_on_owner`] for a read of the inventory of `subject`, which a view that owns only
@@ -773,8 +797,10 @@ fn handover<R>(
 /// and a read the view does not have (`UNSUPPORTED`). In the world of another thread's event
 /// handler ([`soulshale_handover::in_event_world`]) the subject may be out of the view until the
 /// step ends: a player then answers as its last tick left it, anything else waits for the whole
-/// world too. Without the data of a player ([`super::Owned::lacks_data`]) the world refuses: a view
-/// that lends it may answer instead. What the world really lost is not found at once.
+/// world too. A view without the data of a player ([`super::Owned::lacks_data`]), whose own action
+/// runs, has no answer: another thread waits for the whole world, the action's own thread is refused
+/// it ([`Refused::Reentrant`]), and a view that lends the data may answer instead. What the world
+/// really lost is not found at once.
 fn on_world<R>(
     handover: &dyn crate::Handover,
     index: u32,
@@ -795,17 +821,20 @@ fn on_world<R>(
                 let answer = f(world, step);
                 let missing =
                     |e: &Error| e.may_lack_subject() && online_in(handover, subject).is_some();
-                lacks = event && answer.as_ref().is_err_and(missing);
-                out = !event && answer.is_err() && world.lacks_data(subject);
+                out = answer.is_err() && world.lacks_data(subject);
+                lacks = event && (out || answer.as_ref().is_err_and(missing));
                 result = Some(answer);
             } else {
                 lacks = event
                     && (world.may_lack(subject) || online_in(handover, subject) == Some(index));
             }
         })?;
-        // This thread is in the action that has the player's data: it is no answer of the world.
-        if out {
-            return Err(Refused::Reentrant);
+        if out && !lacks {
+            if !step {
+                return Err(Refused::Reentrant);
+            }
+            whole = true;
+            continue;
         }
         if lacks {
             if !write {

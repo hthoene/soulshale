@@ -12,7 +12,7 @@ pub use crate::hooks::codes::{
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
 
-use crate::hooks::{Event, GameHooks, HookWorld, Place, item_snbt};
+use crate::hooks::{Event, GameHooks, HookWorld, Place, event_item};
 use crate::item::ItemStack;
 use soulshale_item::effect::EffectInstance;
 
@@ -124,14 +124,14 @@ impl Action {
     /// The item.
     #[must_use]
     pub fn item(mut self, stack: &ItemStack) -> Action {
-        self.ev.item = item_snbt(stack);
+        self.ev.item = event_item(stack);
         self
     }
 
     /// The second item.
     #[must_use]
     pub fn other_item(mut self, stack: &ItemStack) -> Action {
-        self.ev.other_item = item_snbt(stack);
+        self.ev.other_item = event_item(stack);
         self
     }
 
@@ -573,6 +573,27 @@ pub fn teleport(
     (!f.cancelled).then_some(f.to)
 }
 
+/// [`teleport`] of the entity `id` of `level` that may go to another world: `None` while no
+/// plugin listens, else where the handlers send it (`Some(None)`: nowhere, cancelled).
+#[allow(clippy::option_option, reason = "not asked, cancelled or answered")]
+pub fn teleport_to(
+    level: &crate::state::Level,
+    id: soulshale_world::entity::EntityId,
+    to: Place,
+) -> Option<Option<Place>> {
+    let hooks = level.hooks_for(kind_of(action::ENTITY_TELEPORT))?;
+    let e = level.entities.store.get(id)?;
+    let rot = e.rot();
+    let mut a = Action::new(action::ENTITY_TELEPORT, e.uuid(), e.kind().name()).from(
+        e.pos(),
+        rot.y_rot,
+        rot.x_rot,
+    );
+    a.ev.to = to;
+    hooks.event(HookWorld::of(level), &mut a.ev);
+    Some((!a.ev.cancelled).then_some(a.ev.to))
+}
+
 /// Bukkit's `EntityAirChangeEvent` of the entity `id` whose air goes from `old` to `new`
 /// (only on a change): the air it gets.
 pub fn air<'a>(
@@ -768,6 +789,21 @@ pub fn player_leaves_world(level: &mut crate::state::Level, id: soulshale_world:
     };
     if let Some(a) = Action::of(&level.entities, action::REMOVE_FROM_WORLD, id) {
         let mut ev = a.cause(remove_cause::UNLOAD).flags(1).ev;
+        hooks.event_level(&mut crate::hooks::LentLevel::with_entities(level), &mut ev);
+    }
+}
+
+/// [`added_to_world`] of the player `id`, in `level` with all it has: what the handlers change of
+/// it applies at once. They may also remove it from there: the caller looks it up again.
+pub fn player_enters_world(level: &mut crate::state::Level, id: soulshale_world::entity::EntityId) {
+    let hooks = (level.entities.hooks.0.as_ref())
+        .filter(|h| h.wants(EventKind::EntityWorldChange))
+        .map(std::sync::Arc::clone);
+    let Some(hooks) = hooks else {
+        return;
+    };
+    if let Some(a) = Action::of(&level.entities, action::ADD_TO_WORLD, id) {
+        let mut ev = a.ev;
         hooks.event_level(&mut crate::hooks::LentLevel::with_entities(level), &mut ev);
     }
 }

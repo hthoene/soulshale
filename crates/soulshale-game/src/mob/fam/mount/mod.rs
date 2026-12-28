@@ -401,6 +401,12 @@ impl FamilyHooks for Hooks {
         }
     }
 
+    fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
+        if t.mob_ref().kind == Kind::Nautilus {
+            nautilus::after_base_tick(t, pre_air);
+        }
+    }
+
     fn after_tick(t: &mut Tick<'_, '_>) {
         match t.mob_ref().kind {
             Kind::Camel | Kind::CamelHusk => camel::after_tick(t),
@@ -429,7 +435,6 @@ impl FamilyHooks for Hooks {
             Kind::Camel | Kind::CamelHusk => camel::ai_step(t),
             Kind::HappyGhast => ghast::ai_step(t),
             Kind::Allay => allay::ai_step(t),
-            Kind::Nautilus => nautilus::ai_step(t),
             _ => {}
         }
     }

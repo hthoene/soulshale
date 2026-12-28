@@ -12,12 +12,13 @@ use soulshale_game::player::{
     ClientInformation, GameProfile, LevelInfo, PacketSink, ProfileProperty,
 };
 use soulshale_net::{ConfigurationData, Joined, NetConfig, Network, StatusInfo};
-use soulshale_protocol::chat::RAW_CHAT_TYPE;
+use soulshale_protocol::chat::{FRAMED_CHAT_TYPE, RAW_CHAT_TYPE};
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::Identifier;
 use soulshale_storage::player_data::PlayerDataStore;
 
 use crate::players::{Arrival, NetSink, WorldPlayers};
+use crate::plugins::English;
 use crate::server::StartError;
 
 /// Where the Vanilla data pack comes from.
@@ -55,8 +56,10 @@ pub(crate) struct Prepared {
     pub(crate) selected: crate::packs::Selected,
     /// Seed and generators of the world.
     pub(crate) world_gen: crate::world_setup::WorldGen,
+    /// The dimensions the server owner closed.
+    pub(crate) closed: Vec<&'static str>,
     /// Vanilla's English translations (empty without the Vanilla pack).
-    pub(crate) language: soulshale_protocol::text::Language,
+    pub(crate) language: Arc<soulshale_protocol::text::Language>,
     /// `level.dat` has a spawn; else the server searches one (`setInitialSpawn`).
     pub(crate) spawn_known: bool,
 }
@@ -145,33 +148,51 @@ fn vanilla_root(pack: &VanillaPack, cache: &Path) -> Result<Option<PathBuf>, Sta
 }
 
 /// The Vanilla data pack's root, prepared on a thread of its own while the plugins load (on the
-/// first start it is downloaded and unpacked).
-pub(crate) enum VanillaRoot {
+/// first start it is downloaded and unpacked), and the English texts beside it.
+pub(crate) struct VanillaRoot {
+    english: English,
+    root: PreparedRoot,
+}
+
+enum PreparedRoot {
     Running(std::thread::JoinHandle<Result<Option<PathBuf>, StartError>>),
     Ready(Result<Option<PathBuf>, StartError>),
 }
 
 impl VanillaRoot {
-    /// Starts preparing the Vanilla data pack of the server folder `dir`.
-    pub(crate) fn start(pack: &VanillaPack, dir: &Path) -> VanillaRoot {
-        let (owned, cache) = (pack.clone(), crate::vanilla_cache(dir));
-        let job = soulshale_platform::thread::named("Vanilla data".into())
-            .spawn(move || vanilla_root(&owned, &cache));
-        match job {
-            Ok(job) => VanillaRoot::Running(job),
-            Err(_) => VanillaRoot::Ready(vanilla_root(pack, &crate::vanilla_cache(dir))),
-        }
+    /// Starts preparing the Vanilla data pack of the server folder `dir` and loading `english`.
+    pub(crate) fn start(pack: &VanillaPack, dir: &Path, english: English) -> VanillaRoot {
+        let prepare = {
+            let (pack, cache, english) = (pack.clone(), crate::vanilla_cache(dir), english.clone());
+            move || {
+                english.load_with(|| {
+                    let root = vanilla_root(&pack, &cache);
+                    let texts = match &root {
+                        Ok(Some(root)) => load_language(root, &pack),
+                        _ => soulshale_protocol::text::Language::default(),
+                    };
+                    (root, texts)
+                })
+            }
+        };
+        let job = soulshale_platform::thread::named("Vanilla data".into()).spawn(prepare.clone());
+        let root = match job {
+            Ok(job) => PreparedRoot::Running(job),
+            Err(_) => PreparedRoot::Ready(prepare()),
+        };
+        VanillaRoot { english, root }
     }
 
-    fn wait(self) -> Result<Option<PathBuf>, StartError> {
-        match self {
-            VanillaRoot::Running(job) => job.join().unwrap_or_else(|_| {
+    fn wait(self) -> Result<(Option<PathBuf>, English), StartError> {
+        let root = match self.root {
+            PreparedRoot::Running(job) => job.join().unwrap_or_else(|_| {
                 Err(StartError::Io(
                     "Vanilla data pack: the preparing thread panicked".into(),
                 ))
             }),
-            VanillaRoot::Ready(root) => root,
-        }
+            PreparedRoot::Ready(root) => root,
+        };
+        Ok((root?, self.english))
     }
 }
 
@@ -227,28 +248,59 @@ pub(crate) struct WorldFlags {
     pub(crate) bonus_chest: bool,
 }
 
+/// The dimensions the server owner closed, each named in the log.
+fn closed_dimensions(dir: &Path) -> Vec<&'static str> {
+    let closed = soulshale_config::closed_dimensions(dir).into_iter();
+    closed
+        .map(|(dimension, by)| {
+            log::info!("{dimension} is closed ({by}): it is not loaded, its saved files stay");
+            dimension
+        })
+        .collect()
+}
+
+/// The network ids of the chat types; `with_raw`: the server adds its own two.
+fn chat_types(packs: Option<&LoadedPacks>, with_raw: bool) -> crate::global::ChatTypes {
+    let chat_type = |name: &str| {
+        i32::try_from(registry_index(packs, names::registry::CHAT_TYPE, name)).unwrap_or(0)
+    };
+    // Appended after the packs' chat types in this order (`from_packs_with`) unless a pack has
+    // them.
+    let added = packs
+        .and_then(|p| p.registry(names::registry::CHAT_TYPE))
+        .filter(|_| with_raw);
+    let raw = added.map(|r| r.id_of(RAW_CHAT_TYPE).unwrap_or(r.entries().len()));
+    let framed = added.zip(raw).map(|(r, raw)| {
+        let next = r.entries().len().max(raw.saturating_add(1));
+        r.id_of(FRAMED_CHAT_TYPE).unwrap_or(next)
+    });
+    crate::global::ChatTypes {
+        chat: chat_type(names::chat_type::CHAT),
+        say_command: chat_type(names::chat_type::SAY_COMMAND),
+        msg_incoming: chat_type(names::chat_type::MSG_COMMAND_INCOMING),
+        msg_outgoing: chat_type(names::chat_type::MSG_COMMAND_OUTGOING),
+        emote_command: chat_type(names::chat_type::EMOTE_COMMAND),
+        team_msg_incoming: chat_type(names::chat_type::TEAM_MSG_COMMAND_INCOMING),
+        team_msg_outgoing: chat_type(names::chat_type::TEAM_MSG_COMMAND_OUTGOING),
+        raw: raw.and_then(|i| i32::try_from(i).ok()),
+        framed: framed.and_then(|i| i32::try_from(i).ok()),
+    }
+}
+
 /// Selects and loads the data packs (only the Vanilla pack in safe mode) and prepares each
 /// world's players' side.
 pub(crate) fn prepare(
     config: &Config,
     dir: &Path,
     level_dir: &Path,
-    (pack, vanilla, plugins, flags): (
-        &VanillaPack,
-        VanillaRoot,
-        &soulshale_plugin_host::PluginHost,
-        WorldFlags,
-    ),
+    (vanilla, plugins, flags): (VanillaRoot, &soulshale_plugin_host::PluginHost, WorldFlags),
     player_store: &PlayerDataStore,
     phases: &mut crate::startup::StartupPhases,
 ) -> Result<Prepared, StartError> {
     let cache = dir.join("cache");
-    let vanilla = vanilla.wait()?;
+    let (vanilla, english) = vanilla.wait()?;
     phases.lap("vanilla pack");
-    let language = vanilla
-        .as_deref()
-        .map(|root| load_language(root, pack))
-        .unwrap_or_default();
+    let language = Arc::clone(english.wait());
     phases.lap("language");
     let loads_registries = vanilla.is_some();
     let properties = &config.properties;
@@ -264,21 +316,43 @@ pub(crate) fn prepare(
         flags.safe_mode,
     );
     phases.lap("select packs");
-    let packs = if loads_registries {
+    let mut packs = if loads_registries {
         Some(load_packs(&selected.opened, plugins)?)
     } else {
         None
     };
     phases.lap("load packs");
+    let mut world_gen = crate::world_setup::WorldGen::load_or_create(
+        level_dir,
+        &config.properties,
+        packs.as_ref(),
+        flags.bonus_chest,
+    )?;
+    // Before anything reads the dimension types: this adds those of the dimensions themselves.
+    world_gen.name_types(packs.as_mut(), crate::world_format::stored_dir(config, dir))?;
+    phases.lap("world gen settings");
     let features: Vec<&str> = selected.packs.features.iter().map(String::as_str).collect();
-    // Paper's raw chat type, for chat lines plugins format; Vanilla has none.
+    // Paper's raw chat type, for chat lines plugins format, and the one for lines they add to;
+    // Vanilla has neither.
     let raw_chat_type = serde_json::json!({
         "chat": {"translation_key": "%s", "parameters": ["content"]},
         "narration": {"translation_key": "%s", "parameters": ["content"]},
     });
+    let framed = serde_json::json!({
+        "translation_key": "%s%s%s",
+        "parameters": ["sender", "content", "target"],
+    });
+    let framed_chat_type = serde_json::json!({"chat": framed, "narration": framed});
     let with_raw = config.profile != soulshale_config::Profile::Vanilla;
     let extra: &[(&str, &str, &serde_json::Value)] = if with_raw {
-        &[(names::registry::CHAT_TYPE, RAW_CHAT_TYPE, &raw_chat_type)]
+        &[
+            (names::registry::CHAT_TYPE, RAW_CHAT_TYPE, &raw_chat_type),
+            (
+                names::registry::CHAT_TYPE,
+                FRAMED_CHAT_TYPE,
+                &framed_chat_type,
+            ),
+        ]
     } else {
         &[]
     };
@@ -297,17 +371,11 @@ pub(crate) fn prepare(
     phases.lap("configuration data");
     crate::world_setup::install_facts(packs.as_ref())?;
     phases.lap("facts");
-    let world_gen = crate::world_setup::WorldGen::load_or_create(
-        level_dir,
-        &config.properties,
-        packs.as_ref(),
-        flags.bonus_chest,
-    )?;
     let is_flat = world_gen.is_flat();
     let (spawn, spawn_known) = world_spawn(level_dir, is_flat);
-    phases.lap("world gen settings");
 
-    let dimensions = world_gen.dimensions(packs.as_ref());
+    let closed = closed_dimensions(dir);
+    let dimensions = world_gen.dimensions(packs.as_ref(), &closed);
     let levels: Vec<Identifier> = dimensions
         .names()
         .map(|d| Identifier::new(d).unwrap_or_else(|_| Identifier::vanilla("overworld")))
@@ -333,30 +401,7 @@ pub(crate) fn prepare(
             WorldPlayers::new(level, player_store.clone())
         })
         .collect();
-    let chat_type = |name: &str| {
-        i32::try_from(registry_index(
-            packs.as_ref(),
-            names::registry::CHAT_TYPE,
-            name,
-        ))
-        .unwrap_or(0)
-    };
-    let chat_types = crate::global::ChatTypes {
-        chat: chat_type(names::chat_type::CHAT),
-        say_command: chat_type(names::chat_type::SAY_COMMAND),
-        msg_incoming: chat_type(names::chat_type::MSG_COMMAND_INCOMING),
-        msg_outgoing: chat_type(names::chat_type::MSG_COMMAND_OUTGOING),
-        emote_command: chat_type(names::chat_type::EMOTE_COMMAND),
-        team_msg_incoming: chat_type(names::chat_type::TEAM_MSG_COMMAND_INCOMING),
-        team_msg_outgoing: chat_type(names::chat_type::TEAM_MSG_COMMAND_OUTGOING),
-        // Appended after the packs' chat types (`from_packs_with`) unless a pack has it.
-        raw: packs
-            .as_ref()
-            .and_then(|p| p.registry(names::registry::CHAT_TYPE))
-            .filter(|_| with_raw)
-            .map(|r| r.id_of(RAW_CHAT_TYPE).unwrap_or(r.entries().len()))
-            .and_then(|i| i32::try_from(i).ok()),
-    };
+    let chat_types = chat_types(packs.as_ref(), with_raw);
     let registries = [
         names::registry::TIMELINE,
         names::registry::WORLD_CLOCK,
@@ -391,6 +436,7 @@ pub(crate) fn prepare(
         packs,
         selected,
         world_gen,
+        closed,
         language,
         spawn_known,
     })
@@ -510,6 +556,7 @@ impl NetState {
         };
         let net = NetConfig {
             http,
+            http_tls: load_http_tls(config, dir).map_err(StartError::Io)?.into(),
             bind,
             io_threads,
             compression_level,
@@ -570,10 +617,12 @@ impl NetState {
             on_idle,
             status_hook: hooks.status,
             configure_hook: hooks.configure,
+            kick_hook: hooks.kick,
             tick_gate,
             ..NetConfig::default()
         };
         warn_unprotected_bungee(&net);
+        let trusted = net.trusted_proxies.clone();
         if direct_players_unverified(&net) {
             log::warn!(
                 "proxy.allow-direct-connections is on while online-mode=false: players who \
@@ -608,7 +657,7 @@ impl NetState {
         let adoption = handed.map(|handed| network.adopt(handed));
         let bedrock = if config.server.bedrock.enabled {
             let start = (ip, listen, bedrock_sockets, signaling);
-            Some(start_bedrock(config, &network, start, language)?)
+            Some(start_bedrock(config, &network, start, trusted, language)?)
         } else {
             None
         };
@@ -684,6 +733,9 @@ impl NetState {
 
     /// Replaces the message of the day of the server list (a plugin's).
     pub(crate) fn set_motd(&mut self, motd: Component) {
+        if let Some((bedrock, _)) = &self.bedrock {
+            bedrock.set_motd(&motd);
+        }
         self.status.description = motd;
         self.network.status().update(&self.status);
     }
@@ -723,6 +775,7 @@ fn start_bedrock(
         Option<soulshale_net::handover::BedrockSockets>,
         Option<soulshale_net::HttpReceiver>,
     ),
+    trusted: Vec<soulshale_net::IpNet>,
     language: Arc<soulshale_protocol::text::Language>,
 ) -> Result<(soulshale_bedrock::Frontend, Arc<soulshale_bedrock::Status>), StartError> {
     let b = &config.server.bedrock;
@@ -747,6 +800,7 @@ fn start_bedrock(
         world_name: p.level_name.clone(),
         max_connections: u32::try_from(p.max_players).unwrap_or(0).saturating_add(64),
         max_connections_per_ip: b.max_connections_per_ip,
+        trusted_proxies: trusted,
         max_packets_per_second: b.max_packets_per_second,
         max_view_distance: b.max_view_distance,
         chunk_cache_sections: usize::try_from(b.chunk_cache_sections).unwrap_or(0),
@@ -946,4 +1000,72 @@ pub(crate) fn load_stand_ins(
         log::warn!("{w}");
     }
     warnings
+}
+
+/// The certificate for HTTPS on the game port (`network.tls-cert`, `network.tls-key`); none when
+/// neither is set.
+pub(crate) fn load_http_tls(
+    config: &Config,
+    dir: &Path,
+) -> Result<Option<soulshale_net::http::tls::HttpTls>, String> {
+    let cert = config.server.network.tls_cert.trim();
+    let key = config.server.network.tls_key.trim();
+    if cert.is_empty() && key.is_empty() {
+        return Ok(None);
+    }
+    if cert.is_empty() || key.is_empty() {
+        return Err("network.tls-cert and network.tls-key must both be set (or both empty)".into());
+    }
+    let key = dir.join(key);
+    let tls = soulshale_net::http::tls::HttpTls::load_pem(&dir.join(cert), &key)?;
+    soulshale_config::warn_if_world_readable(&key, "the private key for HTTPS");
+    let now = soulshale_platform::time::wall()
+        .duration_since(soulshale_platform::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    if let Some(ending) = tls.ending(now) {
+        log::warn!("{ending}");
+    }
+    Ok(Some(tls))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_configured_http_tls_is_rejected() {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("soulshale-http-tls-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let _cleanup = Cleanup(dir.clone());
+
+        let mut config = Config::load(&dir).expect("default config");
+        assert!(load_http_tls(&config, &dir).expect("disabled").is_none());
+
+        config.server.network.tls_cert = "cert.pem".into();
+        let err = load_http_tls(&config, &dir).expect_err("cert without key");
+        assert!(err.contains("both be set"), "{err}");
+
+        config.server.network.tls_cert.clear();
+        config.server.network.tls_key = "key.pem".into();
+        let err = load_http_tls(&config, &dir).expect_err("key without cert");
+        assert!(err.contains("both be set"), "{err}");
+
+        config.server.network.tls_cert = "missing-cert.pem".into();
+        let err = load_http_tls(&config, &dir).expect_err("missing files");
+        assert!(err.contains("missing-cert.pem"), "{err}");
+
+        // The key itself instead of its file: never quoted.
+        std::fs::write(dir.join("cert.pem"), "").expect("write");
+        config.server.network.tls_cert = "cert.pem".into();
+        config.server.network.tls_key = "MIIEvQIBADANBg".into();
+        let err = load_http_tls(&config, &dir).expect_err("no such file");
+        assert!(err.contains("tls-key") && !err.contains("MIIEv"), "{err}");
+    }
 }

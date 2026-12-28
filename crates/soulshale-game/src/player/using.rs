@@ -927,7 +927,14 @@ fn crossbow_load(ents: &mut Entities, env: &mut Env<'_>, player: EntityId, hand:
         None => return false,
     };
     let free = creative || !consume;
-    let drawn = crate::crossbow::draw(env.data, &weapon, &mut projectile, free, env.random);
+    let drawn = crate::crossbow::draw(
+        env.data,
+        &weapon,
+        &mut projectile,
+        free,
+        (env.level, ents, player),
+        env.random,
+    );
     let Some(p) = ents.player_mut(player) else {
         return false;
     };

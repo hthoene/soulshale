@@ -252,3 +252,15 @@ fn kind_properties() {
     let big = Hooks::dimensions(&puffer).map(|d| d.width);
     assert!(small < big);
 }
+
+/// `Dolphin.increaseAirSupply` gives all the air at once, also above the 300 of other mobs.
+#[test]
+fn a_dolphin_refills_its_air_at_once() {
+    use crate::mob::brain::tests::{level_with, with_tick};
+    for air in [-19, 1000] {
+        let (mut level, id) = level_with(Kind::Dolphin, 21);
+        level.entities.mob_mut(id).expect("mob").air = air;
+        with_tick(&mut level, id, 1000, crate::mob::living::tick);
+        assert_eq!(level.entities.mob(id).map(|m| m.air), Some(4800));
+    }
+}

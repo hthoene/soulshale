@@ -24,6 +24,9 @@ pub(crate) struct CallCtx<'w, 'p> {
     /// Whether this is a call through a thread's context outside every callback
     /// ([`thread_ctx`]).
     pub(crate) thread: bool,
+    /// Whether this is the callback of a plugin's command, which may select
+    /// ([`crate::api::Owned::select`]).
+    pub(crate) command: bool,
     /// The plugin called.
     pub(crate) plugin: &'p Plugin,
     /// The callback on this thread, for the writes it queues ([`calling_callback`]).
@@ -46,6 +49,7 @@ impl<'w, 'p> CallCtx<'w, 'p> {
             allow_transfer: false,
             handed: Handed(0),
             thread: false,
+            command: false,
             plugin,
             serial: next_serial(),
         }
@@ -83,6 +87,7 @@ impl<'w, 'p> CallCtx<'w, 'p> {
             allow_transfer: false,
             handed: Handed(0),
             thread: false,
+            command: false,
             plugin,
             serial: next_serial(),
         }

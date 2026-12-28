@@ -172,6 +172,7 @@ impl MinecartData {
             steps: crate::state::motion::StepDistance::default(),
             fire_ticks: 0,
             stuck: Vec3::ZERO,
+            supporting: crate::state::motion::SupportingBlock::default(),
             custom_name: None,
             tick_count: 0,
             random: LegacyRandom::new(seed),
@@ -668,8 +669,7 @@ fn ignites_tnt(ents: &Entities, env: &Env<'_>, source: &DamageSource) -> bool {
     {
         return arrow.fire > 0;
     }
-    let tags = env.types.get(source.kind).tags;
-    tags & (tag::IS_FIRE | tag::IS_EXPLOSION) != 0
+    env.types.is(source.kind, tag::IS_FIRE | tag::IS_EXPLOSION)
 }
 
 /// `VehicleEntity.hurtServer` of a minecart: hits shake it; enough damage, or any hit of a

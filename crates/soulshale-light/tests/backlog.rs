@@ -3,6 +3,8 @@
 //! the light is that of the blocks, however few or many of a section changed and whenever.
 
 mod common;
+#[path = "backlog/whole.rs"]
+mod whole;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,8 +15,8 @@ use soulshale_base::{BlockMask, BlockPos, ChunkPos, SectionPos};
 use soulshale_chunk::SectionWrite;
 use soulshale_chunk::light::{ChunkLight, LightNibbles};
 use soulshale_chunk::slots::{
-    ChunkStatus, ChunkStore, FlatGenerator, LightEngine, MemoryStore, Neighbours, ProtoChunk,
-    WorldInfo,
+    ChunkStatus, ChunkStore, FlatGenerator, LightEngine, LightFromBlocks, MemoryStore, Neighbours,
+    ProtoChunk, WorldInfo,
 };
 use soulshale_data::block::ids;
 use soulshale_light::BfsLightEngine;
@@ -80,6 +82,10 @@ impl LightEngine for Counted {
     ) -> Vec<(ChunkPos, ChunkLight)> {
         self.1.fetch_max(changes.len(), Ordering::Relaxed);
         self.0.relight_part(changes, area)
+    }
+
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        self.0.light_from_blocks()
     }
 
     fn changes_light(&self, old: u16, new: u16) -> bool {
@@ -397,4 +403,87 @@ fn a_save_with_light_has_the_light_of_a_large_edit() {
     let again = World::open(store as Arc<dyn ChunkStore>);
     again.check_loaded_light(1);
     assert_eq!(again.chunks.relights().computed, 0);
+}
+
+/// The chunks no awaited light reaches are captured first. One that changes after that, while the
+/// others still wait, is captured again: once the save says it is done, the store has the change.
+#[test]
+fn a_chunk_changed_while_the_save_waits_for_light_is_saved_again() {
+    let store = Arc::new(MemoryStore::default());
+    let mut world = World::open(Arc::clone(&store) as Arc<dyn ChunkStore>);
+    world.edit();
+    world.chunks.save_with_light();
+    let (done, saved) = std::sync::mpsc::channel();
+    let then = move |ok| done.send(ok).unwrap();
+    world.chunks.when_saved(Box::new(then));
+    world.chunks.autosave_step(Duration::from_secs(1));
+    let (_, waiting, _) = world.chunks.save_state();
+    assert_eq!(waiting, Some(area(1).count()), "the others are captured");
+    let changed = BlockPos::new(-24, 100, -24);
+    let stone = ids::SMOOTH_STONE.default_state().0;
+    world.chunks.set_block(changed, stone);
+    let mut ticks = 0;
+    let ok = loop {
+        world.chunks.autosave_step(Duration::from_secs(1));
+        if let Ok(ok) = saved.try_recv() {
+            break ok;
+        }
+        world.run();
+        ticks += 1;
+        assert!(ticks < 100, "the save does not end");
+    };
+    assert!(ok);
+    let again = World::open(store as Arc<dyn ChunkStore>);
+    assert_eq!(again.chunks.block(changed), Some(stone));
+}
+
+/// The sky light at `pos` as plugins read it.
+fn sky_light(world: &World, pos: BlockPos) -> u8 {
+    let chunk = &world.chunks.chunk(pos.chunk()).unwrap().chunk;
+    let layer = usize::try_from((pos.y >> 4) - chunk.min_section() + 1).unwrap();
+    let sky = match &chunk.light().sky()[layer] {
+        LightNibbles::Absent => LightNibbles::sky_below(&chunk.light().sky()[layer + 1..]),
+        kept => kept.clone(),
+    };
+    let [x, y, z] = [pos.x, pos.y, pos.z].map(|at| (at & 15).cast_unsigned());
+    sky.get(x, y, z)
+}
+
+#[test]
+fn a_new_roof_is_dark_once_its_update_is_applied() {
+    let mut world = World::open(Arc::new(MemoryStore::default()));
+    let stone = ids::SMOOTH_STONE.default_state().0;
+    // Over four chunks.
+    let roof: Vec<BlockPos> = (0..17 * 17)
+        .map(|i| BlockPos::new(8 + i % 17, 199, 8 + i / 17))
+        .collect();
+    let sky = |world: &World| -> Vec<u8> {
+        let mut levels: Vec<u8> = roof.iter().map(|&pos| sky_light(world, pos)).collect();
+        levels.dedup();
+        levels
+    };
+    for &pos in &roof {
+        world.chunks.set_block(pos, stone);
+    }
+    assert_eq!(sky(&world), [15], "read in the tick of the change");
+    // The update runs beside the ticks; until it is done they read the light before it.
+    for _ in 0..3 {
+        world.chunks.end_tick();
+        world.chunks.tick();
+        assert_eq!(sky(&world), [15], "read before the update is done");
+    }
+    while world.pool.help(Jobs::Any) {}
+    world.chunks.tick();
+    assert_eq!(sky(&world), [0], "read after the update");
+    // Set again within a tick, it stays dark whenever that is lit.
+    for state in [ids::AIR.default_state().0, stone] {
+        for &pos in &roof {
+            world.chunks.set_block(pos, state);
+        }
+    }
+    assert_eq!(sky(&world), [0]);
+    world.run();
+    world.chunks.tick();
+    assert_eq!(sky(&world), [0]);
+    world.check_light();
 }

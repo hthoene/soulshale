@@ -26,6 +26,10 @@ impl Entities {
     /// the entity and its passengers. A handler of those that removes the entity again takes it
     /// out at once; that second removal is recorded no second time.
     fn set_removed(&mut self, level: Option<&crate::state::Level>, id: EntityId, cause: u32) {
+        self.end_effects(level, id);
+        if self.store.detached(id) || !self.store.contains(id) {
+            return;
+        }
         if self.removing.contains(&id) {
             if let Some(e) = self.store.get(id) {
                 let (uuid, kind) = (e.uuid(), e.kind().name());
@@ -42,6 +46,26 @@ impl Entities {
         self.removing.push(id);
         crate::riding::leave_removed(self, level, id);
         self.removing.retain(|&r| r != id);
+    }
+
+    /// `triggerOnDeathMobEffects` of a mob that is removed alive: its effects end first, each
+    /// with Bukkit's `EntityPotionEffectEvent` (`CLEARED`, `DEATH`) where a plugin listens; one
+    /// whose event is cancelled ends too. A handler may remove the mob.
+    fn end_effects(&mut self, level: Option<&crate::state::Level>, id: EntityId) {
+        if self.mob(id).is_none_or(|m| m.effects.is_empty()) || self.ending_effects.contains(&id) {
+            return;
+        }
+        if self
+            .hooks_for(crate::hooks::EventKind::EntityPotionEffect)
+            .is_some()
+        {
+            self.ending_effects.push(id);
+            crate::effect::living::clear_removed(level, self, id);
+            self.ending_effects.retain(|&e| e != id);
+        }
+        if let Some(mob) = self.mob_mut(id) {
+            mob.effects.take_all();
+        }
     }
 
     /// Whether nothing of an entity removed for `cause` goes anywhere: it hit something or exploded,
@@ -133,6 +157,9 @@ impl Entities {
             mob.removed = true;
         }
         self.set_removed(level, id, cause);
+        if self.store.detached(id) {
+            return true;
+        }
         self.unlink(id);
         self.store.detach_ticking_mob(id);
         true

@@ -438,6 +438,7 @@ pub fn contact_damage(
         } else {
             crate::state::damage::DamageSource::shown_by(kind, cube)
         };
+        let source = source.from_origin(crate::hooks::codes::damage_origin::TOUCH);
         let Some(m) = ents.mob_mut(cube) else {
             return;
         };

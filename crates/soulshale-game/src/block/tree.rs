@@ -804,6 +804,10 @@ impl LiveLevel for LiveWorld<'_> {
         self.shared_random.then(|| self.level.random())
     }
 
+    fn kept_states(&self) -> soulshale_block::KeptStates {
+        self.level.settings.kept_states
+    }
+
     fn set_block(&mut self, pos: BlockPos, state: BlockState, flags: i32) -> bool {
         self.level.set_block(pos, state, flags.cast_unsigned())
     }

@@ -1,5 +1,5 @@
 use crate::event::{Death, Dying, Event, FishCatch, GoalAction, GoalMob, PhysicsEntry, codes};
-use crate::event::{EventKind, item_snbt};
+use crate::event::{EventKind, event_item};
 use crate::state::callback::{World, WorldTypes};
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
@@ -125,6 +125,8 @@ pub struct SeenConnection {
     pub view_distance: Option<u8>,
     /// Personal simulation distance override.
     pub simulation_distance: Option<u8>,
+    /// The player's client does not push it away from others (`PUSHED_ON_CLIENT` off).
+    pub unpushed: bool,
 }
 
 /// Finds what a player has besides its action's pieces ([`WorldTypes::Stand`]) by its UUID.
@@ -363,6 +365,8 @@ pub struct DamagedBy {
     /// The block that hurts (a cactus, lava, a conduit), and its state: as it was for a bed or
     /// respawn anchor that exploded, `None` where the blocks are not at hand.
     pub block: Option<(BlockPos, Option<BlockState>)>,
+    /// What the damage type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
 }
 
 impl DamagedBy {
@@ -384,6 +388,7 @@ impl DamagedBy {
             direct: direct.map(|(uuid, _)| uuid),
             direct_kind: direct.map(|(_, kind)| kind),
             block,
+            origin: source.event_origin,
         }
     }
 }
@@ -485,6 +490,11 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// step apply now, except those to `held`, an entity the step still holds out of the level
     /// (the player whose packets are handled).
     fn safe_point(&self, _level: &mut C::Level, _held: Option<u128>) {}
+
+    /// An apply point between two entities of an explosion: as [`Self::safe_point`], and the
+    /// writes move and remove entities at once ([`LentWrites::Released`]), except `held`, which
+    /// exploded. Does nothing while the plugins' writes apply (one of them made the explosion).
+    fn turn_point(&self, _level: &mut C::Level, _held: u128) {}
 
     /// Runs `run`, a turn of a synchronous chunk load of `level`: it runs a chunk job on this
     /// thread or answers the threads that run them. Generator code in these jobs (generators,
@@ -746,7 +756,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
             source: catch.caught,
             flags: catch.hand,
             value: i64::from(catch.experience),
-            item: catch.item.as_ref().map(item_snbt).unwrap_or_default(),
+            item: catch.item.as_ref().map(event_item).unwrap_or_default(),
             ..Event::new(EventKind::PlayerFish)
         };
         self.event(world, &mut ev);

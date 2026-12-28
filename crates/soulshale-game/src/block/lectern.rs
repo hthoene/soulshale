@@ -237,19 +237,21 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
 /// `affectNeighborsAfterRemoval`.
 fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos: BlockPos, _: bool) {
     if state.flag(POWERED) {
-        update_below(level, pos);
+        update_below(level, pos, state);
     }
 }
 
 /// `LecternBlock.changePowered`.
 fn change_powered(level: &mut Level, pos: BlockPos, state: BlockState, powered: bool) {
     level.set_block_and_update(pos, state.set(POWERED, powered));
-    update_below(level, pos);
+    update_below(level, pos, state);
 }
 
 /// `LecternBlock.updateBelow`.
-fn update_below(level: &mut Level, pos: BlockPos) {
-    level.update_neighbors_at(pos.below(), ids::LECTERN);
+fn update_below(level: &mut Level, pos: BlockPos, state: BlockState) {
+    let back = state.get(FACING).unwrap_or(Direction::North).opposite();
+    let orientation = level.initial_orientation(Some(back), Some(Direction::Up));
+    level.update_neighbors_oriented(pos.below(), ids::LECTERN, None, orientation);
 }
 
 /// `LecternBlock.resetBookState`.
@@ -262,7 +264,7 @@ fn reset_book_state(level: &mut Level, source: Option<EntityId>, pos: BlockPos, 
         pos,
         GameEventContext::with_state(source, new),
     );
-    update_below(level, pos);
+    update_below(level, pos, state);
 }
 
 /// `LecternBlock.placeBook`: a book goes on the lectern. Returns whether it was placed

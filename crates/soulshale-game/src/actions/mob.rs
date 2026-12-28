@@ -49,6 +49,14 @@ pub(crate) trait MobActions {
         victim: EntityId,
         source: &DamageSource,
     ) -> EnchantContext<'a>;
+    fn entity_context<'a>(
+        world: &'a EnchantWorld<'a>,
+        data: Option<&GameData>,
+        types: &'a DamageTypes,
+        tags: &'a dyn EntityTags,
+        id: EntityId,
+    ) -> EnchantContext<'a>;
+    fn enchanted_equipment(ents: &Entities, id: EntityId) -> Vec<(EquipmentSlot, ItemStack)>;
     fn baby_start_age(kind: Kind) -> i32;
     fn atan2_deg(y: f64, x: f64) -> f64;
     fn aim_deflect(

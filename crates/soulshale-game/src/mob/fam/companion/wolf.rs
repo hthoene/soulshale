@@ -357,6 +357,7 @@ pub fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
         &armor,
         amount.ceil() as i32,
         false,
+        &crate::loot::EffectLevel::item(Some(h.level)),
         h.env.random,
         owner,
     );

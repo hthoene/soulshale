@@ -125,6 +125,12 @@ flowchart TD
   world's tick (`plugin_phase_end`) the queue applies on the whole world (`PluginWorld`); the
   boundary checks the `due` flag and the slot's `phase` flag (set while writes wait for the
   whole world) first, so without queued writes it costs two relaxed loads.
+  An explosion plugins listen to applies it between two of its entities, before the push of one and
+  before the damage of the next (`Level::next_explosion_hurt`, `GameHooks::turn_point`): the level
+  holds every entity there, so handlers also move and remove them at once, except the one that
+  exploded. A write that needs the world's ports (another explosion) and those after it wait as
+  ever; an entity whose removal waits is skipped. In an explosion that a queued write made, the
+  writes of its handlers wait for the end of that write.
   The whole world also applies it between two entity actions of the players
   (`WorldMobs::player_actions`): a client clicks an entity with both hands in one tick, and the
   second click must find what plugins did in the event of the first (a seat spawned and mounted).
@@ -259,6 +265,11 @@ flowchart TD
   item the game had already used up. Sites where the rest of the step consumes subjects that
   plugins commonly take (item pickup, dispensing, death drops, entity interaction) move to L
   with re-validation. That keeps the guard a safety net that should rarely fire.
+- **One slot, many names.** `/item` names, the holders `ENTITY`, `PLAYER` and `OWN_MENU` and the slots
+  of an open menu can mean the same slot of a player. `Aspect::Slot` compares by the entity and the
+  slot's `/item` number (`write_behind::places`), so a read by one name sees a write by another, and
+  two writes to one slot are known as such. The main hand is the selected slot when the write is made.
+  Slots of a block keep the holder they were named by.
 - **A slot the game changed.** Its write is dropped, and of the callback's other writes, before
   and after it, only those that move the same items (`write_behind::refused`): one that hands out
   what the slot held, as the game may have used it, and one that takes away what the dropped write
@@ -369,9 +380,14 @@ flowchart TD
   the plugins' chunk requests and waits holding nothing; B's workers load or generate it while B
   ticks on, as Paper's off-main `getChunk` waits while its main thread ticks. Only then is B
   lent for the call itself, which finds the chunk loaded.
-- **Searches on B's generator.** A biome search (`worlds.locate_biome`) reads only B's
-  generator, build heights and registry tags, which B publishes in its slot: a caller outside B
-  searches there without B being lent, as Paper searches on the calling thread.
+- **Searches on B's generator.** A search for a biome or structure (`worlds.locate_biome`,
+  `locate_structure`) reads only B's generator, build heights and registry tags, which B publishes
+  in its slot: a caller outside B searches there without B being lent, as Paper searches on the
+  calling thread. A structure search needs B when it marks what it finds (`skip_known`) or a plugin
+  listens to `STRUCTURES_LOCATE`, whose handlers read B. Callers without a world take one of a few
+  places first (`soulshale_plugin_host::searches`), so searches leave cores to the chunk workers;
+  only where the generation calls no plugin, so nobody waits for a search that waits for a
+  plugin's lock. B's stop does not wait for a search: it ends at `SearchControl::stopped`.
 - **Waiting always serves (deadlock freedom).** An owner never blocks without serving: every
   blocking wait of a world owner goes through one helper, `owner_wait`. That covers the
   serialized plugin lock, compute-pool joins, synchronous chunk loads, the phase barrier, H
@@ -537,6 +553,8 @@ flowchart TD
   A wait for chunks names no thread, so a chunk job that needs a lock looks whether the waits of the
   lock's holder end at such a wait (`jobs.rs`), of whatever world: that world's jobs may be queued
   behind this one. The holder then runs the job's `STRUCTURE_GENERATE` handler nested in its call.
+  On a worker at the lowered priority the event's handlers run on a thread at the normal one
+  (`Compute::at_normal_priority`), so a worker without a core never holds a plugin's lock.
   Populators and generators need no lock, and the other world events do not run in chunk jobs.
   If the handler cannot run nested either, the job gives up its step (`slots::give_up_step`): the
   chunks stay as they were before it and the step runs again later, so no structure is placed

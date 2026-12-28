@@ -24,7 +24,6 @@ pub(super) type ServicesKeys = Option<std::thread::JoinHandle<Result<Vec<Vec<u8>
 pub(super) fn prepare(
     env: StartEnv<'_>,
     vanilla: (
-        &VanillaPack,
         crate::net::VanillaRoot,
         &soulshale_plugin_host::PluginHost,
         crate::net::WorldFlags,
@@ -79,8 +78,10 @@ pub(super) fn load_plugins(
 ) {
     let limits = attribute_limits(config);
     let jar = vanilla.server_jar();
-    let loaded = crate::plugins::load(dir, config, started, limits.clone(), jar, || {
-        crate::net::VanillaRoot::start(vanilla, dir)
+    let english = crate::plugins::English::default();
+    let tables = (limits.clone(), english.clone());
+    let loaded = crate::plugins::load(dir, config, started, tables, jar, || {
+        crate::net::VanillaRoot::start(vanilla, dir, english)
     });
     (limits, loaded)
 }
@@ -298,13 +299,15 @@ pub(super) fn load_linked(
     })
 }
 
-/// The commands of the server and its plugins, without what `blocked` lists.
+/// The commands of the server, the experiments in `features` and the plugins, without what
+/// `blocked` lists.
 pub(in crate::server) fn command_tree(
     config: &soulshale_config::Config,
+    features: &[String],
     plugins: &[soulshale_plugin_host::CommandTree],
     blocked: &[String],
 ) -> crate::commands::CommandDispatcher {
-    let mut commands = crate::commands::build_dispatcher(command_limits(config), config);
+    let mut commands = crate::commands::build_dispatcher(command_limits(config), config, features);
     crate::plugins::command_tree::register(
         &mut commands,
         plugins,

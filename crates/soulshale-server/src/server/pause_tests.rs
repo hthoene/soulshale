@@ -3,6 +3,7 @@
 
 use soulshale_base::ChunkPos;
 use soulshale_plugin_host::ServerHost;
+use soulshale_plugin_host::api::ServerGlobal;
 use std::sync::atomic::AtomicBool;
 
 use super::super::*;
@@ -253,6 +254,89 @@ fn a_pause_that_a_plugin_allows_late_saves_first() {
 }
 
 #[test]
+fn plugins_read_the_pause_and_the_planned_restart() {
+    let dir = std::env::temp_dir().join(format!("soulshale-pause-read-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=1\n",
+    )
+    .unwrap();
+    fs::write(dir.join(SOULSHALE_FILE), "profile = \"vanilla\"\n").unwrap();
+    let mut builder = ServerBuilder::new(&dir);
+    builder.vanilla_pack(VanillaPack::None).network(false);
+    builder.harness = true;
+    let mut server = builder.start().expect("server starts");
+    let services = crate::plugins::services(
+        &server.frame,
+        &server.compute,
+        &server.config,
+        &server.dir,
+        &server.player_store,
+    );
+    let caller = soulshale_plugin_host::api::Caller::server();
+    let planned = || {
+        let mut found = Vec::new();
+        services
+            .planned_restart(&caller, &mut |r| {
+                let reason = soulshale_plugin_bridge::field_str(r, r.reason).unwrap();
+                let reason = reason.to_owned();
+                found.push((r.seconds, r.running != 0, reason));
+            })
+            .unwrap();
+        found
+    };
+
+    assert_eq!(services.pause_when_empty(&caller).unwrap(), 1);
+    services.set_pause_when_empty(&caller, 0).unwrap();
+    assert_eq!(services.pause_when_empty(&caller).unwrap(), 0);
+    for _ in 0..30 {
+        server.pause_test_step();
+    }
+    let ticks = server.tick_count;
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks + 1, "the server does not pause");
+    // Empty for longer than the new time already: it pauses at once, and saves before.
+    services.set_pause_when_empty(&caller, 1).unwrap();
+    let until_save = server.ticks_until_autosave;
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks + 1, "the server pauses");
+    assert!(server.ticks_until_autosave > until_save, "the pause saves");
+    let until_save = server.ticks_until_autosave;
+    server.pause_test_step();
+    assert_eq!(server.ticks_until_autosave, until_save);
+    services.set_pause_when_empty(&caller, 0).unwrap();
+    server.pause_test_step();
+    assert_eq!(server.tick_count, ticks + 2, "the server goes on");
+
+    assert_eq!(planned(), []);
+    services.schedule_restart(&caller, 3600, "update").unwrap();
+    server.pause_test_step();
+    let [(seconds, false, reason)] = &planned()[..] else {
+        panic!("one planned restart: {:?}", planned());
+    };
+    assert!((3500..=3600).contains(seconds), "{seconds}");
+    assert_eq!(reason, "update");
+    assert!(services.cancel_restart(&caller).unwrap());
+    server.pause_test_step();
+    assert_eq!(planned(), [], "a cancelled restart is none");
+
+    services.schedule_restart(&caller, 0, "now").unwrap();
+    server.pause_test_step();
+    server.pause_test_step();
+    assert!(!server.running, "the server stops for the restart");
+    assert_eq!(planned(), [(0, true, "now".to_owned())]);
+    // Nothing takes it back any more.
+    assert!(!services.cancel_restart(&caller).unwrap());
+    server.pause_test_step();
+    assert_eq!(planned(), [(0, true, "now".to_owned())]);
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_save_while_paused_finishes_without_ticks() {
     let dir = std::env::temp_dir().join(format!("soulshale-pause-save-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -332,5 +416,70 @@ fn a_ping_before_the_pause_holds_the_memory_release_back_only_for_a_while() {
         "the paused server releases its memory after the hold"
     );
     drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The scheduling policy of the calling thread (Linux; 5 is `SCHED_IDLE`).
+fn scheduling_policy() -> Option<u32> {
+    let stat = fs::read_to_string("/proc/thread-self/stat").ok()?;
+    // Field 41; the name in field 2 may contain spaces.
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(38)?
+        .parse()
+        .ok()
+}
+
+/// The release takes the allocator locks of the tick threads: it runs on a thread that always
+/// gets a core again, and on no tick thread.
+#[test]
+fn memory_is_released_on_the_writer_thread_only() {
+    type Release = (Option<String>, bool, Option<u32>);
+    static RELEASES: std::sync::Mutex<Vec<Release>> = std::sync::Mutex::new(Vec::new());
+    fn release() {
+        let name = std::thread::current().name().map(str::to_owned);
+        let lowered = crate::compute::on_lowered_worker();
+        RELEASES
+            .lock()
+            .unwrap()
+            .push((name, lowered, scheduling_policy()));
+    }
+    let dir = std::env::temp_dir().join(format!("soulshale-release-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=0\n",
+    )
+    .unwrap();
+    let mut builder = ServerBuilder::new(&dir);
+    builder.vanilla_pack(VanillaPack::None).network(false);
+    builder.memory_release(release);
+    builder.harness = true;
+    let mut server = builder.start().expect("server starts");
+    let released = |server: &Server| {
+        server.global.world.level.writer().flush();
+        RELEASES.lock().unwrap().len()
+    };
+    let after_start = released(&server);
+    assert!(after_start >= 1, "released after the start");
+    // The empty server's release, 100 ticks after the worlds freed theirs.
+    while server.tick_count < 200 {
+        server.pause_test_step();
+    }
+    let empty = released(&server);
+    assert!(empty > after_start, "released while empty");
+    while server.tick_count <= super::super::MEMORY_RELEASE_TICKS {
+        server.pause_test_step();
+    }
+    assert!(released(&server) > empty, "released regularly");
+    drop(server);
+    for (name, lowered, policy) in RELEASES.lock().unwrap().iter() {
+        assert_eq!(name.as_deref(), Some("Storage writer"));
+        assert!(!lowered);
+        assert_ne!(*policy, Some(5), "in the idle class");
+    }
     let _ = fs::remove_dir_all(&dir);
 }

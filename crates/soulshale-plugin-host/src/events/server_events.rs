@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use soulshale_abi::data::PackProblem;
 use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{self as abi};
 
@@ -244,19 +245,66 @@ impl PluginHost {
         );
     }
 
-    /// The data packs were reloaded (`RESOURCES_RELOADED`, `cause` one of
-    /// [`ev::reload_cause`]). Runs on the global owner.
-    pub fn resources_reloaded(&self, cause: u32) {
-        let kind = event::RESOURCES_RELOADED;
-        if !self.wants(kind) {
-            return;
+    /// The reload `number` of the data packs was applied (`RESOURCES_RELOADED`, then
+    /// `RESOURCES_RELOAD_FINISH`) or `failed` (only the latter); `cause` is one of
+    /// [`ev::reload_cause`]. Runs on the global owner.
+    pub fn resources_reload_ended(
+        &self,
+        failed: bool,
+        cause: u32,
+        number: u64,
+        problems: &[PackProblem],
+    ) {
+        if !failed {
+            self.resources_reloaded(cause);
         }
+        let kind = event::RESOURCES_RELOAD_FINISH;
+        if self.wants(kind) {
+            self.inner.fire_kind(
+                kind,
+                None,
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(
+                        h,
+                        c,
+                        kind,
+                        ev::ReloadFinishEvent {
+                            cause,
+                            failed: u32::from(failed),
+                            number,
+                            problems: abi::Items::new(problems)
+                        }
+                    );
+                },
+            );
+        }
+    }
+
+    fn resources_reloaded(&self, cause: u32) {
+        let kind = event::RESOURCES_RELOADED;
+        if self.wants(kind) {
+            self.inner.fire_kind(
+                kind,
+                None,
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(h, c, kind, ev::ReloadEvent { cause });
+                },
+            );
+        }
+    }
+
+    /// Every save `players.save_soon` announced up to the number `upto` is on disk
+    /// (`PLAYERS_SAVED`). Runs on the global owner.
+    pub fn players_saved(&self, upto: u64) {
+        let kind = event::PLAYERS_SAVED;
         self.inner.fire_kind(
             kind,
             None,
             false,
             &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                record!(h, c, kind, ev::ReloadEvent { cause });
+                record!(h, c, kind, ev::PlayersSavedEvent { upto });
             },
         );
     }
@@ -361,10 +409,31 @@ impl crate::Plugin {
 }
 
 impl crate::Inner {
+    /// The economy of the plugin `economy` has these payments on disk (`ECONOMY_PAYMENTS_SAVED`).
+    pub(crate) fn payments_saved(&self, economy: &str, payments: &[abi::Uuid]) {
+        let kind = event::ECONOMY_PAYMENTS_SAVED;
+        self.fire_kind(
+            kind,
+            None,
+            false,
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PaymentsSavedEvent {
+                        economy: abi::Str::new(economy),
+                        payments: abi::Items::new(payments)
+                    }
+                );
+            },
+        );
+    }
+
     /// Tells the plugins for which plugin events the first armed handler of another plugin
     /// came or the last one went since the last call (`HANDLERS_CHANGED`). Runs on the global
-    /// owner, once per tick.
-    pub(crate) fn tell_handler_changes(&self) {
+    /// owner, once per tick; the handlers reach its `worlds`.
+    pub(crate) fn tell_handler_changes(&self, worlds: &mut dyn crate::GlobalWorlds) {
         let kind = event::HANDLERS_CHANGED;
         let Some(slot) = bus::Slot::of(kind) else {
             return;
@@ -393,32 +462,43 @@ impl crate::Inner {
                     })
                     .cloned()
                     .collect();
-                self.fire_list(
-                    &to,
-                    kind,
-                    bus::Scope::Local(None),
-                    None,
-                    false,
-                    &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                        record!(
-                            h,
-                            c,
-                            kind,
-                            ev::HandlersEvent {
-                                kind: subject,
-                                handled: u32::from(handled),
-                                name: abi::Str::new(&name)
-                            }
-                        );
-                    },
-                );
+                if to.is_empty() {
+                    continue;
+                }
+                worlds.hold(&mut || {
+                    self.fire_list(
+                        &to,
+                        kind,
+                        bus::Scope::Local(None),
+                        None,
+                        false,
+                        &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                            record!(
+                                h,
+                                c,
+                                kind,
+                                ev::HandlersEvent {
+                                    kind: subject,
+                                    handled: u32::from(handled),
+                                    name: abi::Str::new(&name)
+                                }
+                            );
+                        },
+                    );
+                });
             }
         }
     }
 
     /// A plugin was enabled or is about to be disabled (`PLUGIN_ENABLE`, `PLUGIN_DISABLE`), to
-    /// every other plugin. Runs on the calling thread (the global owner).
-    pub(crate) fn plugin_state(&self, plugin: &crate::Plugin, enabled: bool) {
+    /// every other plugin. Runs on the calling thread (the global owner), whose `worlds` the
+    /// handlers reach.
+    pub(crate) fn plugin_state(
+        &self,
+        plugin: &crate::Plugin,
+        enabled: bool,
+        worlds: &mut dyn crate::GlobalWorlds,
+    ) {
         let kind = if enabled {
             event::PLUGIN_ENABLE
         } else {
@@ -431,23 +511,25 @@ impl crate::Inner {
             return;
         }
         let version = plugin.manifest.version.as_str();
-        self.fire(
-            slot,
-            kind,
-            None,
-            Some(plugin.local),
-            false,
-            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                record!(
-                    h,
-                    c,
-                    kind,
-                    ev::PluginStateEvent {
-                        plugin: abi::Str::new(plugin.id()),
-                        version: abi::Str::new(version)
-                    }
-                );
-            },
-        );
+        worlds.hold(&mut || {
+            self.fire(
+                slot,
+                kind,
+                None,
+                Some(plugin.local),
+                false,
+                &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                    record!(
+                        h,
+                        c,
+                        kind,
+                        ev::PluginStateEvent {
+                            plugin: abi::Str::new(plugin.id()),
+                            version: abi::Str::new(version)
+                        }
+                    );
+                },
+            );
+        });
     }
 }

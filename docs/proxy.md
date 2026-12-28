@@ -184,7 +184,11 @@ known by that name from earlier invites or worlds, or in offline mode the one th
 for. Only an invite for a name nobody has used here yet waits for the first player who joins with
 it (the owner is told so); older invites by name are bound this way when the proxy starts.
 Players on a world who are not (or no longer) invited are sent to the lobby within seconds. A new
-world's folder is copied from the template when it first starts; a deleted world's folder is
+world's folder is copied from the template when it first starts. Until the copy is complete, it is in a
+folder `.unfinished-…` next to the worlds; if the proxy is killed meanwhile, its next start removes
+that folder and the world is copied again. If the copy would leave less than
+256 MiB of the disk free, the player is told so, the world does not start and the unfinished folder is
+removed; the next `/world` tries again. A deleted world's folder is
 removed only after its server process has ended. `proxy reload` applies changes of `[worlds]` except `enabled` and `folder`, which need a
 restart or `proxy upgrade`.
 

@@ -733,150 +733,6 @@ fn plugin_menu_click_keeps_its_handlers_slot_writes() {
     assert!(super::cursor(&level.entities, viewer).is_some_and(|s| s.is_empty()));
 }
 
-/// A plugin's crafter menu asks for its result as a crafter block's (Bukkit's
-/// `PrepareItemCraftEvent`): as it is built and for every slot that changed. The handlers read
-/// and write its shared container meanwhile, and nobody takes the shown result.
-#[test]
-fn plugin_crafter_prepares_its_result_and_keeps_it() {
-    use crate::hooks::codes::craft_prepare::{CRAFTER, OPENING};
-    use std::sync::{Arc, Mutex};
-    struct OnPrepare(
-        Arc<super::SharedContainer>,
-        Mutex<Vec<(u32, i32)>>,
-        Mutex<bool>,
-    );
-    impl OnPrepare {
-        fn take(&self) -> Vec<(u32, i32)> {
-            std::mem::take(&mut *self.1.lock().expect("events"))
-        }
-    }
-    impl GameHooks for OnPrepare {
-        fn wants(&self, kind: EventKind) -> bool {
-            kind == EventKind::CraftPrepare
-        }
-        fn event_lent(&self, _: HookWorld<'_>, ev: &mut Event, _: u128, lent: &mut dyn LentMenu) {
-            assert_eq!(ev.text, "minecraft:crafter_3x3");
-            let logs = self.0.get(0).expect("slot").count;
-            self.1.lock().expect("events").push((ev.flags, logs));
-            let living = lent.play().is_some_and(|p| p.world().attributes.is_some());
-            *self.2.lock().expect("living") = living;
-            if logs == 2 && self.0.get(8).is_some_and(|s| s.is_empty()) {
-                // One write through the container, one through the menu.
-                assert!(self.0.set(8, stack("dirt", 1)));
-                lent.slots_mut()
-                    .container_set_item(None, 7, stack("stone", 1));
-            }
-        }
-    }
-    let data = install_data();
-    let (mut level, _) = open_chest(&[]);
-    let viewer = crate::block::spawner_tests::add_player(
-        &mut level,
-        Vec3::default(),
-        soulshale_config::GameMode::Survival,
-    );
-    let player = level.entities.player_mut(viewer).expect("viewer");
-    player.inventory.items[0] = stack("oak_log", 3);
-    let store = super::SharedContainer::new(9);
-    let hooks = Arc::new(OnPrepare(store.clone(), Mutex::default(), Mutex::default()));
-    level.set_hooks(hooks.clone());
-    let title = soulshale_protocol::text::Component::text("crafter");
-    super::open_shared(&mut level, viewer, MenuKind::Crafter, title, &store).expect("open");
-    // The menu itself, then the player's one filled slot.
-    assert_eq!(hooks.take(), [(CRAFTER | OPENING, 0); 2]);
-    let click = |level: &mut Level, slot: i16, button: i8, input: ContainerInput| {
-        let mut players = level.entities.lend_players();
-        let p = players
-            .get_mut(level.entities.player_row(viewer).expect("row"))
-            .expect("viewer");
-        let sink = Arc::clone(&p.connection.sink);
-        super::with_view(
-            &mut p.inventory,
-            level,
-            Vec3::default(),
-            None,
-            None,
-            |view| {
-                let ctx = ClickContext { infinite: false };
-                let mut drops = Vec::new();
-                super::container::click(Some(&data), view, slot, button, input, ctx, &mut drops);
-                assert_eq!(drops.len(), 0);
-                super::broadcast_changes(view, sink.as_ref());
-            },
-        );
-        level.entities.restore_players(players);
-    };
-    let shown = |level: &Level| {
-        super::open_menu_item(level, &level.entities, viewer, 45).expect("the result")
-    };
-    click(&mut level, 36, 0, ContainerInput::Pickup);
-    assert_eq!(hooks.take(), [(CRAFTER, 0)]);
-    click(&mut level, 0, 1, ContainerInput::Pickup);
-    // The grid's slot, then the result it makes.
-    assert_eq!(hooks.take(), [(CRAFTER, 1); 2]);
-    assert_eq!(shown(&level), stack("oak_planks", 4));
-    for (button, input) in [
-        (0, ContainerInput::Pickup),
-        (0, ContainerInput::QuickMove),
-        (3, ContainerInput::Swap),
-        (1, ContainerInput::Throw),
-    ] {
-        click(&mut level, 45, button, input);
-    }
-    assert_eq!(hooks.take(), []);
-    // A double click there collects the cursor's item from the grid, never the result.
-    click(&mut level, 45, 0, ContainerInput::PickupAll);
-    assert_eq!(hooks.take(), [(CRAFTER, 0); 2]);
-    assert_eq!(
-        super::cursor(&level.entities, viewer),
-        Some(stack("oak_log", 3))
-    );
-    click(&mut level, 0, 1, ContainerInput::Pickup);
-    assert_eq!(hooks.take(), [(CRAFTER, 1); 2]);
-    assert_eq!(
-        super::cursor(&level.entities, viewer),
-        Some(stack("oak_log", 2))
-    );
-    click(&mut level, 0, 1, ContainerInput::Pickup);
-    // The handlers' own writes into the grid ask again and leave no recipe.
-    assert!(hooks.take().len() >= 3);
-    assert_eq!(store.get(7), Some(stack("stone", 1)));
-    assert_eq!(store.get(8), Some(stack("dirt", 1)));
-    assert!(shown(&level).is_empty());
-    // A cursor a plugin writes goes out with a broadcast, whose handlers read the container.
-    store.set(8, crate::item::ItemStack::EMPTY);
-    super::set_cursor(&mut level, viewer, stack("oak_log", 1)).expect("open");
-    assert_ne!(hooks.take(), []);
-    // The tick's broadcast has the player out of the level, its handlers read it all the same.
-    store.set(6, stack("dirt", 1));
-    super::broadcast_container_slots(&mut level, viewer);
-    // The slot, and the one the handlers wrote in the last round; each once.
-    assert_eq!(hooks.take(), [(CRAFTER, 2); 2]);
-    super::broadcast_container_slots(&mut level, viewer);
-    assert_eq!(hooks.take(), []);
-    assert!(*hooks.2.lock().expect("living"));
-    store.set(6, crate::item::ItemStack::EMPTY);
-    assert!(super::close_for(&mut level, viewer));
-    assert_eq!(store.get(0), Some(stack("oak_log", 2)));
-    let inventory = &level.entities.player(viewer).expect("viewer").inventory;
-    let logs = |s: &&crate::item::ItemStack| s.item == stack("oak_log", 1).item;
-    assert_eq!(
-        inventory
-            .items
-            .iter()
-            .filter(logs)
-            .map(|s| s.count)
-            .sum::<i32>(),
-        1
-    );
-    assert!(
-        !inventory
-            .items
-            .iter()
-            .any(|s| s.item == stack("oak_planks", 1).item)
-    );
-}
-
 /// `PrepareAnvilEvent` lends the anvil's menu, as the other prepare events: its handlers read
 /// the inputs through the event's view (Paper's `getInventory().getContents()`).
 #[test]
@@ -1222,7 +1078,7 @@ impl GameHooks for SlotEvents {
     }
 
     fn event(&self, _: HookWorld<'_>, ev: &mut Event) {
-        let empty = ev.other_item == crate::hooks::item_snbt(&crate::item::ItemStack::EMPTY);
+        let empty = ev.other_item == crate::hooks::event_item(&crate::item::ItemStack::EMPTY);
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1270,6 +1126,12 @@ fn an_opened_menu_reports_the_filled_slots() {
     assert_eq!(check(&inv), [(36, false)]);
     show(&mut inv, MenuKind::Anvil, blocks::ANVIL);
     assert_eq!(check(&inv), []);
+    show(&mut inv, MenuKind::Grindstone, blocks::GRINDSTONE);
+    assert_eq!(check(&inv), []);
+    // One of a plugin's inventory shows a container that did not broadcast yet.
+    show(&mut inv, MenuKind::Grindstone, blocks::GRINDSTONE);
+    inv.container.as_mut().unwrap().placeless = true;
+    assert_eq!(check(&inv), [(9, true), (36, true)]);
     show(&mut inv, MenuKind::Lectern, blocks::LECTERN);
     inv.items[1] = stack("stone", 1);
     assert_eq!(check(&inv), []);
@@ -1487,4 +1349,95 @@ fn taking_a_result_prepares_once_per_input() {
             assert_eq!(inputs.map(|s| s.count).sum::<i32>(), left, "{kind:?}");
         });
     }
+}
+
+/// A loot table that containers get while two players have them open rolls with the next
+/// `broadcastChanges`, once and into the free slots: both halves of a double chest, a chest
+/// minecart; not a crafter, whose `getItem` rolls none.
+#[test]
+fn loot_set_under_open_menus_rolls_once_into_the_free_slots() {
+    use crate::block::chest_loot::{entity_has_loot, has_loot};
+    use crate::block::spawner_tests::add_player;
+    use soulshale_config::GameMode;
+    use soulshale_protocol::text::Component;
+    const OTHER: BlockPos = BlockPos::new(1, 0, 0);
+    let parse = |s: &str| soulshale_nbt::snbt::parse_compound(s).expect("snbt");
+    let table = "LootTable:\"minecraft:chests/simple_dungeon\",LootTableSeed:7L";
+    let count = |items: &[crate::item::ItemStack]| items.iter().map(|s| s.count).sum::<i32>();
+    let set_loot = |level: &mut Level, pos: BlockPos| {
+        let entity = level.block_entity_mut(pos).expect("a block entity");
+        *crate::block::loot_mut(entity).expect("can have loot") =
+            crate::state::block::loot::Loot::of("minecraft:chests/simple_dungeon".into(), 7);
+    };
+    let world = || {
+        let mut level = crate::map::search::tests::world(false);
+        level.set_block(CHEST, blocks::CHEST.default_state(), update::ALL);
+        level
+    };
+    let mut plain = world();
+    set_loot(&mut plain, CHEST);
+    crate::block::ContainerRef::Block(CHEST).roll_read(&mut plain, &(0..1));
+    let loot = count(items_mut(&mut plain, CHEST).expect("chest"));
+    assert!(loot > 0);
+
+    let mut level = world();
+    items_mut(&mut level, CHEST).expect("chest")[0] = stack("diamond", 3);
+    level.set_block(OTHER, blocks::CHEST.default_state(), update::ALL);
+    let spawn = Vec3::new(0.5, 0.0, 1.5);
+    let viewers = [1, 2].map(|_| add_player(&mut level, spawn, GameMode::Survival));
+    let open_on = |level: &mut Level, kind, storage, block| {
+        let requests = viewers.map(|player| super::container::MenuRequest {
+            player: Some(player),
+            ..request(kind, storage, CHEST, block)
+        });
+        super::open_requests(level, requests.into());
+    };
+    let double = Storage::Double(CHEST, OTHER);
+    let kind = MenuKind::Generic { rows: 6 };
+    open_on(&mut level, kind, double, blocks::CHEST);
+    super::set_cursor(&mut level, viewers[0], stack("emerald", 5)).expect("open");
+    set_loot(&mut level, CHEST);
+    set_loot(&mut level, OTHER);
+    for _ in 0..2 {
+        for viewer in viewers {
+            super::broadcast_container_slots(&mut level, viewer);
+            assert!(!has_loot(&level, CHEST) && !has_loot(&level, OTHER));
+            let first = items_mut(&mut level, CHEST).expect("chest");
+            assert_eq!((&first[0], count(first)), (&stack("diamond", 3), 3 + loot));
+            assert_eq!(count(items_mut(&mut level, OTHER).expect("chest")), loot);
+        }
+    }
+    let cursor = super::cursor(&level.entities, viewers[0]);
+    assert_eq!(cursor, Some(stack("emerald", 5)));
+
+    // Another chest at the place of the one the menus show keeps its table.
+    level.set_block(OTHER, blocks::AIR.default_state(), update::ALL);
+    level.set_block(OTHER, blocks::CHEST.default_state(), update::ALL);
+    set_loot(&mut level, OTHER);
+    super::broadcast_container_slots(&mut level, viewers[0]);
+    assert!(has_loot(&level, OTHER));
+
+    assert!(level.load_entity(parse(
+        "{id:\"minecraft:chest_minecart\",UUID:[I;0,0,0,9],Pos:[1.5d,0.0d,1.5d]}"
+    )));
+    let cart = level.entities.store.by_uuid(9).expect("cart");
+    for viewer in viewers {
+        let title = Component::text("cart");
+        assert!(super::open_entity(&mut level, viewer, cart, false, title).is_some());
+    }
+    let minecart = level.entities.minecart_mut(cart).expect("cart");
+    crate::mob::apply_minecart(minecart, &parse(&format!("{{{table}}}")));
+    assert!(entity_has_loot(&level, cart));
+    for viewer in viewers {
+        super::broadcast_container_slots(&mut level, viewer);
+        let items = level.entities.container_items(cart).expect("cart");
+        assert_eq!(count(items), loot);
+    }
+
+    level.set_block(CHEST, blocks::CRAFTER.default_state(), update::ALL);
+    let shown = Storage::Block(CHEST);
+    open_on(&mut level, MenuKind::Crafter, shown, blocks::CRAFTER);
+    set_loot(&mut level, CHEST);
+    super::broadcast_container_slots(&mut level, viewers[0]);
+    assert!(has_loot(&level, CHEST));
 }

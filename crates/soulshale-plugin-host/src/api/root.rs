@@ -19,7 +19,7 @@ pub(crate) static ROOT: abi::HostRoot = abi::HostRoot {
 };
 
 /// Every interface: its name, version and table.
-fn tables() -> [(&'static str, u16, u16, *const c_void); 36] {
+fn tables() -> [(&'static str, u16, u16, *const c_void); 37] {
     macro_rules! entry {
         ($module:ident :: $table:ident) => {
             (
@@ -62,6 +62,7 @@ fn tables() -> [(&'static str, u16, u16, *const c_void); 36] {
         entry!(client::Client),
         entry!(structures::Structures),
         entry!(trim::Trim),
+        entry!(backups::Backups),
         entry!(services::Services),
         entry!(audio::Audio),
         entry!(fakeplayers::FakePlayers),
@@ -87,6 +88,8 @@ pub(crate) fn find(
         })?;
     if name == abi::events::Events::NAME {
         plugin.events_minor.fetch_max(min_minor, Ordering::AcqRel);
+    } else if name == abi::entities::Entities::NAME {
+        plugin.entities_minor.fetch_max(min_minor, Ordering::AcqRel);
     }
     Ok((minor, table))
 }
@@ -126,7 +129,9 @@ unsafe extern "C" fn log(plugin: PluginId, level: u32, message: abi::Str) {
             };
             // SAFETY: the plugin's string is valid for the call.
             let message = unsafe { generate::str_arg(message) }?;
-            if call.plugin.info.named_log() {
+            let named = call.plugin.info.named_log();
+            let _writer = crate::server_log::writing(call.plugin, !named);
+            if named {
                 log::log!(target: "soulshale::plugin", level, "{message}");
             } else {
                 log::log!(target: "soulshale::plugin", level, "[{}] {message}", call.plugin.id());

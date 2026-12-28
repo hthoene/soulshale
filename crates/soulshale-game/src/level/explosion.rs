@@ -11,7 +11,11 @@
 //! the entities take their damage (and die and drop) before the blocks are destroyed: while
 //! damage is queued, the block phase waits for [`Level::finish_explosion`], which the mob
 //! system calls after the damage. Plugins get an event before the explosion, which may change it, and
-//! one for its blocks after the damage ([`EventKind::ExplosionBlocks`]).
+//! one for its blocks after the damage ([`EventKind::ExplosionBlocks`]). While they listen to the
+//! damage or the push, each entity takes both before the next one is looked at
+//! ([`Level::next_explosion_hurt`]), so what a handler does counts for the rest.
+//! It is the same when a ridden boat or minecart is in range: broken, it lets its passengers off
+//! before the explosion hits them.
 //!
 //! Items lose health and are destroyed, boats take damage like living entities.
 //!
@@ -56,18 +60,10 @@ pub use soulshale_gamedata::explosion::{
     BlockInteraction, BlockResistance, CustomExplosion, ExplosionStyle,
 };
 
-pub(super) use crate::state::level::explosion::{CubeBuffers, PendingBlast, Scratch};
+pub(super) use crate::state::level::explosion::{
+    BlastWalk, CubeBuffers, PendingBlast, Scratch, Shapes,
+};
 pub use crate::state::level::explosion::{ExplosionEvent, ExplosionHurt};
-
-/// The block states around an explosion's centre, read once for all its exposure rays
-/// (the rays of all entities meet at the centre). Blocks do not change while an explosion
-/// hurts entities, so this is exact.
-struct Shapes {
-    min: BlockPos,
-    side: i32,
-    /// Per block: [`Shapes::UNKNOWN`], [`Shapes::EMPTY`] or the state.
-    states: Vec<u16>,
-}
 
 impl Shapes {
     const UNKNOWN: u16 = u16::MAX;
@@ -97,6 +93,11 @@ impl Shapes {
             side,
             states,
         }
+    }
+
+    /// Reads every block again.
+    fn forget(&mut self) {
+        self.states.fill(Self::UNKNOWN);
     }
 
     /// [`shape_clips`] of the block at `pos`; blocks without a collision shape are marked
@@ -177,10 +178,7 @@ impl BlastBlocks {
             to: Place::at(self.center),
             cause: self.effect,
             amount: f64::from(self.drop_chance),
-            blocks: blocks
-                .into_iter()
-                .map(|pos| PlannedBlock::new(pos, BlockState::AIR))
-                .collect(),
+            blocks: PlannedBlock::at(blocks),
             ..Event::new(EventKind::ExplosionBlocks)
         };
         hooks.event_level(&mut LentLevel::of(level), &mut event);
@@ -205,15 +203,6 @@ impl ExplosionHurt {
             && let Some(s) = ents.mob_mut(self.target).and_then(|m| m.boss.dragon_mut())
         {
             s.hit_part = Some(i);
-        }
-    }
-
-    /// `shouldAffectBlocklikeEntities`.
-    pub fn affects_blocklike(&self, mob_griefing: bool) -> bool {
-        if mob_griefing {
-            !self.wind
-        } else {
-            self.blocklike
         }
     }
 }
@@ -339,22 +328,40 @@ impl Level {
             BlockInteraction::Destroy | BlockInteraction::DestroyWithDecay
         );
         let queued = self.output.explosion_hurts.len();
-        let hit_players =
-            self.hurt_entities(source, indirect, center, radius, style, destroys, spared);
-        for hurt in self.output.explosion_hurts.iter_mut().skip(queued) {
-            hurt.block = block;
-        }
+        let reach = self.explosion_reach(
+            source, indirect, center, radius, style, destroys, block, spared,
+        );
         let count = targets.len();
-        self.output.explosions.push(ExplosionEvent {
+        let mut event = ExplosionEvent {
             center,
             radius,
             block_count: i32::try_from(count).unwrap_or(i32::MAX),
             small: radius < 2.0 || interaction == BlockInteraction::Keep,
-            hit_players,
+            hit_players: Vec::new(),
             wind_sound: style.wind_sound,
             look: self.custom_explosion.as_ref().map(|c| c.look.clone()),
-        });
-        self.output.order.push(super::EventKind::Explosion);
+        };
+        let heard = self.explosion_heard();
+        match reach {
+            Some(reach)
+                if style.damages_entities && (heard || self.reaches_ridden_vehicle(&reach)) =>
+            {
+                self.blast_walk = Some(Box::new(BlastWalk {
+                    reach,
+                    heard,
+                    next: 0,
+                    key: self.chunks.view().read_key(),
+                    struck: None,
+                    event,
+                }));
+            }
+            reach => {
+                if let Some(reach) = reach {
+                    self.hurt_entities(reach, &mut event.hit_players);
+                }
+                self.explosion_done(event);
+            }
+        }
         self.entities.exploded = source
             .and_then(|s| Some((s, self.entities.store.get(s)?)))
             .map(|(id, e)| (id, e.uuid(), e.kind()));
@@ -369,6 +376,7 @@ impl Level {
             block,
             source_leaves: false,
         });
+        self.advance_explosion(false);
         // `hurtEntities` comes before `interactWithBlocks`: the blocks wait for the damage.
         if self.output.explosion_hurts.len() == queued {
             self.finish_explosion();
@@ -417,8 +425,8 @@ impl Level {
             to: crate::hooks::Place::at(center),
             amount: f64::from(radius),
             flags,
-            text: crate::hooks::positions_text(
-                targets.iter().filter(|p| !self.block(**p).is_air()),
+            blocks: PlannedBlock::at(
+                (targets.iter().copied()).filter(|p| !self.block(*p).is_air()),
             ),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityExplode)
         };
@@ -426,10 +434,7 @@ impl Level {
         if ev.cancelled {
             return None;
         }
-        let kept = ev
-            .text_out
-            .as_ref()
-            .map(|t| crate::hooks::parse_positions(t.as_str()).collect());
+        let kept = ev.left_blocks().map(Iterator::collect);
         let radius = if ev.amount.is_finite() {
             ev.amount.clamp(0.0, crate::hooks::MAX_EXPLOSION_RADIUS) as f32
         } else {
@@ -455,8 +460,12 @@ impl Level {
     }
 
     /// The block phase of the last explosion (`interactWithBlocks`, `createFire`), once the
-    /// entities it hit took their damage. Does nothing when no explosion waits.
+    /// entities it hit took their damage. Does nothing when no explosion waits. Entities that
+    /// had no turn yet ([`Self::next_explosion_hurt`]) are pushed and their damage queued.
     pub fn finish_explosion(&mut self) {
+        while self.explosion_walks() {
+            self.advance_explosion(false);
+        }
         let Some(mut blast) = self.pending_blast.take() else {
             return;
         };

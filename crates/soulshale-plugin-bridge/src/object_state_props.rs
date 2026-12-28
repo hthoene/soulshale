@@ -74,7 +74,9 @@ pub(super) fn get(w: &impl ReadWorld, entity: u128, p: u32) -> Option<Result<Val
 fn read(ents: &Entities, entity: u128, p: u32) -> Result<Value> {
     let id = any_entity(ents, entity)?;
     Ok(match p {
-        prop::TRIDENT_LOYALTY => int(i64::from(missile(ents, id, MissileKind::Trident)?.ints[3])),
+        prop::TRIDENT_LOYALTY => int(i64::from(
+            missile(ents, id, MissileKind::Trident)?.ints[3].max(0),
+        )),
         prop::TRIDENT_GLINT => flag(missile(ents, id, MissileKind::Trident)?.foil),
         prop::BULLET_TARGET => {
             let d = missile(ents, id, MissileKind::ShulkerBullet)?;

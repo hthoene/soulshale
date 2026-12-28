@@ -338,7 +338,7 @@ fn spiral<T>(radius: i32, mut f: impl FnMut(i32, i32) -> Option<T>) -> Option<T>
 }
 
 /// `BiomeSource.findClosestBiome3d(origin, radius, horizontal, vertical, allowed, ...)` in a
-/// world from `min_y` to `max_y`.
+/// world from `min_y` to `max_y`; `None` too when the world stops meanwhile.
 fn closest_biome(
     terrain: &TerrainGenerator,
     origin: BlockPos,
@@ -363,7 +363,10 @@ fn closest_biome(
         max_y.saturating_add(1),
         vertical,
     );
-    spiral(radius.div_euclid(horizontal), |sx, sz| {
+    let found = spiral(radius.div_euclid(horizontal), |sx, sz| {
+        if terrain.search_control().stopped() {
+            return Some(None);
+        }
         let x = origin.x.saturating_add(sx.saturating_mul(horizontal));
         let z = origin.z.saturating_add(sz.saturating_mul(horizontal));
         ys.iter().find_map(|&y| {
@@ -374,9 +377,10 @@ fn closest_biome(
                 let biome = resolver.noise_biome(x >> 2, y >> 2, z >> 2);
                 (biome, candidates.contains(&biome))
             };
-            found.then(|| (BlockPos::new(x, y, z), biome))
+            found.then(|| Some((BlockPos::new(x, y, z), biome)))
         })
-    })
+    });
+    found.flatten()
 }
 
 /// The packs and the terrain generator `place` generates with.
@@ -628,6 +632,67 @@ pub struct MapExplorer {
     pub tags: crate::systems::SharedTags,
 }
 
+/// The structures of `structure` (ids and `#tag`s separated by spaces); `None` without one.
+fn wanted_structures(
+    terrain: &TerrainGenerator,
+    tags: &crate::systems::RegistryTags,
+    structure: &str,
+) -> Option<Vec<StructureId>> {
+    let registry = terrain.structures();
+    let mut wanted: Vec<StructureId> = Vec::new();
+    for entry in structure.split_ascii_whitespace() {
+        match HolderSetRef::parse(entry) {
+            HolderSetRef::Tag(tag) => wanted.extend(
+                tags.get(names::registry::WORLDGEN_STRUCTURE)
+                    .and_then(|t| t.get(&*tag))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|n| registry.structure_id(n)),
+            ),
+            HolderSetRef::Id(id) => wanted.extend(registry.structure_id(&id)),
+        }
+    }
+    (!wanted.is_empty()).then_some(wanted)
+}
+
+fn plugin_search_height((min_y, max_y): (i32, i32)) -> LevelHeight {
+    LevelHeight {
+        min_y,
+        height: max_y.saturating_sub(min_y).saturating_add(1),
+    }
+}
+
+/// [`plugin_locate`] without `skip_known` and without its event, for a caller that knows that no
+/// plugin hears it. It reads only the world's generator and build heights (lowest and highest y),
+/// so any thread can search without the world. `None` too when the world stops meanwhile
+/// ([`soulshale_worldgen::SharedTerrain::stopped`]).
+pub fn plugin_locate_in(
+    generation: Option<&soulshale_game::level::Generation>,
+    heights: (i32, i32),
+    tags: &crate::systems::RegistryTags,
+    structure: &str,
+    origin: BlockPos,
+    radius: i32,
+) -> Option<(BlockPos, String)> {
+    let g = generation.filter(|g| g.structures)?;
+    let search = Search {
+        wanted: wanted_structures(&g.terrain(), tags, structure)?,
+        origin,
+        radius,
+        find_unexplored: false,
+    };
+    search_with_event(
+        None,
+        HookWorld::default(),
+        g,
+        search,
+        plugin_search_height(heights),
+        &soulshale_game::level::StructureReferences::default(),
+    )
+    .ok()
+    .flatten()
+}
+
 /// Bukkit's `World.locateNearestStructure`: the nearest structure of `structure` (ids and
 /// `#tag`s separated by spaces) within `radius` chunks of `origin` as `/locate` finds it, with
 /// its id (`None` too while the strongholds of a plugin's world are still being searched), after
@@ -644,30 +709,8 @@ pub fn plugin_locate(
 ) -> Option<(BlockPos, String)> {
     let g = level.generation.as_ref().filter(|g| g.structures)?;
     let terrain = g.terrain();
-    let registry = terrain.structures();
-    let mut wanted: Vec<StructureId> = Vec::new();
-    for entry in structure.split_ascii_whitespace() {
-        match HolderSetRef::parse(entry) {
-            HolderSetRef::Tag(tag) => wanted.extend(
-                tags.get(names::registry::WORLDGEN_STRUCTURE)
-                    .and_then(|t| t.get(&*tag))
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|n| registry.structure_id(n)),
-            ),
-            HolderSetRef::Id(id) => wanted.extend(registry.structure_id(&id)),
-        }
-    }
-    if wanted.is_empty() {
-        return None;
-    }
-    let height = LevelHeight {
-        min_y: level.min_y(),
-        height: level
-            .max_y()
-            .saturating_sub(level.min_y())
-            .saturating_add(1),
-    };
+    let wanted = wanted_structures(&terrain, tags, structure)?;
+    let height = plugin_search_height((level.min_y(), level.max_y()));
     let refs = level.structure_refs();
     if skip_known {
         claim_structure_at(&terrain, &wanted, origin, height, refs);

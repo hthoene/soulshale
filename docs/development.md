@@ -146,6 +146,7 @@ Tests that fail when a new version brings something nobody handled yet:
 | `soulshale-block` `class` | a block is missing from the generation class table while other blocks of its Vanilla class are listed, or a new Vanilla block class has not been classified |
 | `soulshale-bedrock` `data::tests` | the Bedrock tables do not cover every Java block state and item |
 | `soulshale-multiversion` `steps::every_entity_type_reaches_every_version` | a new entity type has no stand-in for clients of an older supported version |
+| `soulshale-test` `entity_appearance` | a new entity type or synched entry has no case in `EntityAppearanceGoldens` that compares with Vanilla what a client gets when the entity appears |
 
 ## Build profiles
 
@@ -185,7 +186,7 @@ see [Build profiles](#build-profiles)):
 | `chunk` (soulshale-chunk) | Section block reads and writes per palette, writes of a section with few to all blocks changed (block by block and at once), chunk packet encoding |
 | `tickets` (soulshale-world) | Chunk ticket levels of a moving player |
 | `light` (soulshale-light) | Recomputing a 3 × 3 chunk area, updates after one and after 40 block changes |
-| `worldgen` (soulshale-worldgen) | Noise biomes of a 3 × 3 area, terrain without and with carvers (the difference is the carver step) |
+| `worldgen` (soulshale-worldgen) | Noise biomes of a 3 × 3 area, terrain without and with carvers (the difference is the carver step), an area of 16 × 16 chunks apart from the world with the memory it needs (`area/16x16`), features planned on an area (`plan`), structures laid out and placed on one (`structure`) |
 | `storage` (soulshale-storage) | Chunk decode and encode (Vanilla's golden chunk), zlib and LZ4, region file record writes and reads |
 | `nbt` (soulshale-nbt) | Binary NBT read and write (file and network), SNBT parsing and printing |
 | `packets` (soulshale-protocol) | Framing movement packets (plain, compressed, encrypted), decoding incoming movement, zlib |
@@ -231,10 +232,11 @@ with `cargo xtask ab`. An optional second machine, `SOULSHALE_NIGHTLY_HOST`, par
 outside its reserved window. Set `SOULSHALE_AB_NOISE` and `SOULSHALE_NIGHTLY_NOISE` to
 describe the measured spread of repeated runs of the same binary on each machine.
 
-`cargo xtask ab <A> <B> --rounds 3 -- loadtest <args>` also compares RAM. Both servers use the
-allocator of the published builds (feature `release-allocator`: jemalloc on x86-64), and the
-summary names it. Runs load different amounts of chunks by chance, so its section "RAM at equal
-loaded chunks" shows the change three ways, each with its 95 % interval:
+`cargo xtask ab` builds both servers with the allocator of the published builds (feature
+`release-allocator`: jemalloc on x86-64), as `cargo xtask bench` and `loadtest` do, and the
+summary names it. `cargo xtask ab <A> <B> --rounds 3 -- loadtest <args>` also compares RAM. Runs
+load different amounts of chunks by chance, so its section "RAM at equal loaded chunks" shows
+the change three ways, each with its 95 % interval:
 
 | Column | Meaning |
 |---|---|
@@ -786,13 +788,13 @@ fix it and release the next version signed.
 
 `.github/workflows/ci.yml` runs on every push and pull request: format, clippy (`cargo xtask lints`), cargo-deny, the
 binary size check (`cargo xtask size`, see "Binary size"), the
-doc tests with the codegen, egg and golden checks, and the tests in four jobs, all in parallel
+doc tests with the codegen, egg and golden checks, and the tests in five jobs, all in parallel
 with Rust and toolchain caches written by `dev`. The tests are split by crate: the world
 generation goldens (`-p soulshale-worldgen`), the game and world crates (`-p soulshale-game -p
 soulshale-world`, the menu fuzz and chunk level tests), the test harness with the parity
-scenarios (`-p soulshale-test`, built with the world crate at opt-level 1, in three parts by
-`SOULSHALE_SCENARIO_SHARD=<k>/3`) and all
-other crates (`--workspace` with those four excluded, in three parts). A crate added to the
+scenarios (`-p soulshale-test`, in three parts by `SOULSHALE_SCENARIO_SHARD=<k>/3`), the server
+crate (`-p soulshale-server`, whose tests start whole servers, in three parts) and all
+other crates (`--workspace` with those five excluded, in two parts). A crate added to the
 workspace lands in the last job by itself. The proxy and the plugins of a development build
 compile in a job of their own (`dev-builds`), so that they take no CPU from the server's build in
 the `size` job; `dev-binaries` puts both together for the test servers.

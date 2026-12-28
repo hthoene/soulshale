@@ -503,14 +503,14 @@ fn plugins_choose_the_velocity_of_a_dispense() {
 #[test]
 fn a_replaced_drop_uses_up_one_item() {
     let mut level = level_changing(&[stack(items::STONE, 3)], |ev| {
-        ev.item_out = Some(crate::hooks::item_snbt(&stack(items::EMERALD, 2)));
+        ev.item_out = Some(vec![stack(items::EMERALD, 2)]);
     });
     fire(&mut level);
     assert_eq!(contents(&level), vec![stack(items::STONE, 2)]);
     assert_eq!(items_on_ground(&level), 1);
 
     let mut level = level_changing(&[stack(items::STONE, 3)], |ev| {
-        ev.item_out = Some(crate::hooks::item_snbt(&stack(items::WATER_BUCKET, 2)));
+        ev.item_out = Some(vec![stack(items::WATER_BUCKET, 2)]);
     });
     fire(&mut level);
     assert!(level.block(TARGET).is(ids::WATER));

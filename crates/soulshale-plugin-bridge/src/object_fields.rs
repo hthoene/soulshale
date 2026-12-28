@@ -44,7 +44,7 @@ pub(super) fn set(
         p::TICKS_LIVED => {
             whole(value, 0..=i32::MAX).map(|v| fields::set_ticks_lived(entities, id, v))
         }
-        p::FALL_DISTANCE if value >= 0.0 => Ok(fields::set_fall_distance(entities, id, value)),
+        p::FALL_DISTANCE => Ok(fields::set_fall_distance(entities, id, value)),
         p::FREEZE_TICKS => {
             whole(value, 0..=i32::MAX).map(|v| fields::set_ticks_frozen(entities, id, v))
         }
@@ -109,7 +109,7 @@ fn projectiles_keep_the_fields_of_every_entity() {
         let id = level.entities.store.by_uuid(uuid).expect("spawned");
         let fields = [
             (p::TICKS_LIVED, 7.0),
-            (p::FALL_DISTANCE, 2.5),
+            (p::FALL_DISTANCE, -2.5),
             (p::FREEZE_TICKS, 9.0),
             (p::SILENT, 1.0),
             (p::INVULNERABLE, 1.0),

@@ -21,6 +21,19 @@ decl! {
             render: Option<ChatRenderFn>,
             user: *mut c_void,
         );
+        /// Since 1.105. Adds `text` to a chat line ([`ChatPiecesOut`]); `ctx` is the handler's
+        /// context, `side` one of [`chat_side`], `format` one of [`text_format`]. The host copies
+        /// the text. [`crate::status::INVALID_ARGUMENT`] for an unknown side or format or a
+        /// context that is not the handler's, [`crate::status::LIMIT`] for more than 16 additions
+        /// of one plugin to one message or a text above 8 KiB.
+        pub type ChatPieceAddFn = unsafe extern "C" fn(
+            state: *mut c_void,
+            ctx: Ctx,
+            side: u32,
+            order: i32,
+            text: Str,
+            format: u32,
+        ) -> Status;
         /// Since 1.44. Offers a resource pack ([`ResourcePacksOut`]), with the fields of
         /// `ResourcePackSpec` (`push_resource_pack`); the host copies them.
         /// [`crate::status::INVALID_ARGUMENT`] for a missing or too long URL or a hash that is
@@ -58,10 +71,44 @@ decl! {
             SPAM = 8,
             /// Since 1.78. Floating for too long in a vehicle (before: `FLYING`).
             FLYING_VEHICLE = 9,
+            /// Since 1.91. No answer to the server's keep-alive in time, from a client that still sends, or an answer to none.
+            TIMEOUT = 10,
+            /// Since 1.91. Declined a required resource pack.
+            RESOURCE_PACK = 11,
+            /// Since 1.91. The same account logged in again. Cancelling keeps this player; the new login waits
+            /// for it to leave, at most 30 seconds.
+            DUPLICATE_LOGIN = 12,
+            /// Since 1.91. A move with impossible numbers.
+            INVALID_PLAYER_MOVEMENT = 13,
+            /// Since 1.91. A vehicle's move with impossible numbers.
+            INVALID_VEHICLE_MOVEMENT = 14,
+            /// Since 1.91. Something a Vanilla client never does (a book too large, items dropped too fast).
+            ILLEGAL_ACTION = 15,
+            /// Since 1.91. Illegal characters in a chat message or command.
+            ILLEGAL_CHARACTERS = 16,
+            /// Since 1.91. A signed chat message or its acknowledgements do not fit.
+            CHAT_VALIDATION = 17,
+            /// Since 1.91. The key of the client's chat session expired.
+            EXPIRED_PUBLIC_KEY = 18,
+            /// Since 1.91. The key of the client's chat session is not signed by Mojang.
+            INVALID_PUBLIC_KEY = 19,
+            /// Since 1.91. An answer to a cookie request nobody made.
+            INVALID_COOKIE = 20,
+            /// Since 1.91. A list of the client's mods that cannot be read or is too long.
+            INVALID_PAYLOAD = 21,
+            /// Since 1.91. Too many chat messages the client did not acknowledge. Cancelling has no
+            /// effect: the server would have to remember ever more of them.
+            TOO_MANY_PENDING_CHATS = 22,
+            /// Since 1.100. The player attacked itself. With Paper or Spigot plugins on the server
+            /// also when it used itself, as on Paper.
+            SELF_INTERACTION = 23,
+            /// Since 1.100. The player attacked something that cannot be attacked: an item, an
+            /// experience orb, an arrow or a trident.
+            INVALID_ENTITY_ATTACKED = 24,
         }
         /// Since 1.81. What sets a player's respawn point ([`PlayerBlockEvent::spawn_cause`]).
         pub mod spawn_change_cause: u32 {
-            /// None of the others.
+            /// None of the others: a plugin (`players.set_respawn_point`, `clear_respawn_point`).
             OTHER = 0,
             /// The player uses a bed.
             BED = 1,
@@ -220,6 +267,13 @@ decl! {
             /// sender stays the player and the signature stays.
             CHAT_LINE = 2,
         }
+        /// Since 1.105. Where an addition to a chat line stands ([`ChatPiecesOut`]).
+        pub mod chat_side: u32 {
+            /// In front of the line, the sender's name included.
+            BEFORE = 0,
+            /// Behind the line.
+            AFTER = 1,
+        }
         /// Since 1.50. What becomes of a dead player's level and experience
         /// ([`PlayerDeathEvent::level_fate`]).
         pub mod level_fate: u32 {
@@ -356,6 +410,40 @@ decl! {
             /// it renders goes to that viewer like [`chat_format::CHAT_LINE`] (the message
             /// stays signed). `user` must stay valid until the plugin is disabled.
             pub renderer_out: *const ChatRendererOut,
+            /// Since 1.93. `PLAYER_CHAT`: the message's 256-byte signature, for
+            /// [`Players::delete_chat`](crate::players::Players) once the message was sent;
+            /// empty for an unsigned message and for commands. It signs what the player wrote
+            /// and stays with the message when a handler replaces `text`. Nobody gets a
+            /// cancelled message, so there is nothing to delete then.
+            pub signature: Bytes,
+            /// Since 1.93. When the client signed the message, in milliseconds since 1970;
+            /// 0 when `signature` is empty. Part of what `signature` signs, like `salt`.
+            pub timestamp: i64,
+            /// Since 1.93. The client's random number in the signature, may be negative; 0 when
+            /// `signature` is empty.
+            pub salt: i64,
+            /// Since 1.101. Changeable. `PLAYER_CHAT`: whether the server leaves the message out
+            /// of its log; a renderer is not asked for the console's line then. 0 at first. It
+            /// has no effect on what players see.
+            pub unlogged: Bool,
+            /// Since 1.105. `PLAYER_CHAT` (null for commands): adds texts in front of and behind
+            /// the line, which several plugins can do for one message.
+            pub pieces_out: *const ChatPiecesOut,
+        }
+        /// Since 1.105. Where a `PLAYER_CHAT` handler adds to the chat line. The additions stand
+        /// around the finished line, whoever wrote it (the server, `text_out`, a renderer), and
+        /// every viewer and the log get the same ones. On each side they stand from left to right
+        /// by `order`, then by the id of their plugin, then in the order the plugin added them;
+        /// the order of the handlers plays no part. The message stays signed, its text and
+        /// signature do not change. With `profile = "vanilla"` such a line goes out as a system
+        /// message. Handlers do not see each other's additions.
+        pub struct ChatPiecesOut {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Passed to `add`.
+            pub state: *mut c_void,
+            /// Adds one text.
+            pub add: ChatPieceAddFn,
         }
         /// Since 1.36. Where a `PLAYER_CHAT` handler sets the message's renderer.
         pub struct ChatRendererOut {
@@ -409,7 +497,8 @@ decl! {
             /// The lowest vehicle below it, the one that moves by itself: `vehicle`, unless that
             /// rides something too ([`Uuid::NIL`] as above).
             pub root: Uuid,
-            /// Position after the tick's packets (the `to` of [`PlayerMove`]).
+            /// Position after the tick's packets (the `to` of [`PlayerMove`]), or the one before
+            /// a command or plugin teleported its vehicle, when that came earlier.
             pub from: Vec3,
             /// Position after the entities ticked.
             pub to: Vec3,
@@ -540,7 +629,7 @@ decl! {
         }
         /// `PLAYER_KICK`.
         pub struct KickEvent {
-            /// Header; cancellable.
+            /// Header; cancellable, except where [`kick_cause`] says otherwise.
             pub header: EventHeader,
             /// The player.
             pub player: Uuid,
@@ -730,6 +819,9 @@ decl! {
             /// Since 1.86. The text an earlier handler set for the death screen, as a JSON text
             /// component; empty when none did: the screen shows `full_message` then.
             pub screen_message: Str,
+            /// Since 1.107. One of [`damage_origin`](crate::events::damage_origin), as for
+            /// [`EntityDamageEvent::origin`](crate::events::EntityDamageEvent::origin).
+            pub origin: u32,
         }
         /// `PLAYER_RESPAWN` and `PLAYER_CHANGE_WORLD`.
         pub struct PlayerWorldEvent {

@@ -106,7 +106,8 @@ pub trait CommandFrame: Send + Sync + 'static {
     fn stop(&self);
 
     /// Takes entity `id` out of `level` to enter another level at `pos` with the rotation
-    /// (`Entity.teleportTo` to another level): its saved form, `None` when it cannot move.
+    /// (`Entity.teleportTo` to another level), with its motion along the relative delta axes of
+    /// `relatives`: its saved form, `None` when it cannot move.
     fn take_entity(
         &self,
         level: &mut Level,
@@ -114,6 +115,7 @@ pub trait CommandFrame: Send + Sync + 'static {
         pos: Vec3,
         y_rot: f32,
         x_rot: f32,
+        relatives: i32,
     ) -> Option<Compound>;
 
     /// Adds an entity [`CommandFrame::take_entity`] took to `level`.
@@ -213,12 +215,14 @@ pub trait CommandFrame: Send + Sync + 'static {
 
     /// Bukkit's `ServerCommandEvent`/`RemoteServerCommandEvent` (`sender`:
     /// `soulshale_abi::events::command_sender`; `from`: the RCON client's address and the id
-    /// of its answer): the line that runs and whether a sandboxed plugin put it there, `None`
-    /// when cancelled.
+    /// of its answer; `typed`: whether the line was typed at the server console): the line that
+    /// runs, borrowed unless a handler set one, and whether a sandboxed plugin put it there,
+    /// `None` when cancelled.
     fn server_command<'a>(
         &self,
         sender: u32,
         from: (&str, u64),
+        typed: bool,
         command: &'a str,
     ) -> Option<(Cow<'a, str>, bool)>;
 
@@ -260,17 +264,15 @@ pub trait CommandFrame: Send + Sync + 'static {
         false
     }
 
-    /// Runs the plugin command `command` with the command's world lent whole: its result,
-    /// `None` when it failed.
+    /// Runs the plugin command `command` of `source` with the command's world lent whole.
     fn plugin_command(
         &self,
-        level: &mut Level,
-        world: WorldId,
+        env: &mut crate::Env<'_>,
+        source: &crate::source::CommandSource,
         command: u64,
-        sender: &soulshale_plugin_host::Sender,
         input: &str,
         args: &[soulshale_plugin_host::Arg],
-    ) -> Option<i32>;
+    ) -> soulshale_plugin_host::CommandEnd;
 
     /// Whether a player has a plugin permission node (`operator`: whether it is an operator).
     fn has_permission(
@@ -345,7 +347,8 @@ pub trait CommandFrame: Send + Sync + 'static {
     ) -> bool;
 
     /// `/reload` and `/datapack`: reloads the data packs `ids` (see `packs::reload` of the
-    /// server); `cause` is the plugins' `soulshale_abi::events::reload_cause`.
+    /// server); `cause` is the plugins' `soulshale_abi::events::reload_cause`. Its result comes
+    /// as an event.
     fn reload_packs(&self, ids: &[String], source: &CommandSource, cause: u32);
 
     // --- Game services of the server ---
@@ -353,6 +356,9 @@ pub trait CommandFrame: Send + Sync + 'static {
     /// Runs `action` once on the entities of `level` with the world's survival environment
     /// outside the tick (commands acting on any entity); delivers the effects.
     fn with_survival(&self, level: &mut Level, dimension: &str, action: SurvivalAction<'_>);
+
+    /// Runs the explosion that waits in `level` to its end: damage, pushes and blocks.
+    fn settle_explosion(&self, level: &mut Level, dimension: &str);
 
     /// `ServerPlayer.hurtServer` of player `id` of `level` by a command: whether it took damage.
     fn hurt_player(
@@ -510,13 +516,27 @@ pub trait WorldPorts: LevelPorts {
     fn pair_added(&mut self);
 
     /// `Entity.teleportTo` of the entity or player `uuid` of this world to `world`;
-    /// `cause`: the plugins' teleport cause for a player (`None`: it fired already).
+    /// `relatives`: the delta axes along which it keeps its motion; `cause`: the plugins'
+    /// teleport cause for a player (`None`: it fired already).
     fn teleport_to_world(
         &mut self,
         uuid: u128,
         world: WorldId,
         pos: Vec3,
         rotation: Option<(f32, f32)>,
+        relatives: i32,
         cause: Option<u32>,
     );
+
+    /// `entities.move_to`: the entity `uuid` of this world (not a player) goes to `world` with
+    /// what rides it once the chunks there are loaded; `relatives`: the motion it keeps. Whether
+    /// it is here and can leave.
+    fn send_stack(
+        &mut self,
+        uuid: u128,
+        world: WorldId,
+        pos: Vec3,
+        rotation: (f32, f32),
+        relatives: i32,
+    ) -> bool;
 }

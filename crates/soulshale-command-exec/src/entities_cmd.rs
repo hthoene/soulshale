@@ -305,7 +305,7 @@ fn effect_give(
                 added += i32::from(changed);
             }
         }
-        tracker.track(&target.display(env.global), added);
+        tracker.track_with(|| target.display(env.global), added);
     }
     if tracker.total() == 0 {
         return Err(effect_failed(
@@ -371,7 +371,7 @@ fn effect_clear(
     if !args.has("effect") {
         for target in &targets {
             let removed = is_living(target) && clear_on(env, target, None);
-            tracker.track(&target.display(env.global), i32::from(removed));
+            tracker.track_with(|| target.display(env.global), i32::from(removed));
         }
         return tracker.messages(
             source,
@@ -402,7 +402,7 @@ fn effect_clear(
                 removed += i32::from(clear_on(env, target, Some(effect)));
             }
         }
-        tracker.track(&target.display(env.global), removed);
+        tracker.track_with(|| target.display(env.global), removed);
     }
     if tracker.total() == 0 {
         return Err(effect_failed(
@@ -613,8 +613,26 @@ pub fn dismount(
 }
 
 /// `hurtServer` of a player, a mob, a boss part, a decoration or a vehicle; other entities
-/// take no damage here.
+/// take no damage here. While plugins listen to explosions, one it sets off is over before
+/// this returns, as in Vanilla: the next would end it early, with every push before its damage
+/// and the damage without its source.
 pub fn hurt_any(
+    level: &mut soulshale_game::level::Level,
+    frame: &dyn crate::CommandFrame,
+    dimension: &str,
+    id: EntityId,
+    source: DamageSource,
+    amount: f32,
+) -> bool {
+    let hurt = hurt_one(level, frame, dimension, id, source, amount);
+    if level.explosion_walks() {
+        frame.settle_explosion(level, dimension);
+    }
+    hurt
+}
+
+/// [`hurt_any`] without the explosion it sets off.
+fn hurt_one(
     level: &mut soulshale_game::level::Level,
     frame: &dyn crate::CommandFrame,
     dimension: &str,
@@ -961,7 +979,13 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
     // The causing mob's kind (difficulty scaling, the death message's killer).
     let cause_kind = causing.and_then(|t| soulshale_game::mob::Kind::by_name(t.kind.name()));
     // `new DamageSource(type, direct)` makes the direct entity the cause too.
-    let cause_id = local(&cause).or(local(&entity));
+    let cause_id = causing.and_then(|t| t.entity);
+    // The direct entity's position, also in another world at hand.
+    let direct_pos = entity.as_ref().and_then(|t| {
+        let level = env.level_ref(t.world)?;
+        let id = select::find_uuid(&level.entities, t.uuid)?;
+        level.entities.store.get(id).map(|e| e.pos())
+    });
     // A causing player in another world than the target stays the cause there.
     let remote = causing.and_then(|t| remote_player(&env.level.entities, t));
     let damage_source = DamageSource {
@@ -972,7 +996,7 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         position: args
             .coordinates("location")
             .map(|c| resolve_position(source, c))
-            .or_else(|| entity.as_ref().and_then(|t| t.place).map(|(pos, _, _)| pos)),
+            .or(direct_pos),
         cause_is_mob: cause_kind.is_some(),
         cause_name: cause_kind.map(soulshale_game::mob::Kind::translation_key),
         disable_shield_seconds: 0.0,
@@ -985,6 +1009,7 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
             .is_some_and(|t| t.is_player() && t.game_mode == soulshale_config::GameMode::Creative),
         event_damager: None,
         event_block: None,
+        event_origin: soulshale_game::hooks::codes::damage_origin::TYPE,
     };
     let hurt = if let Some(id) = target.entity {
         let dimension = env.global.world.dimensions.name_or_overworld(target.world);

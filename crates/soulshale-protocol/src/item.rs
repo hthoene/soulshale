@@ -18,6 +18,7 @@ use soulshale_base::session;
 use soulshale_base::session::fixed as session;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::codec::{Encode, Error, Reader, Result, write_len, write_varint};
 use crate::components::Registries;
@@ -107,8 +108,8 @@ pub struct ItemStack {
     pub item: u16,
     /// Count; at most 99 for stacks from clients.
     pub count: i32,
-    /// Component changes against the item's defaults.
-    pub patch: Option<Box<ComponentPatch>>,
+    /// Component changes against the item's defaults, shared by the copies of the stack.
+    pub patch: Option<Arc<ComponentPatch>>,
 }
 
 impl ItemStack {
@@ -142,7 +143,7 @@ impl ItemStack {
 
     /// The patch, created on first use.
     pub fn patch_mut(&mut self) -> &mut ComponentPatch {
-        self.patch.get_or_insert_with(Box::default)
+        Arc::make_mut(self.patch.get_or_insert_with(Arc::default))
     }
 
     /// The wire value of an added component.
@@ -154,7 +155,13 @@ impl ItemStack {
     /// equal to the item's default counts as unpatched; unordered maps compare as maps).
     #[inline]
     pub fn same_item_same_components(&self, other: &ItemStack) -> bool {
-        self.item == other.item && (self.patch() == other.patch() || self.effective_patch_eq(other))
+        let shared = match (&self.patch, &other.patch) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        self.item == other.item
+            && (shared || self.patch() == other.patch() || self.effective_patch_eq(other))
     }
 
     /// Compares the effective values of every component either patch touches.
@@ -176,7 +183,7 @@ impl ItemStack {
     pub fn set_component(&mut self, type_id: u16, value: Box<[u8]>) {
         let default = crate::item_defaults::default_component(self.item, type_id);
         if default.is_some_and(|d| crate::item_defaults::values_equal(type_id, &d, &value)) {
-            if let Some(p) = self.patch.as_deref_mut() {
+            if let Some(p) = self.patch.as_mut().map(Arc::make_mut) {
                 p.unset(type_id);
                 if let Ok(i) = p.removed.binary_search(&type_id) {
                     p.removed.remove(i);
@@ -197,7 +204,7 @@ impl ItemStack {
             if let Err(i) = p.removed.binary_search(&type_id) {
                 p.removed.insert(i, type_id);
             }
-        } else if let Some(p) = self.patch.as_deref_mut() {
+        } else if let Some(p) = self.patch.as_mut().map(Arc::make_mut) {
             p.unset(type_id);
             self.drop_empty_patch();
         }
@@ -206,7 +213,7 @@ impl ItemStack {
     /// Normalises the patch as `PatchedDataComponentMap.applyPatch` does: values equal to the
     /// default and removals of components the item does not have are dropped.
     pub fn normalize(&mut self) {
-        let Some(p) = self.patch.as_deref_mut() else {
+        let Some(p) = self.patch.as_mut().map(Arc::make_mut) else {
             return;
         };
         let item = self.item;
@@ -333,7 +340,7 @@ impl ItemStack {
         let mut stack = ItemStack {
             item,
             count,
-            patch: (!patch.is_empty()).then(|| Box::new(patch)),
+            patch: (!patch.is_empty()).then(|| Arc::new(patch)),
         };
         stack.normalize();
         Ok(stack)
@@ -382,7 +389,7 @@ impl ItemStack {
         Ok(ItemStack {
             item,
             count,
-            patch: (!patch.is_empty()).then(|| Box::new(patch)),
+            patch: (!patch.is_empty()).then(|| Arc::new(patch)),
         })
     }
 }

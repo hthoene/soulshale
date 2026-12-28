@@ -37,8 +37,13 @@ use soulshale_abi::{self as abi, BlockPos, ListSink, Status, Uuid, Vec3, WorldHa
 use crate::ctx::Ctx;
 use crate::entry::{Mode, Serialized, guard, is_plugin};
 use crate::error::{Error, ErrorCode, Result};
+use crate::program::Program;
 use crate::raw;
 use crate::text::{Text, str};
+
+mod later;
+
+pub use later::LaterReply;
 
 /// The type of a command argument.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -238,6 +243,7 @@ where
     executes: Option<Box<Exec<P, M>>>,
     suggests: Option<Box<Suggest<P, M>>>,
     async_suggestions: bool,
+    programs: bool,
     children: Vec<Command<P, M>>,
 }
 
@@ -262,6 +268,7 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
             executes: None,
             suggests: None,
             async_suggestions: false,
+            programs: false,
             children: Vec::new(),
         }
     }
@@ -348,6 +355,16 @@ impl<P: Send + 'static, M: Mode<P>> Command<P, M> {
     #[must_use]
     pub fn async_suggestions(mut self) -> Self {
         self.async_suggestions = true;
+        self
+    }
+
+    /// Lets programs that plugins run commands for ([`Sender::Program`]) run the whole command,
+    /// when they have the permission `soulshale.program.<name>` too. Set it on the command's first
+    /// literal, and only when the command tells such a sender from the console. In a
+    /// WebAssembly plugin it changes nothing: no program reaches its commands.
+    #[must_use]
+    pub fn programs(mut self) -> Self {
+        self.programs = true;
         self
     }
 }
@@ -486,6 +503,10 @@ pub(crate) fn register<P: Send + 'static, M: Mode<P>>(command: Command<P, M>) ->
     while let Some((parent, c)) = queue.pop() {
         if c.async_suggestions {
             flags |= cmd::command_flag::ASYNC_SUGGEST;
+        }
+        // In a sandbox no program reaches the plugin's commands, and the host refuses the flag.
+        if c.programs && !cfg!(target_family = "wasm") {
+            flags |= cmd::command_flag::PROGRAMS;
         }
         let index = u32::try_from(nodes.len()).map_err(|_| Error::msg("command tree too large"))?;
         let (kind, name, ty) = match c.kind {
@@ -694,6 +715,9 @@ pub enum Sender {
     CommandBlock(WorldHandle, Vec3),
     /// An entity (`/execute as`).
     Entity(Uuid),
+    /// A program a plugin runs commands for ([`NewProgram`](crate::NewProgram)); only commands with
+    /// [`Command::programs`] get it. It has the rights [`Program::has_permission`] tells.
+    Program(Program),
     /// A sender of a kind this SDK does not know, with the ABI's number of it. It is not the
     /// console and has no rights of its own; [`Invocation::reply`] works.
     Unknown(u32),
@@ -702,32 +726,22 @@ pub enum Sender {
 /// The kind of a sender whose record the host left out or cut short.
 const NO_KIND: u32 = u32::MAX;
 
+/// What a [`cmd::typed`] says; `None` when the server does not tell.
+fn attended(typed: u32) -> Option<bool> {
+    match typed {
+        cmd::typed::UNKNOWN => None,
+        typed => Some(typed == cmd::typed::YES),
+    }
+}
+
 /// The arguments of a command.
 trait Args {
     fn raw_args(&self) -> abi::Items<cmd::CommandArg>;
     fn raw_sender(&self) -> *const cmd::Sender;
 
     fn find(&self, name: &str) -> Option<&cmd::CommandArg> {
-        let items = self.raw_args();
-        // They are `size` bytes apart (a newer host's records are longer); none when the host's
-        // records are shorter than this SDK's.
-        let stride = if items.len == 0 {
-            0
-        } else {
-            // SAFETY: the host's array of `len` records is valid for the call.
-            unsafe { (*items.ptr).size as usize }
-        };
-        let len = if stride >= size_of::<cmd::CommandArg>()
-            && stride.is_multiple_of(align_of::<cmd::CommandArg>())
-        {
-            items.len
-        } else {
-            0
-        };
-        (0..len)
-            // SAFETY: element `i` starts `i * stride` bytes in; it and its name are valid for
-            // the call.
-            .map(|i| unsafe { &*items.ptr.byte_add(i * stride) })
+        // SAFETY: the host's array is valid for the call.
+        unsafe { raw::records(self.raw_args()) }
             // SAFETY: the host's names are valid for the call.
             .find(|a| unsafe { str(a.name) } == name)
     }
@@ -746,19 +760,22 @@ trait Args {
                 z: 0.0,
             },
             answer: 0,
+            typed: cmd::typed::UNKNOWN,
         };
         if raw.is_null() {
             return record;
         }
-        // Before 1.9 the record ends before `answer`.
-        let short = std::mem::offset_of!(cmd::Sender, answer);
+        // Before 1.9 the record ends before `answer`, before 1.17 before `typed`.
+        let ends = [
+            size_of::<cmd::Sender>(),
+            std::mem::offset_of!(cmd::Sender, typed),
+            std::mem::offset_of!(cmd::Sender, answer),
+        ];
         // SAFETY: the host's record is valid for the call and as long as its first field says;
         // `record` has room for a whole one, whose bytes are all plain numbers.
         unsafe {
             let size = (&raw const (*raw).size).read() as usize;
-            if size >= short {
-                let whole = size_of::<cmd::Sender>();
-                let len = if size >= whole { whole } else { short };
+            if let Some(len) = ends.into_iter().find(|end| size >= *end) {
                 raw.cast::<u8>()
                     .copy_to_nonoverlapping((&raw mut record).cast(), len);
             }
@@ -840,6 +857,7 @@ macro_rules! args_api {
                     cmd::sender::PLAYER => Sender::Player(s.entity),
                     cmd::sender::COMMAND_BLOCK => Sender::CommandBlock(s.world, s.pos),
                     cmd::sender::ENTITY => Sender::Entity(s.entity),
+                    cmd::sender::PROGRAM => Sender::Program(Program(s.answer)),
                     kind => Sender::Unknown(kind),
                 }
             }
@@ -883,6 +901,23 @@ impl Invocation<'_> {
         unsafe { str(self.raw.line) }
     }
 
+    /// Whether the line was typed at the server console; `None` only in a WebAssembly plugin, on a
+    /// server before commands 1.17 or when it was built before its layer could tell.
+    ///
+    /// `Some(false)` for everything else that runs as the console: RCON, the control socket,
+    /// scheduled tasks, plugins, every line of a function (also when a typed line called it), and
+    /// a line that a handler of [`ServerCommand`](crate::event::ServerCommand) set. What
+    /// `execute ... run` runs of a typed line is typed too, also as an entity
+    /// ([`Sender::Entity`]).
+    ///
+    /// To let only the console confirm something, ask for `== Some(true)`. This holds against
+    /// operators and against plugins that use the server's functions. A native plugin runs in the
+    /// server's process and can get around any such check. What writes to the server's standard
+    /// input, such as a hosting panel, types at the console.
+    pub fn attended(&self) -> Option<bool> {
+        attended(self.sender_record().typed)
+    }
+
     /// The player who runs it, or an error for other senders.
     pub fn player(&self) -> Result<crate::Player> {
         match self.sender() {
@@ -891,18 +926,54 @@ impl Invocation<'_> {
         }
     }
 
-    /// Sends a text to the sender: a player gets it, an RCON client in the command's answer,
-    /// for the others the console logs it.
+    /// Sends a text to the sender: a player gets it, an RCON client in the command's answer, a
+    /// program as a message, for the others the console logs it. An answer that comes after the
+    /// handler returned goes through [`Invocation::later`].
     pub fn reply(&self, text: &Text) -> Result<()> {
-        if let Sender::Player(uuid) = self.sender() {
-            return raw::players::send_message(uuid, text);
+        self.reply_to().send(text)
+    }
+
+    /// What answers the sender after this handler returned, from a task or another thread:
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::prelude::*;
+    /// # use soulshale_plugin::scheduler;
+    /// # fn count_blocks() -> u64 { 0 }
+    /// # struct P;
+    /// # impl Plugin for P { fn load(load: &mut Load<Self>) -> Result<Self> {
+    /// load.command(Command::literal("count").executes(|_, _, inv| {
+    ///     let later = inv.later();
+    ///     scheduler::run_concurrent(move || {
+    ///         let _ = later.reply(&Text::plain(format!("{} blocks", count_blocks())));
+    ///     })?;
+    ///     Ok(1)
+    /// }))?;
+    /// # Ok(P) } }
+    /// ```
+    ///
+    /// Until it is dropped, an RCON client waits for the command's answer, for at most 5 seconds; so
+    /// does the [`Done`](crate::ProgramOutput::Done) of a program's line.
+    /// It works for every sender; when the plugin lets this answer wait 16 times already, only
+    /// without the waiting, as in a WebAssembly plugin on a server before commands 1.9. A
+    /// WebAssembly plugin's texts for the console and RCON go to the log.
+    pub fn later(&self) -> LaterReply {
+        LaterReply::new(self.reply_to())
+    }
+
+    fn reply_to(&self) -> later::To {
+        match self.sender() {
+            Sender::Player(player) => later::To::Player(player),
+            _ => later::To::Answer(self.sender_record().answer),
         }
-        let line = text.plain_text();
-        let answer = self.sender_record().answer;
-        if answer == 0 || raw::commands::answer(answer, &format!("{line}\n")).is_err() {
-            raw::log(abi::log_level::INFO, &line);
-        }
-        Ok(())
+    }
+}
+
+impl crate::event::ServerCommandEvent<'_> {
+    /// Whether the line was typed at the server console, as [`Invocation::attended`] tells it
+    /// (`None` only in a WebAssembly plugin, on a server before events 1.95). Once a handler set a
+    /// line, also the same one, it is `Some(false)` for the handlers after it and for the command.
+    pub fn attended(&self) -> Option<bool> {
+        attended(self.raw().typed)
     }
 }
 
@@ -950,7 +1021,8 @@ impl SuggestRequest<'_> {
     ///
     /// # Errors
     /// [`ErrorCode::InvalidArgument`] for an offset behind the text or inside a character,
-    /// [`ErrorCode::Unsupported`] on a server before commands 1.7. The start stays as it was.
+    /// [`ErrorCode::Unsupported`] in a WebAssembly plugin on a server before commands 1.7. The start
+    /// stays as it was.
     pub fn set_start(&self, offset: usize) -> Result<()> {
         let start = self.start.as_ref().ok_or_else(|| {
             Error::new(
@@ -977,8 +1049,8 @@ impl SuggestRequest<'_> {
     /// its path (`stone` of `minecraft:stone`), or follow a `.`, `_` or `/` there.
     ///
     /// # Errors
-    /// [`ErrorCode::Unsupported`] on a server before commands 1.13, which then leaves out what
-    /// does not match (there `minecraft:stone` for `stone` too).
+    /// [`ErrorCode::Unsupported`] in a WebAssembly plugin on a server before commands 1.13, which then
+    /// leaves out what does not match (there `minecraft:stone` for `stone` too).
     pub fn show_all(&self) -> Result<()> {
         let show_all = self.show_all.as_ref().ok_or_else(|| {
             Error::new(
@@ -989,6 +1061,30 @@ impl SuggestRequest<'_> {
         show_all.set(true);
         Ok(())
     }
+}
+
+/// The entries of a list of targets such as `Kim,@a[team=red,level=3..]`, each for
+/// [`Ctx::select_players`] or [`Ctx::select_entities`]: split at the commas outside brackets and
+/// quotes, without the spaces around an entry. An empty entry stays, which no one answers to.
+pub fn target_list(list: &str) -> impl Iterator<Item = &str> {
+    let (mut depth, mut quote, mut escaped) = (0_u32, None, false);
+    list.split(move |c| {
+        if let Some(open) = quote {
+            if !escaped && c == open {
+                quote = None;
+            }
+            escaped = !escaped && c == '\\';
+            return false;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '[' | '{' => depth = depth.saturating_add(1),
+            ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        c == ',' && depth == 0
+    })
+    .map(str::trim)
 }
 
 /// Runs a command line as the console.
@@ -1009,7 +1105,8 @@ pub struct ServerCommand {
     /// Whether it is another name of a command (`tp` of `teleport`).
     pub alias: bool,
     /// The id of the plugin that added it: `openbukkit` for the commands of Java plugins.
-    /// `None` for the server's own ones, and for all on a server before commands 1.11.
+    /// `None` for the server's own ones, and in a WebAssembly plugin for all on a server before
+    /// commands 1.11.
     pub owner: Option<String>,
 }
 
@@ -1071,7 +1168,8 @@ pub fn server_commands() -> Result<Vec<ServerCommand>> {
 /// plugins loaded before: ask again in `enable` to hear of all.
 ///
 /// # Errors
-/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.11.
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on a server
+/// before commands 1.11.
 pub fn taken_commands() -> Result<Vec<TakenCommand>> {
     let texts = raw::strings(|text| {
         raw::commands::taken_commands(&mut |c| {
@@ -1107,8 +1205,8 @@ pub fn update(player: Uuid) -> Result<()> {
 ///
 /// # Errors
 /// [`ErrorCode::Denied`](crate::ErrorCode::Denied) when another plugin or none is the permission
-/// provider, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before
-/// commands 1.12.
+/// provider, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on
+/// a server before commands 1.12.
 pub fn permissions_changed(player: Option<Uuid>) -> Result<()> {
     raw::commands::permissions_changed(player.as_ref(), true)
 }
@@ -1124,9 +1222,10 @@ pub fn permissions_changed(player: Option<Uuid>) -> Result<()> {
 /// Nothing is granted then: [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for
 /// an empty or too long list and for a node that is empty or longer than 256 bytes,
 /// [`ErrorCode::NotFound`](crate::ErrorCode::NotFound) for a player who is offline,
-/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) on a server before commands 1.14. In
-/// a sandbox also [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a node of somebody else and
-/// [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 4096 granted nodes at once.
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on a server
+/// before commands 1.14. In a sandbox also [`ErrorCode::Denied`](crate::ErrorCode::Denied) for a
+/// node of somebody else and [`ErrorCode::Limit`](crate::ErrorCode::Limit) for more than 1024
+/// granted nodes of the player at once.
 pub fn grant_many(player: Uuid, nodes: &[&str], value: bool, ticks: u32) -> Result<u64> {
     let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
     // SAFETY: every string of the list is borrowed for the call.
@@ -1156,6 +1255,66 @@ mod tests {
         assert_eq!(slot.fill(Arc::new("next"), 1), 0);
     }
 
+    #[test]
+    fn a_target_list_splits_outside_brackets_and_quotes() {
+        for (list, entries) in [
+            ("Kim", &["Kim"][..]),
+            ("Kim, Ben ,@a", &["Kim", "Ben", "@a"]),
+            (
+                "@a[team=red,scores={a=1,b=2..}],Kim",
+                &["@a[team=red,scores={a=1,b=2..}]", "Kim"],
+            ),
+            (
+                r#"@e[name="a],\",b"],"x,y",Ben"#,
+                &[r#"@e[name="a],\",b"]"#, r#""x,y""#, "Ben"],
+            ),
+            ("Kim,,", &["Kim", "", ""]),
+            ("@a[x,Kim", &["@a[x,Kim"]),
+        ] {
+            assert_eq!(target_list(list).collect::<Vec<_>>(), entries, "{list}");
+        }
+    }
+
+    /// A server that does not tell whether a line was typed gives `None`, one whose record ends
+    /// before the field too.
+    #[test]
+    fn a_line_is_typed_only_when_the_server_says_so() {
+        let whole = abi::size_of::<cmd::Sender>();
+        let before = u32::try_from(std::mem::offset_of!(cmd::Sender, typed)).unwrap();
+        for (size, typed, told) in [
+            (whole, cmd::typed::YES, Some(true)),
+            (whole + 8, cmd::typed::YES, Some(true)),
+            (whole, cmd::typed::NO, Some(false)),
+            (whole, 9, Some(false)),
+            (whole, cmd::typed::UNKNOWN, None),
+            (before, cmd::typed::YES, None),
+        ] {
+            let sender = cmd::Sender {
+                size,
+                kind: cmd::sender::CONSOLE,
+                entity: Uuid::from_u128(0),
+                world: WorldHandle::NONE,
+                pos: Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                answer: 5,
+                typed,
+            };
+            let raw = cmd::CommandInvocation {
+                size: abi::size_of::<cmd::CommandInvocation>(),
+                command: 1,
+                sender: &raw const sender,
+                line: abi::Str::EMPTY,
+                args: abi::Items::EMPTY,
+            };
+            let invocation = Invocation { raw: &raw };
+            assert_eq!(invocation.attended(), told, "{size} {typed}");
+            assert_eq!(invocation.sender_record().answer, 5);
+        }
+    }
+
     /// A sender of a later server never passes as the console, neither here nor when it is
     /// handed on, and still gets its answer.
     #[test]
@@ -1171,6 +1330,7 @@ mod tests {
                 z: 0.0,
             },
             answer: 0,
+            typed: cmd::typed::YES,
         };
         let short = cmd::Sender {
             size: 4,

@@ -27,15 +27,14 @@ pub(super) fn grant(
 ) -> Result<u64> {
     let nodes = Nodes::new(nodes)?;
     let player = player.to_u128();
-    if global
-        .parts()
-        .roster
-        .players
-        .connection(crate::player_list::Uuid(player))
-        .is_none()
-    {
-        return Err(Error::not_found("the player is offline"));
-    }
+    let online = || {
+        let players = &global.parts().roster.players;
+        let connection = players.connection(crate::player_list::Uuid(player));
+        connection
+            .map(|_| ())
+            .ok_or_else(|| Error::not_found("the player is offline"))
+    };
+    online()?;
     let now = global
         .parts()
         .ticking
@@ -46,6 +45,11 @@ pub(super) fn grant(
     let until = (ticks > 0).then(|| now.saturating_add(u64::from(ticks)));
     let plugins = &global.plugin().plugins;
     let id = plugins.grant_permissions(&caller, player, nodes.clone(), value, until)?;
+    // Left meanwhile: its grants may have ended before this one was there.
+    if let Err(offline) = online() {
+        plugins.revoke_permission(caller.id(), id);
+        return Err(offline);
+    }
     changed(global, &[(player, nodes)], permission_change::GRANTED);
     Ok(id)
 }

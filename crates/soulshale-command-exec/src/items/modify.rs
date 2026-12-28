@@ -172,7 +172,7 @@ fn replace_items(
             (found, changed)
         });
         selected = selected.saturating_add(found);
-        tracker.track(&target.display(env.global), changed);
+        tracker.track_with(|| target.display(env.global), changed);
     }
     if selected == 0 {
         return Err(error(
@@ -302,7 +302,7 @@ fn modify_items(
             Ok(Some(changed))
         })?;
         if let Some(changed) = changed {
-            tracker.track(&target.display(env.global), changed);
+            tracker.track_with(|| target.display(env.global), changed);
         }
     }
     if selected == 0 {

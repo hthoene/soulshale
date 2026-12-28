@@ -347,7 +347,20 @@ impl Binding {
         sink: &dyn PacketSink,
         (drops, link): (&mut Vec<Drop>, impl FnOnce()),
     ) -> Ticked {
-        let Some(menu) = inv.container.as_mut() else {
+        let mut link = Some(link);
+        let shown = super::shown_loot::Shown {
+            storage: self.storage,
+            opened_on: self.identities,
+        };
+        // The handlers of its event may move items between the worlds.
+        if shown.has_loot(target) {
+            if let Some(link) = link.take() {
+                link();
+            }
+            crate::hooks::acting::with_inventory(inv, target, None, |level| shown.roll(level));
+        }
+        let ours = |m: &&mut Box<super::ContainerMenu>| m.session == self.session;
+        let Some(menu) = inv.container.as_mut().filter(ours) else {
             return Ticked::Ended;
         };
         let Some(queue) = menu.remote.take() else {
@@ -361,7 +374,9 @@ impl Binding {
         let replaced = super::detached::changed(menu, target);
         let mut keep = self.valid(menu, target);
         let mut by_client = false;
-        if !queue.is_empty() || replaced || !keep {
+        if (!queue.is_empty() || replaced || !keep)
+            && let Some(link) = link
+        {
             link();
         }
         if keep {

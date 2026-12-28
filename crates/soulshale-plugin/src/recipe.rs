@@ -1,12 +1,14 @@
-//! [`Recipe`]: recipes a plugin adds at runtime, and the players' recipe books.
+//! [`Recipe`]: recipes a plugin adds at runtime, reading loaded ones, and the players' recipe
+//! books.
 
 use soulshale_abi::recipes::{self as raw_recipes, choice_kind, recipe_category, recipe_type};
 use soulshale_abi::{self as abi, item_stack};
 
-use crate::error::Result;
+use crate::error::{Error, ErrorCode, Result};
 use crate::item::ItemStack;
 use crate::player::PlayerMut;
 use crate::raw;
+use crate::text::string;
 
 /// What a slot of a recipe accepts: one of several items, the items of a tag, or exact stacks.
 /// Made from a string as recipe files write it: `"minecraft:stick"`, or `"#minecraft:planks"`
@@ -16,7 +18,44 @@ pub struct Ingredient {
     choices: Vec<(u32, String)>,
 }
 
+/// One thing an [`Ingredient`] accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Choice<'a> {
+    /// An item, e.g. `minecraft:oak_planks`.
+    Item(&'a str),
+    /// An item tag without `#`, e.g. `minecraft:planks`.
+    Tag(&'a str),
+    /// An exact stack as SNBT, which [`ItemStack::from_snbt`] reads.
+    Stack(&'a str),
+}
+
 impl Ingredient {
+    /// What it accepts: any of these. None at all is a smithing slot that stays empty.
+    pub fn choices(&self) -> impl Iterator<Item = Choice<'_>> {
+        self.choices.iter().map(|(kind, key)| match *kind {
+            choice_kind::TAG => Choice::Tag(key),
+            choice_kind::STACK => Choice::Stack(key),
+            _ => Choice::Item(key),
+        })
+    }
+
+    /// Copies an ingredient of a record the host lends; `None` for a choice of a later kind.
+    fn from_raw(raw: &raw_recipes::RecipeIngredient) -> Option<Ingredient> {
+        // SAFETY: the host's lists are valid during the push that hands them over.
+        let choices = unsafe { raw.choices.as_slice() }.iter();
+        let choices = choices.map(|choice| {
+            let known = matches!(
+                choice.kind,
+                choice_kind::ITEM | choice_kind::TAG | choice_kind::STACK
+            );
+            known.then(|| (choice.kind, string(choice.key)))
+        });
+        Some(Ingredient {
+            choices: choices.collect::<Option<_>>()?,
+        })
+    }
+
     /// One of several items (`["minecraft:coal", "minecraft:charcoal"]`).
     pub fn any_of<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Ingredient {
         Ingredient {
@@ -60,8 +99,8 @@ impl From<&str> for Ingredient {
     }
 }
 
-/// A recipe to add with [`Recipe::add`]. Its key is `namespace:path`; without a namespace it
-/// gets the plugin's id.
+/// A recipe to add with [`Recipe::add`], or a loaded one read with [`Recipe::get`]. Its key is
+/// `namespace:path`; without a namespace it gets the plugin's id.
 ///
 /// ```no_run
 /// # use soulshale_plugin::{Recipe, prelude::*};
@@ -311,7 +350,159 @@ impl Recipe {
             cooking_time: self.cooking_time,
             show_notification: abi::Bool::from(self.show_notification),
             trim_pattern: abi::Str::new(&self.trim_pattern),
+            incomplete: 0,
         })
+    }
+
+    /// The loaded recipe `key` of a data pack or a plugin, copied; from
+    /// [`Plugin::enable`](crate::Plugin::enable) on and from any thread. A key without a
+    /// namespace names the `minecraft` one. A recipe a plugin adds is loaded at the next tick.
+    ///
+    /// It is what the server loaded, not the text of the recipe file: a tag reads as the items
+    /// it had then, and the symbols of a pattern are `A`, `B` and so on.
+    ///
+    /// Fails with [`ErrorCode::NotFound`] when there is no such recipe, and with
+    /// [`ErrorCode::Unsupported`] for one that is loaded but that this type cannot describe:
+    /// special recipes (fireworks, repairing, copying a book), brewing that asks for a certain
+    /// potion, and a transmute recipe with a material count (copying a map) or with components
+    /// of its result. So a recipe that was read can be added again without losing anything.
+    /// Servers before `soulshale.recipes` 1.5 do not tell which transmute recipes these are:
+    /// there it fails for all of them.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{Recipe, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// let lodestone = Recipe::get("minecraft:lodestone")?;
+    /// let mut lines = lodestone.rows().to_vec();
+    /// for (symbol, ingredient) in lodestone.symbols() {
+    ///     lines.push(format!("{symbol}: {:?}", ingredient.choices().collect::<Vec<_>>()));
+    /// }
+    /// # Ok(()) }
+    /// ```
+    pub fn get(key: &str) -> Result<Recipe> {
+        let mut read = None;
+        raw::recipes::info(key, &mut |raw| read = Some(Recipe::from_raw(raw)))?;
+        read.ok_or(ErrorCode::NotFound)?.ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                format!("the recipe {key} has rules that a `Recipe` cannot describe"),
+            )
+        })
+    }
+
+    /// Copies a record the host lends and takes over its result, a new handle; `None` for a
+    /// recipe this type cannot describe.
+    fn from_raw(raw: &raw_recipes::Recipe) -> Option<Recipe> {
+        // First, so it is released in any case.
+        let result = ItemStack::from_handle(raw.result);
+        if !(recipe_type::SHAPED..=recipe_type::BREWING).contains(&raw.recipe_type) {
+            return None;
+        }
+        let incomplete = if raw.size >= abi::size_of::<raw_recipes::Recipe>() {
+            raw.incomplete != 0
+        } else {
+            raw.recipe_type == recipe_type::TRANSMUTE
+        };
+        if incomplete {
+            return None;
+        }
+        // SAFETY: the host's lists are valid during the push that hands them over.
+        let (rows, symbols, ingredients) = unsafe {
+            (
+                raw.pattern.as_slice(),
+                raw.keys.as_slice(),
+                raw.ingredients.as_slice(),
+            )
+        };
+        let symbols = symbols.iter().map(|key| {
+            let symbol = char::from_u32(key.symbol)?;
+            Some((symbol, Ingredient::from_raw(&key.ingredient)?))
+        });
+        Some(Recipe {
+            key: string(raw.key),
+            kind: raw.recipe_type,
+            category: raw.category,
+            group: string(raw.group),
+            result,
+            pattern: rows.iter().map(|row| string(*row)).collect(),
+            symbols: symbols.collect::<Option<_>>()?,
+            ingredients: ingredients
+                .iter()
+                .map(Ingredient::from_raw)
+                .collect::<Option<_>>()?,
+            experience: raw.experience,
+            cooking_time: raw.cooking_time,
+            show_notification: raw.show_notification != 0,
+            trim_pattern: string(raw.trim_pattern),
+        })
+    }
+
+    /// The same recipe under another key, e.g. to add one that was read.
+    #[must_use]
+    pub fn with_key(mut self, key: &str) -> Recipe {
+        key.clone_into(&mut self.key);
+        self
+    }
+
+    /// Its key.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Its kind ([`abi::recipes::recipe_type`]), e.g. `SHAPED` or `SMELTING`.
+    pub fn kind(&self) -> u32 {
+        self.kind
+    }
+
+    /// What it makes; the empty stack for a smithing trim.
+    pub fn result(&self) -> &ItemStack {
+        &self.result
+    }
+
+    /// The rows of a shaped recipe ([`Recipe::pattern`]); none for the other kinds.
+    pub fn rows(&self) -> &[String] {
+        &self.pattern
+    }
+
+    /// What the symbols of [`Recipe::rows`] stand for.
+    pub fn symbols(&self) -> &[(char, Ingredient)] {
+        &self.symbols
+    }
+
+    /// The ingredients of the kinds without a pattern, in the order of their constructor:
+    /// template, base and addition of a smithing recipe, input and reagent of a brewing recipe.
+    pub fn ingredients(&self) -> &[Ingredient] {
+        &self.ingredients
+    }
+
+    /// The experience a cooking recipe gives; 0 for the other kinds.
+    pub fn experience_given(&self) -> f32 {
+        self.experience
+    }
+
+    /// The ticks a cooking recipe takes; 0 for the other kinds.
+    pub fn cooking_ticks(&self) -> i32 {
+        self.cooking_time
+    }
+
+    /// The trim pattern of a smithing trim, e.g. `minecraft:coast`; empty for the other kinds.
+    pub fn trim_pattern(&self) -> &str {
+        &self.trim_pattern
+    }
+
+    /// Its tab in the recipe book ([`abi::recipes::recipe_category`]).
+    pub fn book_category(&self) -> u32 {
+        self.category
+    }
+
+    /// Its group in the recipe book; empty for none.
+    pub fn book_group(&self) -> &str {
+        &self.group
+    }
+
+    /// Whether a player who discovers it gets a toast.
+    pub fn notifies(&self) -> bool {
+        self.show_notification
     }
 
     /// The keys of every loaded recipe.
@@ -388,5 +579,57 @@ mod tests {
             assert_eq!(read, [item("a"), item("b"), item("c")]);
             assert_eq!(text(r.trim_pattern), "minecraft:coast");
         });
+    }
+
+    /// A record reads back as the recipe that lent it; one of a kind or with a choice this SDK
+    /// does not know is no recipe.
+    #[test]
+    fn a_record_reads_back() {
+        let none = || ItemStack::from_handle(item_stack::EMPTY);
+        let recipe = Recipe::shaped("shop:torch", none())
+            .pattern(["C ", " S"])
+            .symbol('C', Ingredient::any_of(["coal", "charcoal"]))
+            .symbol('S', "#minecraft:planks")
+            .category(recipe_category::MISC)
+            .group("torches")
+            .notification(false);
+        let read = recipe.with_raw(Recipe::from_raw).expect("a recipe");
+        assert_eq!(format!("{read:?}"), format!("{recipe:?}"));
+        let choices: Vec<_> = read.symbols().iter().map(|(_, i)| i.choices()).collect();
+        let choices: Vec<_> = choices.into_iter().flatten().collect();
+        assert_eq!(
+            choices,
+            [
+                Choice::Item("coal"),
+                Choice::Item("charcoal"),
+                Choice::Tag("minecraft:planks")
+            ]
+        );
+
+        for kind in [recipe_type::UNKNOWN, recipe_type::BREWING + 1] {
+            let other = Recipe::new(kind, "other", Vec::new(), none());
+            assert!(other.with_raw(Recipe::from_raw).is_none());
+        }
+        let dyeing = Recipe::transmute("dyeing", "bundle", "red_dye", none());
+        assert!(dyeing.with_raw(Recipe::from_raw).is_some());
+        let part = |raw: &raw_recipes::Recipe| {
+            Recipe::from_raw(&raw_recipes::Recipe {
+                incomplete: 1,
+                ..*raw
+            })
+        };
+        assert!(dyeing.with_raw(part).is_none());
+        let older = |raw: &raw_recipes::Recipe| {
+            Recipe::from_raw(&raw_recipes::Recipe {
+                size: raw.size - 8,
+                ..*raw
+            })
+        };
+        assert!(dyeing.with_raw(older).is_none());
+        assert!(recipe.with_raw(older).is_some());
+
+        let mut later = Recipe::shapeless("later", none()).ingredient("stone");
+        later.ingredients[0].choices[0].0 = choice_kind::STACK + 1;
+        assert!(later.with_raw(Recipe::from_raw).is_none());
     }
 }

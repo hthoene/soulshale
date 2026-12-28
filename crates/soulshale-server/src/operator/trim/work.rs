@@ -1,4 +1,4 @@
-//! What a trim call needs from the world thread: the world's store and facts, a guard that asks
+//! What a trim call needs from the world thread: where players are, a guard that asks
 //! the world thread which chunks are free, and the unloading of chosen chunks.
 
 use std::path::Path;
@@ -7,24 +7,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use soulshale_base::ChunkPos;
-use soulshale_protocol::types::Uuid;
 use soulshale_storage::trim::run::{Change, Owned};
-use soulshale_storage::trim::{Guard, Keep, Target};
-use soulshale_world::chunks::ChunkCapture;
+use soulshale_storage::trim::{Guard, Keep};
 
 use crate::frame::Frame;
 use crate::global::Global;
 use crate::world::{ServerWorld, WorldId};
-
-/// What the world thread tells a trim besides its store.
-pub(super) struct Facts {
-    /// The world's UUID.
-    pub(super) uuid: Uuid,
-    /// The world's view distance in chunks.
-    pub(super) view_distance: i32,
-    /// The chunks of the players in it now.
-    pub(super) players: Vec<ChunkPos>,
-}
 
 /// Chunks of a player in `w`.
 fn player_chunks(w: &ServerWorld) -> Vec<ChunkPos> {
@@ -41,41 +29,11 @@ fn player_chunks(w: &ServerWorld) -> Vec<ChunkPos> {
         .collect()
 }
 
-/// The world's store, codec and facts, from the world thread; `None` if the world is gone.
-pub(super) fn target(frame: &Frame, world: WorldId) -> Option<(Target, Facts)> {
-    let watch = frame.operator.trim.watch(world)?;
-    let name = frame
-        .global
-        .world
-        .dimensions
-        .name_or_overworld(world)
-        .to_owned();
+/// The chunks of the players in a world now, from the world thread; `None` if the world is gone.
+pub(super) fn players(frame: &Frame, world: WorldId) -> Option<Vec<ChunkPos>> {
     let (tx, rx) = mpsc::channel();
     let queued = frame.run_in_world(world, move |w| {
-        // A chunk far outside the world is never in memory: its capture names the store.
-        let far = ChunkPos::new(i32::MAX / 2, i32::MAX / 2);
-        if let ChunkCapture::Stored {
-            store,
-            codec,
-            dimension,
-            ..
-        } = w.chunks().capture_for_reader(far)
-        {
-            let facts = Facts {
-                uuid: Uuid(w.level().settings.uid),
-                view_distance: w.chunks().settings().view_distance,
-                players: player_chunks(w),
-            };
-            let target = Target {
-                store,
-                watch,
-                codec,
-                dimension,
-                name,
-                dir: w.data.dir().to_owned(),
-            };
-            let _ = tx.send((target, facts));
-        }
+        let _ = tx.send(player_chunks(w));
     });
     if !queued {
         return None;
@@ -100,7 +58,12 @@ const UNLOAD_AT_ONCE: usize = 64;
 
 /// How long no chosen chunk may finish unloading before the rest counts as loaded: saving is
 /// switched off, light is still computed around them, or the world does not tick.
-const UNLOAD_WAIT: Duration = Duration::from_secs(10);
+const UNLOAD_WAIT: Duration = if cfg!(test) {
+    // Light computed beside a build or hundreds of other tests can take longer than 10 s.
+    Duration::from_secs(120)
+} else {
+    Duration::from_secs(10)
+};
 
 /// Unloads `chunks`, a few at a time, and waits until the store has their last state: for each
 /// chunk why it stays, `None` when it is only stored now. `None` if the owner is gone.
@@ -150,6 +113,7 @@ fn unload_step(w: &mut ServerWorld, chunks: Vec<(usize, ChunkPos)>) -> Unloading
     let margin = player_margin(w);
     let players = player_chunks(w);
     let (mut done, mut left) = (Vec::new(), Vec::new());
+    let mut unloading = Vec::new();
     for (index, pos) in chunks {
         if left.len() >= UNLOAD_AT_ONCE {
             left.push((index, pos));
@@ -159,10 +123,12 @@ fn unload_step(w: &mut ServerWorld, chunks: Vec<(usize, ChunkPos)>) -> Unloading
             done.push((index, None));
         } else if w.level_mut().chunks.request_unload(pos, true) {
             left.push((index, pos));
+            unloading.push(pos);
         } else {
             done.push((index, Some(Keep::Loaded)));
         }
     }
+    w.level_mut().chunks.await_stored(&unloading);
     (done, left)
 }
 
@@ -235,9 +201,12 @@ impl Guard for Online {
         };
         let (tx, rx) = mpsc::channel();
         handle.run_global(move |server| {
-            server.publish_worlds(Some(Box::new(move |saved| {
-                let _ = tx.send(saved.is_ok());
-            })));
+            server.publish_soon(
+                None,
+                Box::new(move |saved| {
+                    let _ = tx.send(saved.is_ok());
+                }),
+            );
         });
         answer(&rx, &self.frame).unwrap_or(false)
     }

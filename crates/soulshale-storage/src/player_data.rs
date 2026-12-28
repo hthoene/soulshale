@@ -14,7 +14,8 @@
 //!   A write the store refuses (a full disk) is kept and retried by the writer; until it is
 //!   written, reads of that player get the kept version, so a later change or join never
 //!   starts from the older one on disk. Changes of a record that cannot be read wait in their
-//!   order until it can (`waiting`); reads of that player fail meanwhile.
+//!   order until it can (`waiting`); reads of that player fail meanwhile, and the store keeps
+//!   the newer state beside the record, for a start after a kill.
 
 use soulshale_data::names;
 use std::io;
@@ -28,11 +29,14 @@ use crate::writer::FileWriter;
 
 mod bounded;
 mod files;
+#[cfg(test)]
+mod kill_tests;
 mod waiting;
 
 pub use bounded::Bounded;
+pub(crate) use files::waiting_path;
 pub use files::{PlayerFiles, PlayerFilesProvider};
-use waiting::{Change, Covers, Merger};
+use waiting::{Aside, Change, Covers, Merger};
 
 /// The persisted state of one player.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +64,26 @@ impl Default for PlayerData {
             dimension: names::dimension::OVERWORLD.to_owned(),
             game_mode: 0,
             other: Compound::new(),
+        }
+    }
+}
+
+impl PlayerData {
+    /// Puts the vehicle the player rode (`RootVehicle`), with its riders, to `pos`.
+    pub fn move_vehicle(&mut self, pos: [f64; 3]) {
+        fn place(entity: &mut Tag, pos: [f64; 3]) {
+            let Tag::Compound(entity) = entity else {
+                return;
+            };
+            entity.insert("Pos", Tag::List(List(pos.map(Tag::Double).to_vec())));
+            if let Some(Tag::List(riders)) = entity.get_mut("Passengers") {
+                riders.0.iter_mut().for_each(|rider| place(rider, pos));
+            }
+        }
+        if let Some(Tag::Compound(vehicle)) = self.other.get_mut("RootVehicle")
+            && let Some(entity) = vehicle.get_mut("Entity")
+        {
+            place(entity, pos);
         }
     }
 }
@@ -120,6 +144,18 @@ pub trait PlayerRecordStore: Send + Sync {
     /// of the process. Answers at once. Default: yes, as soon as the write returned.
     fn on_disk(&self, _uuid: u128) -> bool {
         true
+    }
+    /// The newest older version of the data record of `uuid`, which itself cannot be read now.
+    /// Default: none.
+    fn older_data(&self, _uuid: u128) -> Option<Compound> {
+        None
+    }
+    /// The data record of `uuid` cannot be read now: keeps its newer whole state beside it, in
+    /// the same save point as the worlds, until the next [`write_data`](Self::write_data) of the
+    /// player. After a kill the store reads that state as the player's data. An error of the kind
+    /// `Unsupported` (the default): the state stays in memory only.
+    fn write_waiting(&self, _uuid: u128, _data: &Compound) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
     }
     /// The server stops and the data record of `uuid` still cannot be read: replaces it with
     /// what `merge` makes of the newest older version that can (`None` without one), and keeps
@@ -205,8 +241,9 @@ pub struct PlayerDataStore {
     /// nothing is written for them until a join reads them or they leave, so what the store
     /// still holds is never replaced by the state of a player that started without it.
     unreadable: Arc<Mutex<FxHashSet<u128>>>,
-    /// Where a stop keeps what the store did not take ([`keep_aside`](Self::keep_aside)).
-    aside: Option<Arc<Path>>,
+    /// Players whose data could not be read and the log says so
+    /// ([`log_unreadable`](Self::log_unreadable)), until a read succeeds.
+    logged: Arc<Mutex<FxHashSet<u128>>>,
 }
 
 /// The online sessions' last player saves before recovery-only writes, including absence.
@@ -241,19 +278,14 @@ fn unsaved_get(unsaved: &Unsaved, id: RecordId) -> Option<UnsavedRecord> {
         .cloned()
 }
 
-/// Writes `record` to `records`; with a writer (on its thread) a failed write is kept and
+/// Writes `record` to the store of `to`; with a writer (on its thread) a failed write is kept and
 /// retried, and reads get it meanwhile.
-fn save_record(
-    writer: Option<&FileWriter>,
-    records: Arc<dyn PlayerRecordStore>,
-    unsaved: &Unsaved,
-    id: RecordId,
-    record: UnsavedRecord,
-) -> io::Result<()> {
-    let Some(writer) = writer else {
+fn save_record(to: &Merger, id: RecordId, record: UnsavedRecord) -> io::Result<()> {
+    let (records, unsaved) = (Arc::clone(&to.records), &to.unsaved);
+    let Some(writer) = &to.writer else {
         return write_record(records.as_ref(), id, &record);
     };
-    let kept = Arc::clone(unsaved);
+    let (kept, aside) = (Arc::clone(unsaved), to.aside.clone());
     let kept_record = record.clone();
     let key = match id.1 {
         None => format!("player data {}", uuid_string(id.0)),
@@ -265,6 +297,9 @@ fn save_record(
         kept.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&id);
+        if let Some(aside) = &aside {
+            aside.confirmed(id);
+        }
         Ok(())
     };
     // The data belongs to the open group of the worlds, the JSON records to no group.
@@ -274,6 +309,9 @@ fn save_record(
         writer.write_or_keep(key, write)
     };
     if result.is_err() {
+        if let Some(aside) = &to.aside {
+            aside.keep(id, &record);
+        }
         unsaved
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -329,7 +367,7 @@ impl PlayerDataStore {
             online: Arc::default(),
             keys: PlayTimeKeys::default(),
             unreadable: Arc::default(),
-            aside: None,
+            logged: Arc::default(),
         }
     }
 
@@ -352,10 +390,11 @@ impl PlayerDataStore {
         self
     }
 
-    /// Keeps the records the store does not take until the end of a stop in files in `folder`.
+    /// Keeps the records the store does not take in files in `folder`, from the first failure
+    /// until it confirms them.
     #[must_use]
     pub fn with_aside(mut self, folder: &Path) -> PlayerDataStore {
-        self.aside = Some(folder.into());
+        self.merger.aside = Some(Arc::new(Aside::new(folder)));
         self
     }
 
@@ -376,7 +415,24 @@ impl PlayerDataStore {
     pub fn load(&self, uuid: u128) -> io::Result<Option<PlayerData>> {
         self.wait_for_writes(uuid);
         self.merge_waiting(uuid)?;
-        read_previous(self.merger.records.as_ref(), &self.merger.unsaved, uuid)
+        let read = read_previous(self.merger.records.as_ref(), &self.merger.unsaved, uuid)?;
+        self.lock_logged().remove(&uuid);
+        Ok(read)
+    }
+
+    /// Logs why a player's data could not be read, once until it can be read again: a plugin may
+    /// ask for it every tick.
+    pub fn log_unreadable(&self, uuid: u128, error: &io::Error) {
+        if self.lock_logged().insert(uuid) {
+            log::warn!(
+                "Cannot read the data of player {}: {error}",
+                uuid_string(uuid)
+            );
+        }
+    }
+
+    fn lock_logged(&self) -> std::sync::MutexGuard<'_, FxHashSet<u128>> {
+        self.logged.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Tries a save again that waits for the player's file; an error while it cannot be done.
@@ -524,7 +580,11 @@ impl PlayerDataStore {
 
     /// Changes entries of a player's data: reads it (keeping the fields this server does not
     /// handle), applies `change` and writes it, in the background when the service has a writer.
-    pub fn update(&self, uuid: u128, change: impl FnOnce(&mut PlayerData) + Send + 'static) {
+    pub fn update(
+        &self,
+        uuid: u128,
+        change: impl FnOnce(&mut PlayerData) + Clone + Send + 'static,
+    ) {
         self.queue_data(uuid, change, Covers::Part, false);
     }
 
@@ -535,21 +595,25 @@ impl PlayerDataStore {
         &self,
         uuid: u128,
         all: bool,
-        change: impl FnOnce(&mut PlayerData) + Send + 'static,
+        change: impl FnOnce(&mut PlayerData) + Clone + Send + 'static,
     ) {
         self.queue_data(uuid, change, Covers::Live { all }, false);
     }
 
     /// Pair the live inventory and vehicle with the world's recovery point without
     /// advancing the online player's reload point.
-    pub fn checkpoint(&self, uuid: u128, change: impl FnOnce(&mut PlayerData) + Send + 'static) {
+    pub fn checkpoint(
+        &self,
+        uuid: u128,
+        change: impl FnOnce(&mut PlayerData) + Clone + Send + 'static,
+    ) {
         self.queue_data(uuid, change, Covers::Live { all: true }, true);
     }
 
     fn queue_data(
         &self,
         uuid: u128,
-        change: impl FnOnce(&mut PlayerData) + Send + 'static,
+        change: impl FnOnce(&mut PlayerData) + Clone + Send + 'static,
         covers: Covers,
         recovery: bool,
     ) {
@@ -606,16 +670,16 @@ impl PlayerDataStore {
     /// files ([`with_aside`](Self::with_aside)) and names them. They still count as unsaved: the
     /// store may have an older state or this one, so only the owner can tell what to do with them.
     pub fn keep_aside(&self) {
-        let Some(folder) = &self.aside else {
+        let Some(aside) = &self.merger.aside else {
             return;
         };
-        let players = self.merger.keep_aside(&PlayerFiles::new(folder));
+        let players = self.merger.keep_aside(&aside.files);
         if !players.is_empty() {
             log::error!(
                 "The player data store did not confirm the last state of {} players. It is kept \
                  in {}, as Vanilla's player files: {}",
                 players.len(),
-                folder.join("players").display(),
+                aside.files.dir().display(),
                 players.join(", ")
             );
         }
@@ -863,12 +927,11 @@ impl PlayerDataStore {
         if self.writes_refused(uuid, "statistics or advancements") {
             return;
         }
-        let records = Arc::clone(&self.merger.records);
-        let (writer, unsaved) = (self.merger.writer.clone(), Arc::clone(&self.merger.unsaved));
+        let merger = self.merger.clone();
         self.queue(uuid, move || {
             let record = UnsavedRecord::Json(Arc::from(text));
             let id = (uuid, Some(kind));
-            if let Err(e) = save_record(writer.as_ref(), records, &unsaved, id, record) {
+            if let Err(e) = save_record(&merger, id, record) {
                 log::error!(
                     "Couldn't save {kind:?} of player {}: {e}",
                     uuid_string(uuid)
@@ -883,18 +946,11 @@ impl PlayerDataStore {
         if !self.writable(uuid) {
             return Err(io::Error::other("player records unavailable"));
         }
-        let records = Arc::clone(&self.merger.records);
-        let (writer, unsaved) = (self.merger.writer.clone(), Arc::clone(&self.merger.unsaved));
+        let merger = self.merger.clone();
         let (send, receive) = std::sync::mpsc::channel();
         self.queue(uuid, move || {
             let record = UnsavedRecord::Json(Arc::from(text));
-            let result = save_record(
-                writer.as_ref(),
-                records,
-                &unsaved,
-                (uuid, Some(kind)),
-                record,
-            );
+            let result = save_record(&merger, (uuid, Some(kind)), record);
             let _ = send.send(result);
         });
         receive.recv().map_err(io::Error::other)?

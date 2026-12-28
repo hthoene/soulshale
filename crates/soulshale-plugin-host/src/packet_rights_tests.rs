@@ -9,6 +9,7 @@ use soulshale_abi::{self as abi, Status, status};
 
 use super::super::{Around, PacketInterest, PacketProtocol, Peer, Protocol, Verdict};
 use crate::api::Caller;
+use crate::held::Held;
 use crate::interop::tests::{access::Sandbox, run_host};
 use crate::lockcheck::CheckedMutex;
 use crate::{Plugin, PluginHost, Settings};
@@ -112,7 +113,7 @@ extern "C" fn listener(user: *mut c_void, _: abi::Ctx, event: *mut net::PacketEv
 struct Scene {
     sandbox: Sandbox,
     child: Arc<Plugin>,
-    script: Box<CheckedMutex<Script>>,
+    script: Held<CheckedMutex<Script>>,
 }
 
 impl Scene {
@@ -124,7 +125,7 @@ impl Scene {
         let host = run_host(PluginHost::new(PathBuf::new(), settings));
         let sandbox = Sandbox::of(name, host);
         let child = sandbox.child("guest");
-        let script = Box::new(CheckedMutex::new(
+        let script = Held::new(CheckedMutex::new(
             "script",
             Script {
                 write: None,
@@ -157,7 +158,7 @@ impl Scene {
                     flags: 0,
                     run: listener,
                     drop: None,
-                    user: std::ptr::from_ref(&*self.script).cast_mut().cast(),
+                    user: self.script.as_ptr().cast(),
                     filter: abi::Bytes::new(&[]),
                 };
                 let added = self.sandbox.host.inner.packets.add(plugin, &spec);

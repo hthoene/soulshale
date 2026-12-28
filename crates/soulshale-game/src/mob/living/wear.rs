@@ -24,6 +24,7 @@ pub fn hurt_equipment(t: &mut Tick<'_, '_>, slot: crate::item::EquipmentSlot, am
         &s,
         amount,
         false,
+        &crate::loot::EffectLevel::item(Some(t.level)),
         &mut *t.env.random,
         owner,
     );

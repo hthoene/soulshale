@@ -11,7 +11,6 @@ use soulshale_protocol::Inbound;
 
 use super::{ChatContext, Connection, EntityAction, Handled, PlayerState};
 use crate::hooks::ItemUse;
-use crate::player::movement::Kick;
 use crate::player::movement::MoveContext;
 use crate::player::play::PlayContext;
 
@@ -35,10 +34,12 @@ impl Connection {
         play: &mut PlayContext<'_>,
     ) -> Handled {
         self.drop_poses.clear();
-        if let Some(Kick(reason)) = self.kick_ahead.take() {
+        if let Some(kick) = self.kick_ahead.take() {
+            self.inbound.put_back(taken.drain(..));
             self.taken = taken;
-            return Handled::Kick(reason);
+            return Handled::Kick(kick);
         }
+        let mut kicked = None;
         let mut rest = None;
         let mut writes_wait = false;
         let mut packets = taken.drain(..);
@@ -93,8 +94,12 @@ impl Connection {
                 let ends = ItemUse::Ends(play.hook_world());
                 play.hooks.item_use(play.actor.uuid, ends);
             }
-            if let Err(Kick(reason)) = handled {
-                return Handled::Kick(reason);
+            if let Err(kick) = handled {
+                // The bad packet is dropped. Those after it wait for the next tick: plugins hear
+                // of the kick before it and may keep the player.
+                self.inbound.put_back(packets.by_ref());
+                kicked = Some(kick);
+                break;
             }
             let mode_changed = play.actor.game_mode != mode;
             if mode_changed && let Some(connection) = &play.connection {
@@ -148,6 +153,9 @@ impl Connection {
         }
         self.taken = taken;
         self.client_loaded_event(play);
+        if let Some(kick) = kicked {
+            return Handled::Kick(kick);
+        }
         if disconnected {
             return Handled::Disconnected;
         }

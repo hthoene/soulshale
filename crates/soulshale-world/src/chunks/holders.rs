@@ -225,6 +225,13 @@ impl Holders {
         }
     }
 
+    /// [`Holders::touch`] for light alone ([`Holder::touch_made_again`]).
+    pub(super) fn touch_light(&mut self, chunk: ChunkPos, changed: &mut Vec<ChunkPos>) {
+        if let Some(holder) = self.map.get_mut(&chunk) {
+            holder.touch_made_again(chunk, changed);
+        }
+    }
+
     /// Marks the chunk sent to a player ([`Holder::sent`]) without moving the epoch, like
     /// [`Holders::touch`]: the mark is no block data.
     pub(super) fn mark_sent(&mut self, chunk: ChunkPos) {

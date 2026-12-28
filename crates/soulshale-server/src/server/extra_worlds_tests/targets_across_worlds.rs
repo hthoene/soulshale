@@ -1,5 +1,5 @@
-//! `execute` modifiers that use the place or a relation of a player of another world: the line acts
-//! on it once, there or here as in Vanilla, with the worlds in turn and side by side.
+//! Scheduled and tick functions act on the players of every world, there or here as in Vanilla, line
+//! by line, with the worlds in turn and side by side.
 
 use super::*;
 
@@ -17,7 +17,7 @@ execute as @a at @s unless score @s gate matches 1 run scoreboard players add wr
 scoreboard players set Visitor gate 0
 execute as @a rotated as @s if dimension minecraft:overworld run scoreboard players add rotated t 1
 execute as @a facing entity @s eyes if dimension minecraft:overworld run scoreboard players add facing t 1
-execute as @a on vehicle if dimension minecraft:overworld at @s if entity @s[type=pig] run scoreboard players add vehicle t 1
+execute as @a on vehicle if dimension minecraft:overworld run scoreboard players add vehicle t 1
 execute as @a positioned as @s if dimension minecraft:overworld positioned ~ ~-19 ~ run setblock ~3 ~ ~ minecraft:gold_block
 execute store result score stored t as @a at @s run data get entity @s Pos[1]
 execute store result score returned t as @a at @s run function t:inner {n:7}
@@ -28,11 +28,26 @@ item replace entity @a hotbar.1 with minecraft:air";
 const INNER: &str = "$scoreboard players add inner t $(n)
 return 5
 scoreboard players add wrong t 1";
-const LATE: &str = "execute as @a at @s run scoreboard players add ran t 1
-execute as @a at @s run item replace block 0 101 0 container.1 from entity @s hotbar.0
-item replace entity @a hotbar.0 with minecraft:air";
+/// Each line sees what the one before did, also in another world. The player arrives after them.
+const IN_TURN: &str = "execute as @a at @s run item replace block 0 101 0 container.1 from entity @s hotbar.0
+execute in minecraft:overworld run tp Visitor 12 120 12
+item replace entity @a hotbar.0 with minecraft:air
+execute as @a at @s run item replace block 0 101 0 container.2 from entity @s hotbar.1
+item replace entity @a hotbar.1 with minecraft:air
+execute in minecraft:the_nether run data modify storage t:tmp v set from block 0 101 0 Items[{Slot:1b}]
+execute in minecraft:the_nether run item replace block 0 101 0 container.1 with minecraft:air
+execute in minecraft:the_nether run data modify block 0 101 0 Items append from storage t:tmp v";
+/// The items lie there once: they are cleared before the player dies.
+const DIES: &str =
+    "execute as @a at @s run item replace block 0 101 0 container.1 from entity @s hotbar.0
+item replace entity @a hotbar.0 with minecraft:air
+execute as @a at @s run loot insert 0 101 0 kill @s
+kill @a";
+const TICKING: &str = "execute as @a at @s run scoreboard players add ticked t 1";
+const RETURNS: &str = "execute as @a at @s run return run function t:inner {n:1}
+scoreboard players add after t 1";
 
-const SCORES: [(&str, Option<i32>); 16] = [
+const SCORES: [(&str, Option<i32>); 15] = [
     ("as_at", Some(1)),
     ("at", Some(1)),
     ("name", Some(1)),
@@ -48,7 +63,6 @@ const SCORES: [(&str, Option<i32>); 16] = [
     ("returned", Some(5)),
     ("inner", Some(7)),
     ("wrong", None),
-    ("ran", None),
 ];
 
 fn start_targets(
@@ -58,7 +72,14 @@ fn start_targets(
     let files = [
         ("data/t/function/targets.mcfunction", LINES),
         ("data/t/function/inner.mcfunction", INNER),
-        ("data/t/function/late.mcfunction", LATE),
+        ("data/t/function/in_turn.mcfunction", IN_TURN),
+        ("data/t/function/dies.mcfunction", DIES),
+        ("data/t/function/returns.mcfunction", RETURNS),
+        ("data/t/function/ticking.mcfunction", TICKING),
+        (
+            "data/minecraft/tags/function/tick.json",
+            r#"{"values":["t:ticking"]}"#,
+        ),
     ];
     let (dir, mut server, inbound) = start_across(name, parallel, &files);
     console(&mut server, "gamemode creative Visitor");
@@ -86,9 +107,20 @@ fn scores(server: &Server) -> Vec<(&'static str, Option<i32>)> {
         .collect()
 }
 
+/// Runs the function as `/schedule` does, in the next tick.
+pub(super) fn scheduled(server: &mut Server, function: &str) {
+    console(server, &format!("schedule function {function} 1t"));
+    server.step_once();
+    settle(server);
+}
+
+fn score(server: &Server, name: &str) -> Option<i32> {
+    let board = server.global.systems.game.scoreboard();
+    board.score(name, "t").map(|s| s.value)
+}
+
 fn targets(name: &str, parallel: bool) {
     let (dir, mut server, _inbound) = start_targets(name, parallel);
-    let global = Arc::clone(&server.global);
     for (world, dimension, at) in [
         (HOME, "minecraft:overworld", "home"),
         (FAR, "minecraft:the_nether", "far"),
@@ -110,12 +142,7 @@ fn targets(name: &str, parallel: bool) {
             &mut server,
             &format!("execute in {dimension} run tp @e[tag=seat] 0 120 0"),
         );
-        {
-            let mut worlds = lent::LentWorlds::new(&mut server);
-            worlds.lend();
-            run_alone(&mut worlds, &global, "function t:targets");
-        }
-        settle(&mut server);
+        scheduled(&mut server, "t:targets");
         assert_eq!(scores(&server), SCORES, "{name}: {at}");
         let gone = ["home player: 1 diamond", "home player: 5 oak_log"];
         let (chest, dirt) = (
@@ -149,70 +176,67 @@ fn targets_of_other_worlds_side_by_side_are_reached_once() {
     targets("targets-parallel", true);
 }
 
-/// The player changes worlds, dies or leaves while the line is on its way: it runs once or not at
-/// all, and the item is there once.
-#[test]
-fn a_target_that_goes_first_is_reached_once_or_not_at_all() {
-    let (dir, mut server, _inbound) = start_targets("targets-late", true);
-    let services = server.services();
-    let [home, far] = [HOME, FAR].map(|w| handle(&services, w));
-    let ran = |server: &Server| {
-        let board = server.global.systems.game.scoreboard();
-        board.score("ran", "t").map(|s| s.value)
-    };
-
+/// The player is in the Nether: what each function leaves, and how often it ran there.
+fn lines(name: &str, parallel: bool) {
+    let (dir, mut server, _inbound) = start_targets(name, parallel);
+    let far = handle(&server.services(), FAR);
+    go_now(&mut server, far);
     reset(&mut server);
     clear(&mut server);
-    go_now(&mut server, far);
-    late(&mut server, "function t:late", |worlds, _| go(worlds, home));
-    assert_eq!(ran(&server), Some(1), "moved");
+    console(&mut server, "reload");
+    let before = score(&server, "ticked").unwrap_or(0);
+    let deadline = Instant::now() + WAIT;
+    while score(&server, "ticked").unwrap_or(0) < before + 5 {
+        assert!(Instant::now() < deadline, "{name}: the tick function runs");
+        server.step_once();
+    }
+
+    scheduled(&mut server, "t:returns");
+    assert_eq!(score(&server, "inner"), Some(1), "{name}");
+    assert_eq!(score(&server, "after"), None, "{name}");
+
+    scheduled(&mut server, "t:in_turn");
+    step_until_there(&mut server, HOME);
+    let gone = ["home player: 1 diamond", "home player: 5 oak_log"];
+    let more = ["far chest: 1 diamond", "far chest: 5 oak_log"];
     assert_eq!(
         state(&mut server),
-        expected(&["home player: 1 diamond"], &["home chest: 1 diamond"]),
-        "moved"
+        expected(&gone, &more),
+        "{name}: in turn"
     );
 
+    go_now(&mut server, far);
+    reset(&mut server);
+    console(&mut server, "gamemode survival Visitor");
+    on(&mut server, FAR, |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(VISITOR).unwrap();
+        let player = entities.player_mut(id).unwrap();
+        player.connection.movement.mark_client_loaded();
+        player.connection.movement.clear_changing_dimension();
+    });
+    scheduled(&mut server, "t:dies");
     let own = [
         "home player: 1 diamond",
         "home player: 5 oak_log",
         "home player: 7 dirt",
     ];
-    go_now(&mut server, far);
-    console(&mut server, "gamemode survival Visitor");
-    reset(&mut server);
-    clear(&mut server);
-    late(&mut server, "function t:late", |worlds, global| {
-        let w = worlds.world(FAR.index()).unwrap();
-        let id = w.entities().player_by_uuid(VISITOR).unwrap();
-        let frame = Arc::clone(w.frame());
-        let player = w.entities_mut().player_mut(id).unwrap();
-        player.connection.movement.mark_client_loaded();
-        crate::survival::WorldSurvival::die(
-            w.level_mut(),
-            global,
-            &frame,
-            "minecraft:the_nether",
-            id,
-        );
-    });
-    let dropped = [
-        "far item: 1 diamond",
+    let more = [
+        "far chest: 1 diamond",
         "far item: 5 oak_log",
         "far item: 7 dirt",
     ];
-    assert_eq!(ran(&server), Some(1), "died");
-    assert_eq!(state(&mut server), expected(&own, &dropped), "died");
-
-    reset(&mut server);
-    clear(&mut server);
-    late(&mut server, "function t:late", |worlds, global| {
-        let w = worlds.world(FAR.index()).unwrap();
-        let how = crate::players::Leave::Disconnected;
-        let leaving = w.leave_start(global, VISITOR, how).unwrap();
-        w.leave_end(global, leaving, None);
-    });
-    assert_eq!(ran(&server), None, "left");
-    assert_eq!(state(&mut server), expected(&own, &[]), "left");
+    assert_eq!(state(&mut server), expected(&own, &more), "{name}: died");
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn lines_of_functions_with_worlds_in_turn_follow_each_other() {
+    lines("lines-sequential", false);
+}
+
+#[test]
+fn lines_of_functions_with_worlds_side_by_side_follow_each_other() {
+    lines("lines-parallel", true);
 }

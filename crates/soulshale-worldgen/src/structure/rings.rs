@@ -58,7 +58,7 @@ impl SearchControl {
 }
 
 /// A ring position that is not found yet, asked for by a thread that must not wait for it
-/// ([`Ring::position_now`]).
+/// ([`Ring::position_now`]), or for good in a world that stopped ([`SearchControl::stop`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StillSearching;
 

@@ -911,7 +911,7 @@ fn try_absorb_water_with_event(level: &mut Level, start: BlockPos) {
     let ev = super::hook_events::fire(level, crate::hooks::EventKind::SpongeAbsorb, |base| {
         crate::hooks::Event {
             pos: start,
-            text: crate::hooks::positions_text(found.iter()),
+            blocks: crate::hooks::PlannedBlock::at(found.iter().copied()),
             ..base
         }
     });
@@ -919,9 +919,8 @@ fn try_absorb_water_with_event(level: &mut Level, start: BlockPos) {
         if ev.cancelled {
             return;
         }
-        if let Some(kept) = &ev.text_out {
-            let kept: Vec<BlockPos> = crate::hooks::parse_positions(kept.as_str()).collect();
-            found.retain(|p| kept.contains(p));
+        if let Some(left) = ev.left_blocks() {
+            found = left.collect();
         }
     }
     let mut taken = 0;

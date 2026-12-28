@@ -515,13 +515,10 @@ fn hit_block(
     );
 }
 
-/// The entity (or dragon part) with `network_id` other than `player` and its box: a dragon
+/// The entity (or dragon part) with `network_id` and its box: a dragon
 /// part (`getEntityOrPart`) is reached by its own box; the hit goes to the dragon.
-fn entity_or_part(ents: &Entities, player: EntityId, network_id: i32) -> Option<(EntityId, Aabb)> {
+fn entity_or_part(ents: &Entities, network_id: i32) -> Option<(EntityId, Aabb)> {
     let target = ents.by_network_id(network_id)?;
-    if target == player {
-        return None;
-    }
     let te = ents.store.get(target)?;
     let target_box = match mob::part_of(ents, target, network_id) {
         Some(i) => ents
@@ -579,7 +576,10 @@ fn in_reach(
     player: EntityId,
     network_id: i32,
 ) -> Option<EntityId> {
-    let (target, target_box) = entity_or_part(ents, player, network_id)?;
+    let (target, target_box) = entity_or_part(ents, network_id)?;
+    if target == player {
+        return None;
+    }
     let max = entity_range(data, ents, player) + 3.0;
     (distance_sqr_to_box(&target_box, eye_of(ents, player)?) < max * max).then_some(target)
 }
@@ -604,51 +604,187 @@ fn attack_target(
     player: EntityId,
     network_id: i32,
 ) -> Option<EntityId> {
-    let (target, target_box) = entity_or_part(ents, player, network_id)?;
-    if target == player || !in_border(level, ents, target) {
+    let (target, target_box) = entity_or_part(ents, network_id)?;
+    if target == player {
         return None;
     }
-    let p = ents.player(player)?;
-    let main_hand = p.inventory.selected_item();
-    let range = soulshale_game::spear::attack_range(
-        main_hand,
-        // `AttackRange.defaultFor`: the entity interaction range.
-        entity_range(level.game_data(), ents, player) as f32,
-    );
-    let creative = p.game_mode == GameMode::Creative;
-    let (min, max) = if creative {
-        (range.min_creative_reach, range.max_creative_reach)
-    } else {
-        (range.min_reach, range.max_reach)
-    };
-    let distance = distance_sqr_to_box(&target_box, eye_of(ents, player)?).sqrt();
-    let margin = f64::from(range.hitbox_margin);
-    if distance < f64::from(min) - margin - 3.0 || distance > f64::from(max) + margin + 3.0 {
-        return None;
-    }
-    if soulshale_game::spear::piercing_weapon(main_hand).is_some() {
-        return None;
-    }
-    let kind = ents.store.get(target)?.kind();
-    if [
-        ids::ITEM,
-        ids::EXPERIENCE_ORB,
-        ids::ARROW,
-        ids::SPECTRAL_ARROW,
-        ids::TRIDENT,
-    ]
-    .contains(&kind)
-    {
-        return None;
-    }
+    attack_reaches(level, ents, player, (target, target_box))?;
     // `cannotAttackWithItem(mainHand, 5)`.
-    let required = soulshale_game::spear::minimum_attack_charge(main_hand);
+    let p = ents.player(player)?;
+    let required = soulshale_game::spear::minimum_attack_charge(p.inventory.selected_item());
     let optimistic = (p.survival.attack_ticker as f32 + 5.0)
         / soulshale_game::mob::attack_strength_delay(ents, player);
     if required > 0.0 && optimistic < required {
         return None;
     }
     Some(target)
+}
+
+/// What `handleAttack` kicks for: items, experience orbs, arrows and tridents.
+fn is_invalid_target(ents: &Entities, target: EntityId) -> bool {
+    ents.store.get(target).is_some_and(|e| {
+        [
+            ids::ITEM,
+            ids::EXPERIENCE_ORB,
+            ids::ARROW,
+            ids::SPECTRAL_ARROW,
+            ids::TRIDENT,
+        ]
+        .contains(&e.kind())
+    })
+}
+
+/// The reason and `kick_cause` to kick `player` with for `action`: an attack on itself or on
+/// something that cannot be attacked. With Paper plugins (`paper`) what a player does to itself
+/// kicks as on Paper: wherever it is, whatever it holds, and also when it uses itself.
+pub(crate) fn refused(
+    level: &Level,
+    ents: &Entities,
+    player: EntityId,
+    action: &EntityAction,
+    paper: bool,
+) -> Option<(soulshale_protocol::text::Component, u32)> {
+    use soulshale_abi::events::kick_cause;
+    use soulshale_protocol::text::Component;
+    let (&network_id, attacks) = match action {
+        EntityAction::Attack { entity, .. } => (entity, true),
+        EntityAction::Interact { entity, .. } if paper => (entity, false),
+        _ => return None,
+    };
+    let known = ents.by_network_id(network_id);
+    let itself = known == Some(player);
+    if !itself && (known.is_some() || !attacks) {
+        return None;
+    }
+    let p = ents.player(player)?;
+    if p.game_mode == GameMode::Spectator || p.survival.is_dead_or_dying() {
+        return None;
+    }
+    if itself && paper {
+        let reason = Component::text("Cannot interact with self!");
+        return Some((reason, kick_cause::SELF_INTERACTION));
+    }
+    let target = if itself {
+        player
+    } else {
+        invalid_target(level, ents, player, network_id)?
+    };
+    let target_box = ents.store.get(target)?.aabb();
+    attack_reaches(level, ents, player, (target, target_box))?;
+    let cause = if itself {
+        kick_cause::SELF_INTERACTION
+    } else {
+        kick_cause::INVALID_ENTITY_ATTACKED
+    };
+    let reason = Component::translatable("multiplayer.disconnect.invalid_entity_attacked", vec![]);
+    Some((reason, cause))
+}
+
+/// Kicks `player` for `action` ([`refused`]), which does nothing then. Where a plugin listens, its
+/// event runs first.
+fn kick_refused(
+    level: &Level,
+    ents: &mut Entities,
+    global: &Global,
+    player: EntityId,
+    action: &EntityAction,
+) -> bool {
+    if !matches!(
+        action,
+        EntityAction::Attack { .. } | EntityAction::Interact { .. }
+    ) {
+        return false;
+    }
+    let paper = crate::plugins::java_plugins(global);
+    let Some((reason, cause)) = refused(level, ents, player, action, paper) else {
+        return false;
+    };
+    let Some(uuid) = ents.store.get(player).map(|e| e.uuid()) else {
+        return false;
+    };
+    let Some(p) = ents.player_mut(player) else {
+        return false;
+    };
+    // Paper says nothing of players that act on themselves.
+    if !(paper && cause == soulshale_abi::events::kick_cause::SELF_INTERACTION) {
+        let what = "tried to attack an invalid entity";
+        let name = &p.profile.name;
+        let warnings = &mut p.connection.movement.warnings;
+        warnings.warn(what, format_args!("Player {name} {what}"));
+    }
+    crate::players::kick_asking(
+        global,
+        crate::plugins::asked_kicks::AskedKick {
+            player: uuid,
+            sink: std::sync::Arc::clone(&p.connection.sink),
+            reason,
+            cause,
+            certain: false,
+        },
+    );
+    true
+}
+
+/// The item, experience orb, arrow or trident `network_id` in attack range of `player`: the index
+/// of network ids leaves them out, as nobody aims at them.
+fn invalid_target(
+    level: &Level,
+    ents: &Entities,
+    player: EntityId,
+    network_id: i32,
+) -> Option<EntityId> {
+    let (_, max) = attack_limits(level, ents, player)?;
+    let eye = eye_of(ents, player)?;
+    let area = Aabb::new(eye.x, eye.y, eye.z, eye.x, eye.y, eye.z).inflate(max, max, max);
+    let mut found = None;
+    ents.store.for_each_in_until(&area, |id| {
+        let named = (ents.store.get(id)).is_some_and(|e| e.network_id().0 == network_id);
+        if named && is_invalid_target(ents, id) {
+            found = Some(id);
+        }
+        named
+    });
+    found
+}
+
+/// The least and the greatest distance from which `handleAttack` lets `player` hit, with its
+/// leeway of 3 blocks.
+fn attack_limits(level: &Level, ents: &Entities, player: EntityId) -> Option<(f64, f64)> {
+    let p = ents.player(player)?;
+    let range = soulshale_game::spear::attack_range(
+        p.inventory.selected_item(),
+        // `AttackRange.defaultFor`: the entity interaction range.
+        entity_range(level.game_data(), ents, player) as f32,
+    );
+    let (min, max) = if p.game_mode == GameMode::Creative {
+        (range.min_creative_reach, range.max_creative_reach)
+    } else {
+        (range.min_reach, range.max_reach)
+    };
+    let leeway = f64::from(range.hitbox_margin) + 3.0;
+    Some((f64::from(min) - leeway, f64::from(max) + leeway))
+}
+
+/// `handleAttack` up to what it does to the target: whether that is inside the border and in
+/// attack range with its box, and the held item does not stab.
+fn attack_reaches(
+    level: &Level,
+    ents: &Entities,
+    player: EntityId,
+    (target, target_box): (EntityId, Aabb),
+) -> Option<()> {
+    if !in_border(level, ents, target) {
+        return None;
+    }
+    let (min, max) = attack_limits(level, ents, player)?;
+    let distance = distance_sqr_to_box(&target_box, eye_of(ents, player)?).sqrt();
+    if distance < min || distance > max {
+        return None;
+    }
+    let main_hand = ents.player(player)?.inventory.selected_item();
+    soulshale_game::spear::piercing_weapon(main_hand)
+        .is_none()
+        .then_some(())
 }
 
 /// `Entity.getPickResult`: a mob's spawn egg, or the item of a vehicle or decoration.
@@ -861,6 +997,9 @@ impl WorldMobs {
                         }
                         continue;
                     };
+                    if kick_refused(level, &mut ents, global, player, &action) {
+                        continue;
+                    }
                     if let EntityAction::Attack { entity, pose } = action
                         && env
                             .hooks

@@ -703,9 +703,15 @@ pub fn load(
     if !is_decor_kind(kind) {
         return None;
     }
-    let base = crate::mob::nbt::load_entity_base(tag)?;
+    let mut base = crate::mob::nbt::load_entity_base(tag)?;
     let mut flags = EntityFlags::EMPTY;
     let data = read_data(kind, tag, base.pos, &mut flags)?;
+    // `HangingEntity.setDirection` turns it, whatever the stored rotation says.
+    match &data {
+        DecorData::Frame(f) => base.rot = hanging::rotation_of(kind, f.attached.direction),
+        DecorData::Painting(p) => base.rot = hanging::rotation_of(kind, p.attached.direction),
+        _ => {}
+    }
     let mut d = match seed {
         Some(seed) => Decor {
             random: soulshale_base::random::LegacyRandom::new(seed),

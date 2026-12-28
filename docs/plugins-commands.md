@@ -40,8 +40,8 @@ load.command(
   best in a task of the world, which can save the world itself. For a dead player it answers `false`
   (no room) everywhere: the player would lose the stack at the respawn.
 - Arguments: `inv.string`, `int`, `float`, `bool`, `players`, `entities`, `block_pos`, `vec3`;
-  `inv.sender()` tells who runs it (console, player, command block, entity), `inv.player()`
-  fails for anything but a player. A kind of sender that is newer than the SDK is
+  `inv.sender()` tells who runs it (console, player, command block, entity,
+  [program](#commands-for-programs)), `inv.player()` fails for anything but a player. A kind of sender that is newer than the SDK is
   `Sender::Unknown` (SDK 2.1): it is not the console, so do not give it the console's rights.
 - Argument types follow Paper's and parse exactly like Vanilla's: besides words, strings,
   numbers, players, entities, positions, rotations, identifiers, block states, items, text,
@@ -61,6 +61,190 @@ load.command(
   break): what it gives or clears is there when the call returns. In events in the middle of the
   world's tick the line waits until the end of that step, and its result only tells whether the
   command exists and parses. A world the context does not own answers `WRONG_OWNER`.
+
+## Select players from text
+
+A command whose arguments cannot be declared, for example because an optional list of players comes
+first, takes its line as text (`GreedyString`). It asks for the players itself (commands 1.18):
+
+```rust
+for entry in target_list(list) { // "Kim,@a[distance=..5]"
+    let players = ctx.select_players(entry)?;
+    if players.is_empty() {
+        return Err(Error::msg(format!("{entry}: no player found")));
+    }
+    // ...
+}
+```
+
+- `ctx.select_players` and `ctx.select_entities` take one name or selector (`select_entities` a UUID
+  too) and find what an argument of the type `Players` or `Entities` would find there: as who and from
+  where the command runs, also after `execute as`, `at` and `positioned`, and with the sender's rights.
+- **Nobody found** is an empty list, not an error. A selector of a sender who may not use them is
+  `Denied`, a text that does not parse `InvalidArgument`.
+- `target_list` splits a list at its commas, but not inside brackets or quotes. Ask for each entry
+  alone, so you know which one found nobody.
+- **Hidden players are found too**, as with declared arguments. When the sender must not learn of
+  them, check `Player::can_see` and answer as if nobody was found.
+- Players are found in every world. Other entities of other worlds are found only when the command has
+  these worlds at hand, which is never the case with `parallel-dimensions = true`.
+- It works only inside the handler of a command, with the context of that handler. Everywhere else,
+  such as in an event or a task, it answers `WrongPhase`.
+
+## Only from the console
+
+RCON clients, scheduled tasks and other plugins run commands as the console too. A command that
+should only do its work for somebody at the server console asks `inv.attended()` (commands 1.17):
+
+```rust
+load.command(Command::literal("approve").executes(|_, _, inv| {
+    if inv.attended() != Some(true) {
+        return Err(Error::msg("type this at the server console"));
+    }
+    // ...
+    Ok(1)
+}))?;
+```
+
+- `Some(true)`: somebody typed the line at the console, or it is what `execute ... run` runs of such a
+  line, also as an entity.
+- `Some(false)`: everything else, so players, command blocks, RCON, the control socket, scheduled
+  tasks, plugins of every kind and [programs](#commands-for-programs). Every line of a function is not
+  typed either, also when a typed line called the function.
+- `None`: the server, or the layer of a WebAssembly plugin, is older and does not tell. A WebAssembly plugin
+  needs no permission for it.
+- `ServerCommandEvent::attended` tells the same in `event::ServerCommand` (events 1.95). Once a handler
+  sets a line, even the same one, it is not typed for the later handlers and for the command.
+- The server itself asks the same question for the settings that only the console changes.
+- It holds against operators and against plugins that use the server's functions. A native plugin runs
+  in the server's process and can get around this check, as any other. What writes to the standard
+  input of the server, such as a hosting panel, counts as typing.
+
+## Answer later
+
+`inv.reply` works while the handler runs. A command that goes on in a task takes `inv.later()` with
+it and answers through that (SDK 2.2):
+
+```rust
+let later = inv.later();
+scheduler::run_concurrent(move || {
+    let text = match import() {
+        Ok(count) => format!("{count} regions imported"),
+        Err(e) => format!("The import failed: {e}"),
+    };
+    let _ = later.reply(&Text::plain(text));
+})?;
+Ok(1)
+```
+
+- It is `Send`, and `reply` works from every thread, as often as you like.
+- An RCON client gets its answer once `later` is dropped, so it sees these texts too. Only the
+  client waits, no tick. `later` is also dropped when the task panics, is cancelled or never runs.
+- The client waits at most 5 seconds. Then it gets what is there, and later texts go to the server
+  log. When the same connection runs its next command by then, a late text comes with the answer
+  of that command, never with another client's. When the client disconnects while its answer waits,
+  the texts of that answer are lost: log yourself what must not be.
+- For a [program](#commands-for-programs) `Done` waits the same way, and the texts are its messages.
+- Players get the texts as messages; for a player who has left nothing happens. For the console,
+  command blocks and entities the server logs them.
+- For work of more than a few seconds, reply at once with `inv.reply` that it has begun.
+- In a WebAssembly plugin the same code works, but an RCON client neither waits nor sees any reply of
+  the plugin: texts for the console and RCON go to the log.
+
+## Commands for programs
+
+A plugin that runs commands for an agent, a web panel or a chat bridge must not run them as the
+console, which may do everything. It opens a sender for the program (commands 1.16):
+
+```rust
+let panel = NewProgram::new("Panel")
+    .permission(|node| match node {
+        "minecraft.command.time" => Permission::Allow,
+        _ => Permission::Deny,
+    })
+    .output(move |output| match output {
+        ProgramOutput::Message { text, .. } => web.show(text),
+        ProgramOutput::Done { line, result, .. } => web.finish(line, result.successes),
+        _ => {}
+    })
+    .open()?;
+ctx.world(world).run_command(panel.sender(), "time set day")?;
+```
+
+Keep the `OpenProgram`: its sender closes when it is dropped.
+
+**Rights.** The program has what `permission` answers `Allow` for. `Undefined` leaves a node to its
+default and to `level` (0 to 4, 0 without a call): from 1 on the program counts as an operator, and
+entity selectors need 2. Besides that:
+
+- `execute as` changes nothing: the command still has the rights of the program.
+- It reaches a plugin's command only when that command allows it with `.programs()` on its first
+  literal, and only with `Allow` for `soulshale.program.<name of the command>`. For that node
+  `Undefined` is not enough. All other plugin commands do not exist for programs.
+- The commands of Java plugins allow programs with an Open Bukkit Layer that knows
+  `soulshale.commands` 1.16. They need `Allow` for `soulshale.program.<label>` (each alias is a
+  label of its own) and the permissions the Java plugin asks for, for example `essentials.heal`.
+- For Java plugins the program is a sender of its own, neither the console nor a player. It is an
+  operator (`isOp`) only with `Allow` for `openbukkit.operator`; its level does not count. Many
+  Java plugins let an operator do everything, whatever you deny. Some also let every
+  sender that is not a player do everything: allow a label only when its plugin asks for permissions.
+- The lines of a function are not checked again, as for players: they run at level 2 or higher.
+  Give `minecraft.command.function` only to programs that may do what your functions do. A plugin's
+  command without `.programs()` does not run there either.
+- `commands.blocked`, settings that only the console changes, and scheduled tasks that run a
+  command stay out of reach, whatever `permission` answers.
+- An answer that fails, and every answer after the sender closed, denies.
+
+`permission` runs on any thread, also inside your own `run_command`, and beside your other
+callbacks. Do not hold a lock it needs while you call `run_command`, and do not wait for a world in it.
+
+**Output.** `output` runs on a thread of the server that belongs to no world, in order. A slow one
+holds up no tick, only the plugin's other programs.
+
+- Each `run_command` that succeeds gives exactly one `Done`, also when the line did not parse. It may
+  come before `run_command` returns. Until then the next `run_command` answers `Limit`.
+- `Done` waits for answers that commands hold ([`inv.later()`](#answer-later)) and for what goes on in
+  other worlds, at most 5 seconds. Then it is `unfinished`, and messages after it are `late`.
+  After a Java command that says nothing it waits up to 2 seconds for an answer from another thread.
+- `not_run`: the line waited for its turn and did not get it. It changed nothing.
+- `truncated`: the line had more than 1 MiB of messages.
+- A message is a text component as players get it, mostly with translation keys.
+  `translations::pattern(key, "en_us")` gives their words.
+
+**Closing** never waits. A line that still waits does not run, one that runs goes on without output
+and rights. `ProgramOutput::Closed` is the last call. The server closes all programs of a plugin
+before its `disable`, also at a reload and when the server stops. A plugin that crashed gets no more
+calls, so no `Closed` either.
+
+**In your own commands** the sender is `Sender::Program(program)`. Allow it with `.programs()` on
+commands that fit all of these:
+
+- **It makes sense without a player.** A shop's prices or a list of regions, not a menu or `/fly`.
+- **It takes the player or place as an argument:** `/balance <player>`, `/region info <name>`, never
+  only "you" or "here". A program has no body: it runs at the world spawn.
+- **It answers with text** (`inv.reply`), also when it failed. A menu, a title or a line in the log
+  does not reach the program.
+- **It asks for the program's rights** and does not treat it as the console:
+
+```rust
+Command::<Self>::literal("region").programs().executes(|this, _ctx, inv| {
+    if let Sender::Program(program) = inv.sender()
+        && !program.has_permission("myplugin.region")?
+    {
+        return Err(Error::msg("you may not do that"));
+    }
+    inv.reply(&Text::plain(this.summary()))?;
+    Ok(1)
+})
+```
+
+- `inv.reply` sends the program a message. `program.name()` is its name. These work while the line
+  runs; for work that goes on longer, take [`inv.later()`](#answer-later).
+- `requires("node")` asks the program's `permission` as it asks for a player.
+
+The log names the plugin, the program and the line. WebAssembly plugins cannot open a sender
+(`Denied`), and no program reaches their commands: `.programs()` changes nothing there, so one source can
+build both kinds.
 
 ## Commands while the plugin runs
 
@@ -108,6 +292,7 @@ After a plugin took the name of a server command:
 - Functions of data packs still run the server's command, as on Paper. Nobody has to change a data
   pack because of a plugin.
 - `commands.blocked` blocks both commands.
+- A WebAssembly plugin never takes the name of a server command. No capability changes that.
 - Paper's `/version` stays as `/bukkit:version`, because `/minecraft:version` is Vanilla's.
 
 The plugin that loads first gets a name. `depends` and `soft-depends` in `plugin.toml` change the
@@ -163,6 +348,18 @@ answers in the order of the nodes, or with an error for all of them when the per
 for one. The flag `abi::commands::permission_flag::WITHOUT_OWN_GRANTS` leaves out the grants of the
 calling plugin; those of other plugins still count. For a WebAssembly plugin these are its own
 grants, not those of the layer or of other WebAssembly plugins.
+
+A permission plugin does not always know, for example when it has not loaded the data of a player who
+is offline. Its answer `Permission::Unknown` (commands 1.19) counts as `Undefined` everywhere. Only
+`permission_states` with the flag `permission_flag::KNOWN` tells the two apart:
+
+| Answer with `KNOWN` | Meaning |
+|---|---|
+| `Permission::Undefined` | Nobody set it, or the permission plugin does not make the difference |
+| `Permission::Unknown` | The permission plugin cannot tell: ask again later, or do not decide on it |
+
+Grants still answer first. Without a permission plugin, and in a WebAssembly plugin on a server
+before commands 1.19, the answer is `Undefined`.
 
 After a player's permissions change, `soulshale_plugin::update(player)` sends the player its
 command tree again.
@@ -229,7 +426,7 @@ load.on::<event::PermissionsChanged>().handle(|plugin, _, e| {
 A plugin another plugin hosts in a sandbox (a WebAssembly plugin) registers and grants only nodes
 that do not belong to somebody else: the server's (`minecraft.…`, `bukkit.…`, `soulshale.…`),
 those of another loaded plugin and wildcards answer `DENIED`. It has at most 4096 nodes with a
-default, 4096 granted nodes at once and 1024 commands at once.
+default, 1024 granted nodes at once for each player and 1024 commands at once.
 
 What such a plugin leaves behind keeps its limits: a command block, an item, a structure, a sign or
 an advancement it made runs its commands later with the limits of the plugin (no settings under
@@ -271,8 +468,8 @@ Command::<Self>::literal("place").then(
   id also matches without its namespace: `stone` finds `minecraft:stone` and `sto` finds
   `minecraft:end_stone`.
 - A provider that chooses its suggestions itself calls `req.show_all()?` (commands 1.13): the player
-  sees all of them, for example `50%stone,dirt` for the typed `50%stone,di`. An older server answers
-  `Unsupported`.
+  sees all of them, for example `50%stone,dirt` for the typed `50%stone,di`. In a WebAssembly
+  plugin an older server answers `Unsupported`.
 - When several arguments are possible at the same place, each provider has its own start. The
   client knows only one, so the server takes the earliest and puts the typed text before the
   suggestions that begin later.

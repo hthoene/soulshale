@@ -7,7 +7,7 @@ use std::sync::Arc;
 use soulshale_base::ChunkPos;
 
 use super::cold::Slot;
-use super::{Chunks, FULL_LEVEL, MAX_LEVEL, TicketShape};
+use super::{Chunks, FULL_LEVEL, MAX_LEVEL, Saving, TicketShape};
 
 /// Ticks without a chunk job after which the slots' job buffers are freed (30 s), and again
 /// every such interval while no job runs.
@@ -20,6 +20,10 @@ const COMPACT_PER_TICK: usize = 32;
 /// Chunks below full whose dense blocks are packed per tick: packing a chunk builds the
 /// palettes of all its sections, so a few per tick keep the round well under a millisecond.
 const PACK_PER_TICK: usize = 4;
+
+/// How long [`Chunks::await_stored`] counts: longer than a tick and the pause between two looks of
+/// whoever waits.
+const AWAITED_TICKS: u64 = 40;
 
 /// The idle state of a world's chunks.
 #[derive(Debug, Default)]
@@ -80,7 +84,7 @@ impl Chunks {
         if holder.level <= MAX_LEVEL {
             return false;
         }
-        if !save && !holder.unsaveable {
+        if !save && holder.saving != Saving::Never {
             holder.dirty = false;
         }
         holder.unload_at = Some(holder.unload_at.map_or(at, |due| due.min(at)));
@@ -98,6 +102,16 @@ impl Chunks {
         if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
             holder.unload_held = holder.unload_held.max(until);
         }
+    }
+
+    /// The accessible chunks that no ticket keeps full any more since a player left them, before the
+    /// ticket changes count ([`Chunks::tick`]): a ticket added now keeps them so.
+    pub fn left_by_players(&self) -> Vec<ChunkPos> {
+        let mut left = self.player_left.clone();
+        left.retain(|&pos| self.level(pos) > FULL_LEVEL && self.is_accessible(pos));
+        left.sort_unstable_by_key(|c| (c.x, c.z));
+        left.dedup();
+        left
     }
 
     /// The ticks the chunk runtime ran ([`Chunks::tick`]).
@@ -143,6 +157,13 @@ impl Chunks {
     /// save of it is still to be handed to the store.
     pub fn is_only_stored(&self, pos: ChunkPos) -> bool {
         self.holder_level(pos).is_none() && self.save.encoding(pos).is_none()
+    }
+
+    /// Somebody waits for `chunks` to be only stored ([`Chunks::is_only_stored`]): for the next
+    /// [`AWAITED_TICKS`] their saves are encoded first, also on a host whose cores are all busy.
+    /// Whoever waits longer calls it again.
+    pub fn await_stored(&mut self, chunks: &[ChunkPos]) {
+        self.save.await_saved(chunks, self.tick + AWAITED_TICKS);
     }
 
     /// Frees the job buffers of the generator and the light engine once no job has been in

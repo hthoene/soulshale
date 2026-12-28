@@ -6,6 +6,7 @@ use soulshale_abi::status;
 use soulshale_chunk::{Chunk, ChunkLight, DensePool, Section};
 use soulshale_data::block::BlockId;
 use soulshale_game::hooks::HookWorld;
+use soulshale_plugin_host::EditSource;
 use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite, SectionRead, SectionWrite};
 
 use super::{read_blocks, read_loaded, read_sections, write_loaded, write_sections};
@@ -161,18 +162,21 @@ fn a_view_writes_where_its_level_is_lent() {
         ..write(section(), &[], false)
     };
     assert_eq!(
-        write_loaded(&mut read_only, &to(0, false)),
+        write_loaded(&mut read_only, &to(0, false), &EditSource::NONE),
         Err(status::WRONG_OWNER)
     );
     let mut lent = LevelView::new(HookWorld::NONE, 0, 0, &stacks);
     lent.level_mut = Some(&mut level);
-    assert_eq!(write_loaded(&mut lent, &to(0, true)), Ok(4096));
     assert_eq!(
-        write_loaded(&mut lent, &to(1000, true)),
+        write_loaded(&mut lent, &to(0, true), &EditSource::NONE),
+        Ok(4096)
+    );
+    assert_eq!(
+        write_loaded(&mut lent, &to(1000, true), &EditSource::NONE),
         Err(status::WRONG_OWNER)
     );
     assert_eq!(
-        write_loaded(&mut lent, &to(1000, false)),
+        write_loaded(&mut lent, &to(1000, false), &EditSource::NONE),
         Err(status::NOT_LOADED)
     );
     assert_eq!(

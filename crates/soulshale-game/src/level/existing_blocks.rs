@@ -5,6 +5,7 @@ use soulshale_base::{BlockMask, SectionPos};
 
 use super::neighbors::is_plain;
 use super::{Level, UPDATE_LIMIT, update};
+use crate::block::hook_events;
 use crate::block::transform::update_from_neighbour_shapes;
 
 /// How a block takes its new shape; the block is all that changes, so plugins may write in its
@@ -15,7 +16,14 @@ impl Level {
     /// `Block.updateFromNeighbourShapes` and `Block.updateOrDestroy` of the `marked` blocks of
     /// `section`, in the order of their index. How many of them changed or broke, without the
     /// blocks their change updated. The chunks of the blocks and of their neighbours are loaded.
-    pub fn update_marked_shapes(&mut self, section: SectionPos, marked: &BlockMask) -> usize {
+    /// Without `drops` what breaks drops nothing ([`update::NO_LOOT`]).
+    pub fn update_marked_shapes(
+        &mut self,
+        section: SectionPos,
+        marked: &BlockMask,
+        drops: bool,
+    ) -> usize {
+        let flags = SHAPE_FLAGS | if drops { 0 } else { update::NO_LOOT };
         let mut changed = 0;
         for pos in marked.positions(section) {
             let state = self.block(pos);
@@ -26,7 +34,8 @@ impl Level {
             // A plugin asked on the way (a plant that has to go) may have written the block: what
             // it was is not written back over that and drops nothing.
             if self.block(pos) == state
-                && self.update_or_destroy(state, shape, pos, SHAPE_FLAGS, UPDATE_LIMIT)
+                && hook_events::shape_follows(self, pos, (state, shape), (pos, state))
+                && self.update_or_destroy(state, shape, pos, flags, UPDATE_LIMIT)
             {
                 changed += 1;
             }

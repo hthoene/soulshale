@@ -46,15 +46,19 @@ const PARTIAL_RETRY: Duration = Duration::from_millis(20);
 const MAX_HANDSHAKE: usize = 32 * 1024;
 
 /// Replaces this process with the sleeping listener, which also keeps the control socket
-/// of `control`. Returns only if that failed or a stop came meanwhile.
-pub fn enter(handover: SleepHandover, control: Option<&Control>) -> ExitCode {
+/// of `control`; `args` are its arguments. Returns only if that failed or a stop came meanwhile.
+pub fn enter(
+    handover: SleepHandover,
+    control: Option<&Control>,
+    args: impl IntoIterator<Item = OsString>,
+) -> ExitCode {
     let socket = control.map(Control::sleep);
     // A stop request of a client before it was disconnected.
     if control.is_some_and(Control::stop_requested) {
         return ExitCode::SUCCESS;
     }
     let listener = handover.listener;
-    let mut command = this_program();
+    let mut command = this_program(args);
     if let Some(fd) = socket {
         command.env(crate::control::LISTENER_FD, fd.as_raw_fd().to_string());
     }
@@ -158,7 +162,10 @@ pub fn sleeping(inheritance: Inheritance) -> Result<ExitCode, Inheritance> {
         .and_then(|()| control_fds.iter().try_for_each(pass_on));
     let err = match inherit {
         Ok(()) if !stop_signal::hold(true) => return Ok(ExitCode::SUCCESS),
-        Ok(()) => this_program().env(WAKE, value).envs(control_vars).exec(),
+        Ok(()) => this_program(std::env::args_os().skip(1))
+            .env(WAKE, value)
+            .envs(control_vars)
+            .exec(),
         Err(e) => e,
     };
     eprintln!("Cannot wake the server: {err}");
@@ -191,15 +198,14 @@ pub fn woken(inheritance: &Inheritance) -> Option<(Inherited, &'static str)> {
     Some((inherited, why))
 }
 
-/// This program with this process's arguments.
-fn this_program() -> std::process::Command {
-    let mut arguments = std::env::args_os();
-    let name = arguments
+/// This program with the arguments `args`.
+fn this_program(args: impl IntoIterator<Item = OsString>) -> std::process::Command {
+    let name = std::env::args_os()
         .next()
         .unwrap_or_else(|| OsString::from("soulshale"));
     let exe = std::env::current_exe().unwrap_or_else(|_| name.clone().into());
     let mut command = std::process::Command::new(exe);
-    command.arg0(name).args(arguments);
+    command.arg0(name).args(args);
     command
 }
 

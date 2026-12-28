@@ -871,10 +871,11 @@ fn open_level(
     );
     level.set_tree_features(Arc::clone(TREES.get().expect("installed")));
     level.set_game_data(Some(base_game_data()));
-    level.entities.minecart_improvements = spec
-        .features
-        .iter()
-        .any(|f| f == "minecraft:minecart_improvements");
+    let experiment = |name| spec.features.iter().any(|f| f == name);
+    level.entities.minecart_improvements = experiment("minecraft:minecart_improvements");
+    if experiment("minecraft:redstone_experiments") {
+        level.set_redstone_experiments();
+    }
     // Structure blocks and `/place template`: the data packs' templates and what the scenario
     // saves (in memory, its own per world).
     level.set_structure_templates(Arc::new(

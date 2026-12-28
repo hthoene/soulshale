@@ -19,7 +19,9 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::{BackupSettings, Root};
+use super::{BackupSettings, Files, Root, Source};
+use crate::journal::HeldFiles;
+use soulshale_platform::disk_space::DiskSpace;
 
 /// The folder of the objects in the backup folder.
 pub const OBJECTS: &str = "objects";
@@ -256,20 +258,19 @@ pub(crate) fn hash_reader(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<
     Ok(hex(&hasher.finalize()))
 }
 
-fn nanos(time: io::Result<SystemTime>) -> u64 {
-    time.ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+fn nanos(time: Option<SystemTime>) -> u64 {
+    time.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 
-/// Writes an incremental backup of `roots` into the manifest `tmp`. `previous` is the newest
+/// Writes an incremental backup of `files` into the manifest `tmp`. `previous` is the newest
 /// manifest of the same name: files unchanged since then are not read again.
 pub(super) fn create(
     tmp: &Path,
-    roots: &[(Root, PathBuf)],
+    (files, held): (&Files, Option<&HeldFiles>),
     settings: &BackupSettings,
-    skip: Option<&Path>,
     previous: Option<&Path>,
+    space: &mut DiskSpace,
 ) -> io::Result<()> {
     let dir = &settings.directory;
     let previous = previous.and_then(|p| match read(p) {
@@ -287,34 +288,31 @@ pub(super) fn create(
         .iter()
         .flat_map(|m| m.files.iter().map(|f| (f.path.as_str(), f)))
         .collect();
-    let created = soulshale_platform::time::wall()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
     let mut manifest = Manifest {
         head: Head {
-            created,
+            created: files.created,
             ..Head::default()
         },
-        roots: roots.iter().map(|(r, _)| r.clone()).collect(),
+        roots: files.roots.iter().map(|(r, _)| r.clone()).collect(),
         files: Vec::new(),
     };
     let mut buf = vec![0u8; 256 * 1024];
-    for (root, source) in roots {
-        super::walk(source, &root.top, skip, &mut |path, inner, name| {
-            let reused = known.get(inner).copied().filter(|old| {
-                old.modified < settled_before && object_path(dir, &old.hash).is_some()
-            });
-            let entry = add_file(path, inner, name, reused, settings, &mut buf)?;
-            if let Some((entry, added)) = entry {
-                manifest.head.size = manifest.head.size.saturating_add(entry.size);
-                if let Some(bytes) = added {
-                    manifest.head.added_objects = manifest.head.added_objects.saturating_add(1);
-                    manifest.head.added_bytes = manifest.head.added_bytes.saturating_add(bytes);
-                }
-                manifest.files.push(entry);
+    for file in &files.listed {
+        let reused = known
+            .get(&*file.inner)
+            .copied()
+            .filter(|old| old.modified < settled_before && object_path(dir, &old.hash).is_some());
+        let Some(source) = Source::find(file, held)? else {
+            continue;
+        };
+        if let Some((entry, added)) = add_file(source, reused, settings, (&mut buf, space))? {
+            manifest.head.size = manifest.head.size.saturating_add(entry.size);
+            if let Some(bytes) = added {
+                manifest.head.added_objects = manifest.head.added_objects.saturating_add(1);
+                manifest.head.added_bytes = manifest.head.added_bytes.saturating_add(bytes);
             }
-            Ok(())
-        })?;
+            manifest.files.push(entry);
+        }
     }
     write(tmp, &manifest)
 }
@@ -322,71 +320,42 @@ pub(super) fn create(
 /// The entry of one file and the bytes of its object if it was stored now; `None` if the file
 /// is gone. `reused` is the previous backup's entry, taken if the file did not change since.
 fn add_file(
-    path: &Path,
-    inner: &str,
-    name: &str,
+    source: Source<'_>,
     reused: Option<&FileEntry>,
     settings: &BackupSettings,
-    buf: &mut [u8],
+    (buf, space): (&mut [u8], &mut DiskSpace),
 ) -> io::Result<Option<(FileEntry, Option<u64>)>> {
-    let region = super::is_region(name);
-    let unchanged = |meta: &fs::Metadata| {
-        reused
-            .filter(|old| old.size == meta.len() && old.modified == nanos(meta.modified()))
-            .cloned()
-    };
-    let (file, copy, modified) = if region {
-        // The size and time are read, and the file copied, while no chunk is written into it.
-        let gate = crate::region::gate(name);
-        let meta = match fs::metadata(path) {
-            Ok(meta) => meta,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        if let Some(entry) = unchanged(&meta) {
-            return Ok(Some((entry, None)));
-        }
-        drop(gate);
-        let copy = match super::copy_region(path, name, &settings.directory) {
-            Ok(copy) => copy,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        (File::open(&copy), Some(copy), nanos(meta.modified()))
-    } else {
-        let file = match File::open(path) {
-            Ok(file) => file,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        let meta = file.metadata()?;
-        if let Some(entry) = unchanged(&meta) {
-            return Ok(Some((entry, None)));
-        }
-        (Ok(file), None, nanos(meta.modified()))
-    };
-    let result = file.and_then(|mut file| {
-        let size = file.metadata()?.len();
-        let hash = hash_reader(&mut file, buf)?;
-        let added = if object_path(&settings.directory, &hash).is_some() {
-            None
-        } else {
-            file.rewind()?;
-            let level = settings.compression_level;
-            Some(store_object(&settings.directory, &hash, &mut file, level)?)
-        };
-        let entry = FileEntry {
-            hash,
-            size,
-            modified,
-            path: inner.to_owned(),
-        };
-        Ok((entry, added))
-    });
-    if let Some(copy) = &copy {
-        let _ = fs::remove_file(copy);
+    let modified = nanos(source.modified);
+    if let Some(old) = reused.filter(|old| old.size == source.len && old.modified == modified) {
+        return Ok(Some((old.clone(), None)));
     }
-    result.map(Some)
+    let path = source.file.inner.clone();
+    let Some(mut content) = source.open(settings, space)? else {
+        return Ok(None);
+    };
+    let file = &mut content.file;
+    let size = file.metadata()?.len();
+    let hash = hash_reader(file, buf)?;
+    let added = if object_path(&settings.directory, &hash).is_some() {
+        None
+    } else {
+        file.rewind()?;
+        let level = settings.compression_level;
+        let mut content = space.taken_by(&settings.directory, file);
+        Some(store_object(
+            &settings.directory,
+            &hash,
+            &mut content,
+            level,
+        )?)
+    };
+    let entry = FileEntry {
+        hash,
+        size,
+        modified,
+        path,
+    };
+    Ok(Some((entry, added)))
 }
 
 /// Stores `content` as the object `hash`, compressed with zstd at `level` (0: as it is).

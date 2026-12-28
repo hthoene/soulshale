@@ -21,6 +21,7 @@ fn trims_leave_extra_worlds_of_a_plugins_generator_alone() {
     let lands = GeneratorRecord {
         generator: "plugin:lands:small".to_owned(),
         engine: String::new(),
+        replaced: String::new(),
     };
     dims.set_generator(plots, &lands);
     let trim = &**server.frame();

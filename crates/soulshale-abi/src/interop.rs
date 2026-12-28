@@ -66,7 +66,7 @@ decl! {
         pub mod interop_status: Status {
             /// The function did not run: its plugin is in a call that waits for this one, or it
             /// cannot run where the caller is. The caller may try again, from a task or with
-            /// `call_later`.
+            /// `call_later`. Areas answer it too ([`crate::worldgen::area_status`]).
             BUSY = 13,
             /// The provider failed in the middle of the call, went away before it answered or
             /// answered too much: what it was asked to do **may have happened**. Trying again

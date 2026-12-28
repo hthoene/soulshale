@@ -488,6 +488,12 @@ fn mirror_rail(shape: RailShape, mirror: Mirror) -> RailShape {
     }
 }
 
+/// Whether `state` is one of the blocks that keep their state when a template turns or mirrors
+/// them (of the [`KeptStates`](soulshale_block::KeptStates) only the mushroom blocks do).
+pub fn keeps_when_turned(state: BlockState, kept: soulshale_block::KeptStates) -> bool {
+    kept.mushroom_block && soulshale_block::class_of(state) == soulshale_block::Class::HugeMushroom
+}
+
 /// `state.rotate(rotation)`.
 pub fn rotate_state(state: BlockState, rotation: Rotation) -> BlockState {
     if rotation == Rotation::None {

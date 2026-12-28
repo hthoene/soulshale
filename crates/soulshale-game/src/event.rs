@@ -4,6 +4,9 @@ use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
 use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_protocol::text::Component;
+
+use crate::item::ItemStack;
+
 mod kinds;
 pub use kinds::EventKind;
 
@@ -79,6 +82,8 @@ pub struct Death {
     pub sound: DeathSound,
     /// The health of a player that lives on.
     pub revive_health: f64,
+    /// What the damage type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
 }
 
 /// The death of a mob or armor stand, before anything of it happens.
@@ -94,6 +99,8 @@ pub struct Dying {
     pub killer: u128,
     /// The damage type that kills it.
     pub damage_type: String,
+    /// What the type does not tell ([`codes::damage_origin`]).
+    pub origin: u32,
     /// What it drops; a hook may replace it.
     pub drops: Vec<crate::item::ItemStack>,
     /// Whether a hook replaced the drops.
@@ -172,19 +179,6 @@ impl NewText {
     }
 }
 
-/// Block positions as an event text (`x,y,z;x,y,z`; explosions and pistons).
-pub fn positions_text<'a>(positions: impl Iterator<Item = &'a BlockPos>) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    for p in positions {
-        if !out.is_empty() {
-            out.push(';');
-        }
-        let _ = write!(out, "{},{},{}", p.x, p.y, p.z);
-    }
-    out
-}
-
 /// Entity ids as an event text (`hex;hex`; bell raiders, raid waves).
 pub fn ids_text(ids: impl Iterator<Item = u128>) -> String {
     use std::fmt::Write as _;
@@ -202,18 +196,6 @@ pub fn ids_text(ids: impl Iterator<Item = u128>) -> String {
 pub fn parse_ids(text: &str) -> impl Iterator<Item = u128> + '_ {
     text.split(';')
         .filter_map(|p| u128::from_str_radix(p.trim(), 16).ok())
-}
-
-/// The block positions of an event text written as [`positions_text`] does; malformed entries
-/// are skipped.
-pub fn parse_positions(text: &str) -> impl Iterator<Item = BlockPos> + '_ {
-    text.split(';').filter_map(|p| {
-        let mut it = p.split(',').map(|n| n.trim().parse::<i32>());
-        match (it.next(), it.next(), it.next(), it.next()) {
-            (Some(Ok(x)), Some(Ok(y)), Some(Ok(z)), None) => Some(BlockPos::new(x, y, z)),
-            _ => None,
-        }
-    })
 }
 
 /// A block that is about to change ([`Event::blocks`]).
@@ -237,6 +219,12 @@ impl PlannedBlock {
         }
     }
 
+    /// The blocks at `positions`, for the kinds without a state for them ([`Event::blocks`]).
+    pub fn at(positions: impl IntoIterator<Item = BlockPos>) -> Vec<Self> {
+        let planned = |pos| Self::new(pos, BlockState::AIR);
+        positions.into_iter().map(planned).collect()
+    }
+
     /// Takes the state id a handler gave; one that does not exist changes nothing.
     pub fn set_state(&mut self, id: u32) {
         let state = u16::try_from(id).map(BlockState);
@@ -246,8 +234,8 @@ impl PlannedBlock {
 
 /// A plugin event of a kind without its own hook method ([`EventKind`]).
 /// The hook site fills what the kind documents; after [`crate::hooks::GameHooks::event`] the fields hold the
-/// handlers' changes (`cancelled`, `to`, `amount`, `value`, `extra`, `flags`, `stack`,
-/// `item_out`, `text_out`) and the site applies what the kind allows.
+/// handlers' changes (`cancelled`, `to`, `amount`, `value`, `extra`, `flags`, `item_out`,
+/// `text_out`) and the site applies what the kind allows.
 #[derive(Clone, Debug)]
 pub struct Event {
     /// The kind.
@@ -283,13 +271,10 @@ pub struct Event {
     pub to: Place,
     /// A third place of the kind.
     pub place: Place,
-    /// An item or a list of items as SNBT ([`item_snbt`], [`items_snbt`]).
-    pub item: String,
-    /// The stack of the kinds that hand it over as it is, in place of its text in `item` (no
-    /// text to build and parse again on hot paths); after the event the one to go on with.
-    pub stack: Option<crate::item::ItemStack>,
-    /// A second item as SNBT.
-    pub other_item: String,
+    /// An item or a list of items ([`event_item`], [`event_items`]).
+    pub item: EventItems,
+    /// A second item.
+    pub other_item: EventItems,
     /// A text.
     pub text: String,
     /// A number.
@@ -300,8 +285,8 @@ pub struct Event {
     pub extra: i64,
     /// Flags.
     pub flags: u32,
-    /// Out: the item SNBT a handler put in place of `item` ([`parse_item`], [`parse_items`]).
-    pub item_out: Option<String>,
+    /// Out: the stacks a handler put in place of `item` ([`Event::new_item`], [`drops_out`]).
+    pub item_out: Option<Vec<ItemStack>>,
     /// Out: the text a handler put in place of `text`.
     pub text_out: Option<NewText>,
     /// Out: `text_out` comes from a sandboxed plugin, wholly or in part: its commands run with
@@ -309,8 +294,8 @@ pub struct Event {
     pub text_sandboxed: bool,
     /// A list of entities (UUIDs), for the kinds about many.
     pub entities: Vec<u128>,
-    /// The blocks about to change, for the kinds whose handlers decide about single ones. A
-    /// handler changes the entries, never the list.
+    /// The blocks the event is about, for the kinds about many. A handler changes the entries
+    /// where the kind lets it decide about single ones, never the list.
     pub blocks: Vec<PlannedBlock>,
 }
 
@@ -334,9 +319,8 @@ impl Event {
             from: Place::default(),
             to: Place::default(),
             place: Place::default(),
-            item: String::new(),
-            stack: None,
-            other_item: String::new(),
+            item: EventItems::None,
+            other_item: EventItems::None,
             text: String::new(),
             amount: 0.0,
             value: 0,
@@ -349,60 +333,60 @@ impl Event {
             blocks: Vec::new(),
         }
     }
+
+    /// The stack a handler put in place of the event's (the empty one: none); `None` when it
+    /// changed nothing.
+    pub fn new_item(&self) -> Option<ItemStack> {
+        let stacks = self.item_out.as_deref()?;
+        Some(stacks.last().cloned().unwrap_or_default())
+    }
+
+    /// The positions of `blocks` the handlers left, in their order; `None` when they left all.
+    pub fn left_blocks(&self) -> Option<impl Iterator<Item = BlockPos> + '_> {
+        let left = self.blocks.iter().filter(|b| b.keep).map(|b| b.pos);
+        self.blocks.iter().any(|b| !b.keep).then_some(left)
+    }
 }
 
-/// An item stack as SNBT (`{id:"minecraft:stone",count:3}`; `{}` for none).
-pub fn item_snbt(stack: &crate::item::ItemStack) -> String {
-    if stack.is_empty() {
-        return "{}".to_owned();
-    }
-    soulshale_nbt::snbt::to_string(&soulshale_nbt::Tag::Compound(
-        soulshale_item::item_nbt::stack_to_nbt(stack),
-    ))
+/// The stacks an event hands over, as they are: handlers get them without a text in between. An
+/// empty one keeps its place.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum EventItems {
+    /// None.
+    #[default]
+    None,
+    /// One.
+    One(ItemStack),
+    /// A list.
+    List(Vec<ItemStack>),
 }
 
-/// Item stacks as an SNBT list.
-pub fn items_snbt<'a>(stacks: impl IntoIterator<Item = &'a crate::item::ItemStack>) -> String {
-    let list = stacks
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .map(|s| soulshale_nbt::Tag::Compound(soulshale_item::item_nbt::stack_to_nbt(s)))
-        .collect();
-    soulshale_nbt::snbt::to_string(&soulshale_nbt::Tag::List(soulshale_nbt::List(list)))
+impl std::ops::Deref for EventItems {
+    type Target = [ItemStack];
+
+    fn deref(&self) -> &[ItemStack] {
+        match self {
+            EventItems::None => &[],
+            EventItems::One(stack) => std::slice::from_ref(stack),
+            EventItems::List(stacks) => stacks,
+        }
+    }
 }
 
-/// An item stack from SNBT (`{}` and unknown items: empty); `None` for bad SNBT.
-pub fn parse_item(snbt: &str) -> Option<crate::item::ItemStack> {
-    if snbt.trim().is_empty() {
-        return Some(crate::item::ItemStack::EMPTY);
+impl<'a> FromIterator<&'a ItemStack> for EventItems {
+    fn from_iter<I: IntoIterator<Item = &'a ItemStack>>(stacks: I) -> EventItems {
+        EventItems::List(stacks.into_iter().cloned().collect())
     }
-    let c = soulshale_nbt::snbt::parse_compound(snbt).ok()?;
-    if c.is_empty() {
-        return Some(crate::item::ItemStack::EMPTY);
-    }
-    Some(soulshale_item::item_nbt::stack_from_nbt(&c))
 }
 
-/// Item stacks from an SNBT list (empty stacks dropped); `None` for bad SNBT.
-pub fn parse_items(snbt: &str) -> Option<Vec<crate::item::ItemStack>> {
-    if snbt.trim().is_empty() {
-        return Some(Vec::new());
-    }
-    match soulshale_nbt::snbt::parse(snbt).ok()? {
-        soulshale_nbt::Tag::List(list) => Some(
-            list.0
-                .iter()
-                .filter_map(|t| match t {
-                    soulshale_nbt::Tag::Compound(c) => {
-                        Some(soulshale_item::item_nbt::stack_from_nbt(c))
-                    }
-                    _ => None,
-                })
-                .filter(|s| !s.is_empty())
-                .collect(),
-        ),
-        _ => None,
-    }
+/// The stack of an event.
+pub fn event_item(stack: &ItemStack) -> EventItems {
+    EventItems::One(stack.clone())
+}
+
+/// The stacks of an event, without the empty ones.
+pub fn event_items<'a>(stacks: impl IntoIterator<Item = &'a ItemStack>) -> EventItems {
+    stacks.into_iter().filter(|s| !s.is_empty()).collect()
 }
 
 /// The most experience a handler may set (`value` of [`EventKind::EntityDrops`]
@@ -421,12 +405,12 @@ pub fn experience_value(value: i64) -> i32 {
     i32::try_from(value.clamp(0, MAX_EXPERIENCE)).unwrap_or(0)
 }
 
-/// The drops a handler put in place of an event's (`item_out`, an SNBT list): `None` when
-/// it changed nothing or sent bad SNBT, else at most [`MAX_DROPS`] stacks.
-pub fn drops_out(event: &Event) -> Option<Vec<crate::item::ItemStack>> {
-    let mut items = parse_items(event.item_out.as_deref()?)?;
-    items.truncate(MAX_DROPS);
-    Some(items)
+/// The drops a handler put in place of an event's (`item_out`): `None` when it changed nothing,
+/// else at most [`MAX_DROPS`] stacks.
+pub fn drops_out(event: &Event) -> Option<Vec<ItemStack>> {
+    let stacks = event.item_out.as_deref()?;
+    let stacks = stacks.iter().filter(|s| !s.is_empty()).take(MAX_DROPS);
+    Some(stacks.cloned().collect())
 }
 
 /// The details of a fishing rod action ([`crate::hooks::GameHooks::player_fish`]).
@@ -441,7 +425,7 @@ pub struct FishCatch {
     /// The experience of a fish; changeable.
     pub experience: i32,
     /// The item caught.
-    pub item: Option<crate::item::ItemStack>,
+    pub item: Option<ItemStack>,
 }
 
 /// What a plugin goal sees of its mob.

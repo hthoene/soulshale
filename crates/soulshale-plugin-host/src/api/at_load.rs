@@ -38,6 +38,7 @@ pub const AT_LOAD: &[(&str, &[&str])] = &[
         ],
     ),
     ("Server", &["version", "resources", "uptime"]),
+    ("Translations", &["vanilla"]),
 ];
 
 /// Whether `function` of the interface table `table` answers before the server runs.

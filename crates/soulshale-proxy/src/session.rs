@@ -114,8 +114,8 @@ struct Pending {
 struct Session {
     shared: Arc<Shared>,
     player: Arc<backend::Player>,
-    client_rx: Rx,
-    client_tx: Tx,
+    client_rx: Box<Rx>,
+    client_tx: Box<Tx>,
     backend: Option<Backend>,
     /// The backend is in its configuration state.
     backend_config: bool,
@@ -182,8 +182,8 @@ struct Session {
 #[allow(clippy::too_many_arguments, reason = "the parts of a finished login")]
 pub(crate) async fn run(
     shared: Arc<Shared>,
-    client_rx: Rx,
-    client_tx: Tx,
+    client_rx: Box<Rx>,
+    client_tx: Box<Tx>,
     profile: GameProfile,
     address: IpAddr,
     host: String,

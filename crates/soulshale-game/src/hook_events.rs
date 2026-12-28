@@ -10,7 +10,7 @@ use soulshale_data::block::BlockState;
 use soulshale_data::names;
 use soulshale_world::entity::EntityId;
 
-use crate::hooks::{Event, GameHooks, HookWorld, item_snbt};
+use crate::hooks::{Event, GameHooks, HookWorld, event_item};
 use crate::item::ItemStack;
 
 /// Whether a plugin listens to `PLAYER_FOOD_LEVEL_CHANGE`.
@@ -42,7 +42,7 @@ pub(crate) fn food_event(player: u128, level: i32, item: Option<&ItemStack>) -> 
         entity: player,
         entity_type: names::entity_type::PLAYER.to_owned(),
         value: i64::from(level),
-        item: item.map(item_snbt).unwrap_or_default(),
+        item: item.map(event_item).unwrap_or_default(),
         ..Event::new(EventKind::PlayerFoodLevelChange)
     }
 }
@@ -282,8 +282,8 @@ pub(crate) fn bow_event(
     Some(Event {
         entity: uuid,
         entity_type: kind.to_owned(),
-        item: item_snbt(weapon),
-        other_item: item_snbt(ammo),
+        item: event_item(weapon),
+        other_item: event_item(ammo),
         other: shot,
         other_type: shot_kind.to_owned(),
         cause: if off {
@@ -336,7 +336,7 @@ pub fn load_crossbow(
     let mut ev = Event {
         entity: uuid,
         entity_type: kind.to_owned(),
-        item: item_snbt(crossbow),
+        item: event_item(crossbow),
         cause: if off {
             crate::hooks::codes::hand::OFF
         } else {
@@ -367,7 +367,7 @@ pub fn compost(
     let mut ev = Event {
         entity: entity.map_or(0, |e| e.uuid()),
         pos,
-        item: item_snbt(stack),
+        item: event_item(stack),
         value: i64::from(levels),
         ..Event::new(EventKind::CompostItem)
     };

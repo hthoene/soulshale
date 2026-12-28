@@ -7,7 +7,7 @@ use std::sync::{Arc, PoisonError};
 
 use crate::syntax::{SoulshaleOp, suggest};
 use soulshale_command::error::CommandError;
-use soulshale_command::{Requirement, Source as _};
+use soulshale_command::{Programs, Requirement, Source as _};
 use soulshale_protocol::text::style;
 use soulshale_protocol::text::{Arg, Component};
 
@@ -193,6 +193,7 @@ fn allowed(source: &CommandSource) -> Vec<(&'static Sub, &'static str)> {
                 level: *level,
                 permission: Some(node),
                 node_decides: true,
+                programs: Programs::default(),
             })
         })
         .filter_map(|(_, name, node, _)| SUBS.iter().find(|s| s.name == name).map(|s| (s, node)))

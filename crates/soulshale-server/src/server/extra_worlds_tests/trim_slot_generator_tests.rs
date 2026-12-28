@@ -13,7 +13,7 @@ use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::ChunksWrite;
 use soulshale_storage::trim::trash::RunDir;
 
-use super::chosen_chunks::aside;
+use super::chosen_chunks::{aside, let_go};
 use super::trim_own_generator_tests::Floor;
 use super::*;
 use crate::server::builder::GeneratorWrap;
@@ -102,10 +102,7 @@ fn trims_leave_the_worlds_of_the_plugin_in_the_generator_slot_alone() {
             status::OK
         });
         drop(worlds);
-        // The ticket of the load keeps the chunk for two ticks.
-        for _ in 0..2 {
-            server.step_once();
-        }
+        let_go(&mut server, lands, &[CHOSEN]);
         let run = run.to_owned();
         aside(&mut server, move |trim| {
             let mut results = [u32::MAX];

@@ -1,12 +1,14 @@
 //! What `save-all flush` promises: one moment of the worlds, also when they change while it saves.
 
 use super::travel::on;
+use super::unload_transfers::copy_all;
 use super::*;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_block::StateExt;
 use soulshale_data::block::ids::{BELL, GLASS};
-use soulshale_nbt::{Tag, snbt};
+use soulshale_nbt::{Compound, Tag, snbt};
 
+const STORAGE: &str = "test:moment";
 /// Changed chunks in rows of 32: more than one tick of a save round takes.
 const ROWS: i32 = 20;
 /// The first, one in the middle and the last chunk of the round, in two regions.
@@ -19,19 +21,6 @@ const PROBES: [ChunkPos; 3] = [
 fn lobby(server: &Server) -> WorldId {
     let dimensions = &server.global.world.dimensions;
     dimensions.world("minecraft:lobby").unwrap()
-}
-
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let from = entry.unwrap().path();
-        let to = to.join(from.file_name().unwrap());
-        if from.is_dir() {
-            copy(&from, &to);
-        } else {
-            fs::copy(&from, &to).unwrap();
-        }
-    }
 }
 
 /// Loads `chunks` with their entities and keeps them loaded.
@@ -63,6 +52,8 @@ fn stand(probe: usize, step: i32) -> u128 {
 /// POI), and another armor stand in place of the one before.
 fn change(server: &mut Server, step: i32) {
     let lobby = lobby(server);
+    let data = Compound::new().with("n", step);
+    server.global.systems.game.storage().set(STORAGE, data);
     on(server, lobby, |w| {
         let level = w.level_mut();
         for (probe, &chunk) in PROBES.iter().enumerate() {
@@ -85,6 +76,8 @@ fn change(server: &mut Server, step: i32) {
 fn step_in(dir: &Path, toml: &str, last: i32) -> i32 {
     let mut server = start_in(dir, toml);
     server.set_pause_when_empty(0);
+    let stored = server.global.systems.game.storage().get(STORAGE).cloned();
+    let stored = stored.and_then(|data| data.get("n").and_then(Tag::as_i64));
     hold(&mut server, &PROBES);
     let lobby = lobby(&server);
     let found = on(&mut server, lobby, |w| {
@@ -115,6 +108,7 @@ fn step_in(dir: &Path, toml: &str, last: i32) -> i32 {
     });
     server.shutdown();
     let step = found[0][0].expect("the first bell");
+    assert_eq!(stored, Some(i64::from(step)), "command storage");
     assert_eq!(
         found,
         [[Some(step); 4]; 3],
@@ -123,8 +117,8 @@ fn step_in(dir: &Path, toml: &str, last: i32) -> i32 {
     step
 }
 
-/// Blocks, block entities, POI and entities change in every tick between the command and
-/// "Saved the game". A kill right after the answer finds all of them as they were in one of
+/// Blocks, block entities, POI, entities and command storage change in every tick between the
+/// command and "Saved the game". A kill right after the answer finds all of them as they were in one of
 /// these ticks, not as each chunk was when the round took it; a stop finds the last state.
 #[test]
 fn a_flush_saves_one_moment_of_changing_chunks() {
@@ -171,7 +165,7 @@ fn a_flush_saves_one_moment_of_changing_chunks() {
         };
         assert!(saved, "{format}");
         let killed = new_dir(&format!("save-moment-{format}-killed"));
-        copy(&dir.join("world"), &killed.join("world"));
+        copy_all(&dir.join("world"), &killed.join("world"));
         server.shutdown();
 
         let step = step_in(&killed, &toml, last);

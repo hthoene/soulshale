@@ -7,7 +7,7 @@
 
 use soulshale_platform::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use soulshale_nbt::Compound;
@@ -47,7 +47,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8], keep_old: bool) -> io::Result<()>
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
+    crate::journal::held::before_change(path);
     if keep_old && path.exists() {
+        crate::journal::held::before_change(&with_suffix(path, "_old"));
         keep_previous(path);
     }
     let renamed = fs::rename(&tmp, path);
@@ -188,15 +190,37 @@ pub fn read_limited(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The first bytes of a gzip file.
+pub(crate) const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+
 /// Reads a gzip-compressed named NBT file; `None` if it does not exist. A damaged file is an
 /// error and is kept as a copy ([`keep_damaged`]).
 pub fn read_gzip_nbt(path: &Path) -> io::Result<Option<Compound>> {
+    read_nbt(path, |_| Compression::Gzip)
+}
+
+/// Reads a saved data file like [`read_gzip_nbt`], also one that is not compressed, as
+/// `SavedDataStorage.readTagFromDisk` does (`idcounts.dat` before 1.14).
+pub fn read_saved_nbt(path: &Path) -> io::Result<Option<Compound>> {
+    read_nbt(path, |bytes| {
+        if bytes.starts_with(&GZIP_MAGIC) {
+            Compression::Gzip
+        } else {
+            Compression::None
+        }
+    })
+}
+
+fn read_nbt(
+    path: &Path,
+    compression: impl Fn(&[u8]) -> Compression,
+) -> io::Result<Option<Compound>> {
     let bytes = match read_limited(path, MAX_FILE) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    match decode_gzip_nbt(path, &bytes) {
+    match decode_nbt(path, &bytes, compression(&bytes)) {
         Ok(root) => Ok(Some(root)),
         Err(e) => {
             keep_damaged(path, &bytes);
@@ -207,7 +231,11 @@ pub fn read_gzip_nbt(path: &Path) -> io::Result<Option<Compound>> {
 
 /// Decodes the bytes of a gzip-compressed named NBT file read from `path`.
 pub fn decode_gzip_nbt(path: &Path, bytes: &[u8]) -> io::Result<Compound> {
-    Compression::Gzip.decompress(bytes).and_then(|raw| {
+    decode_nbt(path, bytes, Compression::Gzip)
+}
+
+fn decode_nbt(path: &Path, bytes: &[u8], compression: Compression) -> io::Result<Compound> {
+    compression.decompress(bytes).and_then(|raw| {
         soulshale_nbt::read::read_named(&mut raw.as_slice(), &mut record_budget(&raw)?).map_err(
             |e| {
                 io::Error::new(
@@ -243,7 +271,54 @@ pub fn read_gzip_nbt_or_old(path: &Path) -> io::Result<Option<Compound>> {
     }
 }
 
-pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
+/// Refuses `target`, which need not exist yet, if it is one of the world folders `worlds` or lies
+/// inside one, also by way of `..` or a symbolic link.
+pub fn refuse_inside(target: &Path, worlds: &[PathBuf]) -> io::Result<()> {
+    let real = resolve(target)?;
+    for world in worlds {
+        if fs::canonicalize(world).is_ok_and(|world| real.starts_with(world)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "{} is inside the world folder {}; choose a folder outside of it",
+                    target.display(),
+                    world.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The real path of `path`, whose last parts may be missing.
+fn resolve(path: &Path) -> io::Result<PathBuf> {
+    let mut real = if path.is_absolute() {
+        PathBuf::new()
+    } else {
+        fs::canonicalize(".")?
+    };
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                real.pop();
+            }
+            Component::Prefix(_) | Component::RootDir => real.push(part),
+            Component::Normal(name) => {
+                real.push(name);
+                match fs::canonicalize(&real) {
+                    Ok(found) => real = found,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    Ok(real)
+}
+
+/// Syncs the folder of `path`: a file created, renamed or removed there is on the disk then.
+pub fn sync_parent(path: &Path) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         sync_directory(dir)?;
     }

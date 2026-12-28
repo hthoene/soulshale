@@ -35,6 +35,7 @@ pub(crate) mod portal;
 pub(crate) mod presence;
 pub(crate) mod profile;
 pub(crate) mod raid;
+pub(crate) mod ridden;
 pub(crate) mod survival;
 pub(crate) mod trident;
 pub(crate) mod using;

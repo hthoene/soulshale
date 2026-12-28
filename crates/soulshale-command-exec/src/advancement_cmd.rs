@@ -318,7 +318,7 @@ pub fn advancement(
                 i32::try_from(list.len()).unwrap_or(i32::MAX)
             }
         };
-        tracker.track(&player.display(env.global), count);
+        tracker.track_with(|| player.display(env.global), count);
     }
     // The triggers the rewards fired (unlocked recipes) run at once, like Vanilla's.
     let global = env.global;

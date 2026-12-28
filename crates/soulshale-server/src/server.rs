@@ -36,7 +36,7 @@ use crate::player_list::{PlayerList, Uuid};
 use crate::slot::{Origin, Slot, SlotError};
 use crate::tick_rate::{NANOS_PER_SECOND, TickRateManager};
 use crate::watchdog::{Heartbeat, ServerPhase, WatchState, Watchdog};
-use crate::world::{ServerWorld, TickContext, WorldId, WorldTask};
+use crate::world::{ServerWorld, WorldId, WorldTask};
 use crate::{budget::Budget, clock::Clock};
 use soulshale_net::VirtualOpener;
 
@@ -46,9 +46,8 @@ pub use soulshale_server_state::VANILLA_DIMENSIONS;
 const OVERLOADED_THRESHOLD: u64 = NANOS_PER_SECOND;
 /// Ticks between the hand-backs of freed memory to the system ([`Budget::release_memory`]).
 const MEMORY_RELEASE_TICKS: u64 = 600;
-/// Compute pool priority of the hand-backs: before chunk jobs. On one core generation for
-/// explorers never catches up, so a job behind chunk jobs never ran and freed memory stayed
-/// resident for the whole time (#321); a hand-back takes a few milliseconds.
+/// Compute pool priority of the job that drops unused templates: before chunk jobs. On one core
+/// generation for explorers never catches up, so a job behind chunk jobs never ran (#321).
 const MEMORY_RELEASE_PRIORITY: u32 = 0;
 /// Minimum time between two "Can't keep up!" warnings (plus 100 ticks).
 const OVERLOADED_WARNING_INTERVAL: u64 = 10 * NANOS_PER_SECOND;
@@ -168,6 +167,7 @@ fn put<T>(slots: &mut Vec<Option<T>>, id: WorldId, value: T) {
 pub struct ServerHandle {
     sender: Sender<ServerMsg>,
     routes: Routes,
+    stop_asked: console::StopAsked,
 }
 
 impl fmt::Debug for ServerHandle {
@@ -177,16 +177,6 @@ impl fmt::Debug for ServerHandle {
 }
 
 impl ServerHandle {
-    /// Asks the server to stop after the current tick.
-    pub fn stop(&self) {
-        let _ = self.sender.send(ServerMsg::Stop);
-    }
-
-    /// Queues a console command for the next global post-phase (after the worlds ticked).
-    pub fn console(&self, line: String) {
-        let _ = self.sender.send(ServerMsg::Console(line.into()));
-    }
-
     /// Queues work for the next global pre-phase.
     pub fn run_global(&self, task: impl FnOnce(&mut Server) + Send + 'static) {
         let _ = self.sender.send(ServerMsg::Global(Box::new(task)));
@@ -268,6 +258,10 @@ pub struct Server {
     ticks_until_autosave: i64,
     pending_world_saves: soulshale_base::hash::FxHashMap<WorldId, u32>,
     waiting_saves: save::WaitingSaves,
+    /// The saves plugins asked for.
+    asked_saves: save::AskedSaves,
+    /// The commit interval in which `level.dat` was saved last ([`Server::save_level_with_cut`]).
+    level_saved: Option<u64>,
     average_tick_nanos: f64,
     /// `lastTickNanos`: when the last full tick (tick and wait) ended.
     last_tick_nanos: u64,
@@ -298,6 +292,7 @@ pub struct Server {
     layout: WorldLayout,
     /// Player data files, written in the background.
     player_store: PlayerDataStore,
+    stop_asked: console::StopAsked,
     /// Builds the worlds that load while the server runs.
     factory: crate::worlds::WorldFactory,
     /// The `session.lock` of each loaded extra world's folder.
@@ -317,6 +312,10 @@ pub struct Server {
     backup_due: backup_due::BackupDue,
     /// The thread of the running or last backup.
     backup: Option<JoinHandle<()>>,
+    /// One that starts when the worlds being opened or unloaded are done.
+    waiting_backup: Option<backup_waits::WaitingBackup>,
+    /// Tells the running backup at the stop whether the worlds were saved.
+    backup_at_stop: Option<std::sync::mpsc::Sender<Result<(), save::NotSaved>>>,
     /// The disk IO threads of the storage service.
     io: IoPool,
     /// The embedder's status events ([`ServerBuilder::events`]).
@@ -369,6 +368,7 @@ impl Server {
         ServerHandle {
             sender: self.sender.clone(),
             routes: Arc::clone(&self.routes),
+            stop_asked: self.stop_asked.clone(),
         }
     }
 
@@ -524,6 +524,7 @@ impl Server {
                 idle,
             ]);
         }
+        self.run_asked_before_stop();
     }
 
     /// One tick; on scarce cores the connections' writers start once it is done
@@ -561,8 +562,8 @@ impl Server {
             self.warm_up();
         }
         self.budget.release_thread_memory();
-        let pause_seconds =
-            u64::try_from(self.config.properties.pause_when_empty_seconds).unwrap_or(0);
+        let pause_seconds = &self.global.ticking.pause_when_empty;
+        let pause_seconds = u64::try_from(pause_seconds.load(Ordering::Relaxed)).unwrap_or(0);
         if pause_seconds > 0 && self.global.ticking.tick_rate().pause_allowed() {
             let threshold = pause_seconds * 20;
             if self.empty_ticks >= threshold {
@@ -664,23 +665,21 @@ impl Server {
         self.heartbeat.leave();
         self.budget.leave_tick(elapsed_nanos);
         if self.tick_count.is_multiple_of(MEMORY_RELEASE_TICKS) {
-            let budget = Arc::clone(&self.budget);
+            // On a worker: a generation job on another one may hold the templates' lock.
             let templates = Arc::clone(&self.global.world.templates);
             self.compute
-                .spawn_background(MEMORY_RELEASE_PRIORITY, move || {
-                    templates.trim_unused();
-                    budget.release_memory();
-                });
+                .spawn_background(MEMORY_RELEASE_PRIORITY, move || templates.trim_unused());
+            self.release_memory_soon();
         }
         self.watch.progress.store(clock.now(), Ordering::Relaxed);
     }
 
-    /// Hands freed memory back to the system on a background thread, after work that peaks
-    /// well above what it keeps (the start, `/reload`).
+    /// Hands freed memory back to the system on the file writer's thread
+    /// ([`Budget::release_memory_aside`]): regularly, and after work that peaks well above what
+    /// it keeps (the start, `/reload`).
     pub(crate) fn release_memory_soon(&self) {
-        let budget = Arc::clone(&self.budget);
-        self.compute
-            .spawn_background(MEMORY_RELEASE_PRIORITY, move || budget.release_memory());
+        self.budget
+            .release_memory_aside(self.global.world.level.writer());
     }
 
     /// G1: global tasks, with `&mut` to everything (no world is ticking). Console commands
@@ -697,6 +696,7 @@ impl Server {
             }
         }
         self.travel_step();
+        self.run_asked_kicks();
         lent::LentWorlds::new(self).menu_clicks();
     }
 
@@ -764,6 +764,7 @@ impl Server {
         if self.holds_joins() {
             return;
         }
+        self.close_logins();
         self.take_logins();
         for (joined, since) in std::mem::take(&mut self.dupe_waiting) {
             self.accept_waiting(joined, since);
@@ -780,18 +781,7 @@ impl Server {
                 .players
                 .contains(Uuid(joined.profile.id.0))
             {
-                // `disconnectAllPlayersWithProfile`: the older session goes, the new one waits.
-                if let Some((sink, _)) = self
-                    .global
-                    .roster
-                    .players
-                    .connection(Uuid(joined.profile.id.0))
-                {
-                    sink.kick(soulshale_protocol::text::Component::translatable(
-                        "multiplayer.disconnect.duplicate_login",
-                        vec![],
-                    ));
-                }
+                self.kick_older_session(joined.profile.id.0);
                 self.accept_waiting(joined, self.tick_count);
             } else {
                 self.accept(joined);
@@ -974,16 +964,19 @@ impl Server {
     /// The world phase and the cross-world hand-offs of G2, applied in world order. `outboxes`:
     /// what the joint input phase queued ([`Server::input_and_plugin_tasks`]).
     fn tick_worlds(&mut self, mut outboxes: Vec<Vec<(WorldId, WorldTask)>>) {
-        let tick = self.tick_count;
-        let packet_time = self.global.world.level.game_time();
-        let runs_normally = self.global.ticking.tick_rate().runs_normally();
-        let deadline = self.next_tick;
+        let times = world_thread::TickTimes {
+            tick: self.tick_count,
+            packet_time: self.global.world.level.game_time(),
+            runs_normally: self.global.ticking.tick_rate().runs_normally(),
+            deadline: self.next_tick,
+        };
         self.global.ticking.worlds_began();
         // Worlds the plugins' tasks opened since get their slots.
         let slots = self.new_outboxes().len();
         if outboxes.len() < slots {
             outboxes.resize_with(slots, Vec::new);
         }
+        self.functions_ahead(times, &mut outboxes);
         match &mut self.worlds {
             Worlds::Sequential(worlds) => {
                 let _owned = crate::plugins::own_worlds(&self.global, worlds.iter().flatten());
@@ -1001,17 +994,8 @@ impl Server {
                     self.global.ticking.tick_left.set_to_come(to_come);
                     // The other worlds wait for their turn: the tick and this thread's plugin
                     // calls reach them, one use at a time.
-                    let mut ctx = TickContext::new(
-                        world.id(),
-                        tick,
-                        packet_time,
-                        runs_normally,
-                        deadline,
-                        &self.compute,
-                        &self.global,
-                        &self.frame,
-                        outbox,
-                    );
+                    let shared = (&self.compute, &*self.global, &self.frame);
+                    let mut ctx = times.context(world.id(), shared, outbox);
                     if world.tick_at_rest(&mut ctx) {
                         continue;
                     }
@@ -1021,12 +1005,13 @@ impl Server {
                 }
             }
             Worlds::Parallel(threads) => {
-                let mut remaining = world_thread::start_ticks(
+                let mut ticking = world_thread::start_ticks(
                     threads,
-                    (tick, packet_time, runs_normally, deadline),
+                    &self.crashed,
+                    times,
                     (&self.compute, &self.global, &self.frame),
                 );
-                while remaining > 0 {
+                while ticking.any() {
                     let Ok(msg) = self.receiver.recv() else {
                         break;
                     };
@@ -1039,11 +1024,11 @@ impl Server {
                                     slot.extend(outbox);
                                 }
                             }
-                            remaining -= 1;
+                            ticking.ended(id);
                         }
                         ServerMsg::WorldCrashed(id) => {
                             self.world_crashed(id);
-                            remaining -= 1;
+                            ticking.ended(id);
                         }
                         other => self.global_queue.push_back(other),
                     }
@@ -1329,6 +1314,7 @@ impl Server {
         self.config = new;
         self.record_configured();
         self.apply_tunnel();
+        report.https = self.reload_http_tls();
         log::info!("Reloaded {SOULSHALE_FILE}");
         Ok(report)
     }
@@ -1387,29 +1373,6 @@ impl Server {
         }
     }
 
-    /// A server tick of a running profile ended: its laps go to the profile; a finished
-    /// profile collects the worlds' parts and reports.
-    fn profile_tick(&mut self, laps: crate::profiler::ServerLaps) {
-        let Some(mut finished) = self.global.diagnostics.stats.profiler.server_tick(laps) else {
-            return;
-        };
-        finished.plugins = self.global.plugin.plugins.stop_timings();
-        let global = Arc::clone(&self.global);
-        let dir = self.dir.join("profiles");
-        self.gather_worlds(super::world::ServerWorld::take_profile, move |worlds| {
-            let worlds: Vec<_> = worlds.into_iter().flatten().collect();
-            match finished.kind {
-                crate::profiler::Kind::Profile => {
-                    crate::commands::profile_finished(&global, &dir, &finished, &worlds);
-                }
-                crate::profiler::Kind::Lag => {
-                    crate::commands::lag_finished(&global, &finished, &worlds);
-                }
-            }
-            global.diagnostics.stats.profiler.collected();
-        });
-    }
-
     /// The ids of the loaded worlds.
     fn loaded_worlds(&self) -> Vec<WorldId> {
         match &self.worlds {
@@ -1433,15 +1396,20 @@ pub(crate) struct ReloadReport {
     pub(crate) restart: Vec<String>,
     /// Keys that take effect when their world is loaded the next time.
     pub(crate) on_load: Vec<String>,
+    /// Whether the certificate for HTTPS was read again, or why the old one stays; none without.
+    pub(crate) https: Option<Result<(), String>>,
 }
 
 #[path = "server/backup.rs"]
 pub(crate) mod backup;
 mod backup_due;
+mod backup_waits;
 mod builder;
 mod console;
+mod functions_ahead;
 #[path = "server/idle.rs"]
 mod idle;
+mod measuring;
 mod save;
 mod shutdown;
 mod status;

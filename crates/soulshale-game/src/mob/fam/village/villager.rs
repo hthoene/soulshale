@@ -147,6 +147,39 @@ pub fn plains() -> u16 {
     type_id(names::worldgen::biome::PLAINS)
 }
 
+/// `VillagerData` as saved.
+pub fn villager_data(ty: u16, profession: u16, level: i32) -> soulshale_nbt::Compound {
+    use soulshale_data::registry::{Registry, VILLAGER_PROFESSION, VILLAGER_TYPE};
+    let name = |r: &Registry, id: u16| {
+        r.name(id)
+            .unwrap_or(names::villager_profession::NONE)
+            .to_owned()
+    };
+    soulshale_nbt::Compound::new()
+        .with("type", name(&VILLAGER_TYPE, ty))
+        .with("profession", name(&VILLAGER_PROFESSION, profession))
+        .with("level", level)
+}
+
+/// The `VillagerData` of a villager or a zombie villager; `None` of other mobs.
+pub fn villager_data_of(m: &crate::mob::MobData) -> Option<soulshale_nbt::Compound> {
+    match m.kind {
+        crate::mob::Kind::Villager => {
+            let v = vs(m);
+            Some(villager_data(v.villager_type, v.profession, v.level))
+        }
+        crate::mob::Kind::ZombieVillager => {
+            let z = crate::mob::fam::undead::zombies::zs(m)?;
+            Some(villager_data(
+                z.villager_type,
+                z.profession,
+                z.villager_level.max(1),
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// The biome name at `pos` (`level.getBiome(pos)`).
 pub fn biome_at(level: &crate::state::Level, pos: BlockPos) -> String {
     level.climate().map_or_else(

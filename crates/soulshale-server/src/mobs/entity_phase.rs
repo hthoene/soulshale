@@ -167,8 +167,9 @@ impl WorldMobs {
         }
         let is_mob = is_mob_kind(kind);
         let is_special = is_special_kind(kind);
-        let is_boat = BoatKind::of(kind).is_some();
-        let is_minecart = MinecartKind::of(kind).is_some();
+        // Compares names; mobs are never one.
+        let is_boat = !is_mob && BoatKind::of(kind).is_some();
+        let is_minecart = !is_mob && MinecartKind::of(kind).is_some();
         let is_missile = soulshale_game::mob::is_missile_kind(kind);
         let is_decor = soulshale_game::decoration::ticks(kind);
         if !is_mob

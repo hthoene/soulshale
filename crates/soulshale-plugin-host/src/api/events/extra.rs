@@ -54,7 +54,7 @@ pub(crate) fn fire(
     let entity = u(e.entity);
     match e.kind {
         event::PLAYER_FOOD_LEVEL_CHANGE => {
-            let item = conv.item(e.item);
+            let item = Conv::item(e.item);
             let r = record!(
                 h,
                 c,
@@ -99,7 +99,7 @@ pub(crate) fn fire(
             e.amount = f64::from(r.seconds);
         }
         event::ENTITY_SHOOT_BOW => {
-            let (bow, consumable) = (conv.item(e.item), conv.item(e.other_item));
+            let (bow, consumable) = (Conv::item(e.item), Conv::item(e.other_item));
             let r = record!(
                 h,
                 c,
@@ -118,7 +118,7 @@ pub(crate) fn fire(
             e.other = r.projectile.to_u128();
         }
         event::ENTITY_LOAD_CROSSBOW => {
-            let crossbow = conv.item(e.item);
+            let crossbow = Conv::item(e.item);
             let r = record!(
                 h,
                 c,
@@ -250,10 +250,10 @@ fn more(
         event::PLAYER_BUCKET => {
             let (world, bucket, result) = (
                 conv.world(e.world),
-                conv.item(e.item),
-                conv.item(e.other_item),
+                Conv::item(e.item),
+                Conv::item(e.other_item),
             );
-            let before = conv.snbt(result);
+            let before = conv.before(result);
             let r = record!(
                 h,
                 c,
@@ -270,11 +270,7 @@ fn more(
                     result
                 }
             );
-            let now = conv.snbt(r.result);
-            if now != before {
-                // `{}` is the empty stack.
-                e.item_out = Some(now.unwrap_or_else(|| "{}".to_owned()));
-            }
+            e.item_out = conv.replaced(before, r.result);
         }
         event::PLAYER_LOCALE_CHANGE => {
             record!(
@@ -288,7 +284,7 @@ fn more(
             );
         }
         event::PLAYER_PICKUP_ARROW => {
-            let (world, item) = (conv.world(e.world), conv.item(e.item));
+            let (world, item) = (conv.world(e.world), Conv::item(e.item));
             record!(
                 h,
                 c,

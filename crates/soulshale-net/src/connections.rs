@@ -297,6 +297,11 @@ impl Connections {
         self.with(connection, |e| Ok(e.details.mods()))
     }
 
+    /// What the server keeps about the client: the same as the player's entry has.
+    pub fn details(&self, connection: u64) -> Result<Arc<ClientDetails>, ConnectionError> {
+        self.with(connection, |e| Ok(Arc::clone(&e.details)))
+    }
+
     /// Releases `plugin`'s hold on the connection; nothing when it holds none.
     pub fn release_configuration(
         &self,

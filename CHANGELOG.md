@@ -5,6 +5,861 @@ version shows its section.
 
 ## Unreleased
 
+### Worlds, backups and saving
+
+- **The server goes on saving while a backup runs.** Before, no world and no player reached the disk
+  until the whole backup was done, and the server needed more and more memory. After a crash everything
+  was back at the start of the backup, and a plugin that saved the players or a world meanwhile could
+  stop the server after 60 seconds. Now a save waits at most for the files it changes itself, also
+  while a plugin copies a running world. The backup still holds all worlds and players
+  as they were at one moment. While it runs it can need more space in `backup.directory`: files that
+  change before it has read them are kept there. More in [Backups](docs/worlds.md#backups).
+- **Scores, command storage and other data of the world are saved at the same moment as blocks and
+  players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
+- **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the
+  world needs. Before, they stayed until the next backup that worked.
+- **A backup stops before the disk is full.** It leaves at least 256 MiB free for the worlds and
+  players, a copy of a running world 1 GiB, also when something else fills the disk meanwhile.
+  `/soulshale backup export`, an export over the control socket and `soulshale backup restore --to`
+  leave 256 MiB free, too.
+- **A trim, a session recording and a new personal world of the proxy stop before the disk is full.**
+  They leave 256 MiB free and say why they stopped. A trim keeps every chunk whose undo copy does not
+  fit, and `/trim undo` still works. What a recording has so far can be replayed. A world whose
+  template does not fit is not started, and its unfinished folder is removed.
+- **A personal world of the proxy is never started from half a template.** If the proxy was killed
+  while it copied the template, the half-copied folder was used as the world. Now the copy gets the
+  world's name only once it is complete, and the next start removes unfinished copies.
+- **An aborted `soulshale export` no longer leaves half a world behind.** The export is written into
+  a folder named `.soulshale-unfinished-export…` and gets its place only once it is complete.
+  A failed export removes this folder, and the next export to the same place removes what a killed
+  one left. `soulshale export` and `soulshale backup restore --to` refuse a target inside the world
+  folder; before, an export there copied itself again and again.
+- **On Windows, too, backups, copies and trims stop before the disk is full.** Before, the server did
+  not know the free space there.
+- **An export over the control socket no longer leaves its backup behind** when it fails or the server is
+  killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
+- **The server also starts after a crash when a player's file became unreadable just while it was being
+  saved.** The player has the last saved state, and the unreadable file is kept.
+- **Backups and copies of a running world keep very large containers and items whole.** These have files
+  of their own in `set-aside/`, which could change during a backup and were missing in a copied world.
+- **`/save-all flush` waits less for light.** Only the chunks whose light is still being computed wait
+  for it, all others are saved at once.
+
+### Worlds, mobs and players
+
+- **Paper's `block-updates` settings work.** Servers with plugins that add their own blocks can switch
+  off automatic changes of note blocks, mushroom blocks, tripwire and chorus plants, in
+  `config/paper-global.yml` as on Paper or in `soulshale.toml`. More in the
+  [configuration reference](docs/configuration.md#block-updates).
+- **Loot set for an open container appears at once, as in Vanilla.** When a plugin or `/data` gives a
+  chest, barrel, shulker box, dispenser, dropper, hopper or a minecart or boat with a chest a loot
+  table while a player has it open, the free slots fill right away. Before, that happened with the
+  next opening.
+- **An explosion that breaks a boat or minecart also hits its passengers, as in Vanilla.** They get off
+  first, are hurt where they stand and are pushed away. Before, they were not pushed.
+- **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
+  too little fall damage.
+- **Redstone works as in Vanilla in worlds with the "Redstone Experiments" pack**
+  (`redstone_experiments`). Before, the pack could be turned on but redstone dust kept its normal
+  update order. Now dust, and everything it drives, updates in the order of the experiment. Worlds
+  without it stay the same. `performance.redstone.implementation = "alternate-current"` still
+  replaces the dust in these worlds too.
+
+### Commands and data packs
+
+- **Conditions of data pack enchantments count for every effect.** Effects on durability, ammunition,
+  piercing, block experience, the number and spread of projectiles, the return of a trident and
+  fishing now also follow the time of day, the weather, the surroundings and scores, and where
+  Minecraft allows it the player, mob or trident. Before, the server warned at the start and such an
+  effect never happened. `random_chance_with_enchanted_bonus` works in enchantments, too.
+- **A server that stops during a reload of a broken data pack starts again.** `level.dat` got the new
+  selection of packs when the reload began. Now it gets it once the packs are loaded.
+
+### Performance
+
+- **Fewer short freezes on busy machines (Linux):** when other programs kept the processor busy, a
+  tick could wait up to some hundred milliseconds for a background thread that was returning freed
+  memory to the system and got no processor time. This now runs on a thread with normal priority.
+  The threads for plugins' background work start before the first tick instead of during a tick two
+  seconds later.
+- **Large explosions take less time when a plugin checks their blocks**, for example to protect builds.
+  The same goes for pistons, sponges and new portals that plugins listen to.
+- **Large building edits of plugins take less time**, most of all where no player is nearby: the server
+  no longer collects blocks to send that nobody gets. A plugin that asks for the height of a world gets
+  its answer much faster, too.
+
+### Fixes
+
+- **Java plugins find their files when the server is started from another folder with `--dir`.** The
+  server now works in its own folder, so relative paths of plugins lead there. If plugins left files
+  in the folder the server was started from before, the console names them.
+
+### Worlds and chunks for plugins
+
+- **Plugins can remove chunks reliably on busy servers.** On a very busy machine, a chunk that nothing
+  used could stay in the world until the plugin tried again. Nothing was lost.
+- **Plugins can read many scattered blocks in one call**, such as those of an explosion
+  (`WorldMut::blocks_at`, plugin ABI `soulshale.worlds` 1.36). It is much cheaper than one call for
+  each block.
+- **Plugins can copy a world gently and show how far the copy is.** `World::snapshot_limited` copies
+  with at most the chosen bytes per second, so that a large world does not keep the disk busy, and
+  `World::snapshot_progress` tells the bytes that are done and the total (plugin ABI
+  `soulshale.worlds` 1.35). Saves never wait for the limit.
+- **A generator plugin can name what it offers.** The ids it gives with `slots::generator_ids` (plugin
+  ABI `soulshale.slots` 1.20) are in `World::generators`, where plugins that manage worlds find them.
+- **Plugins can create worlds of a repeating pattern**, such as plots with roads
+  (`NewWorld::generator("pattern")`, plugin ABI `soulshale.worlds` 1.37). The server keeps the pattern
+  with the world and makes all chunks alone, so the world stays the same when the plugin is missing.
+  Older servers do not open such a world. More in
+  [Repeat a pattern](docs/plugins-worlds.md#repeat-a-pattern).
+- **Plugins can remove chosen chunks and put them back without waiting** (`trims::remove_chosen` and
+  `trims::restore`, plugin ABI `soulshale.trim` 1.3). The server does the work and tells the plugin how
+  it ended, so this works from a command or an event too. Listing and reading trims no longer holds up
+  a world, and a trim cannot be deleted while chunks are removed into it or put back from it. More in
+  [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
+- **Plugins that build roads or plots into a landscape get the original ground back more easily:**
+  - An area can be generated without chunk populators, or only without the plugin's own
+    (`AreaOptions::without_populators`, `without_own_populators`, plugin ABI `soulshale.worldgen`
+    1.4). In a world with a built-in generator such an area can be generated in every callback.
+  - `BlockUpdates::ShapesWithoutDrops` (plugin ABI `soulshale.chunks` 1.18) updates restored ground
+    without items lying around. Containers and other blocks with contents still drop.
+  - A populator can change biomes (`slots::Populator::biomes`, plugin ABI `soulshale.slots` 1.21).
+  - `World::load_area` copies chunks that are not loaded, all at one moment. `Area::feature_raw`,
+    `Area::structure_raw` and `Area::entities_nbt` give NBT without decoding it.
+- **Plugins can repair wrong light**, for example in worlds from other programs:
+  `WorldMut::relight_chunks` (plugin ABI `soulshale.chunks` 1.19) computes the light of loaded chunks
+  anew in the background. More in [Repairing light](docs/plugins-worlds.md#repairing-light).
+
+### Events and SDK for plugins
+
+- **Plugins can move the world spawn without moving compasses.** With `set_spawn_point_silently`
+  (`soulshale.worlds` 1.38) the compasses of players who are online keep their target until they
+  respawn, change their world or join again. `set_spawn_point` and `/setworldspawn` work as before.
+- **Plugins can tell poison, melting and sweep attacks apart.** The damage event and the events of a
+  death (`soulshale.events` 1.107) have `origin`: poison, a melting snow golem, an entity beside the
+  target of a sweep attack, a water animal on land or the touch of a sulfur cube. The damage type stays
+  the same as before.
+- **The console names the event when a plugin is called again inside its own call**, instead of only
+  saying that an event handler was dropped.
+- **Plugins can check data packs before they switch to them, and learn how a reload ended.**
+  `check_packs` lists what a reload or the next start would fail for, with the pack, the file and the
+  reason, and changes nothing. It also finds mistakes in biomes, dimensions and world generation, which
+  only a start reads. `begin_check_packs` does the same without waiting and tells the result later
+  (`soulshale.data` 1.15). `reload_packs` reloads, enables or disables packs and returns a number;
+  `event::ResourcesReloadFinish` has the result (`soulshale.data` 1.14, `soulshale.events` 1.104). More
+  in [Plugins](docs/plugins.md#check-reload-and-switch-data-packs).
+- **Plugins can look up a profile or skin without waiting for Mojang.** `OfflinePlayer::begin_lookup` and
+  `begin_profile` (`begin_lookup_profile`, plugin ABI `soulshale.players` 1.38) return at once and give
+  the profile to a function of the plugin later. WebAssembly plugins should use them: while one waits
+  in `lookup_profile`, a slow answer can hold the whole server. More in [Profiles and
+  skins](docs/plugins-items.md#profiles-and-skins).
+- **Several plugins can add something to the same chat line**, such as a rank from one and a clan from
+  another (`add_before` and `add_after` of the chat event, plugin ABI `soulshale.events` 1.105). The
+  order does not depend on which plugin loads first, and the message stays signed and can be deleted.
+  Without such a plugin chat stays as it is. More in [Several plugins in one chat
+  line](docs/plugins-events.md#several-plugins-in-one-chat-line). WebAssembly plugins get this with a
+  later version of their layer.
+- **Plugins can stop a player from being pushed away by others on the player's own client**
+  (`PUSHED_ON_CLIENT`, in the Rust SDK `set_pushed_on_client`, plugin ABI `soulshale.entities` 1.39).
+  `COLLIDABLE` stops only the server, as on Paper. Names, colours, name tags and the player list stay
+  as they are for everybody, also for players in a team of `/team` or of another plugin. More in
+  [the plugin guide](docs/plugins-items.md).
+- **Plugins can keep separate advancements for each group of worlds.** `set_advancements` replaces a
+  player's whole advancement progress without giving the rewards again, without a message or toast and
+  without events (plugin ABI `soulshale.players` 1.37). More in
+  [the plugin guide](docs/plugins-worlds.md).
+
+### Programs, players and other plugins
+
+- **Plugins are told when a payment is saved.** A shop no longer has to ask again and again:
+  `event::EconomyPaymentsSaved` (`soulshale.events` 1.106) names the payments that are safely on disk.
+  Economy plugins report them with `services::payments_saved` (`soulshale.services` 1.5). More in
+  [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+
+### WebAssembly plugins
+
+- **A command of a busy WebAssembly plugin says so.** While a background task keeps the plugin busy, the
+  sender reads that the plugin is busy and to try again in a moment, instead of an error (plugin ABI
+  `soulshale.commands` 1.20). WebAssembly plugins get this with the next version of their layer.
+
+## 0.1.0-beta.41
+
+- Bundles the Open Bukkit Layer 0.1.56 and the WebAssembly plugin layer 0.1.6.
+
+**The most important changes**
+
+- **Much less lag while the server saves with HuskSync.** With many players, plugins that save player
+  data together with the world, such as HuskSync, could make the server stutter for several seconds.
+  The stutter is much shorter now.
+- **Changes are safer in a crash.** The last changes of a player whose file cannot be read are on disk
+  at once. The spawn point, game rules, time and weather are saved together with the chunks. Animals
+  and items that got into a damaged chunk are no longer lost.
+- **Backups are no longer skipped** while a plugin opens or creates a world, or when you stop the server
+  right after you asked for one.
+- **In worlds from Minecraft 1.12 or 1.13, new maps no longer take the place of old ones.** A map that
+  was already replaced does not come back.
+- **You can close the Nether and the End** with the same settings as on Paper. More in
+  [Close the Nether or the End](docs/worlds.md#close-the-nether-or-the-end).
+- **Data packs reach players and mobs in every dimension.** Lines such as `execute as @a at @s run ...`
+  left out everybody outside the Overworld in functions that run every tick, on load or with
+  `/schedule`. More enchantments from data packs work, too.
+- **Riders come along** when a command teleports their boat, horse or minecart to another dimension.
+- **More mobs and objects behave as in Vanilla:** villagers choose their work in the right order,
+  tadpoles and nautiluses dry out on land, and items and boats bounce at the edge of slime blocks and
+  beds.
+- **Bedrock players see more:** what is in item frames, shelves, vaults and trial spawners, and maps in
+  the right colours. We have tested this only with our own tools, not with a real Bedrock client. Please
+  tell us if something looks wrong.
+- **Plugins can do much more,** for example copy a running world, offer encrypted web pages on the
+  Minecraft port, ban for a time and keep a protected area safe from animals and vehicles that come
+  through a portal.
+
+**Before you update**
+
+- **Make a backup of your worlds,** as before every update. Stop the server only after
+  `/soulshale backup` says `Backup written`.
+- **Do you use CraftEngine?** It does not work with Soulshale. The server now leaves it out and says why
+  in one line of the console. Before, it stopped the server.
+- **Do you use WebAssembly plugins?** The server downloads the new version of the layer by itself, so it
+  needs the internet at the first start. Your plugins run unchanged.
+- **Do plugins protect your worlds?** They are now also asked about players, animals and vehicles that
+  ride through a portal. Whoever they refuse stays where they are.
+- **Do you use your own maps as templates for new worlds?** Load each template once with this version.
+  Then every copy counts as a new world for your plugins. More in
+  [World UUIDs](docs/migration.md#world-uuids).
+
+**Java plugins**
+
+- Some plugins that did not start now do: those that use entity names of older versions, and those that
+  make player heads with the library XSeries, such as BuildBattle.
+- A raised shield counts as blocking (`isBlocking`), and `isRepairableBy` and `getMaxItemUseDuration`
+  give the right answers.
+- Prism brings killed mobs back with their data, and only once.
+- Plugins can delete chat messages of players.
+- What a plugin changes in an entity stays when its chunk was unloaded just before.
+
+**For plugin developers**
+
+- **`event::PlayerConnectionClose` also comes for players who never joined.** Look at `joined` first.
+- **Rust SDK 2.2.0.** Plugins that are already built keep running. When you build yours again: a `match`
+  on `Permission` needs a `_` arm, `set_item` of a dropper's event now gives your item in place of the
+  dropper's own, and some flags of entities come as `Value::Bool`.
+- WebAssembly plugins get nearly everything that is new for native plugins below.
+
+The complete list follows.
+
+### Worlds, mobs and players
+
+- **New maps no longer take the place of old ones in worlds from Minecraft 1.12 and 1.13.** The map
+  counter of those versions was taken for damaged, so new maps started at number 0 again. A new map
+  now never gets the number of a map that exists, even if the counter is missing, damaged or too low.
+- **You can close the Nether and the End, with the same settings as on Paper:** `allow-nether=false`
+  in `server.properties` and `allow-end: false` in `bukkit.yml`, or `enable-nether` and `enable-end`
+  in `config/paper-global.yml`. Players who were there join at the world spawn, and the saved worlds
+  stay as they are. More in
+  [Close the Nether or the End](docs/worlds.md#close-the-nether-or-the-end).
+- **Explosions take one entity after the other for plugins, as on Paper:** first its damage, then its
+  push, then the next entity. An entity whose damage a plugin cancels is no longer pushed, and one
+  that a plugin moves away or removes in between is no longer hit. Nothing changes without a plugin
+  that listens to one of the two.
+- **Items, TNT, boats, minecarts and falling blocks at the edge of a block behave as in Vanilla.**
+  With their middle beside the bed or slime block they landed on, they now bounce, too. Before, the
+  block below their middle counted. Soul sand and honey blocks now slow down boats without a rider.
+- **Armor stands, item frames, paintings and cushions ignore the explosions they ignore in Vanilla.**
+  An invisible armor stand is no longer pushed by any explosion, and a visible one no longer by wind
+  charges, nor by creepers while `mob_griefing` is off. TNT in water no longer breaks item frames,
+  paintings and cushions. Plugins hear nothing about entities that ignore an explosion.
+- **Tadpoles and nautiluses dry out on land, as in Vanilla.** Before, they got their air back faster
+  than they lost it and lived on land forever.
+- **Villagers decide in the same order as in Vanilla what to do first.** During work time they walk
+  to an item they want before they choose their next work, and at night a villager without a bed
+  looks for a village before it walks to an item. Before, it was the other way round.
+- **Explosions break leash knots, as in Vanilla.** Before, they stayed on their fence.
+- **Bedrock players see the server list text that a plugin sets.** Before, their list always showed
+  `motd` from `server.properties`. It shows the first line, up to 64 characters.
+- **Maps and map paintings have the right colours for Bedrock players.** Red and blue were swapped.
+- **More Bedrock players can join at once through a proxy or a shared address.** Addresses in
+  `proxy.trusted-proxies` are now also exempt from the Bedrock limits per address. The limits for
+  the whole server stay.
+- **When very many connections wait to log in, players behind a trusted proxy are no longer the first
+  to be dropped.** Before, all of them counted as one address. A flood through the proxy still
+  cannot lock out players who connect directly.
+- **Players with Minecraft 1.20.5 to 26.3 can join again when an experimental pack is on**
+  (`trade_rebalance`, `redstone_experiments`, `minecart_improvements`). The minecarts of
+  `minecart_improvements` also move for players with versions before 1.21.2.
+- **Closing the inventory while dead works as in Vanilla:** an item on the mouse cursor goes back into
+  the inventory instead of falling to the ground.
+- **The sky light below the bottom of the world is as in Vanilla**, in the End and in empty worlds. It
+  was slightly too dark in rare places.
+- **Very detailed old builds survive the move to a new version.** A 16×16×16 section with 1,025 to
+  2,048 different block states keeps every block when a chunk from before Minecraft 1.18 is upgraded.
+  Before, such a chunk could not be loaded, and plugins got it with its blocks mixed up. In worlds
+  that were already upgraded these chunks load again, with every block in its place.
+
+### Commands and data packs
+
+- **Data packs reach players and mobs in every dimension.** With `parallel-dimensions = true` (the
+  default), functions that run every tick, on load or with `/schedule` left out the players in the
+  Nether, the End and other worlds in lines such as `execute as @a at @s run ...`. Selectors such as
+  `@a[tag=...]`, `nbt`, `level`, `predicate` and `advancements` treated them wrongly, so `give
+  @a[tag=!paid] ...` could reach the wrong players, and mobs there were not found. Now each line acts
+  on all of them, at their place and in their world, and the next line sees the result, as in
+  Vanilla. Command blocks, commands of players, advancements and plugins see the tags and levels of
+  players in other worlds now, but still leave some things out:
+  [Commands and other dimensions](docs/configuration.md#commands-and-other-dimensions).
+- **`/tp` into another dimension keeps the momentum** of a player or mob along the axes given with
+  `~`, as in Vanilla.
+- **Riders come along when a command teleports their vehicle to another dimension**, as in Vanilla.
+  After `/execute in minecraft:the_nether run tp <boat> ...` a boat, horse or minecart was in the
+  Nether and everyone on it stayed behind. Now they arrive together and still ride. Within a
+  dimension `/tp` and `/spreadplayers` move the riders at once too, and `/spreadplayers` takes a mob
+  off what it rides.
+- **Attackers count across dimensions.** `/loot ... kill` uses the Looting of a player or mob in
+  another dimension than the victim, and `/damage ... by` pushes the victim away from it and names it
+  in the death message.
+- **More enchantments from data packs work.** Their effects can now depend on the time of day, on
+  scores, on environment attributes such as the cloud colour, on number checks, on every property of
+  the tool, and on the pack's own damage tags or on single damage types. Before, the server warned at
+  the start and the effect never happened. Loot tables and advancements know these damage tags and
+  types, too, and `/reload` now also updates the damage tags of Minecraft itself.
+- **A broken data pack no longer stays enabled when two reloads overlap.** If both failed, the broken
+  pack stayed in `level.dat` and the next start stopped. Now the server goes back to the packs it
+  loaded last.
+- **Structures of a data pack stay available after a failed reload.** When the zip file of a pack had
+  changed and the reload failed, structures the server had not read yet were gone until the next
+  start.
+- **`/gamerule max_minecart_speed` works in worlds with the experiment `minecart_improvements`**, from
+  1 to 1000, as in Vanilla. In other worlds the game rules screen no longer lists the rule. The start
+  no longer warns about experiment packs without a `data` folder.
+- **`/kick` answers as on Paper when a plugin keeps the player:** it says "Kicked …" then, too.
+  Before, it said nothing. The player still stays.
+
+### Performance
+
+- **Changing whole inventories of many players at once takes much less time,** for example when a
+  plugin or a function hands out kits. For each changed slot the server checks only the advancements
+  and recipes its item can unlock, not all of them, and copies of an item share its components.
+- **Events with items cost less while a plugin listens to them.** Drops, picked up items, furnaces,
+  dispensers, inventory clicks and wear hand the item to the plugin as it is. Before, the server wrote
+  it as text and read it again for each event. Plugins work as before.
+- **Plugins that listen to the entities of loaded chunks** (`EntitiesLoad`, `EntitiesUnload`) leave the
+  handling of walking players on several threads. Before, one thread handled every step of every
+  player as soon as a plugin listened to one of them.
+- **Dense crowds of players take less computing time**, above all with the `vanilla` profile.
+- **The proxy needs less memory with many players:** about 50 instead of 70 MiB with 500 players in
+  our test.
+- **`/save-all flush` no longer takes twice as long now and then.** Only the chunks whose light is
+  still being computed wait for it, all others are saved at once.
+- **Less lag when many players get their first items at the same moment**, such as a start kit: the
+  server finds the advancements of the newly unlocked recipes directly instead of testing all of
+  them for each recipe.
+
+### Fixes
+
+- **Two backups in the same second no longer replace each other.** The second one gets the next second as
+  its time.
+- **A backup is no longer skipped while a plugin opens or creates a world.** It starts when the world is
+  open, and after a world is converted. A world that takes longer than a minute to create is left out,
+  and the console names it. `/soulshale backup` now gives the real reason when a backup does not start;
+  before, it always blamed a plugin.
+- **A new world keeps its spawn point and time when the server is killed soon after its creation.**
+  `level.dat` is written as soon as the spawn is known, as in Vanilla before `Done`; before, only the
+  first full save wrote it, after up to 5 minutes.
+- **After a crash the spawn point, game rules, time, weather, difficulty and world border fit the saved
+  chunks.** They are now saved together with the chunks (`storage.commit-interval`, 30 seconds);
+  before, they went back to the last autosave. The game rules, time and weather of an extra world with
+  values of its own still come with the autosave.
+- **A backup asked for before a stop is always made**, also with `soulshale backup` and `stop` right
+  after each other, and while it waits for a world. Before, the stop could drop it, sometimes without
+  a word. If the worlds could not be saved, the console says that there is no backup.
+- **An automatic backup that is due while another backup or its upload still runs is made right after
+  it.** Before, it was left out for a whole `backup.interval`. The interval now also counts from a backup
+  without a name that you start yourself.
+- **The server needs less memory while many changed chunks wait to be saved**, for example while players
+  explore. Such chunks are packed earlier now; before, they could stay in memory in full size.
+- Dimensions with their own type written into them get the right height, light and rules. If older
+  versions generated chunks with another height, no block is lost: the dimension then keeps its old
+  height, and the log says so. More in [Worlds](docs/worlds.md).
+- **A map replaced by a fresh copy is a new world for plugins.** An extra world whose folder was
+  replaced by another map without a UUID file always got the same UUID, so plugins applied data of
+  the old map, such as undo steps, to the new one. Now it gets a random one, as on Paper. Maps last
+  loaded by an older version keep the UUID of their name; load a template once with this version to
+  change that, see [World UUIDs](docs/migration.md#world-uuids).
+- **Worlds no longer stand still on a fully loaded machine because a background thread gets no CPU
+  time.** When a plugin or a command needed a chunk at once and such a thread had already begun it,
+  the world waited for that thread, on a busy host for seconds. Now the world finishes the chunk
+  itself after 50 ms; the chunk is the same. The one exception are chunks whose structures or
+  plugins have already been worked on: the world still waits for those. Plugins that listen to
+  structure generation (`AsyncStructureSpawnEvent`, `STRUCTURE_GENERATE`) are called on a thread
+  with normal priority, so the tick no longer waits for such a thread when it needs the same plugin.
+- **Entities that get into an unreadable chunk are no longer lost.** Animals, items and minecarts with
+  their contents that moved or were teleported into a chunk whose saved data is damaged were missing
+  after the next stop or crash. Now they are saved with the nearest readable chunk and come back with
+  it. The damaged data stays untouched. A stop also no longer leaves out what is in a chunk that is
+  still loading at that moment.
+- **Bedrock players see what is in item frames and glow item frames:** the item or map, turned as on
+  Java. Before, every frame was empty. Walls of up to 512 maps keep their pictures.
+- **Bedrock players see what is in shelves, vaults and trial spawners,** and the item that comes out
+  of suspicious sand and gravel while someone brushes it. Before, all of them looked empty.
+- **No more error at the start because of extra files in the world folder**, such as those a mod left
+  in the world's `data` folder.
+- **A crash or kill while a player's file cannot be read no longer loses the player's last changes.**
+  Until now they were only in memory during that time, so items could be missing or there twice
+  afterwards. Now they are saved together with the worlds in `<uuid>.dat.waiting`, and the next start
+  uses them; the unreadable file is kept. If a plugin stores the players and its store fails,
+  the last state is in `<world>/soulshale/unconfirmed-players-<time>/` at once, not only after
+  `stop`. More in [Worlds](docs/worlds.md).
+
+### Java plugins
+
+These need the Open Bukkit Layer of this version.
+
+- **Much less lag while the world is saved with HuskSync.** A plugin that saves its players together
+  with the world reads thousands of statistics and advancements of each of them. Each question stopped
+  the tick for a moment, so a server with many players could stutter for several seconds. Now many
+  questions share one copy, and the stutter is much shorter.
+- **Plugins that save player data on their own threads, such as HuskSync, no longer skip a save**
+  because the server was busy with that player at that moment.
+- **Plugins that use entity names of older versions start,** such as `PIG_ZOMBIE`. `EntityType.valueOf`
+  answers the same old names as on Paper.
+- **Plugins that make player heads with the library XSeries work,** such as BuildBattle and
+  NewAmazingLuckyBlocks. Before, every head with an owner failed.
+- **Plugins get the right answers about items in use.** `isBlocking` is true behind a raised shield,
+  `isRepairableBy` says what repairs an item, and `getMaxItemUseDuration` how long it is used.
+- **The player list keeps its order** when a plugin such as TAB sorts it with teams. Packets a plugin
+  sends from its own threads no longer overtake earlier ones.
+- **Plugins see the proxy settings of `soulshale.toml`.** A server whose BungeeCord forwarding was set
+  only there looked like a single server to them.
+- **CraftEngine is left out, with one line on the console that says why.** It needs parts of Minecraft's
+  own code that Soulshale does not have. Before, it logged dozens of errors and stopped the server.
+- **Plugins can add players without a client that already have attributes,** such as the bots of VexBot.
+  Before, their join was cut off.
+- `World.getFluidData` tells a source from flowing water or lava as on Paper.
+- **Plugins bring killed mobs back with their data:** a rollback with Prism, for example, failed with
+  "Could not spawn VILLAGER". The mob comes back as it was, and only once, however often its death is
+  rolled back.
+- **Java plugins see a kill in the player's statistics before the death event**, as on Paper.
+- **Java plugins can delete chat messages of players** (with the Open Bukkit Layer of this version),
+  for example with a delete button for moderators. `deleteMessage` now works with the message of
+  `AsyncChatEvent` and `ChatEvent`, also later and when a plugin changed the text, the format or who
+  sees it or hides it from the console.
+- **What a Java plugin changes in an entity stays when its chunk was unloaded just before,** as on
+  Paper (with the Open Bukkit Layer of this version): name, equipment, inventory, attributes, stored
+  plugin data, who rides what and everything else plugins set. Before, such a change was lost without
+  a word. Entities near the place a player just left also stay valid for 10 seconds, as on Paper,
+  instead of disappearing for plugins at once. Native plugins have `entities.open_unloaded` and
+  `entities.close_unloaded` for it (`soulshale.entities` 1.36).
+- **An entity a Java plugin holds stays valid when its world is unloaded,** as on Paper (with the Open
+  Bukkit Layer of this version), until the plugin removes it. The plugin can still read its name,
+  equipment and other data. Before, `isValid()` was false at once and reading could fail. What a plugin
+  changes in such an entity does not come back with the world, as on Paper.
+- **Some questions of Java plugins about entities are answered faster:** whether a mob is on a lead
+  and who holds it, whether an animal is a baby, and whether a player sleeps. The server no longer
+  reads all data of the entity for them (with the Open Bukkit Layer of this version).
+- **Java plugins see the pause of the empty server as it is now,** also after a native plugin changed
+  it (`Server.getPauseWhenEmptyTime`, with the Open Bukkit Layer of this version).
+- **Java plugins get `PlayerUseUnknownEntityEvent` only where Paper has it:** for entities the server
+  does not know, no longer for a click on an item, an arrow or an experience orb, nor from players who
+  are dead, sleep or attack as spectators.
+- **Items in item frames keep their direction with Axiom.** In Beta.40, a frame that was placed with
+  Axiom and then moved or turned with it could show its item upside down.
+
+### Worlds and chunks for plugins
+
+- **Plugins can copy a running world while players are in it.** `World::snapshot`
+  (`soulshale.worlds` 1.26) copies any loaded world to a new one in the background, for example to
+  reset an arena or to try something out. The copy shows a single moment of the world.
+  `event::WorldSnapshotFinish` (events 1.90) tells when it is ready or why it failed. An error, a
+  stop or a crash leaves no half world. More in
+  [Copy a running world](docs/plugins-worlds.md#copy-a-running-world).
+- **Plugins can give a world another name**, for example to keep a deleted world for some days and
+  bring it back. `World::move_to` (`soulshale.worlds` 1.27) moves a world that is not loaded with its
+  UUID, its generator and its trims, which `/trim undo` still puts back. If the server crashes
+  meanwhile, the next start finishes the move, so the world is always whole under one name.
+- **Plugins can ask whether chunks that change all the time are on disk**, such as one with a redstone
+  clock: whether everything from before a chosen moment is on disk (`World::save_mark` and
+  `World::chunks_on_disk_since`, plugin ABI `soulshale.chunks` 1.15). More in
+  [Chunks that change all the time](docs/plugins-worlds.md#chunks-that-change-all-the-time).
+- **Worlds whose terrain a plugin can make again take less space:** a chunk can stay out of the saves
+  until something in it changes, such as an empty plot. From the first block, item or mob on it is
+  saved whole (`WorldMut::save_chunk_from_first_change`, plugin ABI `soulshale.chunks` 1.16). More in
+  [Chunks that are saved from their first change on](docs/plugins-worlds.md#chunks-that-are-saved-from-their-first-change-on).
+- **Plugins can create flat worlds with their own layers, and worlds of a single biome**
+  (`NewWorld::generator_settings`, plugin ABI `soulshale.worlds` 1.28). The settings have the form of
+  Vanilla's `generator-settings` and are stored with the world, so it stays the same without the
+  plugin. A mistake in them is reported to the plugin, and no world is created. The log now also
+  names an unknown biome or structure set in `generator-settings` of `server.properties`; the server
+  still starts without it.
+- **Plugins can have terrain generated again without touching the world.** A world editor can restore
+  an area as it was generated, or show another seed, on a thread of its own while the world goes on
+  (`World::open_area`, plugin ABI `soulshale.worldgen` 1.1). Worlds with a plugin's generator take
+  part when that generator allows it. More in [Generating chunks apart from a
+  world](docs/plugins-worlds.md#generating-chunks-apart-from-a-world).
+- **Plugins can plan any feature of the game and of data packs before it is placed.** An editor or
+  a brush gets the blocks, containers and entities of a geode, an ore or a dungeon as data, on a
+  thread of its own, and can check, mask and undo them (`WorldMut::copy_area`, `Area::feature`,
+  plugin ABI `soulshale.worldgen` 1.2). It works in void and plot worlds too. More in [Planning
+  features](docs/plugins-worlds.md#planning-features).
+- **Plugins can plan any structure of the game and of data packs before it is placed**, from an igloo
+  to a trial chamber: first where it would stand, then its blocks, containers and entities as data
+  (`World::structure_start`, `Area::structure`, plugin ABI `soulshale.worldgen` 1.3). The world changes
+  only by what the plugin writes. More in [Planning
+  structures](docs/plugins-worlds.md#planning-structures).
+- **Plugins can search for structures and biomes while the world ticks on.** `World::locate_structure`
+  and `World::locate_biome` (`soulshale.worlds` 1.29) search in a background task and find what
+  `/locate` finds. Before, finding a village could hold up a tick by 100 ms. If the world is unloaded
+  meanwhile, the plugin gets an answer at once. Java plugins that search for a structure on a thread
+  of their own no longer hold up the world either. More in
+  [Search for structures and biomes](docs/plugins-worlds.md#search-for-structures-and-biomes).
+- **Plugins can read single chunks out of the server's backups** while it runs, for example to bring
+  back an area without restoring the whole world (`backups::list`, `backups::open`, plugin ABI
+  `soulshale.backups` 1.1). They get the chunk and its entities from incremental and zip backups, but
+  no files and no player data, and they cannot change a backup. A plugin can ask whether a backup has a
+  world (`has_world`), and each reason why a chunk cannot be read has its own error code. More in
+  [Reading backups](docs/plugins-worlds.md#reading-backups).
+- A plugin can no longer read, change or free the chunk captures, containers and structure templates
+  of another plugin with a handle that is not its own.
+- **Worlds of plugin generators can take less space:** a generator can say that none of its chunks
+  reaches into another (`slots::Generator::standalone_chunks`, plugin ABI `soulshale.slots` 1.18).
+  The unfinished chunks around the visited area are then no longer saved. More in
+  [Chunk generators](docs/plugins-providers.md#chunk-generators).
+- **Plugins can show how long the ticks of each world take** (`World::tick_time`, plugin ABI
+  `soulshale.worlds` 1.31): the mean of its last 100 ticks, 0 while nobody and nothing is in the
+  world. Before, only the time of the whole server was known.
+- **A plugin can take over the generator of an existing world**, such as a plot world whose old plugin
+  is gone (`NewWorld::replace_generator`, plugin ABI `soulshale.worlds` 1.32). It has to name the
+  generator the world has. The saved chunks stay as they are, and nothing changes when the new generator
+  is missing or fails. More in [Take over a world](docs/plugins-worlds.md#take-over-a-world).
+- **Plugins can create a world only if it is new** (`NewWorld::only_new`, plugin ABI
+  `soulshale.worlds` 1.33). When there is already a world or a folder of that name, the call fails and
+  nothing there is touched. Of several calls at the same moment one creates the world.
+- **Plugins that manage worlds can offer the generators of other plugins** (`World::generators`), give
+  a new world's spawn a pitch (`NewWorld::spawn_pitch`) and show when a world was last saved as a whole
+  (`World::last_save`; plugin ABI `soulshale.worlds` 1.34). Players are saved separately.
+- **A plugin that asks for a save (`Player::save_soon`) no longer hears that everything is on the disk
+  while a chunk could not be saved.** That could happen when two saves followed each other closely.
+- **Plugins can add decorations only in chosen worlds** (`slots::Populator::when`, plugin ABI
+  `soulshale.slots` 1.19). The other worlds generate exactly as without the plugin, and as fast.
+- **A plugin can no longer trim a world of its own generator that had another generator before:** its
+  old chunks would not come back the same way. Where you switched the generator yourself
+  (`generation.switch = true`), it still can.
+- **A plugin that trims chunks from the wrong place no longer hangs the server.** A WebAssembly plugin,
+  or a native one with a lock (`threading = "serialized"`), that removed or restored chunks in
+  `run_async` could wait for the world while the world waited for the plugin, until the watchdog
+  stopped the server. Such calls now fail at once with `WrongOwner` and change nothing. Threads of the
+  plugin's own, `run_concurrent` and concurrent plugins work as before. More in
+  [Trimming chunks](docs/plugins-worlds.md#trimming-chunks).
+- **Plugins can tell what keeps a world loaded** (`WorldMut::chunk_holds`, plugin ABI
+  `soulshale.chunks` 1.17): force-loaded chunks, each plugin with its name, chunks kept for a time, and
+  portals and ender pearls, with the number of chunks. More in
+  [What keeps a world loaded](docs/plugins-worlds.md#what-keeps-a-world-loaded).
+
+### Events and SDK for plugins
+
+- **Permission plugins can say that they do not know** whether somebody set a node, for example for a
+  player who is offline (`Permission::Unknown`, plugin ABI `soulshale.commands` 1.19). Checks go by the
+  node's default as before, so nobody gets more or fewer rights. A plugin that needs the difference
+  asks with `permission_flag::KNOWN`. When you build a plugin with this SDK, a `match` on `Permission`
+  needs a `_` arm; later answers then need no change. More in
+  [Permissions](docs/plugins-commands.md#permissions).
+- **Plugins can follow entities from block to block.** `event::EntitiesMoved` (`soulshale.events`
+  1.99) lists the mobs, items, minecarts, projectiles and other entities of a world that entered
+  another block, once per tick. A plot plugin no longer has to search for entities that leave a plot.
+  It costs nothing while no plugin listens. More in [Entities that enter another
+  block](docs/plugins-events.md#entities-that-enter-another-block).
+- **Plugins hear when a login ends before the player joins**, such as a client that goes away while it
+  loads resource packs. `event::PlayerConnectionClose` (plugin ABI `soulshale.events` 1.98) now comes
+  once for every login that passed `event::PlayerPreLogin`, as on Paper, and `joined` tells whether the
+  player joined. More in
+  [Logins that end before the join](docs/plugins-events.md#logins-that-end-before-the-join).
+- **Plugins can set the total experience points of a player** in the Rust SDK
+  (`PlayerMut::set_xp_total`). It changes neither the level nor the progress.
+- **Changed for native plugins:** `event::PlayerConnectionClose` also comes for players who never
+  joined. The same player can still be online through another connection: look at `joined` first.
+- **Block logs and map plugins hear of the blocks other plugins change in bulk.**
+  `event::BlocksEdited` (plugin ABI `soulshale.events` 1.88) says which plugin made the edit and what
+  each chunk was before. World editing plugins can name their edits for it, also undo and redo, and say
+  which player an edit is for (`ChunkWrite::source`, `set_blocks_as`, plugin ABI `soulshale.chunks`
+  1.14 and `soulshale.blocks` 1.20). The server does not check that player. More in
+  [Bulk edits](docs/plugins-events.md#bulk-edits).
+- **CoreProtect records what native plugins change in many blocks at once,** with the player the plugin
+  names (with the Open Bukkit Layer of this version). A rollback brings chests back empty; shulker
+  boxes keep their items.
+- **WorldGuard answers world editing plugins for a whole area at once** (`services::may_area`, with the
+  Open Bukkit Layer of this version). Before, it was asked block by block. More in
+  [Protection of areas](docs/plugins-providers.md#protection-of-areas).
+- **Plugins can keep a single block as it is when a block beside it changes.** `event::BlockShape`
+  (plugin ABI `soulshale.events` 1.94) asks for each block that would connect, change or break. A
+  portal without a frame can stay while the fence next to it connects as always. Before, a plugin could
+  only stop all neighbours at once. Without such a plugin nothing changes. More in
+  [Keep a single block as it is](docs/plugins-events.md#keep-a-single-block-as-it-is).
+- **Plugins learn why a backup failed** (`event::ServerBackupFinish`, `reason`; `soulshale.events` 1.89).
+  Before, they only heard that it did. The text names files of the server folder; other paths and the
+  access data of `backup.remote` are left out, the console shows the whole error as before.
+- **Plugins can use worlds when they hear that another plugin is turned on or off** or that the
+  handlers of a plugin event changed (`event::PluginEnable`, `event::PluginDisable`,
+  `event::HandlersChanged`), with every profile.
+- **Errors of worlds that could not be loaded or unloaded no longer tell plugins where the server is
+  installed.** `event::WorldLoadFailed`, `event::WorldUnloadFailed` and the error of `open` name files of
+  the server folder; other paths are left out. The console shows the whole error as before.
+- **`soulshale plugin reload` (development) no longer turns a plugin off by chance** when one of its
+  handlers reads a world at that moment.
+- **The Rust SDK is version 2.2.0.** It adds functions; plugins written for 2.0 or 2.1 build with it
+  unchanged, unless they fill in records of `raw` themselves or list every `Permission` in a `match`.
+- **Extra worlds unload although a delayed plugin task of a player or mob still waits.** Before, a
+  task that a plugin had planned for a player kept the world the player had left from unloading
+  until it was due. Now it goes where the player goes and runs once, in the world the player is in
+  then. A task that is cancelled in the tick it is due no longer runs.
+- **Plugins can set a fall distance below 0, as in Vanilla,** to spare a player or mob part of the
+  next fall. Before, the server refused it.
+- **For plugin developers:** `get` and `get_many` answer `GLIDING`, `SWIMMING`, `TAMED`,
+  `PLAYING_DEAD`, `SHIVERING` and `CHARGING` as true or false (`Value::Bool`), as the other flags of
+  entities, and `SPELL` and `ANGER_END` as whole numbers (`Value::Int`), with `soulshale.entities`
+  1.38. Before, all of them came as `Value::Float`. Plugins that are already built still get them so.
+  If your plugin matches on `Value::Float` for one of them, change that when you build it with the
+  new SDK. The typed getters such as `tamed()` read both.
+- **Plugins can send a vehicle with everyone on it to another world without stopping all worlds.** The
+  riders stay where they are until the other side is loaded, then all of them move together, or nobody
+  does. New in the plugin interface: `entities.move_to` (`soulshale.entities` 1.37), in the Rust SDK
+  `move_to_world`.
+- **Plugins are asked about players who ride along into another world, as on Paper.** A player on a
+  boat or horse that went through a portal, or that a plugin moved to another world, caused no
+  teleport event, so a protection plugin could not stop them. Now each riding player does. If the
+  event is cancelled, that player stays and the vehicle goes on.
+- **Plugins are asked about animals and vehicles that change worlds, as on Paper.** Boats, minecarts,
+  mobs and items that went through a Nether portal, an End portal or an End gateway caused no teleport
+  event of their own, and neither did players and mobs riding through a gateway. Now each one does,
+  the vehicle first. A plugin can keep it where it is or send it to another place or world. Without
+  such a plugin nothing changes.
+- **Plugins are told when a player arrives in a world.** Java plugins now get `EntityAddToWorldEvent`
+  for players too, as on Paper: once when a player joins, changes worlds or respawns, before
+  `PlayerJoinEvent`, `PlayerChangedWorldEvent` and `PlayerPostRespawnEvent`. Native plugins get the
+  same event (`ADD_TO_WORLD`). It only came for other entities before.
+- **Plugins hear about the potion effects of a mob that is removed, as on Paper.** Each effect ends
+  with an event before the mob is gone. A weaker, longer effect also comes back again after a stronger,
+  shorter one when a plugin listens to potion effects, as in Vanilla. Before, it was lost then.
+- **An animal or item no longer gets lost in a portal when its UUID is already in use on the other
+  side.** This can happen after a world was copied or restored in part. In Vanilla it disappears. Now
+  it stays on this side, together with its vehicle and riders, and the console says why.
+- **Plugins can read and write all slots of a player in one call,** with cursor, crafting grid and
+  ender chest (`all_slots`, `set_all_slots` and `ender_chest`, holder `PLAYER` of
+  `soulshale.inventories` 1.16). They can also ask which menu a player has open (`open_menu_type`).
+  More in [Slots of any holder](docs/plugins-items.md#slots-of-any-holder).
+- **Items can no longer be doubled when plugins name one slot of a player by its name and by its
+  number,** or when a plugin takes an item out of a slot of a menu in an event of the world.
+- **Plugins can delete chat messages of players.** The chat event now has the message's signature
+  (`signature`, plugin ABI `soulshale.events` 1.93), which `players.delete_chat` needs, and the time
+  and salt it was signed with. It is empty for unsigned messages. More in [Chat](docs/plugins-events.md#chat).
+- **Plugins can keep a chat message out of the server's log** (`set_unlogged` of the chat event, plugin
+  ABI `soulshale.events` 1.101), for example for a private channel.
+- **Block data can be written back as they were read.** `WorldMut::set_block_with_data` ignores `id`,
+  `x`, `y` and `z` and fills in what is missing, for example the colour of a sign. Data the block
+  would not keep now give an error that names the entry; before, the answer was only `false`.
+- **Plugins hear of more kicks.** `PlayerKickEvent` (`PLAYER_KICK` for native plugins) now also comes
+  when a client stops answering the server's keep-alive, declines a required resource pack, when the
+  same account logs in again, or when a client breaks the rules, for example with an impossible move, an
+  invalid chat signature or an unexpected cookie. A plugin can cancel these and keep the player, as on
+  Paper; the bad packet is ignored. Only a client that never acknowledges chat messages leaves in any
+  case.
+- **Attacks that no normal client can make kick the player, as in Vanilla:** on itself, on an item, an
+  experience orb, an arrow or a trident. Before, the server ignored them. Plugins hear of the kick and
+  can cancel it (`SELF_INTERACTION`, `INVALID_ENTITY_ATTACKED`).
+- **Plugins can say whether a dropper gives its own item for the one they set**
+  (`ItemMoveEvent::takes_own`, plugin ABI `soulshale.events` 1.100). In the Rust SDK `set_item` now does
+  that, so a plugin built anew no longer doubles the item by accident. More in
+  [Items that hoppers and droppers move](docs/plugins-events.md#items-that-hoppers-and-droppers-move).
+- **Plugins hear when a jukebox swaps its disc with the chest above, and can stop it.** The event of a
+  hopper's move (`INVENTORY_MOVE_ITEM`, plugin ABI `soulshale.events` 1.102) now also comes for the disc
+  out of the chest and for the one that goes back into it. If a plugin refuses one of them, both discs
+  stay where they are and the jukebox plays its own again, so a protection plugin can keep a jukebox
+  from emptying a chest.
+
+### Programs, players and other plugins
+
+- **Plugins can follow the console live,** for example to send errors to a team's chat
+  (`event::ServerLog`, plugin ABI `soulshale.events` 1.96). The lines come in batches beside the ticks;
+  a flood of them is cut and counted instead of holding up the server. Lines about issued commands and
+  lines with IP addresses are marked, and a plugin does not hear itself. More in [The console's
+  lines](docs/plugins-events.md#the-consoles-lines).
+- **Plugins can show something on the console that does not stay in the log,** such as a player's
+  balance (`server::show_on_console`, plugin ABI `soulshale.server` 1.19). The log file, other plugins and
+  the control socket get a second text, which the plugin has to give. Docker, systemd and many panels
+  record the console themselves, though. More in [Show something only on the
+  console](docs/plugins-events.md#show-something-only-on-the-console).
+- **Plugins can read the reports of `/soulshale lag`, `profile` and `memory` as data**, for example to
+  show them in a web panel (`server::report`, plugin ABI `soulshale.server` 1.20). Before, they had to
+  read the text of the commands. Reading never holds up the server. More in [Performance reports as
+  data](docs/plugins-items.md#performance-reports-as-data).
+- **Plugins can start a lag measurement** as `/soulshale lag` does (`server::start_lag`, plugin ABI
+  `soulshale.server` 1.21). `event::ReportFinish` (`soulshale.events` 1.103) tells when a measurement
+  ended, also one of a command.
+- **`/soulshale lag` and `/soulshale profile` work again after a world unloaded just when a measurement
+  ended.** Before, every further one was refused until a restart.
+- **Plugins can run commands for a program, such as an AI agent, a web panel or a chat bridge,** with
+  a name, rights and an output of its own instead of those of the console (`NewProgram`, plugin ABI
+  `soulshale.commands` 1.16). The program has only the rights its plugin gives it, also in functions
+  and with `/execute as`. It reaches commands of plugins that allow programs, and those of Java
+  plugins (with the Open Bukkit Layer of this version) when it has `soulshale.program.<command>`.
+  More in [Commands for programs](docs/plugins-commands.md#commands-for-programs).
+- **Commands of plugins that read their line as text can use selectors** such as `@a[distance=..5]`,
+  with the position and rights of whoever runs them (`Ctx::select_players`, `Ctx::select_entities`,
+  plugin ABI `soulshale.commands` 1.18). More in
+  [Select players from text](docs/plugins-commands.md#select-players-from-text).
+- **Plugins can tell whether a command was typed at the server console** or only runs as the console,
+  such as from RCON, a scheduled task, a function or another plugin (`Invocation::attended` and
+  `ServerCommandEvent::attended`, plugin ABI `soulshale.commands` 1.17 and `soulshale.events` 1.95). More in
+  [Only from the console](docs/plugins-commands.md#only-from-the-console).
+- **Settings that only the console changes stay as they are when a function or another plugin's
+  handler sets them.** Before, `soulshale config set` changed them in a function that somebody called
+  at the console, and in a line that a plugin put in place of the typed one.
+- **Commands of plugins can answer RCON after a while.** A command that works on in a task takes
+  `inv.later()` with it (Rust SDK 2.2.0). The RCON client waits for its texts for at most 5 seconds;
+  before, they only stood in the server log. A program that runs the command gets them too. More in
+  [Answer later](docs/plugins-commands.md#answer-later).
+- **Plugins hear which program changed a game rule or the difficulty** (`by_program`, plugin ABI
+  `soulshale.events` 1.92), and Java plugins get the program as the sender (with the Open Bukkit Layer
+  of this version).
+- **Plugins can offer functions to AI agents** with one call per function (`load.offer_tools()`, Rust
+  SDK 2.2.0): what it is for, what it takes and whether it changes something. The SDK writes the
+  description agents read and refuses one they could not use. An agent can be bound to what a player
+  may do, to an area or to a number of blocks: a function says which of these limits it keeps to, and
+  a call with any other limit, also one of a later version, is refused before the function runs.
+  Java plugins have
+  `PluginApis.offerTools`. More in
+  [Functions for AI agents](docs/plugins-calls.md#functions-for-ai-agents).
+- **Trim, Voice, Distant and the tab-list numbers offer such functions.** An agent can show what a trim
+  would remove, trim and undo, and read the status and change the settings of the other three. They do
+  nothing until you install a plugin that connects agents. Trim, Voice, Distant and the tab-list numbers
+  are version 1.1.0 now.
+- **Plugins can list, turn on, turn off and load other plugins,** for example for a control panel
+  (`plugins::all`, `plugins::set_enabled` and `plugins::load`, plugin ABI `soulshale.lifecycle` 1.3).
+  The list names every native, WebAssembly and Java plugin with its state, the reason it does not
+  run and its file. The same rules as for `/soulshale plugins` hold, `commands.blocked` too, and the
+  plugin hears how it ended. Java plugins need the Open Bukkit
+  Layer of this version for it. WebAssembly plugins can only read the list, with the layer of this
+  version.
+- **`/soulshale plugins` shows more of plugins that do not run:** whether they were turned off, failed
+  or start with the next start of the server, and on hover the reason and the file. A WebAssembly
+  plugin that failed to load can be started again with `/soulshale plugins enable`.
+- **The console names a plugin that takes long to turn off.** While `/soulshale plugins disable` or a
+  reload waits more than 10 seconds for a plugin, the console says for which one. For a Java plugin
+  it shows the plugin's own name.
+- **A plugin that hangs while it is turned off no longer costs you progress.** If it does not finish
+  within `max-tick-time` (60 seconds) after `/soulshale plugins disable` or a reload, the server saves
+  worlds and players first and then stops with exit code 1. Before, everything since the last save
+  could be lost. `stop` and Ctrl-C work while the server waits, and save as well. More in
+  [Turning plugins off and on](docs/plugins.md#turning-plugins-off-and-on).
+- **Plugins can listen to the events of a plugin they find while the server runs.**
+  `ctx.on_plugin_event` (Rust SDK 2.2.0) does later what `load.on_plugin_event` does at the start.
+  More in
+  [Tell other plugins that something happened](docs/plugins-calls.md#tell-other-plugins-that-something-happened).
+- **A joining player no longer stops the world while a WebAssembly plugin is busy.** When a plugin
+  that listens to joins, or to players arriving in a world, ran a background task at that moment,
+  everybody waited for it, for up to 30 seconds. Now only the joining player waits, on the loading
+  screen and for 10 seconds at most. This needs the WebAssembly layer of this version (plugin ABI
+  `soulshale.hosting` 1.8).
+- **Plugins can read, set and clear a player's respawn point** (`respawn_point`,
+  `set_respawn_point`, `clear_respawn_point`, plugin ABI `soulshale.players` 1.34): world, block,
+  direction and whether it works without a bed or respawn anchor. No chunk is loaded for it. Other
+  plugins are asked first and can refuse or move the point, as with a bed or `/spawnpoint`. Java
+  plugins get `PlayerSpawnChangeEvent` and `PlayerSetSpawnEvent` with the cause `PLUGIN`.
+- **Plugins can ask for the language of a player at any time** (`Player::locale`, plugin ABI
+  `soulshale.players` 1.35), not only when it changes.
+- Players with British, Australian or another English see a plugin's English texts (`en_us`), also when
+  the plugin has set another default language. Before, they saw the default language.
+- **Shops can find out after a crash whether a payment was made.** `Economy::withdraw_once`,
+  `deposit_once` and `transfer_once` take a number and pay at most once, and `Economy::payment` tells
+  what became of it (plugin ABI `soulshale.services` 1.4). They name the economy plugin, so another one
+  never answers in its place. The economy plugin has to support it (`register_numbered_economy`);
+  without that nothing is paid. WebAssembly plugins need the layer of this version for it. More
+  in [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+- **Shops that take items as payment can wait until the items are really saved.**
+  `Player::save_soon` (plugin ABI `soulshale.players` 1.36) saves the player soon without holding up
+  the game, always together with all worlds and players, so an item is never saved in two places.
+  `event::PlayersSaved` (events 1.97) tells when it is on disk. More in [Know when a player is
+  saved](docs/plugins-events.md#know-when-a-player-is-saved).
+
+### Bans, restarts, recipes and texts for plugins
+
+- **Plugins can ban for a time and say who banned** (`expires` and `source`, plugin ABI
+  `soulshale.server` 1.17; `created` keeps the date of a ban that is changed, 1.18), players and IP
+  addresses. When the time is over, the player can join again without anybody lifting the ban. The
+  Rust SDK has `server::ban`, `ban_ip`, `pardon_ip`, `set_whitelist_on` and functions that take the
+  name of a player who was never here. A plugin that asks whether somebody is banned gets "no" once
+  the ban is over. More in
+  [Bans, whitelist and operators](docs/plugins-items.md#bans-whitelist-and-operators).
+- **Plugins hear of every ban** that is added, changed or lifted (`event::BanChange`, plugin ABI
+  `soulshale.events` 1.103), by a command or by another plugin. In the Rust SDK `server::ban_of` and
+  `ip_ban_of` read a ban, and `Ban::created` keeps its date when a plugin changes it.
+- **Player data that cannot be read fills the log no longer** when a plugin asks for it again and again:
+  the log names each player once.
+- **Plugins can ask whether a player who is not online could join**: not banned, and let in by the
+  whitelist (`OfflinePlayer::may_join` in the Rust SDK). `server::whitelist_on` tells whether the
+  whitelist is on.
+- An IP address a plugin bans in another spelling, such as `2001:DB8::1`, now also kicks the players who
+  are online with it.
+- `/ban` and `/ban-ip` ban again who has a ban that is over, instead of answering that nothing changed.
+  An end before 1970 or after the year 9999 in the ban lists of another server no longer turns into a
+  ban for good.
+- **Plugins can read the planned restart and when the empty server pauses.** `server::planned_restart`
+  tells the time left and the reason, whoever planned it, and whether the server already stops for it.
+  `pause_when_empty` gives the seconds without players until the pause, so that a plugin that changes
+  them can put them back (both `soulshale.server` 1.16). `/soulshale restart cancel` no longer says
+  that the restart was cancelled when the server already stops for it.
+- **Native plugins can read recipes.** `Recipe::get` in the Rust SDK tells what a recipe is made of,
+  also one of a data pack or of another plugin, for example for a recipe book or a shop. Brewing
+  recipes can be read too now; before, the server answered that they do not exist. In
+  `soulshale.recipes` 1.5 the field `incomplete` marks a recipe that has more than the record tells.
+  More in [Recipes](docs/plugins-items.md#recipes).
+- **Plugins can read Minecraft's English names and texts.** A shop or a search finds a block
+  by the name players see, and a plugin can write a whole text into a log as the console shows it.
+  English only: the server has no other language (`translations::vanilla` and `translations::plain`,
+  `soulshale.translations` 1.1). More in
+  [Minecraft's texts in English](docs/plugins.md#minecrafts-texts-in-english).
+- **Plugins can tell whether one of their texts is in a player's language.** `translations::find`
+  (`soulshale.translations` 1.2) gives the text and the language it was found in.
+- **Plugins can find the place where a player respawns without loading chunks**
+  (`respawn_position_loaded`, plugin ABI `soulshale.worlds` 1.30). `respawn_position` loads the chunks
+  there, and the tick waits for them. Now a plugin can request them first and then ask.
+
+### Web pages of plugins
+
+- **Plugins can offer encrypted web pages (HTTPS) on the Minecraft port**, for example a resource pack
+  or a map. This helps when your host gives you a single port. Put your own certificate in
+  `soulshale.toml` (`network.tls-cert` and `network.tls-key`); without one everything stays as it was.
+  `/soulshale reload config` loads a renewed certificate without a restart. Plugins need no change;
+  `HttpEvent::is_tls` (`soulshale.network` 1.8) tells which requests came encrypted. Not through the
+  tunnel. More in [HTTPS](docs/plugins-packets.md#https).
+
+### WebAssembly plugins
+
+These need the WebAssembly layer of this version. Plugins built for an older one run unchanged.
+
+- **A plugin can name capabilities it can do without.** They go under `[optional-permissions]` in its
+  manifest, each with a reason. The plugin loads without them, `/wasm info <id>` shows what each is
+  for, and the plugin asks with `granted("commands.watch")` whether it has one. More in
+  [Capabilities the plugin can do without](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#capabilities-the-plugin-can-do-without).
+- **A plugin can read the folder of one other plugin when you allow it**, for example to import its
+  regions: `/wasm grant my-guard files.read.WorldGuard`. It can change nothing there. Look into the
+  folder first: plugins often keep passwords in theirs. More in
+  [Folders of other plugins](https://github.com/hthoene/soulshale-wasm/blob/main/docs/wasm-plugins.md#folders-of-other-plugins).
+- **`cancel-on-crash` takes single actions**, such as `GAMEPLAY_ACTION.HANGING_BREAK`, so a crashed
+  plugin that protects paintings no longer stops all the other actions too.
+- **WebAssembly plugins get the new functions and events of this version**, except running commands for
+  programs and turning plugins on and off. Four need your approval: `worldgen.areas` (chunks apart from
+  a world), `plugins.list` (all plugins, with those that do not run), `server.log` (the lines of the
+  console) and, for copying and renaming worlds, `worlds.manage`. Lines about issued commands also need
+  `commands.watch`, lines with an IP address `players.addresses`.
+- **A WebAssembly plugin that other plugins keep busy no longer holds up the server.** When many
+  threads of other plugins called its functions all the time, a tick could wait for dozens of those
+  calls. Now it waits for the running one and a few others at most. Turning such a plugin off or
+  reloading it now only waits for the running call; the other callers get `DISABLED`.
+- **A WebAssembly plugin can keep permissions granted to any number of players.** It may have 1,024
+  granted permissions at once for each player. Before, the limit was 4,096 for all players together,
+  so a plugin with 100 permissions per player reached it at about 40 players.
+
+## 0.1.0-beta.40
+
 - Bundles the Open Bukkit Layer 0.1.55 and the WebAssembly plugin layer 0.1.5.
 
 **The most important changes**
@@ -14,7 +869,9 @@ version shows its section.
   in none. Now all worlds and players are saved together.
 - **More ways to lose or double items are closed.** A trident stays when a plugin cancels its throw.
   A full chest that a Java plugin replaces drops its items. Two plugins that change the same drops
-  no longer double them.
+  no longer double them. An item that a native or WebAssembly plugin moves from one player to another
+  when somebody clicks in a menu no longer disappears. Crafting results, the cursor and inventories
+  shown to another player stay right when a plugin or a command changes them.
 - **The server always stops.** A plugin that hangs no longer keeps it from stopping, and worlds and
   players are saved first. The same goes for a stop right after a backup has started.
 - **A player's last changes are no longer lost** when the player file cannot be read for a while.
@@ -30,16 +887,22 @@ version shows its section.
 - **Huge crowds of mobs in one place slow the server down far less.** In the profiles `balanced` and
   `performance`, mobs in the middle of such a crowd take turns. `crowd-interval = 1` under
   `[performance.mobs]` turns that off.
-- **Commands work across worlds as in Vanilla:** `/item`, `/loot`, `/data`, `/ride` and
+- **More commands work across worlds:** `/item`, `/loot`, `/data`, `/ride` and
   `/execute if items` find players and mobs in other worlds.
 - **`true` and `false` count in conditions written in a command.** A check for rain always passed
   before.
 - **No more black patches** after very large building changes.
+- **Thrown potions show their colour again.** They looked like water while flying, in every Minecraft
+  version.
+- **A plugin that sends joining players to another world no longer blocks the world they had left,**
+  and the vehicle they rode comes along. When a Java plugin does it, the vehicle stays at its old
+  place, as on Paper.
 - All messages of Soulshale itself have one look now. Vanilla's messages stay as they are.
 
 **Before you update**
 
-- **Make a backup of your worlds.** World files now end in `.swr` instead of `.vwr`. The server
+- **Make a backup of your worlds.** If you use `/soulshale backup`, stop the server only after it says
+  `Backup written`. World files now end in `.swr` instead of `.vwr`. The server
   renames them by itself at the first start. Afterwards, 0.1.0-beta.39 and older cannot open the
   world any more: the only way back is your backup. Tools that look for `.vwr` files need the new
   ending. More in [Worlds with `.vwr` files](docs/worlds.md#worlds-with-vwr-files).
@@ -118,13 +981,6 @@ The complete list follows.
   ... kill`, `/ride`, `/execute if items`, and `/item` and `/loot replace` on a player in another
   world. `/execute store` writes to the block or entity of the world it was given in, and `/clone`
   between two worlds refuses areas that are not loaded.
-- **Data packs reach players in every dimension.** A function or command block line such as `execute
-  as @a at @s run ...` or `execute at @a ...` left out the players in the Nether, the End and other
-  worlds without a message. Now it acts on each of them, at their place and in their world. The same
-  goes for `positioned as`, `rotated as`, `facing entity` and `on`. With
-  `parallel-dimensions = true` (the default) this happens at the end of the tick; a following line
-  that reads such a player at once still sees the old state
-  ([configuration](docs/configuration.md)).
 - **Chunks whose biomes were changed are saved again.** After `/fillbiome` or a biome change by a
   plugin, a chunk that stayed loaded was left out of the saves, and so was everything built there
   afterwards. It was only written once it unloaded.
@@ -223,6 +1079,11 @@ The complete list follows.
   `commands.watch`) or cookies, and it can no longer send packets that kick or transfer a player, use
   cookies, go to the proxy or start and end the configuration. The console names the missing right and
   the command that gives it. Native and Java plugins work as before.
+- **Specially made items can no longer be mistaken for each other.** To see whether a slot has
+  changed, the server and plugins compare a short number per item. That number could be worked out in
+  advance, so two different items could be made to share it, and a plugin's change could then double
+  or lose one. Now it depends on a secret that is new after every start of the server
+  (`player_stamps`, and the check before a plugin's waiting change).
 - **`/test run` finds the tests of data packs.** Before, it answered "No matches for selector" for
   every test.
 - **`commands.blocked` now also stops plugins.** With `soulshale restart`, `soulshale backup` or
@@ -252,6 +1113,7 @@ The complete list follows.
   `EntityRemoveFromWorldEvent` for it, once per change as on Paper, and native plugins the same event
   (`REMOVE_FROM_WORLD`). It never came for such players before. What a plugin changes of the player in
   it, such as food or items, goes along to the new world.
+- **Plugins get no event for a game rule that already has the value** `/gamerule` sets, as on Paper.
 - **What a Java plugin removes stays removed when its chunk was unloaded just before,** as on Paper
   (with the Open Bukkit Layer of this version). When a plugin removed a hologram, an armour stand or
   another entity shortly after the last player had left, nothing happened, and it stood there again
@@ -695,6 +1557,8 @@ The complete list follows.
 
 ### Performance
 
+- **Pre-generating a world with the `vanilla` profile is about 10 % faster** on small
+  machines with 4 cores.
 - **Potion effects of Java plugins cost much less time** (with the Open Bukkit Layer of this
   version). Healing and teleporting cost less too. Plugins also see the weaker effect that is hidden
   behind a stronger one, as on Paper.
@@ -713,6 +1577,22 @@ The complete list follows.
 
 ### Fixes
 
+- **Effect clouds show and keep their `custom_particle`**, as in Vanilla, with every particle and its
+  options. After `/summon area_effect_cloud ~ ~ ~ {custom_particle:{type:"minecraft:flame"}}` or a
+  plugin's `AreaEffectCloud.setParticle` they showed the colour of their potion, and the particle was
+  lost when the world was saved. Only the dragon's breath worked. Item particles, also from
+  `/particle`, now show the components of the item, such as its model.
+- **Players on Minecraft 1.21.2 to 26.1 see trail particles**, such as those between a creaking and
+  its heart. They were left out for these versions.
+- **Thrown splash and lingering potions show the colour of their effect** while they fly, as in
+  Vanilla. They looked like water, for clients of every version. The items that ominous trial
+  spawners hold in the air before they drop them are visible now, too.
+- **Goats show the horns they really have.** A goat that had lost its right horn was shown without the
+  left one, and one that had lost the left horn was shown with both. Every kind of entity is now
+  compared with Vanilla in what a client gets when it appears. This also corrected: mannequins with the
+  invisibility effect are invisible, slimes and magma cubes with a potion effect or equipment have the
+  health and speed of their size, thrown and shot entities name their owner again after loading, and
+  camels and frogs summoned with NBT look as in Vanilla.
 - **`true` and `false` in predicates and item modifiers written directly in a command count now.**
   `/execute if predicate {type:"minecraft:weather_check",raining:true}` always passed, whatever the
   weather, and `add:true` in an item modifier did nothing. Numbers in `custom_data` written this way
@@ -747,6 +1627,8 @@ The complete list follows.
 - Players who come near a dead player that has not respawned yet no longer see the body appear again.
 - **After a respawn a player stands at the end of the player list, as in Vanilla.** `@a` and
   everything else that goes through all players keeps that order, also after leaving the End.
+- **Mobs hit players in minecarts, in boats or on animals only from the height at which they sit**, as
+  in Vanilla. Before, a mob that stood below, such as a spider in the water, reached them too.
 - **Experience orbs slide down honey blocks and get caught at the corner of a cobweb, as in Vanilla.**
   Boats and falling blocks now also touch the same blocks as in Vanilla when they move diagonally
   past a corner. Villagers without a bed no longer walk to mud when they look for a place inside.
@@ -762,6 +1644,10 @@ The complete list follows.
   the players in its own database and no longer answers does not stop the worlds from being saved
   either: the players' last state is then kept in files, and the console says where.
   [What happens at a stop](docs/plugins-concepts.md#when-the-server-stops).
+- **A stop, a restart or turning off a plugin no longer hangs when the plugin waits for its own
+  threads** while these read or write chunks. `/soulshale restart` could stay at "Disabling plugin
+  soulshale-distant". The threads now get their chunks while the plugin is being disabled, and every
+  write still runs exactly once.
 - **A player's last changes survive when the player file cannot be read for a while.** If the disk or
   the file rights kept the server from reading the file while the player left, everything since the
   last save was lost, although the console said that every kept record is saved. Now items, position
@@ -783,8 +1669,6 @@ The complete list follows.
 - `/loot`, `/place feature`, `/place jigsaw`, `/item modify` and `/execute if predicate` suggest the
   loot tables, features, pools, item modifiers and predicates of the server and its data packs, as in
   Vanilla. Before, these lists were empty for every version.
-- Items a plugin drops right after it removed an entity in an event (a projectile that hit, a potion,
-  TNT, falling sand, a destroyed minecart) are no longer lost.
 - Cushions next to another block on their south or east side fall when the block below them goes, also
   at negative coordinates, and they can be placed directly west or north of the zero line.
 - Explorer maps use the tags of the data packs after `/reload` to find their structure. Before, they
@@ -805,6 +1689,11 @@ The complete list follows.
   was lost. A restart with `restart.keep-players` had the same gap.
 - A player killed while moving leaves its items where the hit found it, as in Vanilla. An unhappy
   panda without bamboo looks at the nearest player.
+- **A plugin that sends joining players to another world, such as a lobby, no longer blocks the world
+  they had left.** That world could not be unloaded, deleted or replaced as long as the player was
+  online. A player who left while riding now also arrives at the chosen place, together with the
+  vehicle, its riders and its items. Before, all of them stood at the old coordinates in the new
+  world. When a Java plugin chooses the place, that is still so, as on Paper.
 
 ## 0.1.0-beta.39
 

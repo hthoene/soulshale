@@ -67,7 +67,9 @@ fn a_capture_belongs_to_its_plugin_and_goes_with_it() {
     assert!(held_capture(one.abi_id, u64::MAX).is_none());
 
     // Completed or released, the handle is gone.
-    assert!(take_capture(mine).is_some());
+    assert!(take_capture(other.abi_id, mine).is_err(), "not the other's");
+    assert!(take_capture(one.abi_id, mine).unwrap().is_some());
+    assert!(take_capture(one.abi_id, mine).unwrap().is_none());
     assert!(held_capture(one.abi_id, mine).is_none());
     assert_eq!(Arc::strong_count(&shared), 3);
 
@@ -105,7 +107,16 @@ fn marked_blocks_are_checked() {
         assert_eq!(marked(sections, flags), Err(status::INVALID_ARGUMENT));
     };
     let both = block_update_flag::SHAPES | block_update_flag::NEIGHBORS;
-    invalid(&[], 4);
+    let no_drops = block_update_flag::NO_DROPS;
+    for flags in [
+        no_drops,
+        no_drops | block_update_flag::NEIGHBORS,
+        no_drops | both,
+        8,
+    ] {
+        invalid(&[], flags);
+    }
+    assert!(marked(&[], no_drops | block_update_flag::SHAPES).is_ok());
     invalid(&[record(0, 63)], both);
     invalid(&[record(0, 65)], both);
     invalid(&[record(0, 0)], both);

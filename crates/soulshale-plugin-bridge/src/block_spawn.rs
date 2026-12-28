@@ -10,6 +10,7 @@ use super::ReadWorld;
 
 use soulshale_abi::status;
 use soulshale_base::{BlockPos, Vec3};
+use soulshale_command_exec::world_cmd::{TellSpawn, set_respawn};
 use soulshale_config::ExtraData;
 use soulshale_game::hooks::Place;
 use soulshale_nbt::{Compound, Tag};
@@ -34,15 +35,15 @@ pub(super) fn merge_block_entity_nbt(
     [x, y, z]: [i32; 3],
     nbt: &Compound,
 ) -> Result<()> {
-    merge_into(w.level_mut()?, BlockPos::new(x, y, z), nbt)
+    merge_into(w.level_mut()?, BlockPos::new(x, y, z), nbt).map(drop)
 }
 
-/// [`merge_block_entity_nbt`] on the level.
+/// [`merge_block_entity_nbt`] on the level; whether the data changed.
 pub(super) fn merge_into(
     level: &mut soulshale_game::level::Level,
     pos: BlockPos,
     nbt: &Compound,
-) -> Result<()> {
+) -> Result<bool> {
     let old = level.block_entity_nbt(pos).ok_or(status::NOT_FOUND)?;
     let mut merged = old.clone();
     merged.merge(nbt);
@@ -54,7 +55,7 @@ pub(super) fn merge_into(
         }
     }
     if merged == old {
-        return Ok(());
+        return Ok(false);
     }
     let seed = level
         .block_entity(pos)
@@ -73,7 +74,7 @@ pub(super) fn merge_into(
     {
         super::vehicle_props::set_loot(loot, true, seed);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Paper's data of a dimension's own settings; it holds the plugin-set spawn of the default
@@ -144,8 +145,15 @@ pub(super) fn spawn(
 }
 
 /// Sets the world's spawn: an extra world's own; the Nether's or End's own, kept in its
-/// [`LEVEL_OVERRIDES`] like Paper (or Soulshale's own place, `storage.extra-data`); else the server's (`/setworldspawn`).
-pub fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch: f32) -> Result<()> {
+/// [`LEVEL_OVERRIDES`] like Paper (or Soulshale's own place, `storage.extra-data`); else the server's (`/setworldspawn`),
+/// which `tell` says to the clients.
+pub fn set_spawn(
+    w: &mut PluginWorld<'_>,
+    pos: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+    tell: TellSpawn,
+) -> Result<()> {
     w.0.ports()?;
     let id = w.0.id();
     let block = BlockPos::new(
@@ -156,14 +164,14 @@ pub fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch: f32) -
     let dimensions = &w.1.parts().world.dimensions;
     let dimension = dimensions.name_or_overworld(id);
     if id == WorldId(0) {
-        soulshale_command_exec::world_cmd::set_respawn(
+        set_respawn(
             &w.1.parts(),
             (w.0.frame(), Some(w.0.level())),
             dimension,
             block,
             yaw,
             pitch,
-            true,
+            tell,
         );
     } else {
         let spawn = Spawn {
@@ -228,7 +236,7 @@ mod tests {
             "{Items:[{Slot:0b,id:\"minecraft:stone\",count:2}]}",
         )
         .expect("snbt");
-        assert_eq!(merge_into(&mut level, chest, &nbt), Ok(()));
+        assert_eq!(merge_into(&mut level, chest, &nbt), Ok(true));
         tick(&mut level);
         assert_eq!(
             items(&level),

@@ -300,7 +300,14 @@ pub(crate) fn item_damage(
     amount: i32,
     infinite: bool,
 ) -> i32 {
-    let n = crate::durability::change(env.data, stack, amount, infinite, env.random);
+    let n = crate::durability::change(
+        env.data,
+        stack,
+        amount,
+        infinite,
+        &crate::loot::EffectLevel::item(env.level),
+        env.random,
+    );
     if !env.hooks.wants(EventKind::ItemDamage)
         || !crate::durability::fires_damage_event(stack, amount, infinite)
     {

@@ -69,8 +69,8 @@ impl crate::hooks::LentMenu for ContainerView<'_> {
 }
 
 impl crate::hooks::acting::ActingMenu for ContainerView<'_> {
-    fn menu_out(&self) -> bool {
-        !self.menu.is_none()
+    fn menu_out(&self) -> Option<crate::state::acting::MenuOut> {
+        (!self.menu.is_none()).then(|| self.menu.out())
     }
 
     fn world(&self) -> (&crate::state::Level, &PlayerInventory) {

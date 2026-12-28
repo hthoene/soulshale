@@ -561,14 +561,7 @@ impl Lan {
         if !fresh {
             let (motd, players, max_players) = self.shared.status.values();
             let data = ServerData {
-                name: motd
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(64)
-                    .collect(),
+                name: motd,
                 level: self.shared.config.world_name.chars().take(64).collect(),
                 players,
                 max_players,

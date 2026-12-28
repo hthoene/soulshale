@@ -27,6 +27,9 @@ pub struct NewWorld<'a> {
     dimension_type: &'a str,
     spawn: Vec3,
     spawn_yaw: f32,
+    spawn_pitch: f32,
+    generator_settings: &'a str,
+    replaces: &'a str,
 }
 
 impl<'a> NewWorld<'a> {
@@ -47,6 +50,9 @@ impl<'a> NewWorld<'a> {
                 z: 0.0,
             },
             spawn_yaw: 0.0,
+            spawn_pitch: 0.0,
+            generator_settings: "",
+            replaces: "",
         }
     }
 
@@ -57,11 +63,35 @@ impl<'a> NewWorld<'a> {
         self
     }
 
-    /// Its generator: `normal`, `flat`, `void`, `amplified`, `large_biomes`, the key of a
-    /// dimension whose generator it takes, or a plugin's (`plugin:<name>[:<id>]`).
+    /// Its generator: `normal`, `flat`, `void`, `amplified`, `large_biomes`,
+    /// `single_biome_surface` (since `soulshale.worlds` 1.28), the key of a dimension whose
+    /// generator it takes, or a plugin's (`plugin:<name>[:<id>]`).
     #[must_use]
     pub const fn generator(mut self, generator: &'a str) -> NewWorld<'a> {
         self.generator = generator;
+        self
+    }
+
+    /// The settings of its generator as JSON ([`WorldCreate::generator_settings`]): the layers
+    /// and the biome of a `flat` world in the form of Vanilla's `generator-settings`, the biome
+    /// of a `single_biome_surface` one, the repeating columns of a `pattern` one (since
+    /// `soulshale.worlds` 1.37; older servers answer `INVALID_ARGUMENT`). A mistake in them is an error with its reason, and no
+    /// world is created. Since `soulshale.worlds` 1.28; in a WebAssembly plugin older servers
+    /// ignore it.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// let layers = r#"{"layers": [{"block": "bedrock", "height": 1}, {"block": "sand", "height": 9}],
+    ///     "biome": "desert"}"#;
+    /// NewWorld::new("dunes").generator("flat").generator_settings(layers).create()?;
+    /// let desert = r#"{"biome": "minecraft:desert"}"#;
+    /// NewWorld::new("desert").generator("single_biome_surface").generator_settings(desert).create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn generator_settings(mut self, json: &'a str) -> NewWorld<'a> {
+        self.generator_settings = json;
         self
     }
 
@@ -89,11 +119,64 @@ impl<'a> NewWorld<'a> {
         self
     }
 
+    /// The pitch at the spawn point of [`Self::spawn`]: -90 looks up, 90 down. Since
+    /// `soulshale.worlds` 1.34; in a WebAssembly plugin older servers ignore it and look straight ahead.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f(pos: Vec3) -> Result<()> {
+    /// NewWorld::new("arena").spawn(pos, 90.0).spawn_pitch(20.0).create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn spawn_pitch(mut self, pitch: f32) -> NewWorld<'a> {
+        self.spawn_pitch = pitch;
+        self
+    }
+
     /// A new world gets a bonus chest near the spawn it searches (none with [`Self::spawn`]).
-    /// Since `soulshale.worlds` 1.25; older servers ignore it.
+    /// Since `soulshale.worlds` 1.25; in a WebAssembly plugin older servers ignore it.
     #[must_use]
     pub const fn bonus_chest(mut self) -> NewWorld<'a> {
         self.flags |= world_create_flag::BONUS_CHEST;
+        self
+    }
+
+    /// [`Self::generator`], a plugin's, takes an existing world that is not loaded over from the
+    /// generator `from`, as the world stores it ([`WorldCreate::replaces`]): `bukkit:<Plugin>[:<id>]`,
+    /// `plugin:<name>[:<id>]`, or `server` for the server's own. An empty `from` replaces only a
+    /// generator that is missing. Since `soulshale.worlds` 1.32; in a WebAssembly plugin
+    /// older servers ignore it, and the world keeps its generator.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// NewWorld::new("plots")
+    ///     .generator("plugin:myplots")
+    ///     .replace_generator("bukkit:OldPlots")
+    ///     .create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn replace_generator(mut self, from: &'a str) -> NewWorld<'a> {
+        self.replaces = from;
+        self.flags |= world_create_flag::REPLACE_GENERATOR;
+        self
+    }
+
+    /// Only creates: an error, and nothing is touched, when there is a world or any folder under
+    /// the name ([`world_create_flag::ONLY_NEW`]). Of several calls at the same moment one creates
+    /// the world. Since `soulshale.worlds` 1.33.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{NewWorld, prelude::*};
+    /// # fn f() -> Result<()> {
+    /// let arena = NewWorld::new("arena").generator("void").only_new().create()?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub const fn only_new(mut self) -> NewWorld<'a> {
+        self.flags |= world_create_flag::ONLY_NEW;
         self
     }
 
@@ -130,6 +213,9 @@ impl<'a> NewWorld<'a> {
             dimension_type: abi::Str::new(self.dimension_type),
             spawn: self.spawn,
             spawn_yaw: self.spawn_yaw,
+            generator_settings: abi::Str::new(self.generator_settings),
+            replaces: abi::Str::new(self.replaces),
+            spawn_pitch: self.spawn_pitch,
         }
     }
 }

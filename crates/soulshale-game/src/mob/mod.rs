@@ -156,7 +156,7 @@ pub use fam::village::trader::spawner::{
     TraderData, TraderInput, TraderSpawner, tick as spawner_tick,
 };
 pub use fam::village::villager::{
-    start_sleeping, stop_sleeping, vs as villager_vs, vs_mut as villager_vs_mut,
+    start_sleeping, stop_sleeping, villager_data_of, vs as villager_vs, vs_mut as villager_vs_mut,
 };
 pub use fam::wildlife::bee::enter_hive;
 pub use fam::wildlife::ender_pearl::{
@@ -436,8 +436,12 @@ impl MobData {
             sheared: crate::state::cut::Tracked::new(false),
             climbing: false,
             goal_path: None,
-            // Chickens, cows and pigs start as the temperate variant (registry index 1).
-            variant: i32::from(matches!(kind, Kind::Chicken | Kind::Cow | Kind::Pig)),
+            // Chickens, cows and pigs start as the temperate variant, cats as the black one
+            // (registry index 1).
+            variant: i32::from(matches!(
+                kind,
+                Kind::Chicken | Kind::Cow | Kind::Pig | Kind::Cat
+            )),
             sound_variant: kinds::classic_sound_variant(kind),
             xp_reward: 0,
             effects: crate::effect::ActiveEffects::default(),

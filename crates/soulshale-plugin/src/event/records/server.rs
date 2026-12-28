@@ -250,6 +250,15 @@ impl<'a> BackupEvent<'a> {
     pub fn ok(&self) -> bool {
         self.raw.ok != 0
     }
+
+    ///  Since 1.89. Why it failed, in English (`SERVER_BACKUP_FINISH`); empty when it
+    ///  worked. Paths are relative to the server folder; others and the access data of
+    ///  `backup.remote` are left out, the log has the whole error. A backup that was
+    ///  cancelled or skipped fires no such event. Read it only when the header's size
+    ///  covers it.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
 }
 
 ///  `SERVER_LIST_PING`. Since 1.30. Clients read at most 32,767 characters (UTF-16
@@ -696,5 +705,296 @@ impl<'a> WhitelistChangeEvent<'a> {
     ///  Whether it is added (else removed).
     pub fn add(&self) -> bool {
         self.raw.add != 0
+    }
+}
+
+///  `SERVER_LOG`. Since 1.96.
+///
+/// The record of [`ServerLog`](super::super::ServerLog).
+#[derive(Debug)]
+pub struct ServerLogEvent<'a> {
+    raw: &'a mut abi::events::ServerLogEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for ServerLogEvent<'a> {
+    type Raw = abi::events::ServerLogEvent;
+
+    fn wrap(raw: &'a mut abi::events::ServerLogEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ServerLogEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ServerLogEvent {
+        self.raw
+    }
+
+    ///  The lines since the last batch, the oldest first, `size` bytes apart. A line may
+    ///  arrive before it is in `logs/latest.log`.
+    pub fn lines(&self) -> impl ExactSizeIterator<Item = crate::event::LogLine<'a>> + use<'a> {
+        self.lent.log_lines(self.raw.lines)
+    }
+
+    ///  How many lines for this plugin did not fit since its last batch.
+    pub fn dropped(&self) -> u32 {
+        self.raw.dropped
+    }
+}
+
+///  `PLAYERS_SAVED`. Since 1.97.
+///
+/// The record of [`PlayersSaved`](super::super::PlayersSaved).
+#[derive(Debug)]
+pub struct PlayersSavedEvent<'a> {
+    raw: &'a mut abi::events::PlayersSavedEvent,
+}
+
+impl<'a> Event<'a> for PlayersSavedEvent<'a> {
+    type Raw = abi::events::PlayersSavedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PlayersSavedEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PlayersSavedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PlayersSavedEvent {
+        self.raw
+    }
+
+    ///  Every number `players.save_soon` returned up to this one is done: that state or a
+    ///  newer one is on disk. Numbers may be left out, so compare with `>=`.
+    pub fn upto(&self) -> u64 {
+        self.raw.upto
+    }
+}
+
+///  `BAN_CHANGE`. Since 1.103.
+///
+/// The record of [`BanChange`](super::super::BanChange).
+#[derive(Debug)]
+pub struct BanChangeEvent<'a> {
+    raw: &'a mut abi::events::BanChangeEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for BanChangeEvent<'a> {
+    type Raw = abi::events::BanChangeEvent;
+
+    fn wrap(raw: &'a mut abi::events::BanChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> BanChangeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::BanChangeEvent {
+        self.raw
+    }
+
+    ///  `access_list::BAN` or `access_list::IP_BAN` (`soulshale.server`).
+    pub fn list(&self) -> u32 {
+        self.raw.list
+    }
+
+    ///  Added or changed (else lifted).
+    pub fn add(&self) -> bool {
+        self.raw.add != 0
+    }
+
+    ///  The player; nil for an address.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The player's name, or the address.
+    pub fn name(&self) -> &'a str {
+        self.lent.str(self.raw.name)
+    }
+
+    ///  The reason; empty for none. For a lifted ban this, `source` and `expires` are
+    ///  those it had.
+    pub fn reason(&self) -> &'a str {
+        self.lent.str(self.raw.reason)
+    }
+
+    ///  Who banned, as `/banlist` shows it.
+    pub fn source(&self) -> &'a str {
+        self.lent.str(self.raw.source)
+    }
+
+    ///  When it ends, in milliseconds since the Unix epoch; 0: never.
+    ///
+    /// `None` in place of 0.
+    pub fn expires(&self) -> Option<i64> {
+        Some(self.raw.expires).filter(|end| *end != 0)
+    }
+}
+
+///  `REPORT_FINISH`. Since 1.103.
+///
+/// The record of [`ReportFinish`](super::super::ReportFinish).
+#[derive(Debug)]
+pub struct ReportEvent<'a> {
+    raw: &'a mut abi::events::ReportEvent,
+}
+
+impl<'a> Event<'a> for ReportEvent<'a> {
+    type Raw = abi::events::ReportEvent;
+
+    fn wrap(raw: &'a mut abi::events::ReportEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ReportEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ReportEvent {
+        self.raw
+    }
+
+    ///  `report_kind::LAG` or `report_kind::PROFILE` (`soulshale.server`).
+    pub fn kind(&self) -> u32 {
+        self.raw.kind
+    }
+
+    ///  The number of the measurement: what `server.start_lag` wrote, and `number` in the
+    ///  JSON of `server.report`.
+    pub fn number(&self) -> u64 {
+        self.raw.number
+    }
+}
+
+///  `RESOURCES_RELOAD_FINISH`. Since 1.104.
+///
+/// The record of [`ResourcesReloadFinish`](super::super::ResourcesReloadFinish).
+#[derive(Debug)]
+pub struct ReloadFinishEvent<'a> {
+    raw: &'a mut abi::events::ReloadFinishEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for ReloadFinishEvent<'a> {
+    type Raw = abi::events::ReloadFinishEvent;
+
+    fn wrap(raw: &'a mut abi::events::ReloadFinishEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ReloadFinishEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ReloadFinishEvent {
+        self.raw
+    }
+
+    ///  One of `reload_cause`.
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
+
+    ///  1 when the reload failed: the data and the selection of the last reload that
+    ///  worked stay. 0 when the new data is in use.
+    pub fn failed(&self) -> u32 {
+        self.raw.failed
+    }
+
+    ///  The number of the reload: what `data.reload_packs` wrote.
+    pub fn number(&self) -> u64 {
+        self.raw.number
+    }
+
+    ///  What was left out and, when the reload `failed`, what it failed for
+    ///  (`pack_effect::FAILS_RELOAD` of `soulshale.data`). At most 1,000, those it failed
+    ///  for first; the last one then says how many more there are. The records are `size`
+    ///  bytes apart.
+    pub fn problems(&self) -> Vec<crate::PackProblem> {
+        self.lent.pack_problems(self.raw.problems)
+    }
+}
+
+///  `ECONOMY_PAYMENTS_SAVED`. Since 1.106.
+///
+/// The record of [`EconomyPaymentsSaved`](super::super::EconomyPaymentsSaved).
+#[derive(Debug)]
+pub struct PaymentsSavedEvent<'a> {
+    raw: &'a mut abi::events::PaymentsSavedEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for PaymentsSavedEvent<'a> {
+    type Raw = abi::events::PaymentsSavedEvent;
+
+    fn wrap(raw: &'a mut abi::events::PaymentsSavedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PaymentsSavedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PaymentsSavedEvent {
+        self.raw
+    }
+
+    ///  The id of the plugin whose economy keeps the payments. Compare it too: another
+    ///  economy may have a payment with the same number.
+    pub fn economy(&self) -> &'a str {
+        self.lent.str(self.raw.economy)
+    }
+
+    ///  The numbers of the payments, each once.
+    pub fn payments(&self) -> &'a [abi::Uuid] {
+        self.lent.items(self.raw.payments)
     }
 }

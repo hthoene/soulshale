@@ -36,6 +36,8 @@ pub struct Victim<'a> {
     pub kind: &'a str,
     /// The damage type.
     pub damage_type: &'a str,
+    /// What the type does not tell ([`damage_origin`](soulshale_abi::events::damage_origin)).
+    pub origin: u32,
     /// The entity responsible.
     pub killer: Option<u128>,
 }
@@ -53,10 +55,11 @@ pub struct PlayerDeath {
     pub keep_inventory: bool,
     /// What becomes of its level ([`level_fate`](soulshale_abi::events::level_fate)).
     pub level_fate: u32,
-    /// The drops as an SNBT list; what the plugins set in their place, else `None` afterwards.
-    pub drops: Option<String>,
-    /// What drops as an SNBT list when a plugin takes back that the player keeps its inventory.
-    pub kept: String,
+    /// The drops, whose handles the server owns; what the plugins set in their place, else `None`
+    /// afterwards. The server releases both.
+    pub drops: Option<Vec<abi::ItemStack>>,
+    /// What drops when a plugin takes back that the player keeps its inventory.
+    pub kept: Vec<abi::ItemStack>,
     /// The experience that drops.
     pub experience: i32,
     /// The level after the respawn.
@@ -76,8 +79,9 @@ pub struct PlayerDeath {
 pub struct EntityDying {
     /// It lives on.
     pub cancelled: bool,
-    /// The drops as an SNBT list; what the plugins set in their place, else `None` afterwards.
-    pub drops: Option<String>,
+    /// The drops, whose handles the server owns; what the plugins set in their place, else `None`
+    /// afterwards. The server releases both.
+    pub drops: Option<Vec<abi::ItemStack>>,
     /// The experience that drops.
     pub experience: i32,
     /// The sound.
@@ -124,7 +128,7 @@ impl PluginHost {
             access,
             false,
             &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                let (world, stacks) = (conv.world(victim.world), conv.items(&drops));
+                let (world, stacks) = (conv.world(victim.world), Conv::items(&drops));
                 let items = conv.items_slot();
                 let mut keeps = d.keep_inventory;
                 // Whether a handler set the drops, and one after it that nothing drops.
@@ -157,6 +161,7 @@ impl PluginHost {
                         full_message: abi::Str::new(full),
                         screen_message_out: screen.out(),
                         screen_message: abi::Str::EMPTY,
+                        origin: victim.origin,
                     },
                     later | r,
                     _ | {
@@ -174,7 +179,7 @@ impl PluginHost {
                             kept = true;
                         } else if keeps && !keep && (!set || kept) {
                             r.drops = if d.keep_inventory {
-                                conv.kept_items(&d.kept)
+                                Items::new(&d.kept)
                             } else {
                                 Items::new(&stacks)
                             };
@@ -218,7 +223,7 @@ impl PluginHost {
             access,
             false,
             &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                let (world, stacks) = (conv.world(victim.world), conv.items(&drops));
+                let (world, stacks) = (conv.world(victim.world), Conv::items(&drops));
                 let items = conv.items_slot();
                 let r = record!(
                     h,
@@ -239,6 +244,7 @@ impl PluginHost {
                         sound_pitch: d.sound.pitch,
                         play_sound: u32::from(d.sound.plays),
                         revive_health: d.revive_health,
+                        origin: victim.origin,
                     },
                     later | r,
                     _ | {
@@ -249,7 +255,7 @@ impl PluginHost {
                 d.revive_health = r.revive_health;
                 let heard = (r.sound_volume, r.sound_pitch);
                 d.sound.read(r.sound, r.sound_source, heard, r.play_sound);
-                d.drops = items.take().or(d.drops.take());
+                d.drops = items.take();
             },
         );
         *dying = d;

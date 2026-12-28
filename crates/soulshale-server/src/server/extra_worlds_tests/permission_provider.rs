@@ -70,7 +70,8 @@ fn announced_permissions_reach_each_player_once() {
     let manifest = "id = \"ranks\"\nname = \"ranks\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"ranks\"\n";
     host.load_linked(manifest, entry).expect("the plugin loads");
     // Loaded while the server runs, it waits to be turned on: a reload starts it.
-    host.reload_linked("ranks", entry).expect("the plugin runs");
+    host.reload_linked("ranks", entry, &mut lent::LentWorlds::new(&mut server))
+        .expect("the plugin runs");
     // The SDK's hook logs panics in the plugin's name: this test's own would not be seen.
     drop(std::panic::take_hook());
     let sinks: Vec<Arc<Trees>> = std::iter::repeat_with(Arc::default).take(PLAYERS).collect();

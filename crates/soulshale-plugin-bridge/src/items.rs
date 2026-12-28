@@ -169,6 +169,18 @@ impl Stacks {
         self.with(handle, |stack| stack.clone())
     }
 
+    /// How many handles are in use.
+    pub fn held(&self) -> usize {
+        let held = |i| {
+            self.shard(i)
+                .slots
+                .iter()
+                .filter(|s| s.stack.is_some())
+                .count()
+        };
+        (0..SHARDS).map(held).sum()
+    }
+
     /// Frees a handle.
     pub fn release(&self, handle: Handle) -> Result<()> {
         self.take(handle).map(drop)
@@ -192,6 +204,64 @@ impl Stacks {
                 Ok(stack)
             }
             None => Err(Error::not_found("unknown or released item stack")),
+        }
+    }
+
+    /// The stacks the plugins put in place of an event's, whose handles are freed: at most a
+    /// stored stack's count and only components the item does not have by itself.
+    pub fn take_new(&self, handles: Vec<Handle>) -> Vec<ItemStack> {
+        let take = |handle| {
+            let mut stack = self.take(handle).ok()?;
+            stack.count = stack.count.min(soulshale_game::menu::CONTAINER_MAX);
+            stack.normalize();
+            Some(stack)
+        };
+        handles.into_iter().filter_map(take).collect()
+    }
+}
+
+/// The handles of stacks the server lends to handlers; they end with this.
+#[derive(Debug)]
+pub struct Lent<'a> {
+    stacks: &'a Stacks,
+    handles: LentHandles,
+}
+
+/// One stack, by far the most, needs no memory of its own.
+#[derive(Debug)]
+enum LentHandles {
+    One([Handle; 1]),
+    List(Vec<Handle>),
+}
+
+impl<'a> Lent<'a> {
+    /// Handles of copies of `items`; the empty stack where no handle is free.
+    pub fn new(stacks: &'a Stacks, items: &[ItemStack]) -> Lent<'a> {
+        let lend = |stack: &ItemStack| stacks.insert(stack.clone()).unwrap_or(item_stack::EMPTY);
+        let handles = match items {
+            [one] => LentHandles::One([lend(one)]),
+            _ => LentHandles::List(items.iter().map(lend).collect()),
+        };
+        Lent { stacks, handles }
+    }
+}
+
+impl std::ops::Deref for Lent<'_> {
+    type Target = [Handle];
+
+    fn deref(&self) -> &[Handle] {
+        match &self.handles {
+            LentHandles::One(one) => one,
+            LentHandles::List(list) => list,
+        }
+    }
+}
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        for &handle in &**self {
+            // A handler may have released it.
+            let _ = self.stacks.release(handle);
         }
     }
 }
@@ -594,8 +664,15 @@ impl ItemsGlobal for Services {
                 i64::from(d.subsec_nanos()) ^ i64::try_from(d.as_secs()).unwrap_or(0)
             });
         let mut random = soulshale_base::random::LegacyRandom::new(seed);
-        let change =
-            soulshale_game::durability::change(game_data, &item, amount, infinite, &mut random);
+        // The call names no world: conditions on one do not hold.
+        let change = soulshale_game::durability::change(
+            game_data,
+            &item,
+            amount,
+            infinite,
+            &soulshale_game::enchant::NoWorld,
+            &mut random,
+        );
         if change != 0 {
             let damage = soulshale_game::item::damage(&item).saturating_add(change);
             soulshale_game::durability::apply(&mut item, damage);
@@ -631,7 +708,7 @@ impl ItemsGlobal for Services {
                     new.set(*t, v.clone());
                 }
             }
-            s.patch = (!new.is_empty()).then(|| Box::new(new));
+            s.patch = (!new.is_empty()).then(|| std::sync::Arc::new(new));
             s.normalize();
             Ok(())
         })?
@@ -643,7 +720,7 @@ impl ItemsGlobal for Services {
             if s.is_empty() {
                 return Err(Error::invalid("the empty stack has no components"));
             }
-            if let Some(p) = s.patch.as_deref_mut() {
+            if let Some(p) = s.patch.as_mut().map(std::sync::Arc::make_mut) {
                 p.unset(type_id);
                 p.removed.retain(|&t| t != type_id);
                 if p.is_empty() {

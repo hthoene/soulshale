@@ -196,7 +196,7 @@ extern "C" fn entry() -> *const soulshale_plugin::abi::PluginInfo {
 
 /// How the player uses the item.
 #[derive(Clone, Copy)]
-enum Use {
+pub(super) enum Use {
     /// A click into the air.
     Air,
     /// A click into the air with water below the feet, which a bucket looks for itself.
@@ -216,7 +216,7 @@ type Left = ([(&'static str, i32); 1], i32, u32, usize);
 const NONE: (&str, i32) = ("minecraft:air", 0);
 const DIRT: (&str, i32) = ("minecraft:dirt", 3);
 
-fn use_item(server: &mut Server, inbound: &InboundSender, how: Use) {
+pub(super) fn use_item(server: &mut Server, inbound: &InboundSender, how: Use) {
     let floor = on(server, WorldId(0), |w| {
         let id = w.entities().player_by_uuid(PLAYER).unwrap();
         w.entities().store.get(id).unwrap().pos()
@@ -297,7 +297,7 @@ fn joined(test: &str) -> (std::path::PathBuf, Server, InboundSender) {
 }
 
 /// The player who joined stands where the server put it.
-fn arrives(server: &mut Server, inbound: &InboundSender) {
+pub(super) fn arrives(server: &mut Server, inbound: &InboundSender) {
     let (id, to) = on(server, WorldId(0), |w| {
         let id = w.entities().player_by_uuid(PLAYER).unwrap();
         let player = w.entities().player(id).unwrap();

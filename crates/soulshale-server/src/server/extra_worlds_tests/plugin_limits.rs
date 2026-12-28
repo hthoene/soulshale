@@ -22,6 +22,9 @@ use soulshale_protocol::{Inbound, InboundSender};
 
 use super::*;
 
+#[path = "plugin_switching.rs"]
+mod plugin_switching;
+
 /// How often the command of the plugin that runs others ran.
 static MANAGED: AtomicU32 = AtomicU32::new(0);
 
@@ -180,7 +183,10 @@ fn a_sandboxed_plugin_leaves_nothing_behind_that_may_do_more() {
 static MANAGER: ManagerTable = ManagerTable {
     size: size_of::<ManagerTable>(),
     run: take_request,
+    plugins: no_plugins,
 };
+
+extern "C" fn no_plugins(_: *mut std::ffi::c_void, _: soulshale_plugin_host::PushManaged) {}
 
 extern "C" fn take_request(_: *const ManagerRequest) -> soulshale_abi::Status {
     status::OK

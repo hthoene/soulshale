@@ -2,21 +2,28 @@
 //! start (`configurePackRepository`), the repository and what a reload needs to load and swap
 //! them in. The reload itself (`reloadResources`) is the server's.
 
+use soulshale_abi::data::pack_effect;
 use soulshale_plugin_host::lockcheck::{CheckedMutex, CheckedMutexGuard};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, mpsc};
 
 use soulshale_datapack::repository::{self, DataPackConfig, Pack, PackRepository};
 use soulshale_datapack::{LoadedPacks, OpenedPack};
 use soulshale_storage::level_dat::LevelData;
 
+use crate::pack_problems::{Opened, PackProblem};
 use crate::systems::RegistryTags as TagMap;
 use soulshale_server_state::parts::WorldState;
 
 fn lock<T>(m: &CheckedMutex<T>) -> CheckedMutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// The most reloads that have not ended when a plugin starts another one: each waits on a thread of
+/// its own. Commands may start more, as in Vanilla.
+const MAX_RELOADS: usize = 4;
 
 /// The pack repository and what reloads need.
 #[derive(Debug)]
@@ -28,17 +35,152 @@ pub struct DataPacks {
     cache: PathBuf,
     /// What was loaded at start; reloads keep its registries. `None` without the Vanilla pack.
     loaded: Option<Arc<LoadedPacks>>,
-    /// Lets one reload load at a time, so they are applied in order.
+    /// Held while a reload or a rebuild of the plugin recipes loads.
     reloading: CheckedMutex<()>,
-    /// Counts reloads, so a failed one restores the selection only if no other followed.
-    generation: AtomicU64,
+    /// Disconnected when the last reload that was started has ended ([`DataPacks::spawn`]).
+    last_reload: CheckedMutex<Option<mpsc::Receiver<()>>>,
+    reloads: CheckedMutex<Reloads>,
     /// Counts the reloads applied: the loaded packs changed (session recordings start anew).
     applied: AtomicU64,
     /// Reloads load on the calling thread (the parity harness, whose ticks must not depend on
     /// how fast a worker loads); they are still applied at the next global pre-phase.
     synchronous: bool,
+    /// Whether a check of data packs runs ([`DataPacks::start_check`]).
+    checking: Arc<AtomicBool>,
     /// The recipes plugins added (`soulshale.recipes`), loaded with the packs' recipes.
     pub plugin_recipes: crate::plugin_recipes::PluginRecipes,
+}
+
+/// A selection of packs and `level.dat`'s `DataPacks` for it.
+#[derive(Clone, Debug)]
+struct Selection {
+    ids: Vec<String>,
+    config: DataPackConfig,
+}
+
+/// How far the reloads are.
+#[derive(Debug)]
+struct Reloads {
+    /// The number of the last reload that was started, so a failed one restores the selection
+    /// only if no other followed.
+    generation: u64,
+    /// The selection that was loaded last, at the start or by a reload: what a failed reload
+    /// falls back to.
+    loaded: Selection,
+    /// Shared with each [`Reload`] that has not ended.
+    running: Arc<()>,
+    /// The selection in the repository: that of the last reload that was started, or of the one
+    /// a failed reload fell back to. `level.dat` gets it once it is loaded.
+    current: Selection,
+    /// The pack folders in use, then those of each reload that is loaded but not applied yet.
+    roots: VecDeque<Vec<PathBuf>>,
+}
+
+/// A started reload ([`DataPacks::begin`]).
+#[derive(Clone, Debug)]
+pub struct Reload {
+    generation: u64,
+    selection: Selection,
+    /// What the folder has that cannot be used.
+    pub unusable: Vec<PackProblem>,
+    _running: Arc<()>,
+}
+
+impl Reload {
+    /// Its number, which no other reload of this run has.
+    pub fn number(&self) -> u64 {
+        self.generation
+    }
+}
+
+/// A plugin's change of the selected packs. All take the new packs too, as `/reload` does.
+#[derive(Clone, Copy, Debug)]
+pub enum PackChange<'a> {
+    /// The selected packs.
+    Reload,
+    /// And this one.
+    Enable(&'a str),
+    /// Without this one.
+    Disable(&'a str),
+}
+
+/// Why a [`PackChange`] is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// No such pack.
+    Unknown,
+    /// It is there but cannot be used, with the reason.
+    Unusable(String),
+    /// It needs these features, which the world lacks.
+    Features(String),
+    /// Feature packs cannot be disabled.
+    FeaturePack,
+    /// [`MAX_RELOADS`] reloads have not ended.
+    TooMany,
+}
+
+/// `ReloadCommand.discoverNewPacks`: the selected packs of `repo` and every new one that is not
+/// `disabled`.
+pub fn with_new_packs(repo: &PackRepository, disabled: &[String]) -> Vec<String> {
+    let mut selected = repo.selected().to_vec();
+    for pack in repo.available() {
+        if !disabled.contains(&pack.id) && !selected.contains(&pack.id) {
+            selected.push(pack.id.clone());
+        }
+    }
+    selected
+}
+
+/// The packs `change` selects from `repo`, in load order; `features` are the world's.
+///
+/// # Errors
+/// When the pack it names cannot be enabled or disabled.
+pub fn choose(
+    repo: &PackRepository,
+    disabled: &[String],
+    features: &[String],
+    change: PackChange<'_>,
+) -> Result<Vec<String>, Refused> {
+    let find = |id: &str| {
+        repo.get(id).ok_or_else(|| match repo.unusable().get(id) {
+            Some(reason) => Refused::Unusable(reason.clone()),
+            None => Refused::Unknown,
+        })
+    };
+    let mut selected = with_new_packs(repo, disabled);
+    match change {
+        PackChange::Reload => {}
+        PackChange::Enable(id) => {
+            let pack = find(id)?;
+            if !repository::features_allowed(&pack.features, features) {
+                let missing = repository::missing_features(features, &pack.features);
+                return Err(Refused::Features(missing));
+            }
+            if !selected.iter().any(|s| s == id) {
+                selected.insert(default_place(pack, &selected), id.to_owned());
+            }
+        }
+        PackChange::Disable(id) => {
+            if is_fixed(find(id)?) {
+                return Err(Refused::FeaturePack);
+            }
+            selected.retain(|s| s != id);
+        }
+    }
+    Ok(selected)
+}
+
+/// Whether `pack` is a feature pack, which stays selected.
+pub fn is_fixed(pack: &Pack) -> bool {
+    !pack.features.is_empty() && pack.source == repository::PackSource::Feature
+}
+
+/// `Pack.Position.insert`: where a pack that is enabled goes in `selected`.
+pub fn default_place(pack: &Pack, selected: &[String]) -> usize {
+    match pack.position {
+        repository::Position::Top => selected.len(),
+        repository::Position::Bottom => 0,
+    }
 }
 
 /// The packs selected at start.
@@ -103,7 +245,18 @@ pub fn select(
         repository::configure(&mut repo, &config, &features, init)
     };
     let cache = cache.join("datapacks");
-    let opened = open(&repo.packs(repo.selected()), &cache);
+    let opened = open(&repo.packs(repo.selected()), &cache).packs;
+    let selection = Selection {
+        ids: repo.selected().to_vec(),
+        config: config.clone(),
+    };
+    let reloads = Reloads {
+        generation: 0,
+        loaded: selection.clone(),
+        running: Arc::new(()),
+        current: selection,
+        roots: VecDeque::from([layers(&opened)]),
+    };
     Selected {
         packs: DataPacks {
             repository: CheckedMutex::new("packs.repository", repo),
@@ -111,9 +264,11 @@ pub fn select(
             cache,
             loaded: None,
             reloading: CheckedMutex::new("packs.reloading", ()),
-            generation: AtomicU64::new(0),
+            last_reload: CheckedMutex::new("packs.last_reload", None),
+            reloads: CheckedMutex::new("packs.reloads", reloads),
             applied: AtomicU64::new(0),
             synchronous: false,
+            checking: Arc::default(),
             plugin_recipes: crate::plugin_recipes::PluginRecipes::default(),
         },
         config,
@@ -121,18 +276,31 @@ pub fn select(
     }
 }
 
-/// Opens `packs`; a pack that cannot be opened is left out (logged).
-fn open(packs: &[Pack], cache: &Path) -> Vec<OpenedPack> {
-    packs
-        .iter()
-        .filter_map(|pack| match pack.open(cache) {
-            Ok(opened) => Some(opened),
+/// Opens `packs`; a pack that cannot be opened is left out (logged). Zip packs are extracted into
+/// `cache`.
+pub fn open(packs: &[Pack], cache: &Path) -> Opened {
+    let mut opened = Opened::default();
+    for pack in packs {
+        match pack.open(cache) {
+            Ok(files) => {
+                opened.packs.push(files);
+                opened.ids.push(pack.id.clone());
+            }
             Err(e) => {
                 log::error!("Failed to open data pack {}: {e}", pack.id);
-                None
+                opened.unopened.push(PackProblem {
+                    pack: pack.id.clone(),
+                    ..PackProblem::new(pack_effect::LEFT_OUT, e.reason())
+                });
             }
-        })
-        .collect()
+        }
+    }
+    opened
+}
+
+/// The folders of `opened`, in load order.
+pub fn layers(opened: &[OpenedPack]) -> Vec<PathBuf> {
+    opened.iter().flat_map(|p| p.layers.clone()).collect()
 }
 
 /// The tags of all registries of `packs` (`GameSystems::set_tags`), shared with `packs`.
@@ -144,6 +312,9 @@ impl DataPacks {
     /// The packs as loaded at start; `synchronous` reloads load on the calling thread.
     #[must_use]
     pub fn with_loaded(self, loaded: Option<Arc<LoadedPacks>>, synchronous: bool) -> DataPacks {
+        self.remove_outdated(&[]);
+        // What a check left that the server's end cut off.
+        let _ = soulshale_platform::fs::remove_dir_all(self.check_folder());
         DataPacks {
             loaded,
             synchronous,
@@ -151,7 +322,8 @@ impl DataPacks {
         }
     }
 
-    /// Held while a reload or a rebuild of the plugin recipes loads, so they apply in order.
+    /// Held while a reload or a rebuild of the plugin recipes loads, so they are applied in
+    /// the order they loaded in.
     pub fn serial(&self) -> CheckedMutexGuard<'_, ()> {
         lock(&self.reloading)
     }
@@ -161,16 +333,13 @@ impl DataPacks {
         self.synchronous
     }
 
-    /// The folders of the selected packs, in load order.
+    /// The folders of the packs that were loaded last, in load order.
     pub fn roots(&self) -> Vec<PathBuf> {
-        let packs = {
-            let repo = self.repository();
-            repo.packs(repo.selected())
-        };
-        open(&packs, &self.cache)
-            .into_iter()
-            .flat_map(|p| p.layers)
-            .collect()
+        lock(&self.reloads)
+            .roots
+            .back()
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// How many reloads were applied since the start.
@@ -201,37 +370,162 @@ impl DataPacks {
         lock(&self.repository)
     }
 
-    /// Sets the selection and `level.dat`'s `DataPacks`; returns the previous selection.
-    pub fn select(&self, world: &WorldState, ids: &[String]) -> Vec<String> {
-        let (previous, config) = {
-            let mut repo = self.repository();
-            let previous = repo.selected().to_vec();
-            repo.set_selected(ids);
-            (previous, repo.config(true))
-        };
-        world.level.set_data_configuration(&config, None);
-        previous
+    /// Starts a reload of the packs `ids`: selects them and returns those that are there.
+    /// `level.dat` keeps the packs loaded last until these are loaded ([`DataPacks::loaded_by`]):
+    /// a server that ends before starts with packs that load.
+    pub fn begin(&self, ids: &[String]) -> (Reload, Vec<Pack>) {
+        let mut reloads = lock(&self.reloads);
+        start(&mut reloads, &mut self.repository(), ids)
+    }
+
+    /// [`DataPacks::begin`] of the packs a plugin's `change` selects, once the folder was looked
+    /// at again.
+    ///
+    /// # Errors
+    /// When the change is refused; no reload is started.
+    pub fn begin_change(&self, change: PackChange<'_>) -> Result<(Reload, Vec<Pack>), Refused> {
+        // Held from the choice on: the change of another thread does not get lost.
+        let mut reloads = lock(&self.reloads);
+        if Arc::strong_count(&reloads.running) > MAX_RELOADS {
+            return Err(Refused::TooMany);
+        }
+        let mut repo = self.repository();
+        repo.reload();
+        let disabled = &reloads.current.config.disabled;
+        let ids = choose(&repo, disabled, &self.features, change)?;
+        Ok(start(&mut reloads, &mut repo, &ids))
+    }
+
+    /// The disabled packs of the selection in the repository.
+    pub fn disabled(&self) -> Vec<String> {
+        lock(&self.reloads).current.config.disabled.clone()
+    }
+
+    /// `reload` loaded the pack folders `roots` and is about to be applied: later reloads that
+    /// fail fall back to it, and `level.dat` gets its `DataPacks`. Called in the order the reloads
+    /// are applied in.
+    pub fn loaded_by(&self, world: &WorldState, reload: &Reload, roots: Vec<PathBuf>) {
+        let mut reloads = lock(&self.reloads);
+        reloads.loaded = reload.selection.clone();
+        reloads.roots.push_back(roots);
+        world
+            .level
+            .set_data_configuration(&reloads.loaded.config, None);
+    }
+
+    /// `reload` failed: sets the selection to the one loaded last, unless another reload
+    /// followed.
+    pub fn failed(&self, reload: &Reload) {
+        let mut reloads = lock(&self.reloads);
+        if reloads.generation != reload.generation {
+            return;
+        }
+        self.repository().set_selected(&reloads.loaded.ids);
+        reloads.current = reloads.loaded.clone();
+    }
+
+    /// Where the zip packs of a check are extracted: apart from those in use, which a second
+    /// version of the same file must not replace. Servers may share the cache.
+    fn check_folder(&self) -> PathBuf {
+        use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+        let mut hasher = DefaultHasher::new();
+        self.repository().folder().hash(&mut hasher);
+        let name = format!("datapacks-check-{:016x}", hasher.finish());
+        self.cache.with_file_name(name)
+    }
+
+    /// Starts a check of data packs; `None` while another one runs.
+    pub fn start_check(&self) -> Option<PackCheck> {
+        if self.checking.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        Some(PackCheck {
+            checking: Arc::clone(&self.checking),
+            folder: self.check_folder(),
+        })
+    }
+
+    /// Removes the older extractions of the zip packs in use and of those with a folder in
+    /// `opened`; what is in use or about to be applied stays. Only while nothing loads
+    /// ([`DataPacks::serial`]).
+    pub fn remove_outdated(&self, opened: &[PathBuf]) {
+        let keep: Vec<PathBuf> = lock(&self.reloads)
+            .roots
+            .iter()
+            .flatten()
+            .cloned()
+            .collect();
+        repository::remove_outdated(&self.cache, opened, &keep);
+    }
+
+    /// Runs `work` of a reload on a thread of its own once the reload started before it has
+    /// ended: they load and are applied in the order they were started in.
+    ///
+    /// # Errors
+    /// When the thread cannot be started.
+    pub fn spawn(&self, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+        let (running, ended) = mpsc::channel();
+        let previous = lock(&self.last_reload).replace(ended);
+        soulshale_platform::thread::named("Reload".to_owned()).spawn(move || {
+            // Dropped at the end, also by a panic.
+            let _running: mpsc::Sender<()> = running;
+            if let Some(previous) = previous {
+                let _ = previous.recv();
+            }
+            work();
+        })?;
+        Ok(())
     }
 
     /// Opens `packs` with this repository's zip cache.
-    pub fn open(&self, packs: &[Pack]) -> Vec<OpenedPack> {
+    pub fn open(&self, packs: &[Pack]) -> Opened {
         open(packs, &self.cache)
     }
 
-    /// Starts a reload: its generation number.
-    pub fn next_generation(&self) -> u64 {
-        self.generation
-            .fetch_add(1, Ordering::AcqRel)
-            .wrapping_add(1)
-    }
-
-    /// Whether no reload started after the one of `generation`.
-    pub fn is_latest(&self, generation: u64) -> bool {
-        self.generation.load(Ordering::Acquire) == generation
-    }
-
-    /// Counts a reload as applied.
+    /// Counts a reload as applied: its pack folders are the ones in use.
     pub fn mark_applied(&self) {
+        lock(&self.reloads).roots.pop_front();
         self.applied.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// Selects `ids` in `repo` for a new reload.
+fn start(reloads: &mut Reloads, repo: &mut PackRepository, ids: &[String]) -> (Reload, Vec<Pack>) {
+    reloads.generation = reloads.generation.wrapping_add(1);
+    repo.set_selected(ids);
+    reloads.current = Selection {
+        ids: repo.selected().to_vec(),
+        config: repo.config(true),
+    };
+    let unusable = repo.unusable().iter();
+    let reload = Reload {
+        generation: reloads.generation,
+        selection: reloads.current.clone(),
+        unusable: unusable
+            .map(|(id, reason)| PackProblem::of_pack(pack_effect::LEFT_OUT, id, reason))
+            .collect(),
+        _running: Arc::clone(&reloads.running),
+    };
+    (reload, repo.packs(repo.selected()))
+}
+
+/// A running check of data packs ([`DataPacks::start_check`]).
+#[derive(Debug)]
+pub struct PackCheck {
+    checking: Arc<AtomicBool>,
+    folder: PathBuf,
+}
+
+impl PackCheck {
+    /// Opens `packs` with a zip cache of its own, which goes with the check.
+    pub fn open(&self, packs: &[Pack]) -> Opened {
+        open(packs, &self.folder)
+    }
+}
+
+impl Drop for PackCheck {
+    fn drop(&mut self) {
+        let _ = soulshale_platform::fs::remove_dir_all(&self.folder);
+        self.checking.store(false, Ordering::Release);
     }
 }

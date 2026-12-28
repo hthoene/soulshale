@@ -8,14 +8,13 @@ use soulshale_net::handover::{self, Package};
 use soulshale_protocol::text::{Component, style};
 
 /// Replaces this process with `program`, after moving `<program>.new` over it if that one
-/// runs (keeping the previous one as `<program>.old`). Returns only if starting it failed or, with
+/// runs, with the arguments `args` (keeping the previous one as `<program>.old`). Returns only if starting it failed or, with
 /// `true`, if a stop signal came meanwhile; the players got a message then.
-pub fn exec(package: Package, program: Option<&Path>) -> bool {
+pub fn exec(package: Package, program: Option<&Path>, args: &[OsString]) -> bool {
     let Some(program) = program else {
         log::error!("Cannot keep the players: the server program's path is unknown");
         return false;
     };
-    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if !update(program) {
         // The new program cannot read the package: the players join again, the server
         // restarts in this process all the same.
@@ -25,7 +24,7 @@ pub fn exec(package: Package, program: Option<&Path>) -> bool {
         }
         log::info!("Starting {} without the players", program.display());
         log::logger().flush();
-        let err = exec_plain(program, &args);
+        let err = exec_plain(program, args);
         #[cfg(unix)]
         crate::stop_signal::release();
         log::error!("Cannot start {}: {err}", program.display());
@@ -44,7 +43,7 @@ pub fn exec(package: Package, program: Option<&Path>) -> bool {
         package.players()
     );
     log::logger().flush();
-    let err = package.exec(program, &args);
+    let err = package.exec(program, args);
     #[cfg(unix)]
     crate::stop_signal::release();
     log::error!(

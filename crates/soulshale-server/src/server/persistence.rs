@@ -11,11 +11,20 @@ use soulshale_plugin_host::api::{Error, Result as ApiResult};
 
 use super::super::world_thread::WorldThread;
 use super::{LentWorlds, WorldId, Worlds};
+use crate::server::save::Taken;
 use crate::server::{Route, Routes};
 use crate::world::ServerWorld;
 
 mod leaving;
 pub(in crate::server) use leaving::Unloads;
+
+/// How a joint cut ended.
+#[derive(Clone, Copy)]
+pub(crate) struct CutEnd {
+    pub(crate) on_disk: bool,
+    /// It is on the disk with everything: a cut goes on without what cannot be saved.
+    pub(crate) whole: bool,
+}
 
 fn denied(why: &'static str) -> Error {
     Error::new(status::DENIED, why)
@@ -59,8 +68,12 @@ impl Drop for Closing {
     }
 }
 
-/// How many waiting commands one save point runs itself: each may send the next one.
+/// How many commands [`LentWorlds::run_held_commands`] runs beside those that wait: each may send
+/// the next one.
 const MAX_COMMANDS: usize = 1000;
+
+/// How many commands it runs for each one that waits: a line may read in other worlds first.
+const PER_COMMAND: usize = 16;
 
 /// Why no world can be saved now: an item on its way would be in none of them.
 const NO_JOINT_SAVE: &str = "the worlds cannot be saved together now: players or entities are \
@@ -69,27 +82,45 @@ const NO_JOINT_SAVE: &str = "the worlds cannot be saved together now: players or
 impl LentWorlds<'_> {
     /// Unloads the entities of the hidden chunks of `ids` before the first of these worlds is
     /// captured ([`soulshale_game::level::Level::unload_hidden`]): every world answers the
-    /// listeners' calls meanwhile.
+    /// listeners' calls meanwhile. A cut that waits no longer for chunks that are still loading
+    /// ([`ServerWorld::awaits_entities`]) stores what moved into them here too.
     fn unload_hidden(&mut self, ids: impl IntoIterator<Item = WorldId>) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }
+        let journal = self.global.world.level.writer().journal();
+        let overdue = journal.is_some_and(|j| j.overdue());
         for id in ids {
-            self.visit_world(id.index(), |w| w.level_mut().unload_hidden());
+            self.visit_world(id.index(), |w| {
+                w.level_mut().unload_hidden();
+                if overdue {
+                    w.level_mut().store_waiting_entities();
+                }
+            });
         }
     }
 
     /// Runs the commands that wait for their turn in another world, in their order: a save point
     /// that cannot wait for them has what they change too, like what their callers changed.
-    fn run_held_commands(&mut self) {
+    /// So do the data pack functions, which come after the commands of the players' input. What
+    /// handlers of a command's events changed in its world is there before the next one.
+    pub(in crate::server) fn run_held_commands(&mut self) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
         }
-        for _ in 0..MAX_COMMANDS {
-            let Some((world, command)) = self.global.held_commands.take_first() else {
+        let global = Arc::clone(&self.global);
+        let waiting = global.held_commands.count();
+        for _ in 0..waiting
+            .saturating_mul(PER_COMMAND)
+            .saturating_add(MAX_COMMANDS)
+        {
+            let Some((world, command)) = global.held_commands.take_first() else {
                 return;
             };
-            self.visit_world(world.index(), command);
+            self.visit_world(world.index(), |w| {
+                command(w);
+                w.apply_waiting_writes(&global);
+            });
         }
     }
 
@@ -177,6 +208,19 @@ impl LentWorlds<'_> {
         (begun, ready)
     }
 
+    /// Queues the saved data of the server and of every world as it is at the cut: scores and
+    /// command storage must not be older than the chunks and players they belong to.
+    pub(crate) fn save_all_data(&mut self) {
+        let global = Arc::clone(&self.global);
+        global.systems.game.save(&global.world.level);
+        global.world.level.save();
+        for id in self.server.loaded_worlds() {
+            if let Some(world) = self.world(id.index()) {
+                world.save_data();
+            }
+        }
+    }
+
     /// Hands the cut of [`LentWorlds::begin_group`] to the writer, which publishes it once its
     /// records are encoded and tells `done`. Until then the fence keeps later records out of it.
     /// `first`: a dimension whose files come first, and who is told once they are written.
@@ -184,16 +228,25 @@ impl LentWorlds<'_> {
         &mut self,
         begun: &[WorldId],
         first: Option<soulshale_storage::journal::First>,
-        done: impl FnOnce(bool) + Send + 'static,
+        done: impl FnOnce(CutEnd) + Send + 'static,
     ) {
         let fence = Arc::clone(&self.server.factory.save_fence);
         fence.hold();
         let drained = Arc::clone(&fence);
-        self.global.world.level.writer().publish_when(
+        let writer = self.global.world.level.writer();
+        let health = writer.health().clone();
+        let taken = Taken::now(&self.global, begun);
+        writer.publish_when(
             move || drained.drained(),
             move || fence.release(),
             first,
-            done,
+            move |encoded, on_disk| {
+                let whole = on_disk && encoded && health.unwritten() == 0;
+                if whole {
+                    taken.is_saved();
+                }
+                done(CutEnd { on_disk, whole });
+            },
         );
         self.finish_group(begun);
     }
@@ -232,8 +285,8 @@ impl LentWorlds<'_> {
                 let _ = told.send(ok);
             }),
         });
-        self.publish_group(&begun, first, move |ok| {
-            let _ = send.send(ok);
+        self.publish_group(&begun, first, move |end| {
+            let _ = send.send(end.on_disk);
         });
         self.wait_for_fence();
         if wait.recv() == Ok(true) {
@@ -252,7 +305,8 @@ impl LentWorlds<'_> {
         }
     }
 
-    /// Waits until the previous cut's records are taken (see [`LentWorlds::begin_group`]).
+    /// Waits until the previous cut's records are taken (see [`LentWorlds::begin_group`]) and has
+    /// the worlds take back what it could not save.
     pub(crate) fn wait_for_fence(&mut self) {
         for id in self.server.loaded_worlds() {
             if let Some(world) = self.world(id.index()) {
@@ -280,10 +334,13 @@ impl LentWorlds<'_> {
         let id = self.current(handle)?;
         let index = handle.index;
         let mut menus = self.server.remote_menus.iter();
-        let why = if self.global.world.dimensions.folder(id).is_none() {
+        let dims = &self.global.world.dimensions;
+        let why = if dims.folder(id).is_none() {
             "the default world's dimensions stay loaded"
-        } else if self.server.backup_running() {
+        } else if self.server.backup_holds_worlds() {
             "a backup is running"
+        } else if dims.is_copied(dims.name_or_overworld(id)) {
+            "it is being copied"
         } else if self.server.frame.operator.pregen.of(id).is_some() {
             "its chunks are being pregenerated"
         } else if menus.any(|m| m.home.index == index || m.target.index == index) {
@@ -305,6 +362,18 @@ impl LentWorlds<'_> {
             return Ok(id);
         };
         Err(denied(why))
+    }
+
+    /// Refuses what would wait for the file writer on this thread while a world is copied: the
+    /// writer first copies aside each file it changes.
+    pub(super) fn writer_is_free(&self) -> ApiResult<()> {
+        if self.global.world.dimensions.copies_worlds() {
+            return Err(denied(
+                "another world is being copied: unload it with a save and without waiting, or \
+                 try again after the copy",
+            ));
+        }
+        Ok(())
     }
 
     /// Whether the joint cut of [`LentWorlds::save_checked`] took everything of the closing world
@@ -403,6 +472,7 @@ impl LentWorlds<'_> {
         if flush && !unloading {
             self.check_joint()?;
         }
+        let taken = Taken::now(&global, &[id]);
         let world = self.world(id.index()).ok_or_else(not_loaded)?;
         let data_errors = world.data.writes.failures();
         let level_errors = level.level_writes.failures();
@@ -451,11 +521,15 @@ impl LentWorlds<'_> {
                 "not all of its changes could be saved; the log has the cause",
             ));
         }
+        if flush && level.writer().journal().is_none() {
+            taken.is_saved();
+        }
         Ok(())
     }
 
     pub(super) fn unload_checked(&mut self, handle: WorldHandle, save: bool) -> ApiResult<()> {
         let id = self.removable(handle)?;
+        self.writer_is_free()?;
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;
@@ -514,7 +588,8 @@ impl LentWorlds<'_> {
     }
 
     /// Takes the world `id` out of the server, with its thread, which ends without it. Nothing
-    /// refuses the unload any more, so the open chunk requests of plugins end here.
+    /// refuses the unload any more, so the plugins' tasks of entities leave the world and
+    /// their open chunk requests end here.
     fn take_out(&mut self, id: WorldId) -> ApiResult<(Box<ServerWorld>, Option<WorldThread>)> {
         let taken = match &mut self.server.worlds {
             Worlds::Sequential(worlds) => {
@@ -539,7 +614,7 @@ impl LentWorlds<'_> {
                 (world, slot.take())
             }
         };
-        self.global.plugin.plugins.end_world_requests(id.0.into());
+        self.global.plugin.plugins.release_world(id.0.into());
         Ok(taken)
     }
 

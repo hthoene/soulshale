@@ -16,11 +16,11 @@
 //! Soulshale.
 
 use soulshale_base::Vec3;
-use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_nbt::Tag;
 use soulshale_world::entity::EntityId;
 
 use crate::mob::Kind;
+use crate::mob_kind::default_max_air;
 use crate::state::Entities;
 
 /// Paper's saved key of [`PaperState::aware`].
@@ -70,17 +70,6 @@ impl Default for PaperState {
             friction: None,
             more: crate::plugin_state::more::PaperMore::default(),
         }
-    }
-}
-
-/// `getMaxAirSupply` of a type: dolphins 4800, axolotls 6000, all others 300.
-pub fn default_max_air(kind: EntityTypeId) -> i32 {
-    if kind == ids::DOLPHIN {
-        4800
-    } else if kind == ids::AXOLOTL {
-        6000
-    } else {
-        300
     }
 }
 

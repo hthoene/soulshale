@@ -50,7 +50,9 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use soulshale_base::scratch::ScratchPool;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::{ChunkLight, LightNibbles};
-use soulshale_chunk::slots::{LightEngine, LightEngineProvider, Neighbours, WorldInfo};
+use soulshale_chunk::slots::{
+    ChunkStatus, LightEngine, LightEngineProvider, LightFromBlocks, Neighbours, WorldInfo,
+};
 use soulshale_chunk::{Chunk, ProtoChunk};
 
 use crate::facts::LightFacts;
@@ -245,6 +247,10 @@ impl LightEngine for BfsLightEngine {
         }
     }
 
+    fn light_from_blocks(&self) -> Option<&dyn LightFromBlocks> {
+        Some(self)
+    }
+
     /// Light is a function of each state's emission, dampening and occlusion shape and of
     /// which sections are empty, so a change that keeps all of them keeps every light level.
     fn changes_light(&self, old: u16, new: u16) -> bool {
@@ -270,6 +276,23 @@ impl LightEngine for BfsLightEngine {
         area: &Neighbours<'_>,
     ) -> Vec<(ChunkPos, ChunkLight)> {
         self.update(changes, area, true)
+    }
+}
+
+impl LightFromBlocks for BfsLightEngine {
+    fn light_chunk(&self, center: ChunkPos, area: &Neighbours<'_>) -> Option<ChunkLight> {
+        // The blocks of a chunk before its light starts still change.
+        let started = |pos| {
+            area.get(pos)
+                .is_some_and(|c| c.status >= ChunkStatus::InitializeLight)
+        };
+        let mut known = area.part(|pos| pos.chessboard_distance(center) <= 2 && started(pos));
+        let known = Neighbours::new(&mut known);
+        // No light of the chunks further away reaches it.
+        let sources =
+            |chunk: &ProtoChunk| chunk.light_on && chunk.pos.chessboard_distance(center) <= 1;
+        let light = self.light_within(center, 0, false, &known, sources).pop();
+        light.map(|(_, light)| light)
     }
 }
 
@@ -322,7 +345,25 @@ impl BfsLightEngine {
         changed: bool,
         area: &mut Neighbours<'_>,
     ) {
+        for (pos, light) in self.light_within(center, radius, changed, area, |_| true) {
+            if let Some(chunk) = area.get_mut(pos) {
+                *chunk.chunk.light_mut() = light;
+            }
+        }
+    }
+
+    /// The light of the chunks within `radius` (at most 1) of `center` from the blocks of the
+    /// chunks within 2 and the light `sources` of those it says.
+    fn light_within(
+        &self,
+        center: ChunkPos,
+        radius: i32,
+        changed: bool,
+        area: &Neighbours<'_>,
+        sources: impl Fn(&ProtoChunk) -> bool,
+    ) -> Vec<(ChunkPos, ChunkLight)> {
         let origin = ChunkPos::new(center.x - 2, center.z - 2);
+        let sources = |i| area.get(grid_pos(origin, 5, i)).is_some_and(&sources);
         let result = {
             let mut chunks = [None; 25];
             for (i, slot) in chunks.iter_mut().enumerate() {
@@ -330,8 +371,8 @@ impl BfsLightEngine {
             }
             let buffers = self.buffers.take_or(GridBuffers::default);
             let mut grid = Grid::new(5, &chunks, buffers);
-            grid.fill_sky_sources(self.has_sky, changed, |_| true, |_| Kept::Fresh);
-            grid.seed_block_sources(|_| true);
+            grid.fill_sky_sources(self.has_sky, changed, sources, |_| Kept::Fresh);
+            grid.seed_block_sources(sources);
             grid.run();
             let store = grid.store.clone();
             let light = grid.light();
@@ -339,6 +380,7 @@ impl BfsLightEngine {
             (light, store)
         };
         let (result, store) = result;
+        let mut lit = Vec::new();
         for (i, light) in result.into_iter().enumerate() {
             let pos = grid_pos(origin, 5, i);
             if pos.chessboard_distance(center) > radius {
@@ -350,11 +392,11 @@ impl BfsLightEngine {
                     .filter_map(|p| area.get(p))
                     .map(|c| &c.chunk),
             );
-            let (Some(light), Some(chunk)) = (light, area.get_mut(pos)) else {
+            let (Some(light), Some(chunk)) = (light, area.get(pos)) else {
                 continue;
             };
             let highest = highest_filled_section(&chunk.chunk);
-            let target = chunk.chunk.light_mut();
+            let mut target = chunk.chunk.light().clone();
             let top = target.block().len() - 1;
             // The layers below and above the world: as computed where the chunk keeps light
             // there (empty if no light got there), else absent.
@@ -384,9 +426,13 @@ impl BfsLightEngine {
                         layer.clone()
                     };
                 }
+            } else {
+                target.sky_mut().fill(LightNibbles::Absent);
             }
-            kept::fit(target, &kept, self.has_sky, true);
+            kept::fit(&mut target, &kept, self.has_sky, true);
+            lit.push((pos, target));
         }
+        lit
     }
 }
 

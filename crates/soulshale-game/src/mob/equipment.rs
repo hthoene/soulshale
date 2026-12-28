@@ -583,7 +583,7 @@ pub fn pickup_event(t: &mut Tick<'_, '_>, id: EntityId, wanted: bool) -> PickupA
         entity_type: me.kind().name().to_owned(),
         other: it.uuid(),
         other_type: it.kind().name().to_owned(),
-        item: crate::hooks::item_snbt(&data.stack),
+        item: crate::hooks::event_item(&data.stack),
         value: i64::from(takes(t.mob_ref(), &data.stack)),
         cancelled: !wanted,
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityPickupItem)

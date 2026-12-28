@@ -16,13 +16,18 @@ pub(super) fn read_soulshale(ctx: &mut Ctx, servers: &[&str]) {
         return;
     }
     let told = loadtest::command_output(
-        Command::new("ssh").args([&ctx.host, "/opt/soulshale/30901/soulshale --version"]),
+        Command::new("ssh").args([&ctx.host, &format!("{} --version", loadtest::SERVER_FILE)]),
     )
     .and_then(|text| parse_soulshale(&text).ok_or_else(|| format!("unexpected answer {text:?}")));
     match told {
         Ok(v) => ctx.soulshale = v,
         Err(e) => println!("the Soulshale version is not recorded: {e}"),
     }
+}
+
+/// Where `soulshale-bench install` puts a program.
+fn tool(name: &str) -> String {
+    format!("/opt/soulshale/bench/bin/{name}")
 }
 
 /// `Soulshale <version> (Minecraft <id>, <commit>[, <dev build>])`.
@@ -35,10 +40,19 @@ fn parse_soulshale(text: &str) -> Option<Value> {
 }
 
 /// The `software` of a server's result. It belongs to the result because the published file
-/// keeps results of several runs side by side. `None` when the run did not read it.
-pub(super) fn software(ctx: &Ctx, server: &str) -> Option<Value> {
+/// keeps results of several runs side by side. `None` when the run did not read it. For
+/// Soulshale's programs it names the allocator of the one measured (`pregen`: `chunk_bench`):
+/// values of different allocators are not compared.
+pub(super) fn software(ctx: &Ctx, server: &str, pregen: bool) -> Option<Value> {
+    let with_allocator = |software: &Value, file: &str| {
+        let mut software = software.clone();
+        software["allocator"] = json!(loadtest::allocator(&ctx.host, file));
+        Some(software)
+    };
     match target_of(server).ok()?.0 {
-        Target::Soulshale => Some(ctx.soulshale.clone()).filter(Value::is_object),
+        Target::Soulshale if pregen => with_allocator(&ctx.soulshale, &tool("chunk_bench")),
+        Target::Soulshale => with_allocator(&ctx.soulshale, loadtest::SERVER_FILE),
+        Target::SoulshaleProxy => with_allocator(&Value::Null, &tool("soulshale-proxy")),
         Target::Paper | Target::Vanilla => ctx.jars.get(server).map(jar_software),
         _ => None,
     }

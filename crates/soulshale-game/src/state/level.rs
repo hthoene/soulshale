@@ -250,6 +250,8 @@ pub struct Level {
     /// Players `pushEntitiesUp` moved while their data was out of the level (during packet
     /// handling) and how far up; [`crate::block::contact::push_up_deferred`] teleports them.
     pub pushed_up_players: Vec<(soulshale_world::entity::EntityId, f64)>,
+    /// The players that teleports of their vehicles took along.
+    pub carried: crate::state::ridden::Carried,
     /// Tracking effects of commands and plugins outside the world's delivery: the world
     /// sends them to the entities' trackers with its next one.
     pub tracking_effects: Vec<crate::output::Effect>,
@@ -264,6 +266,8 @@ pub struct Level {
     /// The world's noise generator, for commands that ask it (`/locate`); `None` for other
     /// generators.
     pub generation: Option<Generation>,
+    /// Plans features on copies of the world's chunks; `None` without data packs.
+    pub feature_planner: Option<std::sync::Arc<soulshale_worldgen::slot::FeaturePlanner>>,
     /// The animals of freshly generated chunks; `None` without spawn settings.
     pub generation_spawns: Option<crate::state::level::generation::GenerationSpawns>,
     /// Reused buffers of the piston code.
@@ -334,6 +338,8 @@ pub struct Level {
     /// The block phase of the last explosion, waiting for the entities it hit to take their
     /// damage ([`Level::finish_explosion`]).
     pub(crate) pending_blast: Option<explosion::PendingBlast>,
+    /// The rest of the last explosion's entities, while plugins listen.
+    pub(crate) blast_walk: Option<Box<explosion::BlastWalk>>,
     /// Reused buffers of the explosions and their per-tick exposure cache.
     pub(crate) explosion_scratch: explosion::Scratch,
     /// The navigating mobs' path checks while a [`Level::block_batch`] runs.
@@ -425,6 +431,7 @@ pub(crate) mod generation;
 pub(crate) mod live;
 
 pub(crate) mod neighbors;
+pub(crate) mod orientation;
 pub(crate) mod redstone_memo;
 pub(crate) mod searches;
 pub(crate) mod settings;

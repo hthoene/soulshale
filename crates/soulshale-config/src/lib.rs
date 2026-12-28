@@ -16,7 +16,9 @@
 #![forbid(unsafe_code)]
 
 mod attributes;
+mod block_updates;
 mod catalogue;
+mod closed;
 pub mod edit;
 pub mod migrate;
 mod overrides;
@@ -27,6 +29,7 @@ mod trim_section;
 
 pub use attributes::AttributeMaxima;
 pub use catalogue::*;
+pub use closed::closed_dimensions;
 pub use overrides::{KEEP, Override, property_override};
 pub use properties::{
     Difficulty, GameMode, PropertyInfo, PropertyKind, RegionFileCompression, ServerProperties,
@@ -203,6 +206,16 @@ pub fn plugin_generator(value: &str) -> Option<Result<(&str, &str), String>> {
     } else {
         Ok(("bukkit", rest))
     })
+}
+
+/// The value that chooses the named plugin generator `name` with `id`, which [`plugin_generator`]
+/// takes apart again: the short form `bukkit:<Plugin>[:<id>]` where there is one.
+pub fn plugin_generator_value(name: &str, id: &str) -> String {
+    if name == "bukkit" && !id.is_empty() && !id.starts_with(':') {
+        format!("bukkit:{id}")
+    } else {
+        format!("plugin:{name}:{id}")
+    }
 }
 
 /// Keys of removed features, with the reason: a `soulshale.toml` that still sets one (at the
@@ -574,7 +587,8 @@ impl Config {
         if write {
             let secrets: Vec<&str> = ServerRules::RULES
                 .iter()
-                .filter(|r| r.secret)
+                // `network.tls-key` names the file of the key, which is checked itself.
+                .filter(|r| r.secret && r.key != "network.tls-key")
                 .filter(|r| {
                     r.key
                         .split('.')
@@ -594,12 +608,13 @@ impl Config {
                 warn_if_world_readable(&dir.join(PROPERTIES_FILE), "rcon.password");
             }
         }
-        Self::from_parts(properties, table, &EnvOverrides::from_process()).map_err(|message| {
-            ConfigError {
+        let mut config = Self::from_parts(properties, table, &EnvOverrides::from_process())
+            .map_err(|message| ConfigError {
                 path: toml_path,
                 message: located(&text, message),
-            }
-        })
+            })?;
+        block_updates::take_from_paper(&mut config, dir);
+        Ok(config)
     }
 
     /// Writes `profile = "vanilla"` into a `soulshale.toml` that sets no profile.

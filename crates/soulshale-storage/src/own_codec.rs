@@ -77,6 +77,18 @@ pub struct OwnCodec {
     upgrades: Arc<Upgrades>,
 }
 
+/// The first section and the number of sections of an uncompressed record; `None` if it is none.
+pub(crate) fn stored_sections(raw: &[u8]) -> Option<(i32, u16)> {
+    let pos = ChunkPos::new(0, 0);
+    let mut r = Reader { bytes: raw, pos };
+    if !(1..=RECORD_VERSION).contains(&r.u8().ok()?) {
+        return None;
+    }
+    // Status, flags, data version, x and z.
+    r.take(14).ok()?;
+    Some((r.i32().ok()?, r.u16().ok()?))
+}
+
 impl OwnCodec {
     /// The codec of a world; records are compressed with zstd `level` (1–19).
     pub fn new(info: &WorldInfo, level: i32) -> Self {

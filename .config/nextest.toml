@@ -24,6 +24,12 @@ filter = 'test(=fast_scenarios)'
 threads-required = 2
 priority = 100
 
+# The two longest tests of the server crate (over a minute on a CI runner): started near the end,
+# the run waited for one of them alone.
+[[profile.default.overrides]]
+filter = 'test(/::open_chunk_requests_end_with_their_world/)'
+priority = 100
+
 [test-groups]
 large-records = { max-threads = 1 }
 

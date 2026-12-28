@@ -12,12 +12,16 @@ use soulshale_storage::Compression;
 use soulshale_world::entity::EntityId;
 
 use super::SessionStart;
+use super::recorder::{Failure, Trouble};
+use soulshale_platform::disk_space::{DiskSpace, KEEP_FREE};
 
 /// The parts of one checkpoint.
 pub(crate) struct Parts {
     /// `checkpoints/` of the session.
     root: PathBuf,
     tick: u64,
+    /// Tells the session that the disk is nearly full.
+    trouble: Trouble,
     state: Mutex<PartsState>,
 }
 
@@ -26,6 +30,8 @@ struct PartsState {
     remaining: usize,
     /// Whether a part failed or was left out.
     failed: bool,
+    /// Whether that was for too little disk space, which the end of the session tells.
+    no_space: bool,
     /// The session's state (from the overworld): `"day_time":...` up to `"settings":{...}`.
     head: Option<String>,
     players: Vec<String>,
@@ -36,13 +42,15 @@ struct PartsState {
 }
 
 impl Parts {
-    pub(crate) fn new(root: PathBuf, tick: u64, parts: usize) -> Parts {
+    pub(crate) fn new(root: PathBuf, tick: u64, parts: usize, trouble: Trouble) -> Parts {
         Parts {
             root,
             tick,
+            trouble,
             state: Mutex::new(PartsState {
                 remaining: parts,
                 failed: false,
+                no_space: false,
                 head: None,
                 players: Vec::new(),
                 chunks: 0,
@@ -98,7 +106,9 @@ impl Parts {
         let (tick, tmp) = (self.tick, self.tmp());
         let head = s.head.take().filter(|_| !s.failed);
         let Some(head) = head else {
-            log::warn!("Session checkpoint at tick {tick} not written");
+            if !s.no_space {
+                log::warn!("Session checkpoint at tick {tick} not written");
+            }
             let _ = soulshale_platform::fs::remove_dir_all(&tmp);
             return;
         };
@@ -163,7 +173,12 @@ impl CheckpointPart {
                         parts.done(Some((count, bytes, write_ms)));
                     }
                     Err(e) => {
-                        log::warn!("Session checkpoint part {}: {e}", world.display());
+                        if e.kind() == std::io::ErrorKind::StorageFull {
+                            parts.lock().no_space = true;
+                            parts.trouble.set(Failure::Space(e));
+                        } else {
+                            log::warn!("Session checkpoint part {}: {e}", world.display());
+                        }
                         parts.done(None);
                     }
                 }
@@ -190,6 +205,7 @@ fn write_checkpoint(
         soulshale_platform::fs::create_dir_all(world.join(folder))?;
     }
     let mut files: BTreeMap<(usize, i32, i32), RegionFile> = BTreeMap::new();
+    let mut space = DiskSpace::new(KEEP_FREE);
     let (mut count, mut bytes) = (0, 0u64);
     for chunk in chunks {
         // Dropped as soon as it is encoded: the world thread copies a chunk it changes only
@@ -214,6 +230,8 @@ fn write_checkpoint(
             let Some((_, record)) = record else {
                 continue;
             };
+            // Records take whole sectors of 4 KiB, a new file two more.
+            space.take(world, record.len() as u64 + 3 * 4096)?;
             let key = (stream, pos.x >> 5, pos.z >> 5);
             let file = match files.entry(key) {
                 Entry::Occupied(e) => e.into_mut(),

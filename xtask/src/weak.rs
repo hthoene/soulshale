@@ -218,14 +218,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         let mut build = vec!["-p", "loadbot"];
         let mut programs = vec!["loadbot"];
         if o.binary.is_none() {
-            // The allocator of the release builds: the memory figures and the memory gate
-            // are those of the server users run.
-            build.extend([
-                "-p",
-                "soulshale",
-                "--features",
-                "soulshale/release-allocator",
-            ]);
+            build.extend(crate::loadtest::SERVER_BUILD);
             programs.push("soulshale");
         }
         (

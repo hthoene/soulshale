@@ -6,7 +6,7 @@ use super::*;
 use soulshale_plugin_host::GlobalWorlds;
 use soulshale_plugin_host::api::{BlocksRead, BlocksWrite, ChunksWrite};
 
-fn copy_all(from: &Path, to: &Path) {
+pub(super) fn copy_all(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -79,12 +79,21 @@ pub(super) fn after_a_kill_with<R>(
     toml: &str,
     read: impl FnOnce(&Server) -> R,
 ) -> (R, [usize; 2]) {
-    let image = killed(dir, "image");
-    let mut server = start_in(&image, toml);
+    found_in(&killed(dir, "image"), toml, read)
+}
+
+/// The diamonds a server in the folder `image` starts with, and what `read` finds in it. Removes
+/// the folder.
+pub(super) fn found_in<R>(
+    image: &Path,
+    toml: &str,
+    read: impl FnOnce(&Server) -> R,
+) -> (R, [usize; 2]) {
+    let mut server = start_in(image, toml);
     let gone = open(&mut server);
     let found = (read(&server), diamonds(&mut server, gone));
     server.shutdown();
-    let _ = fs::remove_dir_all(&image);
+    let _ = fs::remove_dir_all(image);
     found
 }
 

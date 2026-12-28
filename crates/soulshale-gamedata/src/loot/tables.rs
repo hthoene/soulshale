@@ -46,7 +46,10 @@ impl LootTables {
             }
             let data = root.join("data");
             let Ok(dir) = soulshale_datapack::files::read_dir(&data) else {
-                log::warn!("loot tables: {} has no data directory", root.display());
+                // A pack may have no data, like Vanilla's `minecart_improvements`.
+                if !soulshale_datapack::files::is_file(&root.join("pack.mcmeta")) {
+                    log::warn!("loot tables: {} has no data directory", root.display());
+                }
                 continue;
             };
             let mut namespaces: Vec<(String, PathBuf)> = dir
@@ -88,12 +91,14 @@ impl LootTables {
                 );
             }
         }
-        let tag_of = |registry: &str, files: &BTreeMap<String, PathBuf>| {
+        let mut left_out = Vec::new();
+        let mut tag_of = |registry: &str, files: &BTreeMap<String, PathBuf>| {
             let (tags, warnings) =
                 soulshale_datapack::load_tags_of(roots, registry, |e| files.contains_key(e));
-            for w in warnings {
+            for w in &warnings {
                 log::warn!("loot tables: {w}");
             }
+            left_out.extend(warnings);
             tags.into_iter().collect::<HashMap<_, _>>()
         };
         let tags = LootTags {
@@ -124,6 +129,7 @@ impl LootTables {
             }
         }
         tables.slot_sources = slot_sources;
+        tables.left_out = left_out;
         tables.slot_source_tags = slot_tags;
         log::debug!(
             "loot tables: {} tables, {} predicates, {} item modifiers",
@@ -159,6 +165,12 @@ impl LootTables {
     #[inline]
     pub fn broken(&self) -> &[ElementError] {
         &self.broken
+    }
+
+    /// The tags of loot tables, predicates, item modifiers and slot sources that are left out
+    /// (already logged).
+    pub fn left_out(&self) -> &[soulshale_datapack::LeftOut] {
+        &self.left_out
     }
 
     /// The unsupported features the tables use, with the first file using each (already
@@ -442,6 +454,12 @@ impl LootTables {
         self.modifier_ids.contains_key(id)
     }
 
+    /// The ids of the predicates in a tag (without `#`); `None` for an unknown tag.
+    #[inline]
+    pub fn predicate_tag(&self, tag: &str) -> Option<&[String]> {
+        self.tags.predicates.get(tag).map(Vec::as_slice)
+    }
+
     /// The JSON of the named predicate `id` (`data/<ns>/predicate/`).
     #[inline]
     pub fn predicate_json(&self, id: &str) -> Option<&Value> {
@@ -678,7 +696,7 @@ impl LootTables {
         clippy::needless_pass_by_value,
         reason = "test helper: takes the file lists as the tests build them"
     )]
-    pub(super) fn from_files(
+    pub(crate) fn from_files(
         tables: Vec<(String, Result<Value, String>)>,
         predicates: Vec<(String, Result<Value, String>)>,
         modifiers: Vec<(String, Result<Value, String>)>,
@@ -842,6 +860,7 @@ impl LootTables {
             float_ids,
             predicate_json,
             broken,
+            left_out: Vec::new(),
             unsupported,
             block_tags: None,
             tags,

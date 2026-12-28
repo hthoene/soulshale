@@ -113,3 +113,5 @@ fn check_writes(parallel: bool) {
 // Here because the list of `extra_worlds_tests.rs` is full.
 #[path = "unload_requests.rs"]
 mod unload_requests;
+#[path = "unloaded_entities.rs"]
+mod unloaded_entities;

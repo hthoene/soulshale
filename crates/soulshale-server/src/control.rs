@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::commands::RconOutput;
+use crate::server::backup::NotStarted;
 use crate::server::{Server, ServerHandle};
 
 /// The longest command line the control socket takes.
@@ -22,6 +23,14 @@ pub fn clean_line(line: &str) -> String {
         .collect::<String>()
         .trim_start()
         .to_owned()
+}
+
+/// Whether a log record is left out of the console and the log file. What the TLS library says
+/// below an error is: anybody who connects can cause it without a login, with a text of their own
+/// of up to 64 KiB (the host name they ask for). A connection that fails gives an error to the
+/// code that uses it.
+pub fn left_out(record: &log::Metadata<'_>) -> bool {
+    record.level() > log::Level::Error && record.target().starts_with("rustls")
 }
 
 /// What an IP address in a console line becomes.
@@ -111,6 +120,7 @@ impl ServerHandle {
                 if line.is_empty() {
                     return reply(error("empty command"));
                 }
+                self.note_stop(&line);
                 self.run_global(move |server| server.control_run(line, admin, colors, reply));
             }
             "suggest" => {
@@ -285,7 +295,8 @@ impl Server {
     }
 
     fn control_backup(&mut self, name: Option<String>, reply: ControlReply) {
-        self.start_backup_then(
+        // One that does not start answers through its callback too.
+        let _ = self.start_backup_then(
             name,
             Some(Box::new(move |archive| {
                 reply(match archive {
@@ -299,27 +310,31 @@ impl Server {
     /// A backup of the world (all dimensions, `level.dat`, player data), moved to `path` as one
     /// zip archive, in the world's format (`storage.world-format`: `anvil` for Vanilla's).
     fn control_export(&mut self, path: PathBuf, reply: ControlReply) {
-        let zip = self.config().server.backup.format == soulshale_config::BackupFormat::Zip;
-        let level = self.config().server.backup.compression_level;
-        self.start_backup_then(
-            Some(format!("export-{}", soulshale_platform::process::id())),
+        use soulshale_storage::backup;
+        // Its backup must not end that of another export.
+        if self.backup_running() {
+            return reply(error(NotStarted::Running.to_string()));
+        }
+        let dir = self.dir().to_path_buf();
+        let settings = crate::server::backup::settings(self.config(), &dir);
+        let name = &self.config().properties.level_name;
+        let label = match backup::begin_export(name, &settings) {
+            Ok(label) => label,
+            Err(e) => return reply(error(format!("{}: {e}", settings.directory.display()))),
+        };
+        let frame = std::sync::Arc::clone(self.frame());
+        let _ = self.start_backup_then(
+            Some(label),
             Some(Box::new(move |archive| {
-                let moved = archive.and_then(|backup| {
-                    if let Some(parent) = path.parent() {
-                        soulshale_platform::fs::create_dir_all(parent)
-                            .map_err(|e| e.to_string())?;
-                    }
-                    let result = if zip {
-                        soulshale_platform::fs::rename(&backup, &path).or_else(|_| {
-                            soulshale_platform::fs::copy(&backup, &path).map(|_| ())?;
-                            soulshale_platform::fs::remove_file(&backup)
-                        })
-                    } else {
-                        soulshale_storage::backup::export(&backup, &path, level)
-                            .and_then(|_| soulshale_platform::fs::remove_file(&backup))
-                    };
-                    result.map_err(|e| format!("{}: {e}", path.display()))
+                let level = settings.compression_level;
+                let moved = archive.and_then(|made| {
+                    backup::hand_over(&made, &path, level)
+                        .map_err(|e| format!("{}: {e}", path.display()))
                 });
+                let readers = &frame.operator.backups.open.readers;
+                if let Err(e) = backup::end_export(&dir, &settings, readers) {
+                    log::warn!("Cannot delete the backup of an export: {e}");
+                }
                 reply(match moved {
                     Ok(()) => json!({"ok": true, "path": path.display().to_string()}),
                     Err(e) => error(e),
@@ -360,6 +375,17 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strangers_cannot_write_to_the_log_through_the_tls_library() {
+        let left_out = |level, target| {
+            let record = log::Metadata::builder().level(level).target(target).build();
+            super::left_out(&record)
+        };
+        assert!(left_out(log::Level::Warn, "rustls::msgs::handshake"));
+        assert!(!left_out(log::Level::Error, "rustls::common_state"));
+        assert!(!left_out(log::Level::Warn, "soulshale_net::http"));
+    }
 
     #[test]
     fn cleans_lines() {

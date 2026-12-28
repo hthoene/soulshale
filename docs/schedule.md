@@ -109,7 +109,8 @@ All need permission level 4 by default; each action has its own permission node.
 | `/soulshale schedule skip <task>` | `soulshale.command.schedule.skip` | Skips the task's next run; again: no longer. During a restart countdown of the task: cancels it. |
 | `/soulshale schedule pause <task>`, `resume <task>` | `soulshale.command.schedule.pause` | Pauses the task (`paused = true` in the file) or resumes it. |
 
-WebAssembly plugins can add, change and run every task except those that run a command.
+WebAssembly plugins and [programs](plugins-commands.md#commands-for-programs) can add, change and run
+every task except those that run a command.
 
 Every answer says what happened or why not (unknown task, invalid time, a task of that name
 exists, the file could not be written). Tab completion offers the task names and examples of

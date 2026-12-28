@@ -119,7 +119,7 @@ fn a_plugin_that_empties_after_its_command_loses_nothing() {
         let w = worlds.world(0).unwrap();
         let frame = Arc::clone(w.frame());
         let line = "execute in minecraft:the_nether run item replace block 0 101 0 container.0 from entity Visitor hotbar.0";
-        plugin_run::run(w, &*frame, Sender::Console, line).unwrap();
+        plugin_run::run(w, &*frame, &Sender::Console, line).unwrap();
         let id = w.entities().player_by_uuid(VISITOR).unwrap();
         let player = w.entities_mut().player_mut(id).unwrap();
         player.inventory.items[0] = ItemStack::EMPTY;

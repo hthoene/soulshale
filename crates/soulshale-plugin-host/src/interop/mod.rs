@@ -10,6 +10,8 @@
 mod call;
 mod later;
 
+pub(crate) use later::{contained, global_owner, schedule};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
