@@ -287,13 +287,14 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         if let Some(e) = crate::mob::equipment::tracking_update(ix.ents, ix.target) {
             ix.env.out.push(e);
         }
+        let speed = f64::from(0.3_f32);
         super::allay::throw_item(
             ix.ents,
             ix.env,
             ix.target,
             held,
             player_pos,
-            soulshale_base::Vec3::new(0.3, 0.3, 0.3),
+            soulshale_base::Vec3::new(speed, speed, speed),
             0.3,
         );
         return Interaction::Success;
