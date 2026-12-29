@@ -1189,6 +1189,31 @@ impl Scoreboard {
         self.score_changed(holder, objective);
     }
 
+    /// Sets a score's value, display name override and number format override as one change:
+    /// clients get one packet, none when all three stay the same. Returns `false` when the
+    /// objective is unknown.
+    pub fn set_whole_score(
+        &mut self,
+        holder: &str,
+        objective: &str,
+        value: i32,
+        display: Option<Component>,
+        format: Option<NumberFormat>,
+    ) -> bool {
+        if !self.has_objective(objective) {
+            return false;
+        }
+        let (score, new) = self.score_entry(holder, objective);
+        if new || score.value != value || score.display != display || score.number_format != format
+        {
+            score.value = value;
+            score.display = display;
+            score.number_format = format;
+            self.score_changed(holder, objective);
+        }
+        true
+    }
+
     /// `resetSinglePlayerScore`.
     pub fn reset_score(&mut self, holder: &str, objective: &str) -> bool {
         let Some(scores) = self
@@ -1265,14 +1290,20 @@ impl Scoreboard {
 
     /// `addPlayerTeam`; `false` if the name is taken.
     pub fn add_team(&mut self, name: &str) -> bool {
-        if self.teams.contains_key(name) {
+        self.add_whole_team(Team::new(name))
+    }
+
+    /// [`Scoreboard::add_team`] with its options already set, as one change. The team must
+    /// have no members yet.
+    pub fn add_whole_team(&mut self, team: Team) -> bool {
+        if self.teams.contains_key(&team.name) {
             return false;
         }
-        let team = Team::new(name);
+        let name = team.name.clone();
         let added = Box::new(team.clone());
-        self.teams.insert(name.to_owned(), team);
-        self.team_order.push(name.to_owned());
-        self.team_table.0.insert(name);
+        self.team_table.0.insert(&name);
+        self.team_order.push(name.clone());
+        self.teams.insert(name, team);
         self.changed(ScoreEvent::TeamAdded(added));
         true
     }
