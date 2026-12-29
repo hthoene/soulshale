@@ -78,6 +78,8 @@ pub(crate) struct WorldMobs {
     cx: MobContext,
     spawner: Spawner,
     table: Option<Arc<SpawnTable>>,
+    /// What sets [`Self::table`] each tick where timelines change it.
+    pub(crate) timed_spawns: Option<crate::world_setup::TimedSpawns>,
     seed: i64,
     /// The start values of the mobs that generation places with structures.
     pub(crate) structure_mobs: Option<Arc<mob::GeneratedMobs>>,
@@ -158,6 +160,7 @@ impl WorldMobs {
             cx: MobContext::default(),
             spawner: Spawner::default(),
             table,
+            timed_spawns: None,
             seed,
             structure_mobs: None,
             settings: settings(rules),
@@ -479,6 +482,12 @@ impl WorldMobs {
         let env = environment_with(global, dimension, survival, self.seed, level, memo);
         level.spawner_env.env = env;
         level.entities.scheduled = env.scheduled;
+        if let Some(spawns) = &mut self.timed_spawns {
+            let table = level
+                .attribute_inputs
+                .with_sample(None, |now| Arc::clone(spawns.at(now.clock_ticks)));
+            self.table = Some(table);
+        }
     }
 
     /// Natural spawning (`NaturalSpawner` via `ServerChunkCache.tickChunks`) and the animals of

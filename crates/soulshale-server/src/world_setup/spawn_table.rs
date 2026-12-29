@@ -5,13 +5,15 @@
     reason = "Vanilla's numeric casts: `as` truncates like Java's primitive conversions"
 )]
 
+use std::sync::Arc;
+
 use serde_json::Value;
 use soulshale_data::entity::EntityTypeId;
 use soulshale_data::names;
 use soulshale_data::registry::qualify;
 use soulshale_datapack::LoadedPacks;
-use soulshale_game::mob::{Category, SpawnEntry};
-use soulshale_gamedata::environment::{attr, constant_float};
+use soulshale_game::mob::{Category, SpawnEntry, SpawnTable};
+use soulshale_gamedata::environment::{EnvironmentAttributes, SpawnTrack, attr, constant_float};
 use soulshale_worldgen::carver::providers::IntProvider;
 
 /// A `SpawnerData` (`type`, `weight`, `count`) of biome or structure spawns. Vanilla reports
@@ -89,13 +91,19 @@ impl MobSpawns {
                 continue;
             };
             let above = MobSpawns::parse(entry.get("argument").unwrap_or(entry));
-            if entry.get("modifier").and_then(Value::as_str) == Some("overlay") {
-                spawns.overlay(above);
-            } else {
-                spawns = above;
-            }
+            let overlay = entry.get("modifier").and_then(Value::as_str) == Some("overlay");
+            spawns.apply(overlay, above);
         }
         spawns
+    }
+
+    /// The modifier `overlay` or `override` with the argument `above`.
+    fn apply(&mut self, overlay: bool, above: MobSpawns) {
+        if overlay {
+            self.overlay(above);
+        } else {
+            *self = above;
+        }
     }
 
     /// `MobSpawnSettingsModifier.Overlay`: the categories and costs `above` defines replace
@@ -112,12 +120,95 @@ impl MobSpawns {
     }
 }
 
+/// The spawn settings of a dimension whose timelines change `gameplay/natural_mob_spawns`.
+#[derive(Debug)]
+pub(crate) struct TimedSpawns {
+    /// Without the timelines.
+    base: Arc<SpawnTable>,
+    /// Those of each biome in [`Self::base`].
+    biomes: Vec<MobSpawns>,
+    /// The timelines' tracks in order, with their values.
+    tracks: Vec<(SpawnTrack, Vec<MobSpawns>)>,
+    /// The values that apply now, and the table with them.
+    now: Vec<usize>,
+    table: Arc<SpawnTable>,
+}
+
+impl TimedSpawns {
+    /// `None` where no timeline of the dimension type `kind` changes the spawns of `base`.
+    pub(crate) fn new(
+        packs: Option<&LoadedPacks>,
+        kind: &str,
+        attributes: &EnvironmentAttributes,
+        base: &Arc<SpawnTable>,
+    ) -> Option<TimedSpawns> {
+        let tracks: Vec<_> = attributes
+            .spawn_tracks(kind)
+            .map(|track| {
+                let values = track.values.iter().map(MobSpawns::parse).collect();
+                (track.clone(), values)
+            })
+            .collect();
+        if tracks.is_empty() {
+            return None;
+        }
+        let packs = packs?;
+        let attributes_of = |entry: &soulshale_datapack::Entry| {
+            let json: Value = serde_json::from_str(entry.json.get()).ok()?;
+            json.get("attributes").cloned()
+        };
+        let dimension = packs
+            .registry(names::registry::DIMENSION_TYPE)
+            .and_then(|r| attributes_of(r.get(kind)?));
+        let biomes = packs.registry(names::registry::WORLDGEN_BIOME)?.entries();
+        Some(TimedSpawns {
+            biomes: biomes
+                .iter()
+                .map(|b| MobSpawns::of(&[dimension.as_ref(), attributes_of(b).as_ref()]))
+                .collect(),
+            tracks,
+            now: Vec::new(),
+            table: Arc::clone(base),
+            base: Arc::clone(base),
+        })
+    }
+
+    /// The table at the clocks' total ticks; built when another keyframe is reached.
+    pub(crate) fn at(&mut self, clock_ticks: &dyn Fn(usize) -> i64) -> &Arc<SpawnTable> {
+        let same = self.now.len() == self.tracks.len()
+            && self
+                .tracks
+                .iter()
+                .zip(&self.now)
+                .all(|((track, _), now)| track.at(clock_ticks) == *now);
+        if !same {
+            self.now.clear();
+            self.now
+                .extend(self.tracks.iter().map(|(track, _)| track.at(clock_ticks)));
+            self.table = Arc::new(self.build());
+        }
+        &self.table
+    }
+
+    fn build(&self) -> SpawnTable {
+        let mut biomes = self.base.biomes.clone();
+        for (biome, below) in biomes.iter_mut().zip(&self.biomes) {
+            let mut spawns = below.clone();
+            for ((track, values), &now) in self.tracks.iter().zip(&self.now) {
+                if let Some(value) = values.get(now) {
+                    spawns.apply(track.overlay, value.clone());
+                }
+            }
+            biome.by_category = spawns.by_category.map(Option::unwrap_or_default);
+            biome.spawn_costs = spawns.costs;
+        }
+        SpawnTable::new(biomes, self.base.structures.clone())
+    }
+}
+
 /// The spawn settings of the biomes in dimensions of the type `kind` where that changes them
 /// (`None`: [`spawn_table`] holds).
-pub(crate) fn dimension_spawn_table(
-    packs: Option<&LoadedPacks>,
-    kind: &str,
-) -> Option<soulshale_game::mob::SpawnTable> {
+pub(crate) fn dimension_spawn_table(packs: Option<&LoadedPacks>, kind: &str) -> Option<SpawnTable> {
     let entry = packs?
         .registry(names::registry::DIMENSION_TYPE)?
         .get(kind)?;
@@ -136,16 +227,13 @@ pub(crate) fn dimension_spawn_table(
 /// The spawn settings of every biome from the data packs: `gameplay/natural_mob_spawns`,
 /// `gameplay/creature_world_gen_spawn_probability` and the farm animal climate tags. `None`
 /// without data packs.
-pub fn spawn_table(packs: Option<&LoadedPacks>) -> Option<soulshale_game::mob::SpawnTable> {
+pub fn spawn_table(packs: Option<&LoadedPacks>) -> Option<SpawnTable> {
     table(packs, None)
 }
 
 /// [`spawn_table`] above the attributes of a dimension type.
-fn table(
-    packs: Option<&LoadedPacks>,
-    dimension: Option<&Value>,
-) -> Option<soulshale_game::mob::SpawnTable> {
-    use soulshale_game::mob::{BiomeSpawns, FarmClimate, SpawnTable};
+fn table(packs: Option<&LoadedPacks>, dimension: Option<&Value>) -> Option<SpawnTable> {
+    use soulshale_game::mob::{BiomeSpawns, FarmClimate};
     let packs = packs?;
     let registry = packs.registry(names::registry::WORLDGEN_BIOME)?;
     let tag = |name: &str| {
@@ -301,5 +389,52 @@ mod tests {
         assert_eq!(entry(json!(4)).unwrap().sample_count(&mut random), 4);
         assert_eq!(random.next_int(), vanilla.next_int());
         assert!(entry(json!({"type": "uniform", "min_inclusive": 4})).is_none());
+    }
+    /// A timeline's keyframes lie above the biome's spawns, from their tick on.
+    #[test]
+    fn timelines_change_the_spawns_of_a_biome() {
+        let one = |name: &str| json!([{"type": name, "weight": 1, "count": 1}]);
+        let kind = json!({"timelines": "test:night"});
+        let night = json!({"period_ticks": 100, "tracks": {"gameplay/natural_mob_spawns": {
+            "modifier": "overlay",
+            "keyframes": [
+                {"ticks": 10, "value": {}},
+                {"ticks": 60, "value": {"spawns_by_category": {"monster": one("husk")}}}
+            ]
+        }}});
+        let attributes = EnvironmentAttributes::load(
+            [("test:kind", &kind), ("test:plain", &json!({}))],
+            [],
+            [("test:night", &night, 0)],
+            &|_| Vec::new(),
+        );
+        assert_eq!(attributes.spawn_tracks("test:plain").count(), 0);
+        let below = MobSpawns::parse(&json!({
+            "spawns_by_category": {"monster": one("zombie"), "creature": one("cow")}
+        }));
+        let base = Arc::new(SpawnTable::new(
+            vec![Default::default()],
+            Default::default(),
+        ));
+        let mut spawns = TimedSpawns {
+            biomes: vec![below],
+            tracks: attributes
+                .spawn_tracks("test:kind")
+                .map(|t| (t.clone(), t.values.iter().map(MobSpawns::parse).collect()))
+                .collect(),
+            now: Vec::new(),
+            table: Arc::clone(&base),
+            base,
+        };
+        let mut types = |ticks: i64| -> Vec<_> {
+            let table = spawns.at(&|_| ticks);
+            let lists = table.biomes[0].by_category.iter().flatten();
+            lists.map(|s| s.type_id).collect()
+        };
+        assert_eq!(types(10), [e::ZOMBIE, e::COW]);
+        assert_eq!(types(59), [e::ZOMBIE, e::COW]);
+        assert_eq!(types(60), [e::HUSK, e::COW]);
+        assert_eq!(types(105), [e::HUSK, e::COW]);
+        assert_eq!(types(110), [e::ZOMBIE, e::COW]);
     }
 }

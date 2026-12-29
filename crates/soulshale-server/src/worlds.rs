@@ -509,7 +509,15 @@ impl WorldFactory {
         level.generation_spawns = table.clone().map(|table| {
             soulshale_game::level::GenerationSpawns::new(table, place.seed, legacy_random)
         });
+        let timed = table
+            .as_ref()
+            .zip(level.game_data())
+            .and_then(|(table, data)| {
+                let packs = self.packs.as_deref();
+                crate::world_setup::TimedSpawns::new(packs, kind, &data.environment, table)
+            });
         let mut mobs = crate::mobs::WorldMobs::new(table, place.seed, rules);
+        mobs.timed_spawns = timed;
         mobs.configure_spawning(level);
         level.spawning().bonus_chest = world_gen.bonus_chest;
         mobs.structure_mobs = structure_mobs(level, global, dimension);

@@ -168,7 +168,7 @@ fn fluid_above(
     )?;
     let above = root.above();
     let above_state = level.block(above);
-    let drip = if above_state.is(ids::MUD) && !level.settings.water_evaporates {
+    let drip = if above_state.is(ids::MUD) && !level.water_evaporates(above) {
         Drip::Water
     } else {
         let f = level.fluid(above);
@@ -227,11 +227,6 @@ fn is_start(level: &Level, state: BlockState, pos: BlockPos) -> bool {
 /// `IcicleBlock.wouldMelt`: water evaporates there, the block light is above 4, or a
 /// `#melts_icicle_above` block is one or two below.
 fn icicle_would_melt(level: &Level, pos: BlockPos) -> bool {
-    let evaporates = level.bool_attribute_at(
-        soulshale_gamedata::environment::attr::WATER_EVAPORATES,
-        crate::game_events::center(pos),
-        level.settings.water_evaporates,
-    );
     let melts = |p: BlockPos| {
         let s = level.block(p);
         level.game_data().map_or(s.is(ids::MAGMA_BLOCK), |d| {
@@ -239,7 +234,10 @@ fn icicle_would_melt(level: &Level, pos: BlockPos) -> bool {
                 .block(s.block().0, soulshale_data::tags::block::MELTS_ICICLE_ABOVE)
         })
     };
-    evaporates || level.light(pos).1 > 4 || melts(pos.below()) || melts(pos.offset(0, -2, 0))
+    level.water_evaporates(pos)
+        || level.light(pos).1 > 4
+        || melts(pos.below())
+        || melts(pos.offset(0, -2, 0))
 }
 
 /// `PointedDripstoneBlock.maybeTransferFluid`.

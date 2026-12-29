@@ -23,7 +23,10 @@ pub use color::{COLOR_ATTRIBUTES, Color, color_attribute, parse_color};
 mod keyframes;
 use keyframes::Keyframes;
 mod period;
+mod steps;
 pub use period::timeline_period;
+pub use steps::SpawnTrack;
+use steps::Steps;
 
 /// A float attribute of `EnvironmentAttributes` (types `float` and `angle_degrees`, the ones
 /// `AttributeType.toFloat` converts; no attribute of type `integer` exists).
@@ -562,52 +565,20 @@ fn discrete_map(v: Option<&Value>) -> Box<[(u16, DiscreteModifier)]> {
 #[derive(Clone, Debug)]
 struct DiscreteTrack {
     op: BoolOp,
-    keyframes: Box<[(i32, Discrete)]>,
-    period: Option<i32>,
-    clock: usize,
+    values: Box<[Discrete]>,
+    steps: Steps,
 }
 
 impl DiscreteTrack {
     fn parse(kind: DiscreteKind, v: &Value, period: Option<i32>, clock: usize) -> Option<Self> {
         let o = v.as_object()?;
         let op = bool_op(kind, o.get("modifier"))?;
-        let keyframes = o
-            .get("keyframes")?
-            .as_array()?
-            .iter()
-            .map(|k| {
-                let ticks = i32::try_from(k.get("ticks")?.as_i64()?).ok()?;
-                Some((ticks, Discrete::parse_kind(kind, k.get("value")?)?))
-            })
-            .collect::<Option<Box<[_]>>>()?;
-        if keyframes.is_empty() {
-            return None;
-        }
-        Some(DiscreteTrack {
-            op,
-            keyframes,
-            period,
-            clock,
-        })
-    }
-
-    /// `KeyframeTrackSampler.sample` with a step: the last keyframe reached; before the first
-    /// one the last (periodic) or the first.
-    fn sample(&self, ticks: i64) -> &Discrete {
-        let t = match self.period {
-            Some(p) => ticks.rem_euclid(i64::from(p)),
-            None => ticks,
-        };
-        let reached = self
-            .keyframes
-            .iter()
-            .rev()
-            .find(|(at, _)| i64::from(*at) <= t);
-        match (reached, self.period) {
-            (Some((_, v)), _) => v,
-            (None, Some(_)) => &self.keyframes[self.keyframes.len() - 1].1,
-            (None, None) => &self.keyframes[0].1,
-        }
+        let (steps, values) = Steps::parse(v, period, clock)?;
+        let values = values
+            .into_iter()
+            .map(|value| Discrete::parse_kind(kind, value))
+            .collect::<Option<_>>()?;
+        Some(DiscreteTrack { op, values, steps })
     }
 }
 
@@ -1034,6 +1005,7 @@ struct TimelineTracks {
     tracks: Box<[(u16, Track)]>,
     discrete: Box<[(u16, DiscreteTrack)]>,
     colors: Box<[(u16, color::ColorTrack)]>,
+    spawns: Option<SpawnTrack>,
 }
 
 /// The weather layers (`WeatherAttributes.RAIN`, `THUNDER`) of the float attributes.
@@ -1131,6 +1103,7 @@ impl EnvironmentAttributes {
                 tracks: tracks.into(),
                 discrete: discrete.into(),
                 colors: color::color_tracks(json, period, clock),
+                spawns: SpawnTrack::of_timeline(json, period, clock),
             });
         }
         let dimension_types = dimension_types
@@ -1214,6 +1187,16 @@ impl EnvironmentAttributes {
         }
     }
 
+    /// The tracks of `gameplay/natural_mob_spawns` in the timelines of a dimension type, in
+    /// the order they apply.
+    pub fn spawn_tracks(&self, dimension_type: &str) -> impl Iterator<Item = &SpawnTrack> {
+        self.dimension_types
+            .get(dimension_type)
+            .into_iter()
+            .flat_map(|d| &d.timelines)
+            .filter_map(|&t| self.timelines.get(t)?.spawns.as_ref())
+    }
+
     /// The attributes a timeline or the weather changes: the others keep the dimension type's
     /// constant value where no biome changes them.
     #[inline]
@@ -1292,8 +1275,9 @@ impl EnvironmentAttributes {
                 .binary_search_by_key(&attribute, |(a, _)| *a)
             {
                 let track = &tracks.discrete[i].1;
-                let argument = track.sample((at.clock_ticks)(track.clock));
-                value = apply_op(track.op, value, argument);
+                if let Some(argument) = track.values.get(track.steps.at(at.clock_ticks)) {
+                    value = apply_op(track.op, value, argument);
+                }
             }
         }
         if let Some((rain_level, thunder)) = at.weather

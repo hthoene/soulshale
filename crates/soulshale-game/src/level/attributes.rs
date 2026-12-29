@@ -115,17 +115,13 @@ impl Level {
         }
     }
 
-    /// `getValue(CREATURE_WORLD_GEN_SPAWN_PROBABILITY, pos)`; `constant`: the value the spawn
-    /// table has for the biome, which holds unless a timeline changes it.
-    pub(crate) fn creature_probability_at(&self, pos: Vec3, constant: f32) -> f32 {
-        let attribute = attr::CREATURE_WORLD_GEN_SPAWN_PROBABILITY;
-        if self.spawner_env.env.varying_attributes & float_bit(attribute) == 0
-            || self.attribute_inputs.dimension_type.is_empty()
-        {
-            return constant;
-        }
-        self.at_biome(pos, |env, sample| env.float_value(attribute, sample))
-            .unwrap_or(constant)
+    /// `getValue(WATER_EVAPORATES, pos)`.
+    pub fn water_evaporates(&self, pos: BlockPos) -> bool {
+        self.bool_attribute_or(
+            attr::WATER_EVAPORATES,
+            center(pos),
+            self.settings.water_evaporates,
+        )
     }
 
     /// Runs `f` with the installed attribute layers and this tick's sample at the biome of

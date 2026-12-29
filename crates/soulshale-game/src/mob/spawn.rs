@@ -777,8 +777,7 @@ fn spawn_animals(
     difficulty: Difficulty,
 ) {
     // `sourcePos`: the chunk's corner at the top of the world.
-    let source = BlockPos::new(chunk.x * 16, level.max_y(), chunk.z * 16);
-    let biome = level.biome(source);
+    let biome = level.biome(BlockPos::new(chunk.x * 16, level.max_y(), chunk.z * 16));
     let Some(b) = table.biome(biome) else {
         return;
     };
@@ -786,8 +785,8 @@ fn spawn_animals(
     if mobs.is_empty() {
         return;
     }
-    let probability =
-        level.creature_probability_at(crate::game_events::center(source), b.creature_probability);
+    // The region's attributes have no timelines (`addStaticLayers`).
+    let probability = b.creature_probability;
     // `WorldgenRandom.setDecorationSeed(seed, minX, minZ)` on a fresh random.
     let mut random = LegacyRandom::new(seed);
     let a = random.next_long() | 1;

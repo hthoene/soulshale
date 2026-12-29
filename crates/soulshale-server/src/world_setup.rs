@@ -35,8 +35,8 @@ pub(crate) use executor::ComputeExecutor;
 pub(crate) use soulshale_nbt::json::from_nbt as nbt_to_json;
 use soulshale_nbt::json::to_nbt as json_to_nbt;
 use soulshale_nbt::json::{as_bool, reading};
-pub(crate) use spawn_table::dimension_spawn_table;
 pub use spawn_table::spawn_table;
+pub(crate) use spawn_table::{TimedSpawns, dimension_spawn_table};
 
 /// The block tags the start cannot do without.
 pub(crate) const HEIGHTMAP_TAGS: [soulshale_data::tags::BlockTag; 2] = [
