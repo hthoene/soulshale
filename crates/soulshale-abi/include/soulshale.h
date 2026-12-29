@@ -4465,7 +4465,7 @@ struct SoulEntityDropsEvent {
  */
 struct SoulEntityTargetEvent {
     /**
-     * Header; cancellable: it keeps its target.
+     * Header; cancellable: it keeps its target, or does not follow the player (`TEMPT`).
      */
     SoulEventHeader header;
     /**
@@ -16581,7 +16581,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 108
+#define SOUL_EVENTS_MINOR 109
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -23085,6 +23085,7 @@ struct SoulInterop {
 #define SOUL_TARGET_REASON_FORGET 6u
 #define SOUL_TARGET_REASON_ANGER 7u
 #define SOUL_TARGET_REASON_PLUGIN 8u
+#define SOUL_TARGET_REASON_TEMPT 9u
 
 /**
  * Portals (`PortalEvent::portal`).

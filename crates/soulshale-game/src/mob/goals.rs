@@ -830,7 +830,7 @@ pub(crate) fn nearest_player_to(
 }
 
 /// `TemptGoal.canUse`: the nearest player (not a spectator) within the tempt range holding a
-/// tempting item in either hand.
+/// tempting item in either hand, if plugins let the mob follow it.
 pub(crate) fn tempting_player(t: &mut Tick<'_, '_>, items: TemptItems) -> Option<EntityId> {
     let range = super::mob_tempt_range(t.mob_ref());
     let p = t.pos();
@@ -897,7 +897,7 @@ pub(crate) fn tempting_player(t: &mut Tick<'_, '_>, items: TemptItems) -> Option
         }
     }
     t.cx.ids = candidates;
-    best.map(|(id, _)| id)
+    ask_tempting(t, best.map(|(id, _)| id))
 }
 
 fn other_pos(t: &Tick<'_, '_>, id: EntityId) -> Option<Vec3> {
@@ -1066,6 +1066,14 @@ pub(crate) fn target_event<'a>(
     };
     hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
     !ev.cancelled
+}
+
+/// Asks the plugins ([`target_event`], reason `TEMPT`) whether the ticking mob may follow `found`,
+/// who holds what tempts it: `None` when one cancels it. As in Paper on each search that finds a
+/// player, so also while the mob follows; its attack target is not involved.
+pub(crate) fn ask_tempting(t: &Tick<'_, '_>, found: Option<EntityId>) -> Option<EntityId> {
+    let reason = crate::hooks::codes::target_reason::TEMPT;
+    found.filter(|&player| target_event(t.level, t.ents, t.id, None, Some(player), reason))
 }
 
 /// `NearestAttackableTargetGoal`'s reason: the closest player or the closest other entity.
