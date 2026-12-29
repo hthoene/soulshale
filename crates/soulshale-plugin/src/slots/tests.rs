@@ -61,7 +61,7 @@ impl ChunkGenerator for Lands {
 fn options_offer_the_biome_lookup_and_population() {
     let plain = Generator::named("lands").spec(std::ptr::null_mut());
     assert!(plain.biomes.is_none() && plain.populate.is_none());
-    assert!(plain.populates.is_none());
+    assert!(plain.populates.is_none() && plain.exact_spawn.is_none());
     assert!(plain.populate_with_data.is_none() && plain.spawn.is_none() && plain.flags == 0);
     let entities = Generator::named("lands")
         .population()

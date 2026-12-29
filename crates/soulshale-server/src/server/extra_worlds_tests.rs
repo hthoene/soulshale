@@ -720,6 +720,8 @@ mod resting_worlds;
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
 
+#[path = "extra_worlds_tests/exact_spawn_tests.rs"]
+mod exact_spawn_tests;
 #[path = "extra_worlds_tests/nether_spawn.rs"]
 mod nether_spawn;
 

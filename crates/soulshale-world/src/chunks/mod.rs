@@ -1161,6 +1161,12 @@ impl Chunks {
         self.slots.generator.spawn_origin()
     }
 
+    /// The exact spawn the generator names for a new world
+    /// ([`soulshale_chunk::slots::ChunkGenerator::exact_spawn`]).
+    pub fn generator_exact_spawn(&self) -> Option<soulshale_chunk::slots::InitialSpawn> {
+        self.slots.generator.exact_spawn()
+    }
+
     /// The generator's jobs running now and the heap bytes of the chunk copies they work on
     /// (`/soulshale memory`).
     pub fn generator_jobs(&self) -> (usize, usize) {

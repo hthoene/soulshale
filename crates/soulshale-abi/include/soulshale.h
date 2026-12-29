@@ -396,6 +396,7 @@ typedef struct SoulGenStepMask SoulGenStepMask;
 typedef struct SoulGenChunk SoulGenChunk;
 typedef struct SoulGenBlockEntity SoulGenBlockEntity;
 typedef struct SoulGeneratorSpec SoulGeneratorSpec;
+typedef struct SoulGenSpawn SoulGenSpawn;
 typedef struct SoulGenCarverRule SoulGenCarverRule;
 typedef struct SoulGenFeatureRule SoulGenFeatureRule;
 typedef struct SoulDensityFunctionSpec SoulDensityFunctionSpec;
@@ -1146,6 +1147,19 @@ typedef SoulStatus (*SoulGeneratorBiomesFn)(void *instance, SoulItems_BlockPos p
  * search of a new world, on the thread that creates it.
  */
 typedef SoulStatus (*SoulGeneratorSpawnFn)(void *instance, SoulBlockPos *out);
+
+/**
+ * Since 1.22. Writes the exact spawn of a new world to `out` (its `size` set, the rest
+ * zero): the host takes it as it is, height included, and searches nothing
+ * (Bukkit's `getFixedSpawnLocation`). It generates no chunk for it and does not look at
+ * the blocks there: a place in the air or in a wall is taken too. A place outside the
+ * world's height or border, an angle that is not finite and a failure are logged and the
+ * spawn is searched. `status::NOT_FOUND`: the spawn is searched, as without this
+ * function (`GeneratorSpec::spawn`). Asked once, before the first chunk of a new
+ * world, on the thread that creates it; never for a world that has a spawn, nor for one
+ * whose creator gives it (`crate::worlds::world_create_flag::SPAWN`).
+ */
+typedef SoulStatus (*SoulGeneratorExactSpawnFn)(void *instance, SoulGenSpawn *out);
 
 /**
  * Populates a batch of generated chunks: their blocks are filled in, changes are kept.
@@ -13577,6 +13591,34 @@ struct SoulGeneratorSpec {
      * for; null: all. Records that end before this field have none.
      */
     SoulGeneratorPopulatesFn populates;
+    /**
+     * Since 1.22. The exact spawn of a new world, asked before `spawn`; null: the spawn
+     * is searched. Records that end before this field have none, and older servers
+     * search from `spawn`.
+     */
+    SoulGeneratorExactSpawnFn exact_spawn;
+};
+
+/**
+ * Since 1.22. The spawn of a new world as its generator names it.
+ */
+struct SoulGenSpawn {
+    /**
+     * Size of this record in bytes (set by the host).
+     */
+    uint32_t size;
+    /**
+     * The block a player's feet are in.
+     */
+    SoulBlockPos pos;
+    /**
+     * Yaw in degrees.
+     */
+    float yaw;
+    /**
+     * Pitch in degrees: -90 looks up, 90 down (clamped to that).
+     */
+    float pitch;
 };
 
 /**
@@ -20635,7 +20677,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 21
+#define SOUL_SLOTS_MINOR 22
 struct SoulSlots {
     uint32_t size;
     uint16_t major;

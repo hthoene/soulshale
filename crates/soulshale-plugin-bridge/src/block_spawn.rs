@@ -10,6 +10,7 @@ use super::ReadWorld;
 
 use soulshale_abi::status;
 use soulshale_base::{BlockPos, Vec3};
+use soulshale_chunk::slots::InitialSpawn;
 use soulshale_command_exec::world_cmd::{TellSpawn, set_respawn};
 use soulshale_config::ExtraData;
 use soulshale_game::hooks::Place;
@@ -124,13 +125,13 @@ pub fn init_own_spawn(
     data: &SavedDataStore,
     keys: ExtraData,
     dimension: String,
-    pos: BlockPos,
+    found: InitialSpawn,
 ) -> Spawn {
     let spawn = Spawn {
         dimension,
-        pos: [pos.x, pos.y, pos.z],
-        yaw: 0.0,
-        pitch: 0.0,
+        pos: [found.pos.x, found.pos.y, found.pos.z],
+        yaw: found.yaw,
+        pitch: found.pitch,
     };
     store_own_spawn(data, keys, &spawn);
     spawn

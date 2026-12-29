@@ -23,8 +23,8 @@ use soulshale_abi::slots::{GenChunk, gen_step};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
     Apart, BuiltInChanges, CarverRule, ChunkGenerator, ChunkGeneratorProvider, ChunkStatus,
-    FeatureFactors, FeatureRule, FeatureSteps, LayoutError, Neighbours, PluginDensity, ProtoChunk,
-    StructureLayout, TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
+    FeatureFactors, FeatureRule, FeatureSteps, InitialSpawn, LayoutError, Neighbours,
+    PluginDensity, ProtoChunk, StructureLayout, TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
 };
 use soulshale_data::block::BlockState;
 use soulshale_nbt::Tag;
@@ -941,6 +941,14 @@ impl ChunkGenerator for PluginGenerator {
         self.inner
             .spawn()
             .map(|pos| BlockPos::new(pos.x, pos.y, pos.z))
+    }
+
+    fn exact_spawn(&self) -> Option<InitialSpawn> {
+        self.inner.exact_spawn().map(|spawn| InitialSpawn {
+            pos: BlockPos::new(spawn.pos.x, spawn.pos.y, spawn.pos.z),
+            yaw: soulshale_base::math::wrap_degrees_f(spawn.yaw),
+            pitch: spawn.pitch.clamp(-90.0, 90.0),
+        })
     }
 
     fn failed(&self) -> bool {
