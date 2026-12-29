@@ -61,11 +61,13 @@ impl ChunkGenerator for Canopies {
     }
 }
 
+type Job = Box<dyn FnOnce() + Send>;
+
 /// Runs the waiting jobs in a random order.
-struct Shuffled(Mutex<(Vec<Box<dyn FnOnce() + Send>>, u64)>);
+struct Shuffled(Mutex<(Vec<Job>, u64)>);
 
 impl Shuffled {
-    fn next(&self) -> Option<Box<dyn FnOnce() + Send>> {
+    fn next(&self) -> Option<Job> {
         let mut jobs = self.0.lock().unwrap();
         let (jobs, random) = &mut *jobs;
         *random ^= *random << 13;

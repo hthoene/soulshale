@@ -700,9 +700,8 @@ fn packs_and_info(a: &Args) -> (soulshale_datapack::LoadedPacks, WorldInfo) {
     (packs, info)
 }
 
-fn main() {
-    let a = args();
-    let (packs, info) = packs_and_info(&a);
+/// The terrain of the overworld with this seed.
+fn overworld(packs: &soulshale_datapack::LoadedPacks, seed: i64) -> TerrainGenerator {
     let biome_source =
         serde_json::json!({"type": "minecraft:multi_noise", "preset": "minecraft:overworld"});
     let spec = DimensionSpec {
@@ -712,8 +711,19 @@ fn main() {
         height: 384,
         has_sky_light: true,
     };
+    TerrainGenerator::new(packs, spec, seed).expect("generator")
+}
+
+fn anvil_codec(info: &WorldInfo, timings: &Arc<Timings>) -> Arc<dyn ChunkCodec> {
+    let anvil = soulshale_storage::AnvilCodec::new(info, soulshale_storage::Compression::Deflate);
+    Arc::new(TimedCodec(Arc::new(anvil), Arc::clone(timings)))
+}
+
+fn main() {
+    let a = args();
+    let (packs, info) = packs_and_info(&a);
     let setup = Instant::now();
-    let terrain = TerrainGenerator::new(&packs, spec, a.seed).expect("generator");
+    let terrain = overworld(&packs, a.seed);
     eprintln!("generator setup {:?}", setup.elapsed());
     let timings = Arc::new(Timings::default());
     let compute = if a.inline {
@@ -736,13 +746,7 @@ fn main() {
         Arc::clone(&timings),
     ));
     let io = soulshale_storage::IoPool::new(2).expect("IO threads");
-    let codec: Arc<dyn ChunkCodec> = Arc::new(TimedCodec(
-        Arc::new(soulshale_storage::AnvilCodec::new(
-            &info,
-            soulshale_storage::Compression::Deflate,
-        )),
-        Arc::clone(&timings),
-    ));
+    let codec = anvil_codec(&info, &timings);
     let store = || {
         Arc::new(soulshale_storage::RegionStore::new(
             info.dir.clone(),
