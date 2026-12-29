@@ -55,6 +55,8 @@ pub(crate) struct World {
     random: LegacyRandom,
     out: Vec<Effect>,
     cx: MobContext,
+    /// The team every entity is in.
+    team: Option<crate::scoreboard::TeamFacts>,
 }
 
 impl World {
@@ -67,6 +69,7 @@ impl World {
             random: LegacyRandom::new(5),
             out: Vec::new(),
             cx: MobContext::default(),
+            team: None,
         }
     }
 
@@ -99,7 +102,7 @@ impl World {
             invulnerable_heal_exhaustion: true,
             enter_gateway: &mut no_gateway,
             display_name: &names,
-            entity_team: &|_| None,
+            entity_team: &|_| self.team.clone(),
             random: &mut self.random,
             out: &mut self.out,
             ahead: &[],
@@ -281,6 +284,7 @@ fn respawn_stages_take_604_ticks() {
             random,
             out,
             cx,
+            ..
         } = &mut w;
         let raining = |_| false;
         let mut no_gateway = |_| false;
@@ -352,6 +356,7 @@ impl World {
             random,
             out,
             cx,
+            ..
         } = self;
         let raining = |_| false;
         let mut no_gateway = |_| false;
@@ -484,6 +489,7 @@ fn kill_removes_the_fight_dragon_at_once_and_ends_the_fight() {
         random,
         out,
         cx,
+        ..
     } = &mut w;
     let raining = |_| false;
     let mut no_gateway = |_| false;
@@ -748,4 +754,31 @@ fn a_dragon_in_water_draws_as_in_air() {
     let water = random(ids::WATER.default_state());
     assert_eq!(water, random(BlockState::AIR));
     assert_ne!(water, random(ids::STONE.default_state()));
+}
+
+#[test]
+fn a_perched_dragon_leaves_players_of_its_team_alone() {
+    for in_team in [false, true] {
+        let mut w = World::new();
+        let dragon = w.spawn_dragon(Vec3::new(0.5, -60.0, 0.5), Phase::SittingScanning);
+        crate::block::spawner_tests::add_player(
+            &mut w.level,
+            Vec3::new(0.5, -60.0, -12.5),
+            soulshale_config::GameMode::Survival,
+        );
+        if in_team {
+            w.cx.has_teams = true;
+            w.team = Some(crate::scoreboard::TeamFacts {
+                name: "end".into(),
+                friendly_fire: true,
+            });
+        }
+        // It attacks a player it sees for more than 25 ticks.
+        for _ in 0..30 {
+            w.tick_mob(dragon);
+        }
+        let m = w.level.entities.mob(dragon).unwrap();
+        let phase = m.boss.dragon().unwrap().phase;
+        assert_eq!(phase == Phase::SittingScanning, in_team, "{phase:?}");
+    }
 }

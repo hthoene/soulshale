@@ -269,6 +269,18 @@ pub struct Targeting {
     pub range: f64,
     /// The scanning selector: at most this far above or below the dragon.
     pub max_dy: Option<f64>,
+    /// Whether any entity is in a team this tick: players allied to the dragon are left alone.
+    pub teams: bool,
+}
+
+impl Targeting {
+    /// The conditions without a range.
+    fn unlimited(t: &Tick<'_, '_>) -> Targeting {
+        Targeting {
+            teams: t.cx.has_teams,
+            ..Targeting::default()
+        }
+    }
 }
 
 /// `getNearestPlayer(conditions, targeter, x, y, z)`: the closest player the conditions allow
@@ -297,7 +309,7 @@ pub fn nearest_player(
                     continue;
                 }
             }
-            Some((_, at)) => {
+            Some((me, at)) => {
                 if let Some(dy) = cond.max_dy
                     && (pos.y - at.y).abs() > dy
                 {
@@ -316,6 +328,9 @@ pub fn nearest_player(
                     if at.distance_to_sqr(pos) > d * d {
                         continue;
                     }
+                }
+                if cond.teams && crate::mob::attack::is_allied(ents, env, me, id) {
+                    continue;
                 }
             }
         }
@@ -475,7 +490,7 @@ fn holding_tick(t: &mut Tick<'_, '_>) {
         }
         let from = Vec3::new(f64::from(egg.x), f64::from(egg.y), f64::from(egg.z));
         let me = (t.id, t.pos());
-        let player = nearest_player(t.ents, t.env, from, Some(me), Targeting::default());
+        let player = nearest_player(t.ents, t.env, from, Some(me), Targeting::unlimited(t));
         let dist = player
             .and_then(|p| t.ents.store.get(p))
             .map_or(64.0, |e| dist_to_center_sqr(egg, e.pos()) / 512.0);
@@ -657,7 +672,7 @@ fn approach_tick(t: &mut Tick<'_, '_>) {
         let egg = egg(t);
         let from = Vec3::new(f64::from(egg.x), f64::from(egg.y), f64::from(egg.z));
         let me = (t.id, t.pos());
-        let player = nearest_player(t.ents, t.env, from, Some(me), Targeting::default());
+        let player = nearest_player(t.ents, t.env, from, Some(me), Targeting::unlimited(t));
         let target = match player.and_then(|p| t.ents.store.get(p)).map(|e| e.pos()) {
             Some(pp) => {
                 let aim = Vec3::new(pp.x, 0.0, pp.z).normalize();
@@ -803,6 +818,7 @@ fn scanning_tick(t: &mut Tick<'_, '_>) {
     let scan = Targeting {
         range: 20.0,
         max_dy: Some(10.0),
+        teams: t.cx.has_teams,
     };
     let target = nearest_player(t.ents, t.env, t.pos(), Some(me), scan);
     if let Some(target) = target {
@@ -850,6 +866,7 @@ fn scanning_tick(t: &mut Tick<'_, '_>) {
         let charge = Targeting {
             range: 150.0,
             max_dy: None,
+            teams: t.cx.has_teams,
         };
         let target = nearest_player(t.ents, t.env, t.pos(), Some(me), charge);
         set_phase(t, Phase::Takeoff);
