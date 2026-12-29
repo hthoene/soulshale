@@ -509,13 +509,15 @@ pub fn run_tag(
                 };
                 let changed = env.in_target(target, |level, id| change(level, id, &name));
                 let changed = changed.unwrap_or_else(|| {
-                    let sent = target.seen().map(|s| s.send_tag(add, &name));
+                    let seen = target.seen();
+                    let changes = seen.is_none_or(|s| s.has_tag(&name) != add);
+                    let sent = seen.map(|s| s.send_tag(add, &name));
                     let name = name.clone();
                     super::items::on_player(env, target, move |level, id| {
                         change(level, id, &name);
                         drop(sent);
                     });
-                    true
+                    changes
                 });
                 tracker.track(&target, i32::from(changed));
             }

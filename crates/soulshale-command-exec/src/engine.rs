@@ -17,7 +17,7 @@ use soulshale_protocol::text::Component;
 use super::functions::Instantiated;
 use super::prepared::Prepared;
 use super::source::CommandSource;
-use super::{Env, SignedArguments, dispatch, execute, functions, handover};
+use super::{Env, SignedArguments, asked, dispatch, execute, functions, handover};
 
 /// Vanilla's `MAX_QUEUE_DEPTH`.
 const MAX_QUEUE: usize = 10_000_000;
@@ -327,6 +327,8 @@ pub struct Engine {
     queue: VecDeque<Entry>,
     new_top: Vec<Entry>,
     depth: u32,
+    /// The answers of other worlds it needs before it goes on.
+    waiting: Option<Arc<asked::Waiting>>,
 }
 
 impl Engine {
@@ -340,6 +342,7 @@ impl Engine {
             queue: VecDeque::new(),
             new_top: Vec::new(),
             depth: 0,
+            waiting: None,
         }
     }
 
@@ -435,8 +438,27 @@ impl Engine {
         self.quota = self.quota.saturating_sub(1);
     }
 
-    /// `runCommandQueue`.
-    pub fn run(&mut self, env: &mut Env<'_>) {
+    /// `runCommandQueue`. An execution that needs answers of other worlds goes on later
+    /// ([`asked`]).
+    pub fn run(self, env: &mut Env<'_>) {
+        self.run_then(env, |_, _| {});
+    }
+
+    /// [`Engine::run`], then `then` with whether it waited; false when it still waits.
+    pub fn run_then(
+        self,
+        env: &mut Env<'_>,
+        then: impl FnOnce(&mut Env<'_>, bool) + Send + 'static,
+    ) -> bool {
+        self.go_on(env, false, then)
+    }
+
+    fn go_on(
+        mut self,
+        env: &mut Env<'_>,
+        waited: bool,
+        then: impl FnOnce(&mut Env<'_>, bool) + Send + 'static,
+    ) -> bool {
         self.push_new();
         loop {
             if self.quota <= 0 {
@@ -458,8 +480,15 @@ impl Engine {
                 break;
             }
             self.push_new();
+            if let Some(waiting) = self.waiting.take() {
+                waiting.then(move |env| {
+                    self.go_on(env, true, then);
+                });
+                return false;
+            }
         }
-        self.depth = 0;
+        then(env, waited);
+        true
     }
 
     fn execute(&mut self, entry: Entry, env: &mut Env<'_>) {
@@ -470,7 +499,7 @@ impl Engine {
                 line,
                 sources,
                 mods,
-            } => self.execute_all(&line, sources, mods, env),
+            } => self.execute_all(&line, sources, mods, &frame, env),
             Action::Call {
                 function,
                 callback,
@@ -517,8 +546,7 @@ impl Engine {
                         break;
                     }
                     if line.parsed.stages.is_empty() && !is_custom_command(line.parsed.command) {
-                        self.cost();
-                        run_command(line, &source, Mods::default(), env);
+                        self.run_one(line, &source, Mods::default(), &frame, env);
                     } else if !self.tests_inline(line, &source, &frame, env)
                         && let Some((sources, mods)) = self.contexts(
                             line,
@@ -531,14 +559,15 @@ impl Engine {
                         )
                         && self.quota > 0
                     {
-                        self.execute_all(line, sources, mods, env);
+                        self.execute_all(line, sources, mods, &frame, env);
                     }
                     if self.quota <= 0 || self.overflow {
                         return;
                     }
                     index = index.saturating_add(1);
                     if !self.new_top.is_empty() {
-                        // The line queued function calls: the rest of the function follows them.
+                        // The line queued function calls or waits: the rest of the function
+                        // follows.
                         if index < function.lines.len() {
                             self.queue(
                                 &frame,
@@ -848,8 +877,7 @@ impl Engine {
         if is_custom_command(parsed.command) {
             self.custom_command(parsed.command, line, source, mods, frame, env);
         } else if self.quota > 0 {
-            self.cost();
-            run_command(line, source, mods, env);
+            self.run_one(line, source, mods, frame, env);
         }
         true
     }
@@ -860,17 +888,59 @@ impl Engine {
         line: &Line,
         sources: Vec<CommandSource>,
         mods: Mods,
+        frame: &Frame,
         env: &mut Env<'_>,
     ) {
         // Ordinary commands have no access to this queue. Their continuations
         // would always run immediately, in source order, up to the quota.
-        for source in sources {
-            self.cost();
-            run_command(line, &source, mods, env);
+        let mut sources = sources.into_iter();
+        while let Some(source) = sources.next() {
+            self.run_one(line, &source, mods, frame, env);
+            if self.waiting.is_some() {
+                let (line, sources) = (line.clone(), sources.collect());
+                return self.queue(
+                    frame,
+                    Action::Execute {
+                        line,
+                        sources,
+                        mods,
+                    },
+                );
+            }
             if self.quota <= 0 {
                 break;
             }
         }
+    }
+
+    /// `ExecuteCommand` for one source; queued again when it waits for other worlds.
+    fn run_one(
+        &mut self,
+        line: &Line,
+        source: &CommandSource,
+        mods: Mods,
+        frame: &Frame,
+        env: &mut Env<'_>,
+    ) {
+        if handover::read_away(line, source, mods, env) {
+            return self.cost();
+        }
+        let asked = asked::ask(line, source, env);
+        if let Some((told, Some(waiting))) = asked {
+            self.waiting = Some(waiting);
+            let (line, sources) = (line.clone(), vec![told]);
+            return self.queue(
+                frame,
+                Action::Execute {
+                    line,
+                    sources,
+                    mods,
+                },
+            );
+        }
+        self.cost();
+        let source = asked.as_ref().map_or(source, |(told, _)| told);
+        run_command(line, source, mods, env);
     }
 
     /// `return run` and `execute if|unless function`.
@@ -1292,10 +1362,11 @@ pub(crate) fn go_on(
             mods,
         }),
     });
-    engine.run(env);
-    if let Some(changing) = changing {
-        changing.publish(env);
-    }
+    engine.run_then(env, move |env, _| {
+        if let Some(changing) = changing {
+            changing.publish(env);
+        }
+    });
 }
 
 /// Whether neither a modifier of the line nor its command works on the queue other than by
@@ -1343,24 +1414,7 @@ fn is_own(command: CommandId) -> bool {
 
 /// `ExecuteCommand.execute`: runs the command for one source; the result goes to its callback.
 fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_>) {
-    if handover::read_away(line, source, mods, env) {
-        return;
-    }
-    let empty = SignedArguments::new();
-    let signed = line.signed.as_deref().unwrap_or(&empty);
-    let result = env.at(source.world, |env| {
-        // What plugins and data of the command do counts for whoever runs it.
-        let result = soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
-            match line.prepared.as_deref().and_then(|p| p.run(source, env)) {
-                Some(result) => result,
-                None => dispatch::execute(source, env, &line.parsed, signed),
-            }
-        });
-        // The scores of what the command destroyed go at once, like `onDestroyed`.
-        crate::scoreboard::entities_destroyed(env.global, &mut env.level.entities);
-        result
-    });
-    match result {
+    match execute(line, source, env) {
         Ok(result) => source.callback.fire(env, true, result),
         Err(e) => {
             source.callback.fire(env, false, 0);
@@ -1375,6 +1429,28 @@ fn run_command(line: &Line, source: &CommandSource, mods: Mods, env: &mut Env<'_
             }
         }
     }
+}
+
+/// Runs the command of `line` for `source` in its world.
+pub(crate) fn execute(
+    line: &Line,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<i32, CommandError> {
+    let empty = SignedArguments::new();
+    let signed = line.signed.as_deref().unwrap_or(&empty);
+    env.at(source.world, |env| {
+        // What plugins and data of the command do counts for whoever runs it.
+        let result = soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
+            match line.prepared.as_deref().and_then(|p| p.run(source, env)) {
+                Some(result) => result,
+                None => dispatch::execute(source, env, &line.parsed, signed),
+            }
+        });
+        // The scores of what the command destroyed go at once, like `onDestroyed`.
+        crate::scoreboard::entities_destroyed(env.global, &mut env.level.entities);
+        result
+    })
 }
 
 /// `handleError`: the message to the source unless forked.

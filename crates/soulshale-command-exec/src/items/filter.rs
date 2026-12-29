@@ -1,10 +1,11 @@
 //! Item predicates of commands and `/clear`.
 
 use super::super::Env;
+use super::super::asked;
 use super::super::dispatch;
 use super::super::source::CommandSource;
 use super::super::tracker::Tracker;
-use super::{error, on_player, sync_inventory, targets, unsupported};
+use super::{error, sync_inventory, targets, unsupported};
 use soulshale_command::error::CommandError;
 use soulshale_command::{
     Arg as ErrArg, Args, GameValue, ItemPredicateArg, ItemTest, ResourceOrTag,
@@ -438,32 +439,24 @@ fn clear_player(
 /// `/clear [<targets> [<item> [<maxCount>]]]`.
 pub fn clear(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32, CommandError> {
     let players = if args.has("targets") {
-        targets(args, "targets", source, env)?
+        asked::targets(source, || targets(args, "targets", source, env))?
     } else {
         if source.uuid().is_none() {
             return Err(error("permissions.requires.player", vec![]));
         }
         vec![dispatch::self_target(env, source)?]
     };
-    let accepted = accepted_items(args, env)?;
+    let accepted = std::sync::Arc::new(accepted_items(args, env)?);
     let max = args.int("maxCount").copied().unwrap_or(-1);
     let counting = max == 0;
     let mut tracker = Tracker::<Component>::default();
     for player in &players {
-        let here = env.in_target(player, |level, id| {
+        let accepted = std::sync::Arc::clone(&accepted);
+        let count = asked::on_target(env, source, player, move |level, id| {
             let data = level.game_data_arc().cloned();
-            clear_player(data.as_deref(), level, id, &accepted, counting, max)
-        });
-        let count = here.unwrap_or_else(|| {
-            if !counting {
-                let accepted = accepted.clone();
-                on_player(env, player, move |level, id| {
-                    let data = level.game_data_arc().cloned();
-                    clear_player(data.as_deref(), level, id, &accepted, false, max);
-                });
-            }
-            0
-        });
+            let data = data.as_deref();
+            Ok(clear_player(data, level, id, &accepted, counting, max))
+        })?;
         tracker.track_with(|| player.display(env.global), count);
     }
     if tracker.total() == 0 {

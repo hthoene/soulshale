@@ -623,11 +623,13 @@ impl PlayersGlobal for Services {
         if g.parts().world.dimensions.generation(dest) != Some(generation) {
             return Err(Error::invalid("stale destination"));
         }
-        self.live()?.run_in_world(from, move |w| {
+        // The player does not leave before, and one that changed worlds first is followed.
+        let frame: Arc<dyn soulshale_command_exec::CommandFrame> = self.live()?.arc();
+        frame.change_in_world(from, player, move |w| {
             if g.parts().world.dimensions.generation(dest) != Some(generation) {
                 return;
             }
-            let frame = w.plugin_frame();
+            let frame = w.frame().arc();
             if dest != w.id() {
                 w.teleport_to_world(player, dest, pos, Some(rotation), 0, Some(cause));
                 return;

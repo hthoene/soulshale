@@ -157,6 +157,7 @@ impl WorldAction {
                 crate::block::technical::command_block::perform_command(
                     level,
                     crate::block::technical::command_block::Owner::Minecart(id),
+                    level.game_time(),
                 );
             }
             WorldAction::BurningInCauldron(pos, id) => {

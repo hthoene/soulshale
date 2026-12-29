@@ -273,6 +273,33 @@ fn commands_do_not_find_a_player_before_its_world_has_it() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A plugin moves a player that quits before its world's turn: it is saved where it was moved to.
+#[test]
+fn a_moved_player_that_leaves_is_saved_where_it_went() {
+    const PLAYER: u128 = 0x2916;
+    let (dir, mut server) = start("moved-and-left", "");
+    let inbound = server.join_unread("Mover", PLAYER, None, 2);
+    server.step_until_held(WorldId(0), PLAYER);
+    let services = server.services();
+    let mut there = to(&services, WorldId(0));
+    (there.pos.x, there.pos.y) = (7.5, 120.0);
+    (services.move_to(&Caller::server(), Uuid::from_u128(PLAYER), &there)).unwrap();
+    assert!(server.global.held_commands.waiting());
+    {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        soulshale_plugin_host::GlobalWorlds::lend(&mut worlds);
+        drop(inbound);
+        worlds.input_part(0, &mut Vec::new(), ServerWorld::input_ahead);
+    }
+    steps(&mut server, 3);
+    assert_eq!(server.global.roster.players.taken(), 0);
+    server.global.world.level.writer().flush();
+    let saved = server.player_store.load(PLAYER).unwrap().unwrap();
+    assert!((saved.pos[0] - 7.5).abs() < 0.01, "{:?}", saved.pos);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A change a command sends to the world a player was in reaches it in the world it went to.
 #[test]
 fn a_change_follows_a_player_to_its_next_world() {

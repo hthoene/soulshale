@@ -36,6 +36,8 @@ impl LentWorlds<'_> {
         if self.global.roster.players.fake_sink(Uuid(uuid)).is_none() {
             return Err(status::NOT_FOUND);
         }
+        // What commands told they did to it is in its save.
+        self.run_held_commands();
         let world = soulshale_plugin_host::GlobalWorlds::entity_world(self, uuid)
             .ok_or(status::NOT_FOUND)?;
         let index = usize::try_from(world).map_err(|_| status::NOT_FOUND)?;

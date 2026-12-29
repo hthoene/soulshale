@@ -48,6 +48,14 @@ impl HeldCommands {
         !self.lock().commands.is_empty()
     }
 
+    /// The oldest command that waits for `world`, to run it ahead of its turn.
+    pub(crate) fn take_first_of(&self, world: WorldId) -> Option<WorldTask> {
+        let commands = &mut self.lock().commands;
+        let id = commands.iter().find(|(_, (w, _))| *w == world);
+        let id = id.map(|(&id, _)| id)?;
+        commands.remove(&id).map(|(_, command)| command)
+    }
+
     /// The oldest waiting command, to run it ahead of its turn.
     pub(crate) fn take_first(&self) -> Option<(WorldId, WorldTask)> {
         self.lock().commands.pop_first().map(|(_, command)| command)

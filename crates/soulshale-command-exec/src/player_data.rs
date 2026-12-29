@@ -11,12 +11,14 @@ use crate::syntax::{AttributeOp, ExperienceOp};
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args};
 use soulshale_data::registry::ATTRIBUTE;
+use soulshale_game::effect::attribute_map::AttributeError;
 use soulshale_game::level::Level;
 use soulshale_game::player::{Discoveries, PlayerData, with_recipe_events};
 use soulshale_protocol::text::{Arg, Component};
 use soulshale_world::entity::EntityId;
 
 use super::Env;
+use super::asked;
 use super::items::on_player;
 use super::select::{self, Target};
 use super::source::CommandSource;
@@ -126,8 +128,8 @@ fn set_experience(level: &mut Level, id: EntityId, amount: i32, levels: bool) ->
     true
 }
 
-/// `/experience (add|set|query) ...`. Players in other worlds not at hand are changed there and
-/// count as changed; they cannot be queried.
+/// `/experience (add|set|query) ...`. Players in other worlds not at hand are changed there
+/// ([`asked`]); they cannot be queried.
 pub fn experience(
     op: ExperienceOp,
     levels: bool,
@@ -160,7 +162,7 @@ pub fn experience(
         );
         return Ok(result);
     }
-    let players = many(args, "target", source, env)?;
+    let players = asked::targets(source, || many(args, "target", source, env))?;
     let amount = *args.int("amount").ok_or_else(|| missing("amount"))?;
     let mut tracker = Tracker::<Component>::default();
     for player in &players {
@@ -168,19 +170,13 @@ pub fn experience(
             on_player(env, player, move |level, id| {
                 add_experience(level, id, amount, levels);
             });
-            true
+            1
         } else {
-            let here = env.in_target(player, |level, id| {
-                set_experience(level, id, amount, levels)
-            });
-            here.unwrap_or_else(|| {
-                on_player(env, player, move |level, id| {
-                    set_experience(level, id, amount, levels);
-                });
-                true
-            })
+            asked::on_target(env, source, player, move |level, id| {
+                Ok(i32::from(set_experience(level, id, amount, levels)))
+            })?
         };
-        tracker.track_with(|| player.display(env.global), i32::from(changed));
+        tracker.track_with(|| player.display(env.global), changed);
     }
     let (action, on_zero) = match op {
         ExperienceOp::Add => ("add", None),
@@ -212,14 +208,14 @@ pub fn recipe(
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
     let level_data = env.level.game_data_arc().cloned();
-    let players = many(args, "targets", source, env)?;
+    let players = asked::targets(source, || many(args, "targets", source, env))?;
     let game = env.global.world.game();
-    let ids: Vec<String> = match args.identifier("recipe") {
+    let ids: std::sync::Arc<[String]> = match args.identifier("recipe") {
         Some(id) => {
             if !game.recipes.book.contains(id) {
                 return Err(error("recipe.notFound", vec![ErrArg::Str(id.clone())]));
             }
-            vec![id.clone()]
+            [id.clone()].into()
         }
         // `*`: every recipe.
         None => game.recipes.book.recipe_ids().map(str::to_owned).collect(),
@@ -237,33 +233,17 @@ pub fn recipe(
         }
     };
     for player in &players {
-        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let here = env.in_target(player, |level, id| {
-            let data = level_data.as_deref();
+        let (ids, data) = (std::sync::Arc::clone(&ids), level_data.clone());
+        let changed = asked::on_target(env, source, player, move |level, id| {
+            let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+            let data = data.as_deref();
             let given = if give { refs.clone() } else { Vec::new() };
-            with_recipe_events(level, id, data, &given, |p, found| {
+            let changed = with_recipe_events(level, id, data, &given, |p, found| {
                 apply(data, p, found, &refs)
-            })
-        });
-        let changed = if let Some(changed) = here.flatten() {
-            changed
-        } else {
-            let list = ids.clone();
-            let job_data = level_data.clone();
-            super::items::on_player(env, player, move |level, id| {
-                let refs: Vec<&str> = list.iter().map(String::as_str).collect();
-                let data = job_data.as_deref();
-                let given = if give { refs.clone() } else { Vec::new() };
-                with_recipe_events(level, id, data, &given, |p, found| {
-                    apply(data, p, found, &refs)
-                });
             });
-            ids.len()
-        };
-        tracker.track(
-            &player.display(env.global),
-            i32::try_from(changed).unwrap_or(i32::MAX),
-        );
+            Ok(i32::try_from(changed.unwrap_or(0)).unwrap_or(i32::MAX))
+        })?;
+        tracker.track(&player.display(env.global), changed);
     }
     let action = if give { "give" } else { "take" };
     let failed = if give {
@@ -292,29 +272,28 @@ pub fn recipe(
 
 // --- attribute ----------------------------------------------------------------------------------
 
-/// Runs `change` on the attributes of `target`: at once where it is at hand, else in its own world
-/// (`None`: its answer is not known here).
-fn change_attributes<R>(
+/// Runs `change` on the attributes of `target`, there or here ([`asked`]); its value where the
+/// target is at hand.
+fn change_attributes<R: Send + 'static>(
     env: &mut Env<'_>,
+    source: &CommandSource,
     target: &Target,
+    error: impl Fn(AttributeError) -> CommandError + Send + 'static,
     change: impl FnOnce(
         &soulshale_game::level::Level,
         &mut soulshale_game::entities::Entities,
         EntityId,
-    ) -> R
+    ) -> Result<R, AttributeError>
     + Send
     + 'static,
-) -> Option<R> {
-    if let Some(id) = target.entity {
-        let changed = (env.level).with_lent_entities(|level, ents| change(level, ents, id));
-        return Some(changed);
-    }
-    on_player(env, target, move |level, id| {
-        level.with_lent_entities(|level, ents| {
-            let _ = change(level, ents, id);
-        });
-    });
-    None
+) -> Result<Option<R>, CommandError> {
+    let (value, changed) = std::sync::mpsc::channel();
+    asked::on_target(env, source, target, move |level, id| {
+        let changed = level.with_lent_entities(|level, ents| change(level, ents, id));
+        let _ = value.send(changed.map_err(error)?);
+        Ok(1)
+    })?;
+    Ok(changed.try_recv().ok())
 }
 
 /// `/attribute <target> <attribute> ...` (`AttributeCommand`) over the entity's attribute map
@@ -326,7 +305,7 @@ pub fn attribute(
     source: &CommandSource,
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
-    let target = single(args, "target", source, env)?;
+    let target = asked::target(source, || single(args, "target", source, env))?;
     env.at_target(&target, |env, target| {
         attribute_on(op, args, source, env, target)
     })
@@ -340,7 +319,7 @@ fn attribute_on(
     env: &mut Env<'_>,
     target: &Target,
 ) -> Result<i32, CommandError> {
-    use soulshale_game::effect::attribute_map::{self as map, AttributeError};
+    use soulshale_game::effect::attribute_map as map;
     let name = args
         .identifier("attribute")
         .ok_or_else(|| missing("attribute"))?;
@@ -352,6 +331,11 @@ fn attribute_on(
     let id_arg = || args.identifier("id").cloned().ok_or_else(|| missing("id"));
     let fail = |e: AttributeError, id: Option<&str>| -> CommandError {
         attribute_error(e, id, &display, &description)
+    };
+    // The same for a change of the target, there or here.
+    let refused = |id: Option<String>| {
+        let (display, description) = (display.clone(), description.clone());
+        move |e| attribute_error(e, id.as_deref(), &display, &description)
     };
     let living = !target.kind.info().attributes.is_empty();
     if !living {
@@ -384,11 +368,13 @@ fn attribute_on(
                 .double("value")
                 .copied()
                 .ok_or_else(|| missing("value"))?;
-            change_attributes(env, target, move |level, ents, id| {
-                map::set_base(ents, id, attribute, value, Some(level))
-            })
-            .transpose()
-            .map_err(|e| fail(e, None))?;
+            change_attributes(
+                env,
+                source,
+                target,
+                refused(None),
+                move |level, ents, id| map::set_base(ents, id, attribute, value, Some(level)),
+            )?;
             send(
                 env,
                 "commands.attribute.base_value.set.success",
@@ -397,12 +383,10 @@ fn attribute_on(
             Ok(1)
         }
         AttributeOp::BaseReset => {
-            let value = change_attributes(env, target, move |level, ents, id| {
-                map::reset_base(ents, id, attribute, Some(level))
-            })
-            .transpose()
-            .map_err(|e| fail(e, None))?
-            .unwrap_or_else(|| attribute.base_of(target.kind));
+            let reset = change_attributes(env, source, target, refused(None), {
+                move |level, ents, id| map::reset_base(ents, id, attribute, Some(level))
+            })?;
+            let value = reset.unwrap_or_else(|| attribute.base_of(target.kind));
             send(
                 env,
                 "commands.attribute.base_value.reset.success",
@@ -418,11 +402,10 @@ fn attribute_on(
                 .ok_or_else(|| missing("value"))?;
             let operation = modifier_operation(operation);
             let key = id.clone();
-            change_attributes(env, target, move |level, ents, e| {
+            let refused = refused(Some(id.clone()));
+            change_attributes(env, source, target, refused, move |level, ents, e| {
                 map::add_modifier(ents, e, attribute, &key, amount, operation, Some(level))
-            })
-            .transpose()
-            .map_err(|e| fail(e, Some(&id)))?;
+            })?;
             send(
                 env,
                 "commands.attribute.modifier.add.success",
@@ -467,12 +450,11 @@ fn attribute_on(
 
 /// The error of a failed attribute change, with Vanilla's message arguments.
 fn attribute_error(
-    e: soulshale_game::effect::attribute_map::AttributeError,
+    e: AttributeError,
     id: Option<&str>,
     display: &Component,
     description: &Component,
 ) -> CommandError {
-    use soulshale_game::effect::attribute_map::AttributeError;
     let target = || ErrArg::Component(Box::new(display.clone()));
     let attr = || ErrArg::Component(Box::new(description.clone()));
     let id = || ErrArg::Str(id.unwrap_or_default().to_owned());

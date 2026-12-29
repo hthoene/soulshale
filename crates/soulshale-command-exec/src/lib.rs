@@ -6,6 +6,7 @@
 
 pub mod advancement_cmd;
 pub mod answers;
+pub mod asked;
 pub mod bans;
 pub mod block_runner;
 pub mod blocked;
@@ -471,16 +472,32 @@ pub fn tick_scheduled<'a>(
 
 /// Runs a parsed line for a source in a new execution (`Commands.executeCommandInContext`).
 fn run_line(env: &mut Env<'_>, line: engine::Line, source: CommandSource) {
+    run_line_then(env, line, source, |_| {});
+}
+
+/// [`run_line`]; false when it waits for another world ([`asked`]): `later` runs once it ended.
+fn run_line_then(
+    env: &mut Env<'_>,
+    line: engine::Line,
+    source: CommandSource,
+    later: impl FnOnce(&mut Env<'_>) + Send + 'static,
+) -> bool {
     let changing = Changing::of(&line, &source, env);
     let mut engine = functions::new_engine(env.global, source.world);
     engine.queue_command(line, source, engine::Callback::Empty);
-    engine.run(env);
-    if let Some(changing) = changing {
-        changing.publish(env);
-    }
+    let ended = engine.run_then(env, move |env, waited| {
+        if let Some(changing) = changing {
+            changing.publish(env);
+        }
+        if waited {
+            crate::scoreboard::flush(env.global);
+            later(env);
+        }
+    });
     // `ServerScoreboard.onScoreChanged` and its kin send at once: the changes go out before
     // what the tick does next.
     crate::scoreboard::flush(env.global);
+    ended
 }
 
 /// Installs the structure search of exploration maps.

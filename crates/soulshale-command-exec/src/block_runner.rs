@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use super::{
-    CommandSource, Env, LentLevels, SourceKind, engine, functions, run_line, select, send_error,
-    source, text,
+    CommandSource, Env, LentLevels, SourceKind, engine, functions, run_line_then, select,
+    send_error, source, text,
 };
 use crate::WorldId;
 
@@ -67,6 +67,18 @@ impl BlockCommands {
     }
 }
 
+fn outcome(
+    successes: &std::sync::atomic::AtomicI32,
+    output: &source::BlockOutput,
+    waits: bool,
+) -> soulshale_game::block::CommandOutcome {
+    soulshale_game::block::CommandOutcome {
+        successes: successes.load(std::sync::atomic::Ordering::Relaxed),
+        last_message: output.take(),
+        waits,
+    }
+}
+
 impl soulshale_game::block::CommandRunner for BlockCommands {
     fn run(
         &self,
@@ -113,9 +125,27 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
         };
         source.sandboxed = replaced || run.sandboxed;
         let command = command.as_ref();
+        let game_time = level.game_time();
+        let later = {
+            let (successes, output) = (Arc::clone(&successes), Arc::clone(&output));
+            let block = soulshale_base::pos::block_pos_of(run.pos);
+            let minecart = run.entity.map(|_| sender.1);
+            move |env: &mut Env<'_>| {
+                use soulshale_game::block::CommandOwner;
+                let owner = match minecart {
+                    None => CommandOwner::Block(block),
+                    Some(uuid) => match select::find_uuid(&env.level.entities, uuid) {
+                        Some(id) => CommandOwner::Minecart(id),
+                        None => return,
+                    },
+                };
+                let outcome = outcome(&successes, &output, false);
+                soulshale_game::block::command_ended_later(env.level, owner, game_time, outcome);
+            }
+        };
         // The other worlds are the command's while it runs: nothing else reaches them
         // meanwhile, and the lender waits for the command before it takes them back.
-        self.lent.with_others(|others| {
+        let ended = self.lent.with_others(|others| {
             let mut env = Env {
                 frame: &*frame,
                 level,
@@ -124,7 +154,7 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
                 others,
             };
             match global.systems.commands().parse_command(command, &source) {
-                Ok(parsed) => run_line(
+                Ok(parsed) => run_line_then(
                     &mut env,
                     engine::Line {
                         parsed: Arc::new(parsed),
@@ -132,14 +162,15 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
                         prepared: None,
                     },
                     source,
+                    later,
                 ),
-                Err(e) => send_error(&source, &global, &e, command),
+                Err(e) => {
+                    send_error(&source, &global, &e, command);
+                    true
+                }
             }
         });
-        soulshale_game::block::CommandOutcome {
-            successes: successes.load(std::sync::atomic::Ordering::Relaxed),
-            last_message: output.take(),
-        }
+        outcome(&successes, &output, !ended)
     }
 
     fn resolve(
