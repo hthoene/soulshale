@@ -636,6 +636,22 @@ const BASE_KEYS: [&str; 12] = [
     "Glowing",
 ];
 
+/// What a decoration keeps of its loaded data as it is: the keys nothing else holds. A copy of
+/// one that lives elsewhere (tags, riders, the plugins' data) would show its old state.
+fn unread_keys(kind: EntityTypeId, tag: &Compound) -> Compound {
+    let own = kind_keys(kind);
+    tag.filtered(|key, _| {
+        !BASE_KEYS.contains(&key)
+            && !own.contains(&key)
+            && ![
+                "Tags",
+                "Passengers",
+                crate::state::entities::PERSISTENT_DATA,
+            ]
+            .contains(&key)
+    })
+}
+
 /// `Entity.saveWithoutId` of a decoration (`None` for other entities).
 pub fn save(ents: &Entities, id: EntityId) -> Option<Compound> {
     let e = ents.store.get(id)?;
@@ -708,11 +724,7 @@ pub fn load(
         None => Decor::new(seeds, data),
     };
     read_base(&mut d, tag, &mut flags);
-    *d.extra = tag.clone();
-    for k in BASE_KEYS.iter().chain(kind_keys(kind)) {
-        d.extra.remove(k);
-    }
-    d.extra.remove("Tags");
+    *d.extra = unread_keys(kind, tag);
     Some((kind, base, d, flags))
 }
 
@@ -817,11 +829,7 @@ pub fn apply_nbt(
     };
     read_base(&mut fresh, tag, &mut flags);
     fresh.tick_count = tick;
-    *fresh.extra = tag.clone();
-    for k in BASE_KEYS.iter().chain(kind_keys(kind)) {
-        fresh.extra.remove(k);
-    }
-    fresh.extra.remove("Tags");
+    *fresh.extra = unread_keys(kind, tag);
     // Interaction records survive a load that does not name them.
     let display = matches!(fresh.data, DecorData::Display(_));
     *d = fresh;

@@ -535,7 +535,11 @@ fn set_on_shoulder(t: &mut Tick<'_, '_>, owner: EntityId) -> bool {
     let Some(core) = t.ents.store.get(t.id) else {
         return false;
     };
-    let tag = crate::mob::nbt::save_mob(t.level.game_data(), &core, t.mob_ref());
+    let mut tag = crate::mob::nbt::save_mob(t.level.game_data(), &core, t.mob_ref());
+    if let Some(tags) = t.ents.tags_nbt(t.id) {
+        tag.insert("Tags", tags);
+    }
+    crate::entity_nbt::save_persistent(t.ents, t.id, &mut tag);
     let game_time = t.game_time();
     let Some(p) = t.ents.player_mut(owner) else {
         return false;

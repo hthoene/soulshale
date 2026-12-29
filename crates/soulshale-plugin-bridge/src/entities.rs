@@ -121,6 +121,8 @@ fn number(value: &Value) -> Result<f64> {
 pub(super) trait PersistentData {
     /// The data of an entity; `None` when it has none.
     fn persistent(&self, entity: u128) -> Result<Option<&Compound>>;
+    /// The data a spawn event holds for its entity meanwhile.
+    fn lent_persistent(&self) -> Option<(u128, &Compound)>;
     /// The data of an entity to change.
     fn persistent_mut(&mut self, entity: u128) -> Result<&mut Compound>;
 }
@@ -145,6 +147,10 @@ impl PersistentData for PluginWorld<'_> {
         Ok(entities.persistent_data(id))
     }
 
+    fn lent_persistent(&self) -> Option<(u128, &Compound)> {
+        None
+    }
+
     fn persistent_mut(&mut self, entity: u128) -> Result<&mut Compound> {
         persistent_mut(self.0.entities_mut(), entity)
     }
@@ -163,6 +169,12 @@ impl PersistentData for LevelView<'_> {
             .by_uuid(entity)
             .ok_or_else(|| Error::not_found("no such entity"))?;
         Ok(entities.persistent_data(id))
+    }
+
+    fn lent_persistent(&self) -> Option<(u128, &Compound)> {
+        self.entity_data
+            .as_ref()
+            .map(|(uuid, data)| (*uuid, &**data))
     }
 
     fn persistent_mut(&mut self, entity: u128) -> Result<&mut Compound> {

@@ -191,6 +191,7 @@ pub fn apply_stack_entity_data(ents: &mut Entities, id: EntityId, stack: &ItemSt
         crate::mob::nbt::apply_minecart(m, &tag);
     }
     crate::mob::entity_nbt::load_base(ents, id, &tag, true);
+    crate::mob::entity_nbt::load_persistent(ents, id, &data);
     let rotation = crate::mob::entity_nbt::rotation(tag.get("Rotation"));
     if let Some(mut e) = ents.store.get_mut(id) {
         if let Some(pos) = crate::mob::entity_nbt::position(&tag) {
