@@ -497,13 +497,15 @@ impl WorldFactory {
     fn world_mobs(
         &self,
         place: &WorldPlace<'_>,
-        dimension: &str,
+        (dimension, kind): (&str, &str),
         rules: &WorldRules,
         (level, global): (&mut Level, &Global),
     ) -> crate::mobs::WorldMobs {
         let world_gen = place.world_gen;
         let legacy_random = world_gen.legacy_random_source_of(self.packs.as_deref(), dimension);
-        let table = self.spawn_table.clone();
+        let table = crate::world_setup::dimension_spawn_table(self.packs.as_deref(), kind)
+            .map(Arc::new)
+            .or_else(|| self.spawn_table.clone());
         level.generation_spawns = table.clone().map(|table| {
             soulshale_game::level::GenerationSpawns::new(table, place.seed, legacy_random)
         });
@@ -690,7 +692,7 @@ impl WorldFactory {
         );
         let saved_tickets = crate::chunk_tickets::load(&data, &mut level);
         restore_structure_refs(&mut level, &data);
-        let mobs = self.world_mobs(place, dimension, &rules, (&mut level, global));
+        let mobs = self.world_mobs(place, (dimension, kind), &rules, (&mut level, global));
         let mut world = ServerWorld::new(
             id,
             dimension.to_owned(),

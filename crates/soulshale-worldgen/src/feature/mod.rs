@@ -33,7 +33,7 @@ use soulshale_datapack::LoadedPacks;
 
 use crate::Error;
 use crate::anchor::{WorldGenerationContext, codec_int};
-use crate::biome::BiomeRegistry;
+use crate::biome::{BiomeRegistry, is_id};
 use crate::blocks::BlockSet;
 use soulshale_data::registry::{HolderSetRef, qualify};
 
@@ -405,6 +405,42 @@ impl<'a> FeatureParser<'a> {
     /// A `HolderSet<PlacedFeature>`.
     pub fn placed_list(&mut self, json: &Value) -> Result<Vec<PlacedFeatureId>, Error> {
         self.holder_set(json, names::registry::WORLDGEN_PLACED_FEATURE, Self::placed)
+    }
+
+    /// The decoration steps of the biome `name` (`BiomeGenerationSettings.features`): Vanilla
+    /// reports broken steps and features and goes on without them (`promotePartial`).
+    pub fn biome_steps(
+        &mut self,
+        name: &str,
+        steps: &[Value],
+    ) -> Result<Vec<Vec<PlacedFeatureId>>, Error> {
+        let report = |e: &dyn std::fmt::Display, v: &Value| {
+            log::error!("biome {name}: features: {e}, left out: {v}");
+        };
+        let mut out = Vec::with_capacity(steps.len());
+        for step in steps {
+            let items = match step {
+                Value::Array(items) => items,
+                Value::String(s) if s.strip_prefix('#').is_some_and(is_id) => {
+                    out.push(self.placed_list(step)?);
+                    continue;
+                }
+                _ => {
+                    report(&"neither a list nor a tag", step);
+                    continue;
+                }
+            };
+            let mut features = Vec::with_capacity(items.len());
+            for item in items {
+                match self.placed(item) {
+                    Ok(id) => features.push(id),
+                    Err(e) if item.as_str().is_some_and(is_id) => return Err(e),
+                    Err(e) => report(&e, item),
+                }
+            }
+            out.push(features);
+        }
+        Ok(out)
     }
 
     /// A list of placement modifiers (missing = empty).
@@ -806,11 +842,9 @@ impl ParsedFeatures {
         let mut biome_steps = vec![Vec::new(); biomes.all().len()];
         for biome in biomes.all() {
             let steps = biome.features(packs)?;
-            let mut parsed = Vec::with_capacity(steps.len());
-            for step in &steps {
-                parsed.push(parser.placed_list(step).map_err(|e| biome.error(e))?);
-            }
-            biome_steps[usize::from(biome.id)] = parsed;
+            biome_steps[usize::from(biome.id)] = parser
+                .biome_steps(&biome.name, &steps)
+                .map_err(|e| biome.error(e))?;
         }
         if let Some(flat) = flat {
             let original = std::mem::take(&mut biome_steps[usize::from(flat.biome)]);

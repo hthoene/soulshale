@@ -25,10 +25,13 @@ pub use temperature::biome_info_noise;
 
 use serde_json::Value;
 use soulshale_chunk::BiomeId;
+use soulshale_data::ident::split_identifier;
 use soulshale_data::registry::HolderSetRef;
 use soulshale_datapack::LoadedPacks;
+use soulshale_datapack::resource::{valid_namespace, valid_path};
 
 use crate::Error;
+use crate::carver::WorldCarver;
 
 /// The biome registry.
 const BIOME_REGISTRY: &str = names::registry::WORLDGEN_BIOME;
@@ -86,6 +89,7 @@ impl BiomeData {
             },
         };
         let carvers = carver_list(
+            name,
             json.get("carvers").ok_or_else(|| err("carvers missing"))?,
             packs,
         )?;
@@ -130,8 +134,16 @@ fn entry_error(name: &str, error: Error) -> Error {
         .within(format_args!("biome {name}"))
 }
 
-/// A carver holder set: an id, a `#tag` or a list of ids.
-fn carver_list(json: &Value, packs: &LoadedPacks) -> Result<Vec<String>, Error> {
+/// Whether `name` is an identifier: what names no entry then is an error, anything else is a
+/// broken value.
+pub(crate) fn is_id(name: &str) -> bool {
+    let (namespace, path) = split_identifier(name);
+    valid_namespace(namespace) && valid_path(path)
+}
+
+/// The carvers of the biome `name`: an id, a `#tag` or a list of ids. Vanilla reports the
+/// broken entries of a list and goes on without them (`promotePartial`).
+fn carver_list(name: &str, json: &Value, packs: &LoadedPacks) -> Result<Vec<String>, Error> {
     match json {
         Value::String(s) => match HolderSetRef::parse(s) {
             HolderSetRef::Tag(tag) => packs
@@ -143,10 +155,15 @@ fn carver_list(json: &Value, packs: &LoadedPacks) -> Result<Vec<String>, Error> 
         },
         Value::Array(list) => list
             .iter()
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| Error::new(format!("carvers: expected an id, got {v}")))
+            .filter_map(|v| match v.as_str() {
+                Some(id) if is_id(id) => Some(Ok(id.to_owned())),
+                _ => match WorldCarver::from_json(v) {
+                    Ok(_) => Some(Err(Error::new(format!("carvers: expected an id, got {v}")))),
+                    Err(e) => {
+                        log::error!("biome {name}: carvers: {e}, left out: {v}");
+                        None
+                    }
+                },
             })
             .collect(),
         _ => Err(Error::new(format!("carvers: invalid {json}"))),
@@ -231,8 +248,37 @@ mod tests {
         let packs = soulshale_datapack::load(&[dir.as_path()]).unwrap();
         fs::remove_dir_all(&dir).ok();
         for tag in ["#underground", "#minecraft:underground", "#:underground"] {
-            let carvers = carver_list(&Value::String(tag.into()), &packs).unwrap();
+            let carvers = carver_list("test", &Value::String(tag.into()), &packs).unwrap();
             assert_eq!(carvers, ["minecraft:cave"], "{tag}");
         }
+    }
+
+    /// Broken entries of `carvers` and `features` are left out, a broken step altogether, as
+    /// `BiomeGenerationSettings.CODEC` does in 26.4.1; what names no entry stays an error.
+    #[test]
+    fn broken_carvers_and_features_are_left_out() {
+        use crate::feature::FeatureParser;
+        use serde_json::json;
+        let packs = crate::test_support::packs();
+        let carvers = |json: Value| carver_list("test", &json, packs);
+        assert_eq!(
+            carvers(json!(["minecraft:cave", 5, {"type": "minecraft:cave"}, "Bad Id", "canyon"])),
+            Ok(vec!["minecraft:cave".to_owned(), "canyon".to_owned()])
+        );
+        assert!(carvers(json!(5)).is_err());
+        let biomes = BiomeRegistry::load(packs).unwrap();
+        let mut parser = FeatureParser::new(packs, &biomes);
+        let mut steps = |json: Value| parser.biome_steps("test", json.as_array().unwrap());
+        let read = steps(json!([
+            ["minecraft:ore_coal_upper", 5, {"feature": 5, "placement": []}, "minecraft:ore_dirt"],
+            5,
+            "minecraft:ore_dirt",
+            [5],
+            ["minecraft:ore_dirt"]
+        ]))
+        .unwrap();
+        assert_eq!(read.iter().map(Vec::len).collect::<Vec<_>>(), [2, 0, 1]);
+        assert_eq!(read[0][1], read[2][0]);
+        assert!(steps(json!([["minecraft:nope"]])).is_err());
     }
 }

@@ -429,11 +429,12 @@ pub(super) fn tick(level: &mut Level, mut state: BlockState, pos: BlockPos) {
             return;
         }
     }
-    // `EnvironmentAttributes.INCREASED_FIRE_BURNOUT` at the fire: the biome's value, else the
-    // dimension's.
-    let increased_burnout = crate::spawn_data::biome_at(level, pos)
-        .and_then(|b| b.increased_fire_burnout)
-        .unwrap_or(level.settings.increased_fire_burnout);
+    // `EnvironmentAttributes.INCREASED_FIRE_BURNOUT` at the fire.
+    let increased_burnout = level.bool_attribute_or(
+        soulshale_gamedata::environment::attr::INCREASED_FIRE_BURNOUT,
+        crate::game_events::center(pos),
+        level.settings.increased_fire_burnout,
+    );
     let extra = if increased_burnout { -50 } else { 0 };
     check_burn_out(level, pos, pos.relative(Direction::East), 300 + extra, age);
     check_burn_out(level, pos, pos.relative(Direction::West), 300 + extra, age);

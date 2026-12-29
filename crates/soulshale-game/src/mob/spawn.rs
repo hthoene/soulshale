@@ -169,7 +169,7 @@ pub fn install_table(table: std::sync::Arc<SpawnTable>) {
 }
 
 /// `WeightedList.getRandom`.
-fn pick(list: &[SpawnEntry], random: &mut LegacyRandom) -> Option<SpawnEntry> {
+fn pick<'t>(list: &'t [SpawnEntry], random: &mut LegacyRandom) -> Option<&'t SpawnEntry> {
     let total: i32 = list.iter().map(|e| e.weight).sum();
     if total <= 0 {
         return None;
@@ -178,7 +178,7 @@ fn pick(list: &[SpawnEntry], random: &mut LegacyRandom) -> Option<SpawnEntry> {
     for e in list {
         roll -= e.weight;
         if roll < 0 {
-            return Some(*e);
+            return Some(e);
         }
     }
     None
@@ -777,7 +777,8 @@ fn spawn_animals(
     difficulty: Difficulty,
 ) {
     // `sourcePos`: the chunk's corner at the top of the world.
-    let biome = level.biome(BlockPos::new(chunk.x * 16, level.max_y(), chunk.z * 16));
+    let source = BlockPos::new(chunk.x * 16, level.max_y(), chunk.z * 16);
+    let biome = level.biome(source);
     let Some(b) = table.biome(biome) else {
         return;
     };
@@ -785,7 +786,8 @@ fn spawn_animals(
     if mobs.is_empty() {
         return;
     }
-    let probability = b.creature_probability;
+    let probability =
+        level.creature_probability_at(crate::game_events::center(source), b.creature_probability);
     // `WorldgenRandom.setDecorationSeed(seed, minX, minZ)` on a fresh random.
     let mut random = LegacyRandom::new(seed);
     let a = random.next_long() | 1;

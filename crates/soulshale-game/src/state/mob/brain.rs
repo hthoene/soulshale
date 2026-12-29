@@ -35,12 +35,20 @@ pub enum Activity {
     Dig,
 }
 
-/// A schedule: the activity of each part of the day (`Timeline` keyframes of the
-/// `villager_activity` attribute).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Schedule {
-    /// `(day time, activity)` sorted by time.
-    pub keyframes: Vec<(i32, Activity)>,
+/// A brain's schedule (`Brain.setSchedule`): the attribute that names its activity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schedule {
+    /// `EnvironmentAttributes.VILLAGER_ACTIVITY`.
+    Villager,
+    /// `EnvironmentAttributes.BABY_VILLAGER_ACTIVITY`.
+    BabyVillager,
+}
+
+/// The activities the schedules give now, where no biome changes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScheduledActivities {
+    pub villager: Activity,
+    pub baby_villager: Activity,
 }
 
 /// One behaviour in the brain's arena.

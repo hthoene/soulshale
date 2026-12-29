@@ -408,7 +408,8 @@ fn biome_flower_features(
                         .and_then(|tags| tags.get(&*t))
                         .cloned()
                         .unwrap_or_default(),
-                    HolderSetRef::Id(_) => vec![s.clone()],
+                    // No list: left out like in `FeatureParser::biome_steps`.
+                    HolderSetRef::Id(_) => Vec::new(),
                 },
                 _ => Vec::new(),
             };

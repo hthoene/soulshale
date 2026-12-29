@@ -340,7 +340,8 @@ impl ServerWorld {
             // the one of the last warm-up tick's environment.
             let worlds: Vec<WorldId> = world.server.global().world.dimensions.worlds().collect();
             for id in worlds {
-                world.server.world(id).level_mut().entities.day_time = time.rem_euclid(24_000);
+                world.server.world(id).level_mut().entities.scheduled =
+                    soulshale_game::mob::ScheduledActivities::vanilla(time);
             }
         }
         world.level_mut().set_entity_seed(!spec.seed);

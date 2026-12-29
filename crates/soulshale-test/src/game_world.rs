@@ -500,7 +500,7 @@ impl GameWorld {
             ..Default::default()
         };
         level.set_game_time(spec.game_time);
-        level.entities.day_time = env.day_time;
+        level.entities.scheduled = env.scheduled;
         let mut world = Self {
             level,
             spec: spec.clone(),

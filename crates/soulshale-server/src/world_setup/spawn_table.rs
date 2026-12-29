@@ -5,59 +5,147 @@
     reason = "Vanilla's numeric casts: `as` truncates like Java's primitive conversions"
 )]
 
+use serde_json::Value;
+use soulshale_data::entity::EntityTypeId;
 use soulshale_data::names;
+use soulshale_data::registry::qualify;
 use soulshale_datapack::LoadedPacks;
+use soulshale_game::mob::{Category, SpawnEntry};
+use soulshale_gamedata::environment::{attr, constant_float};
+use soulshale_worldgen::carver::providers::IntProvider;
 
-/// A `SpawnerData` (`type`, `weight`, `count`) of biome or structure spawns.
-fn spawn_entry(e: &serde_json::Value) -> Option<soulshale_game::mob::SpawnEntry> {
-    let type_id = e
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .and_then(soulshale_data::entity::EntityTypeId::by_name)?;
-    let int = |v: Option<&serde_json::Value>| {
-        v.and_then(serde_json::Value::as_i64)
-            .and_then(|v| i32::try_from(v).ok())
+/// A `SpawnerData` (`type`, `weight`, `count`) of biome or structure spawns. Vanilla reports
+/// broken ones and goes on without them (`promotePartial`).
+fn spawn_entry(e: &Value) -> Option<SpawnEntry> {
+    let read = || {
+        let name = e.get("type").and_then(Value::as_str).ok_or("no type")?;
+        let type_id = EntityTypeId::by_name(name).ok_or("unknown type")?;
+        // `SpawnerData`: types of the category `misc` become pigs.
+        let type_id = match Category::of(type_id) {
+            Some(_) => type_id,
+            None => soulshale_data::entity::ids::PIG,
+        };
+        let weight = e
+            .get("weight")
+            .and_then(Value::as_i64)
+            .and_then(|w| i32::try_from(w).ok())
+            .filter(|w| *w >= 0)
+            .ok_or("no weight")?;
+        let count =
+            IntProvider::from_json(e.get("count").ok_or("no count")?).map_err(|e| e.to_string())?;
+        Ok::<_, String>(SpawnEntry::new(type_id, weight, count))
     };
-    let weight = int(e.get("weight")).unwrap_or(1);
-    // `IntProviders.CODEC`: a plain number or `constant` is a `ConstantInt`.
-    let (min, max, constant) = match e.get("count") {
-        Some(serde_json::Value::Object(o))
-            if o.get("type").and_then(serde_json::Value::as_str)
-                == Some(names::context_int_provider_type::CONSTANT) =>
-        {
-            let n = int(o.get("value")).unwrap_or(1);
-            (n, n, true)
-        }
-        Some(serde_json::Value::Object(o)) => (
-            int(o.get("min_inclusive")).unwrap_or(1),
-            int(o.get("max_inclusive")).unwrap_or(1),
-            false,
-        ),
-        other => {
-            let n = int(other).unwrap_or(1);
-            (n, n, true)
-        }
-    };
-    Some(soulshale_game::mob::SpawnEntry {
-        type_id,
-        weight,
-        min,
-        max,
-        constant,
-    })
+    read()
+        .inspect_err(|problem| log::error!("Spawn data: {problem}, left out: {e}"))
+        .ok()
 }
 
-/// An attribute value, directly or as the `argument` of a modifier.
-fn attribute<'a>(attrs: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-    let v = attrs.get(key)?;
-    Some(v.get("argument").unwrap_or(v))
+/// `MobSpawnSettings`.
+#[derive(Clone, Debug, Default)]
+struct MobSpawns {
+    /// `None`: the category is not defined, so an overlay keeps what is below it.
+    by_category: [Option<Vec<SpawnEntry>>; 7],
+    costs: Vec<(EntityTypeId, f64, f64)>,
+}
+
+impl MobSpawns {
+    fn parse(json: &Value) -> MobSpawns {
+        let mut spawns = MobSpawns::default();
+        let map = |key: &str| {
+            json.get(key)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+        };
+        for (category, list) in map("spawns_by_category") {
+            if let (Some(c), Some(list)) = (Category::by_name(category), list.as_array()) {
+                spawns.by_category[c.index()] = Some(list.iter().filter_map(spawn_entry).collect());
+            }
+        }
+        for (name, cost) in map("spawn_costs") {
+            let num = |k: &str| cost.get(k).and_then(Value::as_f64);
+            if let (Some(type_id), Some(charge), Some(budget)) = (
+                EntityTypeId::by_name(name),
+                num("charge"),
+                num("energy_budget"),
+            ) {
+                spawns.costs.push((type_id, charge, budget));
+            }
+        }
+        spawns
+    }
+
+    /// `gameplay/natural_mob_spawns` after the attribute maps `layers` (the dimension type's,
+    /// the biome's).
+    fn of(layers: &[Option<&Value>]) -> MobSpawns {
+        let mut spawns = MobSpawns::default();
+        for map in layers
+            .iter()
+            .filter_map(|layer| layer.as_ref()?.as_object())
+        {
+            let Some((_, entry)) = map.iter().find(|(name, _)| {
+                qualify(name) == names::environment_attribute::GAMEPLAY_NATURAL_MOB_SPAWNS
+            }) else {
+                continue;
+            };
+            let above = MobSpawns::parse(entry.get("argument").unwrap_or(entry));
+            if entry.get("modifier").and_then(Value::as_str) == Some("overlay") {
+                spawns.overlay(above);
+            } else {
+                spawns = above;
+            }
+        }
+        spawns
+    }
+
+    /// `MobSpawnSettingsModifier.Overlay`: the categories and costs `above` defines replace
+    /// those here.
+    fn overlay(&mut self, above: MobSpawns) {
+        for (own, above) in self.by_category.iter_mut().zip(above.by_category) {
+            if above.is_some() {
+                *own = above;
+            }
+        }
+        self.costs
+            .retain(|(t, ..)| above.costs.iter().all(|(other, ..)| other != t));
+        self.costs.extend(above.costs);
+    }
+}
+
+/// The spawn settings of the biomes in dimensions of the type `kind` where that changes them
+/// (`None`: [`spawn_table`] holds).
+pub(crate) fn dimension_spawn_table(
+    packs: Option<&LoadedPacks>,
+    kind: &str,
+) -> Option<soulshale_game::mob::SpawnTable> {
+    let entry = packs?
+        .registry(names::registry::DIMENSION_TYPE)?
+        .get(kind)?;
+    let json: Value = serde_json::from_str(entry.json.get()).ok()?;
+    let attributes = json.get("attributes")?;
+    let changes = attributes.as_object()?.keys().any(|name| {
+        matches!(
+            &*qualify(name),
+            names::environment_attribute::GAMEPLAY_NATURAL_MOB_SPAWNS
+                | names::environment_attribute::GAMEPLAY_CREATURE_WORLD_GEN_SPAWN_PROBABILITY
+        )
+    });
+    changes.then(|| table(packs, Some(attributes))).flatten()
 }
 
 /// The spawn settings of every biome from the data packs: `gameplay/natural_mob_spawns`,
 /// `gameplay/creature_world_gen_spawn_probability` and the farm animal climate tags. `None`
 /// without data packs.
 pub fn spawn_table(packs: Option<&LoadedPacks>) -> Option<soulshale_game::mob::SpawnTable> {
-    use soulshale_game::mob::{BiomeSpawns, Category, FarmClimate, SpawnTable};
+    table(packs, None)
+}
+
+/// [`spawn_table`] above the attributes of a dimension type.
+fn table(
+    packs: Option<&LoadedPacks>,
+    dimension: Option<&Value>,
+) -> Option<soulshale_game::mob::SpawnTable> {
+    use soulshale_game::mob::{BiomeSpawns, FarmClimate, SpawnTable};
     let packs = packs?;
     let registry = packs.registry(names::registry::WORLDGEN_BIOME)?;
     let tag = |name: &str| {
@@ -86,36 +174,21 @@ pub fn spawn_table(packs: Option<&LoadedPacks>) -> Option<soulshale_game::mob::S
     for (index, entry) in registry.entries().iter().enumerate() {
         let id = u32::try_from(index).unwrap_or(u32::MAX);
         let json: serde_json::Value = serde_json::from_str(entry.json.get()).unwrap_or_default();
-        let attrs = json.get("attributes").cloned().unwrap_or_default();
-        let mut b = BiomeSpawns {
+        let layers = [dimension, json.get("attributes")];
+        let spawns = MobSpawns::of(&layers);
+        biomes.push(BiomeSpawns {
             name: entry.id.as_str().into(),
             tags: biome_tags.get(index).cloned().unwrap_or_default(),
+            by_category: spawns.by_category.map(Option::unwrap_or_default),
+            spawn_costs: spawns.costs,
             temperature: json
                 .get("temperature")
                 .and_then(serde_json::Value::as_f64)
                 .unwrap_or(0.5) as f32,
-            creature_probability: 0.1,
-            patrol_spawn: attribute(
-                &attrs,
-                names::environment_attribute::GAMEPLAY_CAN_PILLAGER_PATROL_SPAWN,
-            )
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true),
-            snow_golem_melts: attribute(
-                &attrs,
-                names::environment_attribute::GAMEPLAY_SNOW_GOLEM_MELTS,
-            )
-            .and_then(serde_json::Value::as_bool),
-            increased_fire_burnout: attribute(
-                &attrs,
-                names::environment_attribute::GAMEPLAY_INCREASED_FIRE_BURNOUT,
-            )
-            .and_then(serde_json::Value::as_bool),
-            piglins_zombify: attribute(
-                &attrs,
-                names::environment_attribute::GAMEPLAY_PIGLINS_ZOMBIFY,
-            )
-            .and_then(serde_json::Value::as_bool),
+            creature_probability: constant_float(
+                attr::CREATURE_WORLD_GEN_SPAWN_PROBABILITY,
+                &layers,
+            ),
             climate: if warm.contains(&id) {
                 FarmClimate::Warm
             } else if cold.contains(&id) {
@@ -123,54 +196,7 @@ pub fn spawn_table(packs: Option<&LoadedPacks>) -> Option<soulshale_game::mob::S
             } else {
                 FarmClimate::Temperate
             },
-            ..BiomeSpawns::default()
-        };
-        if let Some(p) = attribute(
-            &attrs,
-            names::environment_attribute::GAMEPLAY_CREATURE_WORLD_GEN_SPAWN_PROBABILITY,
-        )
-        .and_then(serde_json::Value::as_f64)
-        {
-            {
-                b.creature_probability = p as f32;
-            }
-        }
-        if let Some(costs) = attribute(
-            &attrs,
-            names::environment_attribute::GAMEPLAY_NATURAL_MOB_SPAWNS,
-        )
-        .and_then(|s| s.get("spawn_costs"))
-        .and_then(serde_json::Value::as_object)
-        {
-            for (name, cost) in costs {
-                let Some(type_id) = soulshale_data::entity::EntityTypeId::by_name(name) else {
-                    continue;
-                };
-                let num = |k: &str| cost.get(k).and_then(serde_json::Value::as_f64);
-                if let (Some(charge), Some(budget)) = (num("charge"), num("energy_budget")) {
-                    b.spawn_costs.push((type_id, charge, budget));
-                }
-            }
-        }
-        if let Some(by) = attribute(
-            &attrs,
-            names::environment_attribute::GAMEPLAY_NATURAL_MOB_SPAWNS,
-        )
-        .and_then(|s| s.get("spawns_by_category"))
-        .and_then(serde_json::Value::as_object)
-        {
-            for (category, list) in by {
-                let Some(c) = Category::by_name(category) else {
-                    continue;
-                };
-                let Some(list) = list.as_array() else {
-                    continue;
-                };
-                let slot = &mut b.by_category[c as usize];
-                slot.extend(list.iter().filter_map(spawn_entry));
-            }
-        }
-        biomes.push(b);
+        });
     }
     let mut structures = soulshale_base::hash::FxHashMap::default();
     if let Some(registry) = packs.registry(names::registry::WORLDGEN_STRUCTURE) {
@@ -203,4 +229,77 @@ pub fn spawn_table(packs: Option<&LoadedPacks>) -> Option<soulshale_game::mob::S
         }
     }
     Some(SpawnTable::new(biomes, structures))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use soulshale_base::random::{LegacyRandom, RandomSource};
+    use soulshale_data::entity::ids as e;
+
+    fn attributes(spawns: &Value) -> Value {
+        json!({ "gameplay/natural_mob_spawns": spawns })
+    }
+
+    /// A biome's overlay keeps the categories and costs of the dimension type it does not
+    /// define (an empty list is defined), a plain value or `override` keeps nothing.
+    #[test]
+    fn biome_spawns_lie_above_those_of_the_dimension_type() {
+        let one = |name: &str| json!([{"type": name, "weight": 1, "count": 1}]);
+        let dimension = attributes(&json!({
+            "spawns_by_category": {"monster": one("zombie"), "creature": one("cow"), "ambient": one("bat")},
+            "spawn_costs": {
+                "zombie": {"charge": 1.0, "energy_budget": 2.0},
+                "cow": {"charge": 3.0, "energy_budget": 4.0}
+            }
+        }));
+        let own = json!({
+            "spawns_by_category": {"monster": one("spider"), "ambient": []},
+            "spawn_costs": {"cow": {"charge": 5.0, "energy_budget": 6.0}}
+        });
+        let types = |biome: &Value| {
+            let spawns = MobSpawns::of(&[Some(&dimension), Some(biome)]);
+            let lists = spawns.by_category.map(Option::unwrap_or_default);
+            let types: Vec<_> = lists.iter().flatten().map(|s| s.type_id).collect();
+            (types, spawns.costs)
+        };
+        let overlay = attributes(&json!({"modifier": "overlay", "argument": own}));
+        assert_eq!(
+            types(&overlay),
+            (
+                vec![e::SPIDER, e::COW],
+                vec![(e::ZOMBIE, 1.0, 2.0), (e::COW, 5.0, 6.0)]
+            )
+        );
+        let replaced = (vec![e::SPIDER], vec![(e::COW, 5.0, 6.0)]);
+        assert_eq!(types(&attributes(&own)), replaced);
+        let explicit = attributes(&json!({"modifier": "override", "argument": own}));
+        assert_eq!(types(&explicit), replaced);
+    }
+
+    /// Group sizes draw like `IntProvider.sample` of their kind; broken entries are left out.
+    #[test]
+    fn group_sizes_follow_their_number_provider() {
+        let entry = |count: Value| {
+            spawn_entry(&json!({"type": "minecraft:zombie", "weight": 3, "count": count}))
+        };
+        let biased =
+            json!({"type": "minecraft:biased_to_bottom", "min_inclusive": 2, "max_inclusive": 9});
+        let spawn = entry(biased).unwrap();
+        assert_eq!((spawn.min, spawn.max), (2, 9));
+        let (mut random, mut vanilla) = (LegacyRandom::new(5), LegacyRandom::new(5));
+        for _ in 0..50 {
+            let inner = vanilla.next_int_bounded(8) + 1;
+            let expected = 2 + vanilla.next_int_bounded(inner);
+            assert_eq!(spawn.sample_count(&mut random), expected);
+        }
+        // `UniformInt` draws even for a single value, `ConstantInt` never.
+        let single = entry(json!({"type": "uniform", "min_inclusive": 4, "max_inclusive": 4}));
+        assert_eq!(single.unwrap().sample_count(&mut random), 4);
+        let _ = vanilla.next_int_bounded(1);
+        assert_eq!(entry(json!(4)).unwrap().sample_count(&mut random), 4);
+        assert_eq!(random.next_int(), vanilla.next_int());
+        assert!(entry(json!({"type": "uniform", "min_inclusive": 4})).is_none());
+    }
 }

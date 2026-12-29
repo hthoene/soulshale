@@ -111,11 +111,13 @@ pub(super) fn register_goals(m: &mut MobData) {
     );
 }
 
-/// `EnvironmentAttributes.SNOW_GOLEM_MELTS` at `pos`: the biome's value, else the dimension's.
+/// `EnvironmentAttributes.SNOW_GOLEM_MELTS` at `pos`.
 fn snow_golem_melts(level: &crate::state::Level, pos: BlockPos) -> bool {
-    crate::mob::spawn::biome_at(level, pos)
-        .and_then(|b| b.snow_golem_melts)
-        .unwrap_or(level.settings.snow_golem_melts)
+    level.bool_attribute_or(
+        soulshale_gamedata::environment::attr::SNOW_GOLEM_MELTS,
+        crate::game_events::center(pos),
+        level.settings.snow_golem_melts,
+    )
 }
 
 /// `SnowGolem.aiStep`: one fire damage per tick where snow golems melt (hot biomes, the

@@ -19,6 +19,7 @@ use soulshale_chunk::slots::{
 use soulshale_data::registry::qualify;
 use soulshale_datapack::LoadedPacks;
 use soulshale_storage::OldChunks;
+use soulshale_worldgen::carver::providers::IntProvider;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
 use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator};
 
@@ -34,6 +35,7 @@ pub(crate) use executor::ComputeExecutor;
 pub(crate) use soulshale_nbt::json::from_nbt as nbt_to_json;
 use soulshale_nbt::json::to_nbt as json_to_nbt;
 use soulshale_nbt::json::{as_bool, reading};
+pub(crate) use spawn_table::dimension_spawn_table;
 pub use spawn_table::spawn_table;
 
 /// The block tags the start cannot do without.
@@ -1126,62 +1128,55 @@ pub(crate) fn level_settings(
     rules: &soulshale_config::WorldRules,
     properties: &soulshale_config::ServerProperties,
 ) -> soulshale_game::level::LevelSettings {
-    let attribute = |name: &str| {
-        packs
-            .and_then(|p| p.registry(names::registry::DIMENSION_TYPE))
-            .and_then(|r| r.get(kind))
-            .and_then(|entry| serde_json::from_str::<serde_json::Value>(entry.json.get()).ok())
-            .and_then(|json| json.get("attributes")?.get(name)?.as_bool())
-            .unwrap_or(false)
-    };
-    let infiniburn = packs
+    use soulshale_gamedata::environment::{Discrete, attr, constant_discrete};
+    let json = packs
         .and_then(|p| p.registry(names::registry::DIMENSION_TYPE))
         .and_then(|r| r.get(kind))
-        .and_then(|entry| serde_json::from_str::<serde_json::Value>(entry.json.get()).ok())
-        .and_then(|json| Some(json.get("infiniburn")?.as_str()?.to_owned()))
-        .map_or_else(Default::default, |tag| {
-            soulshale_game::block::Infiniburn::from_tag(&tag)
-        });
-    let attribute_value = |name: &str| {
-        packs
-            .and_then(|p| p.registry(names::registry::DIMENSION_TYPE))
-            .and_then(|r| r.get(kind))
-            .and_then(|entry| serde_json::from_str::<serde_json::Value>(entry.json.get()).ok())
-            .and_then(|json| json.get("attributes")?.get(name).cloned())
-    };
-    let bed_rule = |name: &str, default: soulshale_game::block::BedRule| {
-        attribute_value(name)
-            .and_then(|v| soulshale_game::block::BedRule::from_json(&v))
-            .unwrap_or(default)
+        .and_then(|entry| serde_json::from_str::<serde_json::Value>(entry.json.get()).ok());
+    let attributes = json.as_ref().and_then(|json| json.get("attributes"));
+    let attribute = |index| constant_discrete(index, &[attributes]) == Discrete::Bool(true);
+    let infiniburn = json
+        .as_ref()
+        .and_then(|json| json.get("infiniburn")?.as_str())
+        .map_or_else(
+            Default::default,
+            soulshale_game::block::Infiniburn::from_tag,
+        );
+    let attribute_value = |name: &str| attributes?.get(name);
+    let bed_rule = |index, default: soulshale_game::block::BedRule| {
+        match constant_discrete(index, &[attributes]) {
+            Discrete::Record(v) => soulshale_game::block::BedRule::from_json(&v),
+            _ => None,
+        }
+        .unwrap_or(default)
     };
     let mut settings = soulshale_game::level::LevelSettings {
         bed_rule: bed_rule(
-            names::environment_attribute::GAMEPLAY_BED_RULE,
+            attr::BED_RULE,
             soulshale_game::block::BedRule::can_sleep_when_dark(),
         ),
         straw_bed_rule: bed_rule(
-            names::environment_attribute::GAMEPLAY_STRAW_BED_RULE,
+            attr::STRAW_BED_RULE,
             soulshale_game::block::BedRule::destroy_on_leave(),
         ),
-        respawn_anchor_works: attribute(
-            names::environment_attribute::GAMEPLAY_RESPAWN_ANCHOR_WORKS,
-        ),
+        respawn_anchor_works: attribute(attr::RESPAWN_ANCHOR_WORKS),
         dimension: info.dimension.clone(),
         infiniburn,
-        fast_lava: attribute(names::environment_attribute::GAMEPLAY_FAST_LAVA),
-        piglins_zombify: attribute_value(names::environment_attribute::GAMEPLAY_PIGLINS_ZOMBIFY)
-            .and_then(|v| v.as_bool())
-            .unwrap_or(packs.is_some() || info.dimension != names::dimension::THE_NETHER),
-        water_evaporates: attribute(names::environment_attribute::GAMEPLAY_WATER_EVAPORATES),
-        snow_golem_melts: attribute(names::environment_attribute::GAMEPLAY_SNOW_GOLEM_MELTS),
+        fast_lava: attribute(attr::FAST_LAVA),
+        piglins_zombify: if packs.is_some() {
+            attribute(attr::PIGLINS_ZOMBIFY)
+        } else {
+            info.dimension != names::dimension::THE_NETHER
+        },
+        monster_light_test: monster_light_test(json.as_ref(), kind),
+        water_evaporates: attribute(attr::WATER_EVAPORATES),
+        snow_golem_melts: attribute(attr::SNOW_GOLEM_MELTS),
         cloud_height: cloud_height(
-            attribute_value(names::environment_attribute::VISUAL_CLOUD_COLOR).as_ref(),
-            attribute_value(names::environment_attribute::VISUAL_CLOUD_HEIGHT).as_ref(),
+            attribute_value(names::environment_attribute::VISUAL_CLOUD_COLOR),
+            attribute_value(names::environment_attribute::VISUAL_CLOUD_HEIGHT),
             packs.is_none() && info.dimension == names::dimension::OVERWORLD,
         ),
-        increased_fire_burnout: attribute(
-            names::environment_attribute::GAMEPLAY_INCREASED_FIRE_BURNOUT,
-        ),
+        increased_fire_burnout: attribute(attr::INCREASED_FIRE_BURNOUT),
         has_sky_light: info.has_sky_light,
         // `BaseFireBlock.inPortalDimension` (Bukkit's `getTypeKey`).
         portal_dimension: matches!(
@@ -1197,6 +1192,25 @@ pub(crate) fn level_settings(
         properties.max_chained_neighbor_updates,
     );
     settings
+}
+
+/// `monster_spawn_light_level` of the dimension type `json`, without one that of Vanilla's type
+/// `kind`.
+fn monster_light_test(json: Option<&serde_json::Value>, kind: &str) -> IntProvider {
+    if let Some(level) = json.and_then(|json| json.get("monster_spawn_light_level")) {
+        return IntProvider::from_json_in_range(level, 0, 15).unwrap_or_else(|e| {
+            log::error!("dimension type {kind}: monster_spawn_light_level: {e}");
+            IntProvider::Constant(0)
+        });
+    }
+    match kind {
+        names::dimension::THE_NETHER => IntProvider::Constant(7),
+        names::dimension::THE_END => IntProvider::Constant(15),
+        _ => IntProvider::Uniform {
+            min_inclusive: 0,
+            max_inclusive: 7,
+        },
+    }
 }
 
 /// The exploit switches of `exploits` (decision D1).
@@ -1372,5 +1386,26 @@ mod tests {
             ..WorldGen::empty()
         };
         assert!(!world.flat_settings("t:w").unwrap().features);
+    }
+
+    /// Any number provider sets the light monsters spawn in, within 0 to 15.
+    #[test]
+    fn monster_light_from_the_dimension_type() {
+        let kind = "test:kind";
+        let biased = serde_json::json!({"monster_spawn_light_level": {
+            "type": "minecraft:biased_to_bottom", "min_inclusive": 1, "max_inclusive": 9
+        }});
+        assert_eq!(
+            monster_light_test(Some(&biased), kind),
+            IntProvider::BiasedToBottom {
+                min_inclusive: 1,
+                max_inclusive: 9
+            }
+        );
+        let high = serde_json::json!({"monster_spawn_light_level": 16});
+        assert_eq!(
+            monster_light_test(Some(&high), kind),
+            IntProvider::Constant(0)
+        );
     }
 }

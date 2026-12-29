@@ -74,8 +74,6 @@ pub struct DimensionFacts {
     pub ambient_light: f32,
     /// `monster_spawn_block_light_limit`.
     pub monster_block_light_limit: i32,
-    /// `monster_spawn_light_level` as an inclusive range (a constant or `uniform` provider).
-    pub monster_light_test: (i32, i32),
     /// The `gameplay/sky_light_level` attribute (15 by default).
     pub sky_light_level: f32,
     /// The `gameplay/nether_portal_spawns_piglin` attribute.

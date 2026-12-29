@@ -7,8 +7,9 @@
 use soulshale_base::{BlockPos, Vec3};
 
 use super::Level;
+use crate::mob::brain::{Activity, ScheduledActivities};
 use soulshale_gamedata::environment::{
-    Discrete, EnvironmentAttributes, Sample, discrete_bit, float_bit,
+    Discrete, EnvironmentAttributes, Sample, attr, discrete_bit, float_bit,
 };
 
 pub use crate::state::level::attributes::LevelEnvironment;
@@ -80,6 +81,51 @@ impl Level {
             return None;
         }
         self.at_biome(pos, |env, sample| env.discrete_value(attribute, sample))
+    }
+
+    /// [`Self::attribute_at`] of a boolean attribute, `constant` where it is the dimension
+    /// type's.
+    pub fn bool_attribute_or(&self, attribute: u16, pos: Vec3, constant: bool) -> bool {
+        match self.attribute_at(attribute, pos) {
+            Some(Discrete::Bool(value)) => value,
+            _ => constant,
+        }
+    }
+
+    /// `getValue` of the villager schedules at `pos`; `dimension_value`: this tick's.
+    pub fn scheduled_activities_at(
+        &self,
+        pos: Vec3,
+        dimension_value: ScheduledActivities,
+    ) -> ScheduledActivities {
+        let at = |attribute, value| {
+            if self.spawner_env.env.positional_attributes & discrete_bit(attribute) == 0 {
+                return value;
+            }
+            self.at_biome(pos, |env, sample| {
+                env.name_value(attribute, sample)
+                    .and_then(Activity::by_name)
+            })
+            .flatten()
+            .unwrap_or(value)
+        };
+        ScheduledActivities {
+            villager: at(attr::VILLAGER_ACTIVITY, dimension_value.villager),
+            baby_villager: at(attr::BABY_VILLAGER_ACTIVITY, dimension_value.baby_villager),
+        }
+    }
+
+    /// `getValue(CREATURE_WORLD_GEN_SPAWN_PROBABILITY, pos)`; `constant`: the value the spawn
+    /// table has for the biome, which holds unless a timeline changes it.
+    pub(crate) fn creature_probability_at(&self, pos: Vec3, constant: f32) -> f32 {
+        let attribute = attr::CREATURE_WORLD_GEN_SPAWN_PROBABILITY;
+        if self.spawner_env.env.varying_attributes & float_bit(attribute) == 0
+            || self.attribute_inputs.dimension_type.is_empty()
+        {
+            return constant;
+        }
+        self.at_biome(pos, |env, sample| env.float_value(attribute, sample))
+            .unwrap_or(constant)
     }
 
     /// Runs `f` with the installed attribute layers and this tick's sample at the biome of

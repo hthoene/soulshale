@@ -478,7 +478,7 @@ impl WorldMobs {
         let memo = Some((&mut self.env_memo, self.ticks + 1));
         let env = environment_with(global, dimension, survival, self.seed, level, memo);
         level.spawner_env.env = env;
-        level.entities.day_time = env.day_time;
+        level.entities.scheduled = env.scheduled;
     }
 
     /// Natural spawning (`NaturalSpawner` via `ServerChunkCache.tickChunks`) and the animals of

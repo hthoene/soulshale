@@ -402,10 +402,10 @@ pub fn apply_entity_nbt(
     }
     // `readAdditionalSaveData` of mobs, minecarts, boats, primed TNT and the other kinds
     // ([`apply_object_nbt`]).
-    let (game_time, day_time) = (entities.game_time, entities.day_time);
+    let (game_time, scheduled) = (entities.game_time, entities.scheduled);
     if let Some(m) = entities.mob_mut(id) {
         let before = soulshale_game::mob::mob_dimensions(m);
-        soulshale_game::mob::apply_mob(m, data, game_time, day_time);
+        soulshale_game::mob::apply_mob(m, data, game_time, scheduled);
         // `refreshDimensions` of a new size or age (`Slime.setSize`, `setBaby`).
         let after = soulshale_game::mob::mob_dimensions(m);
         if after != before

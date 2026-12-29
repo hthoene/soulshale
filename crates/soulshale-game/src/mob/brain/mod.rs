@@ -30,7 +30,7 @@ pub use sensor::{SensorKind, SensorState};
 use super::Tick;
 
 use crate::state::mob::brain::ActivityData;
-pub use crate::state::mob::brain::{Activity, Brain, Child, Node, Schedule};
+pub use crate::state::mob::brain::{Activity, Brain, Child, Node, Schedule, ScheduledActivities};
 
 impl Tracker {
     /// `EntityTracker.currentPosition` for an item that left the world.
@@ -77,6 +77,12 @@ impl Activity {
         }
     }
 
+    /// The activity with the registry key `name`.
+    pub(crate) fn by_name(name: &str) -> Option<Activity> {
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        ACTIVITIES.into_iter().find(|a| a.name() == name)
+    }
+
     /// The bucket of the activity in a `HashMap` of up to 12 activities.
     fn bucket(self) -> u32 {
         let h = soulshale_base::math::java_string_hash(self.name()).cast_unsigned();
@@ -102,44 +108,38 @@ fn sort_by_priority(entries: &mut [(i32, Activity, u16)]) {
     entries.sort_by_cached_key(|&(priority, activity, _)| (priority, rank(activity)));
 }
 
-impl Schedule {
-    /// The adult villager schedule.
-    pub fn villager() -> Schedule {
-        Schedule {
-            keyframes: vec![
-                (10, Activity::Idle),
-                (2000, Activity::Work),
-                (9000, Activity::Meet),
-                (11000, Activity::Idle),
-                (12000, Activity::Rest),
-            ],
+impl ScheduledActivities {
+    /// The activities of Vanilla's `villager_schedule` timeline at a time of the day: the last
+    /// keyframe at or before it (the last of the day before the first).
+    pub fn vanilla(day_time: i64) -> ScheduledActivities {
+        let (villager, baby_villager) = match day_time.rem_euclid(24000) {
+            10..2000 => (Activity::Idle, Activity::Idle),
+            2000..3000 => (Activity::Work, Activity::Idle),
+            3000..6000 => (Activity::Work, Activity::Play),
+            6000..9000 => (Activity::Work, Activity::Idle),
+            9000..10000 => (Activity::Meet, Activity::Idle),
+            10000..11000 => (Activity::Meet, Activity::Play),
+            11000..12000 => (Activity::Idle, Activity::Play),
+            _ => (Activity::Rest, Activity::Rest),
+        };
+        ScheduledActivities {
+            villager,
+            baby_villager,
         }
     }
 
-    /// The baby villager schedule.
-    pub fn baby_villager() -> Schedule {
-        Schedule {
-            keyframes: vec![
-                (10, Activity::Idle),
-                (3000, Activity::Play),
-                (6000, Activity::Idle),
-                (10000, Activity::Play),
-                (12000, Activity::Rest),
-            ],
+    /// The activity of `schedule`.
+    pub fn of(self, schedule: Schedule) -> Activity {
+        match schedule {
+            Schedule::Villager => self.villager,
+            Schedule::BabyVillager => self.baby_villager,
         }
     }
+}
 
-    /// The activity at a day time: the last keyframe at or before it (the last of the day
-    /// before the first).
-    pub fn activity_at(&self, day_time: i64) -> Activity {
-        let t = day_time.rem_euclid(24000);
-        let mut current = self.keyframes.last().map_or(Activity::Idle, |k| k.1);
-        for &(at, a) in &self.keyframes {
-            if i64::from(at) <= t {
-                current = a;
-            }
-        }
-        current
+impl Default for ScheduledActivities {
+    fn default() -> Self {
+        ScheduledActivities::vanilla(0)
     }
 }
 
@@ -681,14 +681,23 @@ impl Brain {
         self.active = self.core | a.bit();
     }
 
+    /// Whether `updateActivityFromSchedule` looks at the schedule again.
+    pub(crate) fn schedule_due(&self, game_time: i64) -> bool {
+        game_time - self.last_schedule_update > 20
+    }
+
     /// `updateActivityFromSchedule`: at most every 20 ticks.
-    pub fn update_activity_from_schedule(&mut self, game_time: i64, day_time: i64) {
-        if game_time - self.last_schedule_update > 20 {
+    pub fn update_activity_from_schedule(
+        &mut self,
+        game_time: i64,
+        activities: ScheduledActivities,
+    ) {
+        if self.schedule_due(game_time) {
             self.last_schedule_update = game_time;
             let scheduled = self
                 .schedule
                 .as_ref()
-                .map_or(Activity::Idle, |s| s.activity_at(day_time));
+                .map_or(Activity::Idle, |&s| activities.of(s));
             if !self.is_active(scheduled) {
                 self.set_active_activity_if_possible(scheduled);
             }
