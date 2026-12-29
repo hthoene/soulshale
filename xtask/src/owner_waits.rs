@@ -35,6 +35,11 @@ const BLOCKING: [&str; 5] = [
 /// Raw blocking calls that cannot close a wait cycle: (file, code of the line, reason).
 const ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "crates/soulshale-server/src/diagnostics/java_memory.rs",
+        "answered.recv_timeout(LIMIT)",
+        "the thread of a memory report owns no world; it waits at most 3 s for Java",
+    ),
+    (
         "crates/soulshale-command-exec/src/packs.rs",
         "previous.recv()",
         "the thread of a reload owns no world; it waits for the reload started before it",

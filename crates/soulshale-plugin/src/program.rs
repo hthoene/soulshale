@@ -41,6 +41,7 @@ type Takes = dyn FnMut(ProgramOutput) + Send;
 pub struct NewProgram {
     name: String,
     level: u8,
+    quiet: bool,
     user: User,
 }
 
@@ -67,6 +68,7 @@ impl NewProgram {
         NewProgram {
             name: name.into(),
             level: 0,
+            quiet: false,
             user: User {
                 permission: Box::new(|_| Permission::Undefined),
                 output: Mutex::new(Box::new(drop)),
@@ -79,6 +81,15 @@ impl NewProgram {
     #[must_use]
     pub fn level(mut self, level: u8) -> NewProgram {
         self.level = level;
+        self
+    }
+
+    /// Its lines are not logged, and neither the log nor the operators are told what its commands
+    /// changed: for a sender whose output only your plugin reads. A server before
+    /// `soulshale.commands` 1.21 logs and tells them all the same.
+    #[must_use]
+    pub fn quiet(mut self) -> NewProgram {
+        self.quiet = true;
         self
     }
 
@@ -118,6 +129,11 @@ impl NewProgram {
             permission: Some(answer),
             output: Some(take),
             user: user.user(),
+            flags: if self.quiet {
+                cmd::program_sender_flag::QUIET
+            } else {
+                0
+            },
         };
         // SAFETY: the functions match `user`, which `take` frees at `CLOSED`, the last call.
         let opened = unsafe { raw::commands::open_sender(&spec) };

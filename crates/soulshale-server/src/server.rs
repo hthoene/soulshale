@@ -1324,9 +1324,9 @@ impl Server {
         self.budget.limits()
     }
 
-    /// What the allocator holds, as far as it tells.
-    pub(crate) fn allocator_memory(&self) -> crate::budget::AllocatorMemory {
-        self.budget.allocator_memory()
+    /// The CPU and memory budget.
+    pub(crate) fn budget(&self) -> &Arc<Budget> {
+        &self.budget
     }
 
     /// Runs `each` on every loaded world between its ticks (on its thread), then `then` with

@@ -1492,6 +1492,7 @@ static void conf_fill_ProgramSender(ConfCall *c, SoulProgramSender *r) {
     r->permission = conf_cb_ProgramPermissionFn;
     r->output = conf_cb_ProgramOutputFn;
     r->user = conf_user(c);
+    r->flags = (uint32_t)conf_uint(c, sizeof(uint32_t));
 }
 static void conf_fill_ProtectionAreaQuery(ConfCall *c, SoulProtectionAreaQuery *r) {
     memset(r, 0, sizeof *r);

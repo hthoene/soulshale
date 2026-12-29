@@ -9959,6 +9959,11 @@ struct SoulProgramSender {
      * Passed to `permission` and `output`; in use until `CLOSED` was delivered.
      */
     void *user;
+    /**
+     * Since 1.21 (a smaller record has none). Bits of `program_sender_flag`; unknown
+     * ones are refused with `status::INVALID_ARGUMENT`.
+     */
+    uint32_t flags;
 };
 
 /**
@@ -16555,7 +16560,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 20
+#define SOUL_COMMANDS_MINOR 21
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -23500,6 +23505,11 @@ struct SoulInterop {
 #define SOUL_PROGRAM_FLAG_LATE 2u
 #define SOUL_PROGRAM_FLAG_UNFINISHED 4u
 #define SOUL_PROGRAM_FLAG_NOT_RUN 8u
+
+/**
+ * Flags of `ProgramSender::flags`. Since 1.21.
+ */
+#define SOUL_PROGRAM_SENDER_FLAG_QUIET 1u
 
 /**
  * Who has a registered permission node when no provider decides.

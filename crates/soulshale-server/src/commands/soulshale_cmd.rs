@@ -150,7 +150,7 @@ pub(crate) fn run(
             Ok(windows.first().map_or(0, |w| jcast::d2i(w.mean.round())))
         }
         SoulshaleOp::Status => on_server(frame, source, Detail::Counts, None, status),
-        SoulshaleOp::Memory => on_server(frame, source, Detail::Memory, None, memory),
+        SoulshaleOp::Memory => memory(frame, source),
         SoulshaleOp::Chunks => {
             let world = world_arg(parsed, global)?;
             on_server(frame, source, Detail::Chunks, world, chunks)
@@ -281,6 +281,8 @@ pub(crate) struct ServerFacts {
     pub(crate) allocator: crate::budget::AllocatorMemory,
     /// What the open connections hold; `None` without a network.
     pub(crate) net: Option<soulshale_net::NetMemory>,
+    /// What the layer's JVM holds, as far as it tells.
+    pub(crate) java: Option<crate::diagnostics::java_memory::JavaMemory>,
 }
 
 #[cfg(test)]
@@ -293,11 +295,13 @@ impl ServerFacts {
             jvm: true,
             allocator: crate::budget::AllocatorMemory::default(),
             net: None,
+            java: None,
         }
     }
 }
 
-/// Collects server-wide figures for diagnostics commands and the plugin memory report.
+/// Collects server-wide figures for diagnostics commands and the plugin memory report; what the
+/// allocator and the JVM hold is left for the moment the process is measured.
 pub(crate) fn server_facts(server: &Server, memory: bool) -> ServerFacts {
     let limits = *server.limits();
     ServerFacts {
@@ -311,11 +315,8 @@ pub(crate) fn server_facts(server: &Server, memory: bool) -> ServerFacts {
             .plugins()
             .iter()
             .any(|id| id == crate::plugins::OPENBUKKIT_ID),
-        allocator: if memory {
-            server.allocator_memory()
-        } else {
-            crate::budget::AllocatorMemory::default()
-        },
+        allocator: crate::budget::AllocatorMemory::default(),
+        java: None,
         net: memory
             .then(|| {
                 server
@@ -349,8 +350,8 @@ fn on_server(
     let handle = frame.handle.get().ok_or_else(not_running)?;
     let source = source.clone();
     handle.run_global(move |server: &mut Server| {
-        // Only `soulshale memory` asks the allocator and walks the connections.
-        let facts = server_facts(server, matches!(detail, Detail::Memory));
+        // Only `soulshale memory` walks the connections.
+        let facts = server_facts(server, false);
         let only_name =
             only.and_then(|w| server.global().world.dimensions.name(w).map(str::to_owned));
         let global = std::sync::Arc::clone(server.global_arc());
@@ -1306,6 +1307,7 @@ mod tests {
             allocator: crate::budget::AllocatorMemory {
                 active: Some(40 << 20),
                 reserve: Some(4 << 20),
+                libraries: None,
             },
             net: Some(soulshale_net::NetMemory {
                 connections: 2,
@@ -1324,6 +1326,39 @@ mod tests {
         assert_eq!(split[10], "Allocator reserve: 4.0 MiB");
         assert_eq!(split[11], "Outside the heap: 12.0 MiB");
         assert_eq!(split[12], "Other: 36.9 MiB");
+        // The JVM and the C library's memory take their part out of what lies outside the heap,
+        // or out of "Other" where that is not known: every byte counts once.
+        let java = crate::diagnostics::java_memory::JavaMemory {
+            heap_used: Some(1 << 20),
+            heap_reserved: Some(5 << 20),
+            heap_resident: Some(3 << 20),
+            classes: Some(2 << 20),
+            direct: Some(1 << 20),
+            ..Default::default()
+        };
+        let mut told = ServerFacts {
+            java: Some(java),
+            ..known
+        };
+        told.allocator.libraries = Some(5 << 20);
+        let lines = memory_impl(&told, &worlds, owned, None);
+        let hover = lines[9].to_json_string();
+        assert!(hover.contains("Heap reserved: 5.0 MiB, 3.0 MiB of it in memory"));
+        assert!(!hover.contains("Compiled code"), "not told: {hover}");
+        let lines = texts(lines);
+        assert_eq!(lines[9], "Java: 6.0 MiB");
+        assert_eq!(lines[10], "Native libraries: 4.0 MiB");
+        assert_eq!(lines[13], "Outside the heap: 2.0 MiB");
+        assert_eq!(lines[14], split[12]);
+        let whole = rest(&facts(), &worlds, process).other.unwrap();
+        let apart = ServerFacts {
+            allocator: crate::budget::AllocatorMemory::default(),
+            net: None,
+            ..told
+        };
+        let apart = rest(&apart, &worlds, process);
+        assert_eq!(apart.unassigned, Some(whole - (6 << 20)));
+        assert_eq!(apart.libraries, None);
     }
 
     #[test]

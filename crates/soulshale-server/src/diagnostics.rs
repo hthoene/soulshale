@@ -7,6 +7,7 @@
     reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
 )]
 
+pub(crate) mod java_memory;
 pub(crate) mod memory_report;
 
 use soulshale_base::jcast;

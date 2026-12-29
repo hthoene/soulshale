@@ -114,6 +114,7 @@ fn spec(recorder: &'static Recorder, name: &'static str, level: u32) -> ProgramS
         permission: Some(ask),
         output: Some(take_output),
         user: std::ptr::from_ref(recorder).cast_mut().cast(),
+        flags: 0,
     }
 }
 
@@ -484,9 +485,27 @@ fn a_spec_is_checked_and_opens_only_while_the_plugin_runs() {
         spec(recorder, "§cA", 0),
         spec(recorder, long, 0),
         ProgramSender { size: 8, ..good },
+        ProgramSender { flags: 2, ..good },
     ] {
         assert_eq!(open(&bad), Err(status::INVALID_ARGUMENT), "{bad:?}");
     }
+    // Before 1.21 the record ends before the flags: what lies behind it is not read.
+    let before = u32::try_from(std::mem::offset_of!(ProgramSender, flags)).expect("a size");
+    let flags = program_sender_flag::QUIET;
+    for (size, quiet) in [(before, false), (good.size, true)] {
+        let id = open(&ProgramSender {
+            size,
+            flags,
+            ..good
+        })
+        .expect("it opens");
+        let line = run(&host, &plugin, id).expect("it runs");
+        assert_eq!(line.line().is_quiet(), quiet, "{size} bytes");
+        drop(line);
+        programs.close(&plugin, id).expect("it closes");
+    }
+    recorder.wait(2);
+    recorder.got.lock().expect("the outputs").clear();
     let ids: HashSet<u64> = (0..MAX_SENDERS)
         .map(|_| open(&good).expect("it opens"))
         .collect();
