@@ -340,8 +340,17 @@ impl ServerWorld {
             // the one of the last warm-up tick's environment.
             let worlds: Vec<WorldId> = world.server.global().world.dimensions.worlds().collect();
             for id in worlds {
-                world.server.world(id).level_mut().entities.scheduled =
-                    soulshale_game::mob::ScheduledActivities::vanilla(time);
+                let level = world.server.world(id).level_mut();
+                let clocks = level.values.clocks();
+                level
+                    .attribute_inputs
+                    .set_clocks(clocks.clocks.iter().map(|c| c.total_ticks));
+                let mut env = soulshale_game::mob::Environment {
+                    scheduled: soulshale_game::mob::ScheduledActivities::vanilla(time),
+                    ..Default::default()
+                };
+                env.set_attributes(level.game_data(), &level.attribute_inputs);
+                level.entities.scheduled = env.scheduled;
             }
         }
         world.level_mut().set_entity_seed(!spec.seed);
