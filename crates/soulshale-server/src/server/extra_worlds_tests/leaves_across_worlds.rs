@@ -55,10 +55,8 @@ fn leaves(name: &str, parallel: bool, how: Leaves) -> String {
     let saved = format!("{:?}", saved.unwrap().unwrap());
     let _ = fs::remove_dir_all(&dir);
     let has = ["diamond", "oak_log", "dirt", "emerald"].map(|item| {
-        format!(
-            "{} {item}",
-            saved.matches(&format!("minecraft:{item}")).count()
-        )
+        let id = soulshale_data::ident::qualify(item);
+        format!("{} {item}", saved.matches(&*id).count())
     });
     format!("{name}: {}", has.join(", "))
 }
