@@ -160,6 +160,7 @@ trait Points: Copy {
     fn has(self, index: usize) -> bool;
     /// Sets the rows (of `rows.len()` points per column) in which one of the `columns` columns
     /// starting at `start` needs its point; whether there is any.
+    #[cfg(target_arch = "x86_64")]
     fn rows(self, start: usize, columns: usize, rows: &mut [bool]) -> bool;
 }
 
@@ -183,6 +184,7 @@ impl Points for All {
         true
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     fn rows(self, _: usize, _: usize, rows: &mut [bool]) -> bool {
         rows.fill(true);
@@ -206,6 +208,7 @@ impl Points for &[bool] {
         self[index]
     }
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     fn rows(self, start: usize, columns: usize, rows: &mut [bool]) -> bool {
         rows.fill(false);
