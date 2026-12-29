@@ -180,6 +180,7 @@ fn tables<'a>(maps: &'a dyn Maps, blocks: &'a [u16]) -> Tables<'a> {
         block_state: blocks,
         particle_type: &g::PARTICLE_TYPE,
         particle_names: g::NEW_PARTICLE_TYPES,
+        bubble_options: true,
         profile_component: new_component("minecraft:profile"),
         painting_component: new_component("minecraft:painting/variant"),
     }
