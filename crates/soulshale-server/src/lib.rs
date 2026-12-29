@@ -76,7 +76,7 @@ pub use level::{load_block_facts, load_damage_types};
 pub use mobs::{Steering, player_entity_action, player_vehicle_input};
 pub use net::VanillaPack;
 pub use player_list::{PlayerEntry, PlayerList, Uuid};
-pub use scoreboard::{convert_team, entity_team, swap_scoreboard, team_push};
+pub use scoreboard::{convert_team, entity_team, has_teams, swap_scoreboard, team_push};
 pub use server::{
     Ended, GlobalTask, Server, ServerBuilder, ServerHandle, StartError, VANILLA_DIMENSIONS,
 };

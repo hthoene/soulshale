@@ -591,7 +591,9 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if t.ents.player(by).is_some() {
                 crate::mob::goals::test_player(t, by, true, -1.0, true)
             } else {
-                crate::mob::goals::can_attack(t, by) && crate::mob::living::has_line_of_sight(t, by)
+                crate::mob::goals::can_attack(t, by)
+                    && !crate::mob::attack::allied_to(t, by)
+                    && crate::mob::living::has_line_of_sight(t, by)
             }
         }
     }

@@ -385,7 +385,7 @@ fn hurt_by_can_use(t: &mut Tick<'_, '_>, timestamp: i32) -> bool {
     if t.ents.player(by).is_some() {
         test_player(t, by, true, -1.0, false)
     } else {
-        can_attack(t, by)
+        can_attack(t, by) && !crate::mob::attack::allied_to(t, by)
     }
 }
 
@@ -554,7 +554,7 @@ pub(crate) fn target_can_continue(t: &mut Tick<'_, '_>, state: &mut TargetState)
     let Some(target) = t.target().or(state.target_mob) else {
         return false;
     };
-    if !can_attack(t, target) {
+    if !can_attack(t, target) || crate::mob::attack::in_own_team(t, target) {
         return false;
     }
     let Some(pos) = other_pos(t, target) else {

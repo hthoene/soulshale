@@ -754,7 +754,8 @@ pub(crate) fn test_player(
             return false;
         }
     }
-    !line_of_sight || has_line_of_sight(t, target)
+    !(combat && crate::mob::attack::allied_to(t, target))
+        && (!line_of_sight || has_line_of_sight(t, target))
 }
 
 /// `getNearestPlayer(conditions, mob, x, eyeY, z)` over the players within `range`.

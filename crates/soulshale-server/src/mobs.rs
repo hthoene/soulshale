@@ -736,6 +736,7 @@ impl WorldMobs {
         self.cx.paths.enabled = self.settings.parallel_pathfinding;
         self.cx.begin_tick(env, self.settings, has_players);
         self.cx.team_push = crate::scoreboard::team_push(&global.parts());
+        self.cx.has_teams = crate::scoreboard::has_teams(&global.parts());
         self.anger_piglins(level, survival, global, dimension, &values, &hooks);
         // What spawner blocks read when the block entities tick after the entities.
         level.spawner_env = soulshale_game::block::SpawnerEnv {

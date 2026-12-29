@@ -273,7 +273,7 @@ fn check_can_move(t: &mut Tick<'_, '_>) -> bool {
     let pos = t.pos();
     let eye_y = t.eye_y();
     for &p in &players {
-        if !crate::mob::goals::can_attack(t, p) {
+        if !crate::mob::goals::can_attack(t, p) || crate::mob::attack::allied_to(t, p) {
             continue;
         }
         potential = true;

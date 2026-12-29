@@ -243,7 +243,7 @@ pub fn test_combat(t: &mut Tick<'_, '_>, target: EntityId, range: f64, must_see:
             return false;
         }
     }
-    !must_see || has_line_of_sight(t, target)
+    !crate::mob::attack::allied_to(t, target) && (!must_see || has_line_of_sight(t, target))
 }
 
 /// The nearest living entity passing `filter` and the combat conditions
