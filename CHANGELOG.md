@@ -4,6 +4,9 @@ The changes of each Soulshale release for players and server owners; the GitHub 
 version shows its section.
 
 ## Unreleased
+- **The surface of new chunks takes less processor time.** Grass, sand, deepslate and the like are now
+  placed for whole stretches of a column instead of block by block. In our test with `/pregen`, a new
+  chunk took about 7 % less processor time. The worlds stay the same, block for block.
 - **New villages take less processor time.** The server looks up the height of the ground hundreds of
   times for a village, and each lookup now needs less than half the work. The villages stay the same.
 - **New terrain takes less processor time.** The server now works out in one go which parts of a chunk
