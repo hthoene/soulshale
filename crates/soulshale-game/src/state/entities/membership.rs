@@ -80,9 +80,9 @@ impl Entities {
     /// Pauses the pairing at entry (`true`) while the entity phase walks: the effects a unit
     /// of the walk queues (sounds, particles) reach the players at the unit's end, and a spawn
     /// sent at entry would overtake them, so what the walk adds pairs at the tracker's next
-    /// pairing. Listeners still register at entry.
-    pub fn pause_pairing(&mut self, paused: bool) {
-        self.membership.paused = paused;
+    /// pairing. Listeners still register at entry. Whether it was paused before.
+    pub fn pause_pairing(&mut self, paused: bool) -> bool {
+        std::mem::replace(&mut self.membership.paused, paused)
     }
 
     /// The players `id` is shown to now (`ServerEntity.seenBy`), without sending anything:
