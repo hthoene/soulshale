@@ -13,6 +13,8 @@ use super::super::super::{MobData, Tick, living, missile, projectile};
 use super::potion::{self, Potion};
 use super::raider::{self, Ignore};
 use super::{Gate, Goal, dirty, fam, is_raider, look_at_player, sound, st, st_mut};
+use crate::effect::Operation;
+use crate::effect::attribute::Attribute;
 use crate::item::EquipmentSlot;
 use crate::mob::Kind;
 use crate::state::damage::{DamageSource, DamageTypes, tag};
@@ -72,7 +74,6 @@ pub fn ai_step_start(t: &mut Tick<'_, '_>) {
         s.using_time -= 1;
         if done {
             s.drinking = false;
-            let speed = s.speed_before_drinking.take();
             dirty(t);
             let held = t.mob_ref().equipment.get(EquipmentSlot::MainHand).clone();
             crate::equip::tick_set_item_slot(
@@ -91,9 +92,7 @@ pub fn ai_step_start(t: &mut Tick<'_, '_>) {
             let at = t.pos();
             let drink = crate::game_events::events().drink;
             crate::mob::living::post_game_event(t, drink, at, None);
-            if let Some(speed) = speed {
-                t.mob().attrs.movement_speed = speed;
-            }
+            set_drinking_speed(t, false);
         }
     } else {
         let (in_water, on_fire, fire_damage, hurt, target) = {
@@ -153,11 +152,20 @@ fn start_drinking(t: &mut Tick<'_, '_>, stack: crate::item::ItemStack, duration:
         let pitch = 0.8 + t.mob().random.next_float() * 0.4;
         sound(t, names::sound_event::ENTITY_WITCH_DRINK, 1.0, pitch);
     }
-    // The drinking speed modifier (-0.25 `ADD_VALUE`).
-    let m = t.mob();
-    let current = m.attrs.movement_speed;
-    let base = *st_mut(m).speed_before_drinking.get_or_insert(current);
-    m.attrs.movement_speed = (base - 0.25).max(0.0);
+    set_drinking_speed(t, true);
+}
+
+/// Adds or removes `SPEED_MODIFIER_DRINKING`: a drinking witch stands still, also with Speed.
+fn set_drinking_speed(t: &mut Tick<'_, '_>, drinking: bool) {
+    const ID: &str = "minecraft:drinking";
+    let modifiers = &mut t.mob().effects.modifiers;
+    if drinking {
+        modifiers.set(Attribute::MOVEMENT_SPEED, ID, -0.25, Operation::AddValue);
+    } else if !modifiers.remove(Attribute::MOVEMENT_SPEED, ID) {
+        return;
+    }
+    let id = t.id;
+    crate::effect::living::sync_mob(&t.level.seeds, t.ents, t.env.out, id);
 }
 
 /// A witch drinks `stack` as when it starts drinking (`usingTime` the stack's use duration);
@@ -175,10 +183,7 @@ pub fn drink(t: &mut Tick<'_, '_>, stack: crate::item::ItemStack) -> bool {
     let s = st_mut(t.mob());
     s.drinking = false;
     s.using_time = 0;
-    let speed = s.speed_before_drinking.take();
-    if let Some(speed) = speed {
-        t.mob().attrs.movement_speed = speed;
-    }
+    set_drinking_speed(t, false);
     crate::equip::tick_set_item_slot(
         t,
         EquipmentSlot::MainHand,
@@ -204,7 +209,7 @@ pub fn perform_ranged_attack(t: &mut Tick<'_, '_>, target: EntityId) {
     if st(t.mob_ref()).drinking {
         return;
     }
-    let Some(o) = t.other(target) else {
+    let Some(o) = t.other_or_dying(target) else {
         return;
     };
     let v = t

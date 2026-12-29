@@ -24,7 +24,6 @@ pub struct State {
     pub drinking: bool,
     pub using_time: i32,
     pub heal_cooldown: i32,
-    pub speed_before_drinking: Option<f64>,
     // Pillager.
     pub charging_crossbow: bool,
     /// The pillager's `SimpleContainer(5)` (`Inventory`); `None` while empty.

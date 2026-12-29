@@ -96,21 +96,16 @@ pub(crate) struct Separate {
     own_time: bool,
     /// All clocks at zero: a new world's.
     clocks: Clocks,
-    /// `server.properties`' difficulty, for new worlds.
-    difficulty: Difficulty,
 }
 
 impl Separate {
-    pub(crate) fn new(own_time: bool, clocks: Clocks, difficulty: Difficulty) -> Separate {
-        Separate {
-            own_time,
-            clocks,
-            difficulty,
-        }
+    pub(crate) fn new(own_time: bool, clocks: Clocks) -> Separate {
+        Separate { own_time, clocks }
     }
 
     /// The values of the world whose data is in `data`, or else in `root` (the world folder of
-    /// a world in a folder of its own); what neither has starts as in a new world.
+    /// a world in a folder of its own); what neither has starts as in a new world, the
+    /// difficulty as the main world's is now (`PaperLevelOverrides.createFromLiveLevelData`).
     pub(crate) fn open(
         &self,
         data: &SavedDataStore,
@@ -139,7 +134,7 @@ impl Separate {
             clocks,
             read(LEVEL_OVERRIDES)
                 .and_then(|o| saved_difficulty(&o))
-                .unwrap_or(self.difficulty),
+                .unwrap_or_else(|| main.difficulty()),
         );
         values.rules.set_of_one_world(true);
         if !self.own_time {

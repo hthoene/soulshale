@@ -2,6 +2,7 @@
 
 use super::super::{Tick, kinds};
 use super::{check_fall_damage, entity_event, hurt_self, ignite_self, on_pos, trample_turtle_egg};
+use crate::actions::{Game, RaidActions};
 use crate::hook_events::Combuster;
 use crate::rules::Rule;
 use crate::state::damage::DamageSource;
@@ -386,6 +387,11 @@ fn apply_step(
         if hurt_self(t, source, 4.0) && !t.mob_ref().silent {
             let pitch = 2.0 + t.mob().random.next_float() * 0.4;
             kinds::play_sound(t, names::sound_event::ENTITY_GENERIC_BURN, 0.4, pitch);
+        }
+        // `lavaHurt` runs once per lava block: the damage cooldown stops the further ones, but
+        // each shows a raid the raider's new health (`Raider.hurtServer`).
+        if step.lava_blocks > 1 && t.exists() && t.mob_ref().kind.is_raider() {
+            Game::on_raider_hurt(t.ents, t.id, t.env.out);
         }
     }
     if !t.exists() {

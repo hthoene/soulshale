@@ -1,0 +1,272 @@
+{
+ "description": "A whole raid of level 5 on easy (three waves and the bonus wave) in a small sky farm above water: a pit whose raiders walk to the village (a villager with a bed and a workstation in a glass box) past lava on signs over the corner next to it. The ravager of the third wave has no rider.",
+ "tier": "bulk",
+ "dimensions": true,
+ "difficulty": "easy",
+ "feedback": true,
+ "client_view": true,
+ "progress_state": true,
+ "world": {
+  "layers": [
+   [
+    "minecraft:bedrock",
+    1
+   ],
+   [
+    "minecraft:sand",
+    2
+   ],
+   [
+    "minecraft:water",
+    8
+   ]
+  ]
+ },
+ "region": [
+  [
+   -32,
+   -61,
+   -32
+  ],
+  [
+   32,
+   -10,
+   32
+  ]
+ ],
+ "ticks": 4200,
+ "time": 6000,
+ "entities": [
+  {
+   "name": "steve",
+   "type": "minecraft:player",
+   "pos": [
+    11.5,
+    -17.0,
+    11.5
+   ],
+   "game_mode": "creative"
+  },
+  {
+   "name": "villager",
+   "type": "minecraft:villager",
+   "pos": [
+    -6.5,
+    -18.0,
+    -6.5
+   ],
+   "seed": 5
+  }
+ ],
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    -4,
+    -20,
+    -4
+   ],
+   "to": [
+    4,
+    -19,
+    4
+   ],
+   "block": "minecraft:dirt"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -3,
+    -20,
+    -3
+   ],
+   "to": [
+    3,
+    -20,
+    3
+   ],
+   "block": "minecraft:cobblestone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -3,
+    -19,
+    -3
+   ],
+   "to": [
+    3,
+    -19,
+    3
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -9,
+    -19,
+    -9
+   ],
+   "to": [
+    -5,
+    -15,
+    -5
+   ],
+   "block": "minecraft:glass"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -8,
+    -18,
+    -8
+   ],
+   "to": [
+    -6,
+    -16,
+    -6
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -6,
+    -18,
+    -8
+   ],
+   "block": "minecraft:fletching_table"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -8,
+    -18,
+    -7
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -8,
+    -18,
+    -6
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -4,
+    -17,
+    -4
+   ],
+   "block": "minecraft:lava"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -4,
+    -18,
+    -4
+   ],
+   "block": "minecraft:oak_sign"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -3,
+    -17,
+    -4
+   ],
+   "block": "minecraft:oak_sign"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -4,
+    -17,
+    -3
+   ],
+   "block": "minecraft:oak_sign"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -5,
+    -17,
+    -4
+   ],
+   "block": "minecraft:oak_sign"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -4,
+    -17,
+    -5
+   ],
+   "block": "minecraft:oak_sign"
+  },
+  {
+   "op": "set",
+   "pos": [
+    11,
+    -18,
+    11
+   ],
+   "block": "minecraft:glass"
+  }
+ ],
+ "actions": [
+  {
+   "tick": 260,
+   "op": "use_item",
+   "entity": "steve",
+   "item": "minecraft:ominous_bottle",
+   "components": "{\"minecraft:ominous_bottle_amplifier\":4}"
+  },
+  {
+   "tick": 310,
+   "op": "command",
+   "command": "effect clear steve minecraft:raid_omen"
+  },
+  {
+   "tick": 310,
+   "op": "command",
+   "command": "effect give steve minecraft:raid_omen 1 4"
+  },
+  {
+   "tick": 290,
+   "op": "command",
+   "command": "execute as @e[type=minecraft:villager] run data get entity @s Brain"
+  },
+  {
+   "tick": 301,
+   "op": "command",
+   "command": "data get entity steve active_effects"
+  },
+  {
+   "tick": 1200,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 2000,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 2800,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 3600,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  }
+ ]
+}
