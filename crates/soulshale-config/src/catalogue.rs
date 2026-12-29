@@ -662,8 +662,9 @@ rules! {
             /// 9 and 10 that still compresses at least four times as fast as the connection
             /// carries the data, measured per connection: 4 to 10 % fewer bytes, and the CPU
             /// never holds the connection up. On weak hardware (`performance.hardware`) level 2
-            /// instead of 4. With a single network thread always that level. A
-            /// chunk packet compressed at a slower level is kept and serves every player.
+            /// instead of 4. With a single network thread always that level. At most half of the
+            /// network threads use a slower level at the same time. A chunk packet compressed at
+            /// a slower level is kept and serves every player.
             compression_level: AutoOr<u8> = "compression-level", Performance, range = [1, 12],
                 restart = true, vanilla = AutoOr::Auto;
             /// PEM file with the certificate chain (certbot's `fullchain.pem`) for HTTPS on the game
