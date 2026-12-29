@@ -14,12 +14,35 @@ use super::perlin::PerlinNoise;
 use crate::interval::Interval;
 use crate::volume::DensityVolume;
 
+/// How many points [`Octave::get_lanes`] samples together.
+pub(crate) const POINT_LANES: usize = 8;
+
+/// [`POINT_LANES`] points.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PointLanes {
+    pub x: [f64; POINT_LANES],
+    pub y: [f64; POINT_LANES],
+    pub z: [f64; POINT_LANES],
+}
+
+impl PointLanes {
+    /// `get` at every point.
+    #[inline(always)]
+    pub fn each(&self, get: impl Fn(f64, f64, f64) -> f32) -> [f32; POINT_LANES] {
+        std::array::from_fn(|i| get(self.x[i], self.y[i], self.z[i]))
+    }
+}
+
 /// One noise kind that can be a layer of a [`NoiseStack`] (the `Noise` interface).
 pub(super) trait Octave {
     /// `range()`.
     fn range(&self) -> Interval;
     /// `get(x, y, z)`.
     fn get(&self, x: f64, y: f64, z: f64) -> f32;
+    /// `get` at every point of `points`.
+    fn get_lanes(&self, points: &PointLanes) -> [f32; POINT_LANES] {
+        points.each(|x, y, z| self.get(x, y, z))
+    }
     /// `get(x, y)`.
     fn get2(&self, x: f64, y: f64) -> f32;
     /// `addToVolume(buffer, volume, xzScale, yScale, amplitude)`.
@@ -94,6 +117,23 @@ impl<N: Octave> Octave for NoiseStack<N> {
             value += layer.amplitude * layer.noise.get(x * f, y * f, z * f);
         }
         value
+    }
+
+    fn get_lanes(&self, points: &PointLanes) -> [f32; POINT_LANES] {
+        let mut values = [0.0_f32; POINT_LANES];
+        for layer in &self.layers {
+            let f = layer.frequency;
+            let scaled = PointLanes {
+                x: points.x.map(|x| x * f),
+                y: points.y.map(|y| y * f),
+                z: points.z.map(|z| z * f),
+            };
+            let layer_values = layer.noise.get_lanes(&scaled);
+            for (value, layer_value) in values.iter_mut().zip(layer_values) {
+                *value += layer.amplitude * layer_value;
+            }
+        }
+        values
     }
 
     fn get2(&self, x: f64, y: f64) -> f32 {

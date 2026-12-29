@@ -12,6 +12,7 @@ use super::{
     select_in_range, select_index, worth_masking,
 };
 use crate::mth::signum_f;
+use crate::noise::{Noise, POINT_LANES, PointLanes};
 use crate::volume::DensityVolume;
 use soulshale_base::jcast;
 use soulshale_base::math::{floor_div, floor_mod};
@@ -73,25 +74,14 @@ impl Program {
                 self.volume_masked(ctx, shift_x, out, v, mask);
                 let mut shift_z_buffer = ctx.acquire(out.len());
                 self.volume_masked(ctx, shift_z, &mut shift_z_buffer, v, mask);
-                let noise = self.noise(noise);
-                let mut index = 0;
-                for z in 0..v.size_z {
-                    let base_z = f64::from(v.block_z(z)) * xz_scale;
-                    for x in 0..v.size_x {
-                        let base_x = f64::from(v.block_x(x)) * xz_scale;
-                        for y in 0..v.size_y {
-                            if !needed(mask, index) {
-                                index += 1;
-                                continue;
-                            }
-                            let nx = base_x + f64::from(out[index]);
-                            let ny = f64::from(v.block_y(y)) * y_scale;
-                            let nz = base_z + f64::from(shift_z_buffer[index]);
-                            out[index] = noise.get(nx, ny, nz);
-                            index += 1;
-                        }
-                    }
-                }
+                sample_shifted(
+                    self.noise(noise),
+                    out,
+                    v,
+                    (xz_scale, y_scale),
+                    mask,
+                    |i, shift_x| [shift_x, 0.0, shift_z_buffer[i]],
+                );
                 ctx.release(shift_z_buffer);
             }
             Op::ShiftedNoiseXyz {
@@ -107,26 +97,14 @@ impl Program {
                 self.volume_masked(ctx, shift_y, &mut shift_y_buffer, v, mask);
                 let mut shift_z_buffer = ctx.acquire(out.len());
                 self.volume_masked(ctx, shift_z, &mut shift_z_buffer, v, mask);
-                let noise = self.noise(noise);
-                let mut index = 0;
-                for z in 0..v.size_z {
-                    let base_z = f64::from(v.block_z(z)) * xz_scale;
-                    for x in 0..v.size_x {
-                        let base_x = f64::from(v.block_x(x)) * xz_scale;
-                        for y in 0..v.size_y {
-                            if !needed(mask, index) {
-                                index += 1;
-                                continue;
-                            }
-                            let nx = base_x + f64::from(out[index]);
-                            let ny = f64::from(v.block_y(y)) * y_scale
-                                + f64::from(shift_y_buffer[index]);
-                            let nz = base_z + f64::from(shift_z_buffer[index]);
-                            out[index] = noise.get(nx, ny, nz);
-                            index += 1;
-                        }
-                    }
-                }
+                sample_shifted(
+                    self.noise(noise),
+                    out,
+                    v,
+                    (xz_scale, y_scale),
+                    mask,
+                    |i, shift_x| [shift_x, shift_y_buffer[i], shift_z_buffer[i]],
+                );
                 ctx.release(shift_z_buffer);
                 ctx.release(shift_y_buffer);
             }
@@ -1429,5 +1407,48 @@ pub(super) fn round_multiple(
         input
     } else {
         mode.round_to_integer(input / multiple) * multiple
+    }
+}
+
+/// `noise` at the needed points of `volume`, each moved by `shift(index, out[index])` after
+/// scaling, into `out`: [`POINT_LANES`] points at a time.
+#[inline(always)]
+fn sample_shifted(
+    noise: &Noise,
+    out: &mut [f32],
+    volume: &DensityVolume,
+    (xz_scale, y_scale): (f64, f64),
+    mask: Mask<'_>,
+    shift: impl Fn(usize, f32) -> [f32; 3],
+) {
+    let mut points = PointLanes::default();
+    let mut places = [0; POINT_LANES];
+    let mut count = 0;
+    let mut index = 0;
+    for z in 0..volume.size_z {
+        let base_z = f64::from(volume.block_z(z)) * xz_scale;
+        for x in 0..volume.size_x {
+            let base_x = f64::from(volume.block_x(x)) * xz_scale;
+            for y in 0..volume.size_y {
+                if needed(mask, index) {
+                    let [shift_x, shift_y, shift_z] = shift(index, out[index]);
+                    points.x[count] = base_x + f64::from(shift_x);
+                    points.y[count] = f64::from(volume.block_y(y)) * y_scale + f64::from(shift_y);
+                    points.z[count] = base_z + f64::from(shift_z);
+                    places[count] = index;
+                    count += 1;
+                    if count == POINT_LANES {
+                        for (place, value) in places.into_iter().zip(noise.get_lanes(&points)) {
+                            out[place] = value;
+                        }
+                        count = 0;
+                    }
+                }
+                index += 1;
+            }
+        }
+    }
+    for i in 0..count {
+        out[places[i]] = noise.get(points.x[i], points.y[i], points.z[i]);
     }
 }

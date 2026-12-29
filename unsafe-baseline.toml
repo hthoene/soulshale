@@ -294,6 +294,8 @@
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).
-"crates/soulshale-worldgen" = 2
+# 3: + the call of its kernel for eight single points (`avx2::get`): calling a function compiled
+# for AVX2 is unsafe, and the `Avx2` it takes proves that the CPU has it.
+"crates/soulshale-worldgen" = 3
 # 6: the C function table one plugin offers another (`Greeter`), its call and its buffer.
 "examples/service" = 6

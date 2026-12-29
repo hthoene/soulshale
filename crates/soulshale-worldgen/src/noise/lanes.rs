@@ -25,7 +25,7 @@ pub(crate) fn avx2() -> Option<Avx2> {
 /// `bytemuck` converts them without `unsafe` (a plain move, like an unaligned load or store).
 #[cfg(target_arch = "x86_64")]
 pub(crate) mod convert {
-    use std::arch::x86_64::{__m256, __m256i};
+    use std::arch::x86_64::{__m256, __m256d, __m256i};
 
     #[inline]
     pub(crate) fn m256(values: [f32; 8]) -> __m256 {
@@ -35,6 +35,11 @@ pub(crate) mod convert {
     #[inline]
     pub(crate) fn from_m256(vector: __m256) -> [f32; 8] {
         bytemuck::cast(vector)
+    }
+
+    #[inline]
+    pub(crate) fn m256d(values: [f64; 4]) -> __m256d {
+        bytemuck::cast(values)
     }
 
     #[inline]

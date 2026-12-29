@@ -28,7 +28,7 @@ pub(super) const GRADIENT: [[f32; 3]; 16] = [
 /// `ROUND_OFF`: coordinates are wrapped into one period of this size.
 const ROUND_OFF: f64 = 33_554_432.0;
 /// `HALF_ROUND_OFF = Math.nextDown(1.6777216E7)`.
-const HALF_ROUND_OFF: f64 = 16_777_216.0_f64.next_down();
+pub(super) const HALF_ROUND_OFF: f64 = 16_777_216.0_f64.next_down();
 
 /// Permutation table and offsets of one gradient noise octave (`GradientNoise`).
 #[derive(Clone, Debug)]
