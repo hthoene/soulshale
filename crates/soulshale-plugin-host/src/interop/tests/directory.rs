@@ -266,3 +266,22 @@ fn hosted_plugins_have_identities_of_their_own() {
     host.inner.drop_interop(layer.local);
     assert!(!host.inner.is_hosted_id("gui"));
 }
+
+#[test]
+fn the_server_asks_only_functions_that_wait_for_no_lock() {
+    let host = running();
+    let jvm = serialized(&host, "jvm");
+    let usage = function(
+        "usage",
+        function_access::RESTRICTED,
+        function_flag::CONCURRENT,
+    );
+    offer(&host, &jvm, &[usage, open("other")], |_, call| {
+        (status::OK, call.caller.clone().into_bytes())
+    });
+    assert!(host.offers("jvm", "usage"));
+    assert_eq!(host.ask("jvm", "usage"), Ok(b"jvm".to_vec()));
+    assert!(!host.offers("jvm", "other"), "it would wait for the plugin");
+    assert!(host.ask("jvm", "other").is_err());
+    assert!(!host.offers("jvm", "missing"));
+}

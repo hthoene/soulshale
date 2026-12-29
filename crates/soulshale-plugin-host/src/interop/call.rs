@@ -15,7 +15,7 @@ use super::{Target, Who, check_size, stopped};
 use crate::api::{Error, Result};
 use crate::context::{self, CallCtx};
 use crate::enter::NotRun;
-use crate::{Inner, no_wait, sink};
+use crate::{Inner, PluginHost, no_wait, sink};
 
 /// The most bytes of an error's text.
 const MAX_ERROR: usize = 4096;
@@ -156,6 +156,42 @@ impl Inner {
                 ),
             )),
         }
+    }
+}
+
+/// What the server itself asks a plugin: functions of version 1 that run on every thread
+/// ([`function_flag::CONCURRENT`]), so that they wait for no lock of the plugin.
+impl PluginHost {
+    /// Whether a running plugin offers `function` of the API `api` for [`PluginHost::ask`].
+    pub fn offers(&self, api: &str, function: &str) -> bool {
+        self.inner.for_server(api, function).is_ok()
+    }
+
+    /// Calls `function` of the API `api` without a request, on this thread, which must own no
+    /// world: the plugin takes as long as it needs. The plugin sees itself as the caller.
+    ///
+    /// # Errors
+    /// The reason, when nobody offers it or it failed.
+    pub fn ask(&self, api: &str, function: &str) -> std::result::Result<Vec<u8>, String> {
+        self.inner
+            .for_server(api, function)
+            .and_then(|(number, provider)| {
+                let ctx = std::ptr::null_mut();
+                self.inner.call_api(&provider, ctx, (number, 0), &[])
+            })
+            .map_err(|e| e.message().to_owned())
+    }
+}
+
+impl Inner {
+    /// The number of a function the server may ask, and its provider.
+    fn for_server(&self, api: &str, function: &str) -> Result<(u64, Who)> {
+        let number = self.interop.find(api, 1, 0, function)?;
+        let target = self.interop.resolve(number)?;
+        if target.function().flags & function_flag::CONCURRENT == 0 {
+            return Err(busy(&target, "answers only on its own threads"));
+        }
+        Ok((number, target.api.provider.clone()))
     }
 }
 

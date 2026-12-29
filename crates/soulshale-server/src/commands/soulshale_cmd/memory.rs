@@ -1,35 +1,56 @@
 //! `soulshale memory`: the process's resident memory and what it is made of.
 
+use std::sync::Arc;
+
+use soulshale_command::error::CommandError;
 use soulshale_protocol::text::Component;
 use soulshale_protocol::text::style;
 
 use super::{
-    Detail, ServerFacts, WorldSnapshot, bytes_or_unknown, field, limit_text, lines_hover, short, t,
-    value,
+    CommandSource, Detail, ServerFacts, WorldSnapshot, bytes_or_unknown, field, limit_text,
+    lines_hover, not_running, server_facts, short, t, value,
 };
-use crate::diagnostics;
-use crate::global::Global;
+use crate::diagnostics::java_memory::{self, JavaMemory};
+use crate::diagnostics::{self, snapshot};
+use crate::server::Server;
 
-/// `soulshale memory`.
+/// `soulshale memory`: every world counts its parts between its ticks, then the JVM of the Open
+/// Bukkit Layer is asked, off the worlds' threads, and the process is measured.
 pub(super) fn memory(
-    _: &Global,
-    facts: &ServerFacts,
-    worlds: &[WorldSnapshot],
-    _: Detail,
-    _: Option<&str>,
-) -> Vec<Component> {
-    memory_impl(
-        facts,
-        worlds,
-        soulshale_platform::limits::process(),
-        soulshale_platform::limits::huge_page_memory(),
-    )
+    frame: &Arc<crate::frame::Frame>,
+    source: &CommandSource,
+) -> Result<i32, CommandError> {
+    let handle = frame.handle.get().ok_or_else(not_running)?;
+    let source = source.clone();
+    handle.run_global(move |server: &mut Server| {
+        let mut facts = server_facts(server, true);
+        let global = Arc::clone(server.global_arc());
+        let budget = Arc::clone(server.budget());
+        server.gather_worlds(
+            |world| snapshot(world, Detail::Memory),
+            move |worlds: Vec<WorldSnapshot>| {
+                let asked = Arc::clone(&global);
+                java_memory::with(&asked, move |java| {
+                    facts.java = java;
+                    facts.allocator = budget.allocator_memory();
+                    let process = soulshale_platform::limits::process();
+                    let huge_pages = soulshale_platform::limits::huge_page_memory();
+                    source.answer(
+                        &global.parts(),
+                        memory_impl(&facts, &worlds, process, huge_pages),
+                    );
+                });
+            },
+        );
+    });
+    Ok(1)
 }
 
 /// The lines of `soulshale memory`: the parts the server counts (world data, cached chunk
-/// packets, network buffers), the program's file pages, the allocator's reserve and what lies
-/// outside the allocator's pages where the system and the allocator tell them, and the rest of
-/// the heap as "Other"; `huge_pages` is the resident memory in transparent huge pages.
+/// packets, network buffers), the program's file pages, the allocator's reserve, the JVM, the C
+/// library's memory and what else lies outside the allocator's pages where the system, the
+/// allocator and the JVM tell them, and the rest of the heap as "Other"; `huge_pages` is the
+/// resident memory in transparent huge pages.
 pub(super) fn memory_impl(
     facts: &ServerFacts,
     worlds: &[WorldSnapshot],
@@ -86,7 +107,18 @@ pub(super) fn memory_impl(
         ));
     }
     let rest = rest(facts, worlds, process);
+    if let Some((java, bytes)) = facts.java.as_ref().zip(rest.java) {
+        lines.push(part("memory.java", "Java", bytes, &java_hover(java)));
+    }
+    let apart = rest.outside_heap.is_some();
     let system_parts = [
+        (
+            "memory.libraries",
+            "Native libraries",
+            rest.libraries,
+            "Memory in use by Java itself (garbage collector, names of classes,\n\
+             compiler) and by libraries that plugins bring along, such as databases",
+        ),
         (
             "memory.program",
             "Program",
@@ -105,10 +137,23 @@ pub(super) fn memory_impl(
         (
             "memory.outside_heap",
             "Outside the heap",
-            rest.outside_heap,
-            "Memory outside the allocator's pages: the threads' stacks,\n\
-             the allocator's own tables and what libraries map themselves\n\
-             (such as the Open Bukkit Layer's JVM)",
+            rest.unassigned.filter(|_| apart),
+            match (rest.java, facts.jvm) {
+                (Some(_), _) => {
+                    "The threads' stacks, freed memory Java and the libraries keep\n\
+                     for reuse, and the tables of the allocator and of Java's\n\
+                     garbage collector"
+                }
+                (None, true) => {
+                    "Java (the Open Bukkit Layer), which did not tell its memory,\n\
+                     the threads' stacks, the allocator's own tables\n\
+                     and what libraries map themselves"
+                }
+                (None, false) => {
+                    "Memory outside the allocator's pages: the threads' stacks,\n\
+                     the allocator's own tables and what libraries map themselves"
+                }
+            },
         ),
     ];
     for (key, label, bytes, about) in system_parts {
@@ -120,9 +165,13 @@ pub(super) fn memory_impl(
         field(
             "memory.other",
             "Other",
-            style::value(bytes_or_unknown(rest.other)),
+            style::value(bytes_or_unknown(if apart {
+                rest.other
+            } else {
+                rest.unassigned
+            })),
         ),
-        &other_hover(facts, worlds, rest.outside_heap.is_none()),
+        &other_hover(facts, worlds, !apart, rest.java.is_some()),
     ));
     lines
 }
@@ -144,6 +193,14 @@ pub(crate) struct Rest {
     /// With the allocator's pages known, what of them the counted parts leave; else what of the
     /// resident memory they leave.
     pub(crate) other: Option<u64>,
+    /// The JVM: its heap, classes, compiled code and direct buffers. A part of `outside_heap`,
+    /// or of `other` where that is not known.
+    pub(crate) java: Option<u64>,
+    /// What the C library's allocator has handed out besides the direct buffers in `java`; a part
+    /// of the same.
+    pub(crate) libraries: Option<u64>,
+    /// What `java` and `libraries` leave of it.
+    pub(crate) unassigned: Option<u64>,
 }
 
 /// See [`Rest`].
@@ -172,11 +229,63 @@ pub(crate) fn rest(
             process.rss.map(|rss| rss.saturating_sub(known))
         }
     };
+    let java = facts.java.as_ref().and_then(JavaMemory::total);
+    let left = outside_heap
+        .or(other)
+        .map(|bytes| bytes.saturating_sub(java.unwrap_or(0)));
+    let direct = facts.java.as_ref().and_then(|j| j.direct).unwrap_or(0);
+    // Handed out memory nobody wrote to yet is not resident: more than there is left tells
+    // nothing about where the memory is.
+    let libraries = facts
+        .allocator
+        .libraries
+        .filter(|_| java.is_some())
+        .map(|bytes| bytes.saturating_sub(direct))
+        .filter(|&bytes| left.is_some_and(|left| bytes <= left));
     Rest {
         program,
         outside_heap,
         other,
+        java,
+        libraries,
+        unassigned: left.map(|left| left - libraries.unwrap_or(0)),
     }
+}
+
+/// The hover of the Java line: what the JVM told of its parts.
+fn java_hover(java: &JavaMemory) -> Vec<String> {
+    let bytes = diagnostics::bytes;
+    let mut hover = vec!["The Open Bukkit Layer and its plugins".to_owned()];
+    let mut line = |label: &str, value: Option<String>| {
+        hover.extend(value.map(|value| format!("{label}: {value}")));
+    };
+    line("Heap in use", java.heap_used.map(bytes));
+    line(
+        "Heap reserved",
+        java.heap_reserved.map(|reserved| match java.heap_resident {
+            Some(resident) => format!("{}, {} of it in memory", bytes(reserved), bytes(resident)),
+            None => bytes(reserved),
+        }),
+    );
+    line("Heap limit", java.heap_limit.map(bytes));
+    line(
+        "Setting",
+        java.heap_setting
+            .as_ref()
+            .map(|key| format!("{key} under [jvm] in plugins/openbukkit/config.toml")),
+    );
+    line("Loaded classes", java.classes.map(bytes));
+    line("Compiled code", java.code.map(bytes));
+    line("Direct buffers", java.direct.map(bytes));
+    line("Threads", java.threads.map(|n| n.to_string()));
+    line("Garbage collector", java.collector.clone());
+    hover.push(
+        "Heap that is reserved but not in use is normal:\n\
+         Java keeps it and cleans up when it needs the space.\n\
+         All Java plugins share it, Java does not tell the part of each"
+            .to_owned(),
+    );
+    hover
 }
 
 /// What chunk generation holds: the state chunks being generated keep between their steps,
@@ -281,11 +390,13 @@ fn world_parts(worlds: &[WorldSnapshot]) -> [WorldPart; 5] {
 }
 
 /// What "Other" holds: the game's data, the world generators in memory, the plugins; with
-/// `everything_else` also what lies outside the allocator's pages.
+/// `everything_else` also what lies outside the allocator's pages, `java_apart` without the JVM's
+/// own parts.
 fn other_hover(
     facts: &ServerFacts,
     worlds: &[WorldSnapshot],
     everything_else: bool,
+    java_apart: bool,
 ) -> Vec<String> {
     let generators: Vec<&str> = worlds
         .iter()
@@ -306,9 +417,13 @@ fn other_hover(
     });
     other.push(format!("and {} plugins", facts.plugins));
     if facts.jvm && everything_else {
-        // The layer's JVM allocates outside Soulshale's accounting: its heap, code and
-        // threads are part of the process's resident memory, so of "Other".
-        other.push("Includes the Open Bukkit Layer's JVM (heap, code, threads)".to_owned());
+        // The layer's JVM allocates outside Soulshale's accounting: what it does not tell is
+        // part of the process's resident memory, so of "Other".
+        other.push(if java_apart {
+            "Includes what Java does not tell: its garbage collector,\nnames of classes, compiler and threads".to_owned()
+        } else {
+            "Includes the Open Bukkit Layer's JVM (heap, code, threads)".to_owned()
+        });
     }
     other
 }
