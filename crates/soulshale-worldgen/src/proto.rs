@@ -695,81 +695,45 @@ impl ProtoChunk {
         true
     }
 
-    /// Replaces `old`, the block at a position inside the height, by `state` if that cannot
-    /// change a heightmap or a block count: while the terrain is built in the dense buffer and
-    /// both are non-air blocks matching the same world generation heightmaps (the heightmaps
-    /// already cover `old`). Returns whether it did; otherwise use [`Self::set_block`].
-    #[inline]
-    pub(crate) fn replace_solid(
-        &mut self,
-        x: i32,
-        y: i32,
-        z: i32,
-        old: BlockState,
-        state: BlockState,
-    ) -> bool {
-        const HEIGHTMAPS: u8 = facts::AIR | facts::BLOCKS_MOTION | facts::FLUID;
-        let (old_flags, flags) = (facts::block_flags(old.0), facts::block_flags(state.0));
-        let Some(dense) = &mut self.columns else {
-            return false;
-        };
-        if self.terrain_done
-            || old_flags & (facts::AIR | facts::FLUID) != 0
-            || (old_flags ^ flags) & HEIGHTMAPS != 0
-            || y < self.min_y
-            || jcast::index(y - self.min_y) >= dense.height
-        {
-            return false;
-        }
-        let index = dense.index(x, jcast::index(y - self.min_y), z);
-        match dense.states.get_mut(index) {
-            Some(slot) if *slot == old.0 => {
-                *slot = state.0;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// [`Self::replace_solid`] for the run of blocks of column `x`, `z` from `from_y` up, whose
-    /// current blocks are `olds`: replaces all of them by `state` if it can replace each one,
-    /// otherwise none. Returns whether it did.
+    /// [`Self::set_block`] with `state` for the blocks `from_y..=to_y` of column `x`, `z` in
+    /// the dense buffer of the terrain stage, if all of them are solid and `state` changes none
+    /// of the heightmaps there; otherwise it changes nothing. Returns whether it did.
     pub(crate) fn replace_solid_run(
         &mut self,
         x: i32,
         z: i32,
         from_y: i32,
-        olds: &[BlockState],
+        to_y: i32,
         state: BlockState,
     ) -> bool {
         const HEIGHTMAPS: u8 = facts::AIR | facts::BLOCKS_MOTION | facts::FLUID;
-        let flags = facts::block_flags(state.0);
         let Some(dense) = &mut self.columns else {
             return false;
         };
-        if self.terrain_done || from_y < self.min_y {
+        if self.terrain_done || from_y < self.min_y || to_y < from_y {
             return false;
         }
         let row = jcast::index(from_y - self.min_y);
-        if row + olds.len() > dense.height {
+        let count = jcast::index(to_y - from_y) + 1;
+        if row + count > dense.height {
             return false;
         }
         let start = dense.index(x, row, z);
-        let slots = &mut dense.states[start..start + olds.len()];
-        let mut checked = None;
-        for (&slot, old) in slots.iter().zip(olds) {
-            if slot != old.0 {
-                return false;
-            }
-            if checked != Some(slot) {
-                let old_flags = facts::block_flags(slot);
-                if old_flags & (facts::AIR | facts::FLUID) != 0
-                    || (old_flags ^ flags) & HEIGHTMAPS != 0
-                {
-                    return false;
-                }
-                checked = Some(slot);
-            }
+        let slots = &mut dense.states[start..start + count];
+        let flags = facts::block_flags(state.0);
+        let fits = |&slot: &u16| {
+            let old_flags = facts::block_flags(slot);
+            old_flags & (facts::AIR | facts::FLUID) == 0 && (old_flags ^ flags) & HEIGHTMAPS == 0
+        };
+        let first = slots[0];
+        // Mostly they are all the same block.
+        let same = slots.iter().fold(0, |other, slot| other | (slot ^ first)) == 0;
+        if !(if same {
+            fits(&first)
+        } else {
+            slots.iter().all(fits)
+        }) {
+            return false;
         }
         slots.fill(state.0);
         true
@@ -1284,6 +1248,12 @@ impl ProtoChunk {
             ),
             None => self.block_biome(quart_x << 2, quart_y << 2, quart_z << 2),
         }
+    }
+
+    /// The sections as they are, for their biomes: in the terrain stage they lack the blocks,
+    /// which are in the dense buffer.
+    pub(crate) fn sections_for_biomes(&self) -> &[Arc<Section>] {
+        &self.sections
     }
 
     /// `getBiome(x, y, z)`: the biome of a block of this chunk (y clamped to the chunk, x and z

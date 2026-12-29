@@ -106,22 +106,20 @@ impl BiomeSet {
 }
 
 impl MaterialRuleContext<'_> {
-    /// `ConditionEvaluator.test()` of condition `id`.
+    /// `ConditionEvaluator.test()` of condition `id` at the current block; notes down to where
+    /// the run of solid blocks below it gets the same result ([`Self::limit`]).
     pub(super) fn test(&mut self, id: CondId) -> bool {
         let system = self.system;
         match system.rules.conditions[id as usize] {
             Condition::Biome(set) => match self.biome_folds[set as usize] {
                 Some(constant) => constant,
-                None => system.rules.biome_sets[set as usize].contains(self.biome()),
+                None => self.biome_in(set as usize),
             },
             Condition::NoiseThreshold {
                 noise,
                 min_threshold,
                 max_threshold,
-            } => {
-                let value = self.noise_value(noise);
-                value >= min_threshold && value <= max_threshold
-            }
+            } => self.noise_in_range(noise as usize, min_threshold, max_threshold),
             Condition::VerticalGradient {
                 random,
                 true_at_and_below,
@@ -129,12 +127,16 @@ impl MaterialRuleContext<'_> {
             } => {
                 let true_at_and_below = self.resolve_anchor_y(true_at_and_below);
                 let false_at_and_above = self.resolve_anchor_y(false_at_and_above);
-                let block_y = self.block_y;
-                if block_y <= true_at_and_below {
-                    true
-                } else if block_y >= false_at_and_above {
-                    false
-                } else {
+                if self.block_y <= true_at_and_below {
+                    return true;
+                }
+                if self.block_y >= false_at_and_above {
+                    self.limit(false_at_and_above.max(true_at_and_below + 1));
+                    return false;
+                }
+                let (block_x, block_z) = (self.block_x, self.block_z);
+                let randoms = &system.gradient_randoms[random as usize];
+                let test = |block_y: i32| {
                     let probability = math::map(
                         f64::from(block_y),
                         f64::from(true_at_and_below),
@@ -142,48 +144,41 @@ impl MaterialRuleContext<'_> {
                         1.0,
                         0.0,
                     );
-                    let mut random = system.gradient_randoms[random as usize].at(
-                        self.block_x,
-                        block_y,
-                        self.block_z,
-                    );
+                    let mut random = randoms.at(block_x, block_y, block_z);
                     f64::from(random.next_float()) < probability
+                };
+                let result = test(self.block_y);
+                let mut same = self.block_y;
+                while same - 1 > true_at_and_below && test(same - 1) == result {
+                    same -= 1;
                 }
+                self.limit(same);
+                result
             }
             Condition::Y {
                 anchor,
                 surface_depth_multiplier,
                 add_stone_depth,
             } => {
-                let stone_depth = if add_stone_depth {
-                    self.stone_depth_above
-                } else {
-                    0
-                };
-                self.block_y.wrapping_add(stone_depth)
-                    >= self
-                        .resolve_anchor_y(anchor)
-                        .wrapping_add(self.surface_depth.wrapping_mul(surface_depth_multiplier))
+                let lowest = self
+                    .resolve_anchor_y(anchor)
+                    .wrapping_add(self.surface_depth.wrapping_mul(surface_depth_multiplier));
+                self.is_at_or_above(lowest, add_stone_depth)
             }
             Condition::Water {
                 offset,
                 surface_depth_multiplier,
                 add_stone_depth,
             } => {
-                let stone_depth = if add_stone_depth {
-                    self.stone_depth_above
-                } else {
-                    0
-                };
-                self.water_height == i32::MIN
-                    || self.block_y.wrapping_add(stone_depth)
-                        >= self
-                            .water_height
-                            .wrapping_add(offset)
-                            .wrapping_add(self.surface_depth.wrapping_mul(surface_depth_multiplier))
+                let lowest = self
+                    .water_height
+                    .wrapping_add(offset)
+                    .wrapping_add(self.surface_depth.wrapping_mul(surface_depth_multiplier));
+                self.water_height == i32::MIN || self.is_at_or_above(lowest, add_stone_depth)
             }
             Condition::Temperature => {
                 let biome = self.biome();
+                self.limit(self.block_y);
                 cold_enough_to_snow(
                     self.biomes.get(biome),
                     self.block_x,
@@ -195,18 +190,16 @@ impl MaterialRuleContext<'_> {
             Condition::Steep => self.surface_gradient_x <= -4 || self.surface_gradient_z >= 4,
             Condition::Not(target) => !self.test(target),
             Condition::Hole => self.surface_depth <= 0,
-            Condition::AbovePreliminarySurface => self.block_y >= self.min_surface_level(),
+            Condition::AbovePreliminarySurface => {
+                let lowest = self.min_surface_level();
+                self.is_at_or_above(lowest, false)
+            }
             Condition::StoneDepth {
                 offset,
                 add_surface_depth,
                 secondary_depth_range,
                 ceiling,
             } => {
-                let stone_depth = if ceiling {
-                    self.stone_depth_below
-                } else {
-                    self.stone_depth_above
-                };
                 let surface_depth = if add_surface_depth {
                     self.surface_depth
                 } else {
@@ -223,38 +216,45 @@ impl MaterialRuleContext<'_> {
                         f64::from(secondary_depth_range),
                     ))
                 };
-                stone_depth
-                    <= 1_i32
-                        .wrapping_add(offset)
-                        .wrapping_add(surface_depth)
-                        .wrapping_add(secondary_surface_depth)
+                let deepest = 1_i32
+                    .wrapping_add(offset)
+                    .wrapping_add(surface_depth)
+                    .wrapping_add(secondary_surface_depth);
+                self.is_within(deepest, ceiling)
             }
         }
     }
 
-    /// Value of noise slot `slot` at the current column (2D) or block (3D), cached until the
-    /// context moves (`getNoiseSampler(noise, is3d)`).
-    fn noise_value(&mut self, slot: u32) -> f64 {
-        let index = slot as usize;
-        let three_d = self.system.rules.noises[index].is_3d;
-        let stamp = if three_d {
-            self.last_update_y
-        } else {
-            self.last_update_xz
-        };
-        let cached = &mut self.noise_values[index];
-        if cached.0 != stamp {
-            let noise = &self.system.noises[index];
-            let y = if three_d {
-                f64::from(self.block_y)
-            } else {
-                0.0
-            };
-            *cached = (
-                stamp,
-                f64::from(noise.get(f64::from(self.block_x), y, f64::from(self.block_z))),
-            );
+    /// Whether the block's Y, plus its stone depth above with `add_stone_depth`, is at least
+    /// `lowest`. The sum is the same for all blocks of the run.
+    #[inline]
+    fn is_at_or_above(&mut self, lowest: i32, add_stone_depth: bool) -> bool {
+        if add_stone_depth {
+            return self.block_y.wrapping_add(self.stone_depth_above) >= lowest;
         }
-        cached.1
+        let result = self.block_y >= lowest;
+        if result {
+            self.limit(lowest);
+        }
+        result
+    }
+
+    /// Whether the block's stone depth, above or with `ceiling` below it, is at most `deepest`.
+    #[inline]
+    fn is_within(&mut self, deepest: i32, ceiling: bool) -> bool {
+        if ceiling {
+            // The depth shrinks down the run: once within, the rest of the run is.
+            let blocks = self.stone_depth_below.saturating_sub(deepest);
+            if blocks > 0 {
+                self.limit(self.block_y.saturating_sub(blocks - 1));
+            }
+            blocks <= 0
+        } else {
+            let blocks = deepest.saturating_sub(self.stone_depth_above);
+            if blocks >= 0 {
+                self.limit(self.block_y.saturating_sub(blocks));
+            }
+            blocks >= 0
+        }
     }
 }

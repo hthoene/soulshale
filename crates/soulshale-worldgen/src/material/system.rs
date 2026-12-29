@@ -1,11 +1,9 @@
-//! `MaterialSystem`: builds the surface of a chunk by running the material rule tree down every
-//! column, plus the eroded badlands pillars and frozen ocean icebergs.
+//! `MaterialSystem`: builds the surface of a chunk by running the material rule tree down the
+//! runs of solid blocks of every column, plus the eroded badlands pillars and frozen ocean icebergs.
 
 use soulshale_base::jcast;
 use soulshale_data::names;
-use std::sync::{Arc, Mutex};
-
-use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 use soulshale_base::math::{floor, floor_div, java_min};
 use soulshale_base::random::{PositionalRandomFactory, RandomSource};
@@ -13,10 +11,9 @@ use soulshale_base::scratch::ScratchPool;
 use soulshale_chunk::BiomeId;
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_datapack::LoadedPacks;
-use soulshale_platform::thread::lock_briefly;
 
-use super::context::MaterialRuleContext;
-use super::rule::{BelowSurface, FoldMode, FoldedRules, FoldedY, YBoundsInput};
+use super::context::{ChunkBiomes, MaterialRuleContext};
+use super::rule::{FoldedRules, YBoundsInput};
 use super::rules::MaterialRules;
 use crate::Error;
 use crate::anchor::WorldGenerationContext;
@@ -27,7 +24,7 @@ use crate::blocks::default_state;
 use crate::carver::CarvingMask;
 use crate::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
 use crate::noise::Noise;
-use crate::noise_columns::NoiseColumns;
+use crate::noise_columns::{BlockKind, NoiseColumns, Run};
 use crate::proto::{ProtoChunk, WgHeightmap};
 use crate::random::AnyPositional;
 use crate::random_state::RandomState;
@@ -53,8 +50,6 @@ pub struct ColumnTerrain<'a> {
     pub dirt: BlockId,
     /// The blocks of the noise, before any rule or extension ran.
     pub columns: &'a NoiseColumns,
-    /// Scratch for the states of a carved column.
-    pub column: Vec<BlockState>,
 }
 
 /// Calls `f` with every set bit of `words` in `from..=to` (bits past the words are clear),
@@ -87,15 +82,13 @@ fn for_each_set_bit_rev(words: &[u64], from: usize, to: usize, mut f: impl FnMut
     }
 }
 
-impl ColumnTerrain<'_> {
-    /// `getSurfaceGradientX`/`Z` of the noise column tops.
-    fn gradients(&self, x: usize, z: usize) -> (i32, i32) {
-        let top = |x: usize, z: usize| self.columns.top(x + z * 16);
-        (
-            top((x + 1).min(15), z) - top(x.saturating_sub(1), z),
-            top(x, (z + 1).min(15)) - top(x, z.saturating_sub(1)),
-        )
-    }
+/// `getSurfaceGradientX`/`Z` of the noise column tops.
+fn gradients(tops: &[i32; 256], x: usize, z: usize) -> (i32, i32) {
+    let top = |x: usize, z: usize| tops[x + z * 16];
+    (
+        top((x + 1).min(15), z) - top(x.saturating_sub(1), z),
+        top(x, (z + 1).min(15)) - top(x, z.saturating_sub(1)),
+    )
 }
 
 /// The compiled density functions of one ore vein occurrence.
@@ -137,22 +130,6 @@ impl OreVeinFns {
     }
 }
 
-/// What the per-Y tables of `build_surface` depend on.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct FoldKey {
-    biome_folds: Vec<Option<bool>>,
-    ore_present: u32,
-    min_y: i32,
-    height: i32,
-    max_y: i32,
-}
-
-/// The per-Y tables of `build_surface` (below the surface, deep in stone).
-type FoldTables = Arc<(Vec<FoldedY>, Vec<FoldedY>)>;
-
-/// Most fold tables kept; a full cache starts over.
-const FOLD_CACHE_MAX: usize = 64;
-
 /// The surface builder of one world's noise settings (`MaterialSystem`) together with its
 /// parsed material rule (`NoiseGeneratorSettings.material_rule`).
 ///
@@ -167,7 +144,7 @@ pub struct MaterialSystem {
     /// `preliminarySurfaceFunction`: the router's `chunk_surface_level`.
     pub(super) preliminary_surface: FnId,
     clay_bands: [BlockState; CLAY_BAND_COUNT],
-    clay_bands_offset_noise: Arc<Noise>,
+    pub(super) clay_bands_offset_noise: Arc<Noise>,
     badlands_pillar_noise: Arc<Noise>,
     badlands_pillar_roof_noise: Arc<Noise>,
     badlands_surface_noise: Arc<Noise>,
@@ -175,13 +152,9 @@ pub struct MaterialSystem {
     iceberg_pillar_roof_noise: Arc<Noise>,
     iceberg_surface_noise: Arc<Noise>,
     noise_random: AnyPositional,
-    surface_noise: Arc<Noise>,
-    surface_secondary_noise: Arc<Noise>,
+    pub(super) surface_noise: Arc<Noise>,
+    pub(super) surface_secondary_noise: Arc<Noise>,
     pub(super) rules: MaterialRules,
-    /// `rules` with no biome condition folded, for `topMaterial`.
-    unfolded: FoldedRules,
-    /// `rules.biome_folds(None)`.
-    no_biome_folds: Vec<Option<bool>>,
     /// Noise instances of `rules.noises`.
     pub(super) noises: Vec<Arc<Noise>>,
     /// Random factories of `rules.random_names`.
@@ -206,8 +179,6 @@ pub struct MaterialSystem {
     water: BlockId,
     snow_block: BlockState,
     packed_ice: BlockState,
-    /// The per-Y tables of `build_surface` by what they depend on.
-    fold_cache: Mutex<FxHashMap<FoldKey, FoldTables>>,
 }
 
 impl MaterialSystem {
@@ -293,8 +264,6 @@ impl MaterialSystem {
             ore_y_period,
             ore_cells_private,
             ore_random: random_state.random_factory(names::worldgen::feature_type::ORE),
-            unfolded: FoldedRules::new(&rules, &rules.biome_folds(None), None),
-            no_biome_folds: rules.biome_folds(None),
             rules,
             eroded_badlands: biomes.id_of(names::worldgen::biome::ERODED_BADLANDS),
             frozen_ocean: biomes.id_of(names::worldgen::biome::FROZEN_OCEAN),
@@ -302,7 +271,6 @@ impl MaterialSystem {
             water: soulshale_data::block::ids::WATER,
             snow_block: default_state(names::block::SNOW_BLOCK),
             packed_ice: default_state(names::block::PACKED_ICE),
-            fold_cache: Mutex::default(),
         })
     }
 
@@ -350,8 +318,8 @@ impl MaterialSystem {
     /// column, and adds eroded badlands pillars and frozen ocean icebergs.
     ///
     /// `noise_volume` is the noise chunk's volume (`noiseChunk.volume()`), `samplers` its caching
-    /// context, `biome_at` the zoomed biome lookup (`biomeManager::getBiome`, block coordinates)
-    /// and `possible_biomes` the biomes the chunk may contain.
+    /// context and `possible_biomes` the biomes the chunk may contain (its biomes per block are
+    /// already set).
     #[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
     pub fn build_surface(
         &self,
@@ -360,7 +328,6 @@ impl MaterialSystem {
         chunk: &mut ProtoChunk,
         biomes: &BiomeRegistry,
         noise_volume: &DensityVolume,
-        biome_at: &dyn Fn(i32, i32, i32) -> BiomeId,
         possible_biomes: &[BiomeId],
         terrain: &mut ColumnTerrain<'_>,
     ) {
@@ -368,10 +335,10 @@ impl MaterialSystem {
         let min_block_x = chunk_pos.min_block_x();
         let min_block_z = chunk_pos.min_block_z();
         let min_y = chunk.min_y();
-        let max_y = chunk.max_y();
+        let columns = terrain.columns;
         // `NoiseChunk.volumeWithBlocks()`: up to the highest block of the noise.
-        let tops = (0..256).map(|column| terrain.columns.top(column));
-        let max_block_y = tops.max().unwrap_or(min_y) - 1;
+        let tops: [i32; 256] = std::array::from_fn(|column| columns.top(column));
+        let max_block_y = tops.iter().copied().max().unwrap_or(min_y) - 1;
         let narrowed_volume = narrowed_volume(noise_volume, max_block_y);
         let generation = self.generation_context(chunk);
         let biome_folds = self.rules.biome_folds(Some(possible_biomes));
@@ -383,145 +350,80 @@ impl MaterialSystem {
                 ore_veins: &self.ore_vein_fns,
             }),
         );
+        let chunk_biomes = ChunkBiomes::new(chunk, &self.rules.biome_sets);
         let mut context = MaterialRuleContext::compile(
             self,
             program,
             samplers,
             biomes,
-            biome_at,
+            &chunk_biomes,
             generation,
             narrowed_volume,
             &rules,
             biome_folds,
         );
 
-        // What the rule tree does below a column's surface layers, per Y, as far as Y decides
-        // it: nothing for most stone blocks (above the deepslate, outside ore veins), one fixed
-        // block in others (deepslate). There the tree is not evaluated: it has no other effect.
-        let end_y = chunk.min_y();
-        let ore_present = context.ore_veins_present();
-        // Both tables depend on the chunk's biome folds and ore veins alone: neighbouring
-        // chunks share them.
-        let key = FoldKey {
-            biome_folds: context.biome_folds.clone(),
-            ore_present,
-            min_y,
-            height: chunk.height(),
-            max_y,
-        };
-        let tables = self.fold_tables(&rules, &generation, end_y, key);
-        let below_surface = &tables.0;
-        let [quiet_below, quiet_ore_free, place_below, place_ore_free] =
-            surface_runs(below_surface, end_y, &context);
-        // The same for blocks so deep in stone that every stone depth condition is false:
-        // most blocks between a column's surface layers and its minimum surface level.
-        let deep_in_stone = &tables.1;
-        let mut column: Vec<BlockState> = Vec::new();
-        let mut kinds: Vec<u8> = Vec::new();
-
+        let mut runs: Vec<Run> = Vec::new();
         for x in 0..16 {
             for z in 0..16 {
                 let block_x = min_block_x + jcast::len(x);
                 let block_z = min_block_z + jcast::len(z);
-                let starting_height = terrain.columns.top(x + z * 16);
-                let surface_biome = biome_at(block_x, starting_height, block_z);
+                let starting_height = tops[x + z * 16];
+                let surface_biome = chunk_biomes.get(block_x, starting_height, block_z);
+                runs.clear();
                 if Some(surface_biome) == self.eroded_badlands {
+                    // Its pillars are solid blocks the noise does not have.
                     self.eroded_badlands_extension(chunk, block_x, block_z, starting_height);
-                }
-
-                let height = chunk.height_at(WgHeightmap::WorldSurface, x, z) + 1;
-                let (gradient_x, gradient_z) = terrain.gradients(x, z);
-                context.update_xz(block_x, block_z, gradient_x, gradient_z);
-                let (floor_reach, ceiling_reach) = context.stone_depth_reach(rules.stone_depths());
-                let (quiet_runs, place_runs) = if context.column_ore_free() {
-                    (&quiet_ore_free, &place_ore_free)
+                    runs_of_blocks(chunk, block_x, block_z, &mut runs);
                 } else {
-                    (&quiet_below, &place_below)
-                };
-                let column_tables = ColumnTables {
-                    end_y,
-                    below_surface,
-                    deep_in_stone,
-                    quiet_runs,
-                    place_runs,
-                    block_x,
-                    block_z,
-                };
+                    runs.extend(columns.runs(x + z * 16));
+                }
+                let (gradient_x, gradient_z) = gradients(&tops, x, z);
+                context.update_xz(block_x, block_z, gradient_x, gradient_z);
+
                 let mut stone_above_depth = 0;
                 let mut water_height = i32::MIN;
-                let mut next_ceiling_stone_y = i32::MAX;
-
-                // The column from one below the lowest block (air) up to `height`, as it is
-                // before the rules run: every block is read before the rule of its own Y
-                // replaces it, and the look-ahead only reads blocks below.
-                column.clear();
-                chunk.column_states(block_x, block_z, end_y - 1, height, &mut column);
-                column_kinds(&column, &mut kinds);
-                let kind_at = |y: i32| kinds[jcast::index(y - (end_y - 1))];
-                // Set once skipping is allowed for this column (see `surface_level_is_free`).
-                let mut min_surface_level = None;
-
-                let mut y = height + 1;
-                while y > end_y {
-                    y -= 1;
-                    match kind_at(y) {
-                        AIR => {
+                for run in &runs {
+                    match run.kind {
+                        BlockKind::Air => {
                             stone_above_depth = 0;
                             water_height = i32::MIN;
                         }
-                        FLUID => {
+                        BlockKind::Fluid => {
                             if water_height == i32::MIN {
-                                water_height = y + 1;
+                                water_height = run.top + 1;
                             }
                         }
-                        _ => {
-                            if next_ceiling_stone_y >= y {
-                                next_ceiling_stone_y = ceiling_stone_below(&kinds, end_y, y);
+                        BlockKind::Solid => {
+                            let ceiling = ceiling_of(run, min_y);
+                            let mut y = run.top;
+                            while y >= run.bottom {
+                                context.update_y(
+                                    stone_above_depth + run.top - y + 1,
+                                    y - ceiling + 1,
+                                    water_height,
+                                    y,
+                                );
+                                let state = context.try_apply(block_x, y, block_z);
+                                let bottom = context.same_down_to().max(run.bottom);
+                                if let Some(state) = state {
+                                    let blocks = Run {
+                                        bottom,
+                                        top: y,
+                                        ..*run
+                                    };
+                                    set_rule_blocks(
+                                        chunk, terrain, block_x, block_z, blocks, state,
+                                    );
+                                }
+                                y = bottom - 1;
                             }
-
-                            stone_above_depth += 1;
-                            if min_surface_level.is_none() && context.surface_level_is_free() {
-                                min_surface_level = Some(context.min_surface_level());
-                            }
-                            // This block and the stone below it, down to the bottom of the
-                            // run (`next_ceiling_stone_y`, where the look-ahead would find the
-                            // same bottom again), as long as Y alone decides them.
-                            if min_surface_level.is_some_and(|level| y < level)
-                                && skip_stone_run(
-                                    chunk,
-                                    &context,
-                                    &column,
-                                    &column_tables,
-                                    next_ceiling_stone_y,
-                                    &mut y,
-                                    &mut stone_above_depth,
-                                )
-                            {
-                                continue;
-                            }
-                            let stone_below_depth = y - next_ceiling_stone_y + 1;
-                            // Only once the surface level is free, as above: until then the
-                            // rules run as they are, and sample it when they first need it.
-                            if min_surface_level.is_some()
-                                && y <= max_y
-                                && stone_above_depth > floor_reach
-                                && stone_below_depth > ceiling_reach
-                                && place_deep_in_stone(chunk, &context, &column, &column_tables, y)
-                            {
-                                continue;
-                            }
-                            context.update_y(stone_above_depth, stone_below_depth, water_height, y);
-                            if y >= min_y
-                                && y <= max_y
-                                && let Some(state) = context.try_apply(block_x, y, block_z)
-                            {
-                                set_rule_block(chunk, terrain, block_x, y, block_z, state);
-                            }
+                            stone_above_depth += run.top - run.bottom + 1;
                         }
                     }
                 }
 
-                Self::finish_column(&mut context, chunk, terrain, &kinds, block_x, block_z);
+                Self::finish_column(&mut context, chunk, terrain, &runs, block_x, block_z);
                 if Some(surface_biome) == self.frozen_ocean
                     || Some(surface_biome) == self.deep_frozen_ocean
                 {
@@ -544,11 +446,12 @@ impl MaterialSystem {
     /// carved solid blocks become what the aquifer has there (unless uncarvable), dirt below a
     /// carved-out top block is evaluated again as a top block, and the column's fluids are
     /// marked for post-processing top down, as Vanilla marks them while it fills the column.
+    /// `runs` is the column before the rules.
     fn finish_column(
         context: &mut MaterialRuleContext<'_>,
         chunk: &mut ProtoChunk,
         terrain: &mut ColumnTerrain<'_>,
-        noise_kinds: &[u8],
+        runs: &[Run],
         block_x: i32,
         block_z: i32,
     ) {
@@ -574,14 +477,8 @@ impl MaterialSystem {
             }
             return;
         };
-        // The column as it is before the walk: the walk only changes the block it is at, and
-        // reads that one and those around it.
-        let mut column = std::mem::take(&mut terrain.column);
-        column.clear();
-        chunk.column_states(block_x, block_z, min_y, top, &mut column);
-        let state_at = |y: i32| column[jcast::index(y - min_y)];
-        // The kinds of the noise's blocks (before the rules), which the walk goes by.
-        let noise_kind = |y: i32| noise_kinds[jcast::index(y - (min_y - 1))];
+        // The walk only changes the block it is at, and reads that one and the marked fluids,
+        // which it does not change.
         let is_fluid = |state: BlockState| !state.is_air() && !state.fluid_state().is_empty();
         let carved_at = mask.column(lx, lz);
         let marked = |y: i32| marks[row_of(y) / 64] >> (row_of(y) % 64) & 1 != 0;
@@ -590,16 +487,17 @@ impl MaterialSystem {
             if from_y <= to_y {
                 for_each_set_bit_rev(marks, row_of(from_y), row_of(to_y), |row| {
                     let y = min_y + jcast::len(row);
-                    if is_fluid(state_at(y)) {
+                    if is_fluid(chunk.block(block_x, y, block_z)) {
                         chunk.mark_post_processing(block_x, y, block_z);
                     }
                 });
             }
         };
-        // `fillColumn`'s walk, top down. Its runs (solid blocks and the highest fluid since the
-        // last air) are read back from the unchanged column where they are needed, so the walk
-        // skips from carved block to carved block while no carved top is pending.
+        // `fillColumn`'s walk, top down. It skips from carved block to carved block while no
+        // carved top is pending.
         let (mut y, mut carved_top) = (highest, false);
+        // The run the walk is in.
+        let mut at = 0;
         mark_fluids(chunk, highest + 1, top);
         while y >= min_y {
             if !carved_top && !carved_at(y) {
@@ -610,16 +508,19 @@ impl MaterialSystem {
                 };
                 y = next;
             }
-            let state = state_at(y);
+            while runs.get(at).is_some_and(|run| run.bottom > y) {
+                at += 1;
+            }
+            let state = chunk.block(block_x, y, block_z);
             let carved = carved_at(y);
-            if noise_kind(y) != STONE {
+            let Some(run) = runs.get(at).filter(|run| run.is_solid_at(y)) else {
                 if !state.is_air() && marked(y) {
                     chunk.mark_post_processing(block_x, y, block_z);
                 }
                 carved_top &= carved;
                 y -= 1;
                 continue;
-            }
+            };
             if carved && !terrain.uncarvable.contains(state) {
                 let (program, samplers) = context.program_and_samplers();
                 let substance = terrain
@@ -627,10 +528,10 @@ impl MaterialSystem {
                     .compute_substance(program, samplers, block_x, y, block_z, 0.0);
                 if let Some(substance) = substance {
                     // The first solid block below air (fluids between do not count).
-                    let first_solid = (y + 1..=top)
-                        .map(noise_kind)
-                        .find(|&above| above != FLUID)
-                        .is_none_or(|above| above == AIR);
+                    let first_solid = y == run.top.min(top)
+                        && runs_above(runs, at, top)
+                            .find(|above| above.kind != BlockKind::Fluid)
+                            .is_none_or(|above| above.kind == BlockKind::Air);
                     carved_top |= first_solid;
                     chunk.set_block(block_x, y, block_z, substance);
                     if !substance.fluid_state().is_empty()
@@ -648,18 +549,13 @@ impl MaterialSystem {
             }
             if carved_top {
                 if state.block() == terrain.dirt {
-                    // `getCeilingBelowIndex` and the top of the highest fluid below the last
-                    // air, from the blocks around, which the walk has not changed.
-                    let next_ceiling = (min_y..y)
-                        .rev()
-                        .find(|&below| noise_kind(below) != STONE)
-                        .map_or(WAY_BELOW_MIN_Y, |below| below + 1);
-                    let fluid_height = (y + 1..=top)
-                        .take_while(|&above| noise_kind(above) != AIR)
-                        .filter(|&above| noise_kind(above) == FLUID)
+                    // `getCeilingBelowIndex` and the top of the highest fluid below the last air.
+                    let fluid_height = runs_above(runs, at, top)
+                        .take_while(|above| above.kind != BlockKind::Air)
+                        .filter(|above| above.kind == BlockKind::Fluid)
                         .last()
-                        .map_or(i32::MIN, |above| above + 1);
-                    context.update_y(1, y - next_ceiling + 1, fluid_height, y);
+                        .map_or(i32::MIN, |above| above.top.min(top) + 1);
+                    context.update_y(1, y - ceiling_of(run, min_y) + 1, fluid_height, y);
                     if let Some(state) = context.try_apply(block_x, y, block_z) {
                         set_column_block(chunk, block_x, y, block_z, state);
                     }
@@ -668,72 +564,6 @@ impl MaterialSystem {
             }
             y -= 1;
         }
-        terrain.column = column;
-    }
-
-    /// The per-Y tables of `build_surface` (below the surface, deep in stone; from `end_y` up),
-    /// from the cache if a chunk with the same `key` folded them.
-    fn fold_tables(
-        &self,
-        rules: &FoldedRules,
-        generation: &WorldGenerationContext,
-        end_y: i32,
-        key: FoldKey,
-    ) -> FoldTables {
-        let (ore_present, max_y) = (key.ore_present, key.max_y);
-        let fold = |mode| -> Vec<FoldedY> {
-            (end_y..=max_y)
-                .map(|y| rules.fold_at(&self.rules, generation, ore_present, mode, y))
-                .collect()
-        };
-        let cached = lock_briefly(&self.fold_cache).and_then(|cache| cache.get(&key).cloned());
-        cached.unwrap_or_else(|| {
-            let tables = Arc::new((fold(FoldMode::BelowSurface), fold(FoldMode::DeepInStone)));
-            if let Some(mut cache) = lock_briefly(&self.fold_cache) {
-                if cache.len() >= FOLD_CACHE_MAX {
-                    cache.clear();
-                }
-                cache.insert(key, tables.clone());
-            }
-            tables
-        })
-    }
-
-    /// `topMaterial`: the block the material rule puts at the top of a column at `(x, y, z)`,
-    /// as carvers use it to restore grass below carved-out blocks. Like Vanilla, the rule is
-    /// compiled for this one position (ore vein densities and the preliminary surface are
-    /// sampled through `samplers` for it).
-    #[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
-    pub fn top_material(
-        &self,
-        program: &Program,
-        samplers: &mut SamplerContext,
-        chunk: &ProtoChunk,
-        biomes: &BiomeRegistry,
-        biome_at: &dyn Fn(i32, i32, i32) -> BiomeId,
-        x: i32,
-        y: i32,
-        z: i32,
-        under_fluid: bool,
-    ) -> Option<BlockState> {
-        let mut context = MaterialRuleContext::compile(
-            self,
-            program,
-            samplers,
-            biomes,
-            biome_at,
-            self.generation_context(chunk),
-            DensityVolume::new(1, 1, 1, x, y, z),
-            &self.unfolded,
-            self.no_biome_folds.clone(),
-        );
-        let (local_x, local_z) = (jcast::index(x & 15), jcast::index(z & 15));
-        let gradient_x = surface_gradient_x(chunk, local_x, local_z);
-        let gradient_z = surface_gradient_z(chunk, local_x, local_z);
-        context.update_xz(x, z, gradient_x, gradient_z);
-        let water_height = if under_fluid { y + 1 } else { i32::MIN };
-        context.update_y(1, 1, water_height, y);
-        context.try_apply(x, y, z)
     }
 
     /// `getSurfaceDepth(x, z)`: the depth of the surface layer of a column.
@@ -746,17 +576,8 @@ impl MaterialSystem {
         self.surface_depth_of(noise_value, block_x, block_z)
     }
 
-    /// The surface noise of the 16 × 16 columns from `min_x`, `min_z` in one batch (index
-    /// `x + z * 16`): the values [`Self::surface_depth`] samples one by one.
-    pub fn surface_noise_chunk(&self, min_x: i32, min_z: i32, out: &mut [f32; 256]) {
-        out.fill(0.0);
-        let volume = DensityVolume::new(16, 1, 16, min_x, 0, min_z);
-        self.surface_noise
-            .add_to_volume(out, &volume, 1.0, 1.0, 1.0);
-    }
-
     /// `getSurfaceDepth` from the surface noise value of the column.
-    pub fn surface_depth_of(&self, noise_value: f64, block_x: i32, block_z: i32) -> i32 {
+    pub(super) fn surface_depth_of(&self, noise_value: f64, block_x: i32, block_z: i32) -> i32 {
         jcast::d2i(
             noise_value * 2.75
                 + 3.0
@@ -774,11 +595,15 @@ impl MaterialSystem {
 
     /// `getBand(x, y, z)`: the clay band at a position.
     pub fn band(&self, block_x: i32, y: i32, block_z: i32) -> BlockState {
-        let offset = crate::mth::round_f(
-            self.clay_bands_offset_noise
-                .get(f64::from(block_x), 0.0, f64::from(block_z))
-                * 4.0,
-        );
+        let offset = self
+            .clay_bands_offset_noise
+            .get(f64::from(block_x), 0.0, f64::from(block_z));
+        self.band_at(offset, y)
+    }
+
+    /// `getBand` with the clay band offset noise of the column.
+    pub(super) fn band_at(&self, offset: f32, y: i32) -> BlockState {
+        let offset = crate::mth::round_f(offset * 4.0);
         let len = jcast::len(CLAY_BAND_COUNT);
         self.clay_bands[jcast::index(y.wrapping_add(offset).wrapping_add(len) % len)]
     }
@@ -985,258 +810,56 @@ fn narrowed_volume(noise_volume: &DensityVolume, max_block_y: i32) -> DensityVol
     )
 }
 
-/// The kind (`AIR`, `FLUID`, `STONE`) of every block of a column.
-#[inline]
-fn column_kinds(column: &[BlockState], kinds: &mut Vec<u8>) {
-    kinds.clear();
-    let mut last = (BlockState::AIR, AIR);
-    kinds.extend(column.iter().map(|&state| {
-        if state != last.0 {
-            last = (state, kind_of(state));
-        }
-        last.1
-    }));
-}
-
-/// The look-ahead of `build_surface`: the bottom of the stone run that reaches down from `y`
-/// (one above the first block below `y` that is no stone), `WAY_BELOW_MIN_Y` if there is none
-/// (`getCeilingBelowIndex`: none below the lowest block).
-#[inline]
-fn ceiling_stone_below(kinds: &[u8], end_y: i32, y: i32) -> i32 {
-    let kind_at = |y: i32| kinds[jcast::index(y - (end_y - 1))];
-    let mut next_ceiling_stone_y = WAY_BELOW_MIN_Y;
-    for lookahead_y in (end_y..y).rev() {
-        if kind_at(lookahead_y) != STONE {
-            next_ceiling_stone_y = lookahead_y + 1;
-            break;
+/// The runs of the column as its blocks are now, top down like [`NoiseColumns::runs`].
+fn runs_of_blocks(chunk: &ProtoChunk, x: i32, z: i32, runs: &mut Vec<Run>) {
+    let mut column = Vec::new();
+    chunk.column_states(x, z, chunk.min_y(), chunk.max_y(), &mut column);
+    for (y, &state) in (chunk.min_y()..=chunk.max_y())
+        .rev()
+        .zip(column.iter().rev())
+    {
+        let kind = BlockKind::of(state);
+        match runs.last_mut() {
+            Some(run) if run.kind == kind => run.bottom = y,
+            _ => runs.push(Run {
+                kind,
+                bottom: y,
+                top: y,
+            }),
         }
     }
-    next_ceiling_stone_y
 }
 
-/// What the columns of `build_surface` read: the chunk's per-Y tables (from `end_y` up), the
-/// runs of the column's kind and the column's block X and Z.
-struct ColumnTables<'t> {
-    end_y: i32,
-    below_surface: &'t [FoldedY],
-    deep_in_stone: &'t [FoldedY],
-    quiet_runs: &'t [u32],
-    place_runs: &'t [u32],
-    block_x: i32,
-    block_z: i32,
+/// The runs above run `at` of the top down `runs`, from the lowest up, as far as they reach
+/// below `top`.
+fn runs_above(runs: &[Run], at: usize, top: i32) -> impl Iterator<Item = &Run> {
+    let above = runs[..at].iter().rev();
+    above.take_while(move |run| run.bottom <= top)
 }
 
-/// The runs of `build_surface` per Y of `below_surface` (from `end_y` up): the quiet runs in
-/// any column and in an ore free one, then the place runs in the same two kinds of column.
-fn surface_runs(
-    below_surface: &[FoldedY],
-    end_y: i32,
-    context: &MaterialRuleContext<'_>,
-) -> [Vec<u32>; 4] {
-    // Per Y: how many blocks from it down (itself included) the tree provably does nothing
-    // to, whatever the column (no ore vein to test).
-    // The same in a column where no ore vein may place a block inside the expected volume
-    // (`MaterialRuleContext::column_ore_free`).
-    let quiet_below = quiet_runs_of(below_surface, end_y, &|_, folded| folded.ores == 0);
-    let quiet_ore_free = quiet_runs_of(below_surface, end_y, &|y, folded| {
-        folded.ores == 0 || context.in_expected_rows(y)
-    });
-    // Per Y: how many blocks from it down (itself included) the tree places one and the
-    // same block on, as Y alone decides it (no ore vein to test), in the two kinds of column.
-    let place_below = place_runs_of(below_surface, end_y, &|_, folded| folded.ores == 0);
-    let place_ore_free = place_runs_of(below_surface, end_y, &|y, folded| {
-        folded.ores == 0 || context.in_expected_rows(y)
-    });
-    [quiet_below, quiet_ore_free, place_below, place_ore_free]
-}
-
-/// Per Y (from `end_y` up): how many blocks from it down (itself included) the tree provably
-/// does nothing to, in the columns `quiet` describes.
-fn quiet_runs_of(
-    below_surface: &[FoldedY],
-    end_y: i32,
-    quiet: &dyn Fn(i32, &FoldedY) -> bool,
-) -> Vec<u32> {
-    let mut runs: Vec<u32> = Vec::with_capacity(below_surface.len());
-    for (y, folded) in (end_y..).zip(below_surface) {
-        let run = if matches!(folded.outcome, BelowSurface::Nothing) && quiet(y, folded) {
-            runs.last().map_or(1, |run| run + 1)
-        } else {
-            0
-        };
-        runs.push(run);
-    }
-    runs
-}
-
-/// Per Y (from `end_y` up): how many blocks from it down (itself included) the tree places one
-/// and the same block on, as Y alone decides it, in the columns `quiet` describes.
-fn place_runs_of(
-    below_surface: &[FoldedY],
-    end_y: i32,
-    quiet: &dyn Fn(i32, &FoldedY) -> bool,
-) -> Vec<u32> {
-    let mut runs: Vec<u32> = Vec::with_capacity(below_surface.len());
-    let mut last = None;
-    for (y, folded) in (end_y..).zip(below_surface) {
-        let placed = match folded.outcome {
-            BelowSurface::Place(state) if quiet(y, folded) => Some(state),
-            _ => None,
-        };
-        let run = match placed {
-            Some(state) if last == Some(state) => runs.last().map_or(1, |run| run + 1),
-            Some(_) => 1,
-            None => 0,
-        };
-        last = placed;
-        runs.push(run);
-    }
-    runs
-}
-
-/// The block at `y` below the minimum surface level and the stone below it, down to the bottom
-/// of the run (`next_ceiling_stone_y`, where the look-ahead would find the same bottom again),
-/// as long as Y alone decides them. Moves `y` and `stone_above_depth` past the blocks done;
-/// whether the block at `y` is done.
-#[inline(always)]
-fn skip_stone_run(
-    chunk: &mut ProtoChunk,
-    context: &MaterialRuleContext<'_>,
-    column: &[BlockState],
-    tables: &ColumnTables<'_>,
-    next_ceiling_stone_y: i32,
-    y_at: &mut i32,
-    depth: &mut i32,
-) -> bool {
-    let ColumnTables {
-        end_y,
-        below_surface,
-        quiet_runs,
-        place_runs,
-        block_x,
-        block_z,
-        ..
-    } = *tables;
-    let mut y = *y_at;
-    let mut stone_above_depth = *depth;
-    let mut handled = false;
-    loop {
-        // A run of blocks the tree does nothing to: stepped over
-        // at once, to its bottom or to the end of the stone run.
-        let quiet = quiet_runs[jcast::index(y - end_y)].cast_signed();
-        if quiet > 0 {
-            let limit = next_ceiling_stone_y.max(end_y);
-            let lowest = y - quiet + 1;
-            if lowest <= limit {
-                let to = limit.min(y);
-                stone_above_depth += y - to;
-                y = to;
-                handled = true;
-                break;
-            }
-            stone_above_depth += y - lowest + 1;
-            y = lowest - 1;
-        }
-        let folded = below_surface[jcast::index(y - end_y)];
-        if folded.ores != 0 && context.ore_may_place(folded.ores, y) {
-            break;
-        }
-        match folded.outcome {
-            BelowSurface::Nothing => {}
-            BelowSurface::Place(state) => {
-                // The run of the same block below, down to the
-                // bottom of the stone run: placed at once.
-                let run = place_runs[jcast::index(y - end_y)].cast_signed();
-                let lowest = (y - run + 1).max(next_ceiling_stone_y).max(end_y);
-                let from = jcast::index(lowest.min(y) - (end_y - 1));
-                let to = jcast::index(y - (end_y - 1));
-                if to - from < 1
-                    || !chunk.replace_solid_run(block_x, block_z, lowest, &column[from..=to], state)
-                {
-                    for at in (lowest.min(y)..=y).rev() {
-                        let old = column[jcast::index(at - (end_y - 1))];
-                        if !chunk.replace_solid(block_x, at, block_z, old, state) {
-                            set_column_block(chunk, block_x, at, block_z, state);
-                        }
-                    }
-                }
-                stone_above_depth += y - lowest.min(y);
-                y = lowest.min(y);
-            }
-            BelowSurface::Unknown => break,
-        }
-        handled = true;
-        if y <= next_ceiling_stone_y || y <= end_y {
-            break;
-        }
-        handled = false;
-        y -= 1;
-        stone_above_depth += 1;
-    }
-    *y_at = y;
-    *depth = stone_above_depth;
-    handled
-}
-
-/// A block deep in stone (every stone depth condition false), as far as Y alone decides it:
-/// whether the tree is done with it.
-#[inline(always)]
-fn place_deep_in_stone(
-    chunk: &mut ProtoChunk,
-    context: &MaterialRuleContext<'_>,
-    column: &[BlockState],
-    tables: &ColumnTables<'_>,
-    y: i32,
-) -> bool {
-    let ColumnTables {
-        end_y,
-        deep_in_stone,
-        block_x,
-        block_z,
-        ..
-    } = *tables;
-    let folded = deep_in_stone[jcast::index(y - end_y)];
-    if folded.ores == 0 || !context.ore_may_place(folded.ores, y) {
-        match folded.outcome {
-            BelowSurface::Nothing => return true,
-            BelowSurface::Place(state) => {
-                let old = column[jcast::index(y - (end_y - 1))];
-                if !chunk.replace_solid(block_x, y, block_z, old, state) {
-                    set_column_block(chunk, block_x, y, block_z, state);
-                }
-                return true;
-            }
-            BelowSurface::Unknown => {}
-        }
-    }
-    false
-}
-
-/// `getSurfaceGradientX`.
-fn surface_gradient_x(chunk: &ProtoChunk, x: usize, z: usize) -> i32 {
-    chunk.height_at(WgHeightmap::WorldSurface, (x + 1).min(15), z)
-        - chunk.height_at(WgHeightmap::WorldSurface, x.saturating_sub(1), z)
-}
-
-/// `getSurfaceGradientZ`.
-fn surface_gradient_z(chunk: &ProtoChunk, x: usize, z: usize) -> i32 {
-    chunk.height_at(WgHeightmap::WorldSurface, x, (z + 1).min(15))
-        - chunk.height_at(WgHeightmap::WorldSurface, x, z.saturating_sub(1))
-}
-
-/// What `buildSurface` distinguishes in a column: air, fluid, or anything else (`isStone`).
-const AIR: u8 = 0;
-const FLUID: u8 = 1;
-const STONE: u8 = 2;
-
-/// The kind of a block state (`AIR`, `FLUID` or `STONE`).
-fn kind_of(state: BlockState) -> u8 {
-    if state.is_air() {
-        AIR
-    } else if !state.fluid_state().is_empty() {
-        FLUID
+/// The look-ahead of `buildSurface`: the bottom of a run of solid blocks, `WAY_BELOW_MIN_Y` if
+/// it reaches the lowest block (`getCeilingBelowIndex`: none below that).
+fn ceiling_of(run: &Run, min_y: i32) -> i32 {
+    if run.bottom == min_y {
+        WAY_BELOW_MIN_Y
     } else {
-        STONE
+        run.bottom
+    }
+}
+
+/// Places the rules' `state` on the solid blocks of `run`, top down.
+fn set_rule_blocks(
+    chunk: &mut ProtoChunk,
+    terrain: &ColumnTerrain<'_>,
+    x: i32,
+    z: i32,
+    run: Run,
+    state: BlockState,
+) {
+    if !chunk.replace_solid_run(x, z, run.bottom, run.top, state) {
+        for y in (run.bottom..=run.top).rev() {
+            set_rule_block(chunk, terrain, x, y, z, state);
+        }
     }
 }
 

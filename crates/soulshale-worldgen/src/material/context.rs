@@ -1,30 +1,174 @@
 //! `MaterialRuleContext`: the state material rules read while the surface is built, computed
 //! lazily per column and per block, and the per-chunk "compiled" state of the rule tree.
+//!
+//! The rules are evaluated for vertical runs of blocks, not block by block: everything the
+//! evaluation of a block reads also notes how far down the answer stays the same
+//! ([`MaterialRuleContext::limit`]). What the rules place at the block they then place on every
+//! block down to [`MaterialRuleContext::same_down_to`], as far as the solid blocks reach.
+
+use std::sync::Arc;
 
 use soulshale_base::jcast;
-use soulshale_chunk::BiomeId;
+use soulshale_chunk::{BiomeId, Section};
 
-use super::rule::{FoldedRules, StoneDepth};
-use super::system::MaterialSystem;
+use super::condition::BiomeSet;
+use super::rule::FoldedRules;
+use super::system::{MaterialSystem, OreVeinFns};
 use crate::anchor::{VerticalAnchor, WorldGenerationContext};
 use crate::biome::BiomeRegistry;
 use crate::density::{Program, SamplerContext};
 use crate::mth::floor_f;
+use crate::noise::{Noise, POINT_LANES, PointLanes};
+use crate::proto::ProtoChunk;
 use crate::volume::DensityVolume;
 use soulshale_base::math;
+use soulshale_data::block::BlockState;
 
 /// `HOW_FAR_BELOW_PRELIMINARY_SURFACE_LEVEL_TO_BUILD_SURFACE`.
 const BELOW_PRELIMINARY_SURFACE: i32 = 8;
 
-/// One evaluation context of the rule tree (Vanilla creates one per `buildSurface` and per
-/// `topMaterial` call). The update counters count from 1 with the first update, so cache stamps
-/// of 0 mean "never computed".
+/// The biomes per block of a chunk (`ChunkAccess.getBiome`), which do not change while its
+/// surface is built.
+pub(super) struct ChunkBiomes {
+    sections: Vec<Arc<Section>>,
+    min_y: i32,
+    /// Per section and biome set of the rules: whether all of its blocks or none of them have a
+    /// biome of the set, if one of both is known.
+    folds: Vec<Option<bool>>,
+    sets: usize,
+}
+
+impl ChunkBiomes {
+    pub(super) fn new(chunk: &ProtoChunk, sets: &[BiomeSet]) -> Self {
+        let sections = chunk.sections_for_biomes().to_vec();
+        let mut folds = Vec::with_capacity(sections.len() * sets.len());
+        let (mut last, mut possible) = (Vec::new(), Vec::new());
+        for section in &sections {
+            possible.clear();
+            let biomes = section.biomes();
+            biomes.for_each_in_palette(|biome| possible.push(biome));
+            if !folds.is_empty() && possible == last {
+                folds.extend_from_within(folds.len() - sets.len()..);
+            } else {
+                folds.extend(sets.iter().map(|set| set.fold(&possible)));
+                std::mem::swap(&mut last, &mut possible);
+            }
+        }
+        Self {
+            sections,
+            min_y: chunk.min_y(),
+            folds,
+            sets: sets.len(),
+        }
+    }
+
+    /// Whether the block at `y` has a biome of set `set` if its section decides that, and the
+    /// lowest Y from `bottom` up down to which the sections decide the same.
+    fn fold(&self, set: usize, y: i32, bottom: i32) -> Option<(bool, i32)> {
+        let (section, last) = (self.row(y) / 16, self.row(bottom) / 16);
+        let fold = |section: usize| self.folds[section * self.sets + set];
+        let known = fold(section)?;
+        let below = (last..section).rev();
+        let same = below.take_while(|&section| fold(section) == Some(known));
+        let lowest = section - same.count();
+        Some((known, self.min_y + jcast::len(lowest * 16)))
+    }
+
+    /// The biome of the block at `(x, y, z)` (`x` and `z` modulo the chunk, `y` clamped to it).
+    pub(super) fn get(&self, x: i32, y: i32, z: i32) -> BiomeId {
+        self.at(x, self.row(y), z)
+    }
+
+    /// [`Self::get`] and the lowest Y from `bottom` up down to which the blocks below have the
+    /// same biome.
+    fn run(&self, x: i32, y: i32, z: i32, bottom: i32) -> (BiomeId, i32) {
+        let (row, bottom) = (self.row(y), self.row(bottom));
+        let biome = self.at(x, row, z);
+        let mut lowest = row;
+        while lowest > bottom {
+            let below = lowest - 1;
+            match self.sections[below / 16].biomes().single() {
+                Some(single) if single == biome => lowest = below / 16 * 16,
+                None if self.at(x, below, z) == biome => lowest = below,
+                _ => break,
+            }
+        }
+        (biome, self.min_y + jcast::len(lowest))
+    }
+
+    #[inline]
+    fn row(&self, y: i32) -> usize {
+        let highest = jcast::len(self.sections.len() * 16) - 1;
+        jcast::index((y - self.min_y).clamp(0, highest))
+    }
+
+    #[inline]
+    fn at(&self, x: i32, row: usize, z: i32) -> BiomeId {
+        let y = jcast::len(row % 16).cast_unsigned();
+        self.sections[row / 16].biome((x & 15).cast_unsigned(), y, (z & 15).cast_unsigned())
+    }
+}
+
+/// Rows `to..=from` of the current column with one known answer; none when `from < to`.
+#[derive(Clone, Copy, Debug)]
+struct Rows {
+    from: i32,
+    to: i32,
+}
+
+impl Rows {
+    const NONE: Self = Self {
+        from: i32::MIN,
+        to: i32::MAX,
+    };
+
+    #[inline]
+    fn contains(self, y: i32) -> bool {
+        self.to <= y && y <= self.from
+    }
+}
+
+/// A 2D noise at the columns of the chunk (index `x + z * 16`), sampled in one batch when it is
+/// first read.
+#[derive(Default)]
+struct ColumnNoise(Option<Box<[f32; 256]>>);
+
+impl ColumnNoise {
+    /// The value at the column `(block_x, block_z)`: what sampling it alone gives.
+    #[inline]
+    fn get(&mut self, noise: &Noise, block_x: i32, block_z: i32) -> f32 {
+        let values = self.0.get_or_insert_with(|| {
+            let mut values = Box::new([0.0; 256]);
+            let volume = DensityVolume::new(16, 1, 16, block_x & !15, 0, block_z & !15);
+            noise.add_to_volume(&mut values[..], &volume, 1.0, 1.0, 1.0);
+            values
+        });
+        values[jcast::index((block_x & 15) + (block_z & 15) * 16)]
+    }
+}
+
+/// The values of a noise slot (`getNoiseSampler(noise, is3d)`).
+enum SlotNoise {
+    /// Read at `y = 0` of the column.
+    Column(ColumnNoise),
+    /// Read at the block: the values from row `from` down.
+    Block {
+        from: i32,
+        values: [f32; POINT_LANES],
+        /// The column they belong to (`update_xz` count).
+        update_xz: u64,
+    },
+}
+
+/// The evaluation context of the rule tree for one chunk (Vanilla creates one per
+/// `buildSurface`). The update counter counts from 1 with the first column, so cache stamps of 0
+/// mean "never computed".
 pub(super) struct MaterialRuleContext<'a> {
     pub(super) system: &'a MaterialSystem,
     program: &'a Program,
     samplers: &'a mut SamplerContext,
     pub(super) biomes: &'a BiomeRegistry,
-    biome_at: &'a dyn Fn(i32, i32, i32) -> BiomeId,
+    chunk_biomes: &'a ChunkBiomes,
     generation: WorldGenerationContext,
     /// The volume ore vein densities are prefilled on.
     expected_volume: DensityVolume,
@@ -38,27 +182,24 @@ pub(super) struct MaterialRuleContext<'a> {
     pub(super) rules: &'a FoldedRules,
     /// Per ore vein: the prefilled density and richness buffers.
     ore_densities: Vec<OreBuffers>,
-    /// See [`Self::ore_veins_present`].
-    ore_present: u32,
-    /// Per noise slot: update stamp and value.
-    pub(super) noise_values: Vec<(u64, f64)>,
-    pub(super) last_update_xz: u64,
-    pub(super) last_update_y: u64,
+    /// Per noise slot: its values around the current position.
+    noise_values: Vec<SlotNoise>,
+    last_update_xz: u64,
     pub(super) block_x: i32,
     pub(super) block_z: i32,
     pub(super) surface_gradient_x: i32,
     pub(super) surface_gradient_z: i32,
     pub(super) surface_depth: i32,
-    /// The surface noise of the 16 × 16 columns of the chunk at `surface_noise_at`
-    /// (index `x + z * 16`), sampled in one batch.
-    surface_noise: Box<[f32; 256]>,
-    surface_noise_at: Option<(i32, i32)>,
-    surface_secondary_update: u64,
-    surface_secondary: f64,
+    surface_noise: ColumnNoise,
+    surface_secondary_noise: ColumnNoise,
+    clay_bands_offset_noise: ColumnNoise,
     min_surface_level_update: u64,
     min_surface_level: i32,
-    biome: Option<BiomeId>,
+    /// The biome read last and the rows of the current column that have it.
+    biome: (BiomeId, Rows),
     pub(super) block_y: i32,
+    /// See [`Self::same_down_to`].
+    same_down_to: i32,
     /// Index of the current block in `expected_volume`, if it is inside.
     block_index: Option<usize>,
     /// Column of the current block in `expected_volume` (`x + z * size_x`), if it is inside.
@@ -80,9 +221,87 @@ struct OreBuffers {
     /// The first index of the current column in the values, if `volume` holds the column
     /// (set by `update_xz`).
     column: Option<usize>,
+    /// Rows of the current column where the density is known not to be positive.
+    empty: Rows,
 }
 
 impl OreBuffers {
+    /// Samples a vein over `expected_volume`.
+    fn prefill(
+        system: &MaterialSystem,
+        program: &Program,
+        samplers: &mut SamplerContext,
+        fns: &OreVeinFns,
+        expected_volume: &DensityVolume,
+    ) -> Self {
+        let period = system.ore_y_period;
+        let mut volume = fns.prefill_volume(expected_volume, period);
+        // A vein whose density is proven not to be positive anywhere in the chunk places
+        // nothing: its density is never above zero and its richness never read, so neither is
+        // sampled (nothing else reads their cache cells). Cells where that is proven are not
+        // sampled either (#291). Around the box of the others the vein reads as the constant
+        // outside its Y range, which is not positive.
+        let mut absent = false;
+        let mut cells = None;
+        if system.ore_cells_private
+            && let Some(full) = volume
+        {
+            let mut scratch = system.bounds_scratch.take_or(|| SamplerContext::new(true));
+            cells = program.positive_cells(&mut scratch, fns.density, &full);
+            system.bounds_scratch.give(scratch);
+            match cells.as_ref().map(|cells| cells.hull) {
+                Some(None) => absent = true,
+                Some(Some(open)) if fns.y_range.is_some() => {
+                    // Whole interpolation periods, so the cells stay the same.
+                    let from = (math::floor_div(open.min_y, period) * period).max(full.min_y);
+                    let to = ((math::floor_div(open.max_y(), period) + 1) * period)
+                        .min(full.min_y + full.size_y);
+                    volume = Some(DensityVolume::new(
+                        open.size_x,
+                        to - from,
+                        open.size_z,
+                        open.min_x,
+                        from,
+                        open.min_z,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let values = volume.filter(|_| !absent).map(|volume| {
+            let mut density = system.ore_buffer(volume.len());
+            let mut richness = system.ore_buffer(volume.len());
+            if let Some(cells) = cells {
+                density.fill(ABSENT_DENSITY);
+                let mut part_density = system.ore_buffer(0);
+                let mut part_richness = system.ore_buffer(0);
+                for part in cells.columns(&volume, period) {
+                    part_density.resize(part.len(), 0.0);
+                    part_richness.resize(part.len(), 0.0);
+                    let out = (&mut part_density[..], &mut part_richness[..]);
+                    if sample_vein(system, program, samplers, fns, &part, out) {
+                        copy_columns(&part, &part_density, &volume, &mut density);
+                        copy_columns(&part, &part_richness, &volume, &mut richness);
+                    }
+                }
+                system.ore_buffers.give(Box::new(part_density));
+                system.ore_buffers.give(Box::new(part_richness));
+            } else {
+                // Every density is written: the reused buffer is not cleared.
+                let out = (&mut density[..], &mut richness[..]);
+                sample_vein(system, program, samplers, fns, &volume, out);
+            }
+            [density, richness]
+        });
+        Self {
+            volume,
+            values,
+            absent,
+            column: None,
+            empty: Rows::NONE,
+        }
+    }
+
     /// The index of block `y` of the current column in the prefilled values, if `volume`
     /// holds it.
     #[inline]
@@ -92,6 +311,46 @@ impl OreBuffers {
         (0..volume.size_y)
             .contains(&row)
             .then(|| start + jcast::index(row))
+    }
+}
+
+/// Samples the density of a vein over `volume` and its richness where the density is above zero:
+/// only there is it read. Returns whether the density is above zero anywhere.
+fn sample_vein(
+    system: &MaterialSystem,
+    program: &Program,
+    samplers: &mut SamplerContext,
+    fns: &OreVeinFns,
+    volume: &DensityVolume,
+    (density, richness): (&mut [f32], &mut [f32]),
+) -> bool {
+    program.sample_volume(samplers, fns.density, density, volume);
+    // (A NaN passes the vein's test.)
+    let mask: Vec<bool> = density.iter().map(|&d| d > 0.0 || d.is_nan()).collect();
+    let any = mask.contains(&true);
+    if !system.ore_cells_private {
+        program.sample_volume(samplers, fns.richness, richness, volume);
+    } else if any {
+        program.sample_volume_masked(samplers, fns.richness, richness, volume, &mask);
+    }
+    any
+}
+
+/// Copies the values over `part` to their places in `out`, the values over `volume`, which holds
+/// `part`.
+fn copy_columns(part: &DensityVolume, values: &[f32], volume: &DensityVolume, out: &mut [f32]) {
+    let rows = jcast::index(part.size_y);
+    let (from_x, from_y, from_z) = (
+        part.min_x - volume.min_x,
+        part.min_y - volume.min_y,
+        part.min_z - volume.min_z,
+    );
+    for z in 0..part.size_z {
+        for x in 0..part.size_x {
+            let from = part.index(x, 0, z);
+            let to = volume.index(from_x + x, from_y, from_z + z);
+            out[to..to + rows].copy_from_slice(&values[from..from + rows]);
+        }
     }
 }
 
@@ -128,98 +387,23 @@ impl<'a> MaterialRuleContext<'a> {
         program: &'a Program,
         samplers: &'a mut SamplerContext,
         biomes: &'a BiomeRegistry,
-        biome_at: &'a dyn Fn(i32, i32, i32) -> BiomeId,
+        chunk_biomes: &'a ChunkBiomes,
         generation: WorldGenerationContext,
         expected_volume: DensityVolume,
         rules: &'a FoldedRules,
         biome_folds: Vec<Option<bool>>,
     ) -> Self {
-        let ore_densities: Vec<OreBuffers> = system
+        let ore_densities = system
             .ore_vein_fns
             .iter()
-            .map(|fns| {
-                let mut volume = fns.prefill_volume(&expected_volume, system.ore_y_period);
-                // A vein whose density is proven not to be positive anywhere in the chunk
-                // places nothing: its density is never above zero and its richness never
-                // read, so neither is sampled (nothing else reads their cache cells). Cells
-                // around the box of those where it may be positive are not sampled either:
-                // they read as the constant outside the vein's Y range, which is not positive
-                // (#291).
-                let mut absent = false;
-                if system.ore_cells_private
-                    && let Some(full) = volume
-                {
-                    let mut scratch = system.bounds_scratch.take_or(|| SamplerContext::new(true));
-                    match program.positive_box(&mut scratch, fns.density, &full) {
-                        Some(None) => absent = true,
-                        Some(Some(open)) if fns.y_range.is_some() => {
-                            // Whole interpolation periods, so the cells stay the same.
-                            let period = system.ore_y_period;
-                            let from =
-                                (math::floor_div(open.min_y, period) * period).max(full.min_y);
-                            let to = ((math::floor_div(open.max_y(), period) + 1) * period)
-                                .min(full.min_y + full.size_y);
-                            volume = Some(DensityVolume::new(
-                                open.size_x,
-                                to - from,
-                                open.size_z,
-                                open.min_x,
-                                from,
-                                open.min_z,
-                            ));
-                        }
-                        _ => {}
-                    }
-                    system.bounds_scratch.give(scratch);
-                }
-                let values = volume.filter(|_| !absent).map(|volume| {
-                    // Every value is written: the reused buffer is not cleared.
-                    let mut density = system.ore_buffer(volume.len());
-                    program.sample_volume(samplers, fns.density, &mut density, &volume);
-                    // The richness is only read where the density is above zero (or NaN, which
-                    // passes that test), and nothing else reads its cache cells.
-                    let mask: Vec<bool> = density.iter().map(|&d| d > 0.0 || d.is_nan()).collect();
-                    // Read only where the density is above zero (or NaN): only those are
-                    // written.
-                    let mut richness = system.ore_buffer(volume.len());
-                    if !system.ore_cells_private {
-                        program.sample_volume(samplers, fns.richness, &mut richness, &volume);
-                    } else if mask.contains(&true) {
-                        program.sample_volume_masked(
-                            samplers,
-                            fns.richness,
-                            &mut richness,
-                            &volume,
-                            &mask,
-                        );
-                    }
-                    [density, richness]
-                });
-                OreBuffers {
-                    volume,
-                    values,
-                    absent,
-                    column: None,
-                }
-            })
+            .map(|fns| OreBuffers::prefill(system, program, samplers, fns, &expected_volume))
             .collect();
-        let mut ore_present = 0;
-        for (vein, (buffers, fns)) in ore_densities.iter().zip(&system.ore_vein_fns).enumerate() {
-            let outside = fns.y_range.map_or(0.0, |r| r.2);
-            let inside = buffers
-                .values
-                .as_ref()
-                .is_some_and(|values| values[0].iter().any(|&d| (d > 0.0) | d.is_nan()));
-            if (inside || outside.is_nan() || outside > 0.0) && vein < 32 {
-                ore_present |= 1 << vein;
-            }
-        }
         Self {
             system,
             program,
             samplers,
             biomes,
-            biome_at,
+            chunk_biomes,
             generation,
             expected_volume,
             preliminary_surface_volume: DensityVolume::new(
@@ -234,23 +418,36 @@ impl<'a> MaterialRuleContext<'a> {
             biome_folds,
             rules,
             ore_densities,
-            ore_present,
-            noise_values: vec![(0, 0.0); system.rules.noises.len()],
+            noise_values: system
+                .rules
+                .noises
+                .iter()
+                .map(|key| {
+                    if key.is_3d {
+                        SlotNoise::Block {
+                            from: 0,
+                            values: [0.0; POINT_LANES],
+                            update_xz: 0,
+                        }
+                    } else {
+                        SlotNoise::Column(ColumnNoise::default())
+                    }
+                })
+                .collect(),
             last_update_xz: 0,
-            last_update_y: 0,
             block_x: 0,
             block_z: 0,
             surface_gradient_x: 0,
             surface_gradient_z: 0,
             surface_depth: 0,
-            surface_noise: Box::new([0.0; 256]),
-            surface_noise_at: None,
-            surface_secondary_update: 0,
-            surface_secondary: 0.0,
+            surface_noise: ColumnNoise::default(),
+            surface_secondary_noise: ColumnNoise::default(),
+            clay_bands_offset_noise: ColumnNoise::default(),
             min_surface_level_update: 0,
             min_surface_level: 0,
-            biome: None,
+            biome: (0, Rows::NONE),
             block_y: 0,
+            same_down_to: 0,
             block_index: None,
             column: None,
             water_height: 0,
@@ -268,18 +465,14 @@ impl<'a> MaterialRuleContext<'a> {
         surface_gradient_z: i32,
     ) {
         self.last_update_xz += 1;
-        self.last_update_y += 1;
+        self.biome.1 = Rows::NONE;
         self.block_x = block_x;
         self.block_z = block_z;
         self.surface_gradient_x = surface_gradient_x;
         self.surface_gradient_z = surface_gradient_z;
-        let chunk_at = (block_x & !15, block_z & !15);
-        if self.surface_noise_at != Some(chunk_at) {
-            self.system
-                .surface_noise_chunk(chunk_at.0, chunk_at.1, &mut self.surface_noise);
-            self.surface_noise_at = Some(chunk_at);
-        }
-        let noise = self.surface_noise[jcast::index((block_x & 15) + (block_z & 15) * 16)];
+        let noise = self
+            .surface_noise
+            .get(&self.system.surface_noise, block_x, block_z);
         self.surface_depth = self
             .system
             .surface_depth_of(f64::from(noise), block_x, block_z);
@@ -289,6 +482,7 @@ impl<'a> MaterialRuleContext<'a> {
             && (0..volume.size_z).contains(&column_z))
         .then_some(column_x + column_z * volume.size_x);
         for buffers in &mut self.ore_densities {
+            buffers.empty = Rows::NONE;
             buffers.column = buffers.volume.and_then(|v| {
                 let (x, z) = (block_x.wrapping_sub(v.min_x), block_z.wrapping_sub(v.min_z));
                 ((0..v.size_x).contains(&x) && (0..v.size_z).contains(&z))
@@ -297,7 +491,9 @@ impl<'a> MaterialRuleContext<'a> {
         }
     }
 
-    /// `updateY`: moves to a new block of the column.
+    /// `updateY`: moves to a new block of the column. The run of solid blocks it is in goes on
+    /// below it: there the stone depth above grows and the one below shrinks by one per block,
+    /// and the water height stays.
     pub(super) fn update_y(
         &mut self,
         stone_depth_above: i32,
@@ -305,9 +501,8 @@ impl<'a> MaterialRuleContext<'a> {
         water_height: i32,
         block_y: i32,
     ) {
-        self.last_update_y += 1;
-        self.biome = None;
         self.block_y = block_y;
+        self.same_down_to = i32::MIN;
         let volume = &self.expected_volume;
         let row = block_y.wrapping_sub(volume.min_y);
         self.block_index = match self.column {
@@ -321,23 +516,103 @@ impl<'a> MaterialRuleContext<'a> {
         self.stone_depth_above = stone_depth_above;
     }
 
-    /// `getSurfaceSecondary()`, cached per column.
-    pub(super) fn surface_secondary(&mut self) -> f64 {
-        if self.surface_secondary_update != self.last_update_xz {
-            self.surface_secondary_update = self.last_update_xz;
-            self.surface_secondary = self.system.surface_secondary(self.block_x, self.block_z);
-        }
-        self.surface_secondary
+    /// Notes that something the evaluation read gives the same answer only down to `y`.
+    #[inline]
+    pub(super) fn limit(&mut self, y: i32) {
+        self.same_down_to = self.same_down_to.max(y);
     }
 
-    /// `getBiome()`, cached per block.
+    /// The lowest Y of the current run of solid blocks (or below it) down to which the rules do
+    /// what they did at the current block since [`Self::update_y`].
+    #[inline]
+    pub(super) fn same_down_to(&self) -> i32 {
+        self.same_down_to
+    }
+
+    /// `getSurfaceSecondary()`.
+    pub(super) fn surface_secondary(&mut self) -> f64 {
+        let noise = &self.system.surface_secondary_noise;
+        let value = self
+            .surface_secondary_noise
+            .get(noise, self.block_x, self.block_z);
+        f64::from(value)
+    }
+
+    /// `getBand(x, y, z)` at the current block.
+    pub(super) fn band(&mut self) -> BlockState {
+        self.limit(self.block_y);
+        let noise = &self.system.clay_bands_offset_noise;
+        let offset = self
+            .clay_bands_offset_noise
+            .get(noise, self.block_x, self.block_z);
+        self.system.band_at(offset, self.block_y)
+    }
+
+    /// Whether `getBiome()` is in biome set `set`.
+    pub(super) fn biome_in(&mut self, set: usize) -> bool {
+        let bottom = self.run_bottom();
+        if let Some((known, to)) = self.chunk_biomes.fold(set, self.block_y, bottom) {
+            self.limit(to);
+            return known;
+        }
+        self.system.rules.biome_sets[set].contains(self.biome())
+    }
+
+    /// The lowest block of the current run of solid blocks (or below the chunk).
+    fn run_bottom(&self) -> i32 {
+        self.block_y.saturating_sub(self.stone_depth_below - 1)
+    }
+
+    /// `getBiome()`.
     pub(super) fn biome(&mut self) -> BiomeId {
-        if let Some(biome) = self.biome {
-            biome
-        } else {
-            let biome = (self.biome_at)(self.block_x, self.block_y, self.block_z);
-            self.biome = Some(biome);
-            biome
+        if !self.biome.1.contains(self.block_y) {
+            let from = self.block_y;
+            let bottom = self.run_bottom();
+            let (biome, to) = self
+                .chunk_biomes
+                .run(self.block_x, from, self.block_z, bottom);
+            self.biome = (biome, Rows { from, to });
+        }
+        self.limit(self.biome.1.to);
+        self.biome.0
+    }
+
+    /// Whether the value of noise slot `slot` at the current column (2D) or block (3D) is in
+    /// `min..=max`.
+    pub(super) fn noise_in_range(&mut self, slot: usize, min: f64, max: f64) -> bool {
+        let in_range = |value: f64| value >= min && value <= max;
+        let noise = &self.system.noises[slot];
+        let (x, y, z) = (self.block_x, self.block_y, self.block_z);
+        match &mut self.noise_values[slot] {
+            SlotNoise::Column(values) => in_range(f64::from(values.get(noise, x, z))),
+            SlotNoise::Block {
+                from,
+                values,
+                update_xz,
+            } => {
+                let row = |from: i32| usize::try_from(i64::from(from) - i64::from(y)).ok();
+                let mut at = row(*from)
+                    .filter(|&row| *update_xz == self.last_update_xz && row < POINT_LANES);
+                if at.is_none() {
+                    // The rows below are likely read next.
+                    let points = PointLanes {
+                        x: [f64::from(x); POINT_LANES],
+                        y: std::array::from_fn(|row| f64::from(y - jcast::len(row))),
+                        z: [f64::from(z); POINT_LANES],
+                    };
+                    *values = noise.get_lanes(&points);
+                    (*from, *update_xz) = (y, self.last_update_xz);
+                    at = Some(0);
+                }
+                let values = &values[at.unwrap_or(0)..];
+                let result = in_range(f64::from(values[0]));
+                let same = values
+                    .iter()
+                    .take_while(|&&value| in_range(f64::from(value)) == result)
+                    .count();
+                self.limit(y - (jcast::len(same) - 1));
+                result
+            }
         }
     }
 
@@ -389,128 +664,37 @@ impl<'a> MaterialRuleContext<'a> {
         }
     }
 
-    /// The stone depths from which on every condition of `conditions` is false in the current
-    /// column: above for floors and below for ceilings (each is true up to its own bound, as
-    /// `test` computes it).
-    pub(super) fn stone_depth_reach(&mut self, conditions: &[StoneDepth]) -> (i32, i32) {
-        let (mut floor, mut ceiling) = (i32::MIN, i32::MIN);
-        for condition in conditions {
-            let surface_depth = if condition.add_surface_depth {
-                self.surface_depth
-            } else {
-                0
-            };
-            let secondary_surface_depth = if condition.secondary_depth_range == 0 {
-                0
-            } else {
-                jcast::d2i(math::map(
-                    self.surface_secondary(),
-                    -1.0,
-                    1.0,
-                    0.0,
-                    f64::from(condition.secondary_depth_range),
-                ))
-            };
-            let bound = 1_i32
-                .wrapping_add(condition.offset)
-                .wrapping_add(surface_depth)
-                .wrapping_add(secondary_surface_depth);
-            let reach = if condition.ceiling {
-                &mut ceiling
-            } else {
-                &mut floor
-            };
-            *reach = (*reach).max(bound);
-        }
-        (floor, ceiling)
-    }
-
-    /// Whether [`Self::min_surface_level`] of the current column reads the sampled layer, so
-    /// calling it leaves the sampling context untouched.
-    #[inline]
-    pub(super) fn surface_level_is_free(&self) -> bool {
-        !self.preliminary_surface.is_empty() && self.column.is_some()
-    }
-
-    /// Bit `v` set: ore vein `v` has a density above zero somewhere in the expected volume (or
-    /// is not prefilled), so it may place a block in this chunk.
-    pub(super) fn ore_veins_present(&self) -> u32 {
-        self.ore_present
-    }
-
-    /// Whether one of the ore veins of `veins` (bit `v`: vein `v`) may place a block at `y` of
-    /// the current column: its density there is not known to be `<= 0`.
-    pub(super) fn ore_may_place(&self, veins: u32, y: i32) -> bool {
-        let expected = &self.expected_volume;
-        if self.column.is_none() {
-            return true;
-        }
-        if !(0..expected.size_y).contains(&y.wrapping_sub(expected.min_y)) {
+    /// Notes down to which row the density of ore vein `vein`, which is not positive at the
+    /// current block, is known not to be.
+    pub(super) fn limit_to_empty_vein(&mut self, vein: usize) {
+        let y = self.block_y;
+        if self.block_index.is_none() {
             // Sampled block by block there.
-            return true;
+            self.limit(y);
+            return;
         }
-        let mut veins = veins;
-        while veins != 0 {
-            let vein = veins.trailing_zeros() as usize;
-            veins &= veins - 1;
-            let buffers = &self.ore_densities[vein];
-            if buffers.absent {
-                continue;
-            }
-            let density = match buffers.index(y) {
-                Some(index) => buffers
-                    .values
-                    .as_ref()
-                    .map_or(0.0, |values| values[0][index]),
-                None => self.system.ore_vein_fns[vein].y_range.map_or(0.0, |r| r.2),
-            };
-            // As `ore_vein` tests it: a NaN density passes.
-            if density.is_nan() || density > 0.0 {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Whether `y` is a row of the expected volume (where [`Self::ore_may_place`] reads the
-    /// prefilled densities).
-    pub(super) fn in_expected_rows(&self, y: i32) -> bool {
-        (0..self.expected_volume.size_y).contains(&y.wrapping_sub(self.expected_volume.min_y))
-    }
-
-    /// Whether no ore vein may place a block in the expected rows of the current column:
-    /// [`Self::ore_may_place`] is false there for every vein.
-    pub(super) fn column_ore_free(&self) -> bool {
-        if self.column.is_none() {
-            return false;
-        }
-        let mut veins = self.ore_present;
-        while veins != 0 {
-            let vein = veins.trailing_zeros() as usize;
-            veins &= veins - 1;
-            let buffers = &self.ore_densities[vein];
-            if buffers.absent {
-                continue;
-            }
-            let outside = self.system.ore_vein_fns[vein].y_range.map_or(0.0, |r| r.2);
-            #[allow(
-                clippy::neg_cmp_op_on_partial_ord,
-                reason = "Java's negated comparison, which lets NaN through like Vanilla"
-            )]
-            let may_place = |density: f32| !(density <= 0.0);
-            if may_place(outside) {
-                return false;
-            }
-            if let (Some(volume), Some(values)) = (&buffers.volume, &buffers.values)
-                && let Some(start) = buffers.index(volume.min_y)
+        let buffers = &mut self.ore_densities[vein];
+        if !buffers.empty.contains(y) {
+            // Outside the prefilled rows the density is a constant that is not positive.
+            let mut to = self.expected_volume.min_y;
+            if let (Some(volume), Some(start), Some(values)) =
+                (&buffers.volume, buffers.column, &buffers.values)
+                && y >= volume.min_y
             {
-                let densities = &values[0][start..start + jcast::index(volume.size_y)];
-                if densities.iter().fold(false, |any, &d| any | may_place(d)) {
-                    return false;
+                let rows = jcast::index((y - volume.min_y + 1).min(volume.size_y));
+                #[allow(
+                    clippy::neg_cmp_op_on_partial_ord,
+                    reason = "Java's negated comparison, which lets NaN through like Vanilla"
+                )]
+                let positive = |density: &f32| !(*density <= 0.0);
+                if let Some(row) = values[0][start..start + rows].iter().rposition(positive) {
+                    to = volume.min_y + jcast::len(row) + 1;
                 }
             }
+            buffers.empty = Rows { from: y, to };
         }
-        true
+        let to = buffers.empty.to;
+        self.limit(to);
     }
 
     /// `resolveAnchorY(anchor)`.

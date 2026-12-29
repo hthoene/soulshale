@@ -52,6 +52,14 @@ pub struct Run {
     pub top: i32,
 }
 
+impl Run {
+    /// Whether it is of solid blocks and holds the block at `y`.
+    #[inline]
+    pub fn is_solid_at(&self, y: i32) -> bool {
+        self.kind == BlockKind::Solid && (self.bottom..=self.top).contains(&y)
+    }
+}
+
 /// The columns of a chunk after its noise step. Columns are indexed `x + z * 16` (local), rows
 /// from the chunk's lowest block up; row `r` is bit `r % 64` of word `r / 64` of its column. A
 /// row that is neither solid nor fluid is air.
