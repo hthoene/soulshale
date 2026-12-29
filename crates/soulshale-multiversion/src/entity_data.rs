@@ -17,6 +17,8 @@ pub(crate) struct Tables<'a> {
     pub particle_type: &'static Remap,
     /// Particle type names of the newer version, by id (to find the option codec).
     pub particle_names: &'static [&'static str],
+    /// Whether the newer version has the options of the bubble column's particles (26.4).
+    pub bubble_options: bool,
     /// Data component type ids of the newer version used to parse shared codecs.
     pub profile_component: u16,
     pub painting_component: u16,
@@ -321,6 +323,8 @@ fn particle_options(
         "shriek" => {
             io::varint(r, out)?;
         }
+        // Both got a float (radius, chance to pop) in 26.4.
+        "current_down" | "bubble_column_up" if t.bubble_options => r.skip(4)?,
         _ => {}
     }
     Ok(())

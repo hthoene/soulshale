@@ -164,6 +164,28 @@ fn scale(tag: &Tag) -> Result<f32, OptionsError> {
     }
 }
 
+/// `ExtraCodecs.NON_NEGATIVE_FLOAT`.
+fn non_negative(tag: &Tag) -> Result<f32, OptionsError> {
+    let v = float(tag)?;
+    if (0.0..=f32::MAX).contains(&v) {
+        Ok(v)
+    } else {
+        Err(invalid(format!("Value must be non-negative: {v:?}")))
+    }
+}
+
+/// `ExtraCodecs.floatRange(0, 1)`.
+fn unit(tag: &Tag) -> Result<f32, OptionsError> {
+    let v = float(tag)?;
+    if (0.0..=1.0).contains(&v) {
+        Ok(v)
+    } else {
+        Err(invalid(format!(
+            "Value must be within range [0.0;1.0]: {v:?}"
+        )))
+    }
+}
+
 /// `BlockParticleOption.BLOCK_STATE_CODEC`: a state compound or a block id.
 fn block_state(tag: &Tag) -> Result<u16, OptionsError> {
     let unknown = |name: &str| {
@@ -366,6 +388,11 @@ pub fn from_options(id: &str, given: Option<&Compound>) -> Result<Particle, Opti
         }
         "sculk_charge" => float(o.get("roll")?)?.encode(&mut out),
         "shriek" => write_varint(&mut out, int(o.get("delay")?)?),
+        "current_down" => non_negative(o.get("radius")?)?.encode(&mut out),
+        "bubble_column_up" => {
+            let chance = o.map.get("pop_chance").map_or(Ok(0.0), unit)?;
+            chance.encode(&mut out);
+        }
         "trail" => {
             for v in numbers(o.get("target")?, 3)? {
                 v.encode(&mut out);
@@ -439,6 +466,14 @@ fn options_to_nbt(
         }
         "sculk_charge" => c.insert("roll", f32::decode(r)?),
         "shriek" => c.insert("delay", r.varint()?),
+        "current_down" => c.insert("radius", f32::decode(r)?),
+        "bubble_column_up" => {
+            // The default is left out.
+            let chance = f32::decode(r)?;
+            if chance != 0.0 {
+                c.insert("pop_chance", chance);
+            }
+        }
         "trail" => {
             let target = [f64::decode(r)?, f64::decode(r)?, f64::decode(r)?];
             c.insert("target", List(target.map(Tag::Double).to_vec()));
@@ -540,6 +575,8 @@ mod tests {
             ),
             ("sculk_charge", "roll:0.5f"),
             ("shriek", "delay:300"),
+            ("current_down", "radius:0.5f"),
+            ("bubble_column_up", "pop_chance:0.25f"),
             ("trail", "target:[1.5d,-2.0d,3.0d],color:255,duration:300"),
             (
                 "vibration",
@@ -582,6 +619,9 @@ mod tests {
             "{type:3}",
             "{type:'nope'}",
             "{type:'dust'}",
+            "{type:'current_down'}",
+            "{type:'current_down',radius:-1f}",
+            "{type:'bubble_column_up',pop_chance:2f}",
             "{type:'block',block_state:'nope'}",
             "{type:'item',item:'air'}",
             "{type:'item',item:{id:'diamond',components:{nope:1}}}",

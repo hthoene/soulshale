@@ -240,6 +240,7 @@ fn tables(maps: &dyn Maps) -> Tables<'_> {
         block_state: g::BLOCK_STATE.to_old,
         particle_type: &g::PARTICLE_TYPE,
         particle_names: g::NEW_PARTICLE_TYPES,
+        bubble_options: false,
         profile_component: new_component("minecraft:profile"),
         painting_component: new_component("minecraft:painting/variant"),
     }
