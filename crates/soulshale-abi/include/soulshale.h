@@ -18315,7 +18315,7 @@ struct SoulEntities {
 /* Tier: common. */
 #define SOUL_AI_NAME "soulshale.ai"
 #define SOUL_AI_MAJOR 1
-#define SOUL_AI_MINOR 3
+#define SOUL_AI_MINOR 4
 struct SoulAi {
     uint32_t size;
     uint16_t major;
@@ -18331,11 +18331,15 @@ struct SoulAi {
     /**
      * Lets the mob walk to a position with a speed modifier (1 normal) by its own path
      * finding; a speed of 0 or less stops it. `status::NOT_FOUND` when no path is found.
+     * Since 1.4 the mob ticks fully beyond the activation range too
+     * (`performance.activation-range`) until the path ends, the mob is stuck, or it starts
+     * another path itself; not for the paths of Java plugins, as on Paper.
      */
     SoulStatus (*navigate)(SoulContext *ctx, SoulUuid mob, SoulVec3 to, double speed);
     /**
      * Makes the mob walk straight towards a point at a speed modifier, for one AI tick,
-     * without path finding; a plugin that finds its own paths calls it every tick.
+     * without path finding; a plugin that finds its own paths calls it every tick. Since 1.4
+     * that tick is a full one beyond the activation range too, as with `navigate`.
      */
     SoulStatus (*move_to)(SoulContext *ctx, SoulUuid mob, SoulVec3 to, double speed);
     /**
@@ -18356,7 +18360,13 @@ struct SoulAi {
     SoulStatus (*remove_goal)(SoulContext *ctx, SoulUuid mob, uint64_t goal);
     /**
      * Removes the mob's Vanilla goals (`goal_clear` bits); a running one stops with its
-     * next AI tick, `goals` leaves them out from now on.
+     * next AI tick, `goals` leaves them out from now on. `GOALS` and `TARGETS` do not reach the
+     * brain of a brain mob (villagers, piglins, sniffers, goats, ...), which goes on beside the
+     * plugin: since 1.4 `BRAIN` switches its behaviours off. They stop at once (a path they
+     * walk ends, a sleeping or sitting mob stands up, its target is forgotten), so call it
+     * before `navigate` and `set_target`; memories, sensors, navigation, physics and saving go
+     * on. All of this lasts until the mob is unloaded, changes worlds or turns into
+     * another one: a loaded mob has its Vanilla goals and brain again.
      */
     SoulStatus (*clear_goals)(SoulContext *ctx, SoulUuid mob, uint32_t which);
     /**
@@ -18442,6 +18452,11 @@ struct SoulAi {
      * its priority. `status::NOT_FOUND` when the mob does not know the number.
      */
     SoulStatus (*add_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number, int32_t priority);
+    /**
+     * Since 1.4. Switches the behaviours of the mob's brain on again after `clear_goals` with
+     * `goal_clear::BRAIN`; nothing happens when they are on or the mob has no brain.
+     */
+    SoulStatus (*restore_brain)(SoulContext *ctx, SoulUuid mob);
 };
 
 /**
@@ -24137,6 +24152,7 @@ struct SoulInterop {
  */
 #define SOUL_GOAL_CLEAR_GOALS 1u
 #define SOUL_GOAL_CLEAR_TARGETS 2u
+#define SOUL_GOAL_CLEAR_BRAIN 4u
 
 /**
  * Since 1.1. How a mob's navigation finds its paths (`nav_flags`), as Paper's

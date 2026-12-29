@@ -1654,9 +1654,37 @@ server's own generator is trimmed like any other. Up to 0.1.0-beta.39 such world
 
 Mobs follow goals: `ctx.entity(mob).add_goal(Goal::new(priority, flags, can_use, tick))` adds
 one that reads the mob's state each tick and answers with actions (move, look, jump, target).
-`set_target`, `navigate`, `move_to`, `attack` and `clear_goals` steer a mob directly;
+`set_target`, `navigate`, `move_to`, `attack` and `clear_goals` steer a mob directly.
 A goal that has to ask the API implements `MobGoal`: its functions get a context that reads the
 world and steers the mob (`add_context_goal(ContextGoal::new(key, priority, flags, goal))`).
+
+**Take a mob over completely** (since `soulshale.ai` 1.4):
+
+```rust
+use soulshale_plugin::abi::ai::goal_clear::{BRAIN, GOALS, TARGETS};
+
+let mob = ctx.entity(mob);
+mob.clear_goals(GOALS | TARGETS | BRAIN)?;
+mob.navigate(there, 1.0)?;
+```
+
+- **Goals and brains.** Some mobs follow goals, others have a brain: villagers, piglins, hoglins,
+  sniffers, goats, axolotls, frogs, camels, allays, wardens and more. `GOALS` and `TARGETS` do not reach a
+  brain, `BRAIN` switches it off. A mob without a brain ignores `BRAIN`, so the line above works for
+  every mob with AI. Older servers refuse `BRAIN` with `INVALID_ARGUMENT`.
+- **The order matters.** `BRAIN` stops at once what the mob does: its path ends, it stands up or wakes up
+  and forgets its target. Call `navigate` and `set_target` after it.
+- **What goes on:** movement and physics, ageing, taking damage, trading, and saving.
+- **Back again:** `restore_brain()` for the brain, `raw::ai::add_vanilla_goal` for single goals.
+- **How long it lasts:** until the mob is unloaded, changes worlds or turns into another mob. Nothing of it is
+  saved: after a restart, or when its chunk loads again, the mob has its goals and its brain back. Clear
+  them again when the entity is loaded.
+
+**Far from players** the server lets mobs tick less often (`performance.activation-range`). Since
+`soulshale.ai` 1.4 a mob on a path of `navigate` ticks every time, until the path ends or the mob is
+stuck; each `move_to` gives it one full tick. A path is only as long as the mob's pathfinding
+reaches: call `navigate` again for the next part. The chunks on the way have to be loaded and ticking.
+This does not apply to the paths of Java plugins, as on Paper.
 
 `ctx.world(world).spawn_npc(&Npc::player("Guard").ai(true), pos, yaw, pitch)` spawns an NPC that
 clients see as a player (with a `skin`), `Npc::mob(kind)` one of another type. See the example

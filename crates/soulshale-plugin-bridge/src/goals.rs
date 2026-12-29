@@ -12,9 +12,10 @@ use soulshale_abi::{self as abi, status};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{GoalAction, GoalMob, HookWorld, PluginGoal as GamePluginGoal};
-use soulshale_game::mob::{Family, Kind, Tick, plugin_goals as plugin};
+use soulshale_game::mob::{Family, Kind, MobData, Tick, brain_switch, plugin_goals as plugin};
 use soulshale_game::survival::Difficulty;
 use soulshale_plugin_host::PluginGoal;
+use soulshale_plugin_host::api::calling_java_layer;
 use soulshale_world::entity::EntityId;
 
 use super::player_props::{any_entity, position};
@@ -80,6 +81,26 @@ pub(super) fn set_mob_target(
     if changed { Ok(()) } else { Err(status::ERROR) }
 }
 
+/// `navigation.moveTo` for the calling plugin. A mob on the path of a native or WebAssembly plugin
+/// is never inactive (`performance.activation-range`); on Paper a Java plugin's path does not
+/// change that.
+fn path_to(t: &mut Tick<'_, '_>, pos: Vec3, speed: f64) -> bool {
+    if calling_java_layer() {
+        soulshale_game::mob::move_to_pos(t, pos, speed)
+    } else {
+        soulshale_game::mob::steer_to_pos(t, pos, speed)
+    }
+}
+
+/// The move control's wanted position for the calling plugin, as [`path_to`].
+pub(super) fn step_to(m: &mut MobData, pos: Vec3, speed: f64) {
+    if calling_java_layer() {
+        m.move_ctl.set_wanted_position(pos, speed);
+    } else {
+        m.move_ctl.steer_to(pos, speed);
+    }
+}
+
 /// `PathNavigation.moveTo(x, y, z, speed)` of the mob's own navigation; a speed of 0 or less
 /// stops it (`navigation.stop()`). `NOT_FOUND` when it finds no path.
 pub(super) fn navigate(w: &mut PluginWorld<'_>, mob: u128, to: [f64; 3], speed: f64) -> Result<()> {
@@ -103,7 +124,7 @@ pub(super) fn navigate(w: &mut PluginWorld<'_>, mob: u128, to: [f64; 3], speed: 
             cx,
             id,
         };
-        t.exists() && soulshale_game::mob::move_to_pos(&mut t, pos, speed)
+        t.exists() && path_to(&mut t, pos, speed)
     });
     if found {
         Ok(())
@@ -359,8 +380,8 @@ pub(super) fn remove_goal(w: &mut PluginWorld<'_>, mob: u128, goal: u64) -> Resu
     })
 }
 
-/// `GoalSelector.removeAllGoals` of the mob's Vanilla goals (`goal_clear` bits). `UNSUPPORTED`
-/// for a mob without a goal selector.
+/// `GoalSelector.removeAllGoals` of the mob's Vanilla goals and the behaviours of its brain
+/// (`goal_clear` bits). `UNSUPPORTED` for a mob without a goal selector.
 pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Result<()> {
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
@@ -368,11 +389,25 @@ pub(super) fn clear_goals(w: &mut PluginWorld<'_>, mob: u128, which: u32) -> Res
     if !runs_goals(m.kind) {
         return Err(status::UNSUPPORTED);
     }
-    if plugin::clear_vanilla(entities, id, which) {
-        Ok(())
-    } else {
-        Err(status::NOT_FOUND)
+    if !plugin::clear_vanilla(entities, id, which) {
+        return Err(status::NOT_FOUND);
     }
+    if which & abi::ai::goal_clear::BRAIN == 0 {
+        return Ok(());
+    }
+    with_mob(w, mob, |t| {
+        brain_switch::switch_off(t);
+        Ok(())
+    })
+}
+
+/// Switches the behaviours of the mob's brain on again.
+pub(super) fn restore_brain(w: &mut PluginWorld<'_>, mob: u128) -> Result<()> {
+    let entities = w.0.entities_mut();
+    let id = mob_id(entities, mob)?;
+    let m = entities.mob_mut(id).ok_or(status::NOT_FOUND)?;
+    brain_switch::switch_on(m);
+    Ok(())
 }
 
 /// `MobGoals.removeGoal(mob, key)` of the mob's Vanilla goals, or of the first with the key
@@ -565,7 +600,7 @@ pub(super) fn navigate_in_goal(
         if speed <= 0.0 {
             t.mob().nav.stop();
             Ok(())
-        } else if soulshale_game::mob::move_to_pos(t, pos, speed) {
+        } else if path_to(t, pos, speed) {
             Ok(())
         } else {
             Err(status::NOT_FOUND)
@@ -582,7 +617,7 @@ pub(super) fn move_in_goal(
 ) -> Result<()> {
     let pos: Vec3 = position(to)?;
     with_mob(w, mob, |t| {
-        t.mob().move_ctl.set_wanted_position(pos, speed);
+        step_to(t.mob(), pos, speed);
         Ok(())
     })
 }

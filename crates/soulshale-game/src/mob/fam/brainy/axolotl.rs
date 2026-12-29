@@ -377,7 +377,7 @@ pub fn hurt_filter(h: &mut crate::mob::fam::Hurt<'_, '_>, amount: f32) -> Option
     let health = m.health;
     let max = m.max_health();
     // The checks in Vanilla's order (each random roll only when reached).
-    if m.no_ai || m.random.next_int_bounded(3) != 0 {
+    if m.no_ai || m.brain_off || m.random.next_int_bounded(3) != 0 {
         return Some(amount);
     }
     let roll = m.random.next_int_bounded(3) as f32;

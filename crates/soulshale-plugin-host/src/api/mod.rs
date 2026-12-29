@@ -578,6 +578,14 @@ pub fn calling_plugin_number() -> Option<u32> {
     crate::context::calling_plugin()
 }
 
+/// Whether the caller of [`calling_plugin_id`] is the Java layer or a plugin it runs, for what
+/// must be as on Paper.
+pub fn calling_java_layer() -> bool {
+    calling_plugin_number()
+        .and_then(crate::Inner::resolve_stopped)
+        .is_some_and(|(_, plugin)| plugin.native_id() == crate::commands::names::PAPER_LAYER)
+}
+
 /// Whether the plugin `caller` may use a handle that `owner` holds: its own ones, and between a
 /// hosting plugin and its child also each other's, as a child's lifecycle runs in the context of its
 /// hosting plugin, which keeps the handles of its children apart. `None` is the server.

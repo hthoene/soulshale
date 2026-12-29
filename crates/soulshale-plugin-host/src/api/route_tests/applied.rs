@@ -98,3 +98,25 @@ fn a_queued_write_keeps_its_plugin_and_its_build() {
         [of("other", false, true), of("gate", true, false)]
     );
 }
+
+/// Only the Java layer's own calls are to be as on Paper, no other plugin's.
+#[test]
+fn a_write_knows_whether_the_java_layer_makes_it() {
+    let (host, plugin, _server) = host();
+    let java = plugin_named(&host, "openbukkit", None);
+    let by = |plugin: &Plugin| {
+        let mut home = Home(Cell::new(0));
+        let mut ctx = CallCtx::new(Some(&mut home), plugin);
+        let raw = ctx.as_raw();
+        let java = Cell::new(None);
+        let answer = api::write(raw, player_in(OTHER.index), |_| {
+            java.set(Some(api::calling_java_layer()));
+            Ok(())
+        });
+        assert!(answer.is_ok());
+        java.get()
+    };
+    assert_eq!(by(&java), Some(true));
+    assert_eq!(by(&plugin), Some(false));
+    assert!(!api::calling_java_layer());
+}

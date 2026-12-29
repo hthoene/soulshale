@@ -63,6 +63,7 @@ use crate::state::damage::DamageKind;
 use crate::survival::blocks::FluidContact;
 
 pub use fam::Family;
+pub use fam::brain_switch;
 pub use fam::undead::cubes::Archetypes as SulfurArchetypes;
 pub use fam::undead::zombies::{
     cure_effects, cure_time, is_zombie, loaded_cure_effects, start_curing, stop_curing,
@@ -185,7 +186,7 @@ pub use missile::{
     tick as missile_tick,
 };
 pub use movement::{MoveGoal, RemoveSounds};
-pub use nav::{create_path_to, move_to_pos};
+pub use nav::{create_path_to, move_to_pos, steer_to_pos};
 pub use nbt::{
     apply_arrow, apply_boat, apply_minecart, apply_mob, apply_orb, component_tag, load_mob,
     tag_component, uuid_of,
@@ -468,6 +469,7 @@ impl MobData {
             restrict_center: BlockPos::new(0, 0, 0),
             restrict_radius: -1,
             brain: None,
+            brain_off: false,
             ext: fam::classic::new_ext(kind).unwrap_or_default(),
             can_break_doors: false,
             anger_end: -1,
@@ -497,9 +499,7 @@ impl MobData {
                 let egg_time = mob.random.next_int_bounded(6000) + 6000;
                 fam::classic::chicken_mut(&mut mob).egg_time = egg_time;
             }
-            Kind::Rabbit => {
-                let _ = mob.random.next_int_bounded(40);
-            }
+            Kind::Rabbit => _ = mob.random.next_int_bounded(40),
             // `Guardian`: `clientSideTailAnimation = random.nextFloat()`.
             Kind::Guardian | Kind::ElderGuardian => {
                 let _ = mob.random.next_float();

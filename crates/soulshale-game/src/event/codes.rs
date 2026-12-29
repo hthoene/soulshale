@@ -86,6 +86,8 @@ codes! {
         GOALS = 1,
         /// The target selector's goals.
         TARGETS = 2,
+        /// The behaviours of the brain.
+        BRAIN = 4,
     }
 
     /// What a plugin goal controls (`GoalSpec::flags`), Vanilla's `Goal.Flag`.

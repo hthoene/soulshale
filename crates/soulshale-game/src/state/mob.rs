@@ -194,6 +194,9 @@ pub struct MobData {
     pub restrict_radius: i32,
     /// The brain of brain AI mobs (`Brain`), `None` for goal AI mobs.
     pub brain: Option<Box<brain::Brain>>,
+    /// A plugin switched the behaviours of the brain off ([`crate::mob::fam::brain_switch`]).
+    /// Not saved, like the goals a plugin removes.
+    pub brain_off: bool,
     /// The state of a family kind.
     pub ext: fam::Ext,
     /// `Zombie.canBreakDoors` (and the other door breakers).
