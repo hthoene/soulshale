@@ -368,6 +368,8 @@ pub(super) struct ChunkSystem {
     /// Light steps do not wait for the features around them ([`ChunkSystem::light_waits_for`]):
     /// some may never come, as a stored chunk was refused or the generator failed.
     lights_at_once: bool,
+    /// Whether a player was in the world at the last [`ChunkSystem::note_players`].
+    had_players: bool,
     /// Whether a step a waiting tick may need was given up since it was last asked
     /// ([`soulshale_chunk::slots::give_up_step`]).
     pub(super) given_up: bool,
@@ -468,6 +470,7 @@ impl ChunkSystem {
             pregen_next: FxHashSet::default(),
             pregen_waits: FxHashSet::default(),
             lights_at_once: false,
+            had_players: false,
             given_up: false,
             given_up_once: FxHashSet::default(),
             waiters: FxHashMap::default(),
