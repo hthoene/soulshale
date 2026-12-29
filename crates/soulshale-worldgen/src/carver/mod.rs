@@ -161,7 +161,7 @@ trait Cuts {
     ) -> bool;
 
     /// The number of cuts so far (where a tunnel starts or ends its own steps).
-    fn mark(&self) -> usize {
+    fn mark(&mut self) -> usize {
         0
     }
 
@@ -215,11 +215,20 @@ struct Cut {
     z: f64,
     horizontal: f64,
     vertical: f64,
-    /// The reach test before it (tunnel steps): step, steps, thickness.
-    reach: Option<(i32, i32, f32)>,
-    /// Index past the last cut of its tunnel and the tunnel's branches: where a chunk the
-    /// tunnel cannot reach goes on.
-    tunnel_end: u32,
+    /// Its step in the tunnel.
+    step: i32,
+    /// Index of its [`Bore`].
+    bore: u32,
+}
+
+/// What the steps of a tunnel have in common; a room is a tunnel of its own.
+#[derive(Clone, Copy, Debug)]
+struct Bore {
+    /// The rest of the reach test before each step: steps, thickness. `None` for a room.
+    reach: Option<(i32, f32)>,
+    /// Index past the last cut of the tunnel and its branches: where a chunk the tunnel
+    /// cannot reach goes on.
+    end: u32,
     /// `Some(floor_level)` for caves; otherwise the canyon's width factors (`widths[index]`).
     floor_level: Option<f64>,
     widths: u32,
@@ -231,51 +240,72 @@ struct Cut {
 #[derive(Debug, Default)]
 pub struct CarverPlan {
     cuts: Vec<Cut>,
+    bores: Vec<Bore>,
     widths: Vec<Vec<f32>>,
     min_gen_y: i32,
+    /// The number of cuts when the last tunnel started ([`Cuts::mark`]).
+    tunnel_start: usize,
 }
 
 impl CarverPlan {
+    /// The bore of a tunnel or room that starts with the next cut.
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+        reason = "a plan holds far fewer than 2^32 cuts and canyons"
     )]
-    fn push(&mut self, cut: Cut, skip: Skip<'_>) {
-        let mut cut = cut;
+    fn open(&mut self, reach: Option<(i32, f32)>, skip: Skip<'_>) {
+        let mut bore = Bore {
+            reach,
+            end: self.cuts.len() as u32 + 1,
+            floor_level: None,
+            widths: 0,
+        };
         match skip {
-            Skip::Cave { floor_level } => cut.floor_level = Some(floor_level),
+            Skip::Cave { floor_level } => bore.floor_level = Some(floor_level),
             Skip::Canyon {
                 width_factor_per_height,
                 min_gen_y,
             } => {
-                let known = self
-                    .widths
-                    .last()
-                    .is_some_and(|last| last.as_slice() == width_factor_per_height);
-                if !known {
-                    self.widths.push(width_factor_per_height.to_vec());
-                }
-                cut.widths = self.widths.len() as u32 - 1;
+                bore.widths = self.widths.len() as u32;
+                self.widths.push(width_factor_per_height.to_vec());
                 self.min_gen_y = min_gen_y;
             }
         }
-        self.cuts.push(cut);
+        self.bores.push(bore);
+    }
+
+    /// Adds a cut of the bore opened last.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a plan holds far fewer than 2^32 tunnels"
+    )]
+    fn push(&mut self, step: i32, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64) {
+        self.cuts.push(Cut {
+            x,
+            y,
+            z,
+            horizontal,
+            vertical,
+            step,
+            bore: self.bores.len() as u32 - 1,
+        });
     }
 
     /// Carves the plan into the mask of `chunk`, as the carvers would.
     fn apply(&self, chunk: ChunkPos, output: &mut CarvingMask) {
         let mut index = 0;
         while let Some(cut) = self.cuts.get(index) {
-            if let Some((step, steps, thickness)) = cut.reach
-                && !can_reach(chunk, cut.x, cut.z, step, steps, thickness)
+            let bore = &self.bores[cut.bore as usize];
+            if let Some((steps, thickness)) = bore.reach
+                && !can_reach(chunk, cut.x, cut.z, cut.step, steps, thickness)
             {
-                index = cut.tunnel_end as usize;
+                index = bore.end as usize;
                 continue;
             }
-            let skip = match cut.floor_level {
+            let skip = match bore.floor_level {
                 Some(floor_level) => Skip::Cave { floor_level },
                 None => Skip::Canyon {
-                    width_factor_per_height: &self.widths[cut.widths as usize],
+                    width_factor_per_height: &self.widths[bore.widths as usize],
                     min_gen_y: self.min_gen_y,
                 },
             };
@@ -295,31 +325,14 @@ impl CarverPlan {
 }
 
 impl Cuts for CarverPlan {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
-    )]
     fn room(&mut self, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64, skip: Skip<'_>) {
-        let tunnel_end = self.cuts.len() as u32 + 1;
-        self.push(
-            Cut {
-                x,
-                y,
-                z,
-                horizontal,
-                vertical,
-                reach: None,
-                tunnel_end,
-                floor_level: None,
-                widths: 0,
-            },
-            skip,
-        );
+        self.open(None, skip);
+        self.push(0, x, y, z, horizontal, vertical);
     }
 
     fn step(
         &mut self,
-        reach: (i32, i32, f32),
+        (step, steps, thickness): (i32, i32, f32),
         x: f64,
         y: f64,
         z: f64,
@@ -327,35 +340,26 @@ impl Cuts for CarverPlan {
         vertical: f64,
         skip: Skip<'_>,
     ) -> bool {
-        self.push(
-            Cut {
-                x,
-                y,
-                z,
-                horizontal,
-                vertical,
-                reach: Some(reach),
-                tunnel_end: 0,
-                floor_level: None,
-                widths: 0,
-            },
-            skip,
-        );
+        if self.cuts.len() == self.tunnel_start {
+            self.open(Some((steps, thickness)), skip);
+        }
+        self.push(step, x, y, z, horizontal, vertical);
         true
     }
 
-    fn mark(&self) -> usize {
-        self.cuts.len()
+    fn mark(&mut self) -> usize {
+        self.tunnel_start = self.cuts.len();
+        self.tunnel_start
     }
 
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+        reason = "a plan holds far fewer than 2^32 cuts"
     )]
     fn close(&mut self, start: usize, own_end: usize) {
-        let end = self.cuts.len() as u32;
-        for cut in &mut self.cuts[start..own_end] {
-            cut.tunnel_end = end;
+        if start < own_end {
+            let bore = self.cuts[start].bore as usize;
+            self.bores[bore].end = self.cuts.len() as u32;
         }
     }
 }
@@ -371,19 +375,44 @@ pub struct CarverPlans {
 }
 
 /// The plans by packed source position, per carver list (the list comes from a biome lookup
-/// that may differ between target chunks in rare ties), and how many cuts they hold.
+/// that may differ between target chunks in rare ties), in two generations: a plan is made or
+/// used in the young one, which becomes the old one once it is full, and the old one goes. So
+/// the plans several workers use stay, however far apart they carve.
 #[derive(Debug, Default)]
 pub(crate) struct PlanCache {
-    sources: FxHashMap<i64, Vec<PlanEntry>>,
+    young: FxHashMap<i64, Vec<PlanEntry>>,
+    old: FxHashMap<i64, Vec<PlanEntry>>,
+    /// The cuts of the young generation.
     cuts: usize,
 }
 
-impl CarverPlans {
-    /// Most cuts kept (about 5 MiB); beyond, only the sources near the chunk being carved stay.
+impl PlanCache {
+    /// Most cuts of a generation (about 3 MiB).
     const MAX_CUTS: usize = 1 << 16;
-    /// Chunks (on each axis) from the chunk being carved within which sources stay.
-    const KEEP_RANGE: i32 = SOURCE_RANGE + 4;
 
+    /// The entry of the source `key` with `carvers`.
+    fn get(&mut self, key: i64, carvers: &[CarverId]) -> Option<&PlanEntry> {
+        if !self.young.contains_key(&key) {
+            for (ids, plan) in self.old.remove(&key)? {
+                self.put(key, ids, plan);
+            }
+        }
+        let entries = self.young.get(&key)?;
+        entries.iter().find(|(ids, _)| **ids == *carvers)
+    }
+
+    fn put(&mut self, key: i64, carvers: Box<[CarverId]>, plan: Option<Arc<CarverPlan>>) {
+        let cuts = plan.as_ref().map_or(0, |plan| plan.cuts.len());
+        if self.cuts + cuts > Self::MAX_CUTS {
+            self.old = std::mem::take(&mut self.young);
+            self.cuts = 0;
+        }
+        self.cuts += cuts;
+        self.young.entry(key).or_default().push((carvers, plan));
+    }
+}
+
+impl CarverPlans {
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, PlanCache> {
         self.plans.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -400,9 +429,8 @@ impl CarverPlans {
         *self.lock() = PlanCache::default();
     }
 
-    /// The plan of `source` with `carvers` for carving `chunk`; `None` if it depends on more
-    /// than the source (a carver drew a Gaussian, whose cache `WorldgenRandom` keeps across
-    /// sources).
+    /// The plan of `source` with `carvers`; `None` if it depends on more than the source (a
+    /// carver drew a Gaussian, whose cache `WorldgenRandom` keeps across sources).
     #[allow(
         clippy::cast_possible_wrap,
         reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
@@ -413,13 +441,11 @@ impl CarverPlans {
         carvers: &[CarverId],
         seed: i64,
         source: ChunkPos,
-        chunk: ChunkPos,
         context: &WorldGenerationContext,
     ) -> Option<Arc<CarverPlan>> {
         let key = source.as_long();
-        if let Some(cache) = lock_briefly(&self.plans)
-            && let Some(entries) = cache.sources.get(&key)
-            && let Some((_, plan)) = entries.iter().find(|(ids, _)| **ids == *carvers)
+        if let Some(mut cache) = lock_briefly(&self.plans)
+            && let Some((_, plan)) = cache.get(key, carvers)
         {
             return plan.clone();
         }
@@ -434,35 +460,10 @@ impl CarverPlans {
             }
         }
         plan.cuts.shrink_to_fit();
-        let cuts = plan.cuts.len();
         let plan = (!random.drew_gaussian).then(|| Arc::new(plan));
-        let Some(mut cache) = lock_briefly(&self.plans) else {
-            return plan;
-        };
-        if cache.cuts + cuts > Self::MAX_CUTS {
-            let near = |key: &i64| {
-                let pos = ChunkPos::from_long(*key);
-                (pos.x - chunk.x).abs() <= Self::KEEP_RANGE
-                    && (pos.z - chunk.z).abs() <= Self::KEEP_RANGE
-            };
-            cache.sources.retain(|key, _| near(key));
-            cache.cuts = cache
-                .sources
-                .values()
-                .flatten()
-                .map(|(_, plan)| plan.as_ref().map_or(0, |plan| plan.cuts.len()))
-                .sum();
-            if cache.cuts + cuts > Self::MAX_CUTS {
-                cache.sources.clear();
-                cache.cuts = 0;
-            }
+        if let Some(mut cache) = lock_briefly(&self.plans) {
+            cache.put(key, carvers.into(), plan.clone());
         }
-        cache.cuts += cuts;
-        cache
-            .sources
-            .entry(key)
-            .or_default()
-            .push((carvers.into(), plan.clone()));
         plan
     }
 }
@@ -695,35 +696,31 @@ pub fn carve_chunk<'a>(
             context,
         );
     };
-    let side = (2 * SOURCE_RANGE + 1) as usize;
-    let mut sources = Vec::with_capacity(side * side);
-    for dx in -SOURCE_RANGE..=SOURCE_RANGE {
-        for dz in -SOURCE_RANGE..=SOURCE_RANGE {
-            let source = ChunkPos::new(chunk.x + dx, chunk.z + dz);
-            match plans.get(
-                registry,
-                biome_carvers(source),
-                seed,
-                source,
-                chunk,
-                context,
-            ) {
-                Some(plan) => sources.push(plan),
-                // A source whose plan depends on the carvers before it: the whole chunk the way
-                // Vanilla carves it.
-                None => {
-                    return carve_unplanned(
-                        registry,
-                        &plans.rules,
-                        biome_carvers,
-                        seed,
-                        chunk,
-                        context,
-                    );
-                }
-            }
-        }
-    }
+    let around = (-SOURCE_RANGE..=SOURCE_RANGE)
+        .flat_map(|dx| (-SOURCE_RANGE..=SOURCE_RANGE).map(move |dz| (dx, dz)))
+        .map(|(dx, dz)| ChunkPos::new(chunk.x + dx, chunk.z + dz));
+    // Those known already with a single lock: the workers share it.
+    let known: Vec<_> = match lock_briefly(&plans.plans) {
+        Some(mut cache) => around
+            .clone()
+            .map(|source| {
+                let entry = cache.get(source.as_long(), biome_carvers(source));
+                entry.map(|(_, plan)| plan.clone())
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut known = known.into_iter();
+    let sources = around.map(|source| {
+        let plan = known.next().flatten();
+        plan.unwrap_or_else(|| plans.get(registry, biome_carvers(source), seed, source, context))
+    });
+    let Some(sources) = sources.collect::<Option<Vec<_>>>() else {
+        // A source whose plan depends on the carvers before it: the whole chunk the way
+        // Vanilla carves it.
+        let rules = &plans.rules;
+        return carve_unplanned(registry, rules, biome_carvers, seed, chunk, context);
+    };
     let mut mask = new_mask(context);
     for plan in &sources {
         plan.apply(chunk, &mut mask);
