@@ -196,7 +196,7 @@ impl Items<'_> {
     }
 
     /// An enchantment id: synchronised from 1.21 on, a static registry before.
-    fn enchantment(&self, id: i32) -> Option<i32> {
+    pub(crate) fn enchantment(&self, id: i32) -> Option<i32> {
         let (from, to) = (self.from(), self.to());
         if from >= V1_21 && to >= V1_21 {
             return self.dynamic("minecraft:enchantment", id);

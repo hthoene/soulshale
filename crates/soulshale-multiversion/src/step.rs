@@ -341,6 +341,8 @@ impl ClientboundStep for Clientbound {
                         | Cb::ChunkBatchStart
                         | Cb::ChunkBatchFinished
                         | Cb::ResourcePackPush
+                        | Cb::OpenScreen
+                        | Cb::ContainerSetData
                 ) | None
             )
     }

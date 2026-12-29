@@ -6,11 +6,12 @@ use super::{
 };
 use crate::Result;
 use crate::chunk;
-use crate::common;
+use crate::common::{self, OpenMenu};
 use crate::generated::Cb;
 use crate::io;
 use crate::legacy::{self, V1_20_2, V1_20_5};
 use crate::table::Remap;
+use soulshale_nbt::Tag;
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_str, write_varint, write_varlong};
 
@@ -242,10 +243,40 @@ impl Cx<'_, '_> {
                 io::varint(r, out)?;
                 self.items().stack(r, out)?;
             }
-            Cb::ContainerClose
-            | Cb::ContainerSetData
-            | Cb::HorseScreenOpen
-            | Cb::MountScreenOpen => {
+            Cb::HorseScreenOpen if self.at(V1_21) => {
+                self.container_id(r, out)?;
+                // The columns of the chest; before 1.21 all slots, with saddle and armor.
+                let columns = r.varint()?;
+                write_varint(out, columns.saturating_mul(3).saturating_add(2));
+                out.extend_from_slice(r.take_rest());
+            }
+            Cb::ContainerSetData => {
+                let open = self.regs.menu;
+                let container = r.clone().varint()?;
+                self.container_id(r, out)?;
+                let mut short = || match *r.take(2)? {
+                    [high, low] => Ok(i16::from_be_bytes([high, low])),
+                    _ => Err(Error::UnexpectedEnd),
+                };
+                let index = short()?;
+                let mut value = short()?;
+                match open.filter(|m| m.0 == container).map(|m| m.1) {
+                    // Whether the items fit together: no data value before 1.21.2.
+                    Some(OpenMenu::Smithing) => return Ok(Some(false)),
+                    // The enchantments shown as a hint, by id.
+                    Some(OpenMenu::Enchanting) if (4..=6).contains(&index) && value >= 0 => {
+                        value = self
+                            .items()
+                            .enchantment(i32::from(value))
+                            .and_then(|id| i16::try_from(id).ok())
+                            .unwrap_or(-1);
+                    }
+                    _ => {}
+                }
+                out.extend_from_slice(&index.to_be_bytes());
+                out.extend_from_slice(&value.to_be_bytes());
+            }
+            Cb::ContainerClose | Cb::HorseScreenOpen | Cb::MountScreenOpen => {
                 if kind == Cb::ContainerClose && self.at(V1_21_2) {
                     self.regs.cutter.container = None;
                 }
@@ -255,11 +286,17 @@ impl Cx<'_, '_> {
             Cb::OpenScreen => {
                 let container = io::varint(r, out)?;
                 let menu = r.varint()?;
+                let newest = to_newest("minecraft:menu", self.next(), menu);
+                let name = newest.and_then(|m| soulshale_data::registry::MENU.name(m));
+                self.regs.menu = match name {
+                    Some("minecraft:smithing") if self.at(V1_21_2) => Some(OpenMenu::Smithing),
+                    Some("minecraft:enchantment") => Some(OpenMenu::Enchanting),
+                    _ => None,
+                }
+                .map(|kind| (container, kind));
                 if self.at(V1_21_2) {
-                    let newest = to_newest("minecraft:menu", self.next(), menu);
-                    let cutter = newest.and_then(|m| soulshale_data::registry::MENU.name(m));
                     self.regs.cutter.container =
-                        (cutter == Some("minecraft:stonecutter")).then_some(container);
+                        (name == Some("minecraft:stonecutter")).then_some(container);
                     self.regs.cutter.input = None;
                 }
                 let Some(menu) = t.older("minecraft:menu", menu) else {
@@ -455,7 +492,7 @@ impl Cx<'_, '_> {
                     return Ok(Some(false));
                 };
                 write_varint(out, kind);
-                legacy::nbt(r, out, named)?;
+                self.block_entity_nbt(r, out, named)?;
             }
             Cb::UpdateTags => self.regs.update_tags(t, r, out)?,
             Cb::AwardStats => common::award_stats(t, r, out)?,
@@ -709,6 +746,39 @@ impl Cx<'_, '_> {
         Ok(())
     }
 
+    /// A block entity's update tag. Clients before 1.21.5 read the texts in it (the lines of a
+    /// sign, a custom name) as JSON.
+    fn block_entity_nbt(&self, r: &mut Reader<'_>, out: &mut Vec<u8>, named: bool) -> Result<()> {
+        if !self.at(V1_21_5) {
+            return legacy::nbt(r, out, named);
+        }
+        let Some(Tag::Compound(mut root)) = legacy::read_tag(r)? else {
+            out.push(0);
+            return Ok(());
+        };
+        let to_json = |text: &mut Tag| {
+            io::text_events_to_old(text);
+            *text = Tag::String(legacy::json_text(text));
+        };
+        for side in ["front_text", "back_text"] {
+            let Some(Tag::Compound(side)) = root.get_mut(side) else {
+                continue;
+            };
+            for lines in ["messages", "filtered_messages"] {
+                if let Some(Tag::List(lines)) = side.get_mut(lines) {
+                    lines.0.iter_mut().for_each(to_json);
+                }
+            }
+        }
+        for name in ["CustomName", "custom_name"] {
+            if let Some(text) = root.get_mut(name) {
+                to_json(text);
+            }
+        }
+        soulshale_nbt::write::write_network_compound(&root, out)?;
+        Ok(())
+    }
+
     /// The block entities of a chunk: packed xz, y, type, NBT. Those of types the older
     /// version lacks are left out; a bed block entity is added for each bed where the older
     /// version has them and the newer not (`sections`: the chunk's sections as written).
@@ -723,7 +793,7 @@ impl Cx<'_, '_> {
             io::bytes(r, &mut entries, 3)?;
             let kind = t.older("minecraft:block_entity_type", r.varint()?);
             write_varint(&mut entries, kind.unwrap_or(0));
-            legacy::nbt(r, &mut entries, named)?;
+            self.block_entity_nbt(r, &mut entries, named)?;
             if kind.is_some() {
                 count = count.saturating_add(1);
             } else {
