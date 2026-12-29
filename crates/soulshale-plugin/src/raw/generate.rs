@@ -322,7 +322,7 @@ conditions! {
     kept {
         ApiSpec AudioSpec ChangeSpec ChunkRequestSpec ClickCallbackSpec CommandSpec ContextGoalSpec
         DensityFunctionSpec EconomyPaymentsSpec EconomySpec GeneratorSpec GoalSpec GroupsListener
-        GroupsSpec HangReport HttpSpec JoinGate PackCheckSpec PacketSpec PermissionFn
+        GroupsSpec HangReport HttpSpec JoinGate LastSaveSpec PackCheckSpec PacketSpec PermissionFn
         PermissionWithLocationFn PlaceholderSpec PlayerDataSpec PopulatorSpec ProfileLookupSpec ProgramSender ProtectionAreaSpec
         ProtectionSpec RegistryModifierSpec ReplySpec StructureTransformer SubscribeSpec TaskSpec
         TransactionSpec TrimJobSpec

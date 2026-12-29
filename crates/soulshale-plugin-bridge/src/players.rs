@@ -653,19 +653,7 @@ impl PlayersGlobal for Services {
     }
 
     fn saved_data(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<Vec<u8>> {
-        let player = player.to_u128();
-        let root = self
-            .player_store
-            .load_nbt(player)
-            .map_err(|e| {
-                self.player_store.log_unreadable(player, &e);
-                Error::new(status::ERROR, "cannot read the player's data")
-            })?
-            .ok_or_else(|| Error::not_found("the player has no saved data"))?;
-        let mut out = Vec::new();
-        soulshale_nbt::write::write_named("", &root, &mut out)
-            .map_err(|_| Error::code(status::ERROR))?;
-        Ok(out)
+        super::saved_records::saved_data(self, player.to_u128())
     }
 
     fn data_on_disk(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<bool> {
@@ -772,20 +760,22 @@ impl PlayersGlobal for Services {
         })
     }
 
-    fn save_data(&self, _caller: &Caller<'_>, player: AbiUuid, mut nbt: &[u8]) -> Result<()> {
-        let root =
-            soulshale_nbt::read::read_named(&mut nbt, &mut soulshale_nbt::read::Budget::file())
-                .map(super::items::own_commands)
-                .map_err(|_| Error::invalid("the data is no NBT compound"))?;
-        let global = self.live()?;
-        let player = Uuid(player.to_u128());
-        if self.player_store.merge_offline(player.0, root, || {
-            global.parts().roster.players.contains(player)
-        }) {
-            Ok(())
-        } else {
-            Err(Error::new(status::WRONG_PHASE, "the player is online"))
-        }
+    fn save_data(&self, _caller: &Caller<'_>, player: AbiUuid, nbt: &[u8]) -> Result<()> {
+        super::saved_records::save_data(self, player.to_u128(), nbt)
+    }
+
+    fn saved_record(&self, _caller: &Caller<'_>, player: AbiUuid, record: u32) -> Result<Vec<u8>> {
+        super::saved_records::saved_record(self, player.to_u128(), record)
+    }
+
+    fn replace_record(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        record: u32,
+        data: &[u8],
+    ) -> Result<()> {
+        super::saved_records::replace_record(self, player.to_u128(), record, data)
     }
 
     fn send_block_changes(

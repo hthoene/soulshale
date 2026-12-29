@@ -48,6 +48,7 @@ mod hosted_lock;
 pub mod http;
 mod interop;
 mod join_gates;
+mod last_save;
 mod list;
 pub mod loader;
 pub mod lockcheck;
@@ -272,6 +273,8 @@ pub(crate) struct Plugin {
     pub(crate) enabled: AtomicBool,
     /// Its `disable` runs or ran since it was enabled ([`Self::call_for_area`]).
     pub(crate) disabling: AtomicBool,
+    /// Its `disable` ran to its end as the server stopped.
+    pub(crate) ended: AtomicBool,
     /// Why it does not run, when the host knows; for a crashed child whose handlers still run
     /// also while it is enabled.
     stopped: CheckedMutex<Option<String>>,
@@ -346,6 +349,7 @@ impl Plugin {
             serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
             disabling: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
             config: CheckedMutex::new("host.config", None),
@@ -628,6 +632,8 @@ pub(crate) struct Inner {
     managed: manager::Managed,
     /// What the running server does while a plugin's `disable` keeps its thread.
     stuck_disable: OnceLock<Box<dyn StuckDisable>>,
+    /// What plugins do after the last save of a stop.
+    last_save: CheckedMutex<last_save::Calls>,
     /// The plugins that asked for a service of another one (`find_service`): the calls into its
     /// table do not pass the host.
     service_users: CheckedMutex<Vec<switch::ServiceUser>>,
@@ -838,6 +844,7 @@ impl PluginHost {
             switches: switch::Switches::default(),
             managed: manager::Managed::default(),
             stuck_disable: OnceLock::new(),
+            last_save: CheckedMutex::new("host.last_save", last_save::Calls::default()),
             service_users: CheckedMutex::new("host.service_users", Vec::new()),
             required,
             channels: CheckedRwLock::new("host.channels", Vec::new()),
@@ -1096,6 +1103,7 @@ impl PluginHost {
             plugins.push(Arc::new(Plugin {
                 enabled: AtomicBool::new(!late),
                 disabling: AtomicBool::new(false),
+                ended: AtomicBool::new(false),
                 loading: AtomicBool::new(late),
                 ..Plugin::new(manifest.clone(), (local, abi_id), data_dir, sha256, info)
             }));

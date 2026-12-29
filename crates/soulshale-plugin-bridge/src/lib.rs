@@ -138,6 +138,7 @@ mod raids;
 mod recipes;
 pub mod region_readers;
 mod resources;
+mod saved_records;
 mod scheduler;
 mod scoreboard;
 mod server;

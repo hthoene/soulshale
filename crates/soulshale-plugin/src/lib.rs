@@ -89,6 +89,7 @@ pub mod event;
 mod feature;
 mod item;
 mod key;
+mod last_save;
 mod load;
 mod map_canvas;
 mod menu;

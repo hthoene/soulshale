@@ -61,6 +61,9 @@ version shows its section.
 - New for native and WebAssembly plugins: check data packs before you switch to them, create worlds of a
   repeating pattern, remove and restore chosen chunks in the background, repair light, look up profiles
   without waiting and stop players from being pushed.
+- Native plugins can move players safely between servers: `OfflinePlayer::replace_data` replaces the whole
+  saved data of an offline player, others do the same for statistics and advancements, and
+  `server::after_last_save` tells when a stopping server has saved everything.
 - WebAssembly plugins need the layer 0.1.7 for this. It comes with this version.
 - Command answers with translated text now reach the console, RCON and the control socket complete, for
   example `Steve has 100 coins.` instead of `Steve100`. Rebuild your plugin with SDK 2.3.0 to get this.

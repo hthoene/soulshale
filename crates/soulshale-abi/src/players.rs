@@ -492,7 +492,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 38), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 39), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -537,7 +537,8 @@ interface! {
         fn saved_data(plugin: PluginId, player: Uuid) -> Bytes [global];
         /// Changes the saved data of an offline player: the top-level keys of `nbt`
         /// (uncompressed, a named root compound in this version's format) replace those of the
-        /// file. [`status::WRONG_PHASE`] while the player is online or joining.
+        /// file, the others stay: `replace_record` (since 1.39) replaces all of it.
+        /// [`status::WRONG_PHASE`] while the player is online or joining.
         fn save_data(plugin: PluginId, player: Uuid, nbt: Bytes) [global];
         /// The player's movement state.
         fn state(ctx: Ctx, player: Uuid) -> PlayerState [read(player)];
@@ -919,6 +920,35 @@ interface! {
             flags: u32,
             spec: In<ProfileLookupSpec>,
         ) [global];
+        /// Since 1.39. A record of a player as it is saved: `record` is one of
+        /// [`player_record`](crate::slots::player_record). The data is what `saved_data` gives. The
+        /// statistics and the advancements are files of their own (`players/stats/<uuid>.json`,
+        /// `players/advancements/<uuid>.json`) and not part of the data: UTF-8 JSON as Vanilla
+        /// writes it, with its `DataVersion`. For an online player it is the last save; `records`
+        /// has the live state.
+        ///
+        /// [`status::NOT_FOUND`] when the player has no such record, [`status::ERROR`] when it is
+        /// there and cannot be read, [`status::INVALID_ARGUMENT`] for an unknown `record`. Reads
+        /// the file on the calling thread, after the server's queued writes of the player.
+        fn saved_record(plugin: PluginId, player: Uuid, record: u32) -> Bytes [global];
+        /// Since 1.39. Replaces a whole record of an offline player (`record` as in
+        /// `saved_record`), for a plugin that moves players between servers. Unlike `save_data`
+        /// nothing of the old record stays, also no key the plugin does not know. Each record is
+        /// replaced on its own: a player that moves has three.
+        ///
+        /// `data` is what `saved_record` gave on the other server. It needs its `DataVersion`: a
+        /// record of an older version is upgraded as at a join, one of a newer version is refused,
+        /// as this server cannot read it. The data also needs `Pos` and `Inventory`, so that a
+        /// part of a record does not take the place of all of it. What only this server's own
+        /// files can say is not taken over from `data` and stays as it is here (whether items of
+        /// a menu were given back after a crash).
+        ///
+        /// [`status::WRONG_PHASE`] while the player is online or joining, and once the server
+        /// saves for the last time at a stop; [`status::INVALID_ARGUMENT`] for a record the next
+        /// join could not read. Nothing changes then. The write is queued behind those the server
+        /// made before, such as the save of a player that just left, and every join and read after
+        /// the call has it. `data_on_disk` tells when the data is on disk.
+        fn replace_record(plugin: PluginId, player: Uuid, record: u32, data: Bytes) [global];
     }
 }
 

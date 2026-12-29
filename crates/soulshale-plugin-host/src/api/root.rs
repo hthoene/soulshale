@@ -119,7 +119,7 @@ unsafe extern "C" fn interface(
 
 unsafe extern "C" fn log(plugin: PluginId, level: u32, message: abi::Str) {
     generate::run("root.log", || {
-        super::host(plugin, false, |call| {
+        super::log_call(plugin, |call| {
             let level = match level {
                 abi::log_level::ERROR => log::Level::Error,
                 abi::log_level::WARN => log::Level::Warn,

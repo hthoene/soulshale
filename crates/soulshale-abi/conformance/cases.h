@@ -318,6 +318,11 @@ static SoulBool conf_cb_JoinGateFn(void *user) {
     conf_callback(user, "JoinGateFn");
     return 0;
 }
+static SoulStatus conf_cb_LastSaveFn(void *user, const SoulLastSave *save) {
+    (void)save;
+    conf_callback(user, "LastSaveFn");
+    return SOUL_STATUS_OK;
+}
 static void conf_cb_NoWaitFn(void *user) {
     conf_callback(user, "NoWaitFn");
 }
@@ -592,6 +597,7 @@ static void conf_fill_HostedLock(ConfCall *c, SoulHostedLock *r);
 static void conf_fill_HostedPlugin(ConfCall *c, SoulHostedPlugin *r);
 static void conf_fill_HttpSpec(ConfCall *c, SoulHttpSpec *r);
 static void conf_fill_JoinGate(ConfCall *c, SoulJoinGate *r);
+static void conf_fill_LastSaveSpec(ConfCall *c, SoulLastSaveSpec *r);
 static void conf_fill_LevelEventSpec(ConfCall *c, SoulLevelEventSpec *r);
 static void conf_fill_Location(ConfCall *c, SoulLocation *r);
 static void conf_fill_LookSpec(ConfCall *c, SoulLookSpec *r);
@@ -1245,6 +1251,13 @@ static void conf_fill_JoinGate(ConfCall *c, SoulJoinGate *r) {
     r->drop = conf_drop;
     r->user = conf_user(c);
 }
+static void conf_fill_LastSaveSpec(ConfCall *c, SoulLastSaveSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->done = conf_cb_LastSaveFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
+}
 static void conf_fill_LevelEventSpec(ConfCall *c, SoulLevelEventSpec *r) {
     memset(r, 0, sizeof *r);
     r->size = (uint32_t)sizeof *r;
@@ -1890,6 +1903,15 @@ static SoulStatus conf_call_Lifecycle_load_plugin(ConfCall *c, const void *table
     conf_fill_ChangeSpec(c, &(*p3));
     a2 = p3; }
     return conf_done(c, t->load_plugin(c->plugin, a1, a2));
+}
+
+static SoulStatus conf_call_Lifecycle_after_last_save(ConfCall *c, const void *table) {
+    const SoulLifecycle *t = (const SoulLifecycle *)table;
+    const SoulLastSaveSpec *a1;
+    { SoulLastSaveSpec *p1 = (SoulLastSaveSpec *)conf_alloc(c, sizeof *p1);
+    conf_fill_LastSaveSpec(c, &(*p1));
+    a1 = p1; }
+    return conf_done(c, t->after_last_save(c->plugin, a1));
 }
 
 static SoulStatus conf_call_Data_config_load(ConfCall *c, const void *table) {
@@ -3340,6 +3362,27 @@ static SoulStatus conf_call_Players_begin_lookup_profile(ConfCall *c, const void
     conf_fill_ProfileLookupSpec(c, &(*p7));
     a4 = p7; }
     return conf_done(c, t->begin_lookup_profile(c->plugin, a1, a2, a3, a4));
+}
+
+static SoulStatus conf_call_Players_saved_record(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    uint32_t a2;
+    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    const SoulByteSink *out = conf_bytesink(c);
+    return conf_done(c, t->saved_record(c->plugin, a1, a2, out));
+}
+
+static SoulStatus conf_call_Players_replace_record(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    uint32_t a2;
+    a2 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    SoulBytes a3;
+    a3 = conf_bytes(c);
+    return conf_done(c, t->replace_record(c->plugin, a1, a2, a3));
 }
 
 static SoulStatus conf_call_Scoreboard_objective_add(ConfCall *c, const void *table) {
@@ -10376,6 +10419,7 @@ static const ConfFunction conf_functions[] = {
     {0, "all_plugins", offsetof(SoulLifecycle, all_plugins), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Lifecycle_all_plugins},
     {0, "set_plugin_enabled", offsetof(SoulLifecycle, set_plugin_enabled), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_set_plugin_enabled},
     {0, "load_plugin", offsetof(SoulLifecycle, load_plugin), CONF_TIER_EXTENSION, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Lifecycle_load_plugin},
+    {0, "after_last_save", offsetof(SoulLifecycle, after_last_save), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Lifecycle_after_last_save},
     {1, "config_load", offsetof(SoulData, config_load), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_config_load},
     {1, "config_string", offsetof(SoulData, config_string), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN | CONF_F_STR_OUT, conf_call_Data_config_string},
     {1, "config_int", offsetof(SoulData, config_int), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Data_config_int},
@@ -10524,6 +10568,8 @@ static const ConfFunction conf_functions[] = {
     {4, "save_soon", offsetof(SoulPlayers, save_soon), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_save_soon},
     {4, "set_advancements", offsetof(SoulPlayers, set_advancements), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_STR_IN, conf_call_Players_set_advancements},
     {4, "begin_lookup_profile", offsetof(SoulPlayers, begin_lookup_profile), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Players_begin_lookup_profile},
+    {4, "saved_record", offsetof(SoulPlayers, saved_record), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_BYTES_OUT, conf_call_Players_saved_record},
+    {4, "replace_record", offsetof(SoulPlayers, replace_record), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_replace_record},
     {5, "objective_add", offsetof(SoulScoreboard, objective_add), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_add},
     {5, "objective_remove", offsetof(SoulScoreboard, objective_remove), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_remove},
     {5, "objective_display", offsetof(SoulScoreboard, objective_display), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_display},
