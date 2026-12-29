@@ -417,7 +417,7 @@ impl ServerWorld {
     /// server runs this for the overworld first when functions are due
     /// ([`Self::functions_ahead`]), and one that came due since runs next tick.
     fn tick_functions(&mut self, ctx: &mut TickContext<'_>) {
-        self.tick_travel(ctx.global);
+        self.tick_travel(ctx.global, ctx.runs_normally);
         lap!(self, Players);
         let functions = self.id.0 == 0 && ctx.runs_normally && ctx.others.is_some();
         if functions {
