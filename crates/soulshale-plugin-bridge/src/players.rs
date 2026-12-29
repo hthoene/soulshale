@@ -780,7 +780,7 @@ impl PlayersGlobal for Services {
         let global = self.live()?;
         let player = Uuid(player.to_u128());
         if self.player_store.merge_offline(player.0, root, || {
-            global.parts().roster.players.contains(player)
+            global.parts().roster.players.is_taken(player)
         }) {
             Ok(())
         } else {

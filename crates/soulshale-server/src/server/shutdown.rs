@@ -79,7 +79,7 @@ impl Server {
             );
         }
         // Handed-over and kicked by the network alike; Bedrock players still get the message.
-        for player in self.global.roster.players.snapshot() {
+        for player in self.global.roster.players.everyone() {
             player.sink.kick(message.clone());
         }
         // After a panic of the tick loop.

@@ -311,7 +311,7 @@ impl WorldsGlobal for Services {
             .parts()
             .roster
             .players
-            .snapshot()
+            .everyone()
             .iter()
             .any(|p| p.world == id)
         {

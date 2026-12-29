@@ -129,6 +129,9 @@ The complete list follows.
   chest, barrel, shulker box, dispenser, dropper, hopper or a minecart or boat with a chest a loot
   table while a player has it open, the free slots fill right away. Before, that happened with the
   next opening.
+- **Items given to a player who is just joining are no longer lost.** For a moment commands and plugins
+  already found a player whose world was still loading: they reported success, and nothing of it was
+  there afterwards. Now they find the player once it is in the world, as in Vanilla.
 - **An explosion that breaks a boat or minecart also hits its passengers, as in Vanilla.** They get off
   first, are hurt where they stand and are pushed away. Before, they were not pushed.
 - **A restart while the world is generated no longer changes structures.** When the server stopped, or

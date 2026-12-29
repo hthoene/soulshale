@@ -76,7 +76,7 @@ pub(crate) fn hand_off(tunnel: &Tunnel, players: &soulshale_server_state::player
         return;
     };
     let mut left = 0;
-    for player in players.snapshot() {
+    for player in players.everyone() {
         let Some(details) = player.details.as_ref().filter(|d| d.tunnel() == from) else {
             continue;
         };

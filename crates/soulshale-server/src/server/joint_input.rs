@@ -273,8 +273,8 @@ impl super::Server {
     /// `disconnectAllPlayersWithProfile`: the player `uuid` logged in again; its older session
     /// goes, unless a plugin keeps it: then the new one waits in vain.
     pub(crate) fn kick_older_session(&self, uuid: u128) {
-        let connection = (self.global.roster.players).connection(crate::player_list::Uuid(uuid));
-        let Some((sink, _)) = connection else {
+        let sink = (self.global.roster.players).taken_sink(crate::player_list::Uuid(uuid));
+        let Some(sink) = sink else {
             return;
         };
         let kick = AskedKick {

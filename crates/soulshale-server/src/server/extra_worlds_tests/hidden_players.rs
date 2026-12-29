@@ -217,7 +217,9 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
     let list = PlayerList::new(5);
     for mut entry in players(&server).snapshot() {
         entry.listed = entry.uuid.0 == VIEWER;
+        let uuid = entry.uuid;
         assert!(list.add(entry));
+        list.arrived(uuid);
     }
     let (_, presence) = list.presence(PlayerUuid(VIEWER)).unwrap();
     presence.forget_told(HIDDEN);
@@ -250,6 +252,7 @@ fn a_hide_ends_with_the_session_and_an_entry_waits_for_the_join() {
     let gone = list.remove(PlayerUuid(HIDDEN)).unwrap();
     assert_eq!(presence.told(HIDDEN), None);
     assert!(list.add(gone));
+    list.arrived(PlayerUuid(HIDDEN));
     assert_eq!(update(&list), 1);
     // Hidden by default, only those told to see it do.
     let (_, own) = list.presence(PlayerUuid(HIDDEN)).unwrap();

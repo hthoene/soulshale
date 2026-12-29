@@ -106,7 +106,7 @@ pub fn permissions_changed(global: &Parts<'_>, frame: &dyn CommandFrame, uuid: u
     let Some(entry) = global
         .roster
         .players
-        .snapshot()
+        .everyone()
         .into_iter()
         .find(|p| p.uuid.0 == uuid)
     else {

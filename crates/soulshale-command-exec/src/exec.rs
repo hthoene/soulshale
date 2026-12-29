@@ -109,14 +109,8 @@ fn apply_in_world(frame: &dyn crate::CommandFrame, target: &Target, mode: GameMo
     let (uuid, world) = (target.uuid, target.world);
     frame.change_in_world(world, uuid, move |w| {
         let frame = w.frame().arc();
-        apply_game_mode(
-            w.level_mut(),
-            (&frame.parts(), world),
-            &*frame,
-            uuid,
-            mode,
-            || {},
-        );
+        let at = (&frame.parts(), w.id());
+        apply_game_mode(w.level_mut(), at, &*frame, uuid, mode, || {});
     });
 }
 
@@ -1229,12 +1223,15 @@ pub fn kick_unlisted(
     frame: &dyn crate::CommandFrame,
     mut env: Option<&mut Env<'_>>,
 ) {
-    if !global.roster.access.enforce_whitelist() || !global.roster.access.whitelist_enabled() {
+    let (access, players) = (&global.roster.access, &global.roster.players);
+    if !access.enforce_whitelist() || !access.whitelist_enabled() {
         return;
     }
-    for p in global.roster.players.snapshot() {
-        if !global.roster.access.is_whitelisted(p.uuid.0) {
-            let reason = Component::translatable("multiplayer.disconnect.not_whitelisted", vec![]);
+    let reason = Component::translatable("multiplayer.disconnect.not_whitelisted", vec![]);
+    players.kick_arriving(&reason, |p| !access.is_whitelisted(p.uuid.0));
+    for p in players.snapshot() {
+        if !access.is_whitelisted(p.uuid.0) {
+            let reason = reason.clone();
             // A plugin may keep the player.
             let asked = match &mut env {
                 Some(env) => ask_kick(env, p.world, p.uuid.0, &reason, kick_cause::WHITELIST),
@@ -1402,7 +1399,7 @@ pub fn whitelist_reload(source: &CommandSource, env: &mut Env<'_>) -> i32 {
     let (global, frame) = (env.global, env.frame);
     let operators = global.roster.access.reload();
     if !operators.is_empty() {
-        for player in global.roster.players.snapshot() {
+        for player in global.roster.players.everyone() {
             if operators.contains(&player.uuid.0) {
                 super::listed_permissions_changed(global, frame, &player);
             }

@@ -779,7 +779,7 @@ impl Server {
                 .global
                 .roster
                 .players
-                .contains(Uuid(joined.profile.id.0))
+                .is_taken(Uuid(joined.profile.id.0))
             {
                 self.kick_older_session(joined.profile.id.0);
                 self.accept_waiting(joined, self.tick_count);
@@ -796,7 +796,7 @@ impl Server {
             .global
             .roster
             .players
-            .contains(Uuid(joined.profile.id.0))
+            .is_taken(Uuid(joined.profile.id.0))
         {
             self.accept(joined);
         } else if self.tick_count.saturating_sub(since) >= 600 {
@@ -884,7 +884,7 @@ impl Server {
         uuid: u128,
         connection: std::sync::Weak<soulshale_net::ClientDetails>,
     ) {
-        if self.global.roster.players.contains(Uuid(uuid)) {
+        if self.global.roster.players.is_taken(Uuid(uuid)) {
             return;
         }
         let saved = self.player_store.load(uuid).ok().flatten();
@@ -930,7 +930,7 @@ impl Server {
             (login_reason::BANNED, Some(reason))
         } else if let Some(reason) = self.required_refusal(uuid, test_bot) {
             (login_reason::MAINTENANCE, Some(reason))
-        } else if players.count() >= players.max_players() && !access.bypasses_player_limit(uuid) {
+        } else if players.taken() >= players.max_players() && !access.bypasses_player_limit(uuid) {
             (
                 login_reason::FULL,
                 Some(Component::translatable(

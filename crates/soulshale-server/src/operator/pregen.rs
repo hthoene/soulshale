@@ -845,7 +845,7 @@ pub(crate) fn idle(server: &mut Server) {
     {
         return;
     }
-    let empty = global.roster.players.count() == 0;
+    let empty = global.roster.players.taken() == 0;
     for job in jobs.list().iter().filter(|j| j.idle) {
         job.paused.store(!empty, Ordering::Relaxed);
     }

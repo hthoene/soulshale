@@ -403,16 +403,28 @@ impl dyn CommandFrame {
     }
 
     /// [`Self::run_in_world`] for a command's part that changes the player (or other entity)
-    /// `uuid` there ([`CommandFrame::player_changed`]).
+    /// `uuid` there ([`CommandFrame::player_changed`]), or where the player went when it changed
+    /// worlds first.
     pub fn change_in_world(
         &self,
         world: WorldId,
         uuid: u128,
         task: impl FnOnce(&mut dyn WorldPorts) + Send + 'static,
     ) -> bool {
+        self.queue_change(world, uuid, Box::new(task))
+    }
+
+    fn queue_change(&self, world: WorldId, uuid: u128, task: WorldTask) -> bool {
         self.run_in_world(world, move |w| {
-            task(w);
             let id = w.id();
+            let (level, frame) = w.level_and_frame();
+            if crate::select::find_uuid(&level.entities, uuid).is_none()
+                && let Some(now) = crate::items::moved_on(&frame.parts(), id, uuid)
+            {
+                frame.queue_change(now, uuid, task);
+                return;
+            }
+            task(w);
             let (level, frame) = w.level_and_frame();
             if frame.players_read_elsewhere() {
                 frame.player_changed(level, id, Some(uuid));

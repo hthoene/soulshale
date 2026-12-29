@@ -259,13 +259,50 @@ impl TabChanges {
     }
 }
 
+/// The players of the server, each in one of the two lists.
+#[derive(Debug, Default)]
+struct Lists {
+    online: Vec<PlayerEntry>,
+    /// Accepted, but in no world yet: their spawn chunks load or a plugin holds them back.
+    arriving: Vec<PlayerEntry>,
+}
+
+impl Lists {
+    /// The online players, then the arriving ones.
+    fn all(&self) -> impl Iterator<Item = &PlayerEntry> {
+        self.online.iter().chain(&self.arriving)
+    }
+}
+
+/// The locked list of the online players.
+struct Online<'a>(MutexGuard<'a, Lists>);
+
+impl std::ops::Deref for Online<'_> {
+    type Target = Vec<PlayerEntry>;
+
+    fn deref(&self) -> &Vec<PlayerEntry> {
+        &self.0.online
+    }
+}
+
+impl std::ops::DerefMut for Online<'_> {
+    fn deref_mut(&mut self) -> &mut Vec<PlayerEntry> {
+        &mut self.0.online
+    }
+}
+
 /// Online players in join order, a respawned one last (Vanilla's order). Cold data behind a
 /// mutex: changed on join, quit, respawn and world change, read for the server list, the tab
 /// list and messages to everyone.
+///
+/// A player is online from the moment its world places it ([`PlayerList::arrived`]), as in
+/// Vanilla. Before, it is *arriving*: its loaded data waits for its spawn chunks and no change
+/// could reach it, so commands and plugins do not find it. Only what decides about connections
+/// asks for both ([`PlayerList::is_taken`], [`PlayerList::everyone`]).
 #[derive(Debug)]
 pub struct PlayerList {
     max_players: std::sync::atomic::AtomicUsize,
-    players: Mutex<Vec<PlayerEntry>>,
+    players: Mutex<Lists>,
     /// Some player may have requested debug subscriptions (cleared by
     /// [`PlayerList::debug_subscribers`] when none has).
     debug_requested: std::sync::atomic::AtomicBool,
@@ -280,7 +317,7 @@ impl PlayerList {
     pub fn new(max_players: usize) -> PlayerList {
         PlayerList {
             max_players: std::sync::atomic::AtomicUsize::new(max_players),
-            players: Mutex::new(Vec::new()),
+            players: Mutex::default(),
             debug_requested: std::sync::atomic::AtomicBool::new(false),
             own_views: std::sync::atomic::AtomicBool::new(false),
             unacknowledging: Unacknowledging::default(),
@@ -499,8 +536,58 @@ impl PlayerList {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<PlayerEntry>> {
+    fn lock_all(&self) -> MutexGuard<'_, Lists> {
         self.players.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The online players.
+    fn lock(&self) -> Online<'_> {
+        Online(self.lock_all())
+    }
+
+    /// Whether a player with this UUID is online or arriving.
+    pub fn is_taken(&self, uuid: Uuid) -> bool {
+        self.lock_all().all().any(|p| p.uuid == uuid)
+    }
+
+    /// Number of online and arriving players.
+    pub fn taken(&self) -> usize {
+        let lists = self.lock_all();
+        lists.online.len().saturating_add(lists.arriving.len())
+    }
+
+    /// A copy of the online players, then the arriving ones.
+    pub fn everyone(&self) -> Vec<PlayerEntry> {
+        self.lock_all().all().cloned().collect()
+    }
+
+    /// A copy of the arriving players.
+    pub fn arriving(&self) -> Vec<PlayerEntry> {
+        self.lock_all().arriving.clone()
+    }
+
+    /// The connection of the online or arriving player `uuid`.
+    pub fn taken_sink(&self, uuid: Uuid) -> Option<Arc<dyn PacketSink>> {
+        let lists = self.lock_all();
+        let found = lists.all().find(|p| p.uuid == uuid);
+        found.map(|p| Arc::clone(&p.sink))
+    }
+
+    /// Kicks the arriving players that pass `is`: they passed the login check already, so a ban
+    /// that comes now has to reach them. No plugin is asked, as none knows them yet.
+    pub fn kick_arriving(&self, reason: &Component, is: impl Fn(&PlayerEntry) -> bool) {
+        for p in self.arriving().iter().filter(|p| is(p)) {
+            p.sink.kick(reason.clone());
+        }
+    }
+
+    /// The world of the arriving player `uuid` places it now: it is online from here on.
+    pub fn arrived(&self, uuid: Uuid) {
+        let mut lists = self.lock_all();
+        if let Some(at) = lists.arriving.iter().position(|p| p.uuid == uuid) {
+            let entry = lists.arriving.remove(at);
+            lists.online.push(entry);
+        }
     }
 
     /// The configured maximum.
@@ -524,20 +611,25 @@ impl PlayerList {
         self.lock().iter().any(|p| p.uuid == uuid)
     }
 
-    /// Adds a player. Returns `false` if a player with that UUID is already online.
+    /// Adds an arriving player ([`PlayerList::arrived`] puts it online). Returns `false` if a
+    /// player with that UUID is already online or arriving.
     pub fn add(&self, entry: PlayerEntry) -> bool {
-        let mut players = self.lock();
-        if players.iter().any(|p| p.uuid == entry.uuid) {
+        let mut lists = self.lock_all();
+        if lists.all().any(|p| p.uuid == entry.uuid) {
             return false;
         }
-        players.push(entry);
+        lists.arriving.push(entry);
         true
     }
 
-    /// Removes a player. What plugins told the others about it goes with it (Paper's
+    /// Removes a player, online or arriving. What plugins told the others about it goes with it (Paper's
     /// `onEntityRemove`): when it comes back, its default counts.
     pub fn remove(&self, uuid: Uuid) -> Option<PlayerEntry> {
-        let mut players = self.lock();
+        let mut lists = self.lock_all();
+        if let Some(index) = lists.arriving.iter().position(|p| p.uuid == uuid) {
+            return Some(lists.arriving.remove(index));
+        }
+        let mut players = Online(lists);
         let index = players.iter().position(|p| p.uuid == uuid)?;
         let gone = players.remove(index);
         for p in players.iter() {
@@ -639,10 +731,10 @@ impl PlayerList {
         Some(hidden)
     }
 
-    /// The last world (by index) with a player that passes `test`.
+    /// The last world (by index) with a player, online or arriving, that passes `test`.
     pub fn last_world(&self, mut test: impl FnMut(&PlayerEntry) -> bool) -> Option<WorldId> {
-        let players = self.lock();
-        players.iter().fold(None, |last: Option<WorldId>, p| {
+        let lists = self.lock_all();
+        lists.all().fold(None, |last: Option<WorldId>, p| {
             let later = last.is_none_or(|w| p.world.index() > w.index());
             if later && test(p) {
                 Some(p.world)
@@ -726,9 +818,11 @@ impl PlayerList {
         }
     }
 
-    /// Updates a player's tab list entry.
+    /// Updates the tab list entry of an online or arriving player.
     pub fn update_info(&self, uuid: Uuid, update: impl FnOnce(&mut InfoEntry)) {
-        if let Some(player) = self.lock().iter_mut().find(|p| p.uuid == uuid) {
+        let mut lists = self.lock_all();
+        let Lists { online, arriving } = &mut *lists;
+        if let Some(player) = (online.iter_mut().chain(arriving)).find(|p| p.uuid == uuid) {
             update(&mut player.info);
         }
     }
@@ -755,11 +849,11 @@ impl PlayerList {
             .cloned()
     }
 
-    /// Whether another online player has `name`, ignoring ASCII case. Players a plugin placed do
-    /// not count: they may carry the name of a real one.
+    /// Whether another online or arriving player has `name`, ignoring ASCII case. Players a
+    /// plugin placed do not count: they may carry the name of a real one.
     pub fn has_other_named(&self, name: &str, uuid: Uuid) -> bool {
-        self.lock()
-            .iter()
+        self.lock_all()
+            .all()
             .any(|p| !p.fake && p.uuid != uuid && p.name.eq_ignore_ascii_case(name))
     }
 

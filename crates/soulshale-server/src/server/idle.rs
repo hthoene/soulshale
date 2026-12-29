@@ -109,7 +109,7 @@ impl Server {
             .plugin
             .plugin_chunk_work
             .swap(false, Ordering::Relaxed);
-        if self.global.roster.players.count() == 0
+        if self.global.roster.players.taken() == 0
             && !self.global.ticking.tick_rate().is_sprinting()
             && !plugin_work
         {
