@@ -63,6 +63,7 @@ struct Options {
     work: Option<PathBuf>,
     cache: Option<PathBuf>,
     shard: Option<(usize, usize)>,
+    soulshale_only: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options> {
@@ -78,6 +79,7 @@ fn parse(args: &[&str]) -> Result<Options> {
         work: None,
         cache: None,
         shard: None,
+        soulshale_only: false,
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -101,6 +103,7 @@ fn parse(args: &[&str]) -> Result<Options> {
             "--profile" => o.profile = value()?,
             "--work" => o.work = Some(PathBuf::from(value()?)),
             "--cache" => o.cache = Some(PathBuf::from(value()?)),
+            "--soulshale-only" => o.soulshale_only = true,
             "--shard" => {
                 let v = value()?;
                 let (i, n) = v
@@ -135,7 +138,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     // The tags of every version are classified against the current version's: it always runs.
     let pin = cache::current_pin(root)?;
     let current_id = pin.id.clone();
-    if !o.versions.contains(&current_id) {
+    if !o.versions.contains(&current_id) && !o.soulshale_only {
         o.versions.push(current_id.clone());
     }
     for tool in ["Xvfb", "xdotool"] {
@@ -204,6 +207,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
                         (client, jar, list),
                         index,
                         ports,
+                        o.soulshale_only,
                     );
                     println!("{}: {}", client.version, r.summary());
                     if let Ok(mut all) = results.lock() {
@@ -248,7 +252,7 @@ fn finish(work: &Path, known: &Known, results: &[VersionDiff]) -> Result<()> {
                 .and_then(|l| l.result.steps.first())
                 .is_some_and(|(_, step)| step.is_ok())
         };
-        if !joined(&r.vanilla) {
+        if r.vanilla.is_some() && !joined(&r.vanilla) {
             failed.push(format!(
                 "{}: Mojang's client did not join Mojang's server (graphics or Java on this \
                  machine? see {})",
@@ -442,6 +446,7 @@ fn compare_version(
     (client, jar, list): (&Client, &PathBuf, &Arc<PacketList>),
     index: usize,
     ports: Ports,
+    soulshale_only: bool,
 ) -> VersionDiff {
     let mut diff = VersionDiff {
         version: client.version.clone(),
@@ -451,32 +456,13 @@ fn compare_version(
         error: None,
         differences: Vec::new(),
     };
-    let dir = work.join("vanilla").join(&client.version);
-    let mut cmd = Command::new(java);
-    // One player in a void world: 1 GiB leaves room for the client within the nightly's 5 GiB.
-    cmd.args(["-Xmx1G", "-jar"]).arg(jar).arg("nogui");
-    let vanilla_server = match Server::launch(cmd, &dir.join("server"), ports.vanilla, PROPERTIES) {
-        Ok(s) => s,
-        Err(e) => {
-            diff.error = Some(format!("Vanilla server: {e}"));
-            return diff;
-        }
-    };
-    let leg = play(
-        &vanilla_server,
-        java,
-        &dir,
-        client,
-        index,
-        ports.relay_vanilla,
-        list,
-    );
-    vanilla_server.stop();
-    match leg {
-        Ok(l) => diff.vanilla = Some(l),
-        Err(e) => {
-            diff.error = Some(format!("Vanilla leg: {e}"));
-            return diff;
+    if !soulshale_only {
+        match vanilla_leg(java, work, (client, jar, list), index, ports) {
+            Ok(l) => diff.vanilla = Some(l),
+            Err(e) => {
+                diff.error = Some(e);
+                return diff;
+            }
         }
     }
     let dir = work.join("soulshale").join(&client.version);
@@ -505,6 +491,33 @@ fn compare_version(
         Err(e) => diff.error = Some(format!("Soulshale leg: {e}")),
     }
     diff
+}
+
+/// The session against Mojang's server of the client's version.
+fn vanilla_leg(
+    java: &Path,
+    work: &Path,
+    (client, jar, list): (&Client, &PathBuf, &Arc<PacketList>),
+    index: usize,
+    ports: Ports,
+) -> Result<Leg> {
+    let dir = work.join("vanilla").join(&client.version);
+    let mut cmd = Command::new(java);
+    // One player in a void world: 1 GiB leaves room for the client within the nightly's 5 GiB.
+    cmd.args(["-Xmx1G", "-jar"]).arg(jar).arg("nogui");
+    let server = Server::launch(cmd, &dir.join("server"), ports.vanilla, PROPERTIES)
+        .map_err(|e| format!("Vanilla server: {e}"))?;
+    let leg = play(
+        &server,
+        java,
+        &dir,
+        client,
+        index,
+        ports.relay_vanilla,
+        list,
+    );
+    server.stop();
+    leg.map_err(|e| format!("Vanilla leg: {e}"))
 }
 
 /// The session of one client through a relay to `server`, once more if the client did not
@@ -841,10 +854,11 @@ impl VersionDiff {
     /// The differences of both runs; `current` holds the tags the client of the server's own
     /// version got from Vanilla, by name.
     fn compare(&self, current: Option<&compare::TagNames>) -> Vec<Difference> {
-        let (Some(v), Some(s)) = (&self.vanilla, &self.soulshale) else {
-            return Vec::new();
-        };
-        compare::all(v, s, &self.data, current)
+        match (&self.vanilla, &self.soulshale) {
+            (Some(v), Some(s)) => compare::all(v, s, &self.data, current),
+            (None, Some(s)) => compare::alone(s, &self.data),
+            _ => Vec::new(),
+        }
     }
 
     fn json(&self, known: &Known) -> Value {

@@ -6,7 +6,8 @@
 //! start; never into the repository) and started offline in its own Xvfb display with software
 //! OpenGL, joining by quick play. `xdotool` plays: walk, break and place a block, move an item
 //! in the inventory, take an item out of a chest, chat, a command, a nether portal, death and
-//! respawn, disconnect. RCON sets the scene and checks the result of every step on the server.
+//! respawn, a tour of common events (explosions, mobs, particles, containers ...: [`events`]),
+//! disconnect. RCON sets the scene and checks the result of every step on the server.
 //! The client log must stay free of errors and disconnects. Output: a table per version on
 //! stdout, `report.md`, `result.json`, the logs and a screenshot per version in
 //! `target/real-clients/` (or `--work`). Needs Java, Xvfb and xdotool (ImageMagick `import` for
@@ -24,6 +25,8 @@ use serde_json::{Value, json};
 use soulshale_datagen::{cache, vanilla};
 
 use crate::Result;
+
+pub(crate) mod events;
 
 /// The older versions of a default run: a representative set (#462). The run adds the server's
 /// own (the pinned `data/vanilla/version.toml`) as the baseline.
@@ -69,6 +72,9 @@ const BENIGN: &[&str] = &[
     "GL ERROR",
     "@ Render",
     "cursor shape unavailable",
+    // Clients from 26.4 on try Vulkan first; without it they open OpenGL.
+    "Failed to create backend Vulkan",
+    "BackendCreationException",
 ];
 
 #[derive(Debug)]
@@ -381,6 +387,8 @@ pub(crate) struct Server {
     pub(crate) port: u16,
     rcon_port: u16,
     password: String,
+    /// Whether the clients play the "events" step (its commands are Soulshale's version's).
+    events: bool,
 }
 
 impl Server {
@@ -390,7 +398,9 @@ impl Server {
         cmd.env("SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP", "false")
             // Packets the multi-version layer drops are logged at debug level.
             .env("SOULSHALE_LOG", "debug");
-        Self::launch(cmd, dir, port, extra)
+        let mut server = Self::launch(cmd, dir, port, extra)?;
+        server.events = true;
+        Ok(server)
     }
 
     /// Starts `cmd` in `dir` as the server (Soulshale or a Vanilla jar).
@@ -435,6 +445,7 @@ impl Server {
             port,
             rcon_port,
             password,
+            events: false,
         };
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(180) {
@@ -563,6 +574,7 @@ pub(crate) const STEPS: &[&str] = &[
     "command",
     "portal",
     "respawn",
+    "events",
     "leave",
     "client log",
 ];
@@ -719,6 +731,8 @@ struct Session {
     rcon: Rcon,
     /// The x coordinate of this client's platform (platforms are 16 blocks apart).
     x: i32,
+    /// See [`Server::events`].
+    events: bool,
 }
 
 impl Session {
@@ -807,6 +821,7 @@ impl Session {
             name: name.to_owned(),
             rcon,
             x,
+            events: server.events,
         })
     }
 
@@ -828,6 +843,7 @@ impl Session {
             "command" => self.command(),
             "portal" => self.portal(),
             "respawn" => self.respawn(),
+            "events" => self.events(),
             "leave" => self.leave(),
             "client log" => {
                 let (errors, _) = self.client_log_lines();
