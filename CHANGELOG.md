@@ -5,6 +5,66 @@ version shows its section.
 
 ## Unreleased
 
+- Bundles the Open Bukkit Layer 0.1.57 and the WebAssembly plugin layer 0.1.7.
+
+**The most important changes**
+
+- **The server goes on saving while a backup runs.** Before, a crash during a backup threw everything
+  back to its start, and a long backup needed more and more memory. Backups, exports and trims now also
+  stop before the disk is full, and a failed backup cleans up after itself.
+- **Players no longer drop out after a short network outage.** The server waits 30 seconds for a sign
+  of life instead of 15. The log now says why a player timed out or was kicked.
+- **Less waiting on busy servers.** `/forceload add` of large areas was about three times as fast in our
+  test, saving many chunks at once is faster, and many players who join together no longer hold up the
+  connections of everyone else.
+- **Bots of Java plugins such as VexBot move and fight.** Before, they joined and stood still.
+- **`/soulshale memory` shows how much memory Java uses.** Before, it was hidden in "Other".
+- **A restart no longer changes structures that are only half generated.** Before, a mineshaft could get
+  a second spawner, and the other half of a temple could stand at another height.
+- **Players keep what plugins set on them,** such as glowing, invisibility and walking speed, when they
+  change worlds or respawn.
+- **More works as in Vanilla:** long `/execute` commands, conditions of data pack enchantments, falls
+  into lava, loot in open chests, and redstone in worlds with the "Redstone Experiments" pack.
+- **Your own resource packs for Bedrock players.** We have tested this only with our own test client,
+  not with a real Bedrock client. Please tell us if something looks wrong. More in
+  [Resource packs for Bedrock players](docs/bedrock.md).
+
+**Before you update**
+
+- **Make a backup of your worlds,** as before every update. Stop the server only after
+  `/soulshale backup` says `Backup written`.
+- **Do you use Java or WebAssembly plugins?** The server downloads the new versions of both layers by
+  itself, so it needs the internet at the first start.
+- **Look into `plugins/update/`.** The next start now installs the jars of Java plugins that lie there,
+  also old ones you forgot.
+- **Do you start the server with `--dir` from another folder?** Java plugins now use `bukkit.yml`,
+  `commands.yml` and `config/` of the server folder, no longer those of the folder you start in. Nothing
+  is moved; the console names old files. Relative paths for Java in the settings start at the server
+  folder, too.
+- **Do the settings of a Java plugin name causes of damage?** Poison, melting, sweep attacks and drying
+  out now have their own causes, as on Paper: `POISON`, `MELTING`, `ENTITY_SWEEP_ATTACK` and `DRYOUT`. The
+  beam of a guardian counts as `ENTITY_ATTACK` instead of `MAGIC`.
+
+**Java plugins**
+
+- Plugins that run commands with a sender of their own (`Bukkit.createCommandSender`) can use all
+  commands of the server and get the answers, also late ones.
+- PerWorlds keeps items, ender chests, levels and advancements separate for each group of worlds.
+- Paper's `block-updates` settings work, for plugins that add their own blocks.
+- Plugins find their files under short paths such as `plugins/<Name>`, as on Paper.
+- Plugins learn the right reason when a player leaves: kicked, timed out or a failed connection.
+
+**For plugin developers**
+
+- **Rust SDK 2.3.0.** It adds functions. Plugins that are already built keep running, and plugins written for
+  2.2 build with it unchanged. Only a `match` on `BlockUpdates` needs one more arm.
+- New for native and WebAssembly plugins: check data packs before you switch to them, create worlds of a
+  repeating pattern, remove and restore chosen chunks in the background, repair light, look up profiles
+  without waiting and stop players from being pushed.
+- WebAssembly plugins need the layer 0.1.7 for this. It comes with this version.
+
+The complete list follows.
+
 ### Worlds, backups and saving
 
 - **The server goes on saving while a backup runs.** Before, no world and no player reached the disk
@@ -69,6 +129,12 @@ version shows its section.
   next opening.
 - **An explosion that breaks a boat or minecart also hits its passengers, as in Vanilla.** They get off
   first, are hurt where they stand and are pushed away. Before, they were not pushed.
+- **A restart while the world is generated no longer changes structures.** When the server stopped, or
+  was empty for a while, before every chunk of a structure was finished, the rest of it was built as if
+  nothing were there yet: a mineshaft could get a second cave spider spawner, and the other half of a
+  temple could stand at another height. Now the world stores what is already placed, as in Vanilla, and
+  the server reads it again. This also holds for half-finished structures of worlds from Vanilla.
+  Structures that are already there stay as they are.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
 - **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and
@@ -207,8 +273,8 @@ version shows its section.
   another (`add_before` and `add_after` of the chat event, plugin ABI `soulshale.events` 1.105). The
   order does not depend on which plugin loads first, and the message stays signed and can be deleted.
   Without such a plugin chat stays as it is. More in [Several plugins in one chat
-  line](docs/plugins-events.md#several-plugins-in-one-chat-line). WebAssembly plugins get this with a
-  later version of their layer.
+  line](docs/plugins-events.md#several-plugins-in-one-chat-line). WebAssembly plugins get this with
+  their layer 0.1.7, which comes with this version.
 - **Plugins can stop a player from being pushed, on the server and on the player's own client**
   (`PUSHED_ON_SERVER` and `PUSHED_ON_CLIENT`, in the Rust SDK `set_pushed_on_server` and
   `set_pushed_on_client`, plugin ABI `soulshale.entities` 1.39). Every plugin takes back only its own
@@ -234,17 +300,20 @@ version shows its section.
 
 - **Java plugins that run commands with `Bukkit.createCommandSender` can use the server's commands.**
   Before, only commands of Java plugins ran for such a sender. `/time`, `/give`, `/soulshale status` and
-  all others of the server did nothing and gave no answer. Needs the next version of the Open Bukkit Layer.
+  all others of the server did nothing and gave no answer. Needs the Open Bukkit Layer
+  0.1.57, which comes with this version.
 - **`/soulshale memory` shows how much memory Java uses.** Before, all of it was hidden in "Other" or
   "Outside the heap". Now "Java" has its own line; point at it to see the heap in use, the reserved
   heap and its limit, classes, compiled code and threads. On Linux, "Native libraries" shows what Java
-  itself and the databases of plugins use besides. Needs the next version of the Open Bukkit Layer.
+  itself and the databases of plugins use besides. Needs the Open Bukkit Layer
+  0.1.57, which comes with this version.
 
 ### WebAssembly plugins
 
 - **A command of a busy WebAssembly plugin says so.** While a background task keeps the plugin busy, the
   sender reads that the plugin is busy and to try again in a moment, instead of an error (plugin ABI
-  `soulshale.commands` 1.20). WebAssembly plugins get this with the next version of their layer.
+  `soulshale.commands` 1.20). WebAssembly plugins get this with their layer 0.1.7,
+  which comes with this version.
 
 ## 0.1.0-beta.41
 

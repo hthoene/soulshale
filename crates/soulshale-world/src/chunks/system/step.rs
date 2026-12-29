@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use soulshale_base::ChunkPos;
-use soulshale_chunk::slots::{ChunkGenerator, LightEngine, Neighbours, StepClaim, commit_step};
+use soulshale_chunk::slots::{
+    ChunkGenerator, LightEngine, Neighbours, StepClaim, StepEnd, commit_step,
+};
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::job::{self, Holds, StepJob};
@@ -72,6 +74,7 @@ impl ChunkSystem {
                     written: std::mem::take(written),
                     weight: 1,
                     given_up: false,
+                    starts: Vec::new(),
                 })
         };
         if matches!(next, ChunkStatus::InitializeLight | ChunkStatus::Light) {
@@ -101,6 +104,7 @@ impl ChunkSystem {
                             unread: Vec::new(),
                             relight: Vec::new(),
                             patches: Vec::new(),
+                            starts: Vec::new(),
                             weight: 1,
                         })
                     }),
@@ -180,6 +184,9 @@ impl ChunkSystem {
     ) -> Arc<StepJob> {
         self.in_flight += job.weight;
         self.step_jobs += 1;
+        if job.next == ChunkStatus::Features {
+            self.decorating.extend(job.targets.iter().map(|t| t.pos));
+        }
         let holds = Holds::Step {
             targets: job.targets.iter().map(|t| t.pos).collect(),
             written: job.written.clone(),
@@ -451,6 +458,7 @@ impl GenerationJob {
                 written,
                 weight,
                 given_up: false,
+                starts: Vec::new(),
             });
         }
         let first = targets.first()?.pos;
@@ -467,7 +475,7 @@ impl GenerationJob {
             .map(|(i, n)| (i, Arc::clone(n)))
             .collect();
         // `generate` catches a panic of the step.
-        let given_up = soulshale_chunk::slots::run_step(claim, || {
+        let StepEnd { given_up, starts } = soulshale_chunk::slots::run_step(claim, || {
             // A plugin's generator is called once per step.
             if !generator.runs_plugin_code() || commit_step() {
                 guard::generate(generator, first, next, &mut targets, &mut neighbours);
@@ -480,6 +488,7 @@ impl GenerationJob {
                 written,
                 weight,
                 given_up,
+                starts,
             });
         }
         let relight = before
@@ -504,6 +513,7 @@ impl GenerationJob {
             unread,
             relight,
             patches,
+            starts,
             weight,
         })
     }

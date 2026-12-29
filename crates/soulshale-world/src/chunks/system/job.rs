@@ -202,6 +202,7 @@ impl ChunkSystem {
                         written: written.clone(),
                         weight: *weight,
                         given_up: false,
+                        starts: Vec::new(),
                     },
                     port,
                 ),

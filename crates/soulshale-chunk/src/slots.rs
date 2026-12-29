@@ -1063,6 +1063,9 @@ std::thread_local! {
     static GIVEN_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What to do if the running step is given up ([`undo_on_give_up`]); `None` outside a step.
     static UNDO: std::cell::RefCell<Option<Vec<Undo>>> = const { std::cell::RefCell::new(None) };
+    /// The starts the running step changed ([`note_changed_start`]); `None` outside a step.
+    static STARTS: std::cell::RefCell<Option<Vec<ChangedStart>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 type Undo = Box<dyn FnOnce()>;
@@ -1088,19 +1091,85 @@ pub fn undo_on_give_up(undo: impl FnOnce() + 'static) {
     });
 }
 
-/// Runs the generation step `step` of the job of `claim`; whether it was given up
-/// ([`give_up_step`]).
-pub fn run_step(claim: &std::sync::Arc<StepClaim>, step: impl FnOnce()) -> bool {
+/// A structure start with pieces a step changed while it placed them. The chunk that stores the
+/// start is mostly not among those the step writes, so whoever ran the step brings its stored tags
+/// up to date with [`Self::stored_in`] and saves it again.
+pub struct ChangedStart {
+    chunk: ChunkPos,
+    structure: Box<str>,
+    stored: Box<StoreStart>,
+}
+
+type StoreStart = dyn Fn(&ProtoChunk) -> Option<Arc<[u8]>> + Send + Sync;
+
+impl ChangedStart {
+    /// The chunk that stores the start.
+    pub fn chunk(&self) -> ChunkPos {
+        self.chunk
+    }
+
+    /// The stored tags ([`ProtoChunk::extra`]) of `chunk`, the one that stores the start, with
+    /// its pieces as they are now; `None` if they are stored like that already.
+    pub fn stored_in(&self, chunk: &ProtoChunk) -> Option<Arc<[u8]>> {
+        (self.stored)(chunk)
+    }
+}
+
+impl std::fmt::Debug for ChangedStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChangedStart")
+            .field("chunk", &self.chunk)
+            .field("structure", &self.structure)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The running step changed pieces of the start of `structure` in `chunk`; `stored` is
+/// [`ChangedStart::stored_in`]. Noted once per start and step; nothing outside a step.
+pub fn note_changed_start(
+    chunk: ChunkPos,
+    structure: &str,
+    stored: impl Fn(&ProtoChunk) -> Option<Arc<[u8]>> + Send + Sync + 'static,
+) {
+    STARTS.with_borrow_mut(|starts| {
+        if let Some(starts) = starts
+            && !starts
+                .iter()
+                .any(|s| s.chunk == chunk && &*s.structure == structure)
+        {
+            starts.push(ChangedStart {
+                chunk,
+                structure: structure.into(),
+                stored: Box::new(stored),
+            });
+        }
+    });
+}
+
+/// What a step did besides its chunks ([`run_step`]).
+#[derive(Debug)]
+pub struct StepEnd {
+    /// It was given up ([`give_up_step`]).
+    pub given_up: bool,
+    /// The structure starts it changed, also when it was given up: a piece keeps the height it
+    /// settled at.
+    pub starts: Vec<ChangedStart>,
+}
+
+/// Runs the generation step `step` of the job of `claim`.
+pub fn run_step(claim: &std::sync::Arc<StepClaim>, step: impl FnOnce()) -> StepEnd {
     // A handler inside a step may load a chunk, whose steps this thread may run too.
     let outer = GIVEN_UP.replace(false);
     let outer_undo = UNDO.replace(Some(Vec::new()));
+    let outer_starts = STARTS.replace(Some(Vec::new()));
     crate::step_claim::run_claimed(claim, step);
     let undo = UNDO.replace(outer_undo);
+    let starts = STARTS.replace(outer_starts).unwrap_or_default();
     let given_up = GIVEN_UP.replace(outer);
     if given_up {
         undo.into_iter().flatten().for_each(|undo| undo());
     }
-    given_up
+    StepEnd { given_up, starts }
 }
 
 /// Creates the generator of each world.

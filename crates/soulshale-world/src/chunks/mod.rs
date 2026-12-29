@@ -81,6 +81,8 @@ mod stall_tests;
 #[cfg(test)]
 mod standalone_tests;
 #[cfg(test)]
+mod start_tests;
+#[cfg(test)]
 mod step_tests;
 mod system;
 #[cfg(test)]

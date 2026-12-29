@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::{ChunkLight, LightNibbles};
-use soulshale_chunk::slots::{Decoded, RecordMeta, StoreResult, TooOldRecord};
+use soulshale_chunk::slots::{ChangedStart, Decoded, RecordMeta, StoreResult, TooOldRecord};
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::{ChunkSystem, LivePort, ProtoHolder};
@@ -45,6 +45,8 @@ pub(in crate::chunks) enum SystemDone {
         relight: Vec<(ChunkPos, Vec<BlockPos>)>,
         /// What went into the sections of finished chunks ([`finished`]).
         patches: Vec<finished::Patch>,
+        /// The structure starts it changed.
+        starts: Vec<ChangedStart>,
         /// What the job counted against the job budget.
         weight: usize,
     },
@@ -63,6 +65,8 @@ pub(in crate::chunks) enum SystemDone {
         weight: usize,
         /// Whether a plugin could not be asked ([`soulshale_chunk::slots::give_up_step`]).
         given_up: bool,
+        /// The structure starts it changed before it was given up.
+        starts: Vec<ChangedStart>,
     },
     /// A light update: what it was for per chunk, the chunks it read and the new light.
     Relit {
@@ -328,6 +332,10 @@ impl ChunkSystem {
                 }
             }
         }
+        if !self.deferred_starts.is_empty() {
+            let starts = std::mem::take(&mut self.deferred_starts);
+            self.store_starts(starts, port);
+        }
     }
 
     fn apply_job(&mut self, done: SystemDone, port: &mut impl LivePort) {
@@ -356,8 +364,13 @@ impl ChunkSystem {
                 unread,
                 mut relight,
                 patches,
+                starts,
                 weight,
             } => {
+                if status == ChunkStatus::Features {
+                    self.decorating
+                        .retain(|pos| targets.iter().all(|t| t.pos != *pos));
+                }
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
                 if !self.chunks_stand_alone {
@@ -397,13 +410,8 @@ impl ChunkSystem {
                     }
                     self.wake(pos, port);
                 }
-                for (pos, blocks) in relight {
-                    // Without light computed from its blocks yet, the light steps to come take
-                    // the blocks as they are.
-                    if self.protos.get(&pos).is_none_or(|holder| holder.light_read) {
-                        port.relight_queue().add(pos, blocks);
-                    }
-                }
+                self.relight_written(relight, port);
+                self.store_starts(starts, port);
             }
             SystemDone::Lit {
                 mut targets,
@@ -458,7 +466,9 @@ impl ChunkSystem {
                 written,
                 weight,
                 given_up,
+                starts,
             } => {
+                self.decorating.retain(|pos| !targets.contains(pos));
                 self.in_flight -= weight;
                 self.step_jobs -= 1;
                 self.waste.steps_skipped += 1;
@@ -478,6 +488,7 @@ impl ChunkSystem {
                     }
                     self.wake(pos, port);
                 }
+                self.store_starts(starts, port);
             }
             SystemDone::Relit {
                 changes,
@@ -489,6 +500,17 @@ impl ChunkSystem {
                 self.relights.time += took;
                 self.apply_relit(changes, read, light, port);
                 self.start_relights(port);
+            }
+        }
+    }
+
+    /// Queues the light of the blocks a job changed in the chunks it wrote.
+    fn relight_written(&self, relight: Vec<(ChunkPos, Vec<BlockPos>)>, port: &mut impl LivePort) {
+        for (pos, blocks) in relight {
+            // Without light computed from its blocks yet, the light steps to come take
+            // the blocks as they are.
+            if self.protos.get(&pos).is_none_or(|holder| holder.light_read) {
+                port.relight_queue().add(pos, blocks);
             }
         }
     }
@@ -553,6 +575,30 @@ impl ChunkSystem {
                 .chunk
                 .light_mut()
                 .clone_from(old.chunk.light());
+        }
+    }
+
+    /// Stores the structure starts a features job changed in the chunks they start in, which are
+    /// saved again with them: together with the chunks the job wrote, so a start on the disk
+    /// knows what is placed. One that another job holds gets them when that job is done, as the
+    /// job puts its copy back.
+    fn store_starts(&mut self, starts: Vec<ChangedStart>, port: &mut impl LivePort) {
+        for start in starts {
+            let pos = start.chunk();
+            let Some(holder) = self.protos.get_mut(&pos) else {
+                port.store_start(&start);
+                continue;
+            };
+            if holder.busy {
+                self.deferred_starts.push(start);
+                continue;
+            }
+            if let Some(chunk) = holder.chunk.as_mut()
+                && let Some(stored) = start.stored_in(chunk)
+            {
+                Arc::make_mut(chunk).extra = Some(stored);
+                holder.touch(pos, port);
+            }
         }
     }
 

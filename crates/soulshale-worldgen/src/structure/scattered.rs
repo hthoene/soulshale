@@ -3,9 +3,9 @@
 
 use soulshale_base::{BlockPos, Direction};
 use soulshale_chunk::HeightmapKind;
-use soulshale_nbt::Compound;
+use soulshale_nbt::{Compound, Tag};
 
-use super::piece::{PieceBase, make_bounding_box};
+use super::piece::{PieceBase, make_bounding_box, saved_min_y, saved_parts};
 use super::placed::Settled;
 use crate::feature::region::WorldGenRegion;
 use crate::template::BoundingBox;
@@ -77,6 +77,19 @@ impl ScatteredPiece {
             .with("Height", self.height)
             .with("Depth", self.depth)
             .with("HPos", self.height_position())
+    }
+
+    /// [`StructurePiece::restore`](super::piece::StructurePiece::restore) with the piece's `parts`
+    /// by the names of their flags.
+    pub fn restore(&self, saved: &Compound, parts: &[(&str, u8)]) {
+        let settled = saved_min_y(saved)
+            .zip(saved.get("HPos").and_then(Tag::as_i64))
+            .and_then(|(min_y, height)| {
+                let height = i32::try_from(height).ok()?;
+                let moved = height != -1 || min_y != self.base.bounding_box.min_y();
+                moved.then_some(Settled { min_y, height })
+            });
+        self.base.placed.restore(settled, saved_parts(saved, parts));
     }
 
     /// `updateAverageGroundHeight(level, chunkBB, offset)`: settles the piece on the average

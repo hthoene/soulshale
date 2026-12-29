@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::light::ChunkLight;
+use soulshale_chunk::slots::ChangedStart;
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 use soulshale_data::block::BlockState;
 
@@ -149,6 +150,19 @@ impl LivePort for Chunks {
             holder.touch(pos, &mut self.changed);
         }
         self.relight.add(pos, relight);
+    }
+
+    fn store_start(&mut self, start: &ChangedStart) {
+        let pos = start.chunk();
+        let Some(stored) = self.meta(pos).and_then(|chunk| start.stored_in(chunk)) else {
+            return;
+        };
+        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            holder.touch(pos, &mut self.changed);
+            if let Some(chunk) = holder.chunk.meta_mut() {
+                chunk.extra = Some(stored);
+            }
+        }
     }
 
     fn set_light(&mut self, pos: ChunkPos, light: ChunkLight, change: Option<&LightChange>) {

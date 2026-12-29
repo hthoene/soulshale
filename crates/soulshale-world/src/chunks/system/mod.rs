@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
-use soulshale_chunk::slots::{CompletionTarget, Token, WorldInfo};
+use soulshale_chunk::slots::{ChangedStart, CompletionTarget, Token, WorldInfo};
 use soulshale_chunk::{BlockStateId, ChunkStatus, ProtoChunk};
 
 use super::levels::required_status;
@@ -77,6 +77,8 @@ pub(super) trait LivePort {
     /// Blocks a neighbour's features wrote into a full chunk ([`super::finished`]); the blocks
     /// whose change can change light are queued for a light update.
     fn patch(&mut self, patch: super::finished::Patch);
+    /// Stores a structure start a features step changed in the full chunk it starts in.
+    fn store_start(&mut self, start: &ChangedStart);
     /// Sets the light of a full chunk. With `change` (the sections whose light levels changed,
     /// sent to the players) the chunk counts as changed only if the light did; without, it
     /// changes quietly (light that unloading a neighbour took away).
@@ -425,6 +427,11 @@ pub(super) struct ChunkSystem {
     /// Blocks a features job wrote into finished chunks below full that another job held
     /// when it ended: they go in when that job is done ([`Self::patch_finished`]).
     deferred_patches: FxHashMap<ChunkPos, Vec<(BlockPos, BlockStateId, BlockStateId)>>,
+    /// Structure starts a features step changed whose chunk another job held when it ended
+    /// ([`Self::store_starts`]).
+    deferred_starts: Vec<ChangedStart>,
+    /// The chunks whose features step is queued or runs ([`Self::may_change_starts`]).
+    decorating: Vec<ChunkPos>,
     /// Light updates after block changes.
     pub(super) relights: Relights,
     /// Chunk work for nothing in the system ([`super::Chunks::waste`]).
@@ -486,6 +493,8 @@ impl ChunkSystem {
             awaited_light: FxHashMap::default(),
             relight_cap: usize::MAX,
             deferred_patches: FxHashMap::default(),
+            deferred_starts: Vec::new(),
+            decorating: Vec::new(),
             relights: Relights::default(),
             waste: ChunkWaste::default(),
             recent_unloads: RecentUnloads::default(),
@@ -799,7 +808,7 @@ impl ChunkSystem {
                         && (save_allowed || !holder.unsaved())
                 })
             })
-            .filter(|&pos| !self.relight_reaches(pos, queue))
+            .filter(|&pos| !self.relight_reaches(pos, queue) && !self.may_change_starts(pos))
             .collect();
         let mut unloaded = 0;
         for pos in ready {
@@ -852,6 +861,16 @@ impl ChunkSystem {
                 queue.contains(center) || self.relighting.contains_key(&center)
             })
         })
+    }
+
+    /// Whether a features step under way may change pieces of a structure start the chunk at
+    /// `pos` stores: it stays loaded until the step is applied, so what the step placed is not
+    /// saved without the start that says so. A step somebody needs keeps these chunks anyway.
+    pub(super) fn may_change_starts(&self, pos: ChunkPos) -> bool {
+        let reach = ChunkStatus::Features.requirement_radius().cast_signed();
+        self.decorating
+            .iter()
+            .any(|target| target.chessboard_distance(pos) <= reach)
     }
 
     /// The chunks that wait for their unload go at tick `at` ([`super::Chunks::unload_early`]).

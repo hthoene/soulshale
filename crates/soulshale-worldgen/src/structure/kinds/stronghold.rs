@@ -25,7 +25,8 @@ use super::legacy::{PieceWeight, place_spawner};
 use crate::Error;
 use crate::feature::region::WorldGenRegion;
 use crate::structure::piece::{
-    BlockSelector, PieceContext, make_bounding_box, random_horizontal_direction, with_facing,
+    BlockSelector, PieceContext, make_bounding_box, random_horizontal_direction, saved_parts,
+    with_facing,
 };
 use crate::structure::{
     GenerationContext, GenerationStub, PieceBase, StructureParser, StructurePiece,
@@ -1336,6 +1337,16 @@ impl StructurePiece for StrongholdPiece {
             | StrongholdKind::StraightStairsDown => {}
         }
         Some(tag)
+    }
+
+    fn restore(&self, saved: &Compound) {
+        let flag = match self.kind {
+            StrongholdKind::ChestCorridor => "Chest",
+            StrongholdKind::PortalRoom => "Mob",
+            _ => return,
+        };
+        let done = saved_parts(saved, &[(flag, ONCE)]);
+        self.base.placed.restore(None, done);
     }
 
     fn post_process(

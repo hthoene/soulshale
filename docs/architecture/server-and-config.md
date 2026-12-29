@@ -128,7 +128,9 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   a tick thread that does not get the lock within some microseconds allocates or computes the
   value itself. Jobs must agree on structure starts, so nobody can go without them: they are
   made outside any lock and published lock-free, the first result counts, and what placing a
-  piece changes about it is a few atomics (`structure/placed.rs`). Building a released
+  piece changes about it is a few atomics (`structure/placed.rs`). A step names the starts it
+  changed, and the world saves the chunks that store them again (`slot/stored_starts.rs`); a start
+  made again from the seed takes that state from there. Building a released
   generator and reading template outlines are too dear to repeat at once: a world thread waits
   up to a second for the thread doing it (`lock_within`), then does it itself.
 - **Server thread** runs a port of Vanilla's `runServer`: 50 ms deadline per tick from the tick
