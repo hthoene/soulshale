@@ -341,7 +341,7 @@ fn load_steering(m: &mut MobData, tag: &Compound) {
 /// The attribute instances `AttributeMap.pack` has of a mob that nothing else touched: the
 /// follow range `Mob.finalizeSpawn` gave its `random_spawn_bonus` and the movement speed
 /// `LivingEntity.aiStep`'s `removeFrost` looks up from the first tick on.
-fn created_attributes(m: &MobData) -> Vec<Tag> {
+pub(super) fn created_attributes(m: &MobData) -> Vec<Tag> {
     let mut list = Vec::new();
     if m.spawn_bonus != 0.0 {
         let mut bonus = Compound::new();

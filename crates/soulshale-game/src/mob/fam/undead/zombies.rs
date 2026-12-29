@@ -93,16 +93,6 @@ pub fn zs(m: &MobData) -> Option<&ZombieState> {
     }
 }
 
-/// `SPEED_MODIFIER_BABY`: +50 % of the base speed.
-pub fn baby_speed(m: &mut MobData, baby: bool) {
-    let base = crate::mob::Attrs::of(m.kind.type_id()).movement_speed * 0.5;
-    if baby {
-        m.attrs.movement_speed += base;
-    } else {
-        m.attrs.movement_speed -= base;
-    }
-}
-
 // --- Properties -------------------------------------------------------------------------
 
 pub fn ambient_sound(m: &MobData) -> Option<&'static str> {
@@ -683,12 +673,11 @@ pub(crate) fn piglin_first_target(m: &mut MobData) {
 }
 
 fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
+    use crate::mob::state_modifiers::ZOMBIFIED_PIGLIN_ATTACKING;
     let game_time = t.env.game_time;
     if common::is_angry(t.mob_ref(), game_time) {
-        let m = t.mob();
-        if !m.baby && !zs(m).is_some_and(|z| z.speed_bonus) {
-            m.attrs.movement_speed += 0.05;
-            zs_mut(m).speed_bonus = true;
+        if !t.mob_ref().baby {
+            ZOMBIFIED_PIGLIN_ATTACKING.set_now(t, true);
         }
         let z = zs_mut(t.mob());
         if z.first_anger_sound_in > 0 {
@@ -704,10 +693,8 @@ fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
                 );
             }
         }
-    } else if zs(t.mob_ref()).is_some_and(|z| z.speed_bonus) {
-        let m = t.mob();
-        m.attrs.movement_speed -= 0.05;
-        zs_mut(m).speed_bonus = false;
+    } else {
+        ZOMBIFIED_PIGLIN_ATTACKING.set_now(t, false);
     }
     let range = crate::mob::fam::anger_range(Kind::ZombifiedPiglin);
     common::update_persistent_anger(t, true, range);

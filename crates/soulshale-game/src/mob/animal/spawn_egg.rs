@@ -271,12 +271,7 @@ pub(super) fn spawn_offspring(
         return false;
     }
     // `setBaby(true)` with the zombies' and piglins' baby speed.
-    if child.kind == Kind::Piglin {
-        child.baby = true;
-        super::super::fam::brainy::piglin::apply_baby_speed(&mut child);
-    } else {
-        super::super::fam::undead::set_baby(&mut child, true);
-    }
+    super::super::fam::undead::set_baby(&mut child, true);
     if super::super::fam::undead::zombies::is_zombie(kind) {
         // `Zombie.onOffspringSpawnedFromEgg`: loot pickup from the parent's random.
         let special =

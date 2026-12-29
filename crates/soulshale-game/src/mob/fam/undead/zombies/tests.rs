@@ -97,12 +97,19 @@ fn nbt_round_trip() {
     assert!(n.baby);
 }
 
+/// The movement speed from the mob's first tick on.
+fn speed_now(m: &mut MobData) -> f64 {
+    let dirty = m.effects.modifiers.take_dirty();
+    crate::effect::living::apply_mob_modifiers(m, &dirty);
+    m.attrs.movement_speed
+}
+
 #[test]
 fn babies_are_faster_and_small() {
     let mut m = MobData::new(Kind::Husk, 1);
     let speed = m.attrs.movement_speed;
     super::super::set_baby(&mut m, true);
-    assert!((m.attrs.movement_speed - speed * 1.5).abs() < 1e-9);
+    assert!((speed_now(&mut m) - speed * 1.5).abs() < 1e-9);
     assert_eq!(crate::mob::kinds::mob_dimensions(&m).height, 0.98);
 }
 
@@ -219,5 +226,5 @@ fn the_saved_baby_bonus_of_an_old_world_does_not_count_twice() {
     let mut m = MobData::new(Kind::Zombie, 1);
     load_attributes(&mut m, &saved);
     load(&mut m, &saved);
-    assert!((m.attrs.movement_speed - base * 1.5).abs() < 1e-12);
+    assert!((speed_now(&mut m) - base * 1.5).abs() < 1e-12);
 }

@@ -254,11 +254,9 @@ pub(crate) mod zombies {
         /// `ZombieVillager.gossips` and `tradeOffers` of the villager it was.
         pub gossips: Option<crate::state::mob::fam::village::gossip::Gossips>,
         pub offers: crate::state::cut::Tracked<Option<soulshale_gamedata::trading::MerchantOffers>>,
-        /// `ZombifiedPiglin`: the first anger sound, the alert interval and whether the
-        /// attacking speed bonus is on.
+        /// `ZombifiedPiglin`: the first anger sound and the alert interval.
         pub first_anger_sound_in: i32,
         pub next_alert: i32,
-        pub speed_bonus: bool,
         /// `RangedZombie.isRanged`: its ranged attack goal runs.
         pub ranged: bool,
         /// `Drowned.searchingForLand`.
