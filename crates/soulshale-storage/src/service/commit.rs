@@ -3,13 +3,20 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::store::{Stream, Token};
 
-use super::{FileKey, RegionStore, StoreInner, Work, lock, region};
+use super::{FileKey, RegionStore, Shard, StoreInner, Work, lock, region};
 use crate::format::WorldFormat;
+use crate::spread::spread;
+
+/// How many files a save syncs at once: the disk makes several durable in one go.
+const SYNCS: usize = 4;
+
+/// The files whose commit failed and the first error of any write or sync.
+type Failed = (Vec<FileKey>, Option<io::Error>);
 
 impl RegionStore {
     /// The files that a write of `chunks`, all in `region`, may change.
@@ -31,11 +38,11 @@ impl RegionStore {
         files
     }
 
-    /// Writes and syncs everything submitted so far, on this thread. Returns the files whose
-    /// sync failed with the first error.
-    pub(crate) fn commit_files(&self) -> (Vec<FileKey>, Option<io::Error>) {
+    /// Writes and syncs everything submitted so far, several files at once, and waits for it.
+    /// Returns the files whose sync failed with the first error.
+    pub(crate) fn commit_files(&self) -> Failed {
         self.inner
-            .commit_round(self.inner.put_seq.load(Ordering::Relaxed))
+            .commit_round(self.inner.put_seq.load(Ordering::Relaxed), SYNCS)
     }
 
     /// Drops the writes that failed: the journal they came from keeps them and writes them
@@ -77,15 +84,13 @@ impl StoreInner {
     }
 
     pub(super) fn run_commit(self: &Arc<Self>, upto: u64) -> io::Result<()> {
-        self.commit_round(upto).1.map_or(Ok(()), Err)
+        self.commit_round(upto, 1).1.map_or(Ok(()), Err)
     }
 
-    /// Writes every put with a sequence number up to `upto`, then syncs the touched files.
-    /// Returns the files whose sync failed and the first error of any write or sync.
-    fn commit_round(self: &Arc<Self>, upto: u64) -> (Vec<FileKey>, Option<io::Error>) {
-        let mut first_error = None;
-        // Files whose commit failed in this round: they stay dirty for the next round.
-        let mut failed: Vec<FileKey> = Vec::new();
+    /// Writes every put with a sequence number up to `upto`, then syncs the touched files, on up
+    /// to `threads` threads. Returns the files whose sync failed and the first error of any write
+    /// or sync.
+    fn commit_round(self: &Arc<Self>, upto: u64, threads: usize) -> Failed {
         // Writes that failed before are tried once more in this round.
         for shard in &self.shards {
             let mut state = lock(&shard.state);
@@ -98,92 +103,22 @@ impl StoreInner {
                 }
             }
         }
-        for shard in &self.shards {
-            loop {
-                let mut state = lock(&shard.state);
-                let pending = state.files.iter().find_map(|(&fk, f)| {
-                    f.writes
-                        .values()
-                        .any(|w| w.first <= upto && !w.failed)
-                        .then_some((fk, f.busy))
-                });
-                if let Some((fk, busy)) = pending {
-                    if busy {
-                        drop(
-                            shard
-                                .idle
-                                .wait(state)
-                                .unwrap_or_else(PoisonError::into_inner),
-                        );
-                    } else {
-                        drop(state);
-                        self.run_file(fk);
-                    }
-                    continue;
-                }
-                let dirty = state
-                    .files
-                    .iter()
-                    .find(|(fk, f)| {
-                        f.dirty && (f.region.is_some() || f.busy) && !failed.contains(fk)
-                    })
-                    .map(|(&fk, f)| (fk, f.busy));
-                let Some((fk, busy)) = dirty else {
-                    break;
-                };
-                if busy {
-                    drop(
-                        shard
-                            .idle
-                            .wait(state)
-                            .unwrap_or_else(PoisonError::into_inner),
-                    );
-                    continue;
-                }
-                // `dirty` stays set until the commit is done, so a concurrent round waits.
-                #[allow(
-                    clippy::expect_used,
-                    reason = "found above under the same lock; `dirty` files are open"
-                )]
-                let file = state.files.get_mut(&fk).expect("found above");
-                file.busy = true;
-                #[allow(
-                    clippy::expect_used,
-                    reason = "found above under the same lock; `dirty` files are open"
-                )]
-                let mut region = file.region.take().expect("dirty files are open");
-                drop(state);
-                let result = region.commit(self.settings.sync);
-                let ok = result.is_ok();
-                if let Err(e) = result {
-                    log::error!("Couldn't sync {}: {e}", self.path(fk).display());
-                    first_error.get_or_insert(e);
-                    failed.push(fk);
-                }
-                let mut state = lock(&shard.state);
-                #[allow(
-                    clippy::expect_used,
-                    reason = "a busy file stays in the table until its worker clears `busy`"
-                )]
-                let file = state
-                    .files
-                    .get_mut(&fk)
-                    .expect("a busy file stays in the table");
-                file.busy = false;
-                file.synced(ok);
-                file.region = Some(region);
-                let requeue =
-                    (file.has_work() && file.queued.is_none()).then(|| file.best_priority());
-                if let Some(priority) = requeue {
-                    file.queued = Some(priority);
-                }
-                drop(state);
-                shard.idle.notify_all();
-                if let Some(priority) = requeue {
-                    self.pool.push(priority, Work::File(Arc::clone(self), fk));
-                }
+        let touched: Vec<&Shard> = (self.shards.iter())
+            .filter(|shard| {
+                let state = lock(&shard.state);
+                (state.files.values()).any(|file| file.dirty || !file.writes.is_empty())
+            })
+            .collect();
+        let ended = Mutex::new((Vec::new(), None));
+        spread(&touched, threads, |shard| {
+            let (failed, error) = self.commit_shard(shard, upto);
+            let mut ended = lock(&ended);
+            ended.0.extend(failed);
+            if let Some(e) = error {
+                ended.1.get_or_insert(e);
             }
-        }
+        });
+        let (failed, mut first_error) = ended.into_inner().unwrap_or_else(PoisonError::into_inner);
         let unwritten = self.unwritten();
         if unwritten == 0 && failed.is_empty() {
             lock(&self.backoff).reset();
@@ -199,5 +134,93 @@ impl StoreInner {
             )));
         }
         (failed, first_error)
+    }
+
+    /// The part of [`StoreInner::commit_round`] in one shard.
+    fn commit_shard(self: &Arc<Self>, shard: &Shard, upto: u64) -> Failed {
+        let mut first_error = None;
+        // Files whose commit failed in this round: they stay dirty for the next round.
+        let mut failed: Vec<FileKey> = Vec::new();
+        loop {
+            let mut state = lock(&shard.state);
+            let pending = state.files.iter().find_map(|(&fk, f)| {
+                f.writes
+                    .values()
+                    .any(|w| w.first <= upto && !w.failed)
+                    .then_some((fk, f.busy))
+            });
+            if let Some((fk, busy)) = pending {
+                if busy {
+                    drop(
+                        shard
+                            .idle
+                            .wait(state)
+                            .unwrap_or_else(PoisonError::into_inner),
+                    );
+                } else {
+                    drop(state);
+                    self.run_file(fk);
+                }
+                continue;
+            }
+            let dirty = state
+                .files
+                .iter()
+                .find(|(fk, f)| f.dirty && (f.region.is_some() || f.busy) && !failed.contains(fk))
+                .map(|(&fk, f)| (fk, f.busy));
+            let Some((fk, busy)) = dirty else {
+                return (failed, first_error);
+            };
+            if busy {
+                drop(
+                    shard
+                        .idle
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner),
+                );
+                continue;
+            }
+            // `dirty` stays set until the commit is done, so a concurrent round waits.
+            #[allow(
+                clippy::expect_used,
+                reason = "found above under the same lock; `dirty` files are open"
+            )]
+            let file = state.files.get_mut(&fk).expect("found above");
+            file.busy = true;
+            #[allow(
+                clippy::expect_used,
+                reason = "found above under the same lock; `dirty` files are open"
+            )]
+            let mut region = file.region.take().expect("dirty files are open");
+            drop(state);
+            let result = region.commit(self.settings.sync);
+            let ok = result.is_ok();
+            if let Err(e) = result {
+                log::error!("Couldn't sync {}: {e}", self.path(fk).display());
+                first_error.get_or_insert(e);
+                failed.push(fk);
+            }
+            let mut state = lock(&shard.state);
+            #[allow(
+                clippy::expect_used,
+                reason = "a busy file stays in the table until its worker clears `busy`"
+            )]
+            let file = state
+                .files
+                .get_mut(&fk)
+                .expect("a busy file stays in the table");
+            file.busy = false;
+            file.synced(ok);
+            file.region = Some(region);
+            let requeue = (file.has_work() && file.queued.is_none()).then(|| file.best_priority());
+            if let Some(priority) = requeue {
+                file.queued = Some(priority);
+            }
+            drop(state);
+            shard.idle.notify_all();
+            if let Some(priority) = requeue {
+                self.pool.push(priority, Work::File(Arc::clone(self), fk));
+            }
+        }
     }
 }

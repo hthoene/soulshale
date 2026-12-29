@@ -881,7 +881,7 @@ impl Journal {
     }
 
     /// The records of a group whose dimension `include` picks (a player's is the one it is in),
-    /// the regions one file after the other.
+    /// each region file on one thread, those of a large group on several.
     fn install_records(
         &self,
         group: &Group,
@@ -900,8 +900,21 @@ impl Journal {
                     .push((key, *pos, b));
             }
         }
+        let mut files = Vec::with_capacity(regions.len());
+        let mut records = 0_usize;
         for ((dir, stream, region), entries) in &regions {
             let stage = group.stores.get(*dir).ok_or_else(invalid)?;
+            records = records.saturating_add(entries.len());
+            files.push((stage, *stream, *region, entries));
+        }
+        // A copy keeps a part of the disk free: what it sets aside is counted file by file.
+        let threads = if self.copies.any() {
+            1
+        } else {
+            (records / RECORDS_PER_THREAD).clamp(1, INSTALL_THREADS)
+        };
+        let failures = Mutex::new(&mut *failed);
+        crate::spread::spread(&files, threads, |(stage, stream, region, entries)| {
             if self.copies.any() {
                 let chunks = entries.iter().map(|(_, pos, _)| *pos);
                 for path in stage.store.files_of(*stream, *region, chunks) {
@@ -909,10 +922,11 @@ impl Journal {
                 }
             }
             if let Err(e) = install_file(stage, *stream, entries) {
+                let mut failed = lock(&failures);
                 failed.add(e);
                 failed.keys.extend(entries.iter().map(|e| e.0.clone()));
             }
-        }
+        });
         for (dir, stage) in &group.stores {
             if !include(Some(&stage.dimension)) {
                 continue;
@@ -1010,6 +1024,11 @@ impl Journal {
         }
     }
 }
+
+/// How many region files a large group is written into at once, and from how many records on a
+/// further thread helps: the small groups while players are online stay on the writer's thread.
+const INSTALL_THREADS: usize = 3;
+const RECORDS_PER_THREAD: usize = 1024;
 
 /// The records of one region file.
 fn install_file(

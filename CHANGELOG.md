@@ -18,6 +18,9 @@ version shows its section.
   prepared the chunks for the disk on threads that only get the processor time nobody else wants. On
   a fully busy machine a save, and every later one, waited for them. After one second they now run
   like the rest of the server.
+- **Saving many chunks at once is faster.** After `/pregen` or a large `/forceload`, `/save-all flush`
+  writes and syncs several region files at the same time instead of one after the other. What is on
+  the disk after a crash stays the same.
 - **Scores, command storage and other data of the world are saved at the same moment as blocks and
   players.** Before, a backup had them from a few ticks earlier, and in a large world from longer ago.
 - **A failed backup no longer leaves files behind.** On a nearly full disk they took the space that the

@@ -420,3 +420,64 @@ fn values_set_aside_stay_as_they_were() {
     assert!(has(&to, old_of_copy) && !has(&world.dir, old_of_copy));
     world.end();
 }
+
+/// A large group goes into its region files on several threads. The records of a file that cannot be
+/// written stay in the log, for the next save and for a start after a kill; the others are installed.
+#[test]
+fn a_large_group_survives_a_region_that_cannot_be_written() {
+    for format in FORMATS {
+        let w = World::new("large-group", format);
+        let chunks: Vec<ChunkPos> = (0..6)
+            .flat_map(|region| (0..600).map(move |i| ChunkPos::new(region * 32 + i % 32, i / 32)))
+            .collect();
+        let value = |pos: ChunkPos, version: u8| {
+            let mut bytes = vec![version, pos.x as u8, pos.z as u8, (pos.x >> 8) as u8];
+            bytes.resize(200 + pos.z as usize, pos.x as u8);
+            bytes[0] = Compression::None.id();
+            bytes.push(version);
+            bytes
+        };
+        let keys: Vec<RecordKey> = chunks
+            .iter()
+            .map(|&pos| RecordKey::chunk(DimensionId(0), pos))
+            .collect();
+        let put = |version| {
+            let records = chunks.iter().zip(&keys);
+            let records = records.map(|(&pos, &key)| (key, value(pos, version).into()));
+            for result in blocking::put(&w.store, records.collect()) {
+                result.unwrap();
+            }
+        };
+        let holds = |store: &RegionStore, version: u8, except: Option<i32>| {
+            let found = blocking::get(store, &keys);
+            for (&pos, found) in chunks.iter().zip(found) {
+                let blocked = except.is_some_and(|region| pos.x / 32 == region);
+                assert!(blocked || *found.unwrap().unwrap() == *value(pos, version));
+            }
+        };
+        let open = |base: &Path| {
+            let dir = base.join("world/dimensions/minecraft/overworld");
+            RegionStore::new(dir, format, StoreSettings::default(), w.pool.clone())
+        };
+
+        // A folder stands where the file of one region belongs.
+        let blocked = w.region(3);
+        fs::create_dir_all(blocked.join("in-the-way")).unwrap();
+        put(1);
+        assert!(!w.save());
+        holds(&w.store, 1, None);
+        holds(&open(&w.base), 1, Some(3));
+        fs::remove_dir_all(&blocked).unwrap();
+
+        let image = w.base.join("image");
+        copy(&w.level, &image.join("world"));
+        recover(&image, &image.join("world")).unwrap();
+        holds(&open(&image), 1, None);
+
+        put(2);
+        assert!(w.save());
+        holds(&open(&w.base), 2, None);
+        assert!(!w.base.join("world/soulshale/transfer.redo").exists());
+        w.end();
+    }
+}
