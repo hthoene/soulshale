@@ -79,7 +79,8 @@
 # 99: + `thread::leave_idle`: std has no call for the scheduling class of another thread.
 # 100: + `File` clones for world copies: std has no call for `FICLONE`.
 # 101: + `GetDiskFreeSpaceExW` for the free space on Windows: std has no call for it.
-"crates/soulshale-platform" = 101
+# 104: + the program headers from the loader, to drop only pages of segments that are never writable
+"crates/soulshale-platform" = 104
 # 125: + the SDK's player data store (`slots::player_data`): its five C callbacks and the
 # reads of the host's records and sinks in them.
 # 134: + the generator's optional biome lookup and population (`slots::Generator`): their

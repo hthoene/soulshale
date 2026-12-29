@@ -642,8 +642,15 @@ pub fn resolve_book(
 /// Vanilla's two error lines: the message and, for syntax errors, the context with a click
 /// that suggests the command again (`Commands.performCommand`). With
 /// `commands.joined-parse-error` both go out as one message. A line of `soulshale` gets its error
-/// in Soulshale's own look, with the usage.
+/// in Soulshale's own look, with the usage. A program is told of a plugin's command that is closed
+/// to it.
 pub fn send_error(source: &CommandSource, global: &Parts<'_>, error: &CommandError, command: &str) {
+    if matches!(source.kind, SourceKind::Program(_)) && is_closed_to_programs(global, command) {
+        let why = "A program cannot run this command.";
+        let why = soulshale_help::t("command.program", why, vec![]);
+        source.send_failure(global, soulshale_protocol::text::style::error(why));
+        return;
+    }
     if !soulshale_help::send_usage(source, global, error, command) {
         send_vanilla_error(source, global, error, command);
     }
@@ -725,6 +732,17 @@ fn command_failed(
         Message::Hidden => {}
         Message::Plugin(message) => source.send_failure(global, *message),
     }
+}
+
+/// Whether the line is one of a plugin's command that no program reaches.
+fn is_closed_to_programs(global: &Parts<'_>, command: &str) -> bool {
+    let name = command.split(' ').next().unwrap_or_default();
+    let commands = global.systems.commands();
+    let Some(root) = commands.node(CommandDispatcher::ROOT) else {
+        return false;
+    };
+    let mut nodes = root.children.iter().filter_map(|id| commands.node(*id));
+    nodes.any(|n| n.name() == name && n.requirement.programs == soulshale_command::Programs::Closed)
 }
 
 /// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` for a command of the console

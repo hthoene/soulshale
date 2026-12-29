@@ -1200,7 +1200,7 @@ impl ServerWorld {
         self.level.entities.shrink_to_fit();
         self.survival.tracker.release_memory();
         self.entity_updates.release_memory();
-        self.memory_released = !keep_generator;
+        self.memory_released |= !keep_generator;
     }
 
     /// Runs `then` with the result of this world's save round.

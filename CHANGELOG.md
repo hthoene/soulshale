@@ -71,6 +71,9 @@ version shows its section.
   first, are hurt where they stand and are pushed away. Before, they were not pushed.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
+- **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and
+  plugins first saw such an orb partly inside the block, for example that of a small mob that died
+  against a wall. It moved out one tick later.
 - **Redstone works as in Vanilla in worlds with the "Redstone Experiments" pack**
   (`redstone_experiments`). Before, the pack could be turned on but redstone dust kept its normal
   update order. Now dust, and everything it drives, updates in the order of the experiment. Worlds
@@ -97,6 +100,9 @@ version shows its section.
 
 ### Performance
 
+- **`/forceload add` of many chunks is much faster.** The server now generates or loads the whole area
+  at once on all processor cores instead of one chunk after another, so the tick waits less. The
+  chunks and their order stay the same, and the next command still finds them loaded.
 - **Fewer short freezes on busy machines (Linux):** when other programs kept the processor busy, a
   tick could wait up to some hundred milliseconds for a background thread that was returning freed
   memory to the system and got no processor time. This now runs on a thread with normal priority.
@@ -107,6 +113,8 @@ version shows its section.
 - **Large building edits of plugins take less time**, most of all where no player is nearby: the server
   no longer collects blocks to send that nobody gets. A plugin that asks for the height of a world gets
   its answer much faster, too.
+- **An empty server needs less memory when its server list entry is refreshed often.** Every ping used to
+  keep everything in memory for five minutes. Now only what the next player needs to join stays.
 
 ### Fixes
 

@@ -46,6 +46,25 @@ impl Level {
         }
     }
 
+    /// [`Level::load_chunk`] of all of `chunks`, which are ascending (x, then z), in one wait: the
+    /// same chunks, live in the same order, but every worker has work. Their `CHUNK_LOAD`s come
+    /// in that order once all are there.
+    pub fn load_chunks(&mut self, chunks: &[ChunkPos]) {
+        let waited = match self.hooks.clone() {
+            Some(hooks) => {
+                soulshale_world::chunks::load_area(&mut Loading { level: self, hooks }, chunks)
+            }
+            None => soulshale_world::chunks::load_area(&mut self.chunks, chunks),
+        };
+        if waited {
+            self.finish_promotions(&mut Vec::new(), LentWrites::PluginData);
+        }
+        // Each is read, and one the wait ended without is waited for alone.
+        for &chunk in chunks {
+            self.load_chunk(chunk);
+        }
+    }
+
     /// [`Level::load_now`] for a plugin, which gets the chunk live: a stored one whose level
     /// just rose waits for a free job otherwise, visible but without its entities.
     pub(super) fn load_live(&mut self, chunk: ChunkPos) -> bool {

@@ -441,16 +441,14 @@ impl Level {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
     }
 
-    /// Runs `f` with this level's entities and their network ids. With plugins the
-    /// entities are taken out and `f` gets the level for the plugins' reads in every event it
-    /// fires ([`crate::state::Entities::spawned`]); else `None`, at no cost.
+    /// Runs `f` with this level's entities, taken out ([`Level::lend_entities`]), the level and
+    /// the network ids: spawning reads the blocks (an experience orb made inside a wall moves
+    /// out of it), and plugins the level in every event it fires
+    /// ([`crate::state::Entities::spawned`]).
     pub fn with_spawn_world<R>(
         &mut self,
         f: impl FnOnce(&mut crate::state::Entities, Option<&Level>, &NetworkIds) -> R,
     ) -> R {
-        if !self.entities.has_hooks() {
-            return f(&mut self.entities, None, &self.network_ids);
-        }
         let mut ents = self.lend_entities();
         let r = f(&mut ents, Some(self), &self.network_ids);
         self.return_entities(ents);
