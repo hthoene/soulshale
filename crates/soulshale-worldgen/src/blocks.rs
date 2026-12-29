@@ -11,7 +11,8 @@ use crate::Error;
 
 /// Parses a block state as `BlockState.CODEC` writes it: `"minecraft:stone"`,
 /// `{"id": "minecraft:water", "properties": {"level": "0"}}` (26.3's `FULL_CODEC`) or the older
-/// `{"Name": …, "Properties": {…}}`.
+/// `{"Name": …, "Properties": {…}}`. As in Vanilla, a property the block does not have is ignored
+/// and one without a valid value keeps its default.
 pub fn parse_block_state(json: &Value) -> Result<BlockState, Error> {
     let (name, properties) = match json {
         Value::String(name) => (name.as_str(), None),
@@ -36,12 +37,10 @@ pub fn parse_block_state(json: &Value) -> Result<BlockState, Error> {
     let mut state = block.default_state();
     if let Some(properties) = properties {
         for (key, value) in properties {
-            let value = value
+            state = value
                 .as_str()
-                .ok_or_else(|| Error::new(format!("{name}: property {key} is not a string")))?;
-            state = state
-                .with_by_name(key, value)
-                .ok_or_else(|| Error::new(format!("{name}: invalid property {key}={value}")))?;
+                .and_then(|value| state.with_by_name(key, value))
+                .unwrap_or(state);
         }
     }
     Ok(state)
@@ -84,4 +83,23 @@ pub fn parse_block_set(packs: &LoadedPacks, json: &Value) -> Result<BlockSet, Er
         other => return Err(Error::new(format!("invalid block set {other}"))),
     }
     Ok(set)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn unknown_and_invalid_properties_are_ignored() {
+        for (properties, expected) in [
+            (json!({"axis": "y"}), "minecraft:blackstone"),
+            (json!({"axis": "up"}), "minecraft:oak_log"),
+            (json!({"axis": 1}), "minecraft:oak_log"),
+        ] {
+            let json = json!({"Name": expected, "Properties": properties});
+            assert_eq!(parse_block_state(&json).unwrap(), default_state(expected));
+        }
+    }
 }
