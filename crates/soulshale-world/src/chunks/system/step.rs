@@ -386,10 +386,10 @@ impl Area {
         side(self.min.x, self.max.x) * side(self.min.z, self.max.z)
     }
 
-    /// The positions, row after row (z, then x).
+    /// The positions in their order (x, then z).
     fn positions(&self) -> impl Iterator<Item = ChunkPos> + use<> {
         let (min, max) = (self.min, self.max);
-        (min.z..=max.z).flat_map(move |z| (min.x..=max.x).map(move |x| ChunkPos::new(x, z)))
+        (min.x..=max.x).flat_map(move |x| (min.z..=max.z).map(move |z| ChunkPos::new(x, z)))
     }
 }
 
@@ -398,6 +398,7 @@ pub(super) struct GenerationJob {
     pub(super) next: ChunkStatus,
     /// The chunks the step runs for, in order.
     pub(super) targets: Vec<ProtoChunk>,
+    /// The chunks around them, by position.
     pub(super) neighbours: Vec<Arc<ProtoChunk>>,
     /// The neighbours the step writes (busy until it is applied).
     pub(super) written: Vec<ChunkPos>,
@@ -442,22 +443,15 @@ impl GenerationJob {
         let first = targets.first()?.pos;
         guard::ensure_fp_default();
         retrogen_biomes(&mut targets, &neighbours, zoom_seed);
-        let grouped = targets.len() > 1;
-        if grouped {
-            written.sort_unstable();
-        }
-        let is_written = |pos: ChunkPos| {
-            if grouped {
-                written.binary_search(&pos).is_ok()
-            } else {
-                written.contains(&pos)
-            }
-        };
-        // Written chunks whose light is initialised: their blocks before.
-        let before: Vec<Arc<ProtoChunk>> = neighbours
+        // The places of the written chunks: a step reads up to 288 neighbours and writes few.
+        let at = |pos: &ChunkPos| neighbours.binary_search_by_key(pos, |n| n.pos).ok();
+        let written_at: Vec<usize> = written.iter().filter_map(at).collect();
+        // Those whose light is initialised: their blocks before.
+        let before: Vec<(usize, Arc<ProtoChunk>)> = written_at
             .iter()
-            .filter(|n| n.status >= ChunkStatus::InitializeLight && is_written(n.pos))
-            .cloned()
+            .map(|&i| (i, &neighbours[i]))
+            .filter(|(_, n)| n.status >= ChunkStatus::InitializeLight)
+            .map(|(i, n)| (i, Arc::clone(n)))
             .collect();
         // `generate` catches a panic of the step.
         let given_up = soulshale_chunk::slots::run_step(claim, || {
@@ -477,19 +471,19 @@ impl GenerationJob {
         }
         let relight = before
             .iter()
-            .filter_map(|old| {
-                let new = neighbours.iter().find(|n| n.pos == old.pos)?;
-                let blocks = finished::light_changes(light, old, new);
+            .filter_map(|(i, old)| {
+                let blocks = finished::light_changes(light, old, &neighbours[*i]);
                 (!blocks.is_empty()).then_some((old.pos, blocks))
             })
             .collect();
         drop(before);
         let patches = finished::patches(&finished, &neighbours);
         drop(finished);
-        let written = neighbours
+        let written = written_at
             .into_iter()
-            .filter(|n| is_written(n.pos))
+            .map(|i| Arc::clone(&neighbours[i]))
             .collect();
+        drop(neighbours);
         Some(SystemDone::Stepped {
             status: next,
             targets,

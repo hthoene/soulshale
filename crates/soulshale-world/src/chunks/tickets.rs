@@ -414,7 +414,9 @@ impl Chunks {
         if old == new {
             return;
         }
-        self.ticking_changed = true;
+        if new <= BLOCK_TICKING_LEVEL {
+            self.may_start_ticking();
+        }
         if visibility_of_level(old) != visibility_of_level(new) {
             self.visibility_check.push(pos);
         }

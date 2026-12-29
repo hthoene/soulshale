@@ -354,7 +354,8 @@ impl Chunks {
                     }
                     chunk.last_update = self.game_time;
                 }
-                self.post_process.retain(|&(p, _)| p != pos);
+                self.post_process.remove(pos);
+                self.unpack_ticks.remove(pos);
                 self.visibility_check.push(pos);
             }
             system.wake_waiters(pos, self);
