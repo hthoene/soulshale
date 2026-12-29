@@ -68,6 +68,9 @@ version shows its section.
   first, are hurt where they stand and are pushed away. Before, they were not pushed.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
+- **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and
+  plugins first saw such an orb partly inside the block, for example that of a small mob that died
+  against a wall. It moved out one tick later.
 - **Redstone works as in Vanilla in worlds with the "Redstone Experiments" pack**
   (`redstone_experiments`). Before, the pack could be turned on but redstone dust kept its normal
   update order. Now dust, and everything it drives, updates in the order of the experiment. Worlds
