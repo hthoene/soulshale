@@ -16,7 +16,7 @@ use soulshale_base::math::floor;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_data::entity::ids as entity_ids;
-use soulshale_world::entity::{EntityFlags, EntityId, NetworkIds, NewEntity, Rotation};
+use soulshale_world::entity::{Dimensions, EntityFlags, EntityId, NetworkIds, NewEntity, Rotation};
 
 use crate::inventory::PlayerInventory;
 use crate::item::{self, EquipmentSlot, ItemStack};
@@ -53,7 +53,6 @@ impl ExperienceOrbData {
             random_state: 0,
             fall_distance: 0.0,
             fluid_tracked: false,
-            fresh: false,
             stuck: Vec3::ZERO,
             supporting: crate::mob::supporting::SupportingBlock::default(),
         }
@@ -213,6 +212,9 @@ pub(crate) fn spawn(
             pos.z + direction.z * scale,
         );
     }
+    if let Some(level) = level {
+        at = unstuck_if_possible(level, at);
+    }
     let mut new = NewEntity::new(
         entity_ids::EXPERIENCE_ORB,
         network_ids.next(),
@@ -227,7 +229,6 @@ pub(crate) fn spawn(
     };
     let mut data = ExperienceOrbData::new(value);
     data.random_state = random_state;
-    data.fresh = true;
     let id = entities.spawn_experience_orb(level, new, data);
     entities.record_orb(id);
     entities.spawned(level, id, crate::hooks::codes::spawn_reason::DEFAULT, 0);
@@ -250,41 +251,27 @@ fn collides_any(level: &Level, id: EntityId, b: &Aabb) -> bool {
     collides(level, b) || !crate::block::falling::solid_boxes(level, id, *b, Vec3::ZERO).is_empty()
 }
 
-/// The constructor's `unstuckIfPossible(size)` of an orb made inside a block: its centre
-/// moves to the nearest point where its box is free (`CollisionGetter.findFreePosition`),
-/// within half its size. Done before the orb's first tick: the spawn paths have no block
-/// access, and nothing reads the position in between.
-fn unstuck_if_possible(level: &mut Level, id: EntityId) {
-    if let Some(d) = level.entities.experience_orb_mut(id) {
-        d.fresh = false;
-    }
-    let Some(entity) = level.entities.store.get(id) else {
-        return;
-    };
-    let aabb = entity.aabb();
+/// The constructor's `unstuckIfPossible(size)` of an orb made at `pos` inside a block: where
+/// its centre moves to the nearest point at which its box is free
+/// (`CollisionGetter.findFreePosition`), within half its size.
+fn unstuck_if_possible(level: &Level, pos: Vec3) -> Vec3 {
+    let aabb = Dimensions::of(entity_ids::EXPERIENCE_ORB).bounding_box(pos);
+    let (width, height) = (aabb.max_x - aabb.min_x, aabb.max_y - aabb.min_y);
+    let half = width / 2.0;
     if !collides(level, &aabb) {
-        return;
+        return pos;
     }
-    let size = aabb.max_x - aabb.min_x;
-    let pos = entity.pos();
-    let half_height = (aabb.max_y - aabb.min_y) / 2.0;
-    let center = Vec3::new(pos.x, pos.y + half_height, pos.z);
+    let center = Vec3::new(pos.x, pos.y + height / 2.0, pos.z);
     let allowed = Aabb::new(
-        center.x - size / 2.0,
-        center.y - size / 2.0,
-        center.z - size / 2.0,
-        center.x + size / 2.0,
-        center.y + size / 2.0,
-        center.z + size / 2.0,
+        center.x - half,
+        center.y - half,
+        center.z - half,
+        center.x + half,
+        center.y + half,
+        center.z + half,
     );
-    let width = aabb.max_x - aabb.min_x;
-    let height = aabb.max_y - aabb.min_y;
-    let Some(free) = find_free_position(level, &allowed, center, [width, height, width]) else {
-        return;
-    };
-    if let Some(mut e) = level.entities.store.get_mut(id) {
-        e.set_pos(Vec3::new(free.x, free.y - height / 2.0, free.z));
-    }
+    find_free_position(level, &allowed, center, [width, height, width])
+        .map_or(pos, |free| Vec3::new(free.x, free.y - height / 2.0, free.z))
 }
 
 /// `CollisionGetter.findFreePosition`: the point of `allowed` nearest to `preferred` where a
@@ -365,9 +352,6 @@ pub fn find_free_position(
 
 /// `ExperienceOrb.tick`.
 pub fn tick_entity(level: &mut Level, id: EntityId) {
-    if level.entities.experience_orb(id).is_some_and(|d| d.fresh) {
-        unstuck_if_possible(level, id);
-    }
     let Some(mut data) = level.entities.experience_orb(id).copied() else {
         return;
     };

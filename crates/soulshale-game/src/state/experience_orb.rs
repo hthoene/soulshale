@@ -24,9 +24,6 @@ pub struct ExperienceOrbData {
     pub fall_distance: f64,
     /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
     pub fluid_tracked: bool,
-    /// Made by `new ExperienceOrb(level, pos, roughly, value)` and not ticked yet: its
-    /// `unstuckIfPossible` is due (see [`unstuck_if_possible`]).
-    pub fresh: bool,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
     /// `mainSupportingBlockPos` (not saved): friction, speed factor and `stepOn` look at its

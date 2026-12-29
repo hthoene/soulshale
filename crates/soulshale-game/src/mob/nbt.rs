@@ -640,7 +640,6 @@ pub fn load_orb(
             .state(),
             fall_distance: double(tag, "fall_distance").unwrap_or(0.0),
             fluid_tracked: false,
-            fresh: false,
             stuck: Vec3::ZERO,
             supporting: crate::mob::supporting::SupportingBlock::default(),
         },
