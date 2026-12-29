@@ -15,6 +15,7 @@ use std::sync::{Arc, PoisonError, Weak};
 
 use soulshale_abi::commands::{
     CommandResult, ProgramOutput, ProgramSender, permission, program_flag, program_output,
+    program_sender_flag,
 };
 use soulshale_abi::{self as abi, status};
 use soulshale_handover::{PollingWait, Wait};
@@ -83,6 +84,8 @@ struct Program {
     plugin: Arc<Plugin>,
     name: String,
     level: u8,
+    /// Its lines are not logged and its changes told to nobody ([`program_sender_flag::QUIET`]).
+    quiet: bool,
     spec: Shared<Functions>,
     events: Sender<Event>,
     state: CheckedMutex<State>,
@@ -577,9 +580,19 @@ fn logged(line: &str) -> String {
 }
 
 /// The parts of a plugin's spec, checked.
-fn check(spec: &ProgramSender) -> Result<(String, u8, Functions)> {
-    if (spec.size as usize) < size_of::<ProgramSender>() {
+fn check(spec: &ProgramSender) -> Result<(String, u8, bool, Functions)> {
+    // Before 1.21 the record ends before `flags`.
+    let flags_at = std::mem::offset_of!(ProgramSender, flags);
+    if (spec.size as usize) < flags_at {
         return Err(Error::invalid("the sender record is too small"));
+    }
+    let flags = if spec.size as usize >= flags_at + size_of::<u32>() {
+        spec.flags
+    } else {
+        0
+    };
+    if flags & !program_sender_flag::QUIET != 0 {
+        return Err(Error::invalid("unknown flags of a program's sender"));
     }
     let level = u8::try_from(spec.level)
         .ok()
@@ -600,7 +613,8 @@ fn check(spec: &ProgramSender) -> Result<(String, u8, Functions)> {
         output: spec.output,
         user: spec.user,
     };
-    Ok((name.to_owned(), level, functions))
+    let quiet = flags & program_sender_flag::QUIET != 0;
+    Ok((name.to_owned(), level, quiet, functions))
 }
 
 impl Programs {
@@ -616,7 +630,7 @@ impl Programs {
         spec: &ProgramSender,
     ) -> Result<u64> {
         not_sandboxed(plugin)?;
-        let (name, level, functions) = check(spec)?;
+        let (name, level, quiet, functions) = check(spec)?;
         if inner.may_register(plugin) || !inner.is_running() {
             return Err(Error::wrong_phase());
         }
@@ -648,6 +662,7 @@ impl Programs {
             plugin: Arc::clone(plugin),
             name,
             level,
+            quiet,
             spec: Shared(functions),
             events,
             state: CheckedMutex::new("host.program", State::default()),
@@ -718,13 +733,15 @@ impl Programs {
         } else {
             program.running().ok_or_else(closed)?
         };
-        log::info!(
-            target: crate::server_log::COMMAND_TARGET,
-            "[{}] {} issued server command: /{}",
-            plugin.id(),
-            program.name,
-            logged(text)
-        );
+        if !program.quiet {
+            log::info!(
+                target: crate::server_log::COMMAND_TARGET,
+                "[{}] {} issued server command: /{}",
+                plugin.id(),
+                program.name,
+                logged(text)
+            );
+        }
         Ok(ProgramRun {
             unanswered: own.then(|| Arc::clone(&program)),
             line,
@@ -879,6 +896,11 @@ impl ProgramLine {
     /// Its permission level.
     pub fn level(&self) -> u8 {
         self.0.program.level
+    }
+
+    /// Whether nobody is told what its commands changed.
+    pub fn is_quiet(&self) -> bool {
+        self.0.program.quiet
     }
 
     /// Which line of the program it is.
