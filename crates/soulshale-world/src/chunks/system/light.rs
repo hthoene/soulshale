@@ -267,8 +267,8 @@ impl ChunkSystem {
             let holder = self.protos.get(pos);
             holder.is_some_and(|h| h.status() == Some(ChunkStatus::InitializeLight))
         };
-        let waiting: Vec<ChunkPos> = self.waiters.values().flatten().copied().collect();
-        for pos in waiting.into_iter().filter(lit_next).collect::<Vec<_>>() {
+        let waiting = self.waiters.values().flatten().copied();
+        for pos in waiting.filter(lit_next).collect::<Vec<_>>() {
             self.enqueue(pos, port);
         }
     }
