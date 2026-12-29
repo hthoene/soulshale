@@ -340,9 +340,15 @@ impl<'c> EntityMut<'c> {
         crate::bossbar::EntityBar::new(self.ctx, self.uuid)
     }
 
-    /// Removes a mob's goals (`which` from [`abi::ai::goal_clear`]).
+    /// Removes a mob's goals (`which` from [`abi::ai::goal_clear`]); with `BRAIN` (since
+    /// `soulshale.ai` 1.4) it also switches the behaviours of its brain off.
     pub fn clear_goals(&self, which: u32) -> Result<()> {
         raw::ai::clear_goals(self.ctx, self.uuid, which)
+    }
+
+    /// Switches the behaviours of a mob's brain on again (`soulshale.ai` 1.4).
+    pub fn restore_brain(&self) -> Result<()> {
+        raw::ai::restore_brain(self.ctx, self.uuid)
     }
 
     /// Does an action ([`Action`]); what it writes, as its documentation says.
