@@ -200,8 +200,10 @@ impl LentWorlds<'_> {
     }
 
     /// The player `uuid` leaves: its quit event with every world lent, then it is saved and
-    /// removed on the world it is in then, and its connection closes.
+    /// removed on the world it is in then, and its connection closes. What commands of other
+    /// worlds told they did to it, also those of the event's handlers, is done before its save.
     fn joint_leave(&mut self, uuid: u128, how: Leave) {
+        self.run_held_commands();
         let global = Arc::clone(&self.global);
         let frame = Arc::clone(&self.server.frame);
         let plugins = global.plugin.plugins.clone();
@@ -227,6 +229,7 @@ impl LentWorlds<'_> {
                 leaving.reason,
             )
         });
+        self.run_held_commands();
         // Where the handlers left the player: it is saved and removed there.
         let index = self.world_holding(uuid).unwrap_or(index);
         let closed = self.visit_world(index, |w| {

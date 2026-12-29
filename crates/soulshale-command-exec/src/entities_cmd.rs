@@ -732,6 +732,35 @@ pub fn on_level(
     });
 }
 
+/// [`on_level`] for a change to the entity `uuid` of `world`: in the world a player went to when it
+/// changed worlds first (`change_in_world` of the frame).
+pub fn on_level_of(
+    env: &mut Env<'_>,
+    (world, uuid): (crate::WorldId, u128),
+    f: impl FnOnce(&mut soulshale_game::level::Level, EntityId, &dyn crate::CommandFrame, &str)
+    + Send
+    + 'static,
+) {
+    let f = move |level: &mut soulshale_game::level::Level,
+                  frame: &dyn crate::CommandFrame,
+                  dimension: &str| {
+        if let Some(id) = select::find_uuid(&level.entities, uuid) {
+            f(level, id, frame, dimension);
+        }
+    };
+    if env.level_ref(world).is_some() {
+        return on_level(env, world, move |level, _, frame, dimension| {
+            f(level, frame, dimension);
+            frame.player_changed(level, world, Some(uuid));
+        });
+    }
+    env.frame.change_in_world(world, uuid, move |w| {
+        let dimension = w.dimension().to_owned();
+        let frame = w.frame().arc();
+        f(w.level_mut(), &*frame, &dimension);
+    });
+}
+
 /// `RideCommand.dismount`.
 fn ride_dismount(
     source: &CommandSource,
@@ -1020,12 +1049,10 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
     } else {
         // Entity ids of this world mean nothing in the target's world: the entities are
         // found there by UUID, a causing player elsewhere stays the cause by `remote`.
-        let (uuid, world, cause_uuid) = (target.uuid, target.world, causing.map(|t| t.uuid));
+        let cause_uuid = causing.map(|t| t.uuid);
         let direct_uuid = entity.as_ref().map(|t| t.uuid);
-        on_level(env, target.world, move |level, _, frame, dimension| {
-            let Some(id) = select::find_uuid(&level.entities, uuid) else {
-                return;
-            };
+        let at = (target.world, target.uuid);
+        on_level_of(env, at, move |level, id, frame, dimension| {
             let here = |uuid: Option<u128>| select::find_uuid(&level.entities, uuid?);
             let (cause, direct) = (here(cause_uuid), here(direct_uuid));
             let position = damage_source.position.or_else(|| {
@@ -1040,7 +1067,6 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
                 ..damage_source
             };
             hurt_any(level, frame, dimension, id, source, amount);
-            frame.player_changed(level, world, Some(uuid));
         });
         true
     };

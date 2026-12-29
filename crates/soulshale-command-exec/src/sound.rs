@@ -301,7 +301,7 @@ pub fn post_effect(
                 .is_some_and(|p| change_post_effects(p, op, &effect_id))
         } else {
             let (uuid, effect) = (target.uuid, effect_id.clone());
-            env.frame.run_in_world(target.world, move |w| {
+            env.frame.change_in_world(target.world, uuid, move |w| {
                 let entities = w.entities_mut();
                 if let Some(p) =
                     select::find_uuid(entities, uuid).and_then(|id| entities.player_mut(id))

@@ -79,6 +79,8 @@ pub struct Ticking {
     pub pause_when_empty: std::sync::atomic::AtomicI32,
     /// How far the running tick is, for the time plugins have left in it.
     pub tick_left: crate::tick_left::TickClock,
+    /// Whether the worlds tick side by side (`performance.tick.parallel-dimensions`).
+    pub side_by_side: bool,
 }
 
 impl WorldState {
@@ -114,15 +116,15 @@ impl WorldState {
 }
 
 impl Ticking {
-    /// Vanilla's tick rate and no ticks yet; the empty server pauses after `pause_when_empty`
-    /// seconds.
-    pub fn new(clock: Clock, pause_when_empty: i32) -> Self {
+    /// Vanilla's tick rate and no ticks yet.
+    pub fn new(clock: Clock, config: &soulshale_config::Config) -> Self {
         Ticking {
             clock,
             tick_rate: std::sync::Mutex::default(),
             tick_times: std::sync::Mutex::default(),
-            pause_when_empty: pause_when_empty.into(),
+            pause_when_empty: config.properties.pause_when_empty_seconds.into(),
             tick_left: crate::tick_left::TickClock::default(),
+            side_by_side: config.server.tick.parallel_dimensions,
         }
     }
 

@@ -437,10 +437,12 @@ pub fn spawn_point(
         if let Some(player) = local {
             apply_spawn_change(player, change);
         } else {
-            env.frame.run_in_world(world, move |w| {
+            env.frame.change_in_world(world, uuid, move |w| {
                 let Some(id) = exec::find_player(w.entities(), uuid) else {
                     return;
                 };
+                // It may have changed worlds since.
+                let world = w.id();
                 let frame = w.frame().arc();
                 if asked.is_none() && !frame.spawn_change((world, w.level()), uuid, &mut change) {
                     return;

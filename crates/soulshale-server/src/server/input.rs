@@ -163,7 +163,7 @@ impl LentWorlds<'_> {
     }
 
     /// One part of world `index`'s input in the joint input phase.
-    fn input_part(
+    pub(in crate::server) fn input_part(
         &mut self,
         index: usize,
         outbox: &mut Vec<(WorldId, WorldTask)>,
