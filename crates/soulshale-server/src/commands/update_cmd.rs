@@ -104,7 +104,7 @@ fn answer(
                 "update.newest",
                 "Version %s is the newest for Minecraft %s.",
                 vec![
-                    value(env!("CARGO_PKG_VERSION")),
+                    value(crate::updates::running_name()),
                     value(soulshale_data::version::VERSION_ID),
                 ],
             )),

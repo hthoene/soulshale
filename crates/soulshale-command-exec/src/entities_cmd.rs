@@ -77,12 +77,15 @@ fn on_entity(
         return true;
     };
     let uuid = target.uuid;
-    let dimension = dimension.to_owned();
     env.frame.change_in_world(target.world, uuid, move |w| {
+        // It may have changed worlds since.
+        let world = w.id();
         let (level, frame) = w.level_and_frame();
         let entities = &mut level.entities;
         if let Some(id) = select::find_uuid(entities, uuid) {
-            f(entities, id, &frame.parts(), &dimension);
+            let global = frame.parts();
+            let dimension = global.world.dimensions.name_or_overworld(world);
+            f(entities, id, &global, dimension);
         }
     });
     true

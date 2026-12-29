@@ -91,8 +91,7 @@ fn access_set(
                 name: name.to_owned(),
                 ban,
             }));
-            if kicks && let Some((sink, _)) = global.parts().roster.players.connection(Uuid(player))
-            {
+            if kicks && let Some(sink) = global.parts().roster.players.taken_sink(Uuid(player)) {
                 sink.kick(Component::translatable(
                     "multiplayer.disconnect.banned",
                     vec![],
@@ -116,7 +115,7 @@ fn access_set(
                 .parts()
                 .roster
                 .players
-                .snapshot()
+                .everyone()
                 .iter()
                 .filter(|p| kicks && canonical_ip(&p.ip) == ip)
             {

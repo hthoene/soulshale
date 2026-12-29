@@ -78,7 +78,7 @@ pub fn profiles_of(
             .collect()),
         GameProfileArg::Name(name) => {
             let global = env.global;
-            let players = global.roster.players.snapshot();
+            let players = global.roster.players.everyone();
             let online = crate::access::unique_name(
                 || players.iter(),
                 name,

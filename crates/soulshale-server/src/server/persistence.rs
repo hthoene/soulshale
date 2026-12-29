@@ -349,9 +349,9 @@ impl LentWorlds<'_> {
             .global
             .roster
             .players
-            .presences()
+            .everyone()
             .iter()
-            .any(|(_, w, _)| *w == id)
+            .any(|p| p.world == id)
         {
             "players are in the world"
         } else if self.world(id.index()).is_none_or(|w| w.occupied()) {
@@ -626,9 +626,9 @@ impl LentWorlds<'_> {
         self.run_held_commands();
         let global = Arc::clone(&self.global);
         let mut online = FxHashMap::default();
-        for (uuid, world, session) in global.roster.players.presences() {
-            if !self.server.player_store.writable(uuid.0)
-                || online.insert(uuid.0, (world, session)).is_some()
+        for p in global.roster.players.everyone() {
+            if !self.server.player_store.writable(p.uuid.0)
+                || online.insert(p.uuid.0, (p.world, p.presence)).is_some()
             {
                 return Err(status::DENIED);
             }

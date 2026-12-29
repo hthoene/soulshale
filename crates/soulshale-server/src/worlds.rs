@@ -637,7 +637,7 @@ impl WorldFactory {
             Box::new(move |question| compute.at_normal_priority(question)),
         )));
         let everything = Arc::downgrade(global);
-        let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.count() == 0);
+        let empty = move || (everything.upgrade()).is_none_or(|g| g.roster.players.taken() == 0);
         let planner = self.feature_planner(global, place.world_gen, dimension, &info);
         let areas = crate::plugins::areas::WorldAreas::new(Arc::clone(&generator), seed, empty)
             .with_planner(planner.clone());

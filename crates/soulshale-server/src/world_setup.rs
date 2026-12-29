@@ -1385,7 +1385,8 @@ mod tests {
             stems: vec![Stem::from_json("t:w", &stem)],
             ..WorldGen::empty()
         };
-        assert!(!world.flat_settings("t:w").unwrap().features);
+        let refused = world.flat_settings("t:w").unwrap_err();
+        assert!(refused.contains("features"), "{refused}");
     }
 
     /// Any number provider sets the light monsters spawn in, within 0 to 15.
