@@ -214,8 +214,9 @@ impl OfflinePlayer {
     /// [`OfflinePlayer::replace_advancements`].
     ///
     /// The write is queued behind those the server made before, such as the save of a player that
-    /// just left; every join after this call reads it. Since `soulshale.players` 1.39, as the
-    /// functions for the statistics and advancements.
+    /// just left; every join after this call reads it. A server killed before it is on disk starts
+    /// with the old data: [`OfflinePlayer::data_on_disk`] tells. Since `soulshale.players` 1.39, as
+    /// the functions for the statistics and advancements.
     ///
     /// # Errors
     /// `WrongPhase` while it is online or joining, and once the server saves for the last time at a

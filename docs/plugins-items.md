@@ -594,8 +594,11 @@ fn take_over(player: Uuid, saved: &Saved) -> Result<()> {
   first.
 - **Order:** the change comes after every save the server made before, also that of a player who left a
   moment ago. A join after the call reads the new state.
-- **Another world folder:** if the world of the player's position does not exist here, the player appears
-  in the overworld at the same coordinates.
+- **On disk:** the change is written in the background. If the server is killed before, it starts with the
+  old state, and items could exist twice or be lost. So keep the player locked in your database until
+  `OfflinePlayer::data_on_disk` is `true`. The other server does the same before it gives a player away:
+  it reads `saved_data`, then waits for `data_on_disk`.
+- **A world that does not exist here:** the player appears at the spawn of the overworld.
 
 When a server stops, [`server::after_last_save`](plugins-concepts.md#after-the-last-save) tells when all
 players are on disk and may join elsewhere. This needs `soulshale.players` 1.39 and
