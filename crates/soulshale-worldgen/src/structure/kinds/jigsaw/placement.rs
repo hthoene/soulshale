@@ -98,6 +98,9 @@ pub fn add_pieces<'s>(
     if structure.dimension_padding.is_start_too_close(height, &bb) {
         return None;
     }
+    if !center_element.may_stand_in(&bb, ctx.generator) {
+        return None;
+    }
     let center_y = bottom_y + local_anchor.y;
     let max_depth = structure.max_depth;
     Some(GenerationStub::lazy(
@@ -411,6 +414,9 @@ impl Placer<'_> {
                             expand_target_bb(&mut target_bb, expand_to);
                         }
                         if !self.frees[children_free.0].fits(&target_bb) {
+                            continue;
+                        }
+                        if !target_element.may_stand_in(&target_bb, self.generator) {
                             continue;
                         }
                         self.frees[children_free.0].subtract(target_bb);

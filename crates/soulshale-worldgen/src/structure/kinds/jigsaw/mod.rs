@@ -4,9 +4,11 @@
 //!
 //! - [`pools`]: `StructureTemplatePool` and the pool aliases;
 //! - [`element`]: the pool elements and their jigsaw blocks;
+//! - [`corner`]: the corner constraints of the pool elements;
 //! - [`placement`]: `JigsawPlacement.addPieces` and its `Placer`;
 //! - the pieces are [`crate::structure::pool::PoolElementStructurePiece`]s.
 
+pub mod corner;
 pub mod element;
 pub mod placement;
 pub mod pools;

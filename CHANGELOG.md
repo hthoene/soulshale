@@ -138,6 +138,8 @@ The complete list follows.
 - **The data pack Terralith 3.0.0 for Minecraft 26.4 loads.** Before, a data pack for world generation
   did not load when it named a block property that the block does not have. Now the server ignores the
   property, as in Vanilla.
+- **Underground buildings of Terralith stand only in caves, as in Vanilla.** Before, too many of them
+  were built, also inside solid rock. Only newly generated chunks change.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
 - **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and

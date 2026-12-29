@@ -28,7 +28,7 @@ pub struct TrunkPlacer {
 #[derive(Clone, Debug)]
 enum TrunkKind {
     /// `StraightTrunkPlacer`.
-    Straight,
+    Straight { trunk_width: IntProvider },
     /// `ForkingTrunkPlacer`.
     Forking,
     /// `GiantTrunkPlacer`.
@@ -89,7 +89,12 @@ impl TrunkPlacer {
             .and_then(Value::as_str)
             .ok_or_else(|| Error::new("trunk placer without type"))?;
         let kind = match kind.strip_prefix("minecraft:").unwrap_or(kind) {
-            "straight_trunk_placer" => TrunkKind::Straight,
+            "straight_trunk_placer" => TrunkKind::Straight {
+                trunk_width: match json.get("trunk_width") {
+                    None => IntProvider::Constant(1),
+                    Some(width) => IntProvider::from_json_in_range(width, 1, i32::MAX)?,
+                },
+            },
             "forking_trunk_placer" => TrunkKind::Forking,
             "giant_trunk_placer" => TrunkKind::Giant,
             "mega_jungle_trunk_placer" => TrunkKind::MegaJungle,
@@ -217,7 +222,9 @@ impl TrunkPlacer {
         origin: BlockPos,
     ) -> Vec<FoliageAttachment> {
         match &self.kind {
-            TrunkKind::Straight => self.straight(w, tree_height, origin),
+            TrunkKind::Straight { trunk_width } => {
+                self.straight(w, tree_height, origin, trunk_width)
+            }
             TrunkKind::Forking => self.forking(w, tree_height, origin),
             TrunkKind::Giant => self.giant(w, tree_height, origin),
             TrunkKind::MegaJungle => self.mega_jungle(w, tree_height, origin),
@@ -260,15 +267,26 @@ impl TrunkPlacer {
         w: &mut TreeWriter<'_, '_, '_>,
         tree_height: i32,
         origin: BlockPos,
+        trunk_width: &IntProvider,
     ) -> Vec<FoliageAttachment> {
-        w.place_below_trunk_block(origin.offset(0, -1, 0));
-        for y in 0..tree_height {
-            self.place_log(w, origin.offset(0, y, 0), None);
+        let width = trunk_width.sample(w.random());
+        let (before, after) = ((width - 1) / 2, width / 2);
+        let layer = move |y: i32| {
+            (-before..=after)
+                .flat_map(move |z| (-before..=after).map(move |x| origin.offset(x, y, z)))
+        };
+        for pos in layer(-1) {
+            w.place_below_trunk_block(pos);
         }
-        vec![FoliageAttachment::new(
-            origin.offset(0, tree_height, 0),
+        for y in 0..tree_height {
+            for pos in layer(y) {
+                self.place_log(w, pos, None);
+            }
+        }
+        vec![FoliageAttachment::of_size(
+            origin.offset(-before, tree_height, -before),
             0,
-            false,
+            width,
         )]
     }
 

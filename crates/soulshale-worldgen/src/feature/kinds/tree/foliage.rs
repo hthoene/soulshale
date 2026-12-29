@@ -37,6 +37,15 @@ impl FoliageAttachment {
         }
     }
 
+    /// `new FoliageAttachment(pos, radiusOffsetXZ, size, size)`.
+    pub const fn of_size(pos: BlockPos, radius_offset_xz: i32, size: i32) -> Self {
+        Self {
+            size_x: size,
+            size_z: size,
+            ..Self::new(pos, radius_offset_xz, false)
+        }
+    }
+
     /// `doubleTrunk()`.
     pub const fn double_trunk(&self) -> bool {
         self.size_x == 2 && self.size_z == 2

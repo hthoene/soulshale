@@ -134,3 +134,59 @@ fn shuffle_matches_util_shuffle() {
     }
     assert_eq!(list, expected);
 }
+
+/// `trunk_width` of the straight trunk placer: a square of logs around the origin, one block
+/// further south-east for an even width.
+#[test]
+fn straight_trunks_have_their_width() {
+    let packs = packs();
+    let biomes = BiomeRegistry::load(packs).expect("biomes");
+    let random_state = RandomState::new(packs, 12345, false).expect("random state");
+    let mut parser = FeatureParser::new(packs, &biomes);
+    let trees: Vec<(i32, FeatureId)> = (1..=4)
+        .map(|width| {
+            let tree = serde_json::json!({
+                "type": "minecraft:tree", "decorators": [],
+                "below_trunk_provider": "minecraft:soil_beneath_tree",
+                "foliage_placer": {
+                    "type": "minecraft:blob_foliage_placer", "height": 0, "offset": 0, "radius": 0
+                },
+                "foliage_provider": {"id": "minecraft:air"},
+                "minimum_size": {"type": "minecraft:two_layers_feature_size"},
+                "trunk_placer": {
+                    "type": "minecraft:straight_trunk_placer", "base_height": 5,
+                    "height_rand_a": 0, "height_rand_b": 0, "trunk_width": width
+                },
+                "trunk_provider": {"id": "minecraft:oak_log", "properties": {"axis": "y"}}
+            });
+            (width, parser.feature(&tree).expect("tree"))
+        })
+        .collect();
+    let env = FeatureEnv::new(
+        crate::feature::ParsedFeatures::of(parser.finish()),
+        WorldGenerationContext::new(-64, 384, 63),
+        12345,
+    );
+    let grass = flat_area(&biomes, default_state("minecraft:grass_block"));
+    for (width, id) in trees {
+        let mut area = grass.clone();
+        let mut region = WorldGenRegion::new(area.iter_mut().collect(), 1, 1, &random_state, 63);
+        let mut ctx = FeatureContext {
+            level: &mut region,
+            env: &env,
+            random: &mut DecorationRandom::new(1),
+        };
+        assert!(ctx.place_feature(id, BlockPos::new(8, 65, 8)), "{width}");
+        drop(region);
+        let square = 8 - (width - 1) / 2..=8 + width / 2;
+        for y in 65..70 {
+            for z in 4..13 {
+                for x in 4..13 {
+                    let log = area[4].block(x, y, z).block() == ids::OAK_LOG;
+                    let inside = square.contains(&x) && square.contains(&z);
+                    assert_eq!(log, inside, "width {width} at {x} {y} {z}");
+                }
+            }
+        }
+    }
+}
