@@ -356,7 +356,10 @@ impl Cx<'_, '_> {
             }
             out.extend_from_slice(&particle);
             out.extend_from_slice(&sound);
-            out.extend_from_slice(r.take_rest());
+            let block_particles = r.take_rest();
+            if self.old() >= V1_21_9 {
+                out.extend_from_slice(block_particles);
+            }
             return Ok(true);
         }
         // Until 1.21.1: power, affected blocks, knockback (floats), block interaction, small and
