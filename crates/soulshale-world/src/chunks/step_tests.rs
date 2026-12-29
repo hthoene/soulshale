@@ -877,7 +877,7 @@ fn a_full_chunk_has_the_features_of_all_its_neighbours() {
 /// A pool that runs its jobs by priority (lowest first, like the server's) and lets the test
 /// hold back those at or above a priority.
 #[derive(Default)]
-struct Ranked(Mutex<Vec<(u32, Job)>>);
+pub(super) struct Ranked(Mutex<Vec<(u32, Job)>>);
 
 type Job = Box<dyn FnOnce() + Send>;
 

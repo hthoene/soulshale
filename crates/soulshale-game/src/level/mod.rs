@@ -1121,6 +1121,24 @@ impl Level {
         changed
     }
 
+    /// [`Level::set_chunk_forced`] of all of `chunks`, which are ascending (x, then z), as
+    /// `/forceload` does; the newly forced ones load together ([`Level::load_chunks`]). Returns
+    /// those that changed.
+    pub fn set_chunks_forced(
+        &mut self,
+        chunks: impl IntoIterator<Item = ChunkPos>,
+        forced: bool,
+    ) -> Vec<ChunkPos> {
+        let changed: Vec<ChunkPos> = chunks
+            .into_iter()
+            .filter(|&chunk| self.forced.set(&mut self.chunks, chunk, forced))
+            .collect();
+        if forced {
+            self.load_chunks(&changed);
+        }
+        changed
+    }
+
     /// `getFluidState(pos)`.
     #[inline]
     pub fn fluid(&self, pos: BlockPos) -> FluidState {

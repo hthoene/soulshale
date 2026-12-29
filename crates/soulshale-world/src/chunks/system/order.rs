@@ -107,15 +107,49 @@ impl ChunkSystem {
         distance: u8,
         port: &mut impl LivePort,
     ) {
+        self.want_box(center, center, distance, port);
+    }
+
+    /// [`Self::want`] of every chunk of `area`, which is ascending; each with whether it got its
+    /// level for this wait. Those that did decorate in the order of asking for one after another,
+    /// not by their distance to the players.
+    pub(in crate::chunks) fn want_area(
+        &mut self,
+        area: &[(ChunkPos, bool)],
+        port: &mut impl LivePort,
+    ) {
+        let Some(&(first, _)) = area.first() else {
+            return;
+        };
+        // One not nearer than those before it comes after them ([`Self::decoration_order`]).
+        let mut farthest = (0, 0);
+        for &(pos, asked) in area {
+            let level = self.holder_level(pos, port).unwrap_or(u8::MAX);
+            farthest = farthest.max((level, nearest_square(port.player_centers(), pos)));
+            if asked {
+                self.area.insert(pos, farthest.1);
+            }
+        }
+        let (mut min, mut max) = (first, first);
+        for (pos, _) in area {
+            min = ChunkPos::new(min.x.min(pos.x), min.z.min(pos.z));
+            max = ChunkPos::new(max.x.max(pos.x), max.z.max(pos.z));
+        }
+        self.want_box(min, max, 0, port);
+    }
+
+    /// [`Self::want`] of every chunk from `min` to `max`.
+    fn want_box(&mut self, min: ChunkPos, max: ChunkPos, distance: u8, port: &mut impl LivePort) {
         if self.wanted.is_empty() && !self.groups.is_empty() {
             self.release_groups(port);
         }
         let radius = u8::try_from(RADIUS_AROUND_FULL).unwrap_or(u8::MAX);
         let r = i32::from(radius.saturating_sub(distance));
-        for dz in -r..=r {
-            for dx in -r..=r {
-                let pos = ChunkPos::new(center.x.wrapping_add(dx), center.z.wrapping_add(dz));
-                let around = u8::try_from(dx.abs().max(dz.abs())).unwrap_or(u8::MAX);
+        for z in min.z.saturating_sub(r)..=max.z.saturating_add(r) {
+            for x in min.x.saturating_sub(r)..=max.x.saturating_add(r) {
+                let pos = ChunkPos::new(x, z);
+                let nearest = ChunkPos::new(x.clamp(min.x, max.x), z.clamp(min.z, max.z));
+                let around = u8::try_from(pos.chessboard_distance(nearest)).unwrap_or(u8::MAX);
                 let distance = distance.saturating_add(around);
                 let known = self.wanted.entry(pos).or_insert(u8::MAX);
                 if *known <= distance {
@@ -155,6 +189,7 @@ impl ChunkSystem {
 
     /// The wait of [`Self::want`] ended: what is still queued goes back to its usual place.
     pub(in crate::chunks) fn want_nothing(&mut self) {
+        self.area.clear();
         let mut wanted = std::mem::take(&mut self.wanted);
         for pos in wanted.keys() {
             if let Some(queued) = self.queued.get_mut(pos)
@@ -194,9 +229,13 @@ impl ChunkSystem {
         port: &impl LivePort,
         centers: &[ChunkPos],
     ) -> (u8, u64, ChunkPos, u8) {
+        let nearest = |at| match self.area.get(&at) {
+            Some(&distance) => distance,
+            None => nearest_square(centers, at),
+        };
         let mut order = (
             self.holder_level(pos, port).unwrap_or(u8::MAX),
-            nearest_square(centers, pos),
+            nearest(pos),
             pos,
             4,
         );
@@ -208,7 +247,7 @@ impl ChunkSystem {
                 {
                     // The index in the 3×3 area, x first: at most 8.
                     let index = u8::try_from(x * 3 + z).unwrap_or(u8::MAX);
-                    order = order.min((level, nearest_square(centers, task), task, index));
+                    order = order.min((level, nearest(task), task, index));
                 }
             }
         }

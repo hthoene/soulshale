@@ -19,6 +19,15 @@ const STALLED_LOOK: Duration = Duration::from_millis(10);
 /// among them.
 const MAX_OTHER_JOBS: usize = 25;
 
+/// What a synchronous load waits for.
+#[derive(Clone, Copy)]
+pub(super) enum Wanted<'a> {
+    /// These chunks; none (or more than [`MAX_WANTED`]) puts no work before the rest.
+    Each(&'a [ChunkPos]),
+    /// The world's [`super::area::Area`].
+    Area,
+}
+
 /// Who waits for a synchronous load ([`load_now`]): the chunks alone, or the level around them,
 /// which lends itself to the chunk jobs' plugin code while it waits.
 pub trait LoadWait {
@@ -218,6 +227,17 @@ impl Chunks {
         false
     }
 
+    /// The `unknown` ticket of a chunk a synchronous load waits for: read again, or new.
+    pub(super) fn read_or_ticket(&mut self, pos: ChunkPos) {
+        // A new ticket counts as read (its ticks left start at 1).
+        if self.unknown.contains_key(&pos) {
+            self.mark_read(pos);
+        } else {
+            let id = self.insert_ticket(pos, FULL_LEVEL, TicketShape::Square);
+            self.unknown.insert(pos, (id, AtomicBool::new(true)));
+        }
+    }
+
     /// The synchronous loads that blocked the tick since the world started.
     pub fn sync_loads(&self) -> SyncLoads {
         self.sync_loads
@@ -262,7 +282,7 @@ impl Chunks {
         wanted: &[ChunkPos],
         done: impl Fn(&Self, &system::ChunkSystem) -> bool,
     ) -> bool {
-        run_blocking(self, get_chunk, wanted, done)
+        run_blocking(self, get_chunk, Wanted::Each(wanted), done)
     }
 }
 
@@ -274,14 +294,8 @@ const GIVEN_UP_AFTER: soulshale_platform::time::Duration =
 #[cold]
 fn load_blocking(waiter: &mut impl LoadWait, pos: ChunkPos) {
     let chunks = waiter.chunks();
-    // A new ticket counts as read (its ticks left start at 1).
-    if chunks.unknown.contains_key(&pos) {
-        chunks.mark_read(pos);
-    } else {
-        let id = chunks.insert_ticket(pos, FULL_LEVEL, TicketShape::Square);
-        chunks.unknown.insert(pos, (id, AtomicBool::new(true)));
-    }
-    if !run_blocking(waiter, true, &[pos], |c, _| c.is_full_at(pos)) {
+    chunks.read_or_ticket(pos);
+    if !run_blocking(waiter, true, Wanted::Each(&[pos]), |c, _| c.is_full_at(pos)) {
         log::error!(
             "Couldn't load chunk {}, {} in {} synchronously",
             pos.x,
@@ -300,21 +314,17 @@ fn load_blocking(waiter: &mut impl LoadWait, pos: ChunkPos) {
 /// ([`system::ChunkSystem::want`]); with none (or more than [`MAX_WANTED`]) all jobs run in
 /// their usual order.
 #[cold]
-fn run_blocking<W: LoadWait>(
+pub(super) fn run_blocking<W: LoadWait>(
     waiter: &mut W,
     get_chunk: bool,
-    wanted: &[ChunkPos],
+    wanted: Wanted<'_>,
     done: impl Fn(&Chunks, &system::ChunkSystem) -> bool,
 ) -> bool {
-    let wanted = if wanted.len() > MAX_WANTED {
-        &[]
-    } else {
-        wanted
-    };
-    let jobs = if wanted.is_empty() {
-        Jobs::Any
-    } else {
-        Jobs::Wanted
+    let (wanted, jobs) = match wanted {
+        Wanted::Each(chunks) if chunks.is_empty() || chunks.len() > MAX_WANTED => {
+            (Wanted::Each(&[]), Jobs::Any)
+        }
+        wanted => (wanted, Jobs::Wanted),
     };
     let done =
         Running::start(waiter, jobs).is_some_and(|mut running| running.block_on(wanted, done));
@@ -356,7 +366,7 @@ impl<'a, W: LoadWait> Running<'a, W> {
     /// The loop of [`run_blocking`].
     fn block_on(
         &mut self,
-        wanted: &[ChunkPos],
+        wanted: Wanted<'_>,
         done: impl Fn(&Chunks, &system::ChunkSystem) -> bool,
     ) -> bool {
         let Running {
@@ -404,8 +414,16 @@ impl<'a, W: LoadWait> Running<'a, W> {
                 }
             }
             if std::mem::take(&mut first) {
-                for &pos in wanted {
-                    system.want(pos, 0, chunks);
+                match wanted {
+                    Wanted::Each(wanted) => {
+                        for &pos in wanted {
+                            system.want(pos, 0, chunks);
+                        }
+                    }
+                    Wanted::Area => {
+                        let area = chunks.area.wanted();
+                        system.want_area(&area, chunks);
+                    }
                 }
             }
             progress |= system.dispatch(chunks);
@@ -505,5 +523,6 @@ impl<W: LoadWait> Drop for Running<'_, W> {
         let chunks = self.waiter.chunks();
         chunks.system = self.system.take();
         chunks.loading = false;
+        chunks.end_area();
     }
 }

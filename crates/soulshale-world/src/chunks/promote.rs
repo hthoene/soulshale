@@ -11,7 +11,7 @@ impl Chunks {
     /// Makes a chunk that just became full live: its stored ticks move into the world's tick
     /// queues (and the chunk is saved again for them) and its post-processing marks wait for
     /// its neighbours.
-    pub(super) fn promote(&mut self, pos: ChunkPos) {
+    pub(super) fn go_live(&mut self, pos: ChunkPos) {
         if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
             holder.unpromoted = holder.level > FULL_LEVEL;
             if holder.unpromoted {

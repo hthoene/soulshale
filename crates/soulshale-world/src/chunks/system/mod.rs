@@ -69,8 +69,9 @@ pub(super) trait LivePort {
     /// A chunk became full: the world takes it over and makes it live if its level asks for a
     /// full chunk ([`super::Chunks::promote`]).
     fn adopt(&mut self, pos: ChunkPos, adopted: Adopted);
-    /// Lets a full chunk that waited for its level go live.
-    fn promote(&mut self, pos: ChunkPos);
+    /// Lets a full chunk that waited for its level go live; `false` if it has to wait for its
+    /// turn in the area a load waits for ([`super::load_area`]).
+    fn promote(&mut self, pos: ChunkPos) -> bool;
     /// Light a neighbour's light step brought into a full chunk.
     fn merge_light(&mut self, from: &ProtoChunk);
     /// Blocks a neighbour's features wrote into a full chunk ([`super::finished`]); the blocks
@@ -355,6 +356,9 @@ pub(super) struct ChunkSystem {
     /// The chunks a waiting tick needs, with their distance from the chunk it waits for: a
     /// step is needed if it reaches that far ([`ChunkSystem::want`]).
     wanted: FxHashMap<ChunkPos, u8>,
+    /// The chunks a waiting tick loads together, with the distance to a player that keeps
+    /// their features in their order ([`ChunkSystem::want_area`]).
+    area: FxHashMap<ChunkPos, u64>,
     /// Whether a step a waiting tick may need was given up since it was last asked
     /// ([`soulshale_chunk::slots::give_up_step`]).
     pub(super) given_up: bool,
@@ -446,6 +450,7 @@ impl ChunkSystem {
             focus: Vec::new(),
             urgent: Vec::new(),
             wanted: FxHashMap::default(),
+            area: FxHashMap::default(),
             given_up: false,
             given_up_once: FxHashSet::default(),
             waiters: FxHashMap::default(),
