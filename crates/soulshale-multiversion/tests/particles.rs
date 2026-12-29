@@ -1,5 +1,5 @@
-//! `level_particles` of the particles whose options 26.4 added: a client before it has none and
-//! refuses a packet with bytes left over.
+//! `level_particles` of the particles whose options changed: those 26.4 added (a client before it
+//! has none and refuses a packet with bytes left over), and the kind of target a vibration flies to.
 
 #![allow(
     clippy::unwrap_used,
@@ -59,5 +59,42 @@ fn bubble_column_options_only_from_26_4_on() {
             let got = c.translate(&sent).expect("translates").map(<[u8]>::to_vec);
             assert_eq!(got, Some(want), "{dir} {particle}");
         }
+    }
+}
+
+#[test]
+fn vibration_targets_are_ids_from_1_20_3_on() {
+    let particle = "minecraft:vibration";
+    // To the block at the origin, 10 ticks.
+    let target = [vec![0; 8], vec![10]].concat();
+    let sent = [
+        start("data/vanilla", particle),
+        vec![0],
+        target.clone(),
+        vec![0; 2 + 3 * 8 + 6 * 4],
+        vec![3, 0],
+    ]
+    .concat();
+    let name = [&[15], b"minecraft:block".as_slice()].concat();
+    for (dir, protocol, kind) in [
+        ("1.20.1", 763, name.clone()),
+        ("1.20.2", 764, name),
+        ("1.20.4", 765, vec![0]),
+    ] {
+        let want = [
+            start(&format!("data/multiversion/{dir}"), particle),
+            // Flag, position, spread, speed; the count as an int.
+            vec![0; 1 + 3 * 8 + 4 * 4],
+            vec![0, 0, 0, 3],
+            kind,
+            target.clone(),
+        ]
+        .concat();
+        let (_, mut c) = Accepted::all()
+            .adapter(protocol, State::Play)
+            .expect("supported")
+            .split();
+        let got = c.translate(&sent).expect("translates").map(<[u8]>::to_vec);
+        assert_eq!(got, Some(want), "{dir}");
     }
 }
