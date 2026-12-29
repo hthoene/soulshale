@@ -24,6 +24,7 @@ use crate::mob::equipment::{self, PickupRules};
 use crate::mob::fam::{Hurt, Interact, SpawnContext, SpawnReason};
 use crate::mob::goals::{self, MeleeKind};
 use crate::mob::nav::{self, MoveKind, NavKind};
+use crate::mob::spawn_modifiers;
 use crate::mob::{Environment, Kind, MobData, Tick, kinds, randompos};
 use crate::rules::{Difficulty, Rule};
 use crate::state::{Entities, Level};
@@ -40,21 +41,6 @@ pub use persist::*;
 pub use spear::*;
 
 pub use crate::state::mob::fam::undead::zombies::{VillageWalk, ZombieState};
-
-impl ZombieState {
-    /// `SPAWN_REINFORCEMENTS_CHANCE`'s value from its base and modifiers (`-0.05F` per charge).
-    pub fn refresh_reinforcement(&mut self) {
-        let charge = f64::from(0.05_f32);
-        let mut v = self.reinforcement_base + self.leader_reinforcement;
-        if self.caller_charge {
-            v -= charge;
-        }
-        if self.callee_charge {
-            v -= charge;
-        }
-        self.reinforcement = v.clamp(0.0, 1.0);
-    }
-}
 
 fn village_mut(m: &mut MobData) -> &mut VillageWalk {
     zs_mut(m).village.get_or_insert_with(Box::default)
@@ -806,7 +792,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
     else {
         return;
     };
-    let chance = zs(m).map_or(0.0, |z| z.reinforcement);
+    let chance = spawn_modifiers::reinforcement_chance(m);
     let Some(pos) = h.ents.store.get(h.target).map(|e| e.pos()) else {
         return;
     };
@@ -868,9 +854,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         }
         let mut ctx = SpawnContext::at(h.level, spawn, SpawnReason::Reinforcement);
         kinds::finalize_spawn(h.level.game_data(), &mut new, &mut ctx, h.env.random);
-        let z = zs_mut(&mut new);
-        z.callee_charge = true;
-        z.refresh_reinforcement();
+        spawn_modifiers::charge_callee(&mut new);
         let uuid = crate::seeds::new_uuid(&h.level.seeds);
         // `setPos` only: `LivingEntity`'s constructor yaw, the head facing it, the body at 0.
         let y_rot = crate::mob::constructor_y_rot(seed);
@@ -901,9 +885,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
             SpawnReason::Reinforcement,
         );
         if let Some(m) = h.ents.mob_mut(h.target) {
-            let z = zs_mut(m);
-            z.caller_charge = true;
-            z.refresh_reinforcement();
+            spawn_modifiers::charge_caller(m);
         }
         return;
     }

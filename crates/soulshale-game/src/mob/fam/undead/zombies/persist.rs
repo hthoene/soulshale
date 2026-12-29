@@ -118,91 +118,34 @@ pub fn save(game_data: Option<&soulshale_gamedata::GameData>, m: &MobData, out: 
 }
 
 /// `LivingEntity.addAdditionalSaveData`'s `attributes` of the zombies: the instances
-/// `finalizeSpawn` and `handleAttributes` create, with the type's base values and the spawn
-/// bonuses as Vanilla's permanent modifiers (those of the effects are added after them).
-/// A base a command changed is written as it is.
+/// `finalizeSpawn` and `handleAttributes` create, with their base values; the spawn modifiers are
+/// added after them ([`crate::mob::spawn_modifiers::save`]), then those of the effects.
 pub fn save_attributes(m: &MobData, out: &mut Compound) {
-    let a = m.base_attrs.as_deref().unwrap_or(&m.attrs);
-    let d = crate::mob::Attrs::of(m.kind.type_id());
-    let z = zs(m).cloned().unwrap_or_default();
-    // The base `attrs` keeps with a bonus folded in: the type's when it is untouched.
-    let unbake = |current: f64, default: f64, baked: f64| {
-        if current.to_bits() == baked.to_bits() {
-            default
-        } else {
-            current
-        }
-    };
-    let mut list = Vec::new();
-    let mut follow = d.follow_range * (1.0 + m.spawn_bonus);
-    if z.follow_bonus != 0.0 {
-        follow *= 1.0 + z.follow_bonus;
-    }
-    let mut mods = Vec::new();
-    if m.spawn_bonus != 0.0 {
-        mods.push((
-            "minecraft:random_spawn_bonus",
-            m.spawn_bonus,
-            "add_multiplied_base",
-        ));
-    }
-    if z.follow_bonus != 0.0 {
-        mods.push((
-            "minecraft:zombie_random_spawn_bonus",
-            z.follow_bonus,
-            "add_multiplied_total",
-        ));
-    }
-    let base = unbake(a.follow_range, d.follow_range, follow);
-    list.push(attribute_tag(names::attribute::FOLLOW_RANGE, base, &mods));
-    let base = unbake(
-        a.knockback_resistance,
-        d.knockback_resistance,
-        d.knockback_resistance + z.knockback_bonus,
-    );
-    let mods = [(
-        "minecraft:random_spawn_bonus",
-        z.knockback_bonus,
-        "add_value",
-    )];
-    list.push(attribute_tag(
-        names::attribute::KNOCKBACK_RESISTANCE,
-        base,
-        if z.knockback_bonus == 0.0 { &[] } else { &mods },
-    ));
-    let leader = "minecraft:leader_zombie_bonus";
-    let base = unbake(
-        a.max_health,
-        d.max_health,
-        d.max_health * (1.0 + z.leader_health),
-    );
-    if z.leader_health != 0.0 || base.to_bits() != d.max_health.to_bits() {
-        let mods = [(leader, z.leader_health, "add_multiplied_total")];
-        let mods: &[_] = if z.leader_health == 0.0 { &[] } else { &mods };
-        list.push(attribute_tag(names::attribute::MAX_HEALTH, base, mods));
-    }
+    use crate::effect::attribute::Attribute;
+    let health = Attribute::MAX_HEALTH;
+    let own_health = crate::mob::spawn_modifiers::current_base(m, health).to_bits()
+        != health.base_of(m.kind.type_id()).to_bits();
     // `LivingEntity.aiStep`'s `removeFrost` from the first tick on, `setBaby` at once.
-    if m.tick_count > 0 || m.baby || z.speed_instance {
-        let base = a.movement_speed;
-        list.push(attribute_tag(names::attribute::MOVEMENT_SPEED, base, &[]));
-    }
-    let charge = -f64::from(0.05_f32);
-    let mut mods = Vec::new();
-    if z.leader_reinforcement != 0.0 {
-        mods.push((leader, z.leader_reinforcement, "add_value"));
-    }
-    if z.caller_charge {
-        mods.push(("minecraft:reinforcement_caller_charge", charge, "add_value"));
-    }
-    if z.callee_charge {
-        mods.push(("minecraft:reinforcement_callee_charge", charge, "add_value"));
-    }
-    list.push(attribute_tag(
-        names::attribute::SPAWN_REINFORCEMENTS,
-        z.reinforcement_base,
-        &mods,
-    ));
+    let speed = m.tick_count > 0 || m.baby || zs(m).is_some_and(|z| z.speed_instance);
+    let list = [
+        (Attribute::FOLLOW_RANGE, true),
+        (Attribute::KNOCKBACK_RESISTANCE, true),
+        (health, own_health),
+        (Attribute::MOVEMENT_SPEED, speed),
+        (Attribute::SPAWN_REINFORCEMENTS, true),
+    ]
+    .into_iter()
+    .filter(|&(_, there)| there)
+    .map(|(a, _)| {
+        attribute_tag(
+            a.name(),
+            crate::mob::spawn_modifiers::current_base(m, a),
+            &[],
+        )
+    })
+    .collect();
     out.insert("attributes", soulshale_nbt::List(list));
+    crate::mob::spawn_modifiers::save(m, out);
 }
 
 /// One saved attribute instance: its id, base and permanent modifiers.
@@ -224,76 +167,6 @@ pub(super) fn attribute_tag(id: &str, base: f64, mods: &[(&str, f64, &str)]) -> 
         c.insert("modifiers", soulshale_nbt::List(list));
     }
     Tag::Compound(c)
-}
-
-/// The value of a saved attribute: its base with the modifiers applied (`AttributeInstance`
-/// order: add, multiply base, multiply total).
-fn attribute_value(c: &Compound) -> Option<f64> {
-    let base = crate::mob::entity_nbt::get_double(c, "base")?;
-    let mut mods = Vec::new();
-    if let Some(Tag::List(l)) = c.get("modifiers") {
-        for t in &l.0 {
-            if let Tag::Compound(m) = t
-                && let Some(amount) = crate::mob::entity_nbt::get_double(m, "amount")
-            {
-                mods.push((
-                    m.get("operation").and_then(Tag::as_str).unwrap_or(""),
-                    amount,
-                ));
-            }
-        }
-    }
-    let mut v = base;
-    for (op, a) in &mods {
-        if *op == "add_value" {
-            v += a;
-        }
-    }
-    let mut r = v;
-    for (op, a) in &mods {
-        if *op == "add_multiplied_base" {
-            r += v * a;
-        }
-    }
-    for (op, a) in &mods {
-        if *op == "add_multiplied_total" {
-            r *= 1.0 + a;
-        }
-    }
-    Some(r)
-}
-
-/// Reads the zombie attributes [`save_attributes`] writes (before the health, like
-/// `LivingEntity.readAdditionalSaveData`): the shared attributes, and the reinforcement
-/// chance, which only zombies keep.
-pub fn load_attributes(m: &mut MobData, tag: &Compound) {
-    crate::mob::entity_nbt::load_attributes(m, tag.get("attributes"));
-    let Some(Tag::List(l)) = tag.get("attributes") else {
-        return;
-    };
-    for t in &l.0 {
-        if let Tag::Compound(c) = t
-            && c.get("id").and_then(Tag::as_str) == Some(names::attribute::SPAWN_REINFORCEMENTS)
-            && let Some(v) = attribute_value(c)
-        {
-            let z = zs_mut(m);
-            z.reinforcement = v;
-            z.reinforcement_base = crate::mob::entity_nbt::get_double(c, "base").unwrap_or(0.0);
-            z.leader_reinforcement = 0.0;
-            if let Some(Tag::List(l)) = c.get("modifiers") {
-                for t in &l.0 {
-                    let Tag::Compound(x) = t else { continue };
-                    let amount = crate::mob::entity_nbt::get_double(x, "amount").unwrap_or(0.0);
-                    match x.get("id").and_then(Tag::as_str) {
-                        Some("minecraft:leader_zombie_bonus") => z.leader_reinforcement = amount,
-                        Some("minecraft:reinforcement_caller_charge") => z.caller_charge = true,
-                        Some("minecraft:reinforcement_callee_charge") => z.callee_charge = true,
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
 }
 
 pub fn load(m: &mut MobData, tag: &Compound) {

@@ -3,6 +3,8 @@
 //! body armour, chests, taming by riding) are used by the llamas too.
 
 use crate::actions::{Game, LightningActions, MenuActions, RidingActions};
+use crate::effect::attribute::Attribute;
+use crate::effect::living::put_mob_attribute_base;
 use soulshale_data::names;
 
 use soulshale_base::jcast;
@@ -246,7 +248,7 @@ fn rand_jump(r: &mut impl RandomSource) -> f64 {
 /// Sets the max health base; the health keeps its value until the next tick caps it
 /// (`refreshDirtyAttributes`).
 fn set_max_health(m: &mut MobData, v: f64) {
-    m.attrs.max_health = v;
+    put_mob_attribute_base(m, Attribute::MAX_HEALTH, v);
 }
 
 /// `randomizeAttributes` of the kind.
@@ -255,23 +257,32 @@ pub fn randomize_attributes(m: &mut MobData, random: &mut crate::mob::fam::Spawn
         Kind::Horse => {
             let h = gen_health(random);
             set_max_health(m, h);
-            m.attrs.movement_speed = rand_speed(random);
-            m.attrs.jump_strength = rand_jump(random);
+            put_mob_attribute_base(m, Attribute::MOVEMENT_SPEED, rand_speed(random));
+            put_mob_attribute_base(m, Attribute::JUMP_STRENGTH, rand_jump(random));
         }
         Kind::Donkey | Kind::Mule | Kind::Llama | Kind::TraderLlama => {
             let h = gen_health(random);
             set_max_health(m, h);
         }
-        Kind::SkeletonHorse => m.attrs.jump_strength = rand_jump(random),
+        Kind::SkeletonHorse => {
+            put_mob_attribute_base(m, Attribute::JUMP_STRENGTH, rand_jump(random));
+        }
         Kind::ZombieHorse => {
             let r = random;
             let (a, b, c) = (r.next_double(), r.next_double(), r.next_double());
-            m.attrs.jump_strength = 0.5
-                + a * 0.066_666_666_666_666_67
-                + b * 0.066_666_666_666_666_67
-                + c * 0.066_666_666_666_666_67;
+            put_mob_attribute_base(
+                m,
+                Attribute::JUMP_STRENGTH,
+                0.5 + a * 0.066_666_666_666_666_67
+                    + b * 0.066_666_666_666_666_67
+                    + c * 0.066_666_666_666_666_67,
+            );
             let (a, b, c) = (r.next_double(), r.next_double(), r.next_double());
-            m.attrs.movement_speed = (9.0 + a + b + c) / f64::from(42.16_f32);
+            put_mob_attribute_base(
+                m,
+                Attribute::MOVEMENT_SPEED,
+                (9.0 + a + b + c) / f64::from(42.16_f32),
+            );
         }
         _ => {}
     }
@@ -1024,8 +1035,8 @@ pub fn offspring_attributes(
         r,
     );
     set_max_health(child, h);
-    child.attrs.jump_strength = j;
-    child.attrs.movement_speed = s;
+    put_mob_attribute_base(child, Attribute::JUMP_STRENGTH, j);
+    put_mob_attribute_base(child, Attribute::MOVEMENT_SPEED, s);
 }
 
 /// `getBreedOffspring` of the horses: markings and variants of a foal.

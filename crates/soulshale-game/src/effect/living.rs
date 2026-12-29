@@ -1090,6 +1090,24 @@ pub fn set_mob_attribute_base(m: &mut crate::state::MobData, a: Attribute, value
     true
 }
 
+/// [`set_mob_attribute_base`] of an attribute kept in `Attrs` whose value follows at once, without
+/// an update to the trackers (a kind's own values).
+pub fn put_mob_attribute_base(m: &mut crate::state::MobData, a: Attribute, value: f64) {
+    if m.base_attrs.is_none() {
+        if let Some(field) = attr_field(&mut m.attrs, a) {
+            *field = value;
+        }
+        return;
+    }
+    let with_modifiers = m.effects.attribute(a, value);
+    if let Some(field) = m.base_attrs.as_deref_mut().and_then(|b| attr_field(b, a)) {
+        *field = value;
+    }
+    if let Some(field) = attr_field(&mut m.attrs, a) {
+        *field = with_modifiers;
+    }
+}
+
 /// Runs `f` with the effect host of a living entity and syncs it afterwards; `None` when it
 /// is no living entity.
 pub fn with_host<R>(

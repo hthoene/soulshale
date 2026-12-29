@@ -41,6 +41,7 @@ pub(crate) use crate::physics;
 pub(crate) mod projectile;
 pub(crate) mod randompos;
 pub(crate) mod spawn;
+pub(crate) mod spawn_modifiers;
 pub(crate) mod state_modifiers;
 pub(crate) mod steps;
 pub(crate) mod structures;
@@ -466,7 +467,6 @@ impl MobData {
             equipment: equipment::Equipment::default(),
             can_pick_up_loot: false,
             left_handed: false,
-            spawn_bonus: 0.0,
             restrict_center: BlockPos::new(0, 0, 0),
             restrict_radius: -1,
             brain: None,

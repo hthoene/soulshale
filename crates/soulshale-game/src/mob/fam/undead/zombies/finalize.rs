@@ -4,6 +4,7 @@ use super::{zs, zs_mut};
 use crate::item::EquipmentSlot;
 use crate::mob::equipment;
 use crate::mob::fam::{ExtraMob, GroupData, Relation, SpawnContext, SpawnReason};
+use crate::mob::spawn_modifiers;
 use crate::mob::{Kind, MobData, kinds};
 use crate::rules::Difficulty;
 use soulshale_base::Vec3;
@@ -99,9 +100,8 @@ pub fn finalize_converted(
     random: &mut LegacyRandom,
 ) {
     let mut lent = crate::mob::fam::SpawnRandom::Legacy(random.clone());
-    let bonus = lent.triangle(0.0, 0.114_850_000_000_000_01);
-    m.attrs.follow_range *= 1.0 + bonus;
-    m.nav.update_max_visited_nodes(m.attrs.follow_range);
+    let bonus = lent.triangle(0.0, spawn_modifiers::FOLLOW_RANGE_SPREAD);
+    spawn_modifiers::follow_bonus(m, bonus);
     m.left_handed = lent.next_float() < 0.05;
     if m.kind == Kind::ZombieVillager {
         finalize_villager_type(m, ctx);
@@ -203,25 +203,16 @@ pub fn handle_attributes(
         random.next_double() * f64::from(0.1_f32)
     };
     let knockback = random.next_double() * f64::from(0.05_f32);
-    m.attrs.knockback_resistance += knockback;
-    let z = zs_mut(m);
-    z.reinforcement_base = base;
-    z.knockback_bonus = knockback;
-    z.refresh_reinforcement();
+    spawn_modifiers::set_reinforcement_base(m, base);
+    spawn_modifiers::knockback_bonus(m, knockback);
     let follow = random.next_double() * 1.5 * f64::from(special);
     if follow > 1.0 {
-        m.attrs.follow_range *= 1.0 + follow;
-        m.nav.update_max_visited_nodes(m.attrs.follow_range);
-        zs_mut(m).follow_bonus = follow;
+        spawn_modifiers::zombie_follow_bonus(m, follow);
     }
     if random.next_float() < special * 0.05 {
         let bonus = random.next_double() * 0.25 + 0.5;
         let health = random.next_double() * 3.0 + 1.0;
-        let z = zs_mut(m);
-        z.leader_reinforcement = bonus;
-        z.leader_health = health;
-        z.refresh_reinforcement();
-        m.attrs.max_health *= 1.0 + health;
+        spawn_modifiers::leader_bonus(m, bonus, health);
         if !matches!(
             reason,
             SpawnReason::Conversion | SpawnReason::Load | SpawnReason::DimensionTravel

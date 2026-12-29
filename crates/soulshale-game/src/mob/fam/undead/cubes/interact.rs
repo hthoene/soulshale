@@ -459,23 +459,40 @@ fn apply_archetypes(
         let (min, max) = limits.range(attribute);
         crate::item::attribute_value(base, modifiers, min, max)
     };
-    m.attrs.knockback_resistance = value(
-        base.knockback_resistance,
-        &kb,
-        Attribute::KNOCKBACK_RESISTANCE,
-    );
-    m.attrs.explosion_knockback_resistance = value(
-        base.explosion_knockback_resistance,
-        &ekb,
-        Attribute::EXPLOSION_KNOCKBACK_RESISTANCE,
-    );
-    m.attrs.friction_modifier = value(
-        base.friction_modifier,
-        &friction,
-        Attribute::FRICTION_MODIFIER,
-    );
-    m.attrs.air_drag_modifier = value(base.air_drag_modifier, &drag, Attribute::AIR_DRAG_MODIFIER);
+    let values = [
+        (
+            Attribute::KNOCKBACK_RESISTANCE,
+            value(
+                base.knockback_resistance,
+                &kb,
+                Attribute::KNOCKBACK_RESISTANCE,
+            ),
+        ),
+        (
+            Attribute::EXPLOSION_KNOCKBACK_RESISTANCE,
+            value(
+                base.explosion_knockback_resistance,
+                &ekb,
+                Attribute::EXPLOSION_KNOCKBACK_RESISTANCE,
+            ),
+        ),
+        (
+            Attribute::FRICTION_MODIFIER,
+            value(
+                base.friction_modifier,
+                &friction,
+                Attribute::FRICTION_MODIFIER,
+            ),
+        ),
+        (
+            Attribute::AIR_DRAG_MODIFIER,
+            value(base.air_drag_modifier, &drag, Attribute::AIR_DRAG_MODIFIER),
+        ),
+    ];
     traits.bounciness = value(traits.bounciness, &bounce, Attribute::BOUNCINESS);
+    for (attribute, v) in values {
+        crate::effect::living::put_mob_attribute_base(m, attribute, v);
+    }
     cs_mut(m).traits = traits;
 }
 

@@ -309,11 +309,11 @@ fn finish_curing(t: &mut Tick<'_, '_>) {
         s.data_finalized = true;
     }
     // `Mob.finalizeSpawn`: the follow range bonus and left-handedness from the level random.
-    let bonus = t.env.random.triangle(0.0, 0.114_850_000_000_000_01);
+    let spread = crate::mob::spawn_modifiers::FOLLOW_RANGE_SPREAD;
+    let bonus = t.env.random.triangle(0.0, spread);
     let left_handed = t.env.random.next_float() < 0.05;
     if let Some(m) = t.ents.mob_mut(id) {
-        m.attrs.follow_range *= 1.0 + bonus;
-        m.nav.update_max_visited_nodes(m.attrs.follow_range);
+        crate::mob::spawn_modifiers::follow_bonus(m, bonus);
         m.left_handed = left_handed;
     }
     if let Some(starter) = z.cure_starter
