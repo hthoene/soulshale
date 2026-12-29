@@ -1,0 +1,5 @@
+id = "client-tour"
+name = "client-tour"
+version = "1.0.0"
+api = "1.0"
+library = "soulshale_client_tour"
