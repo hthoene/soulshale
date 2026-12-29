@@ -415,7 +415,7 @@ impl FeatureType for SingleBlockPillarFeature {
             can_replace,
             direction,
             chance_to_continue: unit_float(
-                float_or(json, "chance_to_continue", 1.0),
+                float_or(json, "chance_to_continue", 1.0)?,
                 "chance_to_continue",
             )?,
             cap_feature,

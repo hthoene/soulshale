@@ -34,7 +34,7 @@ enum SizeKind {
 /// An optional integer field in `min..=max` with a default (`Codec.intRange(...)
 /// .optionalFieldOf(name, default)`).
 fn ranged(json: &Value, name: &str, default: i32, min: i32, max: i32) -> Result<i32, Error> {
-    let value = int_or(json, name, default);
+    let value = int_or(json, name, default)?;
     if (min..=max).contains(&value) {
         Ok(value)
     } else {

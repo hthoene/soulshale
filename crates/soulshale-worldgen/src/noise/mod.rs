@@ -19,6 +19,7 @@ mod simplex;
 mod stack;
 
 pub use blended::{BlendedFbmSet, blended_fbm_set, blended_noise_range};
+pub(crate) use normal::as_int;
 pub use normal::{NormalNoise, Normalization};
 
 use crate::interval::Interval;

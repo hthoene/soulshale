@@ -142,6 +142,9 @@ The complete list follows.
   property, as in Vanilla.
 - **Underground buildings of Terralith stand only in caves, as in Vanilla.** Before, too many of them
   were built, also inside solid rock. Only newly generated chunks change.
+- **World generation packs are read as strictly as in Vanilla.** A whole number written as `2.0` counts
+  as `2`. Before, the server refused it or silently took the default. An optional value of the wrong
+  type is now reported as an error, as in Vanilla, instead of being replaced by the default.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
 - **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and

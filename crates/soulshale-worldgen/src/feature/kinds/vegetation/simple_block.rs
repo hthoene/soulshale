@@ -31,7 +31,7 @@ impl FeatureType for SimpleBlockFeature {
     fn parse(json: &Value, parser: &mut FeatureParser<'_>) -> Result<Self, Error> {
         Ok(Self {
             to_place: parser.state_provider(field(json, "to_place")?)?,
-            schedule_tick: bool_or(json, "schedule_tick", false),
+            schedule_tick: bool_or(json, "schedule_tick", false)?,
         })
     }
 

@@ -5,6 +5,7 @@ use soulshale_base::BlockPos;
 use soulshale_nbt::{Compound, List, Tag};
 
 use crate::Error;
+use crate::anchor::codec_int;
 use crate::density::SamplerContext;
 use crate::feature::field;
 use crate::generator::TerrainGenerator;
@@ -80,12 +81,7 @@ impl DensityPredicate {
         let name = field(json, "density_function")?.as_str().ok_or_else(|| {
             Error::new("the density_function of a corner constraint is not an id")
         })?;
-        let corner_count = |value: &Value| {
-            value
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
-                .filter(|v| (1..=8).contains(v))
-        };
+        let corner_count = |value: &Value| codec_int(value).filter(|v| (1..=8).contains(v));
         let corners = match json.get("corners") {
             None => Corners::All,
             Some(value) => match value.as_str() {
@@ -107,9 +103,7 @@ impl DensityPredicate {
             acceptable: range(json, "acceptable_density", Value::as_f64)?,
             padding: match json.get("padding") {
                 None => 0,
-                Some(value) => value
-                    .as_i64()
-                    .and_then(|v| i32::try_from(v).ok())
+                Some(value) => codec_int(value)
                     .filter(|v| (0..=8).contains(v))
                     .ok_or_else(|| Error::new(format!("padding {value} outside [0, 8]")))?,
             },

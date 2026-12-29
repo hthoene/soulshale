@@ -158,17 +158,23 @@ fn offset(json: &Value, name: &str) -> Result<i32, Error> {
         })
 }
 
+/// `Codec.LONG` on a JSON number: Gson's `Number.longValue()`, which truncates fractions. `None`
+/// for non-numbers and fractions beyond `i64`.
+pub(crate) fn codec_long(json: &Value) -> Option<i64> {
+    if let Some(v) = json.as_i64() {
+        Some(v)
+    } else if let Some(v) = json.as_u64() {
+        Some(v.cast_signed())
+    } else {
+        let v = json.as_f64()?.trunc();
+        (v.abs() < 9.2e18).then_some(jcast::d2l(v))
+    }
+}
+
 /// `Codec.INT` on a JSON number: Gson's `Number.intValue()`, which truncates fractions and keeps
 /// the low 32 bits of large integers. `None` for non-numbers and fractions beyond `i64`.
 pub(crate) fn codec_int(json: &Value) -> Option<i32> {
-    if let Some(v) = json.as_i64() {
-        Some(jcast::l2i(v))
-    } else if let Some(v) = json.as_u64() {
-        Some(jcast::l2i(v.cast_signed()))
-    } else {
-        let v = json.as_f64()?.trunc();
-        (v.abs() < 9.2e18).then_some(jcast::l2i(jcast::d2l(v)))
-    }
+    codec_long(json).map(jcast::l2i)
 }
 
 #[cfg(test)]

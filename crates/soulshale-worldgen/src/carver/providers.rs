@@ -15,6 +15,7 @@ use soulshale_base::random::RandomSource;
 use soulshale_base::random::mth_next_int as next_int;
 
 use crate::Error;
+use crate::anchor::codec_int;
 pub use crate::anchor::{VerticalAnchor, WorldGenerationContext};
 
 /// `WeightedList`: entries picked with probability proportional to their weight.
@@ -644,9 +645,7 @@ fn type_name(json: &Value) -> Result<&str, Error> {
 }
 
 fn int_value(json: &Value, what: &str) -> Result<i32, Error> {
-    json.as_i64()
-        .and_then(|v| i32::try_from(v).ok())
-        .ok_or_else(|| Error::new(format!("{what}: not an int: {json}")))
+    codec_int(json).ok_or_else(|| Error::new(format!("{what}: not an int: {json}")))
 }
 
 fn int_field(json: &Value, name: &str) -> Result<i32, Error> {

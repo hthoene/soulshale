@@ -49,6 +49,9 @@ pub use slot::{SharedTerrain, VanillaChunkGenerator};
 pub use structure::{NeighbourStarts, ReferencedStarts};
 
 #[cfg(test)]
+mod field_tests;
+
+#[cfg(test)]
 extern crate self as soulshale_worldgen;
 
 #[cfg(test)]

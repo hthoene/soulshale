@@ -145,8 +145,11 @@ impl StructureSettings {
             .as_str()
             .and_then(Decoration::from_name)
             .ok_or_else(|| Error::new("invalid structure step"))?;
-        let terrain_adaptation = match json.get("terrain_adaptation").and_then(Value::as_str) {
-            Some(name) => TerrainAdjustment::from_name(name)?,
+        let terrain_adaptation = match json.get("terrain_adaptation") {
+            Some(name) => TerrainAdjustment::from_name(
+                name.as_str()
+                    .ok_or_else(|| Error::new("terrain_adaptation is not a string"))?,
+            )?,
             None => TerrainAdjustment::None,
         };
         Ok(Self {

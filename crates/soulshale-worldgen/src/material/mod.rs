@@ -15,7 +15,7 @@
 mod condition;
 mod context;
 mod rule;
-mod rules;
+pub(crate) mod rules;
 mod system;
 
 pub use crate::anchor::{VerticalAnchor, WorldGenerationContext};

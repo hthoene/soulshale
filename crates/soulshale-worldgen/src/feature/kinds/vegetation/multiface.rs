@@ -346,26 +346,26 @@ impl FeatureType for MultifaceGrowthFeature {
                 ));
             }
         };
-        let search_range = int_or(json, "search_range", 10);
+        let search_range = int_or(json, "search_range", 10)?;
         if !(1..=64).contains(&search_range) {
             return Err(Error::new(format!(
                 "search_range out of range: {search_range}"
             )));
         }
-        let chance_of_spreading = float_or(json, "chance_of_spreading", 0.5);
+        let chance_of_spreading = float_or(json, "chance_of_spreading", 0.5)?;
         if !(0.0..=1.0).contains(&chance_of_spreading) {
             return Err(Error::new(format!(
                 "chance_of_spreading out of range: {chance_of_spreading}"
             )));
         }
         let mut valid_directions = Directions::EMPTY;
-        if bool_or(json, "can_place_on_ceiling", false) {
+        if bool_or(json, "can_place_on_ceiling", false)? {
             valid_directions.push(Direction::Up);
         }
-        if bool_or(json, "can_place_on_floor", false) {
+        if bool_or(json, "can_place_on_floor", false)? {
             valid_directions.push(Direction::Down);
         }
-        if bool_or(json, "can_place_on_wall", false) {
+        if bool_or(json, "can_place_on_wall", false)? {
             for direction in super::util::HORIZONTAL {
                 valid_directions.push(direction);
             }

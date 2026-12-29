@@ -2,10 +2,10 @@
 
 use soulshale_base::jcast;
 use soulshale_data::names;
-use soulshale_nbt::json::as_bool;
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::anchor::codec_int;
 
 /// `FlatLevelGeneratorSettings`: the `settings` of a `minecraft:flat` generator.
 #[derive(Clone, Debug)]
@@ -65,16 +65,17 @@ impl FlatSettings {
                 .ok_or_else(|| Error::new(format!("flat layer: unknown block {name}")))?;
             let height = layer
                 .get("height")
-                .and_then(Value::as_u64)
+                .and_then(codec_int)
+                .and_then(|h| usize::try_from(h).ok())
                 .filter(|h| *h <= 4064)
                 .ok_or_else(|| Error::new(format!("flat layer: bad height in {layer}")))?;
             // `validateHeight`: the layers fit `DimensionType.Y_SIZE`.
-            if layers.len() + height as usize > 4064 {
+            if layers.len() + height > 4064 {
                 return Err(Error::new("flat settings: layers higher than 4064"));
             }
-            layers.extend(std::iter::repeat_n(block.default_state(), height as usize));
+            layers.extend(std::iter::repeat_n(block.default_state(), height));
         }
-        let flag = |name: &str| json.get(name).and_then(as_bool).unwrap_or(false);
+        let flag = |name: &str| crate::feature::bool_or(json, name, false);
         let structure_overrides = match json.get("structure_overrides") {
             None => None,
             Some(Value::String(name)) => Some(vec![name.clone()]),
@@ -96,8 +97,8 @@ impl FlatSettings {
                 || names::worldgen::biome::PLAINS.to_owned(),
                 |name| soulshale_data::registry::qualify(name).into_owned(),
             ),
-            lakes: flag("lakes"),
-            features: flag("features"),
+            lakes: flag("lakes")?,
+            features: flag("features")?,
             structure_overrides,
         })
     }

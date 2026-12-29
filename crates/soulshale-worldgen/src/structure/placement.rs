@@ -12,6 +12,7 @@ use super::rings::RingSearch;
 use super::state::StructureState;
 use super::{BiomeFilter, StructureParser, StructureSetId};
 use crate::Error;
+use crate::anchor::codec_int;
 use crate::feature::{field, float_or, int_field};
 use crate::random::WorldgenRandom;
 
@@ -169,10 +170,12 @@ impl StructurePlacement {
                 if spacing <= separation {
                     return Err(Error::new("Spacing has to be larger than separation"));
                 }
-                let spread_type = match json.get("spread_type").and_then(Value::as_str) {
-                    None | Some("linear") => RandomSpreadType::Linear,
-                    Some("triangular") => RandomSpreadType::Triangular,
-                    Some(other) => return Err(Error::new(format!("unknown spread type {other}"))),
+                let spread_type = match json.get("spread_type").map(Value::as_str) {
+                    None | Some(Some("linear")) => RandomSpreadType::Linear,
+                    Some(Some("triangular")) => RandomSpreadType::Triangular,
+                    Some(other) => {
+                        return Err(Error::new(format!("unknown spread type {other:?}")));
+                    }
                 };
                 Ok(Self::RandomSpread {
                     common,
@@ -276,28 +279,25 @@ impl StructurePlacement {
 
 impl Spreading {
     fn parse(json: &Value, parser: &mut StructureParser<'_>) -> Result<Self, Error> {
-        let locate_offset = match json.get("locate_offset").and_then(Value::as_array) {
-            Some(offset) if offset.len() == 3 => {
+        let locate_offset = match json.get("locate_offset").map(Value::as_array) {
+            Some(Some(offset)) if offset.len() == 3 => {
                 let mut out = [0; 3];
                 for (o, v) in out.iter_mut().zip(offset) {
-                    *o = v
-                        .as_i64()
-                        .map(jcast::l2i)
-                        .ok_or_else(|| Error::new("locate_offset is not a vector"))?;
+                    *o = codec_int(v).ok_or_else(|| Error::new("locate_offset is not a vector"))?;
                 }
                 out
             }
             Some(_) => return Err(Error::new("locate_offset is not a vector")),
             None => [0; 3],
         };
-        let frequency_reduction_method = match json
-            .get("frequency_reduction_method")
-            .and_then(Value::as_str)
-        {
-            Some(name) => FrequencyReductionMethod::from_name(name)?,
+        let frequency_reduction_method = match json.get("frequency_reduction_method") {
+            Some(name) => FrequencyReductionMethod::from_name(
+                name.as_str()
+                    .ok_or_else(|| Error::new("frequency_reduction_method is not a string"))?,
+            )?,
             None => FrequencyReductionMethod::Default,
         };
-        let frequency = float_or(json, "frequency", 1.0);
+        let frequency = float_or(json, "frequency", 1.0)?;
         if !(0.0..=1.0).contains(&frequency) {
             return Err(Error::new(format!("frequency {frequency} outside [0, 1]")));
         }
