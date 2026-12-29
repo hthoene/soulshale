@@ -222,7 +222,7 @@ impl Cx<'_, '_> {
                     // Display name.
                     _ => {
                         if io::boolean(r, o)? {
-                            legacy::component(r, o, self.at(V1_20_3))?;
+                            self.component(r, o)?;
                         }
                     }
                 }
