@@ -490,6 +490,10 @@ macro_rules! entities_read {
                 Ok(())
             }
 
+            fn shown_passengers(&self, entity: Uuid) -> Result<u32> {
+                entity_props::shown_passengers(self, entity.to_u128()).map_err(err)
+            }
+
             fn vehicle(&self, entity: Uuid) -> Result<Uuid> {
                 entity_props::vehicle(self, entity.to_u128())
                     .map_err(err)?
@@ -756,6 +760,11 @@ impl EntitiesWrite for PluginWorld<'_> {
 
     fn dismount(&mut self, entity: Uuid) -> Result<()> {
         entity_props::dismount(self, entity.to_u128()).map_err(err)
+    }
+
+    fn set_shown_passengers(&mut self, entity: Uuid, network_ids: &[i32]) -> Result<()> {
+        entity_ops::set_shown_passengers(self.0.level_mut(), entity.to_u128(), network_ids)
+            .map_err(err)
     }
 
     fn set_attribute_base(&mut self, entity: Uuid, attribute: Key, base: f64) -> Result<()> {
@@ -1315,6 +1324,11 @@ impl EntitiesWrite for LevelView<'_> {
     fn dismount(&mut self, entity: Uuid) -> Result<()> {
         let level = self.released_level().ok_or_else(Error::wrong_owner)?;
         entity_ops::dismount_in_event(level, entity.to_u128()).map_err(err)
+    }
+
+    fn set_shown_passengers(&mut self, entity: Uuid, network_ids: &[i32]) -> Result<()> {
+        let level = self.released_level().ok_or_else(Error::wrong_owner)?;
+        entity_ops::set_shown_passengers(level, entity.to_u128(), network_ids).map_err(err)
     }
 
     fn teleport(&mut self, entity: Uuid, to: &Location) -> Result<()> {

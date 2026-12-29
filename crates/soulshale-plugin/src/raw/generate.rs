@@ -249,6 +249,7 @@ plain_types! {
         Items MerchantOffer,
         Items SlotContent,
         Items Uuid,
+        Items i32,
         Items i64,
         Items u32,
         Items u64,

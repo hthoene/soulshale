@@ -10,6 +10,7 @@
 use super::ReadWorld;
 use super::entities::PersistentData;
 
+use soulshale_abi::entities::entity_limits;
 use soulshale_abi::status;
 use soulshale_data::entity::EntityTypeId;
 use soulshale_data::registry::qualify;
@@ -164,6 +165,16 @@ pub(super) fn dismount_in_event(level: &mut Level, passenger: u128) -> Result<()
         return Err(status::NOT_FOUND);
     }
     soulshale_game::riding::dismount_in_level(level, id);
+    Ok(())
+}
+
+/// `set_shown_passengers`: `INVALID_ARGUMENT` for too many.
+pub(super) fn set_shown_passengers(level: &mut Level, entity: u128, ids: &[i32]) -> Result<()> {
+    let id = any_entity(&level.entities, entity)?;
+    if ids.len() > entity_limits::MAX_SHOWN_PASSENGERS as usize {
+        return Err(status::INVALID_ARGUMENT);
+    }
+    soulshale_game::riding::show_passengers(level, id, ids);
     Ok(())
 }
 

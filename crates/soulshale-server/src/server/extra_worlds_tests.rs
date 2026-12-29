@@ -1071,6 +1071,9 @@ mod shoot_bow;
 #[path = "extra_worlds_tests/riders.rs"]
 mod riders;
 
+#[path = "extra_worlds_tests/shown_passengers.rs"]
+mod shown_passengers;
+
 #[path = "extra_worlds_tests/crashes.rs"]
 mod crashes;
 

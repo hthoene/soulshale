@@ -1093,6 +1093,12 @@ pub(super) fn passengers(w: &impl ReadWorld, entity: u128) -> Result<Vec<u128>> 
         .collect())
 }
 
+pub(super) fn shown_passengers(w: &impl ReadWorld, entity: u128) -> Result<u32> {
+    let entities = w.entities()?;
+    let shown = entities.shown_passengers(any_entity(entities, entity)?);
+    Ok(u32::try_from(shown.len()).unwrap_or(u32::MAX))
+}
+
 pub(super) fn vehicle(w: &impl ReadWorld, entity: u128) -> Result<Option<u128>> {
     let entities = w.entities()?;
     let id = any_entity(entities, entity)?;
