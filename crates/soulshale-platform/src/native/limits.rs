@@ -174,6 +174,13 @@ impl Limits for Native {
         proc::page_out_program();
     }
 
+    /// `MADV_DONTNEED` on the program's own segments that are never writable.
+    #[inline]
+    fn unmap_program() {
+        #[cfg(target_os = "linux")]
+        proc::unmap_program();
+    }
+
     /// Linux reads executable code from the faulting page up to the device's read-ahead, but
     /// not past the end of the mapping: splitting the code into small mappings bounds the read.
     #[inline]

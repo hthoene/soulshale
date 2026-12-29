@@ -379,7 +379,7 @@ fn a_save_while_paused_finishes_without_ticks() {
 }
 
 #[test]
-fn a_ping_before_the_pause_holds_the_memory_release_back_only_for_a_while() {
+fn after_a_ping_the_memory_release_keeps_what_a_join_needs_only_for_a_while() {
     let dir = std::env::temp_dir().join(format!("soulshale-pause-ping-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -400,20 +400,31 @@ fn a_ping_before_the_pause_holds_the_memory_release_back_only_for_a_while() {
     }
     let paused_at = server.tick_count;
     // A server-list ping (the client of the player who just left) right at the pause.
-    server.last_join_hint = Some(server.empty_ticks);
+    let ping = server.empty_ticks;
+    server.last_join_hint = Some(ping);
+    let _ = server.global.systems.game.advancements();
     server.memory_settle_ticks = 0;
-    let mut released = false;
+    let mut released_at = None;
+    let mut dropped_at = None;
     for _ in 0..(super::HINT_HOLD_TICKS + 2 * 1200) {
         server.pause_test_step();
         if server.memory_settle_ticks > 0 {
-            released = true;
+            released_at.get_or_insert(server.empty_ticks - ping);
+        }
+        // Starts a read only when they are not in memory.
+        if server.global.systems.game.begin_prefetch() {
+            dropped_at = Some(server.empty_ticks - ping);
             break;
         }
     }
     assert_eq!(server.tick_count, paused_at, "the server stays paused");
     assert!(
-        released,
-        "the paused server releases its memory after the hold"
+        released_at.is_some_and(|ticks| ticks <= 1200),
+        "the rest is released as without a ping: {released_at:?}"
+    );
+    assert!(
+        dropped_at.is_some_and(|ticks| ticks >= super::HINT_HOLD_TICKS),
+        "the advancements stay for the hold and go after it: {dropped_at:?}"
     );
     drop(server);
     let _ = fs::remove_dir_all(&dir);

@@ -82,11 +82,63 @@ pub(super) fn page_out_program() {
     }
 }
 
+/// `MADV_DONTNEED` on the program's own segments that are never writable (code and constants;
+/// not what the loader relocated and then protected, which is part of a writable segment). Their
+/// pages are those of the file, so dropping them loses nothing.
+pub(super) fn unmap_program() {
+    unsafe extern "C" fn first(
+        info: *mut libc::dl_phdr_info,
+        _size: libc::size_t,
+        _data: *mut libc::c_void,
+    ) -> libc::c_int {
+        // SAFETY: the loader passes a valid entry with `dlpi_phnum` program headers.
+        let (base, headers) = unsafe {
+            let info = &*info;
+            let count = usize::from(info.dlpi_phnum);
+            (
+                info.dlpi_addr,
+                core::slice::from_raw_parts(info.dlpi_phdr, count),
+            )
+        };
+        for h in headers {
+            if h.p_type != libc::PT_LOAD || h.p_flags & libc::PF_W != 0 {
+                continue;
+            }
+            #[allow(
+                clippy::useless_conversion,
+                reason = "the ELF address is u32 on 32-bit systems"
+            )]
+            let (Ok(start), Ok(len)) = (
+                usize::try_from(base + h.p_vaddr),
+                usize::try_from(h.p_filesz),
+            ) else {
+                continue;
+            };
+            // Whole pages inside the segment only.
+            let from = start.next_multiple_of(PAGE);
+            let to = (start + len) / PAGE * PAGE;
+            if to > from {
+                advise(from, to - from, libc::MADV_DONTNEED);
+            }
+        }
+        // The first entry is the program itself; its libraries stay.
+        1
+    }
+    // SAFETY: `first` only reads the entry it gets and keeps no reference to it.
+    unsafe {
+        libc::dl_iterate_phdr(Some(first), core::ptr::null_mut());
+    }
+}
+
+/// A multiple of every page size Linux has on the supported processors.
+const PAGE: usize = 64 << 10;
+
 /// `madvise` on a range of the program's read-only file mappings with an advice that keeps
 /// what the pages contain. A failure changes nothing.
 fn advise(start: usize, len: usize, advice: libc::c_int) {
     // SAFETY: the range lies in a read-only file mapping of this process; `MADV_PAGEOUT` only
-    // reclaims its pages and `MADV_NOHUGEPAGE` only marks them, both keep what they contain.
+    // reclaims its pages, `MADV_DONTNEED` drops unchanged pages of the file, which the next
+    // access maps again, and `MADV_NOHUGEPAGE` only marks them; all keep what they contain.
     unsafe {
         libc::madvise(start as *mut libc::c_void, len, advice);
     }

@@ -114,14 +114,14 @@ rules! {
         }
         /// Memory of an empty server.
         memory: MemoryRules = "performance.memory" {
-            /// Seconds without players after which the server frees what it can build again:
-            /// the tables of the world generators, structure templates and caches (the first
-            /// time 2 seconds after the start if nobody joined). What a join needs (the
-            /// advancements, the spawn world's generator) is built again in the background
-            /// right after the start's release and when a client pings the server list (then
-            /// kept for 5 minutes after the last ping); the rest when a player logs in (new
-            /// chunks then start a moment later, chunks from disk do not wait). In-game
-            /// behaviour does not change; disabled keeps everything in memory.
+            /// Seconds without players after which the server frees what it can build again: the
+            /// tables of the world generators, structure templates and caches (the first time 2
+            /// seconds after the start if nobody joined). What a join needs (the advancements, the
+            /// spawn world's generator) is built again in the background right after the start's
+            /// release and when a client pings the server list (then only this is kept for 5 minutes
+            /// after the last ping); the rest when a player logs in (new chunks then start a moment
+            /// later, chunks from disk do not wait). In-game behaviour does not change; disabled
+            /// keeps everything in memory.
             release_when_empty: DisabledOr<u32> = "release-when-empty", Setting,
                 range = [1, 86_400], vanilla = DisabledOr::Value(60);
             /// Transparent huge pages (Linux): where the system backs all memory with them
