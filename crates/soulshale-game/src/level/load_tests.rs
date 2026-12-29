@@ -315,5 +315,5 @@ fn forcing_an_area_loads_it_at_once_and_in_order() {
     let mut events = loads.0.lock().expect("loads").clone();
     events.retain(|chunk| area.contains(chunk));
     assert_eq!(events, area);
-    assert!(level.set_chunks_forced(area, true).is_empty());
+    assert_eq!(level.set_chunks_forced(area, true), [], "forced already");
 }
