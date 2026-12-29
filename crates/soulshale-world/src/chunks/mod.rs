@@ -47,6 +47,8 @@
 //! they are live; they go back into the chunk when it is saved or unloaded. Simulation tickets
 //! (Vanilla's `SimulationChunkTracker`) decide which chunks tick.
 #[cfg(test)]
+mod area_tests;
+#[cfg(test)]
 mod awaited_save_tests;
 mod block_changes;
 mod cold;
@@ -94,6 +96,7 @@ pub use view::ChunkView;
 use view::full_blocks_in;
 pub use waste::{ChunkWaste, RELOAD_WINDOW_TICKS};
 mod access;
+mod area;
 pub use access::{MAX_RELIGHT_CHUNKS, RelightRefused};
 mod checkpoint;
 mod completion;
@@ -104,6 +107,7 @@ mod tickets;
 
 use std::collections::VecDeque;
 
+pub use area::load_area;
 use cold::{Slot, ThawLog};
 use holders::Holders;
 pub use light_change::LightChange;
@@ -748,6 +752,8 @@ pub struct Chunks {
     /// A synchronous load runs now ([`LoadWait`]): the chunks answer reads, no other
     /// synchronous load can start.
     loading: bool,
+    /// The chunks it waits for together ([`load_area`]).
+    area: area::Area,
     /// How long a synchronous load may wait without any progress before it gives up
     /// ([`STALL_LIMIT`]).
     stall_limit: Duration,
@@ -941,6 +947,7 @@ impl Chunks {
             sync_loads: SyncLoads::default(),
             off_tick: false,
             loading: false,
+            area: area::Area::default(),
             stall_limit: STALL_LIMIT,
             sync_loads_in_tick: false,
             waste: ChunkWaste::default(),

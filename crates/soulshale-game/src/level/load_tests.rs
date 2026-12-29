@@ -280,3 +280,40 @@ fn a_chunk_asked_for_before_its_load_event_has_it_at_once() {
     assert_eq!(*asks.seen.lock().expect("seen"), expected);
     assert_eq!(level.load_events, [] as [Option<ChunkPos>; 0]);
 }
+
+/// Notes the chunks of `CHUNK_LOAD` in their order.
+#[derive(Default)]
+struct Loads(Mutex<Vec<ChunkPos>>);
+
+impl GameHooks for Loads {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::ChunkLoad
+    }
+
+    fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+        let chunk = ChunkPos::new(event.pos.x, event.pos.z);
+        self.0.lock().expect("loads").push(chunk);
+    }
+}
+
+/// `/forceload add` of an area: the next command of the same tick reaches every chunk, and each
+/// chunk had its `CHUNK_LOAD` once, x first, then z.
+#[test]
+fn forcing_an_area_loads_it_at_once_and_in_order() {
+    let (mut level, executor, _) = level();
+    let loads = Arc::new(Loads::default());
+    level.set_hooks(loads.clone());
+    let area: Vec<ChunkPos> = (40..45)
+        .flat_map(|x| (40..44).map(move |z| ChunkPos::new(x, z)))
+        .collect();
+    assert_eq!(level.set_chunks_forced(area.clone(), true), area);
+    assert!(!executor.waiting.load(Ordering::Relaxed));
+    for chunk in &area {
+        let floor = BlockPos::new(chunk.min_block_x(), -61, chunk.min_block_z());
+        assert!(level.is_loaded(floor) && !level.block(floor).is_air());
+    }
+    let mut events = loads.0.lock().expect("loads").clone();
+    events.retain(|chunk| area.contains(chunk));
+    assert_eq!(events, area);
+    assert!(level.set_chunks_forced(area, true).is_empty());
+}
