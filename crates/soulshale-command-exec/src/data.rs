@@ -398,6 +398,7 @@ pub fn apply_entity_nbt(
     };
     entities.set_tags(id, tags);
     soulshale_game::mob::load_persistent(entities, id, data);
+    entities.load_live_keys(id, data);
     if soulshale_game::decoration::apply_nbt(game_data, entities, id, data) {
         return Ok(());
     }

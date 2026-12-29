@@ -399,6 +399,7 @@ pub fn save_full(
     // Paper's `Entity.saveWithoutId`.
     entities.save_spawn_info(id, &mut nbt);
     save_persistent(entities, id, &mut nbt);
+    entities.save_live_keys(id, &mut nbt);
     // `Leashable.writeLeashData`: the holder, a knot by its block.
     if let Some(h) = entities.leash_holder(id)
         && let Some(holder) = entities.store.get(h)
