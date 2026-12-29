@@ -1,6 +1,6 @@
 //! Light of a square of chunk columns computed from the blocks: the propagation of
-//! [`crate::BfsLightEngine::light_chunks`] (new chunks) and
-//! [`crate::BfsLightEngine::relight_area`].
+//! [`crate::BfsLightEngine::relight_area`], and of new chunks
+//! ([`crate::BfsLightEngine::light_chunks`]) where [`crate::layers`] cannot light them.
 //!
 //! Levels are kept per section of the square (16 × 16 × 16 cells in the layout of a light
 //! layer), in an array the section gets when light first changes in it. A section without one
@@ -19,7 +19,7 @@ use std::sync::atomic::Ordering;
 
 use soulshale_base::Direction;
 use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
-use soulshale_chunk::sky_sources::UNKNOWN;
+use soulshale_chunk::light_inputs::UNKNOWN;
 use soulshale_chunk::{Chunk, SectionBlocks};
 
 use crate::facts::LightFacts;
@@ -421,7 +421,7 @@ impl<'a> Grid<'a> {
     /// Every column whose value `known` does not hold ([`UNKNOWN`]) is walked down from the
     /// highest non-air section until sky light cannot pass from one block into the next,
     /// section by section over all those columns at once.
-    fn lowest_sources(&self, chunk: &Chunk, known: &[u16; 256]) -> [usize; 256] {
+    fn lowest_sources(chunk: &Chunk, known: &[u16; 256]) -> [usize; 256] {
         let mut lowest = [0; 256];
         let mut open = [0u8; 256];
         let mut count = 0;
@@ -443,7 +443,7 @@ impl<'a> Grid<'a> {
         // Per column still open: the block above the next one and the Y it would return.
         let mut top_state = [air; 256];
         let mut top_y = [(top + 1) * 16; 256];
-        let facts = self.facts;
+        let facts = LightFacts::get();
         let mut blocks = [air; CELLS];
         for index in (0..=top).rev() {
             if count == 0 {
@@ -550,23 +550,23 @@ impl<'a> Grid<'a> {
         lowest
     }
 
-    /// [`Self::lowest_sources`] of a chunk, kept with the chunk ([`Chunk::sky_sources`]) as
+    /// [`Self::lowest_sources`] of a chunk, kept with the chunk ([`Chunk::light_inputs`]) as
     /// `kept` says.
-    fn kept_lowest_sources(&self, chunk: &Chunk, kept: Kept) -> [usize; 256] {
+    pub(crate) fn kept_lowest_sources(chunk: &Chunk, kept: Kept) -> [usize; 256] {
         let values = match kept {
             Kept::Fresh => None,
-            Kept::Use => chunk.sky_sources().get(),
-            Kept::Keep => Some(chunk.sky_sources().get_or_init()),
+            Kept::Use => chunk.light_inputs().get(),
+            Kept::Keep => Some(chunk.light_inputs().get_or_init(chunk.section_count())),
         };
-        let Some(values) = values else {
-            return self.lowest_sources(chunk, &[UNKNOWN; 256]);
+        let Some(values) = values.map(|kept| &kept.sources) else {
+            return Self::lowest_sources(chunk, &[UNKNOWN; 256]);
         };
         let known = values.each_ref().map(|value| value.load(Ordering::Relaxed));
         if !known.contains(&UNKNOWN) {
             return known.map(usize::from);
         }
         // Only the columns a block change made unknown are walked again.
-        let sources = self.lowest_sources(chunk, &known);
+        let sources = Self::lowest_sources(chunk, &known);
         for ((value, &source), &was) in values.iter().zip(&sources).zip(&known) {
             if was == UNKNOWN {
                 // At most the cells of the world plus one section: below `UNKNOWN`.
@@ -592,7 +592,7 @@ impl<'a> Grid<'a> {
         let width = self.width;
         for (i, chunk) in self.chunks.iter().enumerate() {
             let Some(chunk) = chunk else { continue };
-            let sources = self.kept_lowest_sources(chunk, kept(i));
+            let sources = Self::kept_lowest_sources(chunk, kept(i));
             // In grid cells; a column open to the bottom also has sources below the world where
             // the chunk keeps light there.
             let below = if self.store[i][0] { 0 } else { self.bottom };

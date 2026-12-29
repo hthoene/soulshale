@@ -445,7 +445,7 @@ impl ChunkSystem {
                         // around it.
                         light.adopt_layers(target.chunk.light(), true);
                         current.chunk.adopt_packed_blocks(&target.chunk);
-                        current.chunk.adopt_sky_sources(&mut target.chunk);
+                        current.chunk.adopt_light_inputs(&mut target.chunk);
                         current.light_on = true;
                         if current.biome_retrogen && !target.biome_retrogen {
                             for (index, section) in target.chunk.biome_sections().iter().enumerate()
@@ -466,7 +466,7 @@ impl ChunkSystem {
                     self.merge_light(neighbour, port);
                 }
                 for target in &targets {
-                    self.forget_kept_sources(target.pos, port);
+                    self.forget_kept_inputs(target.pos, port);
                 }
                 self.dead.other.push(Box::new(targets));
                 for neighbour in neighbours {

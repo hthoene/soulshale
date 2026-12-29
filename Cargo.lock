@@ -2570,6 +2570,7 @@ dependencies = [
  "soulshale-data",
  "soulshale-datafix",
  "soulshale-datapack",
+ "soulshale-light",
  "soulshale-nbt",
  "soulshale-platform",
  "soulshale-protocol",

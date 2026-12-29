@@ -236,16 +236,16 @@ impl LivePort for Chunks {
         }
     }
 
-    fn forget_sky_sources(&mut self, pos: ChunkPos) {
+    fn forget_light_inputs(&mut self, pos: ChunkPos) {
         if let Some(chunk) = self
             .holders
             .map_mut()
             .get_mut(&pos)
             .and_then(|h| h.chunk.as_mut())
-            .filter(|chunk| chunk.chunk.sky_sources().get().is_some())
+            .filter(|chunk| chunk.chunk.light_inputs().get().is_some())
             .and_then(Arc::get_mut)
         {
-            chunk.chunk.forget_sky_sources();
+            chunk.chunk.forget_light_inputs();
         }
     }
 }

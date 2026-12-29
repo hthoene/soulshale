@@ -15,7 +15,9 @@
 //!   recomputing the 3 × 3 area around the changed chunk from all sources of its 5 × 5 area
 //!   ([`BfsLightEngine::relight_area`], the reference).
 //!
-//! Levels are processed from 15 down in buckets, so every cell is finalised once.
+//! Levels are processed from 15 down, so every cell is finalised once: in buckets of cells
+//! (`grid`), or for new chunks a whole layer of cells at a time, a bit each (`layers`), with the
+//! same result. New chunks go cell by cell only where light gets below the world.
 //!
 //! Like Vanilla, light also lives in the light sections below and above the world (layers 0 and
 //! `sections + 1`), where a chunk keeps them: when a section next to them, also in a
@@ -40,7 +42,9 @@
 
 mod facts;
 mod grid;
+mod inputs;
 mod kept;
+mod layers;
 mod update;
 
 use soulshale_base::jcast;
@@ -57,6 +61,8 @@ use soulshale_chunk::{Chunk, ProtoChunk};
 
 use crate::facts::LightFacts;
 use crate::grid::{Grid, GridBuffers, Kept};
+use crate::inputs::Sections;
+use crate::layers::{LayerBuffers, LitChunk};
 
 /// The built-in light engine of one world.
 #[derive(Debug)]
@@ -68,6 +74,7 @@ pub struct BfsLightEngine {
     lowest_section: AtomicI32,
     /// The light buffers of the jobs, reused from job to job.
     buffers: ScratchPool<GridBuffers>,
+    layers: ScratchPool<LayerBuffers>,
 }
 
 impl BfsLightEngine {
@@ -77,6 +84,7 @@ impl BfsLightEngine {
             has_sky: world.has_sky_light,
             lowest_section: AtomicI32::new(i32::MAX),
             buffers: ScratchPool::default(),
+            layers: ScratchPool::default(),
         }
     }
 
@@ -208,20 +216,13 @@ impl LightEngine for BfsLightEngine {
                     *slot = proto.map(|c| &c.chunk);
                 }
                 self.note_lowest(chunks.iter().flatten().copied(), false);
-                let buffers = self.buffers.take_or(GridBuffers::default);
-                let mut grid = Grid::new(3, &chunks, buffers);
                 let gather_sky = gather || missing_sky.is_some();
-                grid.fill_sky_sources(
-                    self.has_sky,
-                    false,
-                    |i| i == 4 || (gather_sky && lit[i]),
-                    |i| kept[i],
-                );
-                grid.seed_block_sources(|i| i == 4 || (gather && lit[i]));
-                grid.run();
-                let light = grid.light();
-                self.buffers.give(grid.buffers());
-                light
+                let sends = |i| {
+                    let own = i == 4;
+                    [own || (gather_sky && lit[i]), own || (gather && lit[i])]
+                };
+                self.light_layers(&chunks, &kept, sends)
+                    .unwrap_or_else(|| self.light_cells(&chunks, &kept, sends))
             };
             target.chunk.light_mut().set_gathers_lit_neighbours(false);
             if let Some(top) = missing_sky {
@@ -264,6 +265,7 @@ impl LightEngine for BfsLightEngine {
 
     fn release_memory(&self) {
         self.buffers.release();
+        self.layers.release();
     }
 
     fn relight(&self, changes: &[BlockPos], area: &Neighbours<'_>) -> Vec<(ChunkPos, ChunkLight)> {
@@ -297,6 +299,61 @@ impl LightFromBlocks for BfsLightEngine {
 }
 
 impl BfsLightEngine {
+    /// The light the sky light sources and the blocks of the chunks `sends` says give a square of
+    /// 3 × 3 `chunks`, by layers; `None` where that is not possible ([`Self::light_cells`]).
+    fn light_layers(
+        &self,
+        chunks: &[Option<&Chunk>; 9],
+        kept: &[Kept; 9],
+        sends: impl Fn(usize) -> [bool; 2],
+    ) -> Option<Vec<Option<ChunkLight>>> {
+        if !LightFacts::get().steps_alike {
+            return None;
+        }
+        let mut square = [const { None }; 9];
+        for (i, slot) in square.iter_mut().enumerate() {
+            let Some(chunk) = chunks[i] else { continue };
+            let lit = LitChunk {
+                chunk,
+                sections: Sections::of(chunk, kept[i] == Kept::Keep),
+                sources: [0; 256],
+                sends: sends(i),
+            };
+            if lit.bottom_open() {
+                return None;
+            }
+            *slot = Some(lit);
+        }
+        if self.has_sky {
+            for (lit, &kept) in square.iter_mut().zip(kept) {
+                if let Some(lit) = lit {
+                    lit.sources =
+                        Grid::kept_lowest_sources(lit.chunk, kept).map(|source| source as u16);
+                }
+            }
+        }
+        let mut buffers = self.layers.take_or(LayerBuffers::default);
+        let light = layers::light(&mut buffers, &square, self.has_sky);
+        self.layers.give(buffers);
+        Some(light)
+    }
+
+    /// [`Self::light_layers`] cell by cell, for any square.
+    fn light_cells(
+        &self,
+        chunks: &[Option<&Chunk>; 9],
+        kept: &[Kept; 9],
+        sends: impl Fn(usize) -> [bool; 2],
+    ) -> Vec<Option<ChunkLight>> {
+        let mut grid = Grid::new(3, chunks, self.buffers.take_or(GridBuffers::default));
+        grid.fill_sky_sources(self.has_sky, false, |i| sends(i)[0], |i| kept[i]);
+        grid.seed_block_sources(|i| sends(i)[1]);
+        grid.run();
+        let light = grid.light();
+        self.buffers.give(grid.buffers());
+        light
+    }
+
     fn update(
         &self,
         changes: &[BlockPos],

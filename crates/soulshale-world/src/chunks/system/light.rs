@@ -180,6 +180,18 @@ impl ChunkSystem {
         }
     }
 
+    /// Before the light step of the chunk at `center`: the step reads the blocks around it
+    /// ([`Self::mark_light_read`]), and what it finds out about those of the chunks being
+    /// generated stays with them for the light steps to come, not with its copies.
+    pub(super) fn keep_light_inputs(&mut self, center: ChunkPos) {
+        self.mark_light_read(center);
+        for pos in around(center) {
+            if let Some(chunk) = self.protos.get(&pos).and_then(|h| h.chunk.as_ref()) {
+                chunk.chunk.keep_light_inputs();
+            }
+        }
+    }
+
     /// Whether the light step of the chunk at `pos` ran: lit below full here, or full.
     fn light_done(&self, pos: ChunkPos, port: &impl LivePort) -> bool {
         match self.protos.get(&pos) {
@@ -303,16 +315,16 @@ impl ChunkSystem {
         }
     }
 
-    /// Gives back the sky light sources the chunks around `center`, whose light step was just
-    /// applied, keep for the light steps around them ([`soulshale_chunk::Chunk::sky_sources`]):
+    /// Gives back the light inputs the chunks around `center`, whose light step was just
+    /// applied, keep for the light steps around them ([`soulshale_chunk::Chunk::light_inputs`]):
     /// those whose neighbours are all lit need them no more.
-    pub(super) fn forget_kept_sources(&mut self, center: ChunkPos, port: &mut impl LivePort) {
+    pub(super) fn forget_kept_inputs(&mut self, center: ChunkPos, port: &mut impl LivePort) {
         for pos in around(center) {
             let keeps = match self.protos.get(&pos) {
                 Some(holder) => holder
                     .chunk
                     .as_ref()
-                    .is_some_and(|c| c.chunk.sky_sources().get().is_some()),
+                    .is_some_and(|c| c.chunk.light_inputs().get().is_some()),
                 None => true,
             };
             if !keeps || !around(pos).all(|at| self.light_done(at, port)) {
@@ -321,10 +333,10 @@ impl ChunkSystem {
             match self.protos.get_mut(&pos) {
                 Some(holder) => {
                     if let Some(chunk) = holder.chunk.as_mut().and_then(Arc::get_mut) {
-                        chunk.chunk.forget_sky_sources();
+                        chunk.chunk.forget_light_inputs();
                     }
                 }
-                None => port.forget_sky_sources(pos),
+                None => port.forget_light_inputs(pos),
             }
         }
     }

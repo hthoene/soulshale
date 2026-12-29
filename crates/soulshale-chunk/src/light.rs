@@ -124,6 +124,7 @@ impl LightNibbles {
             (Self::Absent, _) => *self = other.clone(),
             (Self::Uniform(a), Self::Uniform(b)) => *self = Self::Uniform((*a).max(*b)),
             (Self::Uniform(15), _) | (_, Self::Uniform(0)) => {}
+            (Self::Uniform(0), Self::Data(_)) => *self = other.clone(),
             (Self::Data(a), Self::Data(b)) if Arc::ptr_eq(a, b) => {}
             _ => {
                 let theirs = other.to_bytes();

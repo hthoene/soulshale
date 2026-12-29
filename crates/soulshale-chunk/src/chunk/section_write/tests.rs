@@ -2,6 +2,7 @@ use super::*;
 use crate::ContainerData;
 use crate::dense::DensePool;
 use crate::light::ChunkLight;
+use crate::light_inputs::SectionInputs;
 use crate::test_support::{self, AIR, CAVE_AIR, FLOWER, LEAVES, STONE, TICKING, WATER};
 
 /// Lowest block Y of the chunks.
@@ -82,10 +83,13 @@ fn assert_same(actual: &Chunk, expected: &Chunk) {
     );
     assert_eq!(actual.heightmaps(), expected.heightmaps());
     let known = |chunk: &Chunk| {
-        chunk.sky_sources().get().map(|values| {
-            values
+        chunk.light_inputs().get().map(|kept| {
+            let known: Vec<bool> = kept.sections.iter().map(|s| s.get().is_some()).collect();
+            let sources = kept
+                .sources
                 .each_ref()
-                .map(|v| v.load(std::sync::atomic::Ordering::Relaxed))
+                .map(|v| v.load(std::sync::atomic::Ordering::Relaxed));
+            (sources, known)
         })
     };
     assert_eq!(known(actual), known(expected));
@@ -134,8 +138,12 @@ fn matches_single_writes_on_random_sections() {
                     (rng.below(1000) < share).then_some(states[(from + pick % kinds) % 8])
                 })
                 .collect();
-            for (column, value) in chunk.sky_sources.get_or_init().iter().enumerate() {
+            let inputs = chunk.light_inputs.get_or_init(chunk.section_count());
+            for (column, value) in inputs.sources.iter().enumerate() {
                 value.store((column % 70) as u16, std::sync::atomic::Ordering::Relaxed);
+            }
+            for section in &inputs.sections {
+                section.get_or_init(|| SectionInputs::Open);
             }
             // The lowest and the highest section too.
             chunk = check(&chunk, round % 4, &new);

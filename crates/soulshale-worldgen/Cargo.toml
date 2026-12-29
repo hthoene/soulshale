@@ -48,6 +48,8 @@ wide.workspace = true
 
 [dev-dependencies]
 microbench.workspace = true
+# Lights the generated chunks of the light test.
+soulshale-light.workspace = true
 # Reads Vanilla worlds in the comparison test.
 soulshale-storage.workspace = true
 # Compresses chunk packets in the benchmarks.

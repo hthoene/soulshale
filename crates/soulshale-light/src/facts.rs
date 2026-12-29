@@ -26,12 +26,26 @@ pub(crate) struct LightFacts {
     emission: Box<[u8]>,
     /// Per state: [`Self::passes`], the opacity with 16 for a shape.
     passes: Box<[u8]>,
+    /// Per state id: [`ENTERS`], [`EMITS`] and [`HAS_SHAPE`]; every `u16` is an index.
+    kinds: Box<[u8; 1 << 16]>,
+    /// Per distinct shape: the faces it closes alone, and those it covers in part, a bit per
+    /// `Direction`.
+    covers: Box<[[u8; 2]]>,
+    /// Whether light loses one level in every block it can enter.
+    pub(crate) steps_alike: bool,
 }
 
 /// The state's dampening is not 0.
 const DAMPENS: u8 = 1;
 /// The state has an occlusion shape for light.
 const SHAPED: u8 = 2;
+
+/// Light can enter a block of the state ([`LightFacts::kinds`]).
+pub(crate) const ENTERS: u8 = 1;
+/// The state emits light.
+pub(crate) const EMITS: u8 = 2;
+/// The state has an occlusion shape for light.
+pub(crate) const HAS_SHAPE: u8 = 4;
 
 impl LightFacts {
     pub(crate) fn get() -> &'static LightFacts {
@@ -73,13 +87,43 @@ impl LightFacts {
             })
             .collect();
         let emission = (0..=u16::MAX).map(|state| Self::light(state).0).collect();
+        let mut kinds = Box::new([0; 1 << 16]);
+        for (state, kind) in (0..=u16::MAX).zip(kinds.iter_mut()) {
+            let shaped = shape
+                .get(usize::from(state))
+                .is_some_and(|&shape| shape != 0);
+            *kind = (u8::from(Self::opacity(state) < 15) * ENTERS)
+                | (u8::from(Self::light(state).0 > 0) * EMITS)
+                | (u8::from(shaped) * HAS_SHAPE);
+        }
+        let covers = faces.iter().map(covers).collect();
+        let steps_alike = (0..=u16::MAX).all(|state| matches!(Self::opacity(state), 1 | 15));
         LightFacts {
             shape,
             faces,
             flags,
             emission,
             passes,
+            kinds,
+            covers,
+            steps_alike,
         }
+    }
+
+    /// Per state id [`ENTERS`], [`EMITS`] and [`HAS_SHAPE`].
+    #[inline]
+    pub(crate) fn kinds(&self) -> &[u8; 1 << 16] {
+        &self.kinds
+    }
+
+    /// The faces the shape of index `shape` closes alone, and those it covers in part (closed
+    /// only together with the shape beside it), a bit per `Direction`.
+    #[inline]
+    pub(crate) fn covers(&self, shape: u16) -> [u8; 2] {
+        self.covers
+            .get(usize::from(shape))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// `(emission, dampening)` of a state.
@@ -126,9 +170,12 @@ impl LightFacts {
     #[inline]
     pub(crate) fn occludes(&self, from: u16, to: u16, dir: Direction) -> bool {
         let (a, b) = (self.shape_of(from), self.shape_of(to));
-        if a == 0 && b == 0 {
-            return false;
-        }
+        (a != 0 || b != 0) && self.shapes_close(a, b, dir)
+    }
+
+    /// [`Self::occludes`] for the shapes of index `a` and `b`.
+    #[inline]
+    pub(crate) fn shapes_close(&self, a: usize, b: usize, dir: Direction) -> bool {
         let fa = &self.faces[a][dir as usize];
         let fb = &self.faces[b][dir.opposite() as usize];
         fa.iter().zip(fb).all(|(x, y)| x | y == u16::MAX)
@@ -145,6 +192,19 @@ impl LightFacts {
         }
         (below | flags(top)) & SHAPED != 0 && self.occludes(top, bottom, Direction::Down)
     }
+}
+
+/// [`LightFacts::covers`] of a shape.
+fn covers(faces: &[Face; 6]) -> [u8; 2] {
+    let bits = |test: fn(&Face) -> bool| {
+        let bit = |(dir, face)| u8::from(test(face)) << dir;
+        faces.iter().enumerate().map(bit).sum()
+    };
+    let closed = bits(|face| face.iter().all(|&row| row == u16::MAX));
+    [
+        closed,
+        bits(|face| face.iter().any(|&row| row != 0)) & !closed,
+    ]
 }
 
 /// The face of a shape on side `dir`, in the two axes other than the face normal.

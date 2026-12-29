@@ -148,7 +148,7 @@ impl Chunk {
 
     /// Stores the blocks of `write` with the section's summary; the heightmaps do not follow.
     fn store_section(&mut self, write: &SectionWrite) {
-        self.sky_sources_changed(write);
+        self.light_inputs_changed(write);
         let index = write.section;
         if let Some(dense) = &mut self.dense {
             let (states, count) = dense.section_mut(index);
@@ -178,17 +178,17 @@ impl Chunk {
         self.hot.refresh(index, slot);
     }
 
-    /// Tells the sky light sources the highest changed block of every column; one below it
-    /// would add nothing.
-    fn sky_sources_changed(&mut self, write: &SectionWrite) {
-        if self.sky_sources.get().is_none() {
+    /// Tells the light inputs the highest changed block of every column; one below it would
+    /// add nothing.
+    fn light_inputs_changed(&mut self, write: &SectionWrite) {
+        if self.light_inputs.get().is_none() {
             return;
         }
         let mut open = [u64::MAX; 4];
         for y in (0..16).rev() {
             for (word, (open, layer)) in open.iter_mut().zip(write.changed.layer(y)).enumerate() {
                 for column in columns(word, *open & layer) {
-                    self.sky_sources.changed(column, write.section * 16 + y);
+                    self.light_inputs.changed(column, write.section * 16 + y);
                 }
                 *open &= !layer;
             }

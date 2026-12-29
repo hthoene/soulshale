@@ -101,9 +101,9 @@ pub(super) trait LivePort {
     fn relight_queue(&mut self) -> &mut RelightQueue;
     /// Drops the noise biomes a full chunk kept for its neighbours' retrogen.
     fn drop_retrogen_noise(&mut self, pos: ChunkPos);
-    /// Gives back the sky light sources a full chunk keeps for the light steps around it
-    /// ([`soulshale_chunk::Chunk::sky_sources`]) if nothing else holds the chunk.
-    fn forget_sky_sources(&mut self, pos: ChunkPos);
+    /// Gives back the light inputs a full chunk keeps for the light steps around it
+    /// ([`soulshale_chunk::Chunk::light_inputs`]) if nothing else holds the chunk.
+    fn forget_light_inputs(&mut self, pos: ChunkPos);
 }
 
 /// A chunk that became full and goes to the world ([`LivePort::adopt`]).
