@@ -482,7 +482,7 @@ impl LayerBuffers {
                 if layer >= full {
                     rows.fill(u16::MAX);
                 } else if self.lit[layer] {
-                    let levels = &self.layers[layer].levels[bit as usize][z0..z0 + 16];
+                    let levels = &self.layers[layer].levels[bit][z0..z0 + 16];
                     for (row, &levels) in rows.iter_mut().zip(levels) {
                         *row = (levels >> x0) as u16;
                     }

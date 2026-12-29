@@ -87,6 +87,10 @@ impl LightFacts {
             })
             .collect();
         let emission = (0..=u16::MAX).map(|state| Self::light(state).0).collect();
+        #[allow(
+            clippy::large_stack_arrays,
+            reason = "64 KiB once; as an array the table takes any `u16` without a bounds check"
+        )]
         let mut kinds = Box::new([0; 1 << 16]);
         for (state, kind) in (0..=u16::MAX).zip(kinds.iter_mut()) {
             let shaped = shape
