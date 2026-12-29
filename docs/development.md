@@ -157,6 +157,9 @@ Tests that fail when a new version brings something nobody handled yet:
 | `release-fast` | Close to release speed, quick to rebuild; development builds. |
 | `profiling` | Release code with symbols for perf, flamegraphs and heaptrack. |
 
+The release workflow also optimises the server with a [run profile](#run-profile). None of these
+profiles needs one.
+
 Keep `cargo build` and `cargo test` on one set of compiled crates: a feature enabled only in
 `[dev-dependencies]` (directly or by a dev-only crate's own dependencies) changes the features
 of a shared dependency in test builds, and cargo then compiles that dependency and every
@@ -281,6 +284,39 @@ machine's own noise.
 - `cargo xtask bench <scenarios> --publish` (clean checkout only) or, for a finished run,
   `cargo xtask bench publish <time|latest|path/to/results.json>` writes these files.
   `cargo xtask bench report` regenerates the README from them.
+
+## Run profile
+
+The compiler can lay out and inline code by how often it really ran (profile-guided optimisation).
+The release workflow does this in three steps on the runner of each target:
+
+```sh
+rustup component add llvm-tools
+python3 scripts/release/run-profile.py target/run.profdata --features release-allocator
+export CARGO_TARGET_<TRIPLE>_RUSTFLAGS="-Cprofile-use=$PWD/target/run.profdata"
+cargo build --release --locked -p soulshale --features release-allocator --target <triple>
+```
+
+With other compiler flags (`x86-64-v3`), set them for both in `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`:
+code chosen at compile time has no counts otherwise.
+
+The script builds an instrumented server and the load bot, then generates chunks in all three
+dimensions, saves, starts the saved world, and lets bots walk, fly, build and fight among animals
+and monsters. The mix matters: code that never ran is compiled for size.
+
+- **Made in the release run, not stored.** A profile finds functions by names that hold the crate
+  version, the compiler and the target. One from before the version change, or of another target,
+  matches next to nothing. Each build keeps its profile as the workflow artifact
+  `run-profile-<os>-<arch>-<file>`: the same source, compiler and profile give the same program,
+  while a new profile differs slightly.
+- **Optional.** `cargo build --release` needs no profile, and functions a profile does not know are
+  compiled as usual. A profile never changes what the server does.
+- **Without a profile:** the 32-bit binaries, macOS x86_64 (built on aarch64), `libsoulshale`, the
+  proxy, the web bundle, the dev builds and `docker build`.
+- **Measurements stay comparable:** `cargo xtask bench`, `loadtest`, `ab`, the nightly benchmarks
+  and `cargo xtask size` build without a profile, before and after. Only the `[release]` entries of
+  `size-baseline.toml` are sizes with one. A published binary is therefore somewhat faster than
+  these numbers.
 
 ## Docker image
 
@@ -598,11 +634,16 @@ Promote dev to main and push the tag
   Windows (x86_64, static C runtime) and macOS (aarch64 and x86_64), one job per binary, packs
   each platform's binaries with LICENSE, NOTICE, THIRD-PARTY-LICENSES and a README.txt
   (`scripts/release/package.sh`, template `scripts/release/README.txt`) and creates the GitHub
-  release with SHA256SUMS and generated notes. Every build job stops after 45 minutes; the jar
+  release with SHA256SUMS and generated notes. Every build job stops after 45 minutes, one with a run
+  profile after 100; the jar
   and the release are only made when every platform was built (the `Server jar` job names what is
   missing). A job that GitHub cancels because no runner took it (short macOS arm64 pool) is
   started again by `.github/workflows/release-retry.yml` (up to three more attempts); a job that
   ran and failed is not.
+- The servers for Linux x86_64 and aarch64, Windows x86_64 and macOS aarch64 are optimised with a
+  [run profile](#run-profile) their build job records first. A job that cannot record one, or
+  whose profile does not fit the code it compiles, says so in a warning of the run; without a
+  profile it builds as before.
 - The archives: `.tar.xz` for Linux and macOS (`xz -9e`, files in name order: its 64 MiB
   dictionary reaches back over one binary, so the three Linux x86_64 builds, which share most of
   their bytes, pack to about 24 MB together; 64 MiB is the most BusyBox's tar unpacks),
