@@ -14,6 +14,19 @@ use crate::commands::RconOutput;
 /// What the command `takes` took, for the test to use and to drop.
 static TAKEN: Mutex<Vec<LaterReply>> = Mutex::new(Vec::new());
 
+/// A text with a key nobody has a pattern for.
+fn money() -> Text {
+    Component::translatable("core.command.money.show")
+        .fallback("%1$s has %2$s coins.")
+        .args([Component::text("Steve"), Component::text("100")])
+        .into()
+}
+
+/// A JSON text beyond what the server translates.
+fn long() -> Text {
+    Component::text("a".repeat(40_000)).into()
+}
+
 struct Later;
 
 impl Plugin for Later {
@@ -36,6 +49,12 @@ impl Plugin for Later {
                 later.reply(&Text::plain("never"))
             })?;
             task.cancel()?;
+            Ok(1)
+        }))?;
+        load.command(Command::literal("translates").executes(|_, _, inv| {
+            inv.reply(&money())?;
+            inv.reply(&long())?;
+            TAKEN.lock().unwrap().push(inv.later());
             Ok(1)
         }))?;
         load.command(Command::literal("works").executes(|_, _, inv| {
@@ -83,6 +102,35 @@ fn run(server: &mut Server, answer: u64, line: &str) {
     };
     let ran = world.run(from.world, &from, line).unwrap();
     assert_eq!(ran.successes, 1, "{line}");
+}
+
+/// A client gets the whole text of a translated answer, and a long one uncut.
+#[test]
+fn a_client_gets_translated_answers() {
+    if !own_process::is_own(module_path!(), "a_client_gets_translated_answers") {
+        return;
+    }
+    let (dir, mut server, _inbound) = with_plugin("translated-replies", "later", entry);
+    let answers = Arc::clone(&server.global.systems.answers);
+    let out = Arc::new(RconOutput::new(
+        "127.0.0.1:25575".to_owned(),
+        answers.new_id(),
+    ));
+    answers.start(&out);
+    run(&mut server, out.id(), "translates");
+    let later = taken();
+    later.reply(&money()).unwrap();
+    // Nested deeper than the server reads.
+    let deep = (0..200).fold(Component::text("in"), |inner, _| {
+        Component::text("").append(inner)
+    });
+    later.reply(&deep.into()).unwrap();
+    drop(later);
+    let money = "Steve has 100 coins.";
+    let expected = format!("{money}\n{}\n{money}\nin\n", "a".repeat(40_000));
+    assert!(out.text() == expected, "{:.200}", out.text());
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

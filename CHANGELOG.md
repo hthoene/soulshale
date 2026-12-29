@@ -62,6 +62,8 @@ version shows its section.
   repeating pattern, remove and restore chosen chunks in the background, repair light, look up profiles
   without waiting and stop players from being pushed.
 - WebAssembly plugins need the layer 0.1.7 for this. It comes with this version.
+- Command answers with translated text now reach the console, RCON and the control socket complete, for
+  example `Steve has 100 coins.` instead of `Steve100`. Rebuild your plugin with SDK 2.3.0 to get this.
 
 The complete list follows.
 
