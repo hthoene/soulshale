@@ -32,8 +32,7 @@ impl crate::world::ServerWorld {
         frame: &std::sync::Arc<crate::frame::Frame>,
     ) {
         let id = self.id();
-        let entities = &mut self.level_mut().entities;
-        crate::commands::answer_suggestions(entities, &global.parts(), &**frame, id);
+        crate::commands::answer_suggestions(self.level_mut(), &global.parts(), &**frame, id);
         self.close_left(global, frame);
     }
 

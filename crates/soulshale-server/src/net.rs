@@ -589,7 +589,8 @@ impl NetState {
                 &config.server.multiversion.versions,
             )
             .map_err(|e| StartError::Io(format!("soulshale.toml multiversion.versions: {e}")))?
-            .with_stand_ins(stand_ins.clone()),
+            .with_stand_ins(stand_ins.clone())
+            .with_language(Arc::clone(&language)),
             enable_status: p.enable_status,
             rate_limit: u32::try_from(p.rate_limit).unwrap_or(0),
             rate_limits: soulshale_net::RateLimit::buckets(
