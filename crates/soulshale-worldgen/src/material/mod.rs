@@ -19,5 +19,4 @@ pub(crate) mod rules;
 mod system;
 
 pub use crate::anchor::{VerticalAnchor, WorldGenerationContext};
-pub(crate) use system::fluid_mark_bit;
 pub use system::{CLAY_BAND_COUNT, ColumnTerrain, MaterialSystem, generate_bands};
