@@ -4,6 +4,8 @@ The changes of each Soulshale release for players and server owners; the GitHub 
 version shows its section.
 
 ## Unreleased
+- **New villages take less processor time.** The server looks up the height of the ground hundreds of
+  times for a village, and each lookup now needs less than half the work. The villages stay the same.
 - **New terrain takes less processor time.** The server now works out in one go which parts of a chunk
   are only stone or only air. In our test with `/pregen`, a new chunk took about 7 % less processor
   time. The worlds stay the same, block for block.
