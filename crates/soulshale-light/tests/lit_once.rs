@@ -127,6 +127,7 @@ impl World {
     fn run(&mut self) {
         self.chunks.tick();
         self.chunks.end_tick();
+        self.chunks.take_visibility_changes(&mut Vec::new());
         for _ in 0..25 {
             if !self.pool.help(Jobs::Any) {
                 break;
@@ -147,10 +148,14 @@ impl World {
         panic!("{what}: {missing:?} wait for ever");
     }
 
-    /// The light of the chunks whose neighbours are all lit is that of the blocks.
+    /// Once no light update waits any more, the light of the chunks whose neighbours are all lit
+    /// is that of the blocks.
     fn check_light(&mut self, what: &str) {
-        for _ in 0..40 {
+        let mut rounds = 0;
+        while !self.chunks.is_idle() {
+            assert!(rounds < 5000, "{what}: the work does not end");
             self.run();
+            rounds += 1;
         }
         let mut full: Vec<Arc<ProtoChunk>> = area(RADIUS)
             .map(|pos| Arc::clone(self.chunks.chunk(pos).unwrap()))
