@@ -1,5 +1,5 @@
 {
-  "description": "Natural spawning at night with a data pack: the biome's overlay replaces the monsters of the dimension type (witches in biased_to_bottom groups instead of strays) and keeps its creatures (llamas in weighted groups), under a monster_spawn_light_level of the kind clamped. The level random is compared call by call.",
+  "description": "Natural spawning at night with a data pack: the biome's overlay replaces the monsters of the dimension type (witches in biased_to_bottom groups instead of strays), under a monster_spawn_light_level of the kind clamped. The level random is compared call by call.",
   "tier": "fast",
   "dimensions": true,
   "level_rng": true,
