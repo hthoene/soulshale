@@ -365,6 +365,23 @@ fn edit_values(stack: &mut ItemStack, f: impl FnOnce(&mut Compound) -> Result<()
     Ok(())
 }
 
+/// Sets a value of a stack's persistent data. A text that cannot be saved is refused for every
+/// plugin: the component cannot hold it, and the stack would lose all its data.
+pub(super) fn set_value(stack: &mut ItemStack, key: String, tag: Tag) -> Result<()> {
+    if !soulshale_nbt::write::fits(&tag) {
+        return Err(persistent::too_long());
+    }
+    edit_values(stack, |values| {
+        if values.get(&key).is_none()
+            && values.len() >= soulshale_abi::data_limits::MAX_KEYS as usize
+        {
+            return Err(Error::new(status::LIMIT, "too many data keys"));
+        }
+        values.insert(key, tag);
+        Ok(())
+    })
+}
+
 /// A persistent component type by name (transient components are no plugin data).
 fn component_type(name: &str) -> Result<u16> {
     conv::type_by_name(name)
@@ -445,6 +462,14 @@ pub(super) fn snbt_compound(snbt: &str) -> Result<Compound> {
         .map_err(|e| Error::invalid(format!("SNBT: {e}")))
 }
 
+/// [`snbt_compound`] of data that an owner-bound call writes into the world: refuses texts that
+/// cannot be saved.
+pub(super) fn saved_compound(snbt: &str) -> Result<Compound> {
+    let data = snbt_compound(snbt)?;
+    persistent::check_saved(&data)?;
+    Ok(data)
+}
+
 impl ItemsGlobal for Services {
     fn create(&self, _caller: &Caller<'_>, kind: Key, count: u32) -> Result<Handle> {
         let name = keys::require(kind)?;
@@ -454,9 +479,12 @@ impl ItemsGlobal for Services {
             .insert(ItemStack::new(item.0, checked_count(count)?))
     }
 
-    fn from_snbt(&self, _caller: &Caller<'_>, snbt: &str) -> Result<Handle> {
-        self.stacks
-            .insert(plugin_stack(&snbt_compound(snbt)?, snbt.len())?)
+    fn from_snbt(&self, caller: &Caller<'_>, snbt: &str) -> Result<Handle> {
+        let item = snbt_compound(snbt)?;
+        if !caller.is_java_layer() && !soulshale_nbt::write::compound_fits(&item) {
+            return Err(persistent::too_long());
+        }
+        self.stacks.insert(plugin_stack(&item, snbt.len())?)
     }
 
     fn to_snbt(&self, _caller: &Caller<'_>, stack: Handle) -> Result<String> {
@@ -587,17 +615,7 @@ impl ItemsGlobal for Services {
         };
         let tag =
             persistent::tag(value.kind, bytes).ok_or_else(|| Error::invalid("invalid value"))?;
-        self.stacks.with(stack, |s| {
-            edit_values(s, |values| {
-                if values.get(&key).is_none()
-                    && values.len() >= soulshale_abi::data_limits::MAX_KEYS as usize
-                {
-                    return Err(Error::new(status::LIMIT, "too many data keys"));
-                }
-                values.insert(key, tag);
-                Ok(())
-            })
-        })?
+        self.stacks.with(stack, |s| set_value(s, key, tag))?
     }
 
     fn remove_data(&self, caller: &Caller<'_>, stack: Handle, key: &str) -> Result<()> {

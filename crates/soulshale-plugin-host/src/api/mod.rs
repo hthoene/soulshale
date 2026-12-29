@@ -252,6 +252,12 @@ impl Caller<'_> {
         self.plugin
     }
 
+    /// Whether the caller is the Java layer, whose plugins get the answers Paper gives.
+    pub fn is_java_layer(&self) -> bool {
+        self.plugin
+            .is_some_and(|p| p.id() == crate::commands::names::PAPER_LAYER)
+    }
+
     /// Whether the caller is a child plugin: one another plugin runs in a sandbox.
     pub fn sandboxed(&self) -> bool {
         self.plugin.is_some_and(|p| p.parent.is_some())

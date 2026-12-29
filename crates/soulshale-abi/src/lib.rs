@@ -525,7 +525,10 @@ decl! {
         }
         /// Limits of persistent data.
         pub mod data_limits: u32 {
-            /// The longest value in bytes that every 1.x host takes. Newer hosts have no limit.
+            /// The longest value in bytes that every 1.x host takes. Newer hosts have no limit
+            /// but the one of the format for each text, also inside a list or compound: more
+            /// than 65535 bytes of modified UTF-8 are [`status::INVALID_ARGUMENT`]. Bytes have
+            /// no such limit.
             MAX_VALUE = 1 << 16,
             /// The most keys of one holder.
             MAX_KEYS = 256,

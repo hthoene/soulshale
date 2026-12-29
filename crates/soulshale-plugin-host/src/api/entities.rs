@@ -263,6 +263,7 @@ fn with_uuid(
         soulshale_nbt::snbt::parse_compound(&nbt)
             .map_err(|e| super::Error::invalid(format!("bad SNBT: {e}")))?
     };
+    super::persistent::check_saved(&data)?;
     if let Some(given) = data.get_uuid("UUID") {
         return Ok((Uuid::from_u128(given), nbt));
     }

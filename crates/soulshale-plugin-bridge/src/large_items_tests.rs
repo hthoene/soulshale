@@ -296,3 +296,20 @@ fn persistent_values_read_back() {
     let same = persistent::bytes_of(&tag) == (data_type::BYTE_ARRAY, bytes);
     assert!(same, "the value changed");
 }
+
+/// The component of an item cannot hold a text that cannot be saved: the stack lost all its
+/// persistent data with it.
+#[test]
+fn a_refused_text_leaves_the_items_data() {
+    let mut stack = stack_of(&Compound::new().with("id", "minecraft:stone")).expect("item");
+    let mut set = |text: String| {
+        let answer = crate::items::set_value(&mut stack, "t:text".to_owned(), Tag::String(text));
+        (answer.map_err(|e| e.code), compound_of(&stack))
+    };
+    let (answer, before) = set("a".repeat(65_535));
+    assert_eq!(answer, Ok(()));
+    let (answer, after) = set("a".repeat(65_536));
+    assert_eq!(answer, Err(soulshale_abi::status::INVALID_ARGUMENT));
+    assert!(before == after, "the data changed");
+    assert!(snbt::to_string(&Tag::Compound(after)).contains("aaaa"));
+}

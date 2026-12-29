@@ -281,6 +281,11 @@ The complete list follows.
 - **Plugins can repair wrong light**, for example in worlds from other programs:
   `WorldMut::relight_chunks` (plugin ABI `soulshale.chunks` 1.19) computes the light of loaded chunks
   anew in the background. More in [Repairing light](docs/plugins-worlds.md#repairing-light).
+- **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per
+  text. `put_data`, `merge_nbt`, `from_snbt` and the other functions that save a text accepted longer
+  ones, and after a restart they were empty; an item could lose all its plugin data. Native and
+  WebAssembly plugins now get `InvalidArgument`, and the old value stays. Store long texts as bytes.
+  Java plugins see no change.
 
 ### Events and SDK for plugins
 

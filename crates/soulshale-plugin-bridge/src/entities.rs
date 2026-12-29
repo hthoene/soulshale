@@ -86,7 +86,7 @@ fn opt_name(kind: Key) -> Result<Option<&'static str>> {
 
 /// Parses SNBT of a plugin as a compound (empty text: an empty compound).
 pub(super) fn parse_snbt(text: &str) -> Result<Compound> {
-    super::items::snbt_compound(text)
+    super::items::saved_compound(text)
 }
 
 /// Whether a property is one of the player-only ones `player_props` handles.

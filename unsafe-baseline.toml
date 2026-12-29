@@ -277,7 +277,8 @@
 # 417: + the call of a plugin's C callback after the last save (`last_save.rs`), and in its tests the two
 # C callbacks with their reads of the lent record and a call through the host's own table.
 # 418: + the call of a generator's C callback for its exact spawn (`generator.rs`), as for `spawn`.
-"crates/soulshale-plugin-host" = 418
+# 419: + reading the bytes of a queued plugin value to check its texts (`write_behind/overlay.rs`).
+"crates/soulshale-plugin-host" = 419
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an

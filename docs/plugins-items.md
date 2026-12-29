@@ -32,6 +32,8 @@ each value as Vanilla's codec reads it.
 - Data components by name as SNBT: `component("minecraft:custom_name")`, `set_component`.
 - Persistent data under the plugin's own keys, typed through `DataHolder` (in the prelude):
   `get_data::<i32>("uses")`, `put_data("uses", 3)`, `has_data`, `remove_data`, `data_keys`.
+  A text has at most 65,535 bytes; store longer ones as `Vec<u8>`
+  ([Worlds](plugins-worlds.md)).
 - `to_snbt`, `from_snbt`, `to_nbt`, `from_nbt` for import and export (files, databases).
   Save the server's data version with them: `DataVersion(saved).item(&nbt)` reads a stack of an
   [older version](plugins-worlds.md#data-of-older-versions).

@@ -318,6 +318,11 @@ if w.block(pos)? == BlockState::parse("minecraft:dirt")? {
   plugin's. The world's and chunks' data is Paper's `BukkitValues` and `ChunkBukkitValues`,
   shared with every plugin; its lists and compounds are reached through
   `raw::worlds::plugin_data`.
+- A text that is saved has at most 65,535 bytes, a limit of the world format (in Java's modified
+  UTF-8, where most emojis take 6 bytes). `put_data` answers `InvalidArgument` for a longer one and
+  the old value stays, also for a text inside a list or compound. So do the functions that take
+  SNBT (`merge_nbt`, `from_snbt`, `spawn`) and the names in scoreboards and boss bars. Store long
+  or growing texts as bytes, which have no such limit: `put_data("log", text.into_bytes())`.
 - `block_entity_at(pos)` also has typed views of the common block entities: `sign_side(front)`
   and `set_sign_side` (lines as `Text`, colour, glow), `sign_waxed`, `contents` and
   `set_contents` of containers (one half of a double chest), `spawner`/`set_spawner` and
