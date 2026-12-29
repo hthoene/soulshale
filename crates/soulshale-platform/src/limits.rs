@@ -68,6 +68,9 @@ pub trait Limits {
     /// Asks the system to drop the read-only file pages of the program and its libraries from
     /// memory; they are read from the files again on the next access.
     fn page_out_program();
+    /// Takes the program's code and constants out of the process, but leaves them in the
+    /// system's file cache as long as it has room: the next access reads nothing from the disk.
+    fn unmap_program();
     /// Keeps each read of the program's code from its file small: a page fault in it reads at
     /// most a few pages ahead instead of the device's whole read-ahead (up to megabytes), so a
     /// small memory limit holds the code the program runs instead of what lies around it.
@@ -141,6 +144,11 @@ pub fn raise_open_files() -> Option<u64> {
 /// See [`Limits::page_out_program`].
 pub fn page_out_program() {
     <Current as Limits>::page_out_program();
+}
+
+/// See [`Limits::unmap_program`].
+pub fn unmap_program() {
+    <Current as Limits>::unmap_program();
 }
 
 /// See [`Limits::small_program_reads`].

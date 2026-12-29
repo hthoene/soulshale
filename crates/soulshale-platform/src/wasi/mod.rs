@@ -193,6 +193,9 @@ impl Limits for Wasi {
     fn page_out_program() {}
 
     #[inline]
+    fn unmap_program() {}
+
+    #[inline]
     fn small_program_reads() {}
 
     #[inline]

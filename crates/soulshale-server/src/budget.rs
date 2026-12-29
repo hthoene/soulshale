@@ -551,10 +551,16 @@ impl Budget {
     /// [`Budget::release_memory`] for a server nobody plays on: the program's own code and
     /// constant tables leave memory as well. The system reads them from the program file
     /// again when they are used, so this is not for a busy server. Not with
-    /// [`Budget::keep_rebuildable`] or [`Budget::keep_program`].
-    pub fn release_idle_memory(&self) {
+    /// [`Budget::keep_rebuildable`] or [`Budget::keep_program`]. `join_expected`: the pages
+    /// stay in the system's file cache, so that a join does not wait for the disk.
+    pub fn release_idle_memory(&self, join_expected: bool) {
         self.release_memory();
-        if self.pages_out_program() {
+        if !self.pages_out_program() {
+            return;
+        }
+        if join_expected {
+            platform::limits::unmap_program();
+        } else {
             platform::limits::page_out_program();
         }
     }

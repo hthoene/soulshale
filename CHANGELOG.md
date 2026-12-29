@@ -110,6 +110,8 @@ version shows its section.
 - **Large building edits of plugins take less time**, most of all where no player is nearby: the server
   no longer collects blocks to send that nobody gets. A plugin that asks for the height of a world gets
   its answer much faster, too.
+- **An empty server needs less memory when its server list entry is refreshed often.** Every ping used to
+  keep everything in memory for five minutes. Now only what the next player needs to join stays.
 
 ### Fixes
 
