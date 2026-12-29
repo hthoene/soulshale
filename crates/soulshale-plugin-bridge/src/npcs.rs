@@ -152,8 +152,14 @@ pub(super) fn spawn_npc(w: &mut PluginWorld<'_>, npc: &NpcSpawn<'_>) -> api::Res
         nbt.insert("profile", profile_tag(profile));
         nbt.insert("hide_description", Tag::Byte(1));
     }
-    let uuid = spawn_entity(w, kind.name(), npc.pos, &nbt, true)?;
+    // Players near it get it once it is known as an NPC (below): sent as it enters the world, a
+    // player NPC would reach them as the mannequin it is.
     let entities = w.0.entities_mut();
+    let paused = entities.pause_pairing(true);
+    let spawned = spawn_entity(w, kind.name(), npc.pos, &nbt, true);
+    let entities = w.0.entities_mut();
+    entities.pause_pairing(paused);
+    let uuid = spawned?;
     let id = any_entity(entities, uuid)?;
     entities.npcs.insert(
         id,

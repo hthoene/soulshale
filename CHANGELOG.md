@@ -121,6 +121,9 @@ The complete list follows.
 
 ### Worlds, mobs and players
 
+- **Ender pearls and mobs keep chunk loaders running, as in Vanilla.** Before, the chunks of a pearl
+  could unload again while they were still loading after its owner joined, and mobs far from players
+  took much longer until they could use a portal again.
 - **Your own resource packs for Bedrock players.** Put `.mcpack` or `.zip` files into a folder and name
   it in `soulshale.toml`: `resource-packs` under `[bedrock]`. Players are asked to download the packs
   when they join; with `require-resource-packs = true` only those who take them may play. It is off by
@@ -245,6 +248,8 @@ The complete list follows.
   once; before, the second one waited for the next input.
 - **Breaking a ladder or vine someone hangs on pushes them no earlier than in Vanilla.** Players and
   mobs count as climbing until their next tick, so a mob beside them did not move the same way.
+- **A block no longer breaks when a plugin refused to let the player dig it** and the player had started
+  on it before.
 
 ### Worlds and chunks for plugins
 

@@ -1880,6 +1880,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "soulshale-client-tour"
+version = "0.1.0-beta.41"
+dependencies = [
+ "soulshale-plugin",
+]
+
+[[package]]
 name = "soulshale-command"
 version = "0.1.0-beta.41"
 dependencies = [
@@ -3257,6 +3264,7 @@ dependencies = [
  "soulshale-data",
  "soulshale-datagen",
  "soulshale-nbt",
+ "soulshale-protocol",
  "syn 2.0.119",
  "toml",
  "ureq",

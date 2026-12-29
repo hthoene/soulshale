@@ -31,7 +31,8 @@ use serde_json::{Value, json};
 use soulshale_datagen::{cache, vanilla};
 
 use crate::Result;
-use crate::realclients::{self, Client, Server, VersionResult};
+use crate::realclients::events::Selection;
+use crate::realclients::{self, Client, Programs, Server, VersionResult};
 
 mod compare;
 use compare::Difference;
@@ -63,6 +64,8 @@ struct Options {
     work: Option<PathBuf>,
     cache: Option<PathBuf>,
     shard: Option<(usize, usize)>,
+    soulshale_only: bool,
+    groups: Vec<String>,
 }
 
 fn parse(args: &[&str]) -> Result<Options> {
@@ -78,6 +81,8 @@ fn parse(args: &[&str]) -> Result<Options> {
         work: None,
         cache: None,
         shard: None,
+        soulshale_only: false,
+        groups: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -101,6 +106,12 @@ fn parse(args: &[&str]) -> Result<Options> {
             "--profile" => o.profile = value()?,
             "--work" => o.work = Some(PathBuf::from(value()?)),
             "--cache" => o.cache = Some(PathBuf::from(value()?)),
+            "--soulshale-only" => o.soulshale_only = true,
+            // Only these groups of the "events" step, separated by `;`.
+            "--groups" => {
+                o.groups = realclients::events::named(&value()?)?;
+                o.soulshale_only = true;
+            }
             "--shard" => {
                 let v = value()?;
                 let (i, n) = v
@@ -135,7 +146,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     // The tags of every version are classified against the current version's: it always runs.
     let pin = cache::current_pin(root)?;
     let current_id = pin.id.clone();
-    if !o.versions.contains(&current_id) {
+    if !o.versions.contains(&current_id) && !o.soulshale_only {
         o.versions.push(current_id.clone());
     }
     for tool in ["Xvfb", "xdotool"] {
@@ -160,6 +171,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         vanilla::remove_dir(&work)?;
     }
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    // The clients run in folders of their own: a relative path would lead them elsewhere.
+    let work = std::fs::canonicalize(&work).map_err(|e| format!("{}: {e}", work.display()))?;
 
     let names = packet_lists(root, o.jobs)?;
     let manifest = vanilla::manifest()?;
@@ -184,8 +197,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     };
     let newest_java = java_for(legs.iter().map(|l| l.0.java_major).max().unwrap_or(21))?;
 
-    let binary = realclients::soulshale_binary(root, o.binary.as_deref(), &o.profile)?;
-    binary_version(&binary, &current_id)?;
+    let programs = realclients::programs(root, o.binary.as_deref(), &o.profile, &work)?;
+    binary_version(&programs.server, &current_id)?;
     let queue = Mutex::new(legs.iter().enumerate().rev().collect::<Vec<_>>());
     let results = Mutex::new(Vec::new());
     std::thread::scope(|s| {
@@ -197,13 +210,22 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
                         break;
                     };
                     let ports = Ports::of(o.port, index);
+                    let groups = if o.soulshale_only {
+                        Selection {
+                            only: o.groups.clone(),
+                            ..Selection::default()
+                        }
+                    } else {
+                        Selection::of_today(index)
+                    };
                     let r = compare_version(
-                        &binary,
+                        &programs,
                         &newest_java,
                         &work,
                         (client, jar, list),
                         index,
                         ports,
+                        (o.soulshale_only, &groups),
                     );
                     println!("{}: {}", client.version, r.summary());
                     if let Ok(mut all) = results.lock() {
@@ -248,7 +270,7 @@ fn finish(work: &Path, known: &Known, results: &[VersionDiff]) -> Result<()> {
                 .and_then(|l| l.result.steps.first())
                 .is_some_and(|(_, step)| step.is_ok())
         };
-        if !joined(&r.vanilla) {
+        if r.vanilla.is_some() && !joined(&r.vanilla) {
             failed.push(format!(
                 "{}: Mojang's client did not join Mojang's server (graphics or Java on this \
                  machine? see {})",
@@ -436,12 +458,13 @@ fn names_version(line: &str, id: &str) -> bool {
 /// One version: the session against Vanilla, then against Soulshale; each server serves only
 /// this client, so no other player shows up in what it gets.
 fn compare_version(
-    binary: &Path,
+    programs: &Programs,
     java: &Path,
     work: &Path,
     (client, jar, list): (&Client, &PathBuf, &Arc<PacketList>),
     index: usize,
     ports: Ports,
+    (soulshale_only, groups): (bool, &Selection),
 ) -> VersionDiff {
     let mut diff = VersionDiff {
         version: client.version.clone(),
@@ -451,37 +474,22 @@ fn compare_version(
         error: None,
         differences: Vec::new(),
     };
-    let dir = work.join("vanilla").join(&client.version);
-    let mut cmd = Command::new(java);
-    // One player in a void world: 1 GiB leaves room for the client within the nightly's 5 GiB.
-    cmd.args(["-Xmx1G", "-jar"]).arg(jar).arg("nogui");
-    let vanilla_server = match Server::launch(cmd, &dir.join("server"), ports.vanilla, PROPERTIES) {
-        Ok(s) => s,
-        Err(e) => {
-            diff.error = Some(format!("Vanilla server: {e}"));
-            return diff;
-        }
-    };
-    let leg = play(
-        &vanilla_server,
-        java,
-        &dir,
-        client,
-        index,
-        ports.relay_vanilla,
-        list,
-    );
-    vanilla_server.stop();
-    match leg {
-        Ok(l) => diff.vanilla = Some(l),
-        Err(e) => {
-            diff.error = Some(format!("Vanilla leg: {e}"));
-            return diff;
+    if !soulshale_only {
+        match vanilla_leg(java, work, (client, jar, list), index, ports) {
+            Ok(l) => diff.vanilla = Some(l),
+            Err(e) => {
+                diff.error = Some(e);
+                return diff;
+            }
         }
     }
     let dir = work.join("soulshale").join(&client.version);
-    let soulshale = match Server::start(binary, &dir.join("server"), ports.soulshale, PROPERTIES) {
-        Ok(s) => s,
+    let start = Server::start(programs, &dir.join("server"), ports.soulshale, PROPERTIES);
+    let soulshale = match start {
+        Ok(mut s) => {
+            s.groups = groups.clone();
+            s
+        }
         Err(e) => {
             diff.error = Some(format!("Soulshale server: {e}"));
             return diff;
@@ -505,6 +513,33 @@ fn compare_version(
         Err(e) => diff.error = Some(format!("Soulshale leg: {e}")),
     }
     diff
+}
+
+/// The session against Mojang's server of the client's version.
+fn vanilla_leg(
+    java: &Path,
+    work: &Path,
+    (client, jar, list): (&Client, &PathBuf, &Arc<PacketList>),
+    index: usize,
+    ports: Ports,
+) -> Result<Leg> {
+    let dir = work.join("vanilla").join(&client.version);
+    let mut cmd = Command::new(java);
+    // One player in a void world: 1 GiB leaves room for the client within the nightly's 5 GiB.
+    cmd.args(["-Xmx1G", "-jar"]).arg(jar).arg("nogui");
+    let server = Server::launch(cmd, &dir.join("server"), ports.vanilla, PROPERTIES, None)
+        .map_err(|e| format!("Vanilla server: {e}"))?;
+    let leg = play(
+        &server,
+        java,
+        &dir,
+        client,
+        index,
+        ports.relay_vanilla,
+        list,
+    );
+    server.stop();
+    leg.map_err(|e| format!("Vanilla leg: {e}"))
 }
 
 /// The session of one client through a relay to `server`, once more if the client did not
@@ -538,6 +573,7 @@ fn play_once(
 ) -> Result<Leg> {
     let tap = Arc::new(Tap::new(Arc::clone(list)));
     let relay = Relay::start(relay_port, server.port, Arc::clone(&tap))?;
+    let groups = server.groups.clone();
     let result = realclients::run_client(server, java, dir, client, index, relay_port, &|step| {
         if let Ok(mut s) = tap.step.lock() {
             step.clone_into(&mut s);
@@ -551,7 +587,11 @@ fn play_once(
     }
     let file = dir.join("packets.tsv");
     std::fs::write(&file, tsv).map_err(|e| format!("{}: {e}", file.display()))?;
-    Ok(Leg { result, seen })
+    Ok(Leg {
+        result,
+        seen,
+        groups,
+    })
 }
 
 /// A clientbound packet as the client got it.
@@ -817,6 +857,8 @@ impl<'a> Clientbound<'a> {
 struct Leg {
     result: VersionResult,
     seen: Vec<Seen>,
+    /// What it played of the "events" step.
+    groups: Selection,
 }
 
 /// Both runs of one version and their differences.
@@ -841,10 +883,11 @@ impl VersionDiff {
     /// The differences of both runs; `current` holds the tags the client of the server's own
     /// version got from Vanilla, by name.
     fn compare(&self, current: Option<&compare::TagNames>) -> Vec<Difference> {
-        let (Some(v), Some(s)) = (&self.vanilla, &self.soulshale) else {
-            return Vec::new();
-        };
-        compare::all(v, s, &self.data, current)
+        match (&self.vanilla, &self.soulshale) {
+            (Some(v), Some(s)) => compare::all(v, s, &self.data, current),
+            (None, Some(s)) => compare::alone(s, &self.data),
+            _ => Vec::new(),
+        }
     }
 
     fn json(&self, known: &Known) -> Value {
@@ -990,6 +1033,10 @@ fn markdown(known: &Known, results: &[VersionDiff]) -> String {
         let _ = write!(s, "\n### {}\n\n", r.version);
         if let Some(e) = &r.error {
             let _ = writeln!(s, "Did not run: {}", e.replace('\n', "\n  "));
+        }
+        let skipped = r.soulshale.as_ref().map(|l| l.groups.skipped.join("; "));
+        if let Some(skipped) = skipped.filter(|s| !s.is_empty()) {
+            let _ = writeln!(s, "Not played this time (every third day): {skipped}\n");
         }
         for d in &r.differences {
             let cause = known

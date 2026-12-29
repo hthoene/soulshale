@@ -251,7 +251,7 @@ impl ServerWorld {
     }
 
     /// Whether a chunk within `radius` of `center` cannot be read.
-    fn area_refused(&self, center: ChunkPos, radius: i32) -> bool {
+    pub(super) fn area_refused(&self, center: ChunkPos, radius: i32) -> bool {
         (center.x - radius..=center.x + radius).any(|x| {
             (center.z - radius..=center.z + radius)
                 .any(|z| self.level.chunks.blocked_by_refusal(ChunkPos::new(x, z)))

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use super::{Leg, PacketList, string, varint};
+use super::{Leg, PacketList, Seen, string, varint};
 
 /// A difference between the two runs of a version: `key` names it in the list of known
 /// differences, `detail` shows it.
@@ -28,7 +28,50 @@ pub(super) fn all(
     string_lists(v, s, &mut out);
     steps(v, s, &mut out);
     logs(v, s, &mut out);
+    missing_events(s, data, &mut out);
     out
+}
+
+/// What a run against Soulshale alone (`--soulshale-only`) can tell: failed steps and events
+/// without effect.
+pub(super) fn alone(s: &Leg, data: &PacketList) -> Vec<Difference> {
+    let mut out = Vec::new();
+    for (step, r) in &s.result.steps {
+        if let Err(e) = r {
+            out.push(Difference {
+                key: format!("step {step} fails"),
+                detail: e.clone(),
+            });
+        }
+    }
+    missing_events(s, data, &mut out);
+    out
+}
+
+/// The step only Soulshale plays: its packets are not compared.
+const EVENTS: &str = "events";
+
+/// Packets of the "events" step the client's version knows and did not get.
+fn missing_events(s: &Leg, data: &PacketList, out: &mut Vec<Difference>) {
+    let got: BTreeSet<&str> = s
+        .seen
+        .iter()
+        .filter(|p| p.step == EVENTS && p.state == "play")
+        .map(|p| p.name.trim_start_matches("minecraft:"))
+        .collect();
+    let known = |name: &str| {
+        data.get("play")
+            .is_some_and(|l| l.iter().any(|n| n.trim_start_matches("minecraft:") == name))
+    };
+    for name in s.groups.packets() {
+        if known(name) && !got.contains(name) {
+            out.push(Difference {
+                key: format!("events: no {name}"),
+                detail: "a group of the \"events\" step had no effect (see its screenshots)"
+                    .to_owned(),
+            });
+        }
+    }
 }
 
 /// Play packets about other entities and batched block changes. Whether and how often a
@@ -61,7 +104,7 @@ fn packet_kinds(v: &Leg, s: &Leg, out: &mut Vec<Difference>) {
     type Kinds = BTreeMap<&'static str, BTreeMap<String, BTreeMap<String, usize>>>;
     let kinds = |l: &Leg| {
         let mut m = Kinds::new();
-        for p in &l.seen {
+        for p in l.seen.iter().filter(|p| p.step != EVENTS) {
             *m.entry(p.state)
                 .or_default()
                 .entry(p.name.clone())
@@ -128,10 +171,16 @@ fn packet_kinds(v: &Leg, s: &Leg, out: &mut Vec<Difference>) {
     }
 }
 
+/// Whether the client got it in the configuration phase of its join, not in that of the
+/// "events" step's transfer.
+fn configured(p: &Seen) -> bool {
+    p.state == "configuration" && p.step != EVENTS
+}
+
 /// The kinds of the configuration phase in order (repeats folded).
 fn configuration_kinds(l: &Leg) -> Vec<&str> {
     let mut names: Vec<&str> = Vec::new();
-    for p in l.seen.iter().filter(|p| p.state == "configuration") {
+    for p in l.seen.iter().filter(|p| configured(p)) {
         if names.last() != Some(&p.name.as_str()) {
             names.push(&p.name);
         }
@@ -161,6 +210,7 @@ fn configuration_order(v: &Leg, s: &Leg, out: &mut Vec<Difference>) {
 fn bodies<'l>(l: &'l Leg, name: &str) -> impl Iterator<Item = &'l [u8]> {
     l.seen
         .iter()
+        .filter(|p| p.state != "configuration" || configured(p))
         .filter(move |p| p.name == name)
         .filter_map(|p| p.body.as_deref())
 }

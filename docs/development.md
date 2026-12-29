@@ -483,8 +483,8 @@ The multi-version layer is compared with Mojang's own servers, using Mojang's cl
 
 | Command | What |
 |---|---|
-| `cargo xtask multiversion real-clients [--versions <id>,...]` | One Soulshale server, every supported client version joins it under Xvfb and plays a fixed session (join, walk, break, place, inventory, chest, chat, command, nether portal, death and respawn, leave). |
-| `cargo xtask multiversion client-parity [--versions <id>,...] [--jobs <n>] [--shard <k>/<n>]` | Per version, the same session once against Mojang's server of that version and once against Soulshale, each on its own server with a void world. A relay between client and server records every clientbound packet. |
+| `cargo xtask multiversion real-clients [--versions <id>,...]` | One Soulshale server, every supported client version joins it under Xvfb and plays a fixed session (join, walk, break, place, inventory, chest, chat, command, nether portal, death and respawn, a tour of common events, leave). |
+| `cargo xtask multiversion client-parity [--versions <id>,...] [--jobs <n>] [--shard <k>/<n>] [--soulshale-only]` | Per version, the same session once against Mojang's server of that version and once against Soulshale, each on its own server with a void world. A relay between client and server records every clientbound packet. |
 
 `client-parity` compares what the client of each version receives: the packet kinds per
 connection state (and in play the counts where they differ several times over), the order of
@@ -497,6 +497,13 @@ and writes `report.md` and `result.json` to `target/client-parity`. Every differ
 fixed or listed in `crates/soulshale-multiversion/client-differences.toml` with its versions,
 cause and owner; an unlisted difference fails the run. Packets about other entities and batched
 block changes depend on randomly spawned mobs and on tick timing: they are not compared.
+
+The tour of common events (`xtask/src/realclients/events.rs`) plays explosions, every particle and
+mob, effects, the scoreboard, containers, a trade, maps, books, signs, the End and more next to the
+client. Its commands are the current version's, so only Soulshale plays it and its packets are not
+compared; the run fails when the client disconnects, logs an error, or never gets one of the
+packets the tour is there for. `client-parity --soulshale-only` leaves Mojang's servers out: the
+quick way to check a change of the layer.
 
 The state: every supported version from 1.20.1 up to the current one is compared, and no
 version shows a difference that is not listed. The listed differences are deliberate (the `raw`

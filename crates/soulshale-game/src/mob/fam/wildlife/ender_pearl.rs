@@ -575,6 +575,8 @@ pub fn spawn_saved(
     let (e, mut data) = missile::load(seeds, game_data, tag)?;
     data.ints[1] = 1;
     let id = missile::make(ents, network_ids, e.uuid, e.pos, e.velocity, e.rot, data);
+    // `Entity.load`: no gravity, the portal cooldown and the like.
+    crate::entity_nbt::load_base(ents, id, tag, false);
     if let Some(Tag::List(tags)) = tag.get("Tags") {
         let tags = tags.0.iter().filter_map(|t| t.as_str().map(str::to_owned));
         ents.set_tags(id, tags.collect());
