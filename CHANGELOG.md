@@ -246,6 +246,36 @@ The complete list follows.
 - **Breaking a ladder or vine someone hangs on pushes them no earlier than in Vanilla.** Players and
   mobs count as climbing until their next tick, so a mob beside them did not move the same way.
 
+### Plugin interface
+
+- **Plugins can steer mobs completely.** A mob on a path of `navigate` now also moves at full speed far
+  away from players. `goal_clear::BRAIN` switches off the normal behaviour of mobs with a brain, such as
+  villagers and goats, and `restore_brain` switches it on again (plugin ABI `soulshale.ai` 1.4). More in
+  [the plugin guide](docs/plugins-worlds.md).
+- **Plugins can move players safely between servers.** `OfflinePlayer::replace_data` replaces the whole
+  saved data of an offline player, others do the same for statistics and advancements (plugin ABI
+  `soulshale.players` 1.39). `server::after_last_save` tells when a stopping server has saved everything
+  (`soulshale.lifecycle` 1.4). More in [the plugin guide](docs/plugins-items.md).
+- **Texts that a plugin shows above a player can follow the player**, also when the plugin sends them only
+  as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
+- **World generators of plugins can set the exact spawn of a new world**, also of the main world:
+  `.exact_spawn()` (plugin ABI `soulshale.slots` 1.22). Before, they could only choose the chunk. More in
+  [the plugin guide](docs/plugins-providers.md).
+- **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per
+  text. `put_data`, `merge_nbt`, `from_snbt` and the other functions that save a text accepted longer
+  ones, and after a restart they were empty; an item could lose all its plugin data. Native and
+  WebAssembly plugins now get `InvalidArgument`, and the old value stays. Store long texts as bytes.
+  Java plugins see no change.
+- **Pushes by plugins reach players on versions before 26.4 at once.** Before, they felt them only at the
+  next explosion. Boats they steer are pushed from 1.21.6 on. More in
+  [Pushing a player](docs/plugins-packets.md#pushing-a-player).
+- **Sidebars of plugins update in one step.** Setting a row sends one packet with its value, text and
+  number format, and none when nothing changed. New rows no longer show an internal name for a moment,
+  and new teams arrive with their options at once.
+- **Plugins can forbid that animals follow a player with food.** The target event has the new reason
+  `TEMPT` (plugin ABI `soulshale.events` 1.109); Java plugins get `EntityTargetLivingEntityEvent` with
+  `TEMPT`, as on Paper.
+
 ### Worlds and chunks for plugins
 
 - **Plugins can remove chunks reliably on busy servers.** On a very busy machine, a chunk that nothing
@@ -281,11 +311,6 @@ The complete list follows.
 - **Plugins can repair wrong light**, for example in worlds from other programs:
   `WorldMut::relight_chunks` (plugin ABI `soulshale.chunks` 1.19) computes the light of loaded chunks
   anew in the background. More in [Repairing light](docs/plugins-worlds.md#repairing-light).
-- **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per
-  text. `put_data`, `merge_nbt`, `from_snbt` and the other functions that save a text accepted longer
-  ones, and after a restart they were empty; an item could lose all its plugin data. Native and
-  WebAssembly plugins now get `InvalidArgument`, and the old value stays. Store long texts as bytes.
-  Java plugins see no change.
 
 ### Events and SDK for plugins
 
