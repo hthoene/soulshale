@@ -205,9 +205,14 @@ version shows its section.
   `event::EconomyPaymentsSaved` (`soulshale.events` 1.106) names the payments that are safely on disk.
   Economy plugins report them with `services::payments_saved` (`soulshale.services` 1.5). More in
   [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+- **A plugin can run commands for a program without log lines** (`NewProgram::quiet`, plugin ABI
+  `soulshale.commands` 1.21): the lines are not logged and operators are not told what they changed.
 
 ### Java plugins
 
+- **Java plugins that run commands with `Bukkit.createCommandSender` can use the server's commands.**
+  Before, only commands of Java plugins ran for such a sender. `/time`, `/give`, `/soulshale status` and
+  all others of the server did nothing and gave no answer. Needs the next version of the Open Bukkit Layer.
 - **`/soulshale memory` shows how much memory Java uses.** Before, all of it was hidden in "Other" or
   "Outside the heap". Now "Java" has its own line; point at it to see the heap in use, the reserved
   heap and its limit, classes, compiled code and threads. On Linux, "Native libraries" shows what Java

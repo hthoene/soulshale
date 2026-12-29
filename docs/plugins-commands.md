@@ -208,6 +208,9 @@ holds up no tick, only the plugin's other programs.
   After a Java command that says nothing it waits up to 2 seconds for an answer from another thread.
 - `not_run`: the line waited for its turn and did not get it. It changed nothing.
 - `truncated`: the line had more than 1 MiB of messages.
+- The log names every line of a program, and operators are told what its commands changed, as for a
+  player. `NewProgram::quiet()` leaves out both, for a sender whose output only your plugin reads
+  (`soulshale.commands` 1.21).
 - A message is a text component as players get it, mostly with translation keys.
   `translations::pattern(key, "en_us")` gives their words.
 

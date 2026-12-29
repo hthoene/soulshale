@@ -1023,7 +1023,8 @@ impl CommandSource {
     fn informs_admins(&self, global: &Parts<'_>) -> bool {
         match &self.kind {
             SourceKind::Console | SourceKind::Rcon(_) => self.frame.broadcasts_to_ops(&self.kind),
-            SourceKind::Player { .. } | SourceKind::Program(_) => true,
+            SourceKind::Player { .. } => true,
+            SourceKind::Program(program) => !program.is_quiet(),
             SourceKind::Server => false,
             SourceKind::CommandBlock(out) => {
                 out.track && self.rules(global).bool(Rule::COMMAND_BLOCK_OUTPUT)
