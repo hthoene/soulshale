@@ -4,6 +4,8 @@ The changes of each Soulshale release for players and server owners; the GitHub 
 version shows its section.
 
 ## Unreleased
+- **`/pregen` needs 2-3 % less CPU per chunk.** The light of a new chunk is now computed once, when
+  all chunks around it are ready. The worlds stay the same.
 - **Ores, biomes and sculk of new chunks take less processor time.** The worlds stay the same, block
   for block.
 - **The surface of new chunks takes less processor time.** Grass, sand, deepslate and the like are now
