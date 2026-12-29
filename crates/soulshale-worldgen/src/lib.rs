@@ -26,6 +26,7 @@ pub mod interval;
 pub mod material;
 pub mod mth;
 pub mod noise;
+pub mod noise_columns;
 pub mod parts;
 pub mod place;
 pub mod proto;

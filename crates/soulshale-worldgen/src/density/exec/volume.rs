@@ -1256,7 +1256,7 @@ impl Program {
     /// The corners `cells` of an interpolation of `input` at the points of `needed` (all
     /// without): from the context's corner cache where a neighbour sampled them, else sampled
     /// (over the smallest box of `cells` holding them), adding those on chunk borders to it.
-    fn shared_corners(
+    pub(super) fn shared_corners(
         &self,
         ctx: &mut SamplerContext,
         input: OpIndex,
