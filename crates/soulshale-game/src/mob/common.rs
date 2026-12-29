@@ -456,11 +456,8 @@ pub fn target_anger_on_load(ents: &mut crate::state::Entities, id: EntityId) {
         let tick = m.tick_count;
         let e = super::fam::classic::enderman_mut(m);
         e.target_change_time = tick;
-        let had = std::mem::replace(&mut e.attack_speed, true);
         e.creepy = true;
-        if !had {
-            m.attrs.movement_speed += 0.15;
-        }
+        super::state_modifiers::ENDERMAN_ATTACKING.set(m, true);
         if let Some(mut c) = ents.store.get_mut(id) {
             c.mark_data_dirty();
         }

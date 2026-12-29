@@ -247,11 +247,10 @@ pub fn finalize_spawn_with(
 /// `Mob.finalizeSpawn`'s own part: the follow range bonus and left-handedness, drawn from
 /// the level's random.
 pub fn mob_spawn_part(m: &mut MobData, random: &mut crate::mob::fam::SpawnRandom) {
-    if m.spawn_bonus == 0.0 {
-        let bonus = random.triangle(0.0, 0.114_850_000_000_000_01);
-        m.attrs.follow_range *= 1.0 + bonus;
-        m.nav.update_max_visited_nodes(m.attrs.follow_range);
-        m.spawn_bonus = bonus;
+    use crate::mob::spawn_modifiers;
+    if !spawn_modifiers::has_follow_bonus(m) {
+        let bonus = random.triangle(0.0, spawn_modifiers::FOLLOW_RANGE_SPREAD);
+        spawn_modifiers::follow_bonus(m, bonus);
     }
     m.left_handed = random.next_float() < 0.05;
 }

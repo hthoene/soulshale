@@ -186,9 +186,6 @@ pub struct MobData {
     pub can_pick_up_loot: bool,
     /// `isLeftHanded`.
     pub left_handed: bool,
-    /// The amount of the `random_spawn_bonus` follow range modifier `Mob.finalizeSpawn` added
-    /// (folded into `attrs.follow_range`; 0 without one), for the saved `attributes`.
-    pub spawn_bonus: f64,
     /// `PathfinderMob.restrictTo`: the home position and radius (`-1` = none).
     pub restrict_center: BlockPos,
     pub restrict_radius: i32,

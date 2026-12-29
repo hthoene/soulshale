@@ -361,8 +361,9 @@ pub fn drop_item(
     });
 }
 
-/// `setBaby` with the size and the baby speed bonus of the zombies.
+/// `setBaby` with the size and the baby speed of zombies and piglins.
 pub fn set_baby(m: &mut MobData, baby: bool) {
+    use crate::mob::state_modifiers;
     if zombies::is_zombie(m.kind) {
         zombies::zs_mut(m).speed_instance = true;
     }
@@ -371,7 +372,9 @@ pub fn set_baby(m: &mut MobData, baby: bool) {
     }
     m.baby = baby;
     if zombies::is_zombie(m.kind) {
-        zombies::baby_speed(m, baby);
+        state_modifiers::ZOMBIE_BABY.set(m, baby);
+    } else if m.kind == Kind::Piglin {
+        state_modifiers::PIGLIN_BABY.set(m, baby);
     }
 }
 

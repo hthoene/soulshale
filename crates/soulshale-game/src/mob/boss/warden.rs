@@ -966,9 +966,9 @@ fn spawn_emerging(level: &mut Level, pos: BlockPos) -> bool {
         5.0,
         1.0,
     );
-    let bonus = level.random().triangle(0.0, 0.114_850_000_000_000_01);
-    m.attrs.follow_range *= 1.0 + bonus;
-    m.nav.update_max_visited_nodes(m.attrs.follow_range);
+    let spread = crate::mob::spawn_modifiers::FOLLOW_RANGE_SPREAD;
+    let bonus = level.random().triangle(0.0, spread);
+    crate::mob::spawn_modifiers::follow_bonus(&mut m, bonus);
     m.left_handed = level.random().next_float() < 0.05;
     let dims = crate::mob::kinds::dimensions(entity_ids::WARDEN, false);
     let half = f64::from(dims.width) / 2.0;

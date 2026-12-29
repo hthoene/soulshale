@@ -9,6 +9,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::effect::attribute::Attribute;
+use crate::effect::living::put_mob_attribute_base;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_chunk::HeightmapKind;
@@ -66,7 +68,7 @@ pub fn set_size(m: &mut MobData, size: i32) {
         return;
     }
     ps_mut(m).size = size;
-    m.attrs.attack_damage = f64::from(6 + size);
+    put_mob_attribute_base(m, Attribute::ATTACK_DAMAGE, f64::from(6 + size));
 }
 
 // --- Properties -------------------------------------------------------------------------

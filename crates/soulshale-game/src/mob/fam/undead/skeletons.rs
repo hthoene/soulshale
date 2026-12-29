@@ -1,6 +1,8 @@
 //! The skeleton variants (`AbstractSkeleton` subclasses): strays, bogged, parched and wither
 //! skeletons, and the classic skeleton's freezing into a stray.
 
+use crate::effect::attribute::Attribute;
+use crate::effect::living::put_mob_attribute_base;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
@@ -235,7 +237,7 @@ pub fn finalize_spawn(
     m.can_pick_up_loot = random.next_float() < 0.55 * special;
     kinds::halloween_head(m, random);
     if m.kind == Kind::WitherSkeleton {
-        m.attrs.attack_damage = 4.0;
+        put_mob_attribute_base(m, Attribute::ATTACK_DAMAGE, 4.0);
         reassess_weapon_goal(m, ctx.difficulty);
     }
     ss_mut(m).reassess = false;

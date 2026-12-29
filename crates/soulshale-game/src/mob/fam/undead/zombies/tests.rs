@@ -35,7 +35,7 @@ fn finalize_is_deterministic() {
             m.baby,
             m.equipment.clone(),
             m.attrs.follow_range,
-            zs(&m).map(|z| z.reinforcement),
+            crate::mob::spawn_modifiers::reinforcement_chance(&m),
         )
     };
     assert_eq!(run(), run());
@@ -72,7 +72,7 @@ fn zombified_piglins_hold_gold() {
     );
     let name = crate::item::item_id(m.equipment.get(EquipmentSlot::MainHand)).name();
     assert!(name.starts_with("minecraft:golden_"), "{name}");
-    assert_eq!(zs(&m).map(|z| z.reinforcement), Some(0.0));
+    assert_eq!(crate::mob::spawn_modifiers::reinforcement_chance(&m), 0.0);
 }
 
 #[test]
@@ -97,12 +97,19 @@ fn nbt_round_trip() {
     assert!(n.baby);
 }
 
+/// The movement speed from the mob's first tick on.
+fn speed_now(m: &mut MobData) -> f64 {
+    let dirty = m.effects.modifiers.take_dirty();
+    crate::effect::living::apply_mob_modifiers(m, &dirty);
+    m.attrs.movement_speed
+}
+
 #[test]
 fn babies_are_faster_and_small() {
     let mut m = MobData::new(Kind::Husk, 1);
     let speed = m.attrs.movement_speed;
     super::super::set_baby(&mut m, true);
-    assert!((m.attrs.movement_speed - speed * 1.5).abs() < 1e-9);
+    assert!((speed_now(&mut m) - speed * 1.5).abs() < 1e-9);
     assert_eq!(crate::mob::kinds::mob_dimensions(&m).height, 0.98);
 }
 
@@ -196,16 +203,17 @@ fn attributes_round_trip() {
     m.attrs.max_health = 50.0;
     m.attrs.follow_range = 70.0;
     m.attrs.knockback_resistance = 0.03;
-    zs_mut(&mut m).reinforcement_base = 0.6;
+    crate::mob::spawn_modifiers::set_reinforcement_base(&mut m, 0.6);
     let mut out = Compound::new();
     save_attributes(&m, &mut out);
     let mut n = MobData::new(Kind::Zombie, 2);
-    load_attributes(&mut n, &out);
+    crate::mob::entity_nbt::load_attributes(&mut n, out.get("attributes"));
     let same = |a: f64, b: f64| (a - b).abs() < 1e-12;
     assert!(same(n.attrs.max_health, 50.0));
     assert!(same(n.attrs.follow_range, 70.0));
     assert!(same(n.attrs.knockback_resistance, 0.03));
-    assert!(zs(&n).is_some_and(|z| same(z.reinforcement, 0.6)));
+    let chance = crate::mob::spawn_modifiers::reinforcement_chance(&n);
+    assert!(same(chance, 0.6));
 }
 
 #[test]
@@ -217,7 +225,7 @@ fn the_saved_baby_bonus_of_an_old_world_does_not_count_twice() {
     saved.insert("IsBaby", true);
     saved.insert("attributes", soulshale_nbt::List(vec![speed]));
     let mut m = MobData::new(Kind::Zombie, 1);
-    load_attributes(&mut m, &saved);
+    crate::mob::entity_nbt::load_attributes(&mut m, saved.get("attributes"));
     load(&mut m, &saved);
-    assert!((m.attrs.movement_speed - base * 1.5).abs() < 1e-12);
+    assert!((speed_now(&mut m) - base * 1.5).abs() < 1e-12);
 }
