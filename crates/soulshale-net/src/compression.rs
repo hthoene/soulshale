@@ -3,9 +3,13 @@
 //! cost more than CPU time: such packets get a slower, smaller level, the slowest that still
 //! compresses several times as fast as the link carries the data, so compression never holds
 //! the link up. Measured per connection: the rate the link drains while the writer waits, and
-//! the writer's own compression speed.
+//! the writer's own compression speed. Busy network threads look like a slow link too (the writer
+//! runs late after its wait), and slower levels would keep them busy: these run on at most half
+//! of the threads at once ([`slow_permits`]).
 
 use soulshale_platform::time::{Duration, Instant};
+use std::sync::Arc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Shared packets from this size on (chunk packets) can get a slower level.
 pub(crate) const MIN_BYTES: usize = 4096;
@@ -47,13 +51,22 @@ pub(crate) struct AutoLevel {
     speed_4: f64,
     /// The writer's last wait for the socket.
     waited: Option<Instant>,
+    /// [`slow_permits`], shared by every connection.
+    slow: Arc<Semaphore>,
 }
 
-/// The compression of a TCP writer: the base level and whether `auto` adapts it.
-#[derive(Clone, Copy, Debug)]
+/// The compression of a TCP writer: the base level and, when `auto` adapts it, the network's
+/// [`slow_permits`].
+#[derive(Clone, Debug)]
 pub(crate) struct Levels {
     pub(crate) base: i32,
-    pub(crate) auto: bool,
+    pub(crate) auto: Option<Arc<Semaphore>>,
+}
+
+/// One permit per packet that may be compressed at a slower level at the same time: the other
+/// network threads stay free for everything else, also when many players join at once.
+pub(crate) fn slow_permits(io_threads: usize) -> Arc<Semaphore> {
+    Arc::new(Semaphore::new((io_threads / 2).max(1)))
 }
 
 /// A byte count as a float (saturating; only for rates).
@@ -70,13 +83,14 @@ fn average(old: f64, sample: f64) -> f64 {
 }
 
 impl AutoLevel {
-    pub(crate) fn new(base: i32) -> Self {
+    pub(crate) fn new(base: i32, slow: Arc<Semaphore>) -> Self {
         Self {
             base,
             link_rate: 0.0,
             ratio: 6.0,
             speed_4: 0.0,
             waited: None,
+            slow,
         }
     }
 
@@ -106,21 +120,44 @@ impl AutoLevel {
     }
 
     /// The level for a large frame now: a slower one than the base only while the link is the
-    /// bottleneck and the level keeps well ahead of it.
-    pub(crate) fn level(&self) -> Option<i32> {
+    /// bottleneck, the level keeps well ahead of it and a permit is free (held while compressing).
+    pub(crate) fn level(&self) -> Option<(i32, OwnedSemaphorePermit)> {
         let bound = self.waited.is_some_and(|t| t.elapsed() < LINK_BOUND_FOR);
         if !bound || self.link_rate == 0.0 || self.speed_4 == 0.0 {
             return None;
         }
         let link = self.link_rate * self.ratio;
-        LEVELS
-            .iter()
-            .find(|&&(level, speed)| level > self.base && self.speed_4 * speed >= HEADROOM * link)
-            .map(|&(level, _)| level)
+        let &(level, _) = LEVELS.iter().find(|&&(level, speed)| {
+            level > self.base && self.speed_4 * speed >= HEADROOM * link
+        })?;
+        let permit = Arc::clone(&self.slow).try_acquire_owned().ok()?;
+        Some((level, permit))
     }
 
     /// The level of everything else.
     pub(crate) fn base(&self) -> i32 {
         self.base
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slower_levels_leave_network_threads_free() {
+        let slow = slow_permits(2);
+        let link_bound = || {
+            let mut auto = AutoLevel::new(4, Arc::clone(&slow));
+            auto.compressed(4, 60_000, 10_000, Duration::from_micros(100));
+            auto.waited(10_000, Duration::from_millis(100));
+            auto
+        };
+        let (first, second) = (link_bound(), link_bound());
+        let held = first.level();
+        assert_eq!(held.as_ref().map(|(level, _)| *level), Some(10));
+        assert!(second.level().is_none());
+        drop(held);
+        assert!(second.level().is_some());
     }
 }

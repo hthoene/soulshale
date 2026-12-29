@@ -100,6 +100,11 @@ version shows its section.
 
 ### Performance
 
+- **Many players who join at once no longer hold up the connections of everyone else.** With
+  `network.compression-level` `"auto"` the server compressed the chunks of slow connections more
+  strongly on all network threads at the same time. When 100 players joined at once, packets and RCON
+  answers could wait up to half a second, although the ticks ran on time. Now at most half of the
+  network threads do this.
 - **`/forceload add` of many chunks is much faster.** The server now generates or loads the whole area
   at once on all processor cores instead of one chunk after another, so the tick waits less. The
   chunks and their order stay the same, and the next command still finds them loaded.

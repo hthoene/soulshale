@@ -949,7 +949,7 @@ impl Wire {
                             p.small_frame_built(threshold)
                         }
                         Some(auto) => {
-                            if let Some(level) = auto.level() {
+                            if let Some((level, _permit)) = auto.level() {
                                 p.small_frame(threshold, |body| {
                                     timed_frame(
                                         body,
@@ -1151,7 +1151,7 @@ pub(crate) async fn tcp_writer(
     let mut wire = Wire {
         encoder: FrameEncoder::new(),
         codec: Codec::new(levels.base),
-        auto: levels.auto.then(|| AutoLevel::new(levels.base)),
+        auto: levels.auto.map(|slow| AutoLevel::new(levels.base, slow)),
         buf: Vec::with_capacity(KEPT_BUFFER),
         adapter: None,
         play: false,
