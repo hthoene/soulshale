@@ -1,5 +1,6 @@
-//! The data values of menus (`container_set_data`): 26.3 gave the brewing stand two more, and a
-//! client disconnects at an index its menu does not have.
+//! Menus and signs of older clients. The data values of menus (`container_set_data`): 26.3 gave the
+//! brewing stand two more and 1.21.2 the smithing table its first, and a client disconnects or
+//! reports an error at an index its menu does not have.
 
 #![allow(
     clippy::unwrap_used,
@@ -78,17 +79,104 @@ fn a_client_gets_only_the_data_values_its_menu_has() {
             .expect("supported")
             .split();
         let mut cb = |b: &[u8]| c.translate(b).expect("translates").map(<[u8]>::to_vec);
-        // The furnace after the brewing stand has the same container id: all four pass again.
+        let smithing = u8::from(protocol >= 768);
+        // The furnace at the end has the same container id: all four pass again.
         for (menu, values) in [
             ("minecraft:brewing_stand", brewing),
+            ("minecraft:smithing", smithing),
             ("minecraft:furnace", 4),
         ] {
             let opened = cb(&[new.open(menu), title.to_vec()].concat()).expect("opens");
             assert!(opened.starts_with(&old.open(menu)), "{dir} {menu}");
-            for index in 0..4 {
+            for index in 0..if menu == "minecraft:smithing" { 1 } else { 4 } {
                 let want = (index < values).then(|| old.data(index));
                 assert_eq!(cb(&new.data(index)), want, "{dir} {menu} {index}");
             }
         }
+    }
+}
+
+#[test]
+fn horse_screens_count_all_slots_before_1_21() {
+    let new = Menus::load("data/vanilla");
+    let sent = [
+        Menus::id(&new.packets, "minecraft:mount_screen_open"),
+        vec![5, 5, 0, 0, 0, 9],
+    ]
+    .concat();
+    for (dir, protocol, size) in [("1.20.1", 763, 17), ("1.20.6", 766, 17), ("1.21.1", 767, 5)] {
+        let old = Menus::load(&format!("data/multiversion/{dir}"));
+        let want = [
+            Menus::id(&old.packets, "minecraft:horse_screen_open"),
+            vec![5, size, 0, 0, 0, 9],
+        ]
+        .concat();
+        let (_, mut c) = Accepted::all()
+            .adapter(protocol, State::Play)
+            .expect("supported")
+            .split();
+        let got = c.translate(&sent).expect("translates").map(<[u8]>::to_vec);
+        assert_eq!(got, Some(want), "{dir}");
+    }
+}
+
+#[test]
+fn sign_lines_are_json_before_1_21_5() {
+    use soulshale_nbt::{Compound, List, Tag};
+    let sign = |lines: [Tag; 4]| {
+        let mut text = Compound::new();
+        text.insert("messages", Tag::List(List(lines.into())));
+        text.insert("color", Tag::String("red".to_owned()));
+        let mut root = Compound::new();
+        root.insert("front_text", Tag::Compound(text));
+        let mut out = Vec::new();
+        soulshale_nbt::write::write_network_compound(&root, &mut out).unwrap();
+        out
+    };
+    let string = |s: &str| Tag::String(s.to_owned());
+    let mut bold = Compound::new();
+    bold.insert("text", string("two"));
+    bold.insert("bold", Tag::Byte(1));
+    let new_text = sign([
+        string("one line"),
+        Tag::Compound(bold),
+        string(""),
+        string("a \"b\""),
+    ]);
+    let old_text = sign([
+        string("\"one line\""),
+        string(r#"{"text":"two","bold":true}"#),
+        string("\"\""),
+        string(r#""a \"b\"""#),
+    ]);
+    let packet = |dir: &str, nbt: &[u8]| {
+        let kinds = json(&format!("{dir}/registries.json"));
+        [
+            Menus::id(&Menus::load(dir).packets, "minecraft:block_entity_data"),
+            vec![0; 8],
+            Menus::id(
+                &kinds["minecraft:block_entity_type"]["entries"],
+                "minecraft:sign",
+            ),
+            nbt.to_vec(),
+        ]
+        .concat()
+    };
+    for (dir, protocol, json) in [
+        ("1.20.2", 764, true),
+        ("1.21.4", 769, true),
+        ("1.21.5", 770, false),
+    ] {
+        let (_, mut c) = Accepted::all()
+            .adapter(protocol, State::Play)
+            .expect("supported")
+            .split();
+        let got = c
+            .translate(&packet("data/vanilla", &new_text))
+            .expect("translates")
+            .map(<[u8]>::to_vec);
+        let text = if json { &old_text } else { &new_text };
+        let want = packet(&format!("data/multiversion/{dir}"), text);
+        assert_eq!(got, Some(want), "{dir}");
     }
 }

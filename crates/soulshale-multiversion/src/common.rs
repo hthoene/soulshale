@@ -26,12 +26,21 @@ pub(crate) struct Dynamic {
     pub names: Vec<String>,
 }
 
+/// A menu whose data values (`container_set_data`) older clients read differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenMenu {
+    Smithing,
+    Enchanting,
+}
+
 /// The synchronised registries one connection was sent (one step's view).
 #[derive(Debug, Default)]
 pub(crate) struct Registries {
     pub dynamic: Vec<Dynamic>,
     /// Registries whose data the older version does not synchronise, with their entry names.
     pub dropped: Vec<(String, Vec<String>)>,
+    /// The container id and kind of the open menu whose data values the step changes.
+    pub menu: Option<(i32, OpenMenu)>,
     /// The stonecutter of a client before 1.21.2 (step 1.21.1 ↔ 1.21.2).
     pub cutter: crate::recipe::Cutter,
     /// What the steps below 1.20.5 keep.
