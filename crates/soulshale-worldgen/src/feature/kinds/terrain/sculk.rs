@@ -542,122 +542,156 @@ impl Spreader<'_> {
         pos: BlockPos,
         post_process: bool,
     ) -> i64 {
+        let any_source = is_other_block_valid_as_source(state);
+        let faces = available_faces(state);
+        let has_face = |face: Direction| faces & (1 << face as u8) != 0;
+        let mut around = Around {
+            tags: self.tags,
+            source: pos,
+            blocks: [None; 27],
+        };
         let mut count = 0;
         for face in Direction::ALL {
-            if !can_spread_from(state, face) {
+            // `canSpreadFrom`.
+            if !any_source && !has_face(face) {
                 continue;
             }
-            for spread_direction in Direction::ALL {
-                let spread =
-                    self.spread_pos_toward(spreader, state, level, pos, face, spread_direction);
-                if let Some(spread) = spread
-                    && place_vein(level, spread, post_process)
-                {
-                    count += 1;
+            for toward in Direction::ALL {
+                if axis(toward) == axis(face) || !any_source && has_face(toward) {
+                    continue;
+                }
+                if let Some(spread) = around.spread_pos(spreader, level, face, toward) {
+                    count += i64::from(place_vein(level, spread, post_process));
+                    around.forget(spread.pos);
                 }
             }
         }
         count
     }
+}
 
-    /// `getSpreadFromFaceTowardDirection` with the config's `canSpreadInto`.
-    fn spread_pos_toward(
-        &self,
+/// The blocks around the source of a spread, each read once until it changes: the spread looks
+/// at every one of them for several faces and directions.
+struct Around<'t> {
+    tags: &'t Tags,
+    source: BlockPos,
+    /// The block at each offset (`-1..=1` per axis, [`step`] apart) and whether a vein can go
+    /// there.
+    blocks: [Option<(BlockState, bool)>; 27],
+}
+
+/// The source in [`Around::blocks`].
+const SOURCE: usize = 13;
+
+/// How far apart neighbours in a direction are in [`Around::blocks`].
+#[inline]
+const fn step(direction: Direction) -> isize {
+    match direction {
+        Direction::Down => -3,
+        Direction::Up => 3,
+        Direction::North => -9,
+        Direction::South => 9,
+        Direction::West => -1,
+        Direction::East => 1,
+    }
+}
+
+impl Around<'_> {
+    /// `getSpreadFromFaceTowardDirection` with the config's `canSpreadInto`, for a face and a
+    /// direction the source block spreads from and toward.
+    fn spread_pos(
+        &mut self,
         spreader: VeinSpreader,
-        state: BlockState,
         level: &WorldGenRegion<'_>,
-        pos: BlockPos,
         starting_face: Direction,
-        spread_direction: Direction,
+        toward: Direction,
     ) -> Option<SpreadPos> {
-        if axis(spread_direction) == axis(starting_face) {
-            return None;
-        }
-        if !(is_other_block_valid_as_source(state)
-            || has_face(state, starting_face) && !has_face(state, spread_direction))
-        {
-            return None;
-        }
-        // `canSpreadInto` reads the block at a candidate and the one toward its face, which is
-        // the next candidate's block: each block is read once (reads have no effects).
-        let same_position = SpreadPos {
-            pos,
-            face: spread_direction,
-        };
-        let toward = level.block(same_position.pos.relative(same_position.face));
-        if self.can_spread_into(level, pos, same_position, level.block(pos), toward) {
-            return Some(same_position);
+        let beside = SOURCE.wrapping_add_signed(step(toward));
+        let against = SOURCE.wrapping_add_signed(step(starting_face));
+        let around_edge = beside.wrapping_add_signed(step(starting_face));
+        let (pos, away) = (self.source, toward.opposite());
+        // `SAME_POSITION`, `SAME_PLANE`, `WRAP_AROUND`.
+        if self.can_spread_into(level, SOURCE, toward, beside) {
+            return Some(SpreadPos { pos, face: toward });
         }
         if spreader == VeinSpreader::SameSpace {
             return None;
         }
-        let same_plane = SpreadPos {
-            pos: pos.relative(spread_direction),
-            face: starting_face,
-        };
-        let beyond = level.block(same_plane.pos.relative(same_plane.face));
-        if self.can_spread_into(level, pos, same_plane, toward, beyond) {
-            return Some(same_plane);
+        if self.can_spread_into(level, beside, starting_face, around_edge) {
+            return Some(SpreadPos {
+                pos: pos.relative(toward),
+                face: starting_face,
+            });
         }
-        let wrap_around = SpreadPos {
-            pos: pos.relative(spread_direction).relative(starting_face),
-            face: spread_direction.opposite(),
-        };
-        let against = level.block(wrap_around.pos.relative(wrap_around.face));
-        self.can_spread_into(level, pos, wrap_around, beyond, against)
-            .then_some(wrap_around)
+        // Two blocks away: the block between, on the side of the vein, must let it through.
+        (self.can_spread_into(level, around_edge, away, against)
+            && !is_face_sturdy(self.at(level, beside).0, away, SupportType::Full))
+        .then(|| SpreadPos {
+            pos: pos.relative(toward).relative(starting_face),
+            face: away,
+        })
     }
 
-    /// `DefaultSpreaderConfig.canSpreadInto` with the block at `spread` (`existing`) and the
-    /// one toward its face (`against`).
-    fn can_spread_into(
-        &self,
-        level: &WorldGenRegion<'_>,
-        source: BlockPos,
-        spread: SpreadPos,
-        existing: BlockState,
-        against: BlockState,
-    ) -> bool {
-        self.state_can_be_replaced(level, source, spread.pos, spread.face, existing, against)
-            && valid_placement_against(existing, spread.face, against)
+    /// The block at an index of `blocks` and [`Self::makes_way`] of it.
+    #[inline]
+    fn at(&mut self, level: &WorldGenRegion<'_>, index: usize) -> (BlockState, bool) {
+        match self.blocks[index] {
+            Some(known) => known,
+            None => self.read(level, index),
+        }
     }
 
-    /// `SculkVeinSpreaderConfig.stateCanBeReplaced`.
-    fn state_can_be_replaced(
-        &self,
-        level: &WorldGenRegion<'_>,
-        source: BlockPos,
-        placement: BlockPos,
-        direction: Direction,
-        existing: BlockState,
-        against: BlockState,
-    ) -> bool {
-        if is(against, ids::SCULK)
-            || is(against, ids::SCULK_CATALYST)
-            || is(against, ids::MOVING_PISTON)
-        {
-            return false;
-        }
-        let manhattan = (source.x - placement.x).abs()
-            + (source.y - placement.y).abs()
-            + (source.z - placement.z).abs();
-        if manhattan == 2 {
-            let neighbour = source.relative(direction.opposite());
-            if is_face_sturdy(level.block(neighbour), direction, SupportType::Full) {
-                return false;
-            }
-        }
+    fn read(&mut self, level: &WorldGenRegion<'_>, index: usize) -> (BlockState, bool) {
+        let along = jcast::len(index);
+        let (dx, dy, dz) = (along % 3 - 1, along / 3 % 3 - 1, along / 9 - 1);
+        let state = level.block(self.source.offset(dx, dy, dz));
+        let read = (state, self.makes_way(state));
+        self.blocks[index] = Some(read);
+        read
+    }
+
+    /// The block at `pos` (at most one from the source per axis) changed.
+    fn forget(&mut self, pos: BlockPos) {
+        let (dx, dy, dz) = (
+            pos.x - self.source.x + 1,
+            pos.y - self.source.y + 1,
+            pos.z - self.source.z + 1,
+        );
+        self.blocks[jcast::index(dx + 3 * (dy + 3 * dz))] = None;
+    }
+
+    /// The part of `SculkVeinSpreaderConfig.stateCanBeReplaced` that looks only at the block to
+    /// replace.
+    fn makes_way(&self, existing: BlockState) -> bool {
         let fluid = existing.fluid_state();
-        if !fluid.is_empty() && !is_still_water(fluid) {
+        (fluid.is_empty() || is_still_water(fluid))
+            && !self.tags.fire.contains(existing)
+            && (can_be_replaced(existing)
+                || existing.is_air()
+                || is(existing, ids::SCULK_VEIN)
+                || is(existing, ids::WATER) && is_source(fluid))
+    }
+
+    /// `DefaultSpreaderConfig.canSpreadInto` for the block at `place` and the one its `face`
+    /// rests on, at `against`: `SculkVeinSpreaderConfig.stateCanBeReplaced` without the look
+    /// at the block between, and `isValidStateForPlacement`. The checks have no effects, so the
+    /// one most blocks fail comes first.
+    fn can_spread_into(
+        &mut self,
+        level: &WorldGenRegion<'_>,
+        place: usize,
+        face: Direction,
+        against: usize,
+    ) -> bool {
+        let (existing, makes_way) = self.at(level, place);
+        if !makes_way {
             return false;
         }
-        if self.tags.fire.contains(existing) {
-            return false;
-        }
-        can_be_replaced(existing)
-            || existing.is_air()
-            || is(existing, ids::SCULK_VEIN)
-            || is(existing, ids::WATER) && is_source(fluid)
+        let (against, _) = self.at(level, against);
+        !(is(against, ids::SCULK)
+            || is(against, ids::SCULK_CATALYST)
+            || is(against, ids::MOVING_PISTON))
+            && valid_placement_against(existing, face, against)
     }
 }
 
@@ -758,11 +792,6 @@ fn available_faces(state: BlockState) -> u8 {
 /// `SculkVeinSpreaderConfig.isOtherBlockValidAsSource`.
 fn is_other_block_valid_as_source(state: BlockState) -> bool {
     !is(state, ids::SCULK_VEIN)
-}
-
-/// `SpreadConfig.canSpreadFrom`.
-fn can_spread_from(state: BlockState, face: Direction) -> bool {
-    is_other_block_valid_as_source(state) || has_face(state, face)
 }
 
 /// `MultifaceBlock.canAttachTo(level, direction, neighbourPos, neighbourState)`: the neighbour's

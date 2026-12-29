@@ -172,6 +172,40 @@ pub fn pack(entries: usize, bits: u8, mut value_at: impl FnMut(usize) -> u32) ->
     data
 }
 
+/// [`pack`] for the 4096 values of rows of 16 values, four bits each from the lowest up and all
+/// below `1 << bits` (at most 4 bits).
+pub(crate) fn pack_rows(bits: u8, rows: &[u64; 256]) -> Box<[Word]> {
+    /// `rows` with each squeezed into the lowest `16 * bits` bits, `per_word` to a word.
+    fn squeezed(per_word: usize, rows: &[u64; 256], squeeze: impl Fn(u64) -> u64) -> Box<[Word]> {
+        let width = 64 / per_word;
+        rows.chunks_exact(per_word)
+            .map(|rows| {
+                let word = rows.iter().rev();
+                word.fold(0u64, |word, &row| {
+                    word.checked_shl(width as u32).unwrap_or(0) | squeeze(row)
+                })
+                .to_be_bytes()
+            })
+            .collect()
+    }
+    match bits {
+        1 => squeezed(4, rows, |row| {
+            let row = (row | (row >> 3)) & 0x0303_0303_0303_0303;
+            let row = (row | (row >> 6)) & 0x000F_000F_000F_000F;
+            let row = (row | (row >> 12)) & 0x0000_00FF_0000_00FF;
+            (row | (row >> 24)) & 0xFFFF
+        }),
+        2 => squeezed(2, rows, |row| {
+            let row = (row | (row >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
+            let row = (row | (row >> 4)) & 0x00FF_00FF_00FF_00FF;
+            let row = (row | (row >> 8)) & 0x0000_FFFF_0000_FFFF;
+            (row | (row >> 16)) & 0xFFFF_FFFF
+        }),
+        4 => squeezed(1, rows, |row| row),
+        _ => pack(4096, bits, |i| (rows[i >> 4] >> (4 * (i & 15))) as u32 & 15),
+    }
+}
+
 #[inline(always)]
 fn pack_words<const BITS: usize>(
     data: &mut [Word],

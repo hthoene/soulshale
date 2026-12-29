@@ -17,6 +17,7 @@
 
 use soulshale_base::jcast;
 use soulshale_platform::thread::{Inbox, lock_briefly};
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -199,6 +200,15 @@ impl PartialEq for DenseBlocks {
 
 impl Eq for DenseBlocks {}
 
+/// What [`DenseBlocks::replace_in_section`] did.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Replaced {
+    /// The blocks with a replacement.
+    pub replaced: i32,
+    /// The [`facts::block_flags`] that differ between a block and its replacement.
+    pub flags: u8,
+}
+
 impl DenseBlocks {
     /// Heap bytes (`/soulshale memory`; arrays shared with snapshots counted here too).
     pub fn heap_bytes(&self) -> usize {
@@ -308,6 +318,63 @@ impl DenseBlocks {
             non_air,
             flags: facts::block_flag_table(),
         }
+    }
+
+    /// Replaces the blocks of `section` at the indices of `rows` where `replace` gives a state
+    /// for theirs. It is asked again only when the state differs from the last one. A shared
+    /// section where nothing changes stays shared.
+    pub fn replace_in_section(
+        &mut self,
+        section: usize,
+        rows: impl Iterator<Item = RangeInclusive<usize>> + Clone,
+        replace: impl Fn(BlockStateId) -> Option<BlockStateId>,
+    ) -> Replaced {
+        let mut result = Replaced::default();
+        let shared = &self.sections[section];
+        if Arc::strong_count(shared) != 1 {
+            let mut last = (AIR, replace(AIR));
+            for &state in rows.clone().flat_map(|row| &shared[row]) {
+                if state != last.0 {
+                    last = (state, replace(state));
+                }
+                result.replaced += i32::from(last.1.is_some());
+                if last.1.is_some_and(|new| new != state) {
+                    result.replaced = -1;
+                    break;
+                }
+            }
+            if result.replaced >= 0 {
+                return result;
+            }
+            result.replaced = 0;
+        }
+        let (states, non_air) = self.section_mut(section);
+        // The last state, its replacement (itself without one), whether it counts as replaced
+        // and the change of the non-air count.
+        let mut last = (AIR, AIR, 0, 0u16);
+        let mut known = false;
+        for row in rows {
+            for slot in &mut states[row] {
+                let state = *slot;
+                if state != last.0 || !known {
+                    known = true;
+                    last = match replace(state) {
+                        None => (state, state, 0, 0),
+                        Some(new) => {
+                            result.flags |= facts::block_flags(state) ^ facts::block_flags(new);
+                            let count = Self::count(new).wrapping_sub(Self::count(state));
+                            (state, new, 1, count)
+                        }
+                    };
+                }
+                if last.2 != 0 {
+                    *slot = last.1;
+                    result.replaced += 1;
+                    *non_air = non_air.wrapping_add(last.3);
+                }
+            }
+        }
+        result
     }
 
     /// Whether `state` counts as non-air ([`Self::non_air`]).
