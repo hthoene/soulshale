@@ -195,13 +195,15 @@ impl ChunkSystem {
     /// Only chunks whose own level asks for their features count, never one at the border of the
     /// loaded area that nobody decorates, and those a pregeneration comes to soon
     /// ([`Self::expect_pregen`]). Features need no light, so no two chunks wait for each other. A
-    /// chunk somebody waits for (a tick, a joining player) is lit at once.
+    /// chunk somebody waits for (a tick) is lit at once, and so is every chunk while a player is in
+    /// the world: waiting would show the player the chunks later.
     pub(super) fn light_waits_for(
         &mut self,
         pos: ChunkPos,
         port: &impl LivePort,
     ) -> Option<ChunkPos> {
         if self.lights_at_once
+            || !port.player_centers().is_empty()
             || self.is_wanted(pos, ChunkStatus::Light.reach())
             || self.protos.get(&pos).is_none_or(|holder| holder.urgent)
         {
@@ -219,8 +221,7 @@ impl ChunkSystem {
                         && required_status(holder.level) >= Some(ChunkStatus::Features)
                 })
             });
-        if undecorated.is_some() || self.pregen_next.is_empty() || !port.player_centers().is_empty()
-        {
+        if undecorated.is_some() || self.pregen_next.is_empty() {
             return undecorated;
         }
         // The ticket of a chunk decorates the chunks around it, two away from `pos` among them.
@@ -260,9 +261,26 @@ impl ChunkSystem {
     /// check again.
     #[cold]
     pub(super) fn light_at_once(&mut self, port: &impl LivePort) {
-        if std::mem::replace(&mut self.lights_at_once, true) {
-            return;
+        if !std::mem::replace(&mut self.lights_at_once, true) {
+            self.check_waiting_light(port);
         }
+    }
+
+    /// The first player came to the world, or the last one left: with a player no light step waits
+    /// ([`Self::light_waits_for`]), so those that do check again.
+    pub(super) fn note_players(&mut self, port: &impl LivePort) {
+        let players = !port.player_centers().is_empty();
+        if players {
+            self.end_pregen_waits(port);
+        }
+        if !std::mem::replace(&mut self.had_players, players) && players {
+            self.check_waiting_light(port);
+        }
+    }
+
+    /// The chunks whose light step waits for another chunk check again.
+    #[cold]
+    fn check_waiting_light(&mut self, port: &impl LivePort) {
         let lit_next = |pos: &ChunkPos| {
             let holder = self.protos.get(pos);
             holder.is_some_and(|h| h.status() == Some(ChunkStatus::InitializeLight))

@@ -77,9 +77,7 @@ impl ChunkSystem {
             if !self.groups.is_empty() {
                 self.release_groups(port);
             }
-            if !port.player_centers().is_empty() {
-                self.end_pregen_waits(port);
-            }
+            self.note_players(port);
             self.dispatch_steps::<false>(port)
         }
     }

@@ -1,7 +1,7 @@
 //! Generated chunks are lit once, from their final blocks: the light step waits for the features
-//! two chunks away that write into the chunks around it, where those are generated anyway. In
-//! whatever order the jobs end, the light is that of the blocks, no light is computed again, and
-//! no chunk waits for a neighbour nobody generates.
+//! two chunks away that write into the chunks around it, where those are generated anyway and no
+//! player is in the world. In whatever order the jobs end, the light is that of the blocks, no
+//! light is computed again, and no chunk waits for a neighbour nobody generates.
 
 mod common;
 
@@ -267,7 +267,11 @@ fn no_chunk_waits_for_a_pregeneration_that_stopped() {
         } else {
             world.chunks.end_pregen_waits();
         }
-        for _ in 0..200 {
+        // The chunks around the player take their turns too.
+        for _ in 0..3000 {
+            if order[..40].iter().all(|&p| world.chunks.is_loaded_full(p)) {
+                break;
+            }
             world.run();
         }
         assert_eq!(world.chunks.pregen_waits(), 0);

@@ -338,6 +338,37 @@ impl ChunkSystem {
         }
     }
 
+    /// Puts the chunks back that a step wrote beside its targets, and adds to `relight` what those
+    /// of `unread` need whose blocks light read while the job ran.
+    fn apply_written(
+        &mut self,
+        written: Vec<Arc<ProtoChunk>>,
+        unread: &[ChunkPos],
+        relight: &mut Vec<(ChunkPos, Vec<BlockPos>)>,
+        port: &mut impl LivePort,
+    ) {
+        for mut chunk in written {
+            let pos = chunk.pos;
+            if chunk.status >= ChunkStatus::InitializeLight {
+                // Light read its blocks while the job ran.
+                if unread.contains(&pos)
+                    && let Some(holder) = self.protos.get(&pos)
+                    && holder.light_read
+                    && let Some(old) = &holder.chunk
+                {
+                    let light = &*self.slots.light;
+                    relight.push((pos, finished::light_changes(light, old, &chunk)));
+                }
+                self.keep_light(&mut chunk);
+            }
+            self.put_back(pos, chunk, port);
+            if let Some(holder) = self.protos.get_mut(&pos) {
+                holder.job_done();
+            }
+            self.wake(pos, port);
+        }
+    }
+
     fn apply_job(&mut self, done: SystemDone, port: &mut impl LivePort) {
         match done {
             SystemDone::Loaded(pos, Ok(Some(chunk)), entities)
@@ -390,26 +421,7 @@ impl ChunkSystem {
                     }
                     self.wake(pos, port);
                 }
-                for mut chunk in written {
-                    let pos = chunk.pos;
-                    if chunk.status >= ChunkStatus::InitializeLight {
-                        // Light read its blocks while the job ran.
-                        if unread.contains(&pos)
-                            && let Some(holder) = self.protos.get(&pos)
-                            && holder.light_read
-                            && let Some(old) = &holder.chunk
-                        {
-                            let light = &*self.slots.light;
-                            relight.push((pos, finished::light_changes(light, old, &chunk)));
-                        }
-                        self.keep_light(&mut chunk);
-                    }
-                    self.put_back(pos, chunk, port);
-                    if let Some(holder) = self.protos.get_mut(&pos) {
-                        holder.job_done();
-                    }
-                    self.wake(pos, port);
-                }
+                self.apply_written(written, &unread, &mut relight, port);
                 self.relight_written(relight, port);
                 self.store_starts(starts, port);
             }

@@ -350,8 +350,9 @@ On a machine with fewer than two cores, background work and disk writers run bet
    and applies features in order. When a player arrives or pregeneration ends, the scheduler
    releases pending reservations for individual checks. Submitted jobs retain exclusive
    write access until the world thread applies their results. Light stays per chunk.
-   A chunk is lit once the features that write into the chunks around it ran, so its light is
-   not computed again; at the border of the loaded area, where they never run, it does not wait.
+   While no player is in the world, a chunk is lit once the features that write into the chunks
+   around it ran, so its light is not computed again; at the border of the loaded area, where they
+   never run, it does not wait. With a player it is lit at once, so that it is shown early.
 3. The chunk packet is encoded once and sent to every player who sees the chunk; clients of
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by
