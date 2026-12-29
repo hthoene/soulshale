@@ -209,6 +209,11 @@ The complete list follows.
 
 ### Fixes
 
+- **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the
+  connection when something exploded near them, because the server sent them a list of particles that only
+  1.21.9 and newer know.
+- **Explosions show the right smoke on Minecraft 1.21.9 to 26.1.** Before, players on these versions saw
+  other particles, such as those of a totem, at the blocks around an explosion.
 - **A short outage of a player's line no longer ends the game so soon.** The server now waits 30 seconds
   for a sign of life, as Paper does, instead of 15. The profiles `vanilla` and `spigot` keep the 15
   seconds of Vanilla.

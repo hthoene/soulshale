@@ -356,7 +356,24 @@ impl Cx<'_, '_> {
             }
             out.extend_from_slice(&particle);
             out.extend_from_slice(&sound);
-            out.extend_from_slice(r.take_rest());
+            if self.old() >= V1_21_9 {
+                // Block particles: particle, scaling, speed, weight.
+                let n = io::len(r, 1024, 2)?;
+                let mut list = Vec::new();
+                let mut kept = 0usize;
+                for _ in 0..n {
+                    let mut entry = Vec::new();
+                    let known = self.particle(r, &mut entry)?;
+                    io::bytes(r, &mut entry, 8)?;
+                    io::varint(r, &mut entry)?;
+                    if known {
+                        list.extend_from_slice(&entry);
+                        kept = kept.saturating_add(1);
+                    }
+                }
+                io::write_len(out, kept);
+                out.extend_from_slice(&list);
+            }
             return Ok(true);
         }
         // Until 1.21.1: power, affected blocks, knockback (floats), block interaction, small and
