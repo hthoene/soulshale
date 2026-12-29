@@ -145,7 +145,7 @@ impl Server {
     pub(super) fn close_logins(&mut self) {
         let ended = self.global.roster.logins.take_ended();
         for login in &ended {
-            if !self.global.roster.players.contains(login.player) {
+            if !self.global.roster.players.is_taken(login.player) {
                 self.global
                     .plugin
                     .plugins

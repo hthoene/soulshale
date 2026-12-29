@@ -5,7 +5,9 @@ use std::sync::atomic::AtomicU32;
 
 use soulshale_abi::hosting::{ChildPlugin, JoinGate};
 use soulshale_abi::{Bool, Str, size_of};
+use soulshale_command_exec::NoOtherLevels;
 use soulshale_plugin::raw;
+use soulshale_plugin_host::GlobalWorlds as _;
 
 use super::*;
 
@@ -65,10 +67,11 @@ extern "C" fn entry() -> *const abi::PluginInfo {
 
 /// A player joins while the plugin is busy, up to the first "no" and some ticks more.
 fn joins_busy(server: &mut Server, player: u128) -> InboundSender {
+    let saved = server.player_store.load(player).unwrap();
     BUSY.store(true, Ordering::Relaxed);
     ASKED.store(0, Ordering::Relaxed);
     let line = Some(Arc::new(Line::default()) as Arc<dyn soulshale_game::player::PacketSink>);
-    let inbound = server.join_unread("Waiter", player, line, 2);
+    let inbound = server.join_saved("Waiter", player, line, 2, saved, None);
     let deadline = Instant::now() + WAIT;
     while ASKED.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
         server.step_once();
@@ -82,7 +85,9 @@ fn joins_busy(server: &mut Server, player: u128) -> InboundSender {
     assert_eq!(server.global.world.level.game_time(), time + 5);
     assert_eq!(ASKED.load(Ordering::Relaxed), asked + 5);
     assert!(!server.holds_player(WorldId(0), player));
-    assert_eq!(server.global.roster.players.count(), 1);
+    // Taken for logins, but not online yet: nobody finds it.
+    let players = &server.global.roster.players;
+    assert_eq!((players.taken(), players.count()), (1, 0));
     assert_eq!(events(), [""; 0]);
     inbound
 }
@@ -97,6 +102,19 @@ fn events() -> Vec<&'static str> {
     std::mem::take(&mut *LOG.lock().unwrap())
 }
 
+/// A server with the plugin that can be busy.
+fn start_layer(test: &str) -> (PathBuf, Server) {
+    let (dir, mut server) = start(test, "");
+    let host = server.global.plugin.plugins.clone();
+    let manifest =
+        "id = \"layer\"\nname = \"layer\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"l\"\n";
+    host.load_linked(manifest, entry).expect("the plugin loads");
+    let on = host.enable_linked("layer", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
+    drop(std::panic::take_hook());
+    (dir, server)
+}
+
 #[test]
 fn a_join_waits_for_a_busy_plugin_and_the_world_does_not() {
     if !own_process::is_own(
@@ -105,14 +123,7 @@ fn a_join_waits_for_a_busy_plugin_and_the_world_does_not() {
     ) {
         return;
     }
-    let (dir, mut server) = start("waiting-joins", "");
-    let host = server.global.plugin.plugins.clone();
-    let manifest =
-        "id = \"layer\"\nname = \"layer\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"l\"\n";
-    host.load_linked(manifest, entry).expect("the plugin loads");
-    let on = host.enable_linked("layer", &mut lent::LentWorlds::new(&mut server));
-    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
-    drop(std::panic::take_hook());
+    let (dir, mut server) = start_layer("waiting-joins");
 
     // Placed once the plugin is free.
     let inbound = joins_busy(&mut server, 1);
@@ -127,7 +138,7 @@ fn a_join_waits_for_a_busy_plugin_and_the_world_does_not() {
     // The client leaves meanwhile: nobody hears of it, and nothing is saved.
     drop(joins_busy(&mut server, 2));
     steps(&mut server, 2);
-    assert_eq!(server.global.roster.players.count(), 0);
+    assert_eq!(server.global.roster.players.taken(), 0);
     BUSY.store(false, Ordering::Relaxed);
     steps(&mut server, 3);
     assert_eq!(events(), [""; 0]);
@@ -135,12 +146,12 @@ fn a_join_waits_for_a_busy_plugin_and_the_world_does_not() {
 
     // The same player logs in again meanwhile: the first one goes at once, the second joins.
     let first = joins_busy(&mut server, 3);
-    let (sink, _) = (server.global.roster.players)
-        .connection(crate::player_list::Uuid(3))
+    let sink = (server.global.roster.players)
+        .taken_sink(crate::player_list::Uuid(3))
         .expect("it is listed");
     sink.kick(soulshale_protocol::text::Component::text("again"));
     steps(&mut server, 1);
-    assert_eq!(server.global.roster.players.count(), 0);
+    assert_eq!(server.global.roster.players.taken(), 0);
     let second = joins_busy(&mut server, 3);
     BUSY.store(false, Ordering::Relaxed);
     steps(&mut server, 3);
@@ -170,5 +181,120 @@ fn a_join_waits_for_a_busy_plugin_and_the_world_does_not() {
         dir.join(name).exists()
     };
     assert!(saved(4) && !saved(5));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The player's stacks of the main inventory and its level.
+fn holds(server: &Server, player: u128) -> (Vec<(u16, i32)>, i32) {
+    let Worlds::Sequential(worlds) = &server.worlds else {
+        unreachable!("sequential test server")
+    };
+    let entities = worlds[0].as_ref().unwrap().entities();
+    let id = entities.player_by_uuid(player).expect("it is in the world");
+    let player = entities.player(id).unwrap();
+    let stacks = player.inventory.items.iter().filter(|s| !s.is_empty());
+    (
+        stacks.map(|s| (s.item, s.count)).collect(),
+        player.survival.xp.level,
+    )
+}
+
+/// What a command gives to or takes from a player whose join waits would be lost, or undone by the
+/// loaded data (a second copy of what it took): it does not find the player before it is in its
+/// world, as in Vanilla, and says so.
+#[test]
+fn commands_do_not_find_a_player_before_its_world_has_it() {
+    use soulshale_data::item::ids as items;
+
+    if !own_process::is_own(
+        module_path!(),
+        "commands_do_not_find_a_player_before_its_world_has_it",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start_layer("commands-while-joining");
+    let player = 7;
+    let changes = [
+        "give Waiter stone 5",
+        "give @a stone 5",
+        "item replace entity Waiter hotbar.4 with iron_helmet",
+        "item replace entity Waiter hotbar.0 with air",
+        "clear Waiter",
+        "clear @a",
+        "xp add Waiter 3 levels",
+    ];
+    // A new player, then the same one with saved items.
+    for has in [vec![], vec![(items::STONE.0, 5)]] {
+        let inbound = joins_busy(&mut server, player);
+        for line in changes {
+            let feedback = Arc::new(Mutex::new(Vec::new()));
+            {
+                let global = Arc::clone(&server.global);
+                let mut worlds = lent::LentWorlds::new(&mut server);
+                worlds.lend();
+                crate::commands::run_console_command_at(
+                    worlds.world(0).unwrap(),
+                    &NoOtherLevels,
+                    &global.parts(),
+                    line,
+                    soulshale_base::Vec3::new(0.0, 101.0, 0.0),
+                    Arc::clone(&feedback),
+                );
+            }
+            let said = feedback.lock().unwrap().join(" ");
+            assert!(said.contains("argument.entity.notfound."), "{line}: {said}");
+        }
+        let id = Uuid::from_u128(player);
+        let services = server.services();
+        let mut online = 0;
+        PlayersGlobal::online(&services, &Caller::server(), &mut |_| online += 1).unwrap();
+        assert_eq!(online, 0, "plugins do not find it either");
+        assert!(PlayersGlobal::name(&services, &Caller::server(), id).is_err());
+        BUSY.store(false, Ordering::Relaxed);
+        steps(&mut server, 2);
+        assert_eq!(holds(&server, player), (has.clone(), 0));
+        if has.is_empty() {
+            server.run_console_command("give Waiter stone 5");
+            steps(&mut server, 1);
+        }
+        assert_eq!(holds(&server, player), (vec![(items::STONE.0, 5)], 0));
+        drop(inbound);
+        steps(&mut server, 3);
+        assert_eq!(events(), ["join", "leave"]);
+    }
+
+    // A ban reaches it all the same: it passed the login check before.
+    let _inbound = joins_busy(&mut server, player);
+    server.run_console_command("ban Waiter");
+    steps(&mut server, 2);
+    assert_eq!(server.global.roster.players.taken(), 0);
+    BUSY.store(false, Ordering::Relaxed);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A change a command sends to the world a player was in reaches it in the world it went to.
+#[test]
+fn a_change_follows_a_player_to_its_next_world() {
+    const PLAYER: u128 = 0x2879;
+    let (dir, mut server) = start("change-follows", "");
+    let _inbound = server.join_unread("Mover", PLAYER, None, 2);
+    server.step_until_held(WorldId(0), PLAYER);
+    let services = server.services();
+    let there = to(&services, WorldId(1));
+    (services.move_to(&Caller::server(), Uuid::from_u128(PLAYER), &there)).unwrap();
+    server.step_until_held(WorldId(1), PLAYER);
+    let ran_in = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&ran_in);
+    let commands: &dyn soulshale_command_exec::CommandFrame = &*server.frame;
+    assert!(commands.change_in_world(WorldId(0), PLAYER, move |w| {
+        let world = w.id();
+        let (level, _) = w.level_and_frame();
+        let here = level.entities.player_by_uuid(PLAYER).is_some();
+        seen.lock().unwrap().push((world, here));
+    }));
+    steps(&mut server, 3);
+    assert_eq!(*ran_in.lock().unwrap(), [(WorldId(1), true)]);
+    server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

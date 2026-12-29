@@ -349,7 +349,7 @@ impl Server {
     fn control_move_out(&mut self, reply: ControlReply) {
         use soulshale_protocol::packets::play::clientbound::Transfer;
         let mut transferred = 0;
-        for player in self.global().roster.players.snapshot() {
+        for player in self.global().roster.players.everyone() {
             let Some((host, port)) = player
                 .details
                 .as_ref()

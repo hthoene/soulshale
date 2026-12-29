@@ -375,6 +375,12 @@ impl ServerWorld {
         frame: &std::sync::Arc<crate::frame::Frame>,
         arrival: crate::players::Arrival,
     ) {
+        // Only this world's owner touches it until the entity is there: what others send it from
+        // here on waits for the end of this.
+        global
+            .roster
+            .players
+            .arrived(crate::player_list::Uuid(arrival.uuid));
         if let Some(connection) = &arrival.details {
             let presence = global
                 .roster

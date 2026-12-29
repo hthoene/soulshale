@@ -97,24 +97,25 @@ pub fn on_player(
     let (None, Some(f)) = (now, f) else {
         return true;
     };
-    change_player(env.frame, target.world, target.uuid, Box::new(f));
+    change_player(env.frame, target.world, target.uuid, f);
     false
 }
 
-type PlayerChange = Box<dyn FnOnce(&mut Level, EntityId) + Send>;
-
 /// Runs `f` on the player `uuid` in `world`, or where it went when it changed worlds first.
-fn change_player(frame: &dyn crate::CommandFrame, world: WorldId, uuid: u128, f: PlayerChange) {
+fn change_player(
+    frame: &dyn crate::CommandFrame,
+    world: WorldId,
+    uuid: u128,
+    f: impl FnOnce(&mut Level, EntityId) + Send + 'static,
+) {
     frame.change_in_world(world, uuid, move |w| {
-        let (level, frame) = w.level_and_frame();
+        let level = w.level_mut();
         if let Some(id) = select::find_uuid(&level.entities, uuid) {
             f(level, id);
             if let Some(player) = level.entities.player(id) {
                 let presence = &player.connection.presence;
                 presence.set_level(player.survival.xp.level);
             }
-        } else if let Some(now) = moved_on(&frame.parts(), world, uuid) {
-            change_player(frame, now, uuid, f);
         }
     });
 }

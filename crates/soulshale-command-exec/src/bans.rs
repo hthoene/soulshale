@@ -181,6 +181,7 @@ fn ban(
             true,
         );
         let reason = Component::translatable("multiplayer.disconnect.banned", vec![]);
+        (global.roster.players).kick_arriving(&reason, |entry| entry.uuid.0 == p.uuid);
         // A plugin may keep the player.
         if let Some(world) = global.roster.players.world_of(Uuid(p.uuid))
             && let Some((sink, _)) = global.roster.players.connection(Uuid(p.uuid))
@@ -225,6 +226,7 @@ fn ban_ip(
         .collect();
     let ban = Ban::now(source.text_name(), reason(env, source, parsed)?);
     let message = reason_message(&ban);
+    let banned_ip = ip.clone();
     let banned = IpBan {
         ip: ip.clone(),
         ban,
@@ -253,8 +255,10 @@ fn ban_ip(
             true,
         );
     }
+    let reason = Component::translatable("multiplayer.disconnect.ip_banned", vec![]);
+    (global.roster.players)
+        .kick_arriving(&reason, |p| crate::access::canonical_ip(&p.ip) == banned_ip);
     for p in &players {
-        let reason = Component::translatable("multiplayer.disconnect.ip_banned", vec![]);
         if let Some(reason) =
             super::exec::ask_kick(env, p.world, p.uuid.0, &reason, kick_cause::IP_BANNED)
         {

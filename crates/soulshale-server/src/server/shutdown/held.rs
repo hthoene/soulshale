@@ -101,7 +101,7 @@ impl Saver {
                 vec![],
             )
         });
-        for player in self.global.roster.players.snapshot() {
+        for player in self.global.roster.players.everyone() {
             player.sink.kick(message.clone());
         }
         let saved = !self.crashed && self.save(true);
