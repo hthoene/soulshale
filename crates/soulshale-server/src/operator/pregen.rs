@@ -4,7 +4,9 @@
 //! stays flat. Finished chunks are
 //! skipped without loading them, by the status their world's chunk store has of them ([`run`]). A world keeps at most `pregen.max-chunks-in-flight` chunks with a ticket at once
 //! and admits none while the ticks are slow, so players never wait for it. Progress survives
-//! restarts in [`STATE_FILE`]. A world without a pregeneration costs one `None` test per tick.
+//! restarts and kills in [`STATE_FILE`]: it counts only the chunks a save has on the disk
+//! ([`Jobs::at_save`]), and a pregeneration stays there until all of its chunks are. A world
+//! without a pregeneration costs one `None` test per tick.
 //!
 //! `pregen.idle` (off by default) pregenerates the overworld around its spawn while nobody is
 //! online and pauses it while someone is.
@@ -370,6 +372,8 @@ pub(crate) struct Job {
     pub(crate) failed: AtomicU64,
     /// Every chunk of the order before this position is done.
     resume_at: AtomicU64,
+    /// Every chunk of the order before this position is on the disk: a restart goes on here.
+    saved_to: AtomicU64,
     pub(crate) paused: AtomicBool,
     cancelled: AtomicBool,
     /// When it started (or resumed after a restart), and the chunks done then.
@@ -441,6 +445,11 @@ impl Job {
         }
     }
 
+    /// Whether every chunk done so far is on the disk.
+    fn is_saved(&self) -> bool {
+        self.saved_to.load(Ordering::Relaxed) >= self.resume_at.load(Ordering::Relaxed)
+    }
+
     fn event(&self) -> super::events::Pregen {
         super::events::Pregen {
             world: self.world,
@@ -493,10 +502,25 @@ struct Pending {
     at: Instant,
 }
 
+/// An unfinished pregeneration of [`STATE_FILE`] that waits for another one of its world.
+#[derive(Debug)]
+struct Later {
+    spec: Spec,
+    /// Its entry in the file.
+    entry: serde_json::Value,
+}
+
+/// How far the pregenerations of some worlds were when a save took them ([`Jobs::at_save`]).
+pub(crate) struct AtSave(Vec<(Arc<Job>, u64)>);
+
 /// The running pregenerations.
 #[derive(Debug, Default)]
 pub(crate) struct Jobs {
     list: Mutex<Vec<Arc<Job>>>,
+    /// The finished ones with chunks that are not on the disk yet.
+    saving: Mutex<Vec<Arc<Job>>>,
+    /// A server killed while one was saved and the next one ran in its world has both to do.
+    later: Mutex<Vec<Later>>,
     pending: Mutex<Vec<Pending>>,
     /// The world and area `pregen.idle` finished (or an operator cancelled): it does not start
     /// again until the setting changes.
@@ -549,6 +573,7 @@ impl Jobs {
     /// Cancels the pregeneration of `world` (all: `None`); how many. Their worlds end them
     /// with their next tick.
     pub(crate) fn cancel(&self, world: Option<WorldId>) -> usize {
+        lock(&self.later).retain(|l| world.is_some_and(|w| w != l.spec.world));
         let list = lock(&self.list);
         let mut cancelled = 0;
         for job in list.iter().filter(|j| world.is_none_or(|w| w == j.world)) {
@@ -557,6 +582,70 @@ impl Jobs {
             }
         }
         cancelled
+    }
+
+    /// A save takes everything `worlds` have now: once it is on the disk, [`Jobs::saved`].
+    pub(crate) fn at_save(&self, worlds: &[WorldId]) -> AtSave {
+        let mut taken = Vec::new();
+        for list in [&self.list, &self.saving] {
+            let list = lock(list);
+            let jobs = list.iter().filter(|j| worlds.contains(&j.world));
+            taken.extend(jobs.map(|j| (Arc::clone(j), j.resume_at.load(Ordering::Relaxed))));
+        }
+        AtSave(taken)
+    }
+
+    /// The save of `taken` is on the disk. Whether a finished pregeneration is saved with it
+    /// ([`Jobs::end_saved`]).
+    pub(crate) fn saved(&self, taken: &AtSave) -> bool {
+        for (job, to) in &taken.0 {
+            job.saved_to.fetch_max(*to, Ordering::Relaxed);
+        }
+        !taken.0.is_empty() && lock(&self.saving).iter().any(|j| j.is_saved())
+    }
+
+    /// Takes the finished pregenerations that are saved out of [`STATE_FILE`].
+    pub(crate) fn end_saved(&self, dir: &Path) {
+        let mut saving = lock(&self.saving);
+        let before = saving.len();
+        saving.retain(|job| {
+            let saved = job.is_saved();
+            if saved {
+                log::info!("Pregeneration of {}: every chunk is saved", job.dimension);
+            }
+            !saved
+        });
+        let ended = saving.len() < before;
+        drop(saving);
+        if ended {
+            self.save(dir);
+        }
+    }
+
+    /// The stop saved every world.
+    pub(crate) fn all_saved(&self, dir: &Path) {
+        for list in [&self.list, &self.saving] {
+            for job in lock(list).iter() {
+                let done = job.resume_at.load(Ordering::Relaxed);
+                job.saved_to.store(done, Ordering::Relaxed);
+            }
+        }
+        self.end_saved(dir);
+        if !lock(&self.list).is_empty() {
+            self.save(dir);
+        }
+    }
+
+    /// The world is unloaded: nothing saves its chunks any more.
+    pub(crate) fn forget(&self, world: WorldId, dir: &Path) {
+        let mut saving = lock(&self.saving);
+        let before = saving.len();
+        saving.retain(|j| j.world != world);
+        let gone = saving.len() < before;
+        drop(saving);
+        if gone {
+            self.save(dir);
+        }
     }
 
     /// Writes the unfinished pregenerations (and what `pregen.idle` finished) to
@@ -571,13 +660,16 @@ impl Jobs {
                 "shape": a.shape.name(),
             })
         };
-        let mut entries: Vec<serde_json::Value> = lock(&self.list)
+        // Those being saved first: after a kill the others of their world wait for them.
+        let mut jobs = lock(&self.saving).clone();
+        jobs.extend(self.list());
+        let mut entries: Vec<serde_json::Value> = jobs
             .iter()
             .filter(|j| !j.cancelled.load(Ordering::Relaxed))
             .map(|j| {
                 let mut entry = area(&j.area);
                 entry["world"] = j.dimension.clone().into();
-                entry["resume_at"] = j.resume_at.load(Ordering::Relaxed).into();
+                entry["resume_at"] = j.saved_to.load(Ordering::Relaxed).into();
                 entry["order"] = ORDER.into();
                 let spiral = j.spiral.load(Ordering::Relaxed);
                 if spiral >= 0 {
@@ -590,6 +682,7 @@ impl Jobs {
                 entry
             })
             .collect();
+        entries.extend(lock(&self.later).iter().map(|l| l.entry.clone()));
         if let Some((dimension, done)) = &*lock(&self.idle_done) {
             let mut entry = area(done);
             entry["world"] = dimension.clone().into();
@@ -611,6 +704,19 @@ impl Jobs {
             .and_then(|()| soulshale_platform::fs::rename(&tmp, &path))
         {
             log::warn!("Cannot write {}: {e}", path.display());
+        }
+    }
+
+    /// The pregeneration of `world` ended: the one that waited for it starts.
+    fn start_later(&self, server: &mut Server, world: WorldId) {
+        let mut later = lock(&self.later);
+        let Some(index) = later.iter().position(|l| l.spec.world == world) else {
+            return;
+        };
+        let next = later.remove(index);
+        drop(later);
+        if start(server, next.spec, None).is_err() {
+            self.save(server.frame().operator.dir());
         }
     }
 
@@ -723,6 +829,7 @@ pub(crate) fn start(
         skipped: AtomicU64::new(0),
         failed: AtomicU64::new(0),
         resume_at: AtomicU64::new(spec.resume_at),
+        saved_to: AtomicU64::new(spec.resume_at),
         paused: AtomicBool::new(spec.paused),
         cancelled: AtomicBool::new(false),
         started: (soulshale_platform::time::now(), done),
@@ -826,9 +933,18 @@ pub(crate) fn resume(server: &mut Server) {
             idle: flag("idle"),
             disk_before: count("disk_used"),
         };
-        if start(server, spec, None).is_ok() {
-            log::info!("Resumed the pregeneration of the last run");
+        match start(server, spec, None) {
+            Ok(_) => log::info!("Resumed the pregeneration of the last run"),
+            Err(StartError::Running) => {
+                let entry = entry.clone();
+                lock(&server.frame().operator.pregen.later).push(Later { spec, entry });
+            }
+            Err(StartError::Cancelled) => {}
         }
+    }
+    let operator = &server.frame().operator;
+    if !lock(&operator.pregen.later).is_empty() {
+        operator.pregen.save(operator.dir());
     }
 }
 
@@ -991,7 +1107,9 @@ pub(crate) fn progress_text(job: &Job) -> String {
     )
 }
 
-/// Ends a pregeneration: off the list, `WORLD_PREGEN_FINISH`, a line for who started it.
+/// Ends a pregeneration: off the list, `WORLD_PREGEN_FINISH`, a line for who started it. A
+/// finished one stays in [`STATE_FILE`] until a save has all its chunks on the disk; nothing
+/// waits for that.
 fn finish(frame: &std::sync::Arc<crate::frame::Frame>, job: Arc<Job>, finished: bool) {
     let Some(handle) = frame.handle.get() else {
         return;
@@ -1000,6 +1118,10 @@ fn finish(frame: &std::sync::Arc<crate::frame::Frame>, job: Arc<Job>, finished: 
         let global = Arc::clone(server.global_arc());
         let frame = Arc::clone(server.frame());
         let jobs = &frame.operator.pregen;
+        let saving = finished && !job.is_saved() && !job.cancelled.load(Ordering::Relaxed);
+        if saving {
+            lock(&jobs.saving).push(Arc::clone(&job));
+        }
         jobs.remove(&job);
         if job.idle && server.config().server.pregen.idle {
             // Done, or an operator did not want it: it waits for another area.
@@ -1008,10 +1130,23 @@ fn finish(frame: &std::sync::Arc<crate::frame::Frame>, job: Arc<Job>, finished: 
         jobs.save(frame.operator.dir());
         super::events::pregen(server, job.event(), Some(finished));
         let done = job.done.load(Ordering::Relaxed).min(job.total);
+        let new = done.saturating_sub(job.started.1) > job.skipped.load(Ordering::Relaxed);
         let line = if finished {
+            let (key, text) = if saving && new {
+                (
+                    "finished_saving",
+                    "Pregeneration of %s finished: %s chunks, %s on disk, the last ones are still \
+                     being saved",
+                )
+            } else {
+                (
+                    "finished",
+                    "Pregeneration of %s finished: %s chunks, %s on disk",
+                )
+            };
             t(
-                "finished",
-                "Pregeneration of %s finished: %s chunks, %s on disk",
+                key,
+                text,
                 vec![
                     style::value(job.dimension.clone()),
                     style::value(done.to_string()),
@@ -1047,6 +1182,9 @@ fn finish(frame: &std::sync::Arc<crate::frame::Frame>, job: Arc<Job>, finished: 
         {
             source.answer(&global.parts(), [line]);
         }
+        // A save that ended before the job was in `saving` told nobody.
+        jobs.end_saved(frame.operator.dir());
+        jobs.start_later(server, job.world);
     });
 }
 

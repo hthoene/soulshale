@@ -11,7 +11,9 @@ use soulshale_platform::time::{Duration, Instant};
 use soulshale_plugin_host::GlobalWorlds;
 use soulshale_world::chunks::SaveFence;
 
+use crate::frame::Frame;
 use crate::global::Global;
+use crate::operator::pregen::AtSave;
 use crate::world::WorldId;
 
 /// Vanilla's autosave period in seconds of game time.
@@ -88,16 +90,20 @@ fn written(ok: bool) -> Result<(), NotSaved> {
     if ok { Ok(()) } else { Err(NotSaved::Failed) }
 }
 
-/// The worlds a save took and when, for [`crate::dimensions::Dimensions::last_save`].
+/// The worlds a save took and when, for [`crate::dimensions::Dimensions::last_save`], and how far
+/// their pregenerations were.
 pub(super) struct Taken {
     dimensions: crate::dimensions::Dimensions,
     worlds: Vec<(WorldId, u32)>,
     millis: i64,
+    frame: Arc<Frame>,
+    pregen: AtSave,
 }
 
 impl Taken {
     /// A save takes `worlds` now.
-    pub(super) fn now(global: &Global, worlds: &[WorldId]) -> Self {
+    pub(super) fn now(global: &Global, frame: &Arc<Frame>, worlds: &[WorldId]) -> Self {
+        let pregen = frame.operator.pregen.at_save(worlds);
         let dimensions = global.world.dimensions.clone();
         let generations = |&id: &WorldId| Some((id, dimensions.generation(id)?));
         let worlds = worlds.iter().filter_map(generations).collect();
@@ -108,6 +114,8 @@ impl Taken {
             dimensions,
             worlds,
             millis,
+            frame: Arc::clone(frame),
+            pregen,
         }
     }
 
@@ -115,6 +123,14 @@ impl Taken {
     pub(super) fn is_saved(&self) {
         for &(world, generation) in &self.worlds {
             self.dimensions.saved(world, generation, self.millis);
+        }
+        if self.frame.operator.pregen.saved(&self.pregen)
+            && let Some(handle) = self.frame.handle.get()
+        {
+            handle.run_global(|server| {
+                let operator = &server.frame().operator;
+                operator.pregen.end_saved(operator.dir());
+            });
         }
     }
 }
@@ -224,7 +240,7 @@ impl Server {
         let awaited = then.is_some();
         let done = Arc::new(SaveDone {
             group: (!skip_chunks && joint).then(|| self.handle()),
-            taken: (!skip_chunks && !joint).then(|| Taken::now(&self.global, &loaded)),
+            taken: (!skip_chunks && !joint).then(|| Taken::now(&self.global, &self.frame, &loaded)),
             remaining: AtomicUsize::new(loaded.len()),
             failed: AtomicBool::new(false),
             writer: self.global.world.level.writer().clone(),
