@@ -17,6 +17,7 @@ use crate::items::{self, Maps};
 use crate::legacy;
 use crate::looks;
 use crate::portable;
+use crate::step::to_newest;
 use crate::table::{PacketTable, Remap};
 use crate::v26_3;
 use crate::{Result, State};
@@ -42,6 +43,7 @@ pub(crate) fn open(deep: bool) -> (Box<dyn ClientboundStep>, Box<dyn Serverbound
             regs: Registries::default(),
             refs: Vec::new(),
             deep,
+            brewing: None,
         }),
         Box::new(Serverbound {
             shared,
@@ -272,6 +274,8 @@ struct Clientbound {
     regs: Registries,
     refs: Vec<Ref>,
     deep: bool,
+    /// The container id of the open brewing stand.
+    brewing: Option<i32>,
 }
 
 impl Clientbound {
@@ -342,6 +346,8 @@ impl ClientboundStep for Clientbound {
             || id == npc::RECIPE_BOOK_ADD
             || id == npc::UPDATE_RECIPES
             || id == npc::PLACE_GHOST_RECIPE
+            || id == npc::OPEN_SCREEN
+            || id == npc::CONTAINER_SET_DATA
             || id == npc::UPDATE_ADVANCEMENTS)
     }
 
@@ -769,6 +775,26 @@ impl Clientbound {
                 io::varint(r, out)?;
                 io::bytes(r, out, 2)?;
                 items::stack_to_old(r, out, maps, &mut self.refs)?;
+            }
+            npc::OPEN_SCREEN => {
+                let container = io::varint(r, out)?;
+                let menu = io::varint(r, out)?;
+                let name = to_newest("minecraft:menu", g::NEXT_PROTOCOL, menu)
+                    .and_then(|m| soulshale_data::registry::MENU.name(m));
+                self.brewing = (name == Some("minecraft:brewing_stand")).then_some(container);
+                out.extend_from_slice(r.take_rest());
+            }
+            npc::CONTAINER_SET_DATA => {
+                let container = io::varint(r, out)?;
+                let [high, low] = <[u8; 2]>::try_from(r.take(2)?)
+                    .map_err(|_| Error::Invalid("container data index"))?;
+                // 26.3 added the total brewing time (2) and fuel (3) of the brewing stand; an
+                // older client disconnects at an index its menu lacks.
+                if self.brewing == Some(container) && i16::from_be_bytes([high, low]) > 1 {
+                    return Ok(false);
+                }
+                out.extend([high, low]);
+                out.extend_from_slice(r.take_rest());
             }
             npc::SET_CURSOR_ITEM => items::stack_to_old(r, out, maps, &mut self.refs)?,
             npc::SET_PLAYER_INVENTORY => {

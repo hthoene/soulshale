@@ -209,6 +209,8 @@ The complete list follows.
 
 ### Fixes
 
+- **Opening a brewing stand no longer cuts off players on Minecraft 1.20.1 to 26.2.** These players lost
+  the connection as soon as they opened one.
 - **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the
   connection when something exploded near them, because the server sent them a list of particles that only
   1.21.9 and newer know.
