@@ -217,6 +217,8 @@ The complete list follows.
   1.21.4 the text of signs was missing when a line was empty or had several words. On 1.20.1 to 1.20.6 the
   slots of horses, donkeys and llamas stayed empty. The enchanting table now also names the right
   enchantment there.
+- **Sculk sensors no longer cut off players on Minecraft 1.20.3 and 1.20.4.** These players lost the
+  connection when a sensor near them noticed something.
 - **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the
   connection when something exploded near them, because the server sent them a list of particles that only
   1.21.9 and newer know.

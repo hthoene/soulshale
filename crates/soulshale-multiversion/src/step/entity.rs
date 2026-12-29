@@ -259,10 +259,10 @@ impl Cx<'_, '_> {
             }
             "item" => self.items().particle_item(r, out)?,
             "vibration" => {
-                // The position source type: a registry id from 1.20.5 on, its name before.
-                let block = if new >= V1_20_5 {
+                // The position source type: a registry id from 1.20.3 on, its name before.
+                let block = if new >= V1_20_3 {
                     let kind = r.varint()?;
-                    if old >= V1_20_5 {
+                    if old >= V1_20_3 {
                         write_varint(out, kind);
                     } else {
                         write_str(
