@@ -2455,12 +2455,12 @@
     },
     {
       "name": "Commands: Max Redirect Depth",
-      "description": "Nested redirects followed while parsing one command. Range: 1 to 1024. Empty: soulshale.toml decides, else the profile (balanced profile: 64). soulshale.toml: commands.max-redirect-depth.",
+      "description": "Subcommands of `execute` (`as`, `if`, `run` …) in one command. The default is more than a command of `max-command-length` can hold; only the lines of functions can be longer. Range: 1 to 65536. Empty: soulshale.toml decides, else the profile (balanced profile: 8192). soulshale.toml: commands.max-redirect-depth.",
       "env_variable": "SOULSHALE_COMMANDS__MAX_REDIRECT_DEPTH",
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "nullable|integer|between:1,1024",
+      "rules": "nullable|integer|between:1,65536",
       "field_type": "text"
     },
     {

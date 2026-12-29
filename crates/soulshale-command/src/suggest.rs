@@ -2,7 +2,7 @@
 //! the source may use (SEC-11).
 
 use crate::argument::ParseCtx;
-use crate::parse::{Args, Context, ParseResults};
+use crate::parse::{Args, ParseResults};
 use crate::source::Source;
 use crate::suggestion::{Suggestions, SuggestionsBuilder};
 use crate::tree::{Dispatcher, NodeId, NodeKind};
@@ -29,7 +29,7 @@ impl<C: Copy> Dispatcher<C> {
     ) -> Suggestions {
         let input = parse.input.as_str();
         let cursor = input.len();
-        let (parent, start, args) = find_context(&parse.context, cursor);
+        let (parent, start, args) = find_context(parse, cursor);
         let start = start.min(cursor);
         let Some(node) = self.node(parent) else {
             return Suggestions::default();
@@ -74,14 +74,18 @@ impl<C: Copy> Dispatcher<C> {
 
 /// `CommandContextBuilder.findSuggestionContext`: the node whose children are suggested,
 /// where the suggested range starts and the arguments parsed so far.
-fn find_context<C>(ctx: &Context<C>, cursor: usize) -> (NodeId, usize, &Args) {
+fn find_context<C>(parse: &ParseResults<C>, cursor: usize) -> (NodeId, usize, &Args) {
+    let mut ctx = &parse.context;
+    for child in &parse.children {
+        if ctx.range.end >= cursor {
+            break;
+        }
+        ctx = child;
+    }
     if ctx.range.start > cursor {
         return (ctx.root, ctx.range.start, &ctx.args);
     }
     if ctx.range.end < cursor {
-        if let Some(child) = &ctx.child {
-            return find_context(child, cursor);
-        }
         return match ctx.nodes.last() {
             Some((node, range)) => (*node, range.end.saturating_add(1), &ctx.args),
             None => (ctx.root, ctx.range.start, &ctx.args),

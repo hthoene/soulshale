@@ -179,11 +179,10 @@ pub(crate) struct Context<C> {
     pub(crate) nodes: Vec<(NodeId, Range)>,
     pub(crate) args: Args,
     pub(crate) command: Option<C>,
-    pub(crate) child: Option<Box<Context<C>>>,
     pub(crate) range: Range,
-    /// The modifier of the redirect into `child`.
+    /// The modifier of the redirect into the next context.
     pub(crate) modifier: Option<C>,
-    /// Whether the redirect into `child` forks.
+    /// Whether the redirect into the next context forks.
     pub(crate) forks: bool,
 }
 
@@ -194,7 +193,6 @@ impl<C> Context<C> {
             nodes: Vec::new(),
             args: Args::default(),
             command: None,
-            child: None,
             range: Range::at(start),
             modifier: None,
             forks: false,
@@ -220,7 +218,6 @@ impl<C: Clone> Context<C> {
             nodes,
             args: Args { list },
             command: self.command.clone(),
-            child: self.child.clone(),
             range: self.range,
             modifier: self.modifier.clone(),
             forks: self.forks,
@@ -234,15 +231,27 @@ impl<C: Clone> Context<C> {
 pub struct ParseResults<C> {
     pub(crate) input: String,
     pub(crate) context: Context<C>,
+    /// The contexts after the redirects of `context`, in input order (a list, not nested:
+    /// a line can have thousands).
+    pub(crate) children: Vec<Context<C>>,
     pub(crate) cursor: usize,
     pub(crate) errors: Vec<(NodeId, CommandError)>,
 }
 
 struct Partial<C> {
     context: Context<C>,
+    /// As [`ParseResults::children`].
+    children: Vec<Context<C>>,
     cursor: usize,
     errors: Vec<(NodeId, CommandError)>,
+    /// The node a redirect leads to that is still to be read from `cursor` on
+    /// ([`Dispatcher::follow`]).
+    redirect: Option<NodeId>,
 }
+
+/// Redirects followed inside one another where several argument nodes of a tree fit, which
+/// needs the result of each. All others are followed one after the other.
+const MAX_NESTED: usize = 64;
 
 /// One context of a parsed command chain (Brigadier's `ContextChain` stage): the arguments
 /// read before a redirect and what the redirect does with the source.
@@ -291,8 +300,12 @@ impl<C: Copy> ParseResults<C> {
     /// Signable arguments (name, raw text) parsed so far (`SignableCommand.of`).
     pub fn signable_arguments(&self, dispatcher: &Dispatcher<C>) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        let mut ctx = Some(&self.context);
-        while let Some(c) = ctx {
+        // `rejectRootRedirects`: a redirect back to the root ends the visit.
+        let children = self
+            .children
+            .iter()
+            .take_while(|c| c.root != Dispatcher::<C>::ROOT);
+        for c in std::iter::once(&self.context).chain(children) {
             for (node, range) in &c.nodes {
                 if let Some(NodeKind::Argument { name, ty }) =
                     dispatcher.node(*node).map(|n| &n.kind)
@@ -303,11 +316,6 @@ impl<C: Copy> ParseResults<C> {
                     out.push((name.clone(), text.to_owned()));
                 }
             }
-            // `rejectRootRedirects`: a redirect back to the root ends the visit.
-            ctx = c
-                .child
-                .as_deref()
-                .filter(|child| child.root != Dispatcher::<C>::ROOT);
         }
         out
     }
@@ -330,15 +338,15 @@ impl<C: Copy> ParseResults<C> {
             return Err(CommandError::new(key, vec![]).at(&reader));
         }
         let signable = self.signable_arguments(dispatcher);
-        let mut stages = Vec::new();
+        let mut stages = Vec::with_capacity(self.children.len());
         let mut c = self.context;
-        while let Some(child) = c.child {
+        for child in self.children {
             stages.push(Stage {
                 args: c.args,
                 modifier: c.modifier,
                 forks: c.forks,
             });
-            c = *child;
+            c = child;
         }
         match c.command {
             Some(command) => Ok(Parsed {
@@ -392,6 +400,7 @@ impl<C: Copy> Dispatcher<C> {
             return ParseResults {
                 input: input.to_owned(),
                 context,
+                children: Vec::new(),
                 cursor: reader.cursor(),
                 errors: vec![(
                     Self::ROOT,
@@ -399,10 +408,13 @@ impl<C: Copy> Dispatcher<C> {
                 )],
             };
         }
-        let p = self.parse_nodes(Self::ROOT, &reader, context, (source, in_function), 0);
+        let by = (source, in_function);
+        let p = self.parse_nodes(Self::ROOT, &reader, context, by, 0);
+        let p = self.follow(p, &reader, by, 0);
         ParseResults {
             input: input.to_owned(),
             context: p.context,
+            children: p.children,
             cursor: p.cursor,
             errors: p.errors,
         }
@@ -525,14 +537,15 @@ impl<C: Copy> Dispatcher<C> {
 
     /// `parseNodes`. `so_far` goes to the last child that may take it (the others get a copy);
     /// [`Self::parse_child`] leaves a context unchanged when the child fails. `by` is the source
-    /// and whether the line is one of a function.
+    /// and whether the line is one of a function. A redirect is left to the caller where nothing
+    /// else can fit ([`Partial::redirect`]); `nested`: see [`MAX_NESTED`].
     fn parse_nodes(
         &self,
         node: NodeId,
         original: &StringReader<'_>,
         so_far: Context<C>,
         by: (&dyn Source, bool),
-        depth: usize,
+        nested: usize,
     ) -> Partial<C> {
         let (source, in_function) = by;
         let mut errors = Vec::new();
@@ -541,9 +554,9 @@ impl<C: Copy> Dispatcher<C> {
         let len = original.string().len();
         let key = |p: &Partial<C>| (p.cursor < len, !p.errors.is_empty());
         let mut best: Option<Partial<C>> = None;
-        let mut consider = |p: Partial<C>| {
+        let consider = |best: &mut Option<Partial<C>>, p: Partial<C>| {
             if best.as_ref().is_none_or(|b| key(&p) < key(b)) {
-                best = Some(p);
+                *best = Some(p);
             }
         };
         let (literal, children) = self.relevant(node, original, in_function);
@@ -569,10 +582,7 @@ impl<C: Copy> Dispatcher<C> {
             if !source.meets(&child_node.requirement) {
                 continue;
             }
-            // A redirect past the depth limit is an error after a successful parse, which
-            // needs `so_far` afterwards.
-            let take = last == Some(i)
-                && !(child_node.redirect.is_some() && depth >= self.limits.max_redirect_depth);
+            let take = last == Some(i);
             let mut context = match (take, so_far.take()) {
                 (true, Some(c)) => c,
                 (_, kept) => {
@@ -595,34 +605,35 @@ impl<C: Copy> Dispatcher<C> {
             if reader.can_read_n(need) {
                 reader.skip();
                 if let Some(redirect) = child_node.redirect {
-                    if depth >= self.limits.max_redirect_depth {
-                        errors.push((child, CommandError::unknown_command(&reader)));
-                        continue;
-                    }
                     context.modifier = child_node.modifier;
                     context.forks = child_node.forks;
-                    let child_context = Context::new(redirect, reader.cursor());
-                    let parse = self.parse_nodes(
-                        redirect,
-                        &reader,
-                        child_context,
-                        by,
-                        depth.saturating_add(1),
-                    );
-                    context.child = Some(Box::new(parse.context));
                     return Partial {
                         context,
-                        cursor: parse.cursor,
-                        errors: parse.errors,
+                        children: Vec::new(),
+                        cursor: reader.cursor(),
+                        errors: Vec::new(),
+                        redirect: Some(redirect),
                     };
                 }
-                consider(self.parse_nodes(child, &reader, context, by, depth.saturating_add(1)));
+                let parse = self.parse_nodes(child, &reader, context, by, nested);
+                if take && best.is_none() {
+                    return parse;
+                }
+                consider(
+                    &mut best,
+                    self.follow(parse, &reader, by, nested.saturating_add(1)),
+                );
             } else {
-                consider(Partial {
-                    context,
-                    cursor: reader.cursor(),
-                    errors: Vec::new(),
-                });
+                consider(
+                    &mut best,
+                    Partial {
+                        context,
+                        children: Vec::new(),
+                        cursor: reader.cursor(),
+                        errors: Vec::new(),
+                        redirect: None,
+                    },
+                );
             }
         }
         if let Some(best) = best {
@@ -630,9 +641,38 @@ impl<C: Copy> Dispatcher<C> {
         }
         Partial {
             context: so_far.unwrap_or_else(|| Context::new(node, original.cursor())),
+            children: Vec::new(),
             cursor: original.cursor(),
             errors,
+            redirect: None,
         }
+    }
+
+    /// Reads on where the redirect of `parse` leads, and so on to the end of the line: a loop,
+    /// so that the length of a chain of `execute` subcommands does not matter to the stack.
+    fn follow(
+        &self,
+        mut parse: Partial<C>,
+        original: &StringReader<'_>,
+        by: (&dyn Source, bool),
+        nested: usize,
+    ) -> Partial<C> {
+        while let Some(node) = parse.redirect.take() {
+            let mut reader = original.clone();
+            reader.set_cursor(parse.cursor);
+            if nested > MAX_NESTED || parse.children.len() >= self.limits.max_redirect_depth {
+                parse.errors = vec![(node, CommandError::unknown_command(&reader))];
+                break;
+            }
+            let context = Context::new(node, reader.cursor());
+            let next = self.parse_nodes(node, &reader, context, by, nested);
+            parse.children.push(next.context);
+            parse.children.extend(next.children);
+            parse.cursor = next.cursor;
+            parse.errors = next.errors;
+            parse.redirect = next.redirect;
+        }
+        parse
     }
 }
 
