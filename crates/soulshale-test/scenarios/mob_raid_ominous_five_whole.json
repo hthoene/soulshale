@@ -1,0 +1,398 @@
+{
+ "description": "A whole raid of level 5 on hard: a survival player on a stone platform 30 blocks above water drinks an Ominous Bottle V next to a villager with claimed beds and a workstation; Raid Omen is shortened. Seven waves and the bonus wave spawn on the platform; the player kills each 130 ticks after it came (equipment, wave and health of the raiders are read first), then the raid is won. Covers the wave table, bonus spawns, riders of ravagers, enchantments, captains, loot, the raid bar and Hero of the Village V.",
+ "tier": "bulk",
+ "dimensions": true,
+ "difficulty": "hard",
+ "feedback": true,
+ "client_view": true,
+ "progress_state": true,
+ "world": {
+  "layers": [
+   [
+    "minecraft:bedrock",
+    1
+   ],
+   [
+    "minecraft:sand",
+    2
+   ],
+   [
+    "minecraft:water",
+    8
+   ]
+  ]
+ },
+ "region": [
+  [
+   -32,
+   -61,
+   -32
+  ],
+  [
+   32,
+   -15,
+   32
+  ]
+ ],
+ "ticks": 4490,
+ "time": 6000,
+ "entities": [
+  {
+   "name": "steve",
+   "type": "minecraft:player",
+   "pos": [
+    -6.5,
+    -19.0,
+    -6.5
+   ]
+  },
+  {
+   "name": "villager",
+   "type": "minecraft:villager",
+   "pos": [
+    1.5,
+    -23.0,
+    1.5
+   ],
+   "seed": 5
+  }
+ ],
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    -8,
+    -20,
+    -8
+   ],
+   "to": [
+    8,
+    -20,
+    8
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -3,
+    -24,
+    -3
+   ],
+   "to": [
+    4,
+    -21,
+    6
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -2,
+    -23,
+    -2
+   ],
+   "to": [
+    3,
+    -21,
+    5
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "set",
+   "pos": [
+    3,
+    -23,
+    -2
+   ],
+   "block": "minecraft:fletching_table"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -2,
+    -23,
+    3
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -2,
+    -23,
+    4
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    0,
+    -23,
+    3
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    0,
+    -23,
+    4
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  }
+ ],
+ "actions": [
+  {
+   "tick": 1,
+   "op": "command",
+   "command": "effect give steve minecraft:resistance infinite 4 true"
+  },
+  {
+   "tick": 60,
+   "op": "use_item",
+   "entity": "steve",
+   "item": "minecraft:ominous_bottle",
+   "components": "{\"minecraft:ominous_bottle_amplifier\":4}"
+  },
+  {
+   "tick": 110,
+   "op": "command",
+   "command": "effect clear steve minecraft:raid_omen"
+  },
+  {
+   "tick": 110,
+   "op": "command",
+   "command": "effect give steve minecraft:raid_omen 1 4"
+  },
+  {
+   "tick": 435,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 435,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 435,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 565,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 567,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 875,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 875,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 875,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 1005,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 1007,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 1315,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 1315,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 1315,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 1445,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 1447,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 1755,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 1755,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 1755,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 1885,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 1887,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 2195,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 2195,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 2195,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 2325,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 2327,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 2635,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 2635,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 2635,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 2765,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 2767,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 3075,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 3075,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 3075,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 3205,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 3207,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 3515,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 3515,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 3515,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 3645,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 3647,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 3955,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s equipment"
+  },
+  {
+   "tick": 3955,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Wave"
+  },
+  {
+   "tick": 3955,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run data get entity @s Health"
+  },
+  {
+   "tick": 4085,
+   "op": "command",
+   "command": "execute as @e[type=#minecraft:raiders] run damage @s 1000 minecraft:player_attack by steve"
+  },
+  {
+   "tick": 4087,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  }
+ ]
+}

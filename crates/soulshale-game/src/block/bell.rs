@@ -245,16 +245,11 @@ fn closer_to_center(level: &Level, pos: BlockPos, id: EntityId, dist: f64) -> bo
 
 /// A living raider (`#raiders`) of the bell's list within `dist`.
 fn is_raider_near(level: &Level, pos: BlockPos, id: EntityId, dist: f64) -> bool {
-    level.entities.mob(id).is_some_and(|m| {
-        m.is_alive()
-            && !m.removed
-            && crate::tags::entity_known(
-                level.game_data(),
-                m.kind.type_id(),
-                soulshale_data::tags::entity_type::RAIDERS,
-            )
-            .unwrap_or_else(|| m.kind.is_raider())
-    }) && closer_to_center(level, pos, id, dist)
+    level
+        .entities
+        .mob(id)
+        .is_some_and(|m| m.is_alive() && !m.removed && m.kind.in_raiders_tag(level.game_data()))
+        && closer_to_center(level, pos, id, dist)
 }
 
 /// `areRaidersNearby`.

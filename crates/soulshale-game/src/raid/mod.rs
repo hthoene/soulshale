@@ -267,8 +267,8 @@ impl Raid {
     pub fn health_of_living_raiders(&self, ents: &Entities) -> f32 {
         self.all_raiders()
             .filter_map(|id| ents.mob(id))
-            .map(|m| m.health)
-            .sum()
+            // Not `sum`: that of no raiders is -0.0.
+            .fold(0.0, |health, m| health + m.health)
     }
 
     /// `updateBossbar`.

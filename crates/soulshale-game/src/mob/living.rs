@@ -176,11 +176,15 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
 }
 
 /// `Mob.updateControlFlags`: a mob a mob rider steers runs no move or look goals of its own;
-/// a mob in a boat does not jump.
+/// a mob in a boat does not jump. A ravager (`Ravager.updateControlFlags`) keeps its own goals
+/// under a raider: the riders of a raid do not steer it.
 fn update_control_flags(t: &mut Tick<'_, '_>) {
     use super::goals::flag;
-    let no_controller =
-        super::controlling_mob_passenger(t.level.game_data(), t.ents, t.id).is_none();
+    let data = t.level.game_data();
+    let ravager = t.mob_ref().kind == super::Kind::Ravager;
+    let no_controller = super::controlling_mob_passenger(data, t.ents, t.id)
+        .and_then(|rider| t.ents.mob(rider))
+        .is_none_or(|rider| ravager && rider.kind.in_raiders_tag(data));
     let not_in_boat = t.ents.vehicle_of(t.id).is_none_or(|v| {
         t.ents
             .store
@@ -1399,7 +1403,7 @@ pub fn has_line_of_sight(t: &mut Tick<'_, '_>, target: EntityId) -> bool {
 
 /// LivingEntity.hasLineOfSight, without Sensing's per-tick cache.
 pub(crate) fn direct_sight(t: &Tick<'_, '_>, target: EntityId) -> bool {
-    let Some(other) = t.other(target) else {
+    let Some(other) = t.other_or_dying(target) else {
         return false;
     };
     let p = t.pos();

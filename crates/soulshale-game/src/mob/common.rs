@@ -729,7 +729,8 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut CommonGoal) {
             let Some(id) = *target else {
                 return;
             };
-            let Some(o) = t.other(id) else {
+            // The target may have died earlier in this tick.
+            let Some(o) = t.other_or_dying(id) else {
                 return;
             };
             let dist_sqr = distance_sqr(t, o.pos);

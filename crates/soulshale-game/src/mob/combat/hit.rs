@@ -1,5 +1,7 @@
 //! Pause a hit after the mob's filters so an outside caller can lend the entire level.
 
+use crate::actions::RaidActions;
+
 use super::{
     ArmorStand, DamageSource, Entities, EntityId, Env, Game, Kind, Level, MobContext, apply_hit,
     damage_event, immune_to_damage, invulnerable_to, kinds, tag, with_projectile_motion,
@@ -118,6 +120,10 @@ fn filter(
         return Err(Game::stand_hurt(
             level, ents, env, cx, target, &source, amount,
         ));
+    }
+    if ents.mob(target).is_some_and(|m| m.kind.is_raider()) {
+        // `Raider.hurtServer`: the raid bar before the damage, also of one it does not take.
+        Game::on_raider_hurt(ents, target, env.out);
     }
     if crate::mob::entity_nbt::invulnerable_to(ents, types, target, &source) {
         return Err(false);
