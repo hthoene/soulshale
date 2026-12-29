@@ -80,6 +80,7 @@ const NAMED: &[(&str, &str)] = &[
     ("minecraft:command_argument_type", "brigadier:integer"),
     ("minecraft:command_argument_type", "brigadier:long"),
     ("minecraft:command_argument_type", "brigadier:string"),
+    ("minecraft:particle_type", "minecraft:block"),
     ("minecraft:particle_type", "minecraft:explosion"),
 ];
 

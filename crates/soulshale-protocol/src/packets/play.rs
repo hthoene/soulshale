@@ -1009,6 +1009,10 @@ mod entities {
 
     /// `add_entity_motion`: an impulse the client adds to an entity it moves itself (26.4:
     /// explosion knockback of the player or the vehicle it controls).
+    ///
+    /// Older clients have no such packet. The multi-version layer sends every push of the
+    /// player itself at once, and one of a boat it steers from 1.21.6 on. A push of any other
+    /// vehicle, or of a boat before 1.21.6, does not reach them.
     #[derive(Debug, Clone, PartialEq, Packet)]
     #[packet(state = Play, dir = Clientbound, name = "add_entity_motion")]
     pub struct AddEntityMotion {
