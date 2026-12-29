@@ -361,41 +361,20 @@ impl Chunks {
         if self.defer_ticking {
             return;
         }
-        let mut index = 0;
-        while index < self.post_process.len() {
-            let (pos, hint) = self.post_process[index];
-            match self.holders.get(&pos) {
-                None => {
-                    self.post_process.swap_remove(index);
-                    continue;
-                }
-                Some(h) if h.level > BLOCK_TICKING_LEVEL => {
-                    index += 1;
-                    continue;
-                }
-                Some(_) => {}
-            }
-            let at =
-                |i: u8| ChunkPos::new(pos.x + i32::from(i % 3) - 1, pos.z + i32::from(i / 3) - 1);
-            let not_full = if self.is_loaded_full(at(hint)) {
-                (0..9).find(|&i| i != hint && !self.is_loaded_full(at(i)))
-            } else {
-                Some(hint)
-            };
-            if let Some(i) = not_full {
-                self.post_process[index].1 = i;
-                index += 1;
+        for pos in self.post_process.take_due() {
+            if !self.is_ticking_chunk(pos) {
                 continue;
             }
             // `UpgradeData` joins chests with those of the neighbours: their contents must be
             // live, or a half would keep the wrong ones.
+            let mut around = (0..9).map(|i| ChunkPos::new(pos.x + i % 3 - 1, pos.z + i / 3 - 1));
             if self.meta(pos).is_some_and(|c| c.upgrade_pending)
-                && (0..9).any(|i| !self.is_promoted(at(i)) || self.awaits_block_entities(at(i)))
+                && around.any(|at| !self.is_promoted(at) || self.awaits_block_entities(at))
             {
-                index += 1;
+                self.post_process.may_start = true;
                 continue;
             }
-            self.post_process.swap_remove(index);
+            self.post_process.remove(pos);
             out.push((pos, self.take_marks(pos)));
         }
     }
@@ -403,10 +382,9 @@ impl Chunks {
     /// The post-processing marks of one of [`Chunks::ticking_starts`] (none if it has none),
     /// removed from the chunk.
     pub fn take_post_processing_of(&mut self, pos: ChunkPos) -> Vec<BlockPos> {
-        let Some(index) = self.post_process.iter().position(|&(p, _)| p == pos) else {
+        if !self.post_process.remove(pos) {
             return Vec::new();
-        };
-        self.post_process.swap_remove(index);
+        }
         self.take_marks(pos)
     }
 

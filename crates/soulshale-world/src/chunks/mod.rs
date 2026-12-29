@@ -90,6 +90,7 @@ mod ticking_area_tests;
 #[cfg(test)]
 mod unsaveable_tests;
 mod view;
+mod waiting;
 mod waste;
 pub use block_changes::{BlockChangeMark, BlockChanges};
 pub use view::ChunkView;
@@ -142,6 +143,7 @@ pub use levels::{
 use levels::{generation_ticket_level, visibility_of_level};
 
 use simulation::SimulationLevels;
+use waiting::Waiting;
 
 /// How long a synchronous load ([`Chunks::run_blocking`]) waits without any progress (no job
 /// finished, none dispatched, none run by the waiting thread) before it fails with an error:
@@ -693,14 +695,10 @@ pub struct Chunks {
     game_time: i64,
     /// The level's sub-tick counter (`nextSubTickCount`).
     sub_tick: i64,
-    /// Live chunks with post-processing marks not handled yet, with the neighbour (index in
-    /// the 3 x 3 area) that was not full at their last check: it is checked first, so a chunk
-    /// still waiting costs one lookup.
-    post_process: Vec<(ChunkPos, u8)>,
+    /// Live chunks with post-processing marks not handled yet.
+    post_process: Waiting,
     /// Live chunks whose stored ticks wait for the chunk to tick (`startTickingChunk`).
-    unpack_ticks: Vec<ChunkPos>,
-    /// Whether a chunk became full or a level changed since [`Self::unpack_ticks`] was checked.
-    ticking_changed: bool,
+    unpack_ticks: Waiting,
     /// Moves on with every change that can change [`Chunks::is_block_ticking`] of a chunk
     /// ([`Chunks::ticking_epoch`]).
     ticking_epoch: u64,
@@ -927,9 +925,8 @@ impl Chunks {
             fluid_ticks: LevelTicks::default(),
             game_time: 0,
             sub_tick: 0,
-            post_process: Vec::new(),
-            unpack_ticks: Vec::new(),
-            ticking_changed: false,
+            post_process: Waiting::default(),
+            unpack_ticks: Waiting::default(),
             ticking_epoch: 0,
             defer_ticking: false,
             generated: Vec::new(),
@@ -1361,7 +1358,7 @@ impl Chunks {
     pub fn is_idle(&self) -> bool {
         self.system.as_ref().is_none_or(|s| s.is_idle())
             && self.save.is_idle()
-            && (self.defer_ticking || !self.ticking_changed || self.unpack_ticks.is_empty())
+            && (self.defer_ticking || !self.unpack_ticks.is_due())
             && self.unload_candidates.is_empty()
             && self.visibility_changes.is_empty()
     }

@@ -350,13 +350,6 @@ impl LevelTicks {
         true
     }
 
-    /// Whether a chunk's container still holds pending stored ticks.
-    pub fn has_pending(&self, chunk: ChunkPos) -> bool {
-        self.containers
-            .get(&chunk)
-            .is_some_and(|c| !c.pending.is_empty())
-    }
-
     /// Removes the container of a chunk that unloads and returns its ticks relative to
     /// `game_time`.
     pub fn remove_container(&mut self, chunk: ChunkPos, game_time: i64) -> Vec<SavedTick> {
