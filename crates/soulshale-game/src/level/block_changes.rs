@@ -77,6 +77,9 @@ impl Level {
             return false;
         };
         let after = self.chunks.view().read_key();
+        if self.decides_climbing(old, state) {
+            self.entities.note_replaced_feet(pos, old);
+        }
         let wire = soulshale_data::block::ids::REDSTONE_WIRE;
         if old.is(wire) && state.is(wire) {
             self.redstone_memo.wire_changed(before, after, pos, state.0);
@@ -119,6 +122,22 @@ impl Level {
             }
         }
         true
+    }
+
+    /// Whether an entity standing where `state` replaces `old` may climb with only one of them.
+    #[inline]
+    fn decides_climbing(&self, old: BlockState, state: BlockState) -> bool {
+        let trapdoor = |s: BlockState| {
+            s.block().info().kind == soulshale_data::block::BlockKind::TrapDoorBlock
+        };
+        if old.block() == state.block() {
+            return old != state && trapdoor(old);
+        }
+        let climbable = |s: BlockState| {
+            let tag = soulshale_data::tags::block::CLIMBABLE;
+            crate::tags::block_known(self.game_data(), s.block().0, tag).unwrap_or(false)
+        };
+        trapdoor(old) || trapdoor(state) || climbable(old) || climbable(state)
     }
 
     /// The updates of `Level.setBlock` once `state` replaced `old` at `pos`: clients, neighbour

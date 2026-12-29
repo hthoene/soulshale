@@ -75,6 +75,7 @@ impl KindData {
             equipment_seen: _,
             pathing: _,
             wanted_items: _,
+            replaced_feet: _,
             // The kind stores, scanned above.
             players: _,
             items: _,

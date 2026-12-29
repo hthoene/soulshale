@@ -7,7 +7,9 @@ use crate::state::item_entity::ItemData;
 use crate::state::mob::boss::special::{SpecialData, is_special_kind};
 use crate::state::mob::projectile::ArrowData;
 use crate::state::{MobData, PlayerData};
+use soulshale_base::BlockPos;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
+use soulshale_data::block::BlockState;
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::{Dense, EntityId};
 
@@ -130,6 +132,10 @@ pub struct KindData {
     /// The item entities brains remember, with those mobs: their memories keep the item's final
     /// position when it leaves the world, as Vanilla's keep the removed `ItemEntity`.
     pub(crate) wanted_items: FxHashMap<EntityId, Vec<EntityId>>,
+    /// The block that mobs and players still take for the one at their feet although it was
+    /// replaced since their last tick (`Entity.inBlockState`): only where one of the two decides
+    /// about climbing ([`Entities::note_replaced_feet`](crate::state::Entities)).
+    pub(crate) replaced_feet: FxHashMap<EntityId, (BlockPos, BlockState)>,
 }
 
 /// The kind stores: one per group of kinds with own data.
@@ -228,6 +234,9 @@ impl KindData {
         }
         if !self.pathing.is_empty() {
             self.pathing.remove(&id);
+        }
+        if !self.replaced_feet.is_empty() {
+            self.replaced_feet.remove(&id);
         }
     }
 

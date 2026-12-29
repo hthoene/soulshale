@@ -2,6 +2,8 @@
 //! players' data out.
 
 use soulshale_base::hash::FxHashMap;
+use soulshale_base::{Aabb, BlockPos};
+use soulshale_data::block::BlockState;
 use soulshale_data::entity::ids;
 use soulshale_world::entity::{Dense, EntityId, EntityStore};
 
@@ -594,6 +596,48 @@ impl Entities {
     pub(crate) fn note_pathing(&mut self, id: EntityId) {
         if self.store.contains(id) {
             self.kinds.pathing.insert(id);
+        }
+    }
+
+    /// Notes that `old` at `pos` was replaced: the mobs and players standing in it go on seeing
+    /// it at their feet until their next tick (`Entity.inBlockState` is cached until `baseTick`
+    /// or a move into another block).
+    pub(crate) fn note_replaced_feet(&mut self, pos: BlockPos, old: BlockState) {
+        let (x, y, z) = (f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
+        let block = Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0);
+        let (store, replaced) = (&self.store, &mut self.kinds.replaced_feet);
+        store.for_each_in(&block, false, |id| {
+            let Some(e) = store.get(id) else { return };
+            let p = e.pos();
+            if BlockPos::containing(p.x, p.y, p.z) != pos
+                || !(e.kind() == ids::PLAYER || is_mob_kind(e.kind()))
+            {
+                return;
+            }
+            // Of several changes the entity still sees the block before the first one.
+            let seen = replaced.entry(id).or_insert((pos, old));
+            if seen.0 != pos {
+                *seen = (pos, old);
+            }
+        });
+    }
+
+    /// The block at `pos` the entity `id` stands in as it still sees it
+    /// ([`Self::note_replaced_feet`]); `None` when it sees the present one.
+    #[inline]
+    pub(crate) fn replaced_feet(&self, id: EntityId, pos: BlockPos) -> Option<BlockState> {
+        if self.kinds.replaced_feet.is_empty() {
+            return None;
+        }
+        let &(at, old) = self.kinds.replaced_feet.get(&id)?;
+        (at == pos).then_some(old)
+    }
+
+    /// `Entity.baseTick`: the entity `id` looks at the block at its feet again.
+    #[inline]
+    pub(crate) fn forget_replaced_feet(&mut self, id: EntityId) {
+        if !self.kinds.replaced_feet.is_empty() {
+            self.kinds.replaced_feet.remove(&id);
         }
     }
 

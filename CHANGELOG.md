@@ -116,6 +116,8 @@ version shows its section.
 - **Java plugins find their files when the server is started from another folder with `--dir`.** The
   server now works in its own folder, so relative paths of plugins lead there. If plugins left files
   in the folder the server was started from before, the console names them.
+- **Breaking a ladder or vine someone hangs on pushes them no earlier than in Vanilla.** Players and
+  mobs count as climbing until their next tick, so a mob beside them did not move the same way.
 
 ### Worlds and chunks for plugins
 
