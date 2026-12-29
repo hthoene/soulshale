@@ -133,7 +133,7 @@ impl FeatureType for TreeFeature {
             root_placer,
             minimum_size,
             decorators,
-            ignore_vines: bool_or(json, "ignore_vines", false),
+            ignore_vines: bool_or(json, "ignore_vines", false).unwrap_or(false),
             below_trunk_provider,
             blocks: TreeBlocks::new(parser),
         })))

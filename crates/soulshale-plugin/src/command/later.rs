@@ -22,12 +22,33 @@ impl To {
             To::Player(player) => return raw::players::send_message(player, text),
             To::Answer(answer) => answer,
         };
-        let line = text.plain_text();
+        let line = line(text);
         if answer == 0 || raw::commands::answer(answer, &format!("{line}\n")).is_err() {
             raw::log(log_level::INFO, &line);
         }
         Ok(())
     }
+}
+
+/// Where [`crate::translations::plain`] cuts its result.
+const CUT: usize = 32 * 1024;
+
+/// A text as the console, RCON and the control socket show it: translated as
+/// [`crate::translations::plain`] does. The text's own words alone where the server cannot
+/// translate (an older one, or before it runs), where it shows the JSON because it cannot read
+/// it, and where its cut would leave less than they are.
+fn line(text: &Text) -> String {
+    let words = text.plain_text();
+    if !text.is_json() {
+        return words;
+    }
+    let Ok(shown) = raw::translations::plain(text) else {
+        return words;
+    };
+    // The cut is at a character's start, up to three bytes earlier.
+    let cut = shown.len() + 3 >= CUT && words.len() > shown.len();
+    let unread = !words.is_empty() && text.as_str().starts_with(&shown);
+    if cut || unread { words } else { shown }
 }
 
 /// Answers the sender of a command after its handler returned
@@ -57,7 +78,8 @@ impl LaterReply {
     /// Sends a text to the sender from any thread, as often as you like. It goes where
     /// [`Invocation::reply`](crate::Invocation::reply) sends it: a player gets it, an RCON client
     /// in the command's answer, a program as a message (`late` after its `Done`), for the others the
-    /// console logs it. For a player who has left it does nothing.
+    /// console logs it, with translated parts in English. For a player who has left it does
+    /// nothing.
     ///
     /// Once the answer to an RCON client went out (after 5 seconds), that is no error either: the
     /// console logs the text. Only when the same connection runs its next command by then, the

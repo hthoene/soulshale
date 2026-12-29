@@ -62,6 +62,8 @@ version shows its section.
   repeating pattern, remove and restore chosen chunks in the background, repair light, look up profiles
   without waiting and stop players from being pushed.
 - WebAssembly plugins need the layer 0.1.7 for this. It comes with this version.
+- Command answers with translated text now reach the console, RCON and the control socket complete, for
+  example `Steve has 100 coins.` instead of `Steve100`. Rebuild your plugin with SDK 2.3.0 to get this.
 
 The complete list follows.
 
@@ -135,6 +137,14 @@ The complete list follows.
   temple could stand at another height. Now the world stores what is already placed, as in Vanilla, and
   the server reads it again. This also holds for half-finished structures of worlds from Vanilla.
   Structures that are already there stay as they are.
+- **The data pack Terralith 3.0.0 for Minecraft 26.4 loads.** Before, a data pack for world generation
+  did not load when it named a block property that the block does not have. Now the server ignores the
+  property, as in Vanilla.
+- **Underground buildings of Terralith stand only in caves, as in Vanilla.** Before, too many of them
+  were built, also inside solid rock. Only newly generated chunks change.
+- **World generation packs are read as strictly as in Vanilla.** A whole number written as `2.0` counts
+  as `2`. Before, the server refused it or silently took the default. An optional value of the wrong
+  type is now reported as an error, as in Vanilla, instead of being replaced by the default.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
 - **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and
@@ -163,6 +173,8 @@ The complete list follows.
   effect never happened. `random_chance_with_enchanted_bonus` works in enchantments, too.
 - **A server that stops during a reload of a broken data pack starts again.** `level.dat` got the new
   selection of packs when the reload began. Now it gets it once the packs are loaded.
+- **On a development build, `/soulshale update` says which one you run.** Before, it named only the beta
+  the build is based on, as if there were no development builds.
 
 ### Performance
 

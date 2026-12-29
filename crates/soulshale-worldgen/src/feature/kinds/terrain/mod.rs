@@ -85,27 +85,13 @@ pub(crate) fn parse_fluid_state(json: &Value) -> Result<FluidState, Error> {
         return Ok(FluidState::EMPTY);
     }
     let property = |key: &str| properties.and_then(|p| p.get(key)).and_then(Value::as_str);
-    let falling = match property("falling") {
-        None | Some("false") => false,
-        Some("true") => true,
-        Some(other) => return Err(Error::new(format!("{name}: invalid falling={other}"))),
-    };
-    // 26.4: `level` (1..=8) and `source`; the default state is a source of level 8. The
-    // pre-26.4 `falling` flag of a source has no state of its own any more.
-    let _ = falling;
-    let source = match property("source") {
-        None | Some("true") => true,
-        Some("false") => false,
-        Some(other) => return Err(Error::new(format!("{name}: invalid source={other}"))),
-    };
-    let amount = match property("level") {
-        None => 8,
-        Some(level) => level
-            .parse::<u8>()
-            .ok()
-            .filter(|l| (1..=8).contains(l))
-            .ok_or_else(|| Error::new(format!("{name}: invalid level={level}")))?,
-    };
+    // `level` (1..=8) and `source`; the default state is a source of level 8. As in Vanilla, a
+    // value the property does not take leaves the default.
+    let source = property("source") != Some("false");
+    let amount = property("level")
+        .and_then(|level| level.parse::<u8>().ok())
+        .filter(|level| (1..=8).contains(level))
+        .unwrap_or(8);
     FLUID_STATES
         .iter()
         .position(|f| f.fluid == fluid && f.source == source && f.amount == amount)
@@ -426,6 +412,12 @@ mod tests {
         let water =
             parse_fluid_state(&serde_json::json!({"Name": "minecraft:water"})).expect("water");
         assert!(is_still_water(water) && !water.info().falling);
+        let defaults = parse_fluid_state(&serde_json::json!({
+            "id": "minecraft:water",
+            "properties": {"level": "9", "source": "yes", "axis": "y"}
+        }))
+        .expect("defaults");
+        assert_eq!(defaults, water);
     }
 
     #[test]

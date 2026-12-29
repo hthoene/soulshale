@@ -112,17 +112,22 @@ pub mod structure;
 pub mod template_piece;
 
 use soulshale_data::names;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rustc_hash::FxHashMap;
 use serde_json::Value;
+use soulshale_base::BlockPos;
 use soulshale_chunk::BiomeId;
 use soulshale_datapack::LoadedPacks;
 
 use crate::Error;
 use crate::biome::BiomeRegistry;
 use crate::blocks::BlockSet;
+use crate::density::{
+    DensityCompiler, DensityFunction, DensityParser, FnId, Program, SamplerContext,
+};
 use crate::feature::ParsedFeatures;
+use crate::generator::TerrainGenerator;
 use crate::template::TemplateRef;
 use crate::template::{ProcessorList, StructureTemplate, TemplateLoader};
 use soulshale_data::registry::{HolderSetRef, qualify};
@@ -148,6 +153,10 @@ pub struct StructureId(pub u32);
 /// Index of a [`StructureSet`] in the [`StructureRegistry`] (registry order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct StructureSetId(pub u32);
+
+/// Index of a density function a corner constraint of a pool element reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CornerDensityId(u32);
 
 /// The height range of a level or chunk (`LevelHeightAccessor`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -294,6 +303,8 @@ pub struct ParsedStructures {
     registry_sets: usize,
     /// Per decoration step: the structures of that step in registry order.
     by_step: Vec<Vec<StructureId>>,
+    /// The density functions of the corner constraints, by [`CornerDensityId`].
+    corner_densities: Vec<DensityFunction>,
 }
 
 /// The structures a dimension generates (`ChunkGeneratorStructureState`): those of the data packs
@@ -305,6 +316,9 @@ pub struct StructureRegistry {
     sets: Vec<StructureSet>,
     /// `possibleStructureSets()`.
     possible_sets: Vec<StructureSetId>,
+    /// The corner constraints' density functions for this world's seed, compiled when the first
+    /// constraint is tested: Vanilla's data has none.
+    corner_program: OnceLock<(Program, Vec<FnId>)>,
 }
 
 impl ParsedStructures {
@@ -364,6 +378,7 @@ impl ParsedStructures {
                 .registry(STRUCTURE_SET_REGISTRY)
                 .map_or(0, |r| r.entries().len()),
             by_step,
+            corner_densities: parser.corner_densities,
         })
     }
 }
@@ -396,7 +411,31 @@ impl StructureRegistry {
             parsed,
             sets,
             possible_sets,
+            corner_program: OnceLock::new(),
         }
+    }
+
+    /// The value of a corner constraint's density function at `pos` in the world of `generator`,
+    /// which these structures belong to (`randomState.getSampler(function).sampleValue(...)`).
+    pub fn corner_density(
+        &self,
+        generator: &TerrainGenerator,
+        ctx: &mut SamplerContext,
+        id: CornerDensityId,
+        pos: BlockPos,
+    ) -> f32 {
+        let (program, functions) = self.corner_program.get_or_init(|| {
+            let mut compiler = DensityCompiler::new(generator.random_state())
+                .replacing(&generator.settings().replaced);
+            let functions = self
+                .parsed
+                .corner_densities
+                .iter()
+                .map(|function| compiler.compile(function))
+                .collect();
+            (compiler.finish(), functions)
+        });
+        program.sample_value(ctx, functions[id.0 as usize], pos.x, pos.y, pos.z)
     }
 
     /// A structure by id.
@@ -494,6 +533,8 @@ pub struct StructureParser<'a> {
     /// Parsed sets by index (`None` while a set is being parsed).
     sets: Vec<Option<StructureSet>>,
     set_ids: FxHashMap<String, StructureSetId>,
+    densities: DensityParser<'a>,
+    corner_densities: Vec<DensityFunction>,
 }
 
 impl<'a> StructureParser<'a> {
@@ -523,6 +564,8 @@ impl<'a> StructureParser<'a> {
             structure_ids: FxHashMap::default(),
             sets,
             set_ids,
+            densities: DensityParser::new(packs),
+            corner_densities: Vec::new(),
         }
     }
 
@@ -535,6 +578,16 @@ impl<'a> StructureParser<'a> {
     ) -> Self {
         self.templates = TemplateLoader::with_manager(Arc::clone(templates));
         self
+    }
+
+    /// Makes the ids of all structures known, as if they had been parsed.
+    #[cfg(test)]
+    pub(crate) fn know_structures(&mut self) {
+        let registry = self.packs.registry(STRUCTURE_REGISTRY).unwrap();
+        for (index, entry) in registry.entries().iter().enumerate() {
+            self.structure_ids
+                .insert(entry.id.clone(), StructureId(u32::try_from(index).unwrap()));
+        }
     }
 
     /// The data packs.
@@ -573,6 +626,21 @@ impl<'a> StructureParser<'a> {
     /// A `Holder<StructureProcessorList>`: a registry id or an inline list.
     pub fn processor_list(&mut self, json: &Value) -> Result<Arc<ProcessorList>, Error> {
         self.templates.processor_list(self.packs, json)
+    }
+
+    /// The density function `id` (a registry entry) of a corner constraint.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
+    pub(crate) fn corner_density(&mut self, id: &str) -> Result<CornerDensityId, Error> {
+        let function = self.densities.reference(id)?;
+        let known = self.corner_densities.iter().position(|f| *f == function);
+        let index = known.unwrap_or_else(|| {
+            self.corner_densities.push(function);
+            self.corner_densities.len() - 1
+        });
+        Ok(CornerDensityId(index as u32))
     }
 
     /// A block tag (`#` optional) resolved to a set.

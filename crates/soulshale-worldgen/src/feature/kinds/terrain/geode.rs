@@ -14,7 +14,7 @@ use crate::blocks::parse_block_state;
 use crate::carver::providers::IntProvider;
 use crate::feature::{
     BlockStateProvider, FeatureContext, FeatureParser, FeatureType, bool_or, field, int_field,
-    int_or,
+    int_or, object,
 };
 use crate::noise::{Noise, NormalNoise, Normalization};
 use crate::random::AnyRandom;
@@ -164,15 +164,15 @@ impl FeatureType for GeodeFeature {
             cannot_replace: parser.block_set(field(blocks_json, "cannot_replace")?)?,
             invalid_blocks: parser.block_set(field(blocks_json, "invalid_blocks")?)?,
         };
-        let layers_json = field(json, "layers")?;
+        let layers_json = object(field(json, "layers")?)?;
         let layers = LayerSettings {
             filling: double_in(layers_json, "filling", 1.7, 0.01, 50.0)?,
             inner_layer: double_in(layers_json, "inner_layer", 2.2, 0.01, 50.0)?,
             middle_layer: double_in(layers_json, "middle_layer", 3.2, 0.01, 50.0)?,
             outer_layer: double_in(layers_json, "outer_layer", 4.2, 0.01, 50.0)?,
         };
-        let crack_json = field(json, "crack")?;
-        let crack_point_offset = int_or(crack_json, "crack_point_offset", 2);
+        let crack_json = object(field(json, "crack")?)?;
+        let crack_point_offset = int_or(crack_json, "crack_point_offset", 2)?;
         if !(0..=10).contains(&crack_point_offset) {
             return Err(Error::new("crack_point_offset outside of [0, 10]"));
         }
@@ -203,12 +203,12 @@ impl FeatureType for GeodeFeature {
                 json,
                 "placements_require_layer0_alternate",
                 true,
-            ),
+            )?,
             outer_wall_distance: int_provider_or(json, "outer_wall_distance", (4, 5), 1, 20)?,
             distribution_points: int_provider_or(json, "distribution_points", (3, 4), 1, 20)?,
             point_offset: int_provider_or(json, "point_offset", (1, 2), 0, 10)?,
-            min_gen_offset: int_or(json, "min_gen_offset", -16),
-            max_gen_offset: int_or(json, "max_gen_offset", 16),
+            min_gen_offset: int_or(json, "min_gen_offset", -16)?,
+            max_gen_offset: int_or(json, "max_gen_offset", 16)?,
             noise_multiplier: double_in(json, "noise_multiplier", 0.05, 0.0, 1.0)?,
             invalid_blocks_threshold: int_field(json, "invalid_blocks_threshold")?,
         })

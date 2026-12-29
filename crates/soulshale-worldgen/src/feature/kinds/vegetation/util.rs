@@ -9,6 +9,7 @@ use soulshale_base::{BlockPos, Direction};
 use soulshale_data::fluid::FluidState;
 
 use crate::Error;
+use crate::anchor::codec_int;
 
 /// `Direction.Plane.HORIZONTAL` in Vanilla's order.
 pub(crate) const HORIZONTAL: [Direction; 4] = [
@@ -51,9 +52,7 @@ pub(crate) fn parse_direction(json: &Value) -> Result<Direction, Error> {
 /// `BlockPos.CODEC`: `[x, y, z]`.
 pub(crate) fn parse_block_pos(json: &Value) -> Result<BlockPos, Error> {
     let coordinate = |v: &Value| {
-        v.as_i64()
-            .and_then(|v| i32::try_from(v).ok())
-            .ok_or_else(|| Error::new(format!("invalid block position {json}")))
+        codec_int(v).ok_or_else(|| Error::new(format!("invalid block position {json}")))
     };
     match json.as_array().map(Vec::as_slice) {
         Some([x, y, z]) => Ok(BlockPos::new(

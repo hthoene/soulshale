@@ -17,7 +17,7 @@ use crate::Error;
 use crate::blocks::BlockSet;
 use crate::feature::kinds::vegetation::util::{parse_block_pos, shuffle};
 use crate::feature::region::WorldGenRegion;
-use crate::feature::{FeatureContext, FeatureParser, FeatureType, bool_or, field, int_or};
+use crate::feature::{FeatureContext, FeatureParser, FeatureType, bool_or, field, int_or, object};
 
 /// `EndSpikeFeature.NUMBER_OF_SPIKES`.
 const NUMBER_OF_SPIKES: usize = 10;
@@ -35,14 +35,15 @@ pub struct EndSpike {
 }
 
 impl EndSpike {
-    fn parse(json: &Value) -> Self {
-        Self {
-            center_x: int_or(json, "centerX", 0),
-            center_z: int_or(json, "centerZ", 0),
-            radius: int_or(json, "radius", 0),
-            height: int_or(json, "height", 0),
-            guarded: bool_or(json, "guarded", false),
-        }
+    fn parse(json: &Value) -> Result<Self, Error> {
+        let json = object(json)?;
+        Ok(Self {
+            center_x: int_or(json, "centerX", 0)?,
+            center_z: int_or(json, "centerZ", 0)?,
+            radius: int_or(json, "radius", 0)?,
+            height: int_or(json, "height", 0)?,
+            guarded: bool_or(json, "guarded", false)?,
+        })
     }
 
     /// `isCenterWithinChunk(chunkOrigin)`.
@@ -106,14 +107,14 @@ impl FeatureType for EndSpikeFeature {
             .ok_or_else(|| Error::new("spikes is not a list"))?
             .iter()
             .map(EndSpike::parse)
-            .collect();
+            .collect::<Result<_, _>>()?;
         let crystal_beam_target = json
             .get("crystal_beam_target")
             .map(parse_block_pos)
             .transpose()?;
         Ok(Self {
             spikes,
-            crystal_invulnerable: bool_or(json, "crystal_invulnerable", false),
+            crystal_invulnerable: bool_or(json, "crystal_invulnerable", false)?,
             crystal_beam_target,
             soul_fire_base: parser
                 .block_tag(soulshale_data::tags::block::SOUL_FIRE_BASE_BLOCKS.name()),

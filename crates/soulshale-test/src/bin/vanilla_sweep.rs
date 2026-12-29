@@ -2,7 +2,7 @@
 //! chunk generator with the same areas generated in-process by Vanilla's code
 //! (`tools/extractor/.../golden/WorldSweep.java`, which documents the file format).
 //!
-//! Ignored by default; `cargo xtask worldgen sweep` records the Vanilla areas and runs it with
+//! `cargo xtask worldgen sweep` records the Vanilla areas and runs this program with
 //! `SOULSHALE_SWEEP_DIR=<dir with *.bin.gz>` and `SOULSHALE_SWEEP_REPORT=<markdown file>`.
 //! `SOULSHALE_SWEEP_VERBOSE=<n>` prints the first n differing blocks of each area,
 //! `SOULSHALE_SWEEP_LINES=<n>` lists n other differences per area (default 25) and
@@ -23,6 +23,13 @@
 //! differs only because of a 1-ulp difference (it matches Vanilla once one ulp-sensitive result
 //! near the differences is shifted by 1 ulp, see `soulshale_base::jmath`) is
 //! listed as a known limit and does not fail.
+#![forbid(unsafe_code)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test harness: a broken area file must stop the comparison loudly"
+)]
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -30,12 +37,14 @@
     reason = "test data: golden counts, indices and hashes fit the target types"
 )]
 
+#[path = "../../../soulshale-worldgen/tests/common/mod.rs"]
 mod common;
 
 use soulshale_base::jcast;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -46,8 +55,12 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::HeightmapKind;
 use soulshale_chunk::slots::{self, ChunkGenerator, ChunkStatus, Neighbours, WorldInfo};
 use soulshale_data::block::BlockState;
+use soulshale_game::mob::GeneratedMobs;
+use soulshale_game::survival::Difficulty;
 use soulshale_nbt::{Budget, Compound, Tag};
 use soulshale_storage::Compression;
+use soulshale_test::game_world::GameWorld;
+use soulshale_test::scenario::Scenario;
 use soulshale_worldgen::feature::region::block_entity_type;
 use soulshale_worldgen::parts::SharedParts;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
@@ -275,8 +288,10 @@ fn generator(kind: &str, seed: i64, dir: PathBuf) -> Generators {
         // or a world pack's dimension, as the server builds it.
         let generator: Value = match pack_generator {
             Some(generator) => generator.clone(),
-            None => serde_json::from_str(include_str!("data/inline_dimension.json"))
-                .expect("inline dimension"),
+            None => serde_json::from_str(include_str!(
+                "../../../soulshale-worldgen/tests/data/inline_dimension.json"
+            ))
+            .expect("inline dimension"),
         };
         let settings = NoiseGeneratorSettings::from_holder(packs, &generator["settings"])
             .expect("inline noise settings");
@@ -316,8 +331,29 @@ fn generator(kind: &str, seed: i64, dir: PathBuf) -> Generators {
         let _ = terrain.features().env.java_math.set(oracle);
     }
     let generator = VanillaChunkGenerator::new(terrain, world.clone());
+    generator
+        .shared()
+        .set_structure_mobs(structure_mobs(dimension));
     let terrain = generator.generator();
     (Arc::new(generator), Some(terrain), world, names)
+}
+
+/// The server's start values of the mobs structures place: they draw from the random of the
+/// chunk's features, so they move what comes after them. In a new world like the recorder's
+/// (easy, no time passed).
+fn structure_mobs(dimension: &str) -> Arc<GeneratedMobs> {
+    let scenario = Scenario::parse(
+        "vanilla_sweep",
+        r#"{"region": [[0, -61, 0], [15, -55, 15]], "ticks": 1}"#,
+    )
+    .expect("scenario");
+    let mut world = GameWorld::new(&scenario.world).expect("game world");
+    let level = world.level();
+    level.settings.difficulty = Difficulty::Easy;
+    level.settings.overworld_clock_time = 0;
+    level.settings.moon_brightness = 1.0;
+    level.set_game_time(0);
+    GeneratedMobs::new(level, dimension)
 }
 
 /// Java's `Math.sin/cos` for the ulp-sensitive cases (#300), if a Java runtime is at hand.
@@ -1094,11 +1130,10 @@ fn report_area(report: &mut String, label: &str, known: &str, area: &Area) {
     );
 }
 
-#[test]
-#[ignore = "needs Vanilla sweep files (cargo xtask worldgen sweep)"]
-fn sweep_matches_vanilla() {
+fn main() -> ExitCode {
     let Some(dir) = env("SOULSHALE_SWEEP_DIR").map(PathBuf::from) else {
-        return;
+        eprintln!("SOULSHALE_SWEEP_DIR is not set (start it with cargo xtask worldgen sweep)");
+        return ExitCode::FAILURE;
     };
     let verbose: usize = env("SOULSHALE_SWEEP_VERBOSE").map_or(0, |n| n.parse().unwrap_or(0));
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -1230,5 +1265,10 @@ fn sweep_matches_vanilla() {
     if let Some(path) = env("SOULSHALE_SWEEP_REPORT") {
         std::fs::write(&path, &summary).expect("write report");
     }
-    assert_eq!(failed, 0, "{failed} areas differ from Vanilla");
+    if failed > 0 {
+        eprintln!("{failed} areas differ from Vanilla");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }

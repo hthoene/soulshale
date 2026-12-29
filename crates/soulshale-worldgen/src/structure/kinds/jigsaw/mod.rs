@@ -4,20 +4,22 @@
 //!
 //! - [`pools`]: `StructureTemplatePool` and the pool aliases;
 //! - [`element`]: the pool elements and their jigsaw blocks;
+//! - [`corner`]: the corner constraints of the pool elements;
 //! - [`placement`]: `JigsawPlacement.addPieces` and its `Placer`;
 //! - the pieces are [`crate::structure::pool::PoolElementStructurePiece`]s.
 
+pub mod corner;
 pub mod element;
 pub mod placement;
 pub mod pools;
 
 use serde_json::Value;
 use soulshale_base::BlockPos;
-use soulshale_base::jcast;
 use soulshale_chunk::HeightmapKind;
 
 use self::pools::{PoolAliasBinding, PoolAliasLookup, PoolId, PoolsBuilder, Symbol, TemplatePools};
 use crate::Error;
+use crate::anchor::codec_int;
 use crate::carver::providers::HeightProvider;
 use crate::feature::field;
 use crate::structure::{
@@ -46,9 +48,7 @@ impl MaxDistance {
     /// Parses `MaxDistance.CODEC`: `{horizontal, vertical?}` or a number for both.
     fn parse(json: &Value) -> Result<Self, Error> {
         let int = |value: &Value, min: i32, max: i32, what: &str| -> Result<i32, Error> {
-            value
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
+            codec_int(value)
                 .filter(|v| (min..=max).contains(v))
                 .ok_or_else(|| Error::new(format!("{what} {value} outside [{min}, {max}]")))
         };
@@ -82,12 +82,7 @@ impl DimensionPadding {
     /// Parses `DimensionPadding.CODEC`: a non-negative number or `{bottom?, top?}` (lenient:
     /// invalid values fall back to 0).
     fn parse(json: &Value) -> Result<Self, Error> {
-        let non_negative = |value: &Value| {
-            value
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
-                .filter(|v| *v >= 0)
-        };
+        let non_negative = |value: &Value| codec_int(value).filter(|v| *v >= 0);
         if json.is_object() {
             let lenient = |name: &str| json.get(name).and_then(non_negative).unwrap_or(0);
             return Ok(Self {
@@ -152,12 +147,9 @@ impl StructureType for JigsawStructure {
                     })?)),
             ),
         };
-        let max_depth = jcast::l2i(
-            field(json, "size")?
-                .as_i64()
-                .filter(|size| (0..=20).contains(size))
-                .ok_or_else(|| Error::new("size outside [0, 20]"))?,
-        );
+        let max_depth = codec_int(field(json, "size")?)
+            .filter(|size| (0..=20).contains(size))
+            .ok_or_else(|| Error::new("size outside [0, 20]"))?;
         let start_height = HeightProvider::from_json(field(json, "start_height")?)?;
         let use_expansion_hack = field(json, "use_expansion_hack")?
             .as_bool()

@@ -91,7 +91,8 @@ only stops the automatic check, the command asks when you run it.
 
 The answers:
 
-- `Version <version> is the newest for Minecraft <mc>.`: nothing to do.
+- `Version <version> is the newest for Minecraft <mc>.`: nothing to do. A development build
+  is named with its tag, for example `development build dev-20261221-1204 (0.1.0-beta.37)`.
 - `Version <new> is downloaded and verified.` (hover shows the path), then the countdown with whether the
   players stay connected. It names the plugin layers that follow: at its first start the new
   version updates an installed Open Bukkit Layer (and WebAssembly plugin layer) to the

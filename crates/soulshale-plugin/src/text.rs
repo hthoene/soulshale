@@ -74,8 +74,9 @@ impl Text {
         self.json
     }
 
-    /// The words without formatting, for the console and logs: a JSON component's `text`
-    /// values joined (translated and other components contribute nothing).
+    /// The words without formatting, read without the server: a JSON component's `text` values
+    /// joined (keys, fallbacks and patterns of translated components contribute nothing). What
+    /// the console shows is [`crate::translations::plain`].
     pub(crate) fn plain_text(&self) -> String {
         if !self.json {
             return self.text.clone();
@@ -270,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn console_shows_the_words_only() {
+    fn the_words_come_without_formatting() {
         assert_eq!(
             Text::mini("<gold>Hi <b>\"x\"</b></gold>!").plain_text(),
             "Hi \"x\"!"

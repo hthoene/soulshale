@@ -57,7 +57,7 @@ pub struct BiomeData {
 impl BiomeData {
     /// Parses a biome entry (`Biome.DIRECT_CODEC`: the climate settings are inlined at the top
     /// level, `carvers` is a carver holder set).
-    fn from_json(
+    pub(crate) fn from_json(
         name: &str,
         id: BiomeId,
         json: &Value,

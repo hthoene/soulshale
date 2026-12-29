@@ -927,8 +927,10 @@ impl Invocation<'_> {
     }
 
     /// Sends a text to the sender: a player gets it, an RCON client in the command's answer, a
-    /// program as a message, for the others the console logs it. An answer that comes after the
-    /// handler returned goes through [`Invocation::later`].
+    /// program as a message, for the others the console logs it. Except for players, translated
+    /// parts are in English, as [`translations::plain`](crate::translations::plain) gives them;
+    /// of a text beyond its limits, only the words written in it may be shown. An answer that
+    /// comes after the handler returned goes through [`Invocation::later`].
     pub fn reply(&self, text: &Text) -> Result<()> {
         self.reply_to().send(text)
     }

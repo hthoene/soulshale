@@ -665,9 +665,29 @@ impl StructureTransform for SpongeHook {
     }
 }
 
-/// A data pack whose structure `test:ore` is one piece, an ore feature of sponge, in every chunk.
-fn ore_structure_pack() -> soulshale_datapack::LoadedPacks {
-    let dir = std::env::temp_dir().join(format!("ss-ore-structure-{}", std::process::id()));
+/// A data pack whose structure `test:ore` is one piece, an ore feature of sponge, in every chunk;
+/// with `corner_constraint` only where that holds.
+fn ore_structure_pack(
+    corner_constraint: Option<&serde_json::Value>,
+) -> soulshale_datapack::LoadedPacks {
+    let dir = std::env::temp_dir().join(format!(
+        "ss-ore-structure-{}-{}",
+        corner_constraint.is_some(),
+        std::process::id()
+    ));
+    let mut element = json!({
+        "element_type": "minecraft:feature_pool_element", "projection": "rigid",
+        "feature": {"placement": [], "feature": {
+            "type": "minecraft:ore", "size": 33, "discard_chance_on_air_exposure": 0.0,
+            "targets": [{
+                "target": {"predicate_type": "minecraft:always_true"},
+                "state": "minecraft:sponge"
+            }]
+        }}
+    });
+    if let Some(constraint) = corner_constraint {
+        element["corner_constraint"] = constraint.clone();
+    }
     for (path, json) in [
         (
             "structure_set",
@@ -691,16 +711,7 @@ fn ore_structure_pack() -> soulshale_datapack::LoadedPacks {
             "template_pool",
             json!({
                 "fallback": "minecraft:empty",
-                "elements": [{"weight": 1, "element": {
-                    "element_type": "minecraft:feature_pool_element", "projection": "rigid",
-                    "feature": {"placement": [], "feature": {
-                        "type": "minecraft:ore", "size": 33, "discard_chance_on_air_exposure": 0.0,
-                        "targets": [{
-                            "target": {"predicate_type": "minecraft:always_true"},
-                            "state": "minecraft:sponge"
-                        }]
-                    }}
-                }}]
+                "elements": [{"weight": 1, "element": element}]
             }),
         ),
     ] {
@@ -718,7 +729,7 @@ fn ore_structure_pack() -> soulshale_datapack::LoadedPacks {
 /// neighbour chunks, which only such writes reach.
 #[test]
 fn structure_transformers_see_ores_of_pieces() {
-    let generator = generator_of(&ore_structure_pack(), "minecraft:overworld", 42);
+    let generator = generator_of(&ore_structure_pack(None), "minecraft:overworld", 42);
     let sponge = ids::SPONGE.default_state();
     for finished in [false, true] {
         let run = |structures: bool, hook: Option<&dyn StructureHook>| {
@@ -763,4 +774,44 @@ fn structure_transformers_see_ores_of_pieces() {
         }
         assert!(ores[0] > 0 && ores[1] > 0, "ores placed: {ores:?}");
     }
+}
+
+/// A pool element with a `corner_constraint` starts only where the density at the corners of its
+/// box is in the range: here in caves, so where the noise step leaves the block empty.
+#[test]
+fn corner_constraints_keep_structures_out_of_solid_ground() {
+    let constraint = json!([{
+        "density_function": "minecraft:overworld/final_density",
+        "acceptable_density": {"min_inclusive": -64, "max_inclusive": 0},
+        "corners": "bottom", "required_corners": 4
+    }]);
+    let generator = generator_of(
+        &ore_structure_pack(Some(&constraint)),
+        "minecraft:overworld",
+        42,
+    );
+    let id = generator
+        .structures()
+        .structure_id("test:ore")
+        .expect("structure");
+    let mut world = World::new(&generator);
+    world.ensure_starts(ChunkPos::new(0, 0), 10);
+    let level = soulshale_worldgen::structure::LevelHeight {
+        min_y: -64,
+        height: 384,
+    };
+    let (mut started, mut refused) = (0, 0);
+    for (pos, chunk) in &world.starts {
+        let column = generator.base_column(pos.min_block_x(), pos.min_block_z(), level);
+        // The piece's box is the one block below the start height of 20.
+        let solid = column.block(19) == ids::STONE.default_state();
+        if let Some(start) = chunk.start_for_structure(id) {
+            assert_eq!(start.pieces()[0].bounding_box().min_y(), 19);
+            started += 1;
+        } else {
+            assert!(solid, "no start in the cave of {pos:?}");
+            refused += 1;
+        }
+    }
+    assert!(started > 0 && refused > started, "{started} / {refused}");
 }
