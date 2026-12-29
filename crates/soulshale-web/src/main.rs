@@ -16,7 +16,7 @@ mod defaults;
 mod events;
 mod settings;
 
-use std::io::{BufRead as _, Write as _};
+use std::io::Write as _;
 use std::process::ExitCode;
 
 use log::{LevelFilter, Log, Metadata, Record};
@@ -147,8 +147,7 @@ fn main() -> ExitCode {
     let handle = server.handle();
     let console =
         soulshale_platform::thread::named("Server console handler".to_owned()).spawn(move || {
-            for line in std::io::stdin().lock().lines() {
-                let Ok(line) = line else { break };
+            for line in soulshale_platform::console::lines(std::io::stdin().lock()) {
                 if let Some(request) = line.strip_prefix(COMPLETE) {
                     complete(&handle, request);
                     continue;

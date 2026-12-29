@@ -120,6 +120,10 @@ version shows its section.
 - **Java plugins find their files when the server is started from another folder with `--dir`.** The
   server now works in its own folder, so relative paths of plugins lead there. If plugins left files
   in the folder the server was started from before, the console names them.
+- **The console goes on after a line it cannot read.** A line with invalid characters (not UTF-8) ended
+  the console of the server and of the proxy without a message, and all later commands were lost. Now
+  the log warns and only that line is ignored. The proxy also runs commands that arrive together at
+  once; before, the second one waited for the next input.
 
 ### Worlds and chunks for plugins
 
