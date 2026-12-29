@@ -15,9 +15,11 @@ use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Compound, List, Tag};
 
+use super::corner::CornerConstraint;
 use super::pools::{PoolId, PoolsBuilder, Symbol};
 use crate::Error;
 use crate::feature::{FeatureContext, PlacedFeatureId, field, place_placed};
+use crate::generator::TerrainGenerator;
 use crate::structure::StructureParser;
 use crate::structure::piece::PieceContext;
 use crate::structure::pool::Projection;
@@ -146,6 +148,7 @@ impl PoolElement {
                     feature: id,
                     saved_feature,
                     projection: projection()?,
+                    corner_constraint: CornerConstraint::parse_of(json, parser)?,
                     jigsaw: Jigsaw {
                         pos: BlockPos::ZERO,
                         front: Direction::Down,
@@ -177,6 +180,7 @@ impl PoolElement {
                 Self::List(ListPoolElement {
                     elements,
                     projection,
+                    corner_constraint: CornerConstraint::parse_of(json, parser)?,
                 })
             }
             other => return Err(Error::new(format!("unknown pool element type {other}"))),
@@ -199,7 +203,10 @@ impl PoolElement {
     /// `StructurePoolElement.CODEC` encoded to NBT (the `pool_element` of a
     /// `PoolElementStructurePiece`'s saved data).
     pub fn save_data(&self) -> Compound {
-        let element = Compound::new().with("element_type", self.element_type());
+        let mut element = Compound::new().with("element_type", self.element_type());
+        if let Some(constraint) = self.corner_constraint() {
+            element.insert("corner_constraint", constraint.save_data());
+        }
         match self {
             Self::Single(single) => {
                 let mut element = element
@@ -237,6 +244,22 @@ impl PoolElement {
             Self::Feature(feature) => feature.projection,
             Self::Empty => Projection::TerrainMatching,
         }
+    }
+
+    /// `getCornerConstraint()`.
+    pub fn corner_constraint(&self) -> Option<&CornerConstraint> {
+        match self {
+            Self::Single(single) => single.corner_constraint.as_ref(),
+            Self::List(list) => list.corner_constraint.as_ref(),
+            Self::Feature(feature) => feature.corner_constraint.as_ref(),
+            Self::Empty => None,
+        }
+    }
+
+    /// Whether the corner constraint, if any, holds for a piece with the box `bb`.
+    pub fn may_stand_in(&self, bb: &BoundingBox, generator: &TerrainGenerator) -> bool {
+        self.corner_constraint()
+            .is_none_or(|constraint| constraint.test(bb, generator))
     }
 
     /// `getGroundLevelDelta()`: 1 for every Vanilla element.
@@ -360,6 +383,8 @@ pub struct SinglePoolElement {
     pub projection: Projection,
     /// `overrideLiquidSettings`.
     pub override_liquid_settings: Option<LiquidSettings>,
+    /// `cornerConstraint`.
+    corner_constraint: Option<CornerConstraint>,
     /// The template's `getSize()`. The template itself comes from `templates` when the element
     /// is placed (`getTemplate(manager)`), so only placed templates take memory.
     size: BlockPos,
@@ -469,6 +494,7 @@ impl SinglePoolElement {
             },
             projection,
             override_liquid_settings,
+            corner_constraint: CornerConstraint::parse_of(json, parser)?,
             size,
             templates: Arc::clone(parser.template_manager()),
             processors,
@@ -558,6 +584,8 @@ fn orientation(state: BlockState) -> Option<(Direction, Direction)> {
 pub struct ListPoolElement {
     pub elements: Vec<PoolElement>,
     pub projection: Projection,
+    /// `cornerConstraint` (those of its elements have no effect).
+    corner_constraint: Option<CornerConstraint>,
 }
 
 /// `FeaturePoolElement`: a placed feature at the piece position.
@@ -567,6 +595,8 @@ pub struct FeaturePoolElement {
     /// The placed feature as saved: its registry id or its inline definition.
     pub saved_feature: Tag,
     pub projection: Projection,
+    /// `cornerConstraint`.
+    corner_constraint: Option<CornerConstraint>,
     /// The one jigsaw it exposes (front down, top south, rollable, no name, pool and target
     /// `minecraft:empty`), at the origin.
     jigsaw: Jigsaw,
