@@ -102,7 +102,7 @@ impl TrunkPlacer {
             "fancy_trunk_placer" => TrunkKind::Fancy,
             "bending_trunk_placer" => TrunkKind::Bending {
                 min_height_for_leaves: {
-                    let value = int_or(json, "min_height_for_leaves", 1);
+                    let value = int_or(json, "min_height_for_leaves", 1)?;
                     if value < 1 {
                         return Err(Error::new("min_height_for_leaves must be positive"));
                     }

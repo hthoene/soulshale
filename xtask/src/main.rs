@@ -331,8 +331,8 @@ pub const USAGE: &str = "usage:
       --seed, default the day number; or the given --world-seed values) and every kind
       (overworld, nether, end, amplified, large_biomes, flat; --kinds picks some), Vanilla's
       code generates the size×size chunks around the origin (default 16) and a far area of half
-      the size in-process (tools/extractor/.../golden/WorldSweep.java), then the ignored test
-      soulshale-worldgen/tests/vanilla_sweep.rs generates them with Soulshale and compares
+      the size in-process (tools/extractor/.../golden/WorldSweep.java), then the program
+      soulshale-test/src/bin/vanilla_sweep.rs generates them with Soulshale and compares
       blocks, biomes, heightmaps, ticks, structure starts and references and block entities.
       Writes target/worldgen-sweep/summary.md (--keep keeps the Vanilla areas in vanilla/).
   cargo xtask worldgen packs [--sets a,b] [--world-seed N] [--size N] [--area X,Z,N]... [--keep]

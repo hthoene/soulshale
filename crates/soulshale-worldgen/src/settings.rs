@@ -10,6 +10,7 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::json::as_bool;
 
 use crate::Error;
+use crate::anchor::codec_int;
 use crate::biome::climate::{Parameter, parameter_bounds};
 use crate::blocks::parse_block_state;
 use crate::density::{DensityFunction, DensityParser, External, ExternalDensity};
@@ -79,9 +80,7 @@ fn field<'v>(json: &'v Value, name: &str) -> Result<&'v Value, Error> {
 }
 
 fn int(json: &Value, name: &str) -> Result<i32, Error> {
-    field(json, name)?
-        .as_i64()
-        .and_then(|v| i32::try_from(v).ok())
+    codec_int(field(json, name)?)
         .ok_or_else(|| Error::new(format!("noise settings: {name} is not an int")))
 }
 
@@ -204,10 +203,10 @@ impl NoiseGeneratorSettings {
             sea_level: int(json, "sea_level")?,
             aquifers,
             legacy_random_source: boolean(json, "legacy_random_source")?,
-            disable_mob_generation: json
-                .get("disable_mob_generation")
-                .and_then(as_bool)
-                .unwrap_or(false),
+            disable_mob_generation: match json.get("disable_mob_generation") {
+                None => false,
+                Some(_) => boolean(json, "disable_mob_generation")?,
+            },
             spawn_target,
             replaced: Vec::new(),
         })

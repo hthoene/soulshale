@@ -197,9 +197,9 @@ impl FeatureType for SpringFeature {
     fn parse(json: &Value, parser: &mut FeatureParser<'_>) -> Result<Self, Error> {
         Ok(Self {
             state: parse_fluid_state(field(json, "state")?)?,
-            requires_block_below: bool_or(json, "requires_block_below", true),
-            rock_count: int_or(json, "rock_count", 4),
-            hole_count: int_or(json, "hole_count", 1),
+            requires_block_below: bool_or(json, "requires_block_below", true)?,
+            rock_count: int_or(json, "rock_count", 4)?,
+            hole_count: int_or(json, "hole_count", 1)?,
             valid_blocks: parser.block_set(field(json, "valid_blocks")?)?,
         })
     }

@@ -9,6 +9,7 @@ use soulshale_base::random::{LegacyRandom, RandomSource};
 use super::providers::{FloatProvider, HeightProvider, WorldGenerationContext, random_between};
 use super::{Cuts, RANGE, Skip, block_x, block_z, probability};
 use crate::Error;
+use crate::anchor::codec_int;
 
 /// `CanyonWorldCarver.Shape`.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,9 +48,7 @@ impl CanyonCarver {
     /// Parses `CanyonWorldCarver.MAP_CODEC`.
     pub fn from_json(json: &Value) -> Result<Self, Error> {
         let shape = get(json, "shape")?;
-        let width_smoothness = get(shape, "width_smoothness")?
-            .as_i64()
-            .and_then(|v| i32::try_from(v).ok())
+        let width_smoothness = codec_int(get(shape, "width_smoothness")?)
             .filter(|&v| v > 0)
             .ok_or_else(|| Error::new("canyon carver: width_smoothness must be a positive int"))?;
         Ok(Self {

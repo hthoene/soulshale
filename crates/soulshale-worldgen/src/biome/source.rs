@@ -23,6 +23,7 @@ use super::climate::{
 };
 use super::preset::Preset;
 use crate::Error;
+use crate::anchor::codec_int;
 use crate::density::{Program, SamplerContext};
 use crate::proto::ProtoChunk;
 use crate::volume::DensityVolume;
@@ -157,13 +158,14 @@ impl BiomeSource {
                 if biomes.is_empty() {
                     return Err(Error::new("checkerboard biome source: no biomes"));
                 }
-                let scale = json.get("scale").map_or(Some(2), Value::as_u64);
+                let scale = json.get("scale").map_or(Some(2), codec_int);
                 let scale = scale
+                    .and_then(|s| u32::try_from(s).ok())
                     .filter(|s| *s <= 62)
                     .ok_or_else(|| Error::new("checkerboard biome source: scale not in 0..=62"))?;
                 Ok(Self::Checkerboard {
                     biomes,
-                    shift: scale as u32 + 2,
+                    shift: scale + 2,
                 })
             }
             other => Err(Error::new(format!("unsupported biome source {other}"))),

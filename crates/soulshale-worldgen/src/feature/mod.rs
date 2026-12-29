@@ -32,7 +32,7 @@ use soulshale_data::names;
 use soulshale_datapack::LoadedPacks;
 
 use crate::Error;
-use crate::anchor::WorldGenerationContext;
+use crate::anchor::{WorldGenerationContext, codec_int};
 use crate::biome::BiomeRegistry;
 use crate::blocks::BlockSet;
 use soulshale_data::registry::{HolderSetRef, qualify};
@@ -518,19 +518,28 @@ pub fn field<'v>(json: &'v Value, name: &str) -> Result<&'v Value, Error> {
         .ok_or_else(|| Error::new(format!("missing field {name}")))
 }
 
-/// A required integer field.
+/// `json` if it is an object: for records whose fields are all optional.
+pub fn object(json: &Value) -> Result<&Value, Error> {
+    if json.is_object() {
+        Ok(json)
+    } else {
+        Err(Error::new(format!("not an object: {json}")))
+    }
+}
+
+/// A required integer field (`Codec.INT`).
 pub fn int_field(json: &Value, name: &str) -> Result<i32, Error> {
-    field(json, name)?
-        .as_i64()
-        .map(jcast::l2i)
+    codec_int(field(json, name)?)
         .ok_or_else(|| Error::new(format!("field {name} is not an integer")))
 }
 
-/// An optional integer field with a default.
-pub fn int_or(json: &Value, name: &str, default: i32) -> i32 {
-    json.get(name)
-        .and_then(Value::as_i64)
-        .map_or(default, jcast::l2i)
+/// An optional integer field with a default (`Codec.INT.optionalFieldOf(name, default)`): a
+/// value of another type is an error, not the default.
+pub fn int_or(json: &Value, name: &str, default: i32) -> Result<i32, Error> {
+    match json.get(name) {
+        None => Ok(default),
+        Some(_) => int_field(json, name),
+    }
 }
 
 /// A required float field (`float` in Java).
@@ -541,18 +550,21 @@ pub fn float_field(json: &Value, name: &str) -> Result<f32, Error> {
         .ok_or_else(|| Error::new(format!("field {name} is not a number")))
 }
 
-/// An optional float field with a default.
-pub fn float_or(json: &Value, name: &str, default: f32) -> f32 {
-    json.get(name)
-        .and_then(Value::as_f64)
-        .map_or(default, jcast::d2f)
+/// An optional float field with a default, strict like [`int_or`].
+pub fn float_or(json: &Value, name: &str, default: f32) -> Result<f32, Error> {
+    match json.get(name) {
+        None => Ok(default),
+        Some(_) => float_field(json, name),
+    }
 }
 
-/// An optional boolean field with a default.
-pub fn bool_or(json: &Value, name: &str, default: bool) -> bool {
-    json.get(name)
-        .and_then(soulshale_nbt::json::as_bool)
-        .unwrap_or(default)
+/// An optional boolean field with a default, strict like [`int_or`].
+pub fn bool_or(json: &Value, name: &str, default: bool) -> Result<bool, Error> {
+    match json.get(name) {
+        None => Ok(default),
+        Some(value) => soulshale_nbt::json::as_bool(value)
+            .ok_or_else(|| Error::new(format!("field {name} is not a boolean"))),
+    }
 }
 
 /// The features the data packs define. No seed goes into them, so every world with the same data

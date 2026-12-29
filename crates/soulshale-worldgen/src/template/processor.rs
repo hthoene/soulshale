@@ -127,11 +127,14 @@ impl StructureProcessor {
                 limit: IntProvider::from_json_in_range(field(json, "limit")?, 1, i32::MAX)?,
             },
             names::worldgen::structure_processor::GRAVITY => Self::Gravity {
-                heightmap: match json.get("heightmap").and_then(Value::as_str) {
-                    Some(name) => heightmap_by_name(name)?,
+                heightmap: match json.get("heightmap") {
+                    Some(name) => heightmap_by_name(
+                        name.as_str()
+                            .ok_or_else(|| Error::new("heightmap is not a string"))?,
+                    )?,
                     None => HeightmapKind::WorldSurfaceWg,
                 },
-                offset: crate::feature::int_or(json, "offset", 0),
+                offset: crate::feature::int_or(json, "offset", 0)?,
             },
             names::worldgen::structure_processor::JIGSAW_REPLACEMENT => Self::JigsawReplacement,
             names::worldgen::structure_processor::LAVA_SUBMERGED_BLOCK => Self::LavaSubmergedBlock,

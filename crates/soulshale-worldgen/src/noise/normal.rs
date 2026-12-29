@@ -162,7 +162,7 @@ fn field_f64(map: &Map<String, Value>, key: &str, default: f64) -> Result<f64, E
 }
 
 /// `Codec.INT` on a JSON number (`Number.intValue()`).
-fn as_int(value: &Value) -> Option<i32> {
+pub(crate) fn as_int(value: &Value) -> Option<i32> {
     value
         .as_i64()
         .map(jcast::l2i)

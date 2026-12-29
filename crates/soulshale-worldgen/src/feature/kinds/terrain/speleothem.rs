@@ -708,7 +708,7 @@ pub struct LargeDripstoneFeature {
 
 impl FeatureType for LargeDripstoneFeature {
     fn parse(json: &Value, parser: &mut FeatureParser<'_>) -> Result<Self, Error> {
-        let search_range = int_or(json, "floor_to_ceiling_search_range", 30);
+        let search_range = int_or(json, "floor_to_ceiling_search_range", 30)?;
         if !(1..=512).contains(&search_range) {
             return Err(Error::new(
                 "floor_to_ceiling_search_range outside of [1, 512]",

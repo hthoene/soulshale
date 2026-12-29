@@ -4,8 +4,8 @@
 //!
 //! Compiles the Java harness on the pinned jar (like `golden regen`), lets
 //! `golden/WorldSweep.java` (`LightSweep.java`) generate the areas in Vanilla, then runs the
-//! ignored test `soulshale-worldgen/tests/vanilla_sweep.rs`
-//! (`soulshale-light/tests/vanilla_light_sweep.rs`), which does the same with Soulshale and
+//! program `soulshale-test/src/bin/vanilla_sweep.rs` (the ignored test
+//! `soulshale-light/tests/vanilla_light_sweep.rs`), which does the same with Soulshale and
 //! compares chunk by chunk. Results go to `target/worldgen-sweep/` (`target/light-sweep/`),
 //! `summary.md`.
 
@@ -59,9 +59,8 @@ struct Sweep {
     class: &'static str,
     /// Output under `target/`.
     out: &'static str,
-    /// Crate and test that compare.
-    package: &'static str,
-    test: &'static str,
+    /// Builds the comparison, a program that reads the `SOULSHALE_SWEEP_*` variables.
+    compare: fn(&Path) -> Result<Command>,
     /// Chunks per side of the origin area.
     size: i32,
     /// The kinds it covers (all by default).
@@ -79,8 +78,7 @@ pub fn sweep(root: &Path, args: &[&str]) -> Result<()> {
             name: "worldgen sweep",
             class: "WorldSweep",
             out: "worldgen-sweep",
-            package: "soulshale-worldgen",
-            test: "vanilla_sweep",
+            compare: compare_worlds,
             size: 16,
             kinds: &WORLDGEN_KINDS,
         },
@@ -97,12 +95,44 @@ pub fn light_sweep(root: &Path, args: &[&str]) -> Result<()> {
             name: "light sweep",
             class: "LightSweep",
             out: "light-sweep",
-            package: "soulshale-light",
-            test: "vanilla_light_sweep",
+            compare: compare_light,
             size: 6,
             kinds: &KINDS,
         },
     )
+}
+
+/// The program that compares worlds; a normal build, so that link time optimization does not
+/// cost minutes for each of the crate's programs.
+fn compare_worlds(root: &Path) -> Result<Command> {
+    let mut cmd = crate::devenv::test_program(root, "release-fast", "vanilla_sweep")?;
+    cmd.env(
+        "SOULSHALE_CACHE",
+        soulshale_datagen::cache::cache_root(root),
+    );
+    Ok(cmd)
+}
+
+/// The test of `soulshale-light` that compares light.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "a `Sweep::compare` like `compare_worlds`, whose build can fail"
+)]
+fn compare_light(root: &Path) -> Result<Command> {
+    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()));
+    cmd.current_dir(root).args([
+        "test",
+        "-q",
+        "--release",
+        "-p",
+        "soulshale-light",
+        "--test",
+        "vanilla_light_sweep",
+        "--",
+        "--ignored",
+        "--nocapture",
+    ]);
+    Ok(cmd)
 }
 
 fn run_sweep(root: &Path, args: &[&str], sweep: &Sweep) -> Result<()> {
@@ -309,25 +339,10 @@ fn compare_areas(
     );
 
     let summary = out.join("summary.md");
-    let result = run(
-        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
-            .current_dir(root)
-            .args([
-                "test",
-                "-q",
-                "--release",
-                "-p",
-                sweep.package,
-                "--test",
-                sweep.test,
-                "--",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("SOULSHALE_SWEEP_DIR", &vanilla)
-            .env("SOULSHALE_SWEEP_REPORT", &summary)
-            .envs(packs.map(|p| ("SOULSHALE_SWEEP_PACKS", p))),
-    );
+    let result = run((sweep.compare)(root)?
+        .env("SOULSHALE_SWEEP_DIR", &vanilla)
+        .env("SOULSHALE_SWEEP_REPORT", &summary)
+        .envs(packs.map(|p| ("SOULSHALE_SWEEP_PACKS", p))));
     if let Ok(text) = std::fs::read_to_string(&summary) {
         let text = text.replacen("\n\n", &format!("\n\n{header}"), 1);
         std::fs::write(&summary, text).map_err(|e| format!("{}: {e}", summary.display()))?;
@@ -425,8 +440,7 @@ pub fn packs(root: &Path, args: &[&str]) -> Result<()> {
         name: "worldgen packs",
         class: "WorldSweep",
         out: "worldgen-packs",
-        package: "soulshale-worldgen",
-        test: "vanilla_sweep",
+        compare: compare_worlds,
         size,
         kinds: &WORLDGEN_KINDS,
     };

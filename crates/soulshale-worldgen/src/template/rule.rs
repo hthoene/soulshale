@@ -158,10 +158,10 @@ pub struct LinearChance {
 impl LinearChance {
     fn parse(json: &Value) -> Result<Self, Error> {
         let chance = Self {
-            min_chance: crate::feature::float_or(json, "min_chance", 0.0),
-            max_chance: crate::feature::float_or(json, "max_chance", 0.0),
-            min_dist: int_or(json, "min_dist", 0),
-            max_dist: int_or(json, "max_dist", 0),
+            min_chance: crate::feature::float_or(json, "min_chance", 0.0)?,
+            max_chance: crate::feature::float_or(json, "max_chance", 0.0)?,
+            min_dist: int_or(json, "min_dist", 0)?,
+            max_dist: int_or(json, "max_dist", 0)?,
         };
         if chance.min_dist >= chance.max_dist {
             return Err(Error::new(format!(

@@ -580,6 +580,16 @@ impl<'a> StructureParser<'a> {
         self
     }
 
+    /// Makes the ids of all structures known, as if they had been parsed.
+    #[cfg(test)]
+    pub(crate) fn know_structures(&mut self) {
+        let registry = self.packs.registry(STRUCTURE_REGISTRY).unwrap();
+        for (index, entry) in registry.entries().iter().enumerate() {
+            self.structure_ids
+                .insert(entry.id.clone(), StructureId(u32::try_from(index).unwrap()));
+        }
+    }
+
     /// The data packs.
     pub fn packs(&self) -> &'a LoadedPacks {
         self.packs

@@ -181,7 +181,7 @@ fn int_in(
     max: i32,
 ) -> Result<i32, Error> {
     let value = match default {
-        Some(default) => int_or(json, name, default),
+        Some(default) => int_or(json, name, default)?,
         None => crate::feature::int_field(json, name)?,
     };
     if (min..=max).contains(&value) {

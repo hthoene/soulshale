@@ -38,7 +38,7 @@ impl FeatureType for HugeFungusFeature {
             hat_state: parse_block_state(field(json, "hat_state")?)?,
             decor_state: parse_block_state(field(json, "decor_state")?)?,
             replaceable_blocks: parser.block_predicate(field(json, "replaceable_blocks")?)?,
-            planted: bool_or(json, "planted", false),
+            planted: bool_or(json, "planted", false)?,
         })
     }
 

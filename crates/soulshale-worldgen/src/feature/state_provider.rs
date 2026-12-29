@@ -22,7 +22,7 @@ use super::FeatureParser;
 use super::predicate::{BlockPredicate, ordered_blocks, parse_direction};
 use super::region::WorldGenRegion;
 use crate::Error;
-use crate::anchor::codec_int;
+use crate::anchor::{codec_int, codec_long};
 use crate::blocks::parse_block_state;
 use crate::carver::providers::{IntProvider, WeightedList};
 use crate::noise::{Noise, NormalNoise};
@@ -598,8 +598,7 @@ fn state_list(json: &Value, name: &str) -> Result<Vec<BlockState>, Error> {
 /// `NormalNoise.DIRECT_CODEC.fieldOf(name)` instantiated as the noise providers do:
 /// `parameters.create(new WorldgenRandom(new LegacyRandomSource(seed)))` with the `seed` field.
 fn create_noise(json: &Value, name: &str) -> Result<Noise, Error> {
-    let seed = field(json, "seed")?
-        .as_i64()
+    let seed = codec_long(field(json, "seed")?)
         .ok_or_else(|| Error::new("block state provider: seed is not a long"))?;
     let parameters = NormalNoise::from_json(field(json, name)?)?;
     Ok(parameters.create(&mut AnyRandom::Legacy(LegacyRandom::new(seed))))

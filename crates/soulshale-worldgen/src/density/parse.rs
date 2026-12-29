@@ -14,7 +14,7 @@ use super::function::{
 use super::spline::{Multipoint, Spline};
 use super::upscale::{UpscaleAxis, UpscaleMode};
 use crate::Error;
-use crate::noise::NormalNoise;
+use crate::noise::{NormalNoise, as_int};
 
 /// `DensityFunctions.MAX_REASONABLE_NOISE_VALUE` (`NOISE_VALUE_CODEC` bounds).
 const MAX_REASONABLE_NOISE_VALUE: f32 = 1_000_000.0;
@@ -70,10 +70,7 @@ fn noise_value(value: &Value, name: &str) -> Result<f32, Error> {
 }
 
 fn i32_field(map: &Map<String, Value>, name: &str) -> Result<i32, Error> {
-    field(map, name)?
-        .as_i64()
-        .and_then(|v| i32::try_from(v).ok())
-        .ok_or_else(|| err(format!("{name} is not an int")))
+    as_int(field(map, name)?).ok_or_else(|| err(format!("{name} is not an int")))
 }
 
 fn positive_i32_field(map: &Map<String, Value>, name: &str) -> Result<i32, Error> {
@@ -419,10 +416,7 @@ impl<'a> DensityParser<'a> {
             .ok_or_else(|| err("point must be a list of 3 ints"))?;
         let mut coords = [0i32; 3];
         for (c, v) in coords.iter_mut().zip(point) {
-            *c = v
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
-                .ok_or_else(|| err("point must be a list of 3 ints"))?;
+            *c = as_int(v).ok_or_else(|| err("point must be a list of 3 ints"))?;
         }
         let metric = match str_field(map, "metric")? {
             "euclidean" => DistanceMetric::Euclidean,

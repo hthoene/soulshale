@@ -221,7 +221,7 @@ pub struct EndPodiumFeature {
 impl FeatureType for EndPodiumFeature {
     fn parse(json: &Value, _parser: &mut FeatureParser<'_>) -> Result<Self, Error> {
         Ok(Self {
-            active: bool_or(json, "active", false),
+            active: bool_or(json, "active", false)?,
         })
     }
 
