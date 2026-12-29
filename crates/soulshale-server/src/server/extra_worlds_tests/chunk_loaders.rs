@@ -7,13 +7,14 @@ use super::travel::on;
 use super::*;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_data::entity::ids;
+use soulshale_data::names::dimension::{OVERWORLD, THE_NETHER};
 use soulshale_nbt::{Compound, List, Tag};
 
 const HOME: WorldId = WorldId(0);
 const NETHER: WorldId = WorldId(1);
 /// Each side's portal: the world, its name and the portal's x. Without data packs a block of the
 /// test Nether is one of the overworld.
-const SIDES: [(WorldId, &str, i32); 2] = [(HOME, "overworld", 4008), (NETHER, "the_nether", 4008)];
+const SIDES: [(WorldId, &str, i32); 2] = [(HOME, OVERWORLD, 4008), (NETHER, THE_NETHER, 4008)];
 /// Items in each side's dropper at first: nine stacks.
 const ITEMS: i32 = 576;
 
@@ -179,13 +180,13 @@ fn pearls_in_flight_keep_their_chunks() {
         pearl.insert("Owner", Tag::uuid(OWNER));
         pearl.insert(
             soulshale_game::mob::DIMENSION_TAG,
-            Tag::String(format!("minecraft:{name}")),
+            Tag::String(name.to_owned()),
         );
         Tag::Compound(pearl)
     };
     let mut saved = soulshale_storage::player_data::PlayerData {
         pos: [0.5, 200.0, 0.5],
-        dimension: "minecraft:overworld".to_owned(),
+        dimension: OVERWORLD.to_owned(),
         ..Default::default()
     };
     let pearls = (OWNER + 1..).zip(SIDES).map(pearl).collect();
