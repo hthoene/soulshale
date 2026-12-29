@@ -160,82 +160,15 @@ impl Digging {
         }
         if pos.y > ctx.level.max_y() {
             block_update(sink, ctx.level, pos);
+            if action == DigAction::StartDestroyBlock {
+                self.start_refused(ctx, pos, sink);
+            }
             return;
         }
         match action {
             DigAction::StartDestroyBlock => {
-                if (ctx.spawn_protected)(pos) {
-                    spawn_protection_message(sink, pos);
-                    return;
-                }
-                if !ctx.level.within_border(pos) {
-                    block_update(sink, ctx.level, pos);
-                    return;
-                }
-                if !ctx.level.is_loaded(pos) {
-                    block_update(sink, ctx.level, pos);
-                    return;
-                }
-                // Bukkit's `PlayerInteractEvent` `LEFT_CLICK_BLOCK`: a cancelled hit leaves
-                // the block as it is and corrects the client.
-                let click = ctx.interact_event(
-                    crate::hooks::codes::interact::LEFT_CLICK_BLOCK,
-                    Hand::MainHand,
-                    Some((pos, u32::from(direction % 6), ctx.level.block(pos), None)),
-                    crate::hooks::Click::default(),
-                );
-                if click.refuses_block() {
-                    block_update(sink, ctx.level, pos);
-                    return;
-                }
-                if ctx.actor.creative() {
-                    Self::destroy_and_ack(ctx, pos, sink);
-                    return;
-                }
-                if block_action_restricted(ctx, pos) {
-                    block_update(sink, ctx.level, pos);
-                    return;
-                }
-                self.destroy_progress_start = self.game_ticks;
-                let state = ctx.level.block(pos);
-                let mut progress = 1.0;
-                if !state.is_air() {
-                    self.hit_block = Some((pos, state));
-                    if let Some(player) = ctx.actor.entity
-                        && let Some(level) = ctx.level.level_mut()
-                    {
-                        level.attack_block(pos, player);
-                    }
-                    progress = destroy_progress(ctx, state);
-                    // A plugin refused the item: the block is hit, but not dug.
-                    if click.refuses_item() {
-                        block_update(sink, ctx.level, pos);
-                        return;
-                    }
-                    let Some(p) = dig_events::damage(ctx, pos, direction, progress) else {
-                        block_update(sink, ctx.level, pos);
-                        return;
-                    };
-                    progress = p;
-                }
-                if !state.is_air() && progress >= 1.0 {
-                    Self::destroy_and_ack(ctx, pos, sink);
-                } else {
-                    // Its loot drops when it breaks, which waits for no search.
-                    if let Some(level) = ctx.level.level_mut() {
-                        crate::block::chest_loot::ready(level, pos, None);
-                    }
-                    if self.is_destroying
-                        && let Some(old) = self.destroy_pos
-                    {
-                        block_update(sink, ctx.level, old);
-                    }
-                    self.is_destroying = true;
-                    self.destroy_pos = Some(pos);
-                    self.destroy_direction = direction % 6;
-                    let crack = crack_state(progress);
-                    ctx.level.destroy_progress(ctx.actor.network_id, pos, crack);
-                    self.last_sent_state = crack;
+                if !self.start(ctx, pos, direction, sink) {
+                    self.start_refused(ctx, pos, sink);
                 }
             }
             DigAction::ChangeDestroyDirection => self.destroy_direction = direction % 6,
@@ -283,6 +216,113 @@ impl Digging {
             }
             DigAction::AbortDestroyBlock => self.abort(ctx, pos),
             _ => {}
+        }
+    }
+
+    /// `START_DESTROY_BLOCK`: false when the start is refused, by the rules or by a plugin.
+    fn start(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        pos: BlockPos,
+        direction: u8,
+        sink: &dyn PacketSink,
+    ) -> bool {
+        if (ctx.spawn_protected)(pos) {
+            spawn_protection_message(sink, pos);
+            return false;
+        }
+        if !ctx.level.within_border(pos) {
+            block_update(sink, ctx.level, pos);
+            return false;
+        }
+        if !ctx.level.is_loaded(pos) {
+            block_update(sink, ctx.level, pos);
+            return false;
+        }
+        // Bukkit's `PlayerInteractEvent` `LEFT_CLICK_BLOCK`: a cancelled hit leaves
+        // the block as it is and corrects the client.
+        let click = ctx.interact_event(
+            crate::hooks::codes::interact::LEFT_CLICK_BLOCK,
+            Hand::MainHand,
+            Some((pos, u32::from(direction % 6), ctx.level.block(pos), None)),
+            crate::hooks::Click::default(),
+        );
+        if click.refuses_block() {
+            block_update(sink, ctx.level, pos);
+            return false;
+        }
+        if ctx.actor.creative() {
+            Self::destroy_and_ack(ctx, pos, sink);
+            return true;
+        }
+        if block_action_restricted(ctx, pos) {
+            block_update(sink, ctx.level, pos);
+            return false;
+        }
+        self.destroy_progress_start = self.game_ticks;
+        let state = ctx.level.block(pos);
+        let mut progress = 1.0;
+        if !state.is_air() {
+            self.hit_block = Some((pos, state));
+            if let Some(player) = ctx.actor.entity
+                && let Some(level) = ctx.level.level_mut()
+            {
+                level.attack_block(pos, player);
+            }
+            progress = destroy_progress(ctx, state);
+            // A plugin refused the item: the block is hit, but not dug.
+            if click.refuses_item() {
+                block_update(sink, ctx.level, pos);
+                return false;
+            }
+            let Some(p) = dig_events::damage(ctx, pos, direction, progress) else {
+                block_update(sink, ctx.level, pos);
+                return false;
+            };
+            progress = p;
+        }
+        if !state.is_air() && progress >= 1.0 {
+            Self::destroy_and_ack(ctx, pos, sink);
+        } else {
+            // Its loot drops when it breaks, which waits for no search.
+            if let Some(level) = ctx.level.level_mut() {
+                crate::block::chest_loot::ready(level, pos, None);
+            }
+            if self.is_destroying
+                && let Some(old) = self.destroy_pos
+            {
+                block_update(sink, ctx.level, old);
+            }
+            self.is_destroying = true;
+            self.destroy_pos = Some(pos);
+            self.destroy_direction = direction % 6;
+            let crack = crack_state(progress);
+            ctx.level.destroy_progress(ctx.actor.network_id, pos, crack);
+            self.last_sent_state = crack;
+        }
+        true
+    }
+
+    /// After a refused start at `pos` no earlier dig there can break the block any more, neither
+    /// with a stop nor as a delayed destroy: that takes a new start. A dig running elsewhere ends
+    /// like with an abort; the client may still go on with it later without a new start.
+    fn start_refused(&mut self, ctx: &mut PlayContext<'_>, pos: BlockPos, sink: &dyn PacketSink) {
+        if self.is_destroying
+            && let Some(old) = self.destroy_pos
+        {
+            self.abort(ctx, old);
+            self.last_sent_state = -1;
+            if old != pos {
+                block_update(sink, ctx.level, old);
+            }
+        }
+        if self.destroy_pos == Some(pos) {
+            self.destroy_pos = None;
+        }
+        if self.has_delayed_destroy && self.delayed_destroy_pos == pos {
+            self.has_delayed_destroy = false;
+            ctx.level.destroy_progress(ctx.actor.network_id, pos, -1);
+            self.last_sent_state = -1;
         }
     }
 
