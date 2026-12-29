@@ -519,7 +519,7 @@ pub const USAGE: &str = "usage:
                  -- loadtest <args> | bench <scenario>... <args>
                  | pregen [--workers <n,...>] [--radius <blocks,...>] [--cpus <list>|auto] [--chunky]
                    [--chunky-working <n,...>] [--b-layer <dir>] [--generator <name>=<file.soul>]
-                   [--profile <name,...>] [--trace]
+                   [--profile <name,...>] [--trace] [--forceload]
                  | micro -p <package> --bench <name> [<filter>] [--rounds <n>]
       Before/after comparison of two server builds on the first free A/B machine
       (SOULSHALE_AB_HOST, SOULSHALE_NIGHTLY_HOST outside its reserved window,
@@ -577,7 +577,9 @@ pub const USAGE: &str = "usage:
       --generator <name>=<file.soul> generates both sides' overworld with that native plugin's
       generator plugin:<name>; --b-layer <dir> installs that layer build (the files of plugins/openbukkit/) for side B's
       Chunky runs instead of the released layer; --trace adds each run's memory over time
-      (a sample a second: RSS, memory parts, loaded chunks, entities, chunk work, JVM heap).
+      (a sample a second: RSS, memory parts, loaded chunks, entities, chunk work, JVM heap);
+      --forceload loads the same areas with Vanilla's `forceload add` in 16 x 16 chunk pieces
+      (synchronous loads on the server thread) instead of the built-in pre-generation.
       `micro` runs one micro bench binary (tools/microbench) of both revisions (release-fast,
       all features of the package) pinned to one thread of every physical core but the first,
       500 ms per benchmark, 6 rounds unless --rounds; compares each benchmark's median time per

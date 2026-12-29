@@ -12,6 +12,8 @@
 //! that native plugin on both sides (not with Chunky).
 //! `--profile <name,...>` runs every measurement once with each of these profiles (default: the
 //! server's own default profile).
+//! `--forceload` measures the same areas through Vanilla's `forceload add` (synchronous loads on
+//! the server thread) instead of the built-in pre-generation.
 //! `--trace` adds each run's memory over time to its line (one sample a second; the samples'
 //! commands cost the server a little, so compare traced runs only with traced runs).
 
@@ -51,11 +53,13 @@ pub(super) struct Args {
     profiles: Option<String>,
     /// `--trace`: memory samples over time in each run's line.
     trace: bool,
+    /// `--forceload`: `forceload add` instead of the built-in pre-generation.
+    forceload: bool,
 }
 
 /// Reads `pregen [--workers <n,...>] [--radius <blocks,...>] [--cpus <list>|auto] [--chunky]
 /// [--chunky-working <n,...>] [--b-layer <dir>] [--generator <name>=<file.soul>]
-/// [--profile <name,...>] [--trace]`.
+/// [--profile <name,...>] [--trace] [--forceload]`.
 pub(super) fn parse(inner: &[&str]) -> Result<Args> {
     let mut a = Args {
         workers: "1,4".into(),
@@ -69,6 +73,7 @@ pub(super) fn parse(inner: &[&str]) -> Result<Args> {
         generator: None,
         profiles: None,
         trace: false,
+        forceload: false,
     };
     let numbers = |arg: &str, v: &str| -> Result<String> {
         let ok = v.split(',').all(|n| n.parse::<u32>().is_ok_and(|n| n >= 1));
@@ -88,6 +93,10 @@ pub(super) fn parse(inner: &[&str]) -> Result<Args> {
         }
         if *arg == "--trace" {
             a.trace = true;
+            continue;
+        }
+        if *arg == "--forceload" {
+            a.forceload = true;
             continue;
         }
         let value = it
@@ -147,7 +156,7 @@ pub(super) fn parse(inner: &[&str]) -> Result<Args> {
             other => {
                 return Err(format!(
                     "pregen: unknown argument {other} (--workers, --radius, --cpus, --chunky, \
-                     --chunky-working, --b-layer, --generator, --profile, --trace)"
+                     --chunky-working, --b-layer, --generator, --profile, --trace, --forceload)"
                 ));
             }
         }
@@ -229,7 +238,7 @@ pub(super) fn cleanup(host: &str) {
 /// One run of side `label` (A or B): every worker count and radius; `{"runs": [...]}` with
 /// one driver line each. A failed run (crash, timeout) keeps the lines it got.
 pub(super) fn measure(host: &str, a: &Args, label: &str) -> Result<Value> {
-    let mut modes = String::from("builtin");
+    let mut modes = String::from(if a.forceload { "forceload" } else { "builtin" });
     if a.chunky.is_some() {
         modes.push_str(",chunky");
         for n in &a.working {
