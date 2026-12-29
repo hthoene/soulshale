@@ -1240,6 +1240,7 @@ impl Server {
             global_queue: VecDeque::new(),
             console_lines: VecDeque::new(),
             remote_menus: Vec::new(),
+            bulk: super::save::Bulk::default(),
             tick_count: 0,
             next_tick: 0,
             empty_ticks: 0,

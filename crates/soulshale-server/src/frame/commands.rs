@@ -56,7 +56,11 @@ impl CommandFrame for Frame {
         let Some(handle) = self.handle.get() else {
             return false;
         };
-        handle.run_global(move |server| server.save_everything(flush, true, Some(then)));
+        if flush {
+            handle.run_soon(move |server| server.save_everything(true, true, Some(then)));
+        } else {
+            handle.run_global(move |server| server.save_everything(false, true, Some(then)));
+        }
         true
     }
 

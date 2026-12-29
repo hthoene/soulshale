@@ -80,6 +80,8 @@ impl Encoding {
 pub struct SaveFence {
     holding: AtomicBool,
     in_flight: AtomicUsize,
+    /// Chunks generated to the end since the last [`SaveFence::hold`].
+    generated: AtomicUsize,
     /// A chunk could not be encoded since the last [`SaveFence::release`].
     failed: AtomicBool,
     /// The worlds with chunks left out of their saves, how many and why; told to the owner.
@@ -105,7 +107,13 @@ impl SaveFence {
 
     /// Keeps new encode jobs back from now on.
     pub fn hold(&self) {
+        self.generated.store(0, Ordering::Relaxed);
         self.holding.store(true, Ordering::Release);
+    }
+
+    /// How many chunks the worlds generated to the end since the last [`SaveFence::hold`].
+    pub fn generated(&self) -> usize {
+        self.generated.load(Ordering::Relaxed)
     }
 
     /// Lets the worlds start their kept jobs again (after their records may go to the next point).
@@ -367,6 +375,11 @@ impl SavePipeline {
     pub(super) fn share_fence(&mut self, fence: Arc<SaveFence>) {
         self.release_held();
         self.fence = fence;
+    }
+
+    /// A chunk was generated to the end ([`SaveFence::generated`]).
+    pub(super) fn note_generated(&self) {
+        self.fence.generated.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Whether the fence keeps this world's new encode jobs back.
