@@ -272,6 +272,11 @@ fn chosen_chunks_of_a_pattern_come_back_the_same() {
 #[cfg(unix)]
 #[test]
 fn every_column_has_its_own_biome() {
+    // The first server of a process sets how many biomes its chunks can hold
+    // (`soulshale_chunk::facts`): the others of these tests have no Vanilla data pack.
+    if !own_process::is_own(module_path!(), "every_column_has_its_own_biome") {
+        return;
+    }
     let dir = new_dir("pattern-biomes");
     let mut server = plugin_data_packs_tests::start_vanilla(&dir);
     let stripes = r#"{"size":[3,1],"columns":[{"biome":"desert","layers":[]},{"biome":"jungle","layers":[]},{"layers":[]}],"rows":[{"columns":[[1,0],[1,1],[1,2]]}]}"#;
