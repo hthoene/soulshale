@@ -173,6 +173,8 @@ The complete list follows.
   effect never happened. `random_chance_with_enchanted_bonus` works in enchantments, too.
 - **A server that stops during a reload of a broken data pack starts again.** `level.dat` got the new
   selection of packs when the reload began. Now it gets it once the packs are loaded.
+- **On a development build, `/soulshale update` says which one you run.** Before, it named only the beta
+  the build is based on, as if there were no development builds.
 
 ### Performance
 

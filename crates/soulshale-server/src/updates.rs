@@ -183,6 +183,14 @@ fn this_program() -> Option<(version::Running<'static>, Minecraft)> {
     Some((version::Running { version, dev }, minecraft))
 }
 
+/// How the answers name the running program, as [`Release::name`] names the others.
+pub(crate) fn running_name() -> String {
+    version::name(
+        env!("CARGO_PKG_VERSION"),
+        soulshale_server_state::host::DEV_BUILD,
+    )
+}
+
 /// One check.
 fn run(shared: &Shared, manual: &Manual) {
     let Some((running, minecraft)) = this_program() else {
@@ -213,7 +221,7 @@ fn run(shared: &Shared, manual: &Manual) {
 /// Tells about each newer build once: `same` for the same Minecraft version, `other` a release
 /// for a newer one.
 fn tell(same: Option<&Release>, other: Option<&Release>, told: &mut HashSet<String>) {
-    let this = env!("CARGO_PKG_VERSION");
+    let this = running_name();
     if let Some(release) = same
         && told.insert(release.name())
     {

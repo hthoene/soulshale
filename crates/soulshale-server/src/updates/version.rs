@@ -160,10 +160,7 @@ impl Release {
     /// How the answers name it: `0.1.0-beta.15`, or `development build dev-20261221-1204
     /// (0.1.0-beta.37)`.
     pub(crate) fn name(&self) -> String {
-        match &self.dev {
-            Some(tag) => format!("development build {tag} ({})", self.version_text),
-            None => self.version_text.clone(),
-        }
+        name(&self.version_text, self.dev.as_deref())
     }
 
     /// The download URL of the file `name`.
@@ -172,6 +169,14 @@ impl Release {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, url)| url.as_str())
+    }
+}
+
+/// The name of a build by its version and, for a development build, its tag ([`Release::name`]).
+pub(crate) fn name(version: &str, dev: Option<&str>) -> String {
+    match dev {
+        Some(tag) => format!("development build {tag} ({version})"),
+        None => version.to_owned(),
     }
 }
 
