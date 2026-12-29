@@ -21,6 +21,7 @@ use soulshale_world::entity::EntityId;
 
 use crate::mob::Kind;
 use crate::mob_kind::default_max_air;
+use crate::plugin_state::more;
 use crate::presence::{Presence, PushSide};
 use crate::state::Entities;
 
@@ -31,6 +32,21 @@ use crate::state::plugin_state::MAX_AIR_KEY;
 pub const MAX_DOMESTICATION_KEY: &str = "Bukkit.MaxDomestication";
 /// Paper's saved key of [`PaperState::ticks`] (only once a plugin set it).
 pub const CAN_TICK_KEY: &str = "Paper.CanTickOverride";
+
+/// Paper's saved keys whose value among the foreign keys of an entity is always the live one. The
+/// others are what the entity was loaded with, which may be out of date.
+const LIVE_KEYS: [&str; 10] = [
+    AWARE_KEY,
+    MAX_AIR_KEY,
+    MAX_DOMESTICATION_KEY,
+    CAN_TICK_KEY,
+    more::DRINK_MILK_KEY,
+    more::DRINK_POTION_KEY,
+    more::WANDER_KEY,
+    more::SPAWNING_ENTITY_KEY,
+    more::BARTER_KEY,
+    more::INTEREST_KEY,
+];
 
 pub use crate::state::plugin_state::entity::{CartMods, PaperState};
 
@@ -250,6 +266,50 @@ impl Entities {
         self.set_foreign_data(id, foreign);
     }
 
+    /// Adds Paper's saved keys of the live state of an entity to its data
+    /// (`Entity.saveWithoutId`). Paper writes `Bukkit.Aware` for every mob and
+    /// `Bukkit.MaxDomestication` for every horse; without plugins the data stays Vanilla's.
+    pub(crate) fn save_live_keys(&self, id: EntityId, out: &mut soulshale_nbt::Compound) {
+        if self.has_hooks()
+            && let Some(m) = self.mob(id)
+        {
+            out.insert(AWARE_KEY, self.aware(id));
+            if m.kind.is_abstract_horse() {
+                out.insert(MAX_DOMESTICATION_KEY, self.max_temper(id, m.kind));
+            }
+        }
+        if let Some(foreign) = self.foreign_data(id) {
+            out.insert_all(&foreign.filtered(|key, _| LIVE_KEYS.contains(&key)));
+        }
+    }
+
+    /// Takes the keys of [`Self::save_live_keys`] from data loaded onto a live entity
+    /// (`/data`, `/summon`): one that is not given goes back to its default, as on Paper.
+    pub fn load_live_keys(&mut self, id: EntityId, data: &soulshale_nbt::Compound) {
+        for (key, list) in [
+            (more::BARTER_KEY, more::PiglinItems::Barter),
+            (more::INTEREST_KEY, more::PiglinItems::Interest),
+        ] {
+            if data.get(key).is_none() {
+                self.set_piglin_items(id, list, Vec::new());
+            }
+        }
+        let given = data.filtered(|key, _| LIVE_KEYS.contains(&key));
+        let old = self.foreign_data(id);
+        if old.map_or(given.is_empty(), |old| {
+            LIVE_KEYS.iter().all(|key| old.get(key) == given.get(key))
+        }) {
+            return;
+        }
+        let mut foreign = old.map_or_else(soulshale_nbt::Compound::new, |old| {
+            old.filtered(|key, _| !LIVE_KEYS.contains(&key))
+        });
+        foreign.insert_all(&given);
+        // Also when no key is left, which loads nothing by itself.
+        self.load_paper(id, &foreign);
+        self.set_foreign_data(id, foreign);
+    }
+
     /// Takes Paper's saved state from the keys of another server an entity was loaded with.
     pub(crate) fn load_paper(&mut self, id: EntityId, foreign: &soulshale_nbt::Compound) {
         let aware = foreign.get_bool_or(AWARE_KEY, true);
@@ -273,6 +333,7 @@ impl Entities {
             && max_air.is_none()
             && max_domestication.is_none()
             && ticks
+            && self.paper(id).is_none()
             && more == crate::plugin_state::more::PaperMore::default()
         {
             return;
@@ -282,7 +343,13 @@ impl Entities {
             p.max_air = max_air;
             p.max_domestication = max_domestication;
             p.ticks = ticks;
-            p.more = more;
+            // The rest is not saved.
+            p.more = crate::plugin_state::more::PaperMore {
+                wither_portals: p.more.wither_portals,
+                bee_rolling: p.more.bee_rolling,
+                falling_expire: p.more.falling_expire,
+                ..more
+            };
         });
     }
 }

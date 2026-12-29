@@ -926,14 +926,11 @@ fn plugin_data(
     reason: u32,
     nbt: &soulshale_nbt::Compound,
 ) {
-    if reason != soulshale_abi::events::spawn_reason::PLUGIN {
-        return;
-    }
-    if !nbt.get_bool_or("Bukkit.persist", true) {
+    soulshale_game::mob::load_persistent(entities, id, nbt);
+    if reason == soulshale_abi::events::spawn_reason::PLUGIN
+        && !nbt.get_bool_or("Bukkit.persist", true)
+    {
         entities.change_paper(id, |state| state.saved = false);
-    }
-    if let Some(Tag::Compound(data)) = nbt.get(soulshale_game::entities::PERSISTENT_DATA) {
-        entities.set_persistent_data(id, Some(data.clone()));
     }
 }
 

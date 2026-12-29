@@ -597,3 +597,148 @@ fn data_merge_reaches_item_and_tnt_keys() {
         )
     );
 }
+
+/// Whether a command line succeeds.
+fn finds(world: &mut GameWorld, line: &str) -> bool {
+    let out = world.command(line).unwrap();
+    out.iter().any(|l| l.starts_with("result true"))
+}
+
+/// The plugins' persistent data (`BukkitValues`) in `/data get entity`, selectors and saves is
+/// always the live one, for kinds that keep their loaded data (a marker) and others, also of a
+/// rider; `/data merge` puts single values over it and loses none, as Paper's `Entity.load`.
+#[test]
+fn commands_show_live_plugin_data() {
+    const LIVE: &str = "data get entity @e[tag=t,limit=1] BukkitValues.\"p:live\"";
+    const LOADED: &str = "data get entity @e[tag=t,limit=1] BukkitValues.\"p:loaded\"";
+    for kind in [
+        ids::MARKER,
+        ids::BLOCK_DISPLAY,
+        ids::PIG,
+        ids::ITEM,
+        ids::MINECART,
+    ] {
+        let mut world = world();
+        let item = "Item:{id:\"minecraft:stone\",count:1}";
+        let nbt = format!("{{Tags:[\"t\"],{item},BukkitValues:{{\"p:loaded\":1}}}}");
+        let mut id = summon(&mut world, kind, &nbt);
+        let name = kind.name();
+        assert!(finds(&mut world, LOADED), "{name}");
+        let set = |world: &mut GameWorld, id, key: &str, value| {
+            let data = world.level().entities.persistent_data_mut(id).unwrap();
+            data.insert(key, Tag::Int(value));
+        };
+        for round in 1..3 {
+            // A plugin sets one value and removes the one the entity was loaded with.
+            set(&mut world, id, "p:live", round);
+            let data = world.level().entities.persistent_data_mut(id).unwrap();
+            data.remove("p:loaded");
+            assert!(finds(&mut world, LIVE), "{name}");
+            assert!(!finds(&mut world, LOADED), "{name}");
+            let seen =
+                format!("tag @e[nbt={{BukkitValues:{{\"p:live\":{round}}}}}] add seen{round}");
+            run(&mut world, &seen);
+            assert!(
+                world
+                    .level()
+                    .entities
+                    .tags_of(id)
+                    .contains(&format!("seen{round}")),
+                "{name}"
+            );
+            run(
+                &mut world,
+                "data merge entity @e[tag=t,limit=1] {Glowing:1b}",
+            );
+            run(
+                &mut world,
+                "data merge entity @e[tag=t,limit=1] {BukkitValues:{\"p:loaded\":5}}",
+            );
+            let kept = Compound::new()
+                .with("p:live", Tag::Int(round))
+                .with("p:loaded", Tag::Int(5));
+            let live = world.level().entities.persistent_data(id).cloned();
+            assert_eq!(live.as_ref(), Some(&kept), "{name}");
+            let data = saved(&mut world, id);
+            assert_eq!(
+                data.get("BukkitValues"),
+                Some(&Tag::Compound(kept)),
+                "{name}"
+            );
+            id = reload(&mut world, id);
+        }
+        // All gone: no old copy comes back.
+        *world.level().entities.persistent_data_mut(id).unwrap() = Compound::new();
+        assert!(!finds(
+            &mut world,
+            "data get entity @e[tag=t,limit=1] BukkitValues"
+        ));
+        assert!(
+            saved(&mut world, id).get("BukkitValues").is_none(),
+            "{name}"
+        );
+    }
+
+    let mut world = world();
+    let boat = summon(
+        &mut world,
+        ids::OAK_BOAT,
+        "{Tags:[\"boat\"],Passengers:[{id:\"minecraft:marker\"}]}",
+    );
+    let rider = one(&mut world, ids::MARKER);
+    assert_eq!(world.level().entities.vehicle_of(rider), Some(boat));
+    let data = world.level().entities.persistent_data_mut(rider).unwrap();
+    data.insert("p:live", Tag::Int(1));
+    assert!(finds(
+        &mut world,
+        "data get entity @e[tag=boat,limit=1] Passengers[0].BukkitValues.\"p:live\""
+    ));
+}
+
+/// What Paper saves of a plugin's changes to a mob is in `/data get entity` as it is now, a load
+/// takes it, and a mob nobody changed has Vanilla's data alone.
+#[test]
+fn commands_show_live_paper_keys() {
+    const UNAWARE: &str = "execute if data entity @e[type=pig,limit=1] {\"Bukkit.Aware\":0b}";
+    const AIR: &str = "data get entity @e[type=pig,limit=1] \"Bukkit.MaxAirSupply\"";
+    const KEY: &str = "data get entity @e[type=pig,limit=1] \"Bukkit.Aware\"";
+    let mut world = world();
+    let pig = summon(&mut world, ids::PIG, "{}");
+    assert!(!finds(&mut world, KEY) && !finds(&mut world, AIR));
+    world.level().entities.set_aware(pig, false);
+    world.level().entities.set_max_air(pig, 40);
+    assert!(finds(&mut world, UNAWARE) && finds(&mut world, AIR));
+    // A load of something else keeps them.
+    run(
+        &mut world,
+        "data merge entity @e[type=pig,limit=1] {Glowing:1b}",
+    );
+    let ents = &world.level().entities;
+    assert_eq!((ents.aware(pig), ents.max_air(pig, 300)), (false, 40));
+    run(
+        &mut world,
+        "data remove entity @e[type=pig,limit=1] \"Bukkit.Aware\"",
+    );
+    run(
+        &mut world,
+        "data remove entity @e[type=pig,limit=1] \"Bukkit.MaxAirSupply\"",
+    );
+    let ents = &world.level().entities;
+    assert_eq!((ents.aware(pig), ents.max_air(pig, 300)), (true, 300));
+    assert!(saved(&mut world, pig).get("Bukkit.Aware").is_none());
+    run(
+        &mut world,
+        "data merge entity @e[type=pig,limit=1] {\"Bukkit.Aware\":0b}",
+    );
+    assert!(!world.level().entities.aware(pig));
+
+    // With plugins every mob has the keys Paper always writes.
+    world
+        .level()
+        .set_hooks(std::sync::Arc::new(soulshale_game::hooks::NoHooks));
+    summon(&mut world, ids::LLAMA, "{}");
+    assert!(finds(
+        &mut world,
+        "execute if data entity @e[type=llama,limit=1] {\"Bukkit.Aware\":1b,\"Bukkit.MaxDomestication\":30}"
+    ));
+}
