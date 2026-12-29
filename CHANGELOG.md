@@ -80,6 +80,10 @@ version shows its section.
 
 ### Commands and data packs
 
+- **Long `/execute` commands work as in Vanilla.** A command with more than about 20 conditions such as
+  `if loaded 0 0 0` was refused. The limit counted every word of the command. Now it counts only the
+  subcommands, and `max-redirect-depth` is 8192 instead of 64, more than a typed command or a command
+  block can hold.
 - **Conditions of data pack enchantments count for every effect.** Effects on durability, ammunition,
   piercing, block experience, the number and spread of projectiles, the return of a trident and
   fishing now also follow the time of day, the weather, the surroundings and scores, and where
@@ -90,6 +94,9 @@ version shows its section.
 
 ### Performance
 
+- **`/forceload add` of many chunks is much faster.** The server now generates or loads the whole area
+  at once on all processor cores instead of one chunk after another, so the tick waits less. The
+  chunks and their order stay the same, and the next command still finds them loaded.
 - **Fewer short freezes on busy machines (Linux):** when other programs kept the processor busy, a
   tick could wait up to some hundred milliseconds for a background thread that was returning freed
   memory to the system and got no processor time. This now runs on a thread with normal priority.
@@ -118,6 +125,12 @@ version shows its section.
 - **Java plugins find their files when the server is started from another folder with `--dir`.** The
   server now works in its own folder, so relative paths of plugins lead there. If plugins left files
   in the folder the server was started from before, the console names them.
+- **The console goes on after a line it cannot read.** A line with invalid characters (not UTF-8) ended
+  the console of the server and of the proxy without a message, and all later commands were lost. Now
+  the log warns and only that line is ignored. The proxy also runs commands that arrive together at
+  once; before, the second one waited for the next input.
+- **Breaking a ladder or vine someone hangs on pushes them no earlier than in Vanilla.** Players and
+  mobs count as climbing until their next tick, so a mob beside them did not move the same way.
 
 ### Worlds and chunks for plugins
 
@@ -203,6 +216,18 @@ version shows its section.
   `event::EconomyPaymentsSaved` (`soulshale.events` 1.106) names the payments that are safely on disk.
   Economy plugins report them with `services::payments_saved` (`soulshale.services` 1.5). More in
   [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
+- **A plugin can run commands for a program without log lines** (`NewProgram::quiet`, plugin ABI
+  `soulshale.commands` 1.21): the lines are not logged and operators are not told what they changed.
+
+### Java plugins
+
+- **Java plugins that run commands with `Bukkit.createCommandSender` can use the server's commands.**
+  Before, only commands of Java plugins ran for such a sender. `/time`, `/give`, `/soulshale status` and
+  all others of the server did nothing and gave no answer. Needs the next version of the Open Bukkit Layer.
+- **`/soulshale memory` shows how much memory Java uses.** Before, all of it was hidden in "Other" or
+  "Outside the heap". Now "Java" has its own line; point at it to see the heap in use, the reserved
+  heap and its limit, classes, compiled code and threads. On Linux, "Native libraries" shows what Java
+  itself and the databases of plugins use besides. Needs the next version of the Open Bukkit Layer.
 
 ### WebAssembly plugins
 

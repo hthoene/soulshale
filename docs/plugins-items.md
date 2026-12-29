@@ -537,7 +537,7 @@ Every report has `schema` (1), `kind` and `uptime_millis`, and since `soulshale.
 |---|---|
 | `LAG` | `seconds`, `ticks`, `mspt`, `tps` and `rankings` with the rows of `chunks`, `entities`, `blocks`, `worlds` and `plugins`, the most time first, at most 100 of each |
 | `PROFILE` | `seconds`, `ticks`, `mspt`, `tps`, the rows of `phases`, `unattributed`, `entity_types`, `chunks`, `plugins`, `block_work` and `spawning`, and the counts `sync_loads`, `relights` and `waste` |
-| `MEMORY` | The figures of the process (`process_rss_bytes`, `memory_limit_bytes`, `program_bytes`, `other_bytes` …), `network`, the parts of each world in `worlds` and their sums in `totals`. `null`: the system does not tell the value |
+| `MEMORY` | The figures of the process (`process_rss_bytes`, `memory_limit_bytes`, `program_bytes`, `other_bytes` …), `network`, the parts of each world in `worlds` and their sums in `totals`. With the Open Bukkit Layer also `java`, the figures of the JVM (`heap_used`, `heap_reserved`, `heap_resident`, `heap_limit`, `classes`, `code`, `direct`, `threads` …). `java_bytes`, `libraries_bytes` (memory of the C library in use) and `unassigned_bytes` add up to `outside_heap_bytes`, or to `other_bytes` where that is `null`. `null`: the system or Java does not tell the value |
 
 A row has `name`, `millis_per_tick`, `percent` (of the server's tick time) and `count`. The row of a
 chunk also has `chunk` with `dimension`, `x` and `z`, a row of `LAG` also has `details`, the lines the

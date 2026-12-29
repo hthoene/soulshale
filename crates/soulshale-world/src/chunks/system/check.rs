@@ -138,7 +138,9 @@ impl ChunkSystem {
             }
             return Check::Done;
         }
-        port.promote(pos);
+        if !port.promote(pos) {
+            return Check::Done;
+        }
         self.wake(pos, port);
         Check::Progress
     }

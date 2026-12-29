@@ -363,6 +363,15 @@ fn a_program_has_never_more_rights_than_its_plugin_gives() {
         let text = |o: &ProgramOutput| matches!(o, ProgramOutput::Message { text, .. } if text.as_str() == "opened");
         assert!(outputs().iter().any(text), "its answer");
     }
+    // The server's own answers, also those it gives in a later tick.
+    for (line, title) in [
+        ("soulshale status", "Status"),
+        ("soulshale memory", "Memory"),
+    ] {
+        assert_eq!(run(server, line).parsed, 1, "`{line}`");
+        let text = |o: &ProgramOutput| matches!(o, ProgramOutput::Message { text, .. } if text.as_str().contains(title));
+        assert!(outputs().iter().any(text), "`{line}`: {:?}", outputs());
+    }
     // The layer's own nodes hide its commands from players only; nobody gives them.
     open(0, &["-openbukkit.command:layer"]);
     assert!(!parses(server, "layer"), "not granted");

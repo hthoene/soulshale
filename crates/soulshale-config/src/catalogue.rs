@@ -542,9 +542,11 @@ rules! {
             /// Entity selectors inside one message argument.
             max_message_selectors: u32 = "max-message-selectors", Security, range = [0, 256],
                 vanilla = 16;
-            /// Nested redirects followed while parsing one command.
-            max_redirect_depth: u32 = "max-redirect-depth", Security, range = [1, 1024],
-                vanilla = 64;
+            /// Subcommands of `execute` (`as`, `if`, `run` …) in one command. The default is
+            /// more than a command of `max-command-length` can hold; only the lines of
+            /// functions can be longer.
+            max_redirect_depth: u32 = "max-redirect-depth", Security, range = [1, 65536],
+                vanilla = 8192;
             /// Paper's `/version` (also `/ver` and `/about`): the server's version or that of
             /// a plugin, for everyone with `bukkit.command.version` (all players by default);
             /// Vanilla's version dump moves to `/minecraft:version`. Off, `/version` is

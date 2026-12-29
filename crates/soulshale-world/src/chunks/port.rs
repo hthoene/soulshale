@@ -93,8 +93,8 @@ impl LivePort for Chunks {
         }
     }
 
-    fn promote(&mut self, pos: ChunkPos) {
-        Chunks::promote(self, pos);
+    fn promote(&mut self, pos: ChunkPos) -> bool {
+        Chunks::promote(self, pos)
     }
 
     fn merge_light(&mut self, from: &ProtoChunk) {

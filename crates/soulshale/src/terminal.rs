@@ -36,10 +36,7 @@ pub fn read_early() -> EarlyConsole {
     let (tx, rx) = mpsc::channel();
     let spawned =
         soulshale_platform::thread::named("Server console handler".to_owned()).spawn(move || {
-            for line in std::io::stdin().lock().lines() {
-                let Ok(line) = line else {
-                    return;
-                };
+            for line in soulshale_platform::console::lines(std::io::stdin().lock()) {
                 if tx.send(line).is_err() {
                     return;
                 }
@@ -115,11 +112,8 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
             } else {
                 let _ = ready.send(None);
             }
-            for line in std::io::stdin().lock().lines() {
-                match line {
-                    Ok(line) => handle.console(line),
-                    Err(_) => return,
-                }
+            for line in soulshale_platform::console::lines(std::io::stdin().lock()) {
+                handle.console(line);
             }
         });
     match spawned {
@@ -137,9 +131,19 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
 fn edit(mut rl: Editor, handle: &ServerHandle) {
     use rustyline::error::ReadlineError;
     EDITING.store(true, Ordering::SeqCst);
+    // The editor gives up at the first bad byte: what follows up to Enter is the rest of a
+    // garbled command, which must not run.
+    let mut garbled = false;
     loop {
         match rl.readline("> ") {
+            Ok(_) if garbled => garbled = false,
             Ok(line) => handle.console(line),
+            Err(ReadlineError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
+                if !garbled {
+                    log::warn!("Console input is not valid UTF-8, ignored up to the next Enter");
+                }
+                garbled = true;
+            }
             Err(ReadlineError::Interrupted | ReadlineError::Eof) => handle.stop(),
             Err(e) => {
                 EDITING.store(false, Ordering::SeqCst);

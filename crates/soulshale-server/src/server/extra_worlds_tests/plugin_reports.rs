@@ -170,7 +170,13 @@ fn memory_json_has_the_parts_and_their_totals() {
     facts.allocator = crate::budget::AllocatorMemory {
         active: Some(40 << 20),
         reserve: Some(4 << 20),
+        libraries: Some(5 << 20),
     };
+    facts.java = serde_json::from_str(
+        r#"{"heap_used": 1048576, "heap_reserved": 3145728, "heap_resident": 2097152,
+            "heap_limit": null, "classes": 1048576, "direct": 1048576, "later": 1}"#,
+    )
+    .unwrap();
     facts.net = Some(soulshale_net::NetMemory {
         connections: 2,
         buffers: 1 << 20,
@@ -235,6 +241,21 @@ fn memory_json_has_the_parts_and_their_totals() {
         "program_bytes": 8 << 20,
         "outside_heap_bytes": 12 << 20,
         "other_bytes": (40 << 20) - counted,
+        "java_bytes": 4 << 20,
+        "java": {
+            "heap_used": 1 << 20,
+            "heap_reserved": 3 << 20,
+            "heap_resident": 2 << 20,
+            "heap_limit": null,
+            "heap_setting": null,
+            "classes": 1 << 20,
+            "code": null,
+            "direct": 1 << 20,
+            "threads": null,
+            "collector": null,
+        },
+        "libraries_bytes": 4 << 20,
+        "unassigned_bytes": 4 << 20,
         "plugins": 3,
         "jvm": true,
         "tick_history_bytes": history,

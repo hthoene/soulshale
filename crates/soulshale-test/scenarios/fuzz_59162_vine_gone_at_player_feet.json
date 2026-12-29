@@ -1,0 +1,129 @@
+{
+  "description": "Random parity scenario (#132), seed 59162: a zombie does not push a player whose vine went with its log until the player's next tick (Entity.inBlockState).",
+  "tier": "fast",
+  "time": 13000,
+  "difficulty": "hard",
+  "region": [
+    [
+      0,
+      -62,
+      0
+    ],
+    [
+      15,
+      -36,
+      15
+    ]
+  ],
+  "ticks": 140,
+  "setup": [
+    {
+      "op": "set",
+      "pos": [
+        9,
+        -60,
+        5
+      ],
+      "block": "minecraft:oak_log"
+    },
+    {
+      "op": "set",
+      "pos": [
+        9,
+        -60,
+        6
+      ],
+      "block": "minecraft:vine[north=true]"
+    }
+  ],
+  "entities": [
+    {
+      "name": "p",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        5.5,
+        -58.0,
+        10.5
+      ],
+      "rot": [
+        90.0,
+        0.0
+      ],
+      "inventory": [
+        [
+          0,
+          "minecraft:cooked_beef",
+          4
+        ],
+        [
+          1,
+          "minecraft:shears",
+          1
+        ],
+        [
+          2,
+          "minecraft:bow",
+          1
+        ],
+        [
+          3,
+          "minecraft:stone",
+          64
+        ],
+        [
+          4,
+          "minecraft:torch",
+          16
+        ],
+        [
+          5,
+          "minecraft:arrow",
+          16
+        ]
+      ],
+      "food": 18
+    },
+    {
+      "name": "m0",
+      "type": "minecraft:zombie",
+      "pos": [
+        2.5,
+        -60,
+        8.5
+      ],
+      "rot": [
+        180.0,
+        0.0
+      ],
+      "seed": 83698,
+      "finalize": false
+    }
+  ],
+  "actions": [
+    {
+      "tick": 83,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "4022ecd825e5bfd1c04e000000000000401a2bed00ca75a201",
+      "what": "MovePlayerPos { x: 9.462586578651015, y: -60.0, z: 6.542896282536647, flags: MoveFlags { on_ground: true, horizontal_collision: false } }"
+    },
+    {
+      "tick": 95,
+      "op": "packet",
+      "entity": "p",
+      "packet": "player_action",
+      "data": "000000024000005fc40303",
+      "what": "PlayerActionPacket { action: StartDestroyBlock, pos: BlockPos { x: 9, y: -60, z: 5 }, direction: 3, sequence: 3 }"
+    },
+    {
+      "tick": 140,
+      "op": "packet",
+      "entity": "p",
+      "packet": "player_action",
+      "data": "030000024000005fc40304",
+      "what": "PlayerActionPacket { action: StopDestroyBlock, pos: BlockPos { x: 9, y: -60, z: 5 }, direction: 3, sequence: 4 }"
+    }
+  ]
+}

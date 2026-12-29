@@ -18,6 +18,7 @@
 //! The rule for the core (all library crates): no operating-system API outside this crate.
 //! `cargo xtask lints` checks it (platform check).
 
+pub mod console;
 pub mod disk_space;
 pub mod dylib;
 pub mod embed;

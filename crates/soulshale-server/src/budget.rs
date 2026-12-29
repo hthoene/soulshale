@@ -49,6 +49,9 @@ pub struct AllocatorMemory {
     /// Freed pages kept for reuse; they go back to the system about a second after they were
     /// freed.
     pub reserve: Option<u64>,
+    /// What the C library's own allocator has handed out, where the server does not use it:
+    /// to a JVM and to the libraries plugins load.
+    pub libraries: Option<u64>,
 }
 
 /// Share of the quota background work may fill in a period before the tick's reserve.

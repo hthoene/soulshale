@@ -21,7 +21,8 @@ pub struct Limits {
     pub max_selector_options: usize,
     /// Entity selectors inside one message argument.
     pub max_message_selectors: usize,
-    /// Nested redirects followed while parsing one command.
+    /// Redirects followed in one command (each `execute` subcommand is one). Vanilla has no
+    /// limit but its stack, which ends between 1000 and 2000 of them.
     pub max_redirect_depth: usize,
 }
 
@@ -36,7 +37,7 @@ impl Default for Limits {
             max_nbt_path_nodes: 256,
             max_selector_options: 64,
             max_message_selectors: 16,
-            max_redirect_depth: 64,
+            max_redirect_depth: 8192,
         }
     }
 }

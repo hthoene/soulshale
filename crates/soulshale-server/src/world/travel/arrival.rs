@@ -212,13 +212,10 @@ impl ServerWorld {
     ) -> Result<(), soulshale_abi::Status> {
         use soulshale_abi::status;
         let (center, radius) = super::arrival_area(route).ok_or(status::ERROR)?;
-        crate::plugins::holding(global, self, || {
-            for x in center.x - radius..=center.x + radius {
-                for z in center.z - radius..=center.z + radius {
-                    target.level.load_chunk(ChunkPos::new(x, z));
-                }
-            }
-        });
+        let area: Vec<ChunkPos> = (center.x - radius..=center.x + radius)
+            .flat_map(|x| (center.z - radius..=center.z + radius).map(move |z| ChunkPos::new(x, z)))
+            .collect();
+        crate::plugins::holding(global, self, || target.level.load_chunks(&area));
         if target.area_loaded(center, radius) {
             Ok(())
         } else {
