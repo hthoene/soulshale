@@ -80,6 +80,10 @@ version shows its section.
 
 ### Commands and data packs
 
+- **Long `/execute` commands work as in Vanilla.** A command with more than about 20 conditions such as
+  `if loaded 0 0 0` was refused. The limit counted every word of the command. Now it counts only the
+  subcommands, and `max-redirect-depth` is 8192 instead of 64, more than a typed command or a command
+  block can hold.
 - **Conditions of data pack enchantments count for every effect.** Effects on durability, ammunition,
   piercing, block experience, the number and spread of projectiles, the return of a trident and
   fishing now also follow the time of day, the weather, the surroundings and scores, and where

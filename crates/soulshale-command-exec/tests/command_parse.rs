@@ -380,6 +380,31 @@ fn hostile_input_fails_cleanly() {
     );
 }
 
+/// Vanilla reads chains of `execute` subcommands up to the end of its stack (over 1000). A longer
+/// one, as only a function can hold it, is refused without using up ours.
+#[test]
+fn long_execute_chains_parse() {
+    let d = syntax::dispatcher();
+    let stages = |part: &str, count: usize| {
+        let line = format!("execute {}run list", part.repeat(count));
+        let parsed = std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn_scoped(s, || d.parse_function_line(&line, &Level(4)))
+                .expect("thread")
+                .join()
+                .expect("no overflow")
+        });
+        parsed.map(|p| p.stages.len()).map_err(|e| e.key)
+    };
+    assert_eq!(stages("if loaded 0 0 0 ", 30), Ok(31));
+    assert_eq!(stages("if loaded 0 0 0 ", 2000), Ok(2001));
+    assert_eq!(stages("as a ", 6500), Ok(6501));
+    assert_eq!(stages("as a ", 300_000), Err("command.unknown.command"));
+    let tests_only = format!("execute{}", " if loaded 0 0 0".repeat(30));
+    assert!(parse(&d, &tests_only, 4).is_ok());
+}
+
 /// Brigadier reads a child only with two characters left (`canRead(2)`), so a lone trailing
 /// space stays unread and `finishParsing` rejects the line; only a greedy argument at the end
 /// (a message, a greedy string) takes it.
