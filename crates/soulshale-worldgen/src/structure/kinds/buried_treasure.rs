@@ -9,7 +9,7 @@ use soulshale_data::names;
 use soulshale_nbt::Compound;
 
 use crate::Error;
-use crate::structure::piece::{PieceContext, create_chest_at};
+use crate::structure::piece::{PieceContext, create_chest_at, saved_min_y};
 use crate::structure::placed::Settled;
 use crate::structure::structure::on_top_of_chunk_center;
 use crate::structure::{
@@ -85,6 +85,16 @@ impl StructurePiece for BuriedTreasurePiece {
     /// `addAdditionalSaveData`.
     fn additional_save_data(&self) -> Option<Compound> {
         Some(Compound::new())
+    }
+
+    fn restore(&self, saved: &Compound) {
+        let settled = saved_min_y(saved)
+            .filter(|&y| y != self.base.bounding_box.min_y())
+            .map(|y| Settled {
+                min_y: y,
+                height: y,
+            });
+        self.base.placed.restore(settled, 0);
     }
 
     fn post_process(

@@ -7,7 +7,7 @@ use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Compound, Tag};
 
-use super::piece::{PieceBase, PieceContext};
+use super::piece::{PieceBase, PieceContext, saved_min_y};
 use super::placed::Settled;
 use crate::template::{
     BoundingBox, LiquidSettings, Mirror, Rotation, StructurePlaceSettings, StructureProcessor,
@@ -100,6 +100,20 @@ impl TemplatePiece {
             .with("TPY", height)
             .with("TPZ", self.template_position.z)
             .with("Template", self.template_name.as_str())
+    }
+
+    /// [`StructurePiece::restore`](super::piece::StructurePiece::restore) of a piece that settles;
+    /// `settled`: whether it is known to have, also at the height it was generated at.
+    pub fn restore(&self, saved: &Compound, settled: bool) {
+        let height = saved.get("TPY").and_then(Tag::as_i64);
+        if let Some(min_y) = saved_min_y(saved)
+            && let Some(height) = height.and_then(|y| i32::try_from(y).ok())
+            && (settled
+                || min_y != self.base.bounding_box.min_y()
+                || height != self.template_position.y)
+        {
+            self.base.placed.restore(Some(Settled { min_y, height }), 0);
+        }
     }
 
     /// `move(dx, dy, dz)`: the box and the template position.

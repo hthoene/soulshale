@@ -69,6 +69,12 @@ version shows its section.
   next opening.
 - **An explosion that breaks a boat or minecart also hits its passengers, as in Vanilla.** They get off
   first, are hurt where they stand and are pushed away. Before, they were not pushed.
+- **A restart while the world is generated no longer changes structures.** When the server stopped, or
+  was empty for a while, before every chunk of a structure was finished, the rest of it was built as if
+  nothing were there yet: a mineshaft could get a second cave spider spawner, and the other half of a
+  temple could stand at another height. Now the world stores what is already placed, as in Vanilla, and
+  the server reads it again. This also holds for half-finished structures of worlds from Vanilla.
+  Structures that are already there stay as they are.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
 - **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and

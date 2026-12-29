@@ -20,7 +20,7 @@ use soulshale_chunk::slots::{
 use soulshale_data::block::{BlockState, ids};
 use soulshale_nbt::{Budget, Compound, List, Tag};
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, InlineExecutor};
-use soulshale_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator};
+use soulshale_worldgen::{DimensionSpec, SharedTerrain, TerrainGenerator, VanillaChunkGenerator};
 
 struct NoLight;
 
@@ -533,4 +533,77 @@ fn overworld(seed: i64) -> (TerrainGenerator, WorldInfo) {
         air: 0,
     };
     (terrain, info)
+}
+
+/// The spawners' block entities of the chunk.
+fn spawners(chunk: &ProtoChunk) -> usize {
+    let spawner = |b: &&soulshale_chunk::slots::BlockEntityData| {
+        String::from_utf8_lossy(&b.nbt).contains("minecraft:mob_spawner")
+    };
+    chunk.block_entities.iter().filter(spawner).count()
+}
+
+/// A server that stops between the features steps of the chunks a structure reaches goes on as if
+/// it had not: its pieces are made again from the seed and know what is placed. A mineshaft's
+/// corridor drew its spawner's place anew in each chunk, and got a second one.
+#[test]
+fn a_restart_between_two_chunks_of_a_structure_doubles_nothing() {
+    let (terrain, info) = overworld(0);
+    let terrain = SharedTerrain::from(terrain);
+    // Two cave spider corridors, a desert pyramid over four chunks.
+    for (center, placed) in [(ChunkPos::new(31, -64), 2), (ChunkPos::new(0, -188), 0)] {
+        let plain = decorated(&terrain, &info, center, false);
+        let again = decorated(&terrain, &info, center, true);
+        let all = |chunks: &HashMap<_, Arc<ProtoChunk>>| -> usize {
+            chunks.values().map(|chunk| spawners(chunk)).sum()
+        };
+        assert_eq!((all(&plain), all(&again)), (placed, placed), "{center:?}");
+        for (pos, plain) in &plain {
+            let structures = |c: &ProtoChunk| stored_tags(c).get("structures").cloned();
+            assert_eq!(structures(plain), structures(&again[pos]), "{pos:?}");
+        }
+    }
+}
+
+/// Decorates the chunks around `center`; with `restarts` the server stops and
+/// starts after every features step.
+fn decorated(
+    terrain: &SharedTerrain,
+    info: &WorldInfo,
+    center: ChunkPos,
+    restarts: bool,
+) -> HashMap<ChunkPos, Arc<ProtoChunk>> {
+    let new = || VanillaChunkGenerator::new(terrain.clone(), info.clone());
+    let mut slot = new();
+    let mut chunks: HashMap<ChunkPos, Arc<ProtoChunk>> = HashMap::new();
+    for (status, radius) in [
+        (ChunkStatus::StructureStarts, 10),
+        (ChunkStatus::StructureReferences, 2),
+        (ChunkStatus::Biomes, 2),
+        (ChunkStatus::Terrain, 2),
+        (ChunkStatus::Features, 1),
+    ] {
+        for (dx, dz) in (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z))) {
+            let pos = ChunkPos::new(center.x + dx, center.z + dz);
+            let end = run_step(&Arc::default(), || step(&slot, &mut chunks, status, pos));
+            if status != ChunkStatus::Features {
+                continue;
+            }
+            for start in end.starts {
+                let chunk = Arc::make_mut(chunks.get_mut(&start.chunk()).unwrap());
+                if let Some(stored) = start.stored_in(chunk) {
+                    chunk.extra = Some(stored);
+                }
+            }
+            if restarts {
+                slot = new();
+                for chunk in chunks.values_mut() {
+                    let chunk = Arc::make_mut(chunk);
+                    chunk.chunk.pack_blocks();
+                    chunk.generation = None;
+                }
+            }
+        }
+    }
+    chunks
 }
