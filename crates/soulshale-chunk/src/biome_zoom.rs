@@ -841,6 +841,101 @@ mod tests {
         }
     }
 
+    /// The section filled block by block, each block's biome by [`ChunkBiomeZoom::biome`].
+    fn written_section(zoom: &ChunkBiomeZoom, section_y: i32) -> PalettedContainer<BlockBiomes> {
+        let from = section_y * 4 - zoom.min_quart[1];
+        let mut possible: Vec<BiomeId> = (0..SIZE * SIZE * 6)
+            .map(|i| zoom.noise_at(i / 36, from - 1 + i % 6, i / 6 % 6))
+            .collect();
+        possible.sort_unstable();
+        possible.dedup();
+        let first = zoom.noise_at(1, from, 1);
+        let mut written = PalettedContainer::with_bits(first, ceil_log2(possible.len()));
+        if possible.len() > 1 {
+            zoom.fill_upscaled(&mut written, section_y, from - 1);
+        }
+        written
+    }
+
+    /// `SplitMix64`.
+    fn next_random(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// The whole-number distances against the `f64` sums: random seeds and chunks, near the
+    /// origin and up to the world border on every side.
+    #[test]
+    fn random_sections_equal_the_written_ones() {
+        let state = &mut 0x5eed;
+        for round in 0..4_000 {
+            let reach = [8, 5_000, 1_875_000][round % 3];
+            let mut chunk = || (next_random(state) % (2 * reach + 1)) as i32 - reach as i32;
+            let chunk = (chunk(), chunk());
+            let section_y = (next_random(state) % 24) as i32 - 4;
+            let seed = next_random(state) as i64;
+            let biomes = next_random(state) % 15 + 2;
+            // Single quarts or patches of two.
+            let patch = (next_random(state) % 2) as i32;
+            let zoom = ChunkBiomeZoom::new(chunk, section_y, 1, seed, |x, y, z| {
+                let mut quart = seed as u64;
+                for at in [x, y, z] {
+                    quart ^= (at >> patch) as u64;
+                    quart = next_random(&mut quart);
+                }
+                (quart % biomes) as BiomeId
+            });
+            assert!(
+                zoom.section(section_y) == written_section(&zoom, section_y),
+                "chunk {chunk:?}, section {section_y}, seed {seed}, {biomes} biomes"
+            );
+        }
+    }
+
+    /// [`nearest_corners`] against the `f64` sums over random jitters, their extremes included.
+    #[test]
+    fn nearest_corners_equal_the_sums() {
+        let state = &mut 0xc0de;
+        let mut compared = 0;
+        for _ in 0..50_000 {
+            let numerators: [[i16; 3]; 8] = std::array::from_fn(|_| {
+                std::array::from_fn(|_| match next_random(state) % 16 {
+                    0 => 0,
+                    1 => 1023,
+                    _ => (next_random(state) % 1024) as i16,
+                })
+            });
+            let (nearest, tied) = nearest_corners(&numerators);
+            if tied {
+                continue;
+            }
+            compared += 1;
+            for block in 0..64 {
+                let at = [block & 3, block >> 4, (block >> 2) & 3];
+                let mut min = (f64::INFINITY, 0);
+                for (i, numerators) in (0..).zip(&numerators) {
+                    let upper = [i >> 2, (i >> 1) & 1, i & 1];
+                    let [x, y, z] = std::array::from_fn(|axis| {
+                        let offset = at[axis] as f64 / 4.0 - f64::from(upper[axis]);
+                        square(offset + jitter(numerators[axis]))
+                    });
+                    if min.0 > x + y + z {
+                        min = (x + y + z, i);
+                    }
+                }
+                assert_eq!(
+                    nearest[block >> 2][block & 3],
+                    min.1,
+                    "{numerators:?} {block}"
+                );
+            }
+        }
+        assert!(compared > 45_000, "only {compared} without a tie");
+    }
+
     /// The sections as Vanilla's writes fill them, palette order included, also with more biomes
     /// than four bits hold.
     #[test]
@@ -851,17 +946,7 @@ mod tests {
                 if y > 40 { 1 } else { patch as BiomeId }
             });
             for section_y in -4..20 {
-                let from = section_y * 4 - zoom.min_quart[1];
-                let mut possible: Vec<BiomeId> = (0..SIZE * SIZE * 6)
-                    .map(|i| zoom.noise_at(i / 36, from - 1 + i % 6, i / 6 % 6))
-                    .collect();
-                possible.sort_unstable();
-                possible.dedup();
-                let first = zoom.noise_at(1, from, 1);
-                let mut expected = PalettedContainer::with_bits(first, ceil_log2(possible.len()));
-                if possible.len() > 1 {
-                    zoom.fill_upscaled(&mut expected, section_y, from - 1);
-                }
+                let expected = written_section(&zoom, section_y);
                 assert!(
                     zoom.section(section_y) == expected,
                     "{biomes} in {section_y}"
