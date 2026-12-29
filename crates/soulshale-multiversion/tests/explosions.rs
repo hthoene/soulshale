@@ -1,5 +1,6 @@
 //! `explode` down every step from 1.21.2 on: 1.21.9 added the radius, the block count and the list
-//! of block particles, and an older client refuses a packet with bytes left over.
+//! of block particles. An older client refuses a packet with bytes left over, a newer one reads the
+//! list with its own particle ids.
 
 #![allow(
     clippy::unwrap_used,
@@ -68,7 +69,7 @@ impl Ids {
 }
 
 #[test]
-fn block_particles_only_from_1_21_9_on() {
+fn block_particles_from_1_21_9_on_with_the_ids_of_the_version() {
     let mut center = Vec::new();
     for c in [1.0f64, 2.0, 3.0] {
         center.extend(c.to_be_bytes());
@@ -94,6 +95,8 @@ fn block_particles_only_from_1_21_9_on() {
         ("1.21.6", 771, false),
         ("1.21.8", 772, false),
         ("1.21.10", 773, true),
+        ("1.21.11", 774, true),
+        ("26.1.2", 775, true),
     ] {
         let old = Ids::load(&format!("data/multiversion/{dir}"));
         let mut want = [old.packet(), center.clone()].concat();
