@@ -25,6 +25,7 @@ ureq.workspace = true
 soulshale-config.workspace = true
 soulshale-data.workspace = true
 soulshale-nbt.workspace = true
+soulshale-protocol.workspace = true
 zip.workspace = true
 
 [lints]

@@ -180,6 +180,7 @@ pub const USAGE: &str = "usage:
   cargo xtask multiversion client-parity [--versions <a,b,...>] [--jobs N] [--port N]
                                         [--shard i/n] [--binary FILE] [--profile P] [--work DIR]
                                         [--cache DIR] [--soulshale-only]
+                                        [--groups '<a>;<b>']
       The session of real-clients for each version twice, against Mojang's server of that
       version and against Soulshale (each its own server with only this client, void
       superflat world, no compression), with a relay that reads what the client gets.
@@ -190,7 +191,10 @@ pub const USAGE: &str = "usage:
       always runs too. Every difference must be listed in
       crates/soulshale-multiversion/client-differences.toml (cause and owner), else the run
       fails. --soulshale-only leaves Mojang's servers and the comparison out: only failed
-      steps and events without effect count. --shard i/n takes every n-th version from the i-th. Writes report.md and
+      steps and events without effect count. --groups plays only these groups of the 'events'
+      step, also without Mojang's servers; the comparison itself plays the rare groups for a
+      third of the versions each day and names those it left out. --shard i/n takes every n-th version from the i-th.
+      Writes report.md and
       result.json to <work> (default target/client-parity). Ports: from --port (default 25600),
       six per version from it (both servers with RCON, two relays).
   cargo xtask codegen [--check]

@@ -2,11 +2,10 @@
 //! cause (explosions, particles, mobs, effects, boss bar, scoreboard, containers, a trade,
 //! maps, books, signs, vehicles, the world border, ...), one group after the other next to the
 //! client. The commands are the server's own version's, so only Soulshale plays it. After every
-//! group the client must still be online with no new error in its log. Not covered, because it
-//! needs a second player, a click deep in a screen, a plugin or a resource pack: other players
-//! (their entity, tab list entry leaving, block cracks), statistics, command suggestions, the
-//! ghost recipe, resource packs, transfers, cookies, tab list texts, chat deletion, debug and
-//! game test packets.
+//! group the client must still be online with no new error in its log. [`super::more`] adds
+//! another player, what the client asks for and what only plugins send. Not covered: the values
+//! of the debug renderers (`debug/*`), which only a developer's client subscribes to, and the
+//! screens of game test blocks.
 
 use std::fmt::Write as _;
 
@@ -142,27 +141,93 @@ const ITEMS: &[&str] = &[
      tooltip_display={hidden_components:[\"lore\"]},custom_model_data={floats:[1.0f]}]",
 ];
 
-/// The group a failure is reported with.
-type Group = (&'static str, fn(&mut Session) -> Result<()>);
+/// The name a failure is reported with, what it plays and the packets it must bring to the
+/// client (those of the groups here are in [`PACKETS`]).
+pub(super) type Group = (
+    &'static str,
+    fn(&mut Session) -> Result<()>,
+    &'static [&'static str],
+);
 
 const GROUPS: &[Group] = &[
-    ("explosions", explosions),
-    ("particles", particles),
-    ("sounds and block events", sounds),
-    ("mobs", mobs),
-    ("equipment and vehicles", vehicles),
-    ("effects and damage", effects),
-    ("boss bar, scoreboard, teams", scoreboard),
-    ("titles and chat", texts),
-    ("items", items),
-    ("containers", containers),
-    ("villager and horse", trade),
-    ("map, book, sign, pearl", hand),
-    ("world border, time, weather", world),
-    ("advancements, recipes, reload", progress),
-    ("camera, rotation, dialog, waypoint", view),
-    ("the End", the_end),
+    ("explosions", explosions, &[]),
+    ("particles", particles, &[]),
+    ("sounds and block events", sounds, &[]),
+    ("mobs", mobs, &[]),
+    ("equipment and vehicles", vehicles, &[]),
+    ("effects and damage", effects, &[]),
+    ("boss bar, scoreboard, teams", scoreboard, &[]),
+    ("titles and chat", texts, &[]),
+    ("items", items, &[]),
+    ("containers", containers, &[]),
+    ("villager and horse", trade, &[]),
+    ("map, book, sign, pearl", hand, &[]),
+    ("world border, time, weather", world, &[]),
+    ("advancements, recipes, reload", progress, &[]),
+    ("camera, rotation, dialog, waypoint", view, &[]),
+    ("the End", the_end, &[]),
 ];
+
+/// Which groups of the "events" step a client plays.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Selection {
+    /// Only these, and no other step of the session (empty: everything).
+    pub(crate) only: Vec<String>,
+    /// Not these.
+    pub(crate) skipped: Vec<&'static str>,
+}
+
+/// Nights in which every version plays every group once.
+const NIGHTS: u64 = 3;
+
+impl Selection {
+    /// Everything but the rare groups, which the version at `index` of the run plays only every
+    /// [`NIGHTS`]th day: the nightly run has an hour for all versions.
+    pub(crate) fn of_today(index: usize) -> Self {
+        let day = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |t| t.as_secs() / 86400);
+        let turn = day.wrapping_add(u64::try_from(index).unwrap_or(0)) % NIGHTS == 0;
+        Self {
+            only: Vec::new(),
+            skipped: if turn {
+                Vec::new()
+            } else {
+                super::more::RARE.to_vec()
+            },
+        }
+    }
+
+    fn groups(&self) -> impl Iterator<Item = &'static Group> {
+        GROUPS.iter().chain(super::more::GROUPS).filter(|g| {
+            (self.only.is_empty() || self.only.iter().any(|o| o == g.0))
+                && !self.skipped.contains(&g.0)
+        })
+    }
+
+    /// The packets the groups must bring to the client.
+    pub(crate) fn packets(&self) -> Vec<&'static str> {
+        let all: &[&str] = if self.only.is_empty() { PACKETS } else { &[] };
+        self.groups()
+            .flat_map(|g| g.2)
+            .chain(all)
+            .copied()
+            .collect()
+    }
+}
+
+/// Only the groups `names` (separated by `;`), refused when one does not exist.
+pub(crate) fn named(names: &str) -> Result<Vec<String>> {
+    let only: Vec<String> = names.split(';').map(|n| n.trim().to_owned()).collect();
+    let all: Vec<&str> = Selection::default().groups().map(|g| g.0).collect();
+    match only.iter().find(|o| !all.contains(&o.as_str())) {
+        None => Ok(only),
+        Some(o) => Err(format!(
+            "no group `{o}` in the \"events\" step, only: {}",
+            all.join("; ")
+        )),
+    }
+}
 
 impl Session {
     /// Plays every group; the error names the group the client did not survive.
@@ -171,6 +236,7 @@ impl Session {
             return Ok("not played: commands of the current version".to_owned());
         }
         let start = std::time::Instant::now();
+        let mut times = String::new();
         let (x, n) = (self.x, self.name.clone());
         let mut failed = String::new();
         self.run(&[
@@ -180,8 +246,9 @@ impl Session {
             "gamerule mob_griefing false".to_owned(),
             format!("effect clear {n}"),
         ])?;
-        for (group, play) in GROUPS {
+        for (group, play, _) in self.groups.clone().groups() {
             let before = self.client_log_lines().0.len();
+            let began = start.elapsed().as_secs();
             self.run(&[
                 format!("gamemode creative {n}"),
                 format!("clear {n}"),
@@ -204,6 +271,11 @@ impl Session {
                 x + 3,
                 PLATFORM_Y + 4
             ));
+            let _ = write!(
+                times,
+                ", {group} {}",
+                start.elapsed().as_secs().saturating_sub(began)
+            );
             if !self.online() {
                 return Err(format!(
                     "{failed}{group}: the client lost the connection: {}",
@@ -219,14 +291,14 @@ impl Session {
             }
         }
         if failed.is_empty() {
-            Ok(format!("{} s", start.elapsed().as_secs()))
+            Ok(format!("{} s{times}", start.elapsed().as_secs()))
         } else {
             Err(failed)
         }
     }
 
     /// Runs commands that must work; names every one the server refused.
-    fn run(&mut self, commands: &[String]) -> Result<()> {
+    pub(super) fn run(&mut self, commands: &[String]) -> Result<()> {
         let mut refused = Vec::new();
         for c in commands {
             let out = self.rcon(c)?;

@@ -121,6 +121,48 @@ key = "client log: Entity * does not have attribute null"
 cause = "An effect of a newer version changes an attribute 1.20.1 does not have; the client skips that modifier."
 owner = "test developer (harness)"
 
+[[difference]]
+versions = ["*"]
+key = "play: extra minecraft:player_combat_end"
+cause = "In the \"events\" step another player hits the client; the fight ends up to 15 seconds later, in a later step."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["*"]
+key = "client log: Missing sound for event: *"
+cause = "The \"events\" step loads a resource pack; the client lists its own missing sounds again when it reloads, as at its start."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["*"]
+key = "client log: Shader * could not find sampler named *"
+cause = "The \"events\" step loads a resource pack; the client compiles its own shaders again when it reloads, as at its start."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["1.21.5"]
+key = "client log: * shader program does not use sampler * defined in the pipeline. This might be a bug."
+cause = "The \"events\" step loads a resource pack; the client compiles its own shaders again when it reloads, as at its start."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["*"]
+key = "client log: Existing file * not found or had mismatched hash"
+cause = "The \"events\" step loads a resource pack the client does not have yet; it downloads it."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["*"]
+key = "client log: Client disconnected with reason: Transferred to another server"
+cause = "The \"events\" step transfers the client, on purpose."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["1.20.1"]
+key = "client log: Unknown custom packed identifier: *"
+cause = "The \"events\" step sends plugin messages on channels no unmodified client knows; only 1.20.1 warns."
+owner = "test developer (harness)"
+
 # --- Open bugs ---
 
 [[difference]]

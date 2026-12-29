@@ -14,8 +14,6 @@
 //! the screenshots, optional). Not part of the quick check: a run takes minutes.
 
 use std::fmt::Write as _;
-use std::io::{Read as _, Write as _};
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -27,6 +25,14 @@ use soulshale_datagen::{cache, vanilla};
 use crate::Result;
 
 pub(crate) mod events;
+mod guest;
+mod more;
+mod programs;
+mod rcon;
+
+use events::Selection;
+pub(crate) use programs::{Programs, programs};
+use rcon::Rcon;
 
 /// The older versions of a default run: a representative set (#462). The run adds the server's
 /// own (the pinned `data/vanilla/version.toml`) as the baseline.
@@ -75,6 +81,8 @@ const BENIGN: &[&str] = &[
     // Clients from 26.4 on try Vulkan first; without it they open OpenGL.
     "Failed to create backend Vulkan",
     "BackendCreationException",
+    // The skins the test plugin shows are unsigned.
+    "Signature is missing from Property textures",
 ];
 
 #[derive(Debug)]
@@ -159,6 +167,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         .clone()
         .unwrap_or_else(|| crate::target_dir(root).join("real-clients"));
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    // The clients run in folders of their own: a relative path would lead them elsewhere.
+    let work = std::fs::canonicalize(&work).map_err(|e| format!("{}: {e}", work.display()))?;
 
     let manifest = vanilla::manifest()?;
     let mut clients = Vec::new();
@@ -172,8 +182,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         None => PathBuf::from("java"),
     };
 
-    let binary = soulshale_binary(root, o.binary.as_deref(), &o.profile)?;
-    let server = Server::start(&binary, &work.join("server"), o.port, "")?;
+    let programs = programs(root, o.binary.as_deref(), &o.profile, &work)?;
+    let server = Server::start(&programs, &work.join("server"), o.port, "")?;
     let queue = Mutex::new(clients.iter().enumerate().collect::<Vec<_>>());
     let results = Mutex::new(Vec::new());
     std::thread::scope(|s| {
@@ -237,21 +247,6 @@ pub(crate) fn server_lines(server_log: &str, r: &VersionResult) -> Vec<String> {
         })
         .map(str::to_owned)
         .collect()
-}
-
-/// The Soulshale binary: `binary` if given, else built from this checkout with `profile`.
-pub(crate) fn soulshale_binary(
-    root: &Path,
-    binary: Option<&Path>,
-    profile: &str,
-) -> Result<PathBuf> {
-    let binary = if let Some(b) = binary {
-        b.to_owned()
-    } else {
-        crate::devenv::build_programs(root, profile, &["-p", "soulshale"], &["soulshale"])?
-            .join("soulshale")
-    };
-    std::fs::canonicalize(&binary).map_err(|e| format!("{}: {e}", binary.display()))
 }
 
 /// A downloaded client.
@@ -389,26 +384,51 @@ pub(crate) struct Server {
     password: String,
     /// Whether the clients play the "events" step (its commands are Soulshale's version's).
     events: bool,
+    /// What of the "events" step the clients play.
+    pub(crate) groups: Selection,
 }
 
 impl Server {
-    /// Starts Soulshale; `extra` is appended to the generated `server.properties`.
-    pub(crate) fn start(binary: &Path, dir: &Path, port: u16, extra: &str) -> Result<Self> {
-        let mut cmd = Command::new(binary);
+    /// Starts Soulshale with the test plugin; `extra` is appended to the generated
+    /// `server.properties`.
+    pub(crate) fn start(programs: &Programs, dir: &Path, port: u16, extra: &str) -> Result<Self> {
+        let mut cmd = Command::new(&programs.server);
         cmd.env("SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP", "false")
             // Packets the multi-version layer drops are logged at debug level.
             .env("SOULSHALE_LOG", "debug");
-        let mut server = Self::launch(cmd, dir, port, extra)?;
+        let mut server = Self::launch(
+            cmd,
+            dir,
+            port,
+            &format!("accepts-transfers=true\n{extra}"),
+            Some(&programs.plugin),
+        )?;
         server.events = true;
         Ok(server)
     }
 
-    /// Starts `cmd` in `dir` as the server (Soulshale or a Vanilla jar).
-    pub(crate) fn launch(mut cmd: Command, dir: &Path, port: u16, extra: &str) -> Result<Self> {
+    /// Starts `cmd` in `dir` as the server (Soulshale or a Vanilla jar), with a copy of the
+    /// folder `plugin` in its plugins.
+    pub(crate) fn launch(
+        mut cmd: Command,
+        dir: &Path,
+        port: u16,
+        extra: &str,
+        plugin: Option<&Path>,
+    ) -> Result<Self> {
         if dir.exists() {
             vanilla::remove_dir(dir)?;
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        if let Some(plugin) = plugin {
+            let error = |e: std::io::Error| format!("{}: {e}", plugin.display());
+            let to = dir.join("plugins").join("client-tour");
+            std::fs::create_dir_all(&to).map_err(error)?;
+            for file in std::fs::read_dir(plugin).map_err(error)? {
+                let file = file.map_err(error)?;
+                std::fs::copy(file.path(), to.join(file.file_name())).map_err(error)?;
+            }
+        }
         let rcon_port = port.checked_add(1).ok_or("--port too high")?;
         let password = format!(
             "rc{}",
@@ -446,6 +466,7 @@ impl Server {
             rcon_port,
             password,
             events: false,
+            groups: Selection::default(),
         };
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(180) {
@@ -493,61 +514,6 @@ impl Server {
             let _ = child.wait();
         }
         self.read_log()
-    }
-}
-
-/// A minimal RCON client (Source RCON protocol, as Vanilla).
-#[derive(Debug)]
-struct Rcon {
-    stream: TcpStream,
-    id: i32,
-}
-
-impl Rcon {
-    fn connect(port: u16, password: &str) -> Result<Self> {
-        let stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("rcon: {e}"))?;
-        stream
-            .set_read_timeout(Some(Duration::from_secs(30)))
-            .map_err(|e| format!("rcon: {e}"))?;
-        let mut r = Self { stream, id: 0 };
-        let (id, _) = r.request(3, password)?;
-        if id == -1 {
-            return Err("rcon: wrong password".to_owned());
-        }
-        Ok(r)
-    }
-
-    fn request(&mut self, kind: i32, body: &str) -> Result<(i32, String)> {
-        self.id = self.id.wrapping_add(1);
-        let len = i32::try_from(body.len() + 10).map_err(|e| e.to_string())?;
-        let mut packet = Vec::new();
-        packet.extend(len.to_le_bytes());
-        packet.extend(self.id.to_le_bytes());
-        packet.extend(kind.to_le_bytes());
-        packet.extend(body.as_bytes());
-        packet.extend([0, 0]);
-        self.stream
-            .write_all(&packet)
-            .map_err(|e| format!("rcon: {e}"))?;
-        let mut head = [0u8; 4];
-        self.stream
-            .read_exact(&mut head)
-            .map_err(|e| format!("rcon: {e}"))?;
-        let len = usize::try_from(i32::from_le_bytes(head)).map_err(|e| e.to_string())?;
-        let mut rest = vec![0u8; len];
-        self.stream
-            .read_exact(&mut rest)
-            .map_err(|e| format!("rcon: {e}"))?;
-        let id = rest
-            .get(..4)
-            .and_then(|b| b.try_into().ok())
-            .map_or(-1, i32::from_le_bytes);
-        let text = rest.get(8..len.saturating_sub(2)).unwrap_or_default();
-        Ok((id, String::from_utf8_lossy(text).into_owned()))
-    }
-
-    fn cmd(&mut self, command: &str) -> Result<String> {
-        self.request(2, command).map(|(_, text)| text)
     }
 }
 
@@ -689,6 +655,11 @@ pub(crate) fn run_client(
         }
     };
     for step in STEPS {
+        if !server.groups.only.is_empty()
+            && !["join", "events", "leave", "client log"].contains(step)
+        {
+            continue;
+        }
         on_step(step);
         let r = session.step(step);
         session.screenshot(&format!(
@@ -733,6 +704,12 @@ struct Session {
     x: i32,
     /// See [`Server::events`].
     events: bool,
+    /// See [`Server::groups`].
+    groups: Selection,
+    version: String,
+    /// The port of the server and the one the client joined on.
+    port: u16,
+    join_port: u16,
 }
 
 impl Session {
@@ -822,6 +799,10 @@ impl Session {
             rcon,
             x,
             events: server.events,
+            groups: server.groups.clone(),
+            version: client.version.clone(),
+            port: server.port,
+            join_port,
         })
     }
 
