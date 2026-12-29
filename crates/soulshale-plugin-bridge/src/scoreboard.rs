@@ -14,7 +14,7 @@ use soulshale_plugin_host::Text;
 use soulshale_plugin_host::api::{Caller, Error, Result, ScoreboardGlobal};
 use soulshale_protocol::text::Component;
 
-use super::{Services, component};
+use super::{Services, check_saved_text, component};
 use crate::PluginFrame;
 
 /// Runs `f` on the main scoreboard and sends what changed.
@@ -325,11 +325,12 @@ fn existing(board: &Scoreboard, objective: &str) -> Result<String> {
 impl ScoreboardGlobal for Services {
     fn objective_add(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         objective: &str,
         criterion: &str,
         display: Text<'_>,
     ) -> Result<()> {
+        check_saved_text(caller, display)?;
         objective_add(&*self.live()?, objective, criterion, component(display))
     }
 
@@ -377,7 +378,8 @@ impl ScoreboardGlobal for Services {
         team_leave(&*self.live()?, holder)
     }
 
-    fn team_set(&self, _caller: &Caller<'_>, team: &str, option: u32, value: &str) -> Result<()> {
+    fn team_set(&self, caller: &Caller<'_>, team: &str, option: u32, value: &str) -> Result<()> {
+        check_saved_text(caller, Text::Json(value))?;
         team_modify(&*self.live()?, team, option_name(option)?, value)
     }
 
@@ -485,7 +487,7 @@ impl ScoreboardGlobal for Services {
 
     fn objective_set(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         objective: &str,
         display: Text<'_>,
         render: u32,
@@ -495,6 +497,7 @@ impl ScoreboardGlobal for Services {
             render_type::HEARTS => RenderType::Hearts,
             _ => return Err(Error::invalid("unknown render type")),
         };
+        check_saved_text(caller, display)?;
         let display = component(display);
         with_board(&*self.live()?, |board| {
             let objective = existing(board, objective)?;
@@ -508,11 +511,12 @@ impl ScoreboardGlobal for Services {
 
     fn objective_set_format(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         objective: &str,
         format: u32,
         value: Text<'_>,
     ) -> Result<()> {
+        check_saved_text(caller, value)?;
         let format = format_of(format, value)?;
         with_board(&*self.live()?, |board| {
             let objective = existing(board, objective)?;
@@ -595,12 +599,13 @@ impl ScoreboardGlobal for Services {
 
     fn score_set_display(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         objective: &str,
         holder: &str,
         display: Text<'_>,
     ) -> Result<()> {
         let holder = name(holder)?;
+        check_saved_text(caller, display)?;
         let display = (!display.as_str().is_empty()).then(|| component(display));
         with_board(&*self.live()?, |board| {
             let objective = existing(board, objective)?;
@@ -611,13 +616,14 @@ impl ScoreboardGlobal for Services {
 
     fn score_set_format(
         &self,
-        _caller: &Caller<'_>,
+        caller: &Caller<'_>,
         objective: &str,
         holder: &str,
         format: u32,
         value: Text<'_>,
     ) -> Result<()> {
         let holder = name(holder)?;
+        check_saved_text(caller, value)?;
         let format = format_of(format, value)?;
         with_board(&*self.live()?, |board| {
             let objective = existing(board, objective)?;

@@ -15,7 +15,7 @@ use soulshale_protocol::packets::play::clientbound::BossBarFlags;
 use soulshale_protocol::text::Component;
 use soulshale_world::entity::EntityId;
 
-use super::{LevelView, PluginWorld, Services, component};
+use super::{LevelView, PluginWorld, Services, check_saved_text, component};
 use crate::PluginFrame;
 use crate::player_list::Uuid;
 use soulshale_command_exec::bossbars::{CustomBossEvent, Outbox};
@@ -116,6 +116,7 @@ fn state(bar: &CustomBossEvent) -> BossBarState {
 
 impl BossBarsGlobal for Services {
     fn create(&self, caller: &Caller<'_>, key: &str, name: Text<'_>) -> Result<()> {
+        check_saved_text(caller, name)?;
         create(&*self.live()?, &plugin_key(*caller, key)?, component(name))
     }
 
@@ -169,6 +170,7 @@ impl BossBarsGlobal for Services {
     }
 
     fn set_name(&self, caller: &Caller<'_>, key: &str, name: Text<'_>) -> Result<()> {
+        check_saved_text(caller, name)?;
         update(&*self.live()?, &plugin_key(*caller, key)?, |bar, out| {
             bar.set_name(component(name), out);
             Ok(())

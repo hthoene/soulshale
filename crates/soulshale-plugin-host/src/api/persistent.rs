@@ -2,9 +2,11 @@
 //! server stores them, an NBT tag per key.
 
 use soulshale_abi::{Bytes, DataValue, data_limits, data_type as t};
-use soulshale_nbt::Tag;
+use soulshale_nbt::write::{ALWAYS_FITS, compound_fits, fits};
+use soulshale_nbt::{Compound, Tag};
 
 use super::{Error, Result};
+use crate::commands::names::PAPER_LAYER;
 
 /// A full key `namespace:path` of persistent data; without a namespace the id of `plugin`.
 /// `None` when it is no valid resource location or too long.
@@ -37,7 +39,38 @@ pub fn key_of(plugin: &str, key: &str) -> Result<String> {
         .ok_or_else(|| Error::invalid(format!("{key:?} is no valid persistent data key")))
 }
 
-/// The tag of a value; refuses bytes that do not fit the type.
+/// The refusal of a text that would be saved empty ([`fits`]).
+pub fn too_long() -> Error {
+    Error::invalid(
+        "a text is longer than the 65,535 bytes that can be saved: store long values as bytes",
+    )
+}
+
+/// Refuses data with a text that would be saved empty, for the plugin whose owner-bound call
+/// runs. The Java layer may write it: Paper takes such a text and saves it empty, too.
+pub fn check_saved(data: &Compound) -> Result<()> {
+    refuse_unless(compound_fits(data))
+}
+
+fn refuse_unless(fits: bool) -> Result<()> {
+    if fits || super::calling_build().is_some_and(|b| b.id == PAPER_LAYER) {
+        Ok(())
+    } else {
+        Err(too_long())
+    }
+}
+
+/// [`check_saved`] of a value of type `kind` ([`t`]) for a write that is queued: the plugin
+/// learns of it now and not only the log when the write applies. Other mistakes stay for then.
+pub(crate) fn check_queued(kind: u32, bytes: &[u8]) -> Result<()> {
+    // No escape of SNBT is shorter than what it stands for.
+    if bytes.len() <= ALWAYS_FITS {
+        return Ok(());
+    }
+    refuse_unless(tag(kind, bytes).is_none_or(|tag| fits(&tag)))
+}
+
+/// The tag of a value; refuses bytes that do not fit the type and texts that cannot be saved.
 pub fn to_tag(value: &DataValue) -> Result<Tag> {
     let bytes = if value.bytes.len == 0 {
         &[][..]
@@ -47,7 +80,10 @@ pub fn to_tag(value: &DataValue) -> Result<Tag> {
         // SAFETY: the plugin passes `len` readable bytes, valid for the call.
         unsafe { value.bytes.as_slice() }
     };
-    tag(value.kind, bytes).ok_or_else(|| Error::invalid("the bytes do not fit the value's type"))
+    let tag = tag(value.kind, bytes)
+        .ok_or_else(|| Error::invalid("the bytes do not fit the value's type"))?;
+    refuse_unless(fits(&tag))?;
+    Ok(tag)
 }
 
 /// The tag of a value of type `kind` ([`t`]) from its bytes (lists and compounds as SNBT).

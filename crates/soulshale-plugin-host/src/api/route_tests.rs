@@ -1369,3 +1369,41 @@ mod tick_time_left;
 
 #[path = "route_tests/queued_write_tests.rs"]
 mod queued_writes;
+
+/// A text that would be saved empty is refused, also in a list, in SNBT and for a write that is
+/// queued. The Java layer may write it, as on Paper.
+#[test]
+fn only_the_java_layer_writes_texts_that_cannot_be_saved() {
+    use api::write_behind::{edits::seen_of_merge, overlay::kept_data};
+    let (host, _plugin, _server) = host();
+    let args = CallArgs::new(Arc::new(Server::default()));
+    let long = "a".repeat(65_536);
+    let list = format!("[\"{long}\"]");
+    let merge = format!("{{a:{{b:\"{long}\"}}}}");
+    for (id, answer) in [
+        ("guard", Err(status::INVALID_ARGUMENT)),
+        ("openbukkit", Ok(())),
+    ] {
+        let plugin = plugin_named(&host, id, None);
+        let done = api::with_context(crate::context::thread_ctx(&plugin), |_| {
+            for (kind, text, answer) in [
+                (abi::data_type::STRING, &long[1..], Ok(())),
+                (abi::data_type::STRING, &long[..], answer),
+                (abi::data_type::LIST, &list[..], answer),
+            ] {
+                let value = abi::DataValue {
+                    kind,
+                    bytes: abi::Bytes::new(text.as_bytes()),
+                };
+                let now = api::persistent::to_tag(&value).map(drop);
+                assert_eq!(now.map_err(|e| e.code), answer, "{id}");
+                let queued = kept_data(&value, &args).map(drop);
+                assert_eq!(queued.map_err(|e| e.code), answer, "{id}");
+            }
+            let merged = seen_of_merge(abi::Uuid::NIL, &merge).map(drop);
+            assert_eq!(merged.map_err(|e| e.code), answer, "{id}");
+            Ok(())
+        });
+        assert!(done.is_ok());
+    }
+}

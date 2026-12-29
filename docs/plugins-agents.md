@@ -467,7 +467,7 @@ let radius = config.int("radius").unwrap_or(16).clamp(1, 256);
 
 **Persistence.** Values of an entity, player or item stack go into their persistent data
 (`put_data`, `get_data`, [Items](plugins-items.md)); they are saved with the world and travel with
-the item. Everything else goes into the plugin's folder (`soulshale_plugin::data_dir()`; for WASM
+the item. A `String` has at most 65,535 bytes (`InvalidArgument` above): store long ones as `Vec<u8>`. Everything else goes into the plugin's folder (`soulshale_plugin::data_dir()`; for WASM
 `/data`): write to a temporary file and rename it, off the tick for native plugins
 (`scheduler::run_concurrent`, with a `Mutex` around the writing: two such tasks can run at once). Save on change or periodically and in `disable`, never only in
 `disable`. `save_state` and `restore_state` only carry state across development reloads.
