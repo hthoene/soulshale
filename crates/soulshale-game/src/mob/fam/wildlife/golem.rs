@@ -746,7 +746,10 @@ fn defend_can_use(t: &mut Tick<'_, '_>, candidate: &mut Option<EntityId>) -> boo
             .mob(id)
             .is_some_and(|m| m.kind == Kind::Villager && m.is_alive());
         let player = t.ents.player(id).is_some() && crate::mob::goals::can_attack(t, id);
-        if (villager || player) && living::has_line_of_sight(t, id) {
+        if (villager || player)
+            && !crate::mob::attack::allied_to(t, id)
+            && living::has_line_of_sight(t, id)
+        {
             if villager {
                 villagers.push(id);
             } else {
