@@ -38,6 +38,8 @@ typedef struct SoulServiceInfo SoulServiceInfo;
 typedef struct SoulPluginStatus SoulPluginStatus;
 typedef struct SoulPluginChange SoulPluginChange;
 typedef struct SoulChangeSpec SoulChangeSpec;
+typedef struct SoulLastSave SoulLastSave;
+typedef struct SoulLastSaveSpec SoulLastSaveSpec;
 typedef struct SoulRegistryModifierSpec SoulRegistryModifierSpec;
 typedef struct SoulEntityTypeInfo SoulEntityTypeInfo;
 typedef struct SoulAttributeInfo SoulAttributeInfo;
@@ -932,6 +934,11 @@ typedef void (*SoulItemsSetFn)(void *state, SoulItems_ItemStack items);
  * owner.
  */
 typedef SoulStatus (*SoulChangeFn)(void *user, SoulContext *ctx, const SoulPluginChange *end);
+
+/**
+ * Since 1.4. Takes how the last save of a stop ended (`LastSaveSpec::done`).
+ */
+typedef SoulStatus (*SoulLastSaveFn)(void *user, const SoulLastSave *save);
 
 /**
  * Since 1.7. Changes an entry of a data-driven registry while the server loads its data
@@ -1994,6 +2001,50 @@ struct SoulChangeSpec {
     SoulChangeFn done;
     /**
      * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
+};
+
+/**
+ * Since 1.4. How the last save of a stop ended (`LastSaveFn`).
+ */
+struct SoulLastSave {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Whether everything is saved: all players with their statistics and advancements,
+     * and all worlds, as they were at the end, are where they survive the end of the
+     * process. With 0 take every player as not saved: the next start may have an older
+     * state of it.
+     */
+    SoulBool saved;
+    /**
+     * What is not saved, as the console says it; empty when everything is.
+     */
+    SoulStr missing;
+};
+
+/**
+ * Since 1.4. What runs after the last save of a stop (`after_last_save`).
+ */
+struct SoulLastSaveSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once, after the save; not at all when the plugin is turned off or replaced
+     * before.
+     */
+    SoulLastSaveFn done;
+    /**
+     * Frees `user` after `done`, or without it. Not called when the process ends first.
      */
     SoulDropFn drop;
     /**
@@ -16069,7 +16120,7 @@ struct SoulApiInfo {
 /* Tier: core. */
 #define SOUL_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SOUL_LIFECYCLE_MAJOR 1
-#define SOUL_LIFECYCLE_MINOR 3
+#define SOUL_LIFECYCLE_MINOR 4
 struct SoulLifecycle {
     uint32_t size;
     uint16_t major;
@@ -16137,6 +16188,31 @@ struct SoulLifecycle {
      */
     /* Tier: extension. */
     SoulStatus (*load_plugin)(SoulPluginId plugin, SoulStr file, const SoulChangeSpec *spec);
+    /**
+     * Since 1.4. Has `done` of `spec` called when the server stops, after the last save of
+     * the players and worlds and with its result, for work that needs the final state on
+     * disk, such as releasing the players for another server. With
+     * `restart.keep-players` it runs before the new program takes over. Ask in `load`,
+     * `enable` or any later call, also in `disable`; a plugin's calls run in the order it
+     * asked for them.
+     *
+     * The plugin is disabled by then. `done` runs on a thread of its own, without the lock of
+     * a `serialized` plugin, beside those of the other plugins. It may block, for a database
+     * for example. All plugins together have 10 seconds: after that the console names those
+     * that are not done, and the server ends without them, also in the middle of their work.
+     * Of the host's functions only the log answers it, every other is
+     * `status::DISABLED`.
+     *
+     * There is no call when the process crashes or is killed, for a plugin whose `disable`
+     * did not run to its end, and for no plugin when the server had to end without one that
+     * did not return from `disable`. So it can speed up a release, but the next start has to
+     * do what is left. After a crash of a world the server still stops in order: `done` runs
+     * with `saved` 0.
+     *
+     * `status::LIMIT` beyond 16 calls of one plugin, `status::WRONG_PHASE` once the last
+     * save is over.
+     */
+    SoulStatus (*after_last_save)(SoulPluginId plugin, const SoulLastSaveSpec *spec);
 };
 
 /**
@@ -16823,7 +16899,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 38
+#define SOUL_PLAYERS_MINOR 39
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -16906,7 +16982,8 @@ struct SoulPlayers {
     /**
      * Changes the saved data of an offline player: the top-level keys of `nbt`
      * (uncompressed, a named root compound in this version's format) replace those of the
-     * file. `status::WRONG_PHASE` while the player is online or joining.
+     * file, the others stay: `replace_record` (since 1.39) replaces all of it.
+     * `status::WRONG_PHASE` while the player is online or joining.
      */
     SoulStatus (*save_data)(SoulPluginId plugin, SoulUuid player, SoulBytes nbt);
     /**
@@ -17403,6 +17480,39 @@ struct SoulPlayers {
      * `status::LIMIT` of the requests of all plugins.
      */
     SoulStatus (*begin_lookup_profile)(SoulPluginId plugin, SoulStr name, SoulUuid id, uint32_t flags, const SoulProfileLookupSpec *spec);
+    /**
+     * Since 1.39. A record of a player as it is saved: `record` is one of
+     * `player_record`. The data is what `saved_data` gives. The
+     * statistics and the advancements are files of their own (`players/stats/<uuid>.json`,
+     * `players/advancements/<uuid>.json`) and not part of the data: UTF-8 JSON as Vanilla
+     * writes it, with its `DataVersion`. For an online player it is the last save; `records`
+     * has the live state.
+     *
+     * `status::NOT_FOUND` when the player has no such record, `status::ERROR` when it is
+     * there and cannot be read, `status::INVALID_ARGUMENT` for an unknown `record`. Reads
+     * the file on the calling thread, after the server's queued writes of the player.
+     */
+    SoulStatus (*saved_record)(SoulPluginId plugin, SoulUuid player, uint32_t record, const SoulByteSink *out);
+    /**
+     * Since 1.39. Replaces a whole record of an offline player (`record` as in
+     * `saved_record`), for a plugin that moves players between servers. Unlike `save_data`
+     * nothing of the old record stays, also no key the plugin does not know. Each record is
+     * replaced on its own: a player that moves has three.
+     *
+     * `data` is what `saved_record` gave on the other server. It needs its `DataVersion`: a
+     * record of an older version is upgraded as at a join, one of a newer version is refused,
+     * as this server cannot read it. The data also needs `Pos` and `Inventory`, so that a
+     * part of a record does not take the place of all of it. What only this server's own
+     * files can say is not taken over from `data` and stays as it is here (whether items of
+     * a menu were given back after a crash).
+     *
+     * `status::WRONG_PHASE` while the player is online or joining, and once the server
+     * saves for the last time at a stop; `status::INVALID_ARGUMENT` for a record the next
+     * join could not read. Nothing changes then. The write is queued behind those the server
+     * made before, such as the save of a player that just left, and every join and read after
+     * the call has it. `data_on_disk` tells when the data is on disk.
+     */
+    SoulStatus (*replace_record)(SoulPluginId plugin, SoulUuid player, uint32_t record, SoulBytes data);
 };
 
 /**

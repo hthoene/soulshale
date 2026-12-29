@@ -678,6 +678,9 @@ pub(crate) fn world_handle(server: &dyn Server, index: u32) -> WorldHandle {
 }
 
 fn resolve(id: PluginId) -> Result<(Arc<Inner>, Arc<Plugin>)> {
+    if crate::last_save::refused_here() {
+        return Err(Error::code(status::DISABLED));
+    }
     Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))
 }
 
@@ -717,6 +720,15 @@ pub(crate) fn host(
 ) -> Result<()> {
     let (inner, plugin) = resolve(id)?;
     note_change(&plugin, changes);
+    f(&HostCall {
+        inner: &inner,
+        plugin: &plugin,
+    })
+}
+
+/// [`host`] for the log, which also answers a plugin after the last save.
+pub(crate) fn log_call(id: PluginId, f: impl FnOnce(&HostCall<'_>) -> Result<()>) -> Result<()> {
+    let (inner, plugin) = Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))?;
     f(&HostCall {
         inner: &inner,
         plugin: &plugin,

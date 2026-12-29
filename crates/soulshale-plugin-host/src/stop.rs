@@ -487,7 +487,10 @@ impl PluginHost {
             self.inner.plugin_state(plugin, false, worlds);
             log::info!("Disabling plugin {}", plugin.id());
             self.inner.begin_disable(plugin);
-            if !plugin.call_last_disable(worlds, wait, watch) {
+            if plugin.call_last_disable(worlds, wait, watch) {
+                // It is off already when it panicked.
+                (plugin.ended).store(plugin.enabled.load(Ordering::Acquire), Ordering::Release);
+            } else {
                 // The worlds are not saved yet: the next one that hangs costs less time.
                 wait = LOCK_WAIT_NEXT;
             }

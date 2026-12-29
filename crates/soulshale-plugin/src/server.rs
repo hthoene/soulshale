@@ -8,6 +8,7 @@ use soulshale_abi::server::{AccessEntry, ServerResources, ServerStats, access_li
 use soulshale_abi::{Str, Uuid};
 
 use crate::error::{ErrorCode, Result};
+pub use crate::last_save::{LastSave, after_last_save};
 use crate::nbt::{Compound, Nbt};
 use crate::offline::OfflinePlayer;
 use crate::raw;

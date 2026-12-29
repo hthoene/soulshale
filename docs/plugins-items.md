@@ -553,6 +553,57 @@ for an online one, else its last login the user cache keeps (a month), 0 when un
 online players first, then the user cache, operator, whitelist and ban lists, without a request
 to Mojang. The Rust SDK has both as `OfflinePlayer::all` and `OfflinePlayer::find`.
 
+## Moving players between servers
+
+A plugin that keeps players in a database of its own can take over what another server saved of a
+player. The player must be offline here. The server keeps three files per player, and each moves on its
+own:
+
+| What | Read | Replace |
+|---|---|---|
+| Data: items, position, health, effects … | `OfflinePlayer::saved_data` | `OfflinePlayer::replace_data` |
+| Statistics | `OfflinePlayer::saved_statistics` | `OfflinePlayer::replace_statistics` |
+| Advancements | `OfflinePlayer::saved_advancements` | `OfflinePlayer::replace_advancements` |
+
+```rust
+use soulshale_plugin::{OfflinePlayer, Result, Uuid};
+
+/// What another server saved of a player.
+struct Saved {
+    data: Vec<u8>,
+    statistics: String,
+    advancements: String,
+}
+
+/// Before the player joins: not in a callback of the game, as it waits for files.
+fn take_over(player: Uuid, saved: &Saved) -> Result<()> {
+    let player = OfflinePlayer::of(player);
+    player.replace_data(&saved.data)?;
+    player.replace_statistics(&saved.statistics)?;
+    player.replace_advancements(&saved.advancements)
+}
+```
+
+- **`replace_data` replaces everything.** `save_data` only replaces the keys you give it. A key you leave
+  out stays, such as the armour the player wore here, and its items would exist twice.
+- **`WrongPhase`:** the player is online or joining, or the server has begun its last save. Nothing was
+  changed. Do not let the player join with the old state, and try again.
+- **`InvalidArgument`:** the next join could not read the record. The data needs `DataVersion`, `Pos` and
+  `Inventory`, the statistics `DataVersion` and `stats`, the advancements `DataVersion`. A record of an
+  older Minecraft version is upgraded as at a join. One of a newer version is refused: update this server
+  first.
+- **Order:** the change comes after every save the server made before, also that of a player who left a
+  moment ago. A join after the call reads the new state.
+- **On disk:** the change is written in the background. If the server is killed before, it starts with the
+  old state, and items could exist twice or be lost. So keep the player locked in your database until
+  `OfflinePlayer::data_on_disk` is `true`. The other server does the same before it gives a player away:
+  it reads `saved_data`, then waits for `data_on_disk`.
+- **A world that does not exist here:** the player appears at the spawn of the overworld.
+
+When a server stops, [`server::after_last_save`](plugins-concepts.md#after-the-last-save) tells when all
+players are on disk and may join elsewhere. This needs `soulshale.players` 1.39 and
+`soulshale.lifecycle` 1.4.
+
 ## Bans, whitelist and operators
 
 ```rust

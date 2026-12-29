@@ -9,6 +9,9 @@ decl! {
         /// owner.
         pub type ChangeFn =
             unsafe extern "C" fn(user: *mut c_void, ctx: Ctx, end: *const PluginChange) -> Status;
+        /// Since 1.4. Takes how the last save of a stop ended ([`LastSaveSpec::done`]).
+        pub type LastSaveFn =
+            unsafe extern "C" fn(user: *mut c_void, save: *const LastSave) -> Status;
     }
     consts {
         /// Since 1.3. What a plugin does ([`PluginStatus::state`]).
@@ -104,6 +107,30 @@ decl! {
             /// Passed to `done` and `drop`.
             pub user: *mut c_void,
         }
+        /// Since 1.4. How the last save of a stop ended ([`LastSaveFn`]).
+        pub struct LastSave {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Whether everything is saved: all players with their statistics and advancements,
+            /// and all worlds, as they were at the end, are where they survive the end of the
+            /// process. With 0 take every player as not saved: the next start may have an older
+            /// state of it.
+            pub saved: Bool,
+            /// What is not saved, as the console says it; empty when everything is.
+            pub missing: Str,
+        }
+        /// Since 1.4. What runs after the last save of a stop (`after_last_save`).
+        pub struct LastSaveSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once, after the save; not at all when the plugin is turned off or replaced
+            /// before.
+            pub done: LastSaveFn,
+            /// Frees `user` after `done`, or without it. Not called when the process ends first.
+            pub drop: Option<DropFn>,
+            /// Passed to `done` and `drop`.
+            pub user: *mut c_void,
+        }
     }
 }
 
@@ -111,7 +138,7 @@ output_by_pointer!(ServiceInfo);
 
 interface! {
     /// The plugin's folder, the other plugins and services.
-    pub interface Lifecycle = "soulshale.lifecycle" (1, 3), export soulshale_lifecycle {
+    pub interface Lifecycle = "soulshale.lifecycle" (1, 4), export soulshale_lifecycle {
         /// The plugin's data folder (`plugins/<id>/`), created by the host.
         fn data_dir(plugin: PluginId) -> Str [host];
         /// The enabled plugins in load order, native ones included, but no Java plugins.
@@ -152,6 +179,29 @@ interface! {
         /// [`status::INVALID_ARGUMENT`] for anything that is no name of a jar and
         /// [`status::UNSUPPORTED`] when nothing runs Java plugins.
         fn load_plugin(plugin: PluginId, file: Str, spec: In<ChangeSpec>) [host];
+        /// Since 1.4. Has `done` of `spec` called when the server stops, after the last save of
+        /// the players and worlds and with its result, for work that needs the final state on
+        /// disk, such as releasing the players for another server. With
+        /// `restart.keep-players` it runs before the new program takes over. Ask in `load`,
+        /// `enable` or any later call, also in `disable`; a plugin's calls run in the order it
+        /// asked for them.
+        ///
+        /// The plugin is disabled by then. `done` runs on a thread of its own, without the lock of
+        /// a `serialized` plugin, beside those of the other plugins. It may block, for a database
+        /// for example. All plugins together have 10 seconds: after that the console names those
+        /// that are not done, and the server ends without them, also in the middle of their work.
+        /// Of the host's functions only the log answers it, every other is
+        /// [`status::DISABLED`].
+        ///
+        /// There is no call when the process crashes or is killed, for a plugin whose `disable`
+        /// did not run to its end, and for no plugin when the server had to end without one that
+        /// did not return from `disable`. So it can speed up a release, but the next start has to
+        /// do what is left. After a crash of a world the server still stops in order: `done` runs
+        /// with `saved` 0.
+        ///
+        /// [`status::LIMIT`] beyond 16 calls of one plugin, [`status::WRONG_PHASE`] once the last
+        /// save is over.
+        fn after_last_save(plugin: PluginId, spec: In<LastSaveSpec>) [host];
     }
 }
 
