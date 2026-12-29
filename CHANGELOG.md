@@ -135,6 +135,9 @@ The complete list follows.
   temple could stand at another height. Now the world stores what is already placed, as in Vanilla, and
   the server reads it again. This also holds for half-finished structures of worlds from Vanilla.
   Structures that are already there stay as they are.
+- **The data pack Terralith 3.0.0 for Minecraft 26.4 loads.** Before, a data pack for world generation
+  did not load when it named a block property that the block does not have. Now the server ignores the
+  property, as in Vanilla.
 - **Falls into lava hurt as much as in Vanilla.** Before, players and mobs that fell through lava took
   too little fall damage.
 - **Experience orbs made at a wall appear in the right place, as in Vanilla.** Before, players and
