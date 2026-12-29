@@ -384,7 +384,8 @@ This applies to `/gamerule`, `/weather`, `/time`, `/difficulty` and `/setworldsp
 player dies in decides whether the player keeps the inventory (`keep_inventory`), not the world of
 the respawn. `/setworldspawn` still sets the place where players without a bed respawn. The game
 time (`/time query gametime`), hardcore, the difficulty lock and `/schedule` stay the server's.
-`difficulty` in `server.properties` is the difficulty of new worlds.
+`difficulty` in `server.properties` is the difficulty of a new main world. A world created later
+starts with the difficulty the main world has at that moment.
 
 **Nothing changes for players at the switch.** The first time the worlds become separate, each one
 starts with a copy of the values used until then. If a world still had other values in its files

@@ -65,7 +65,6 @@ impl Default for State {
             drinking: false,
             using_time: 0,
             heal_cooldown: 0,
-            speed_before_drinking: None,
             charging_crossbow: false,
             inventory: crate::state::cut::Tracked::new(None),
             crossbow_sounds: crate::state::crossbow::UseFlags::default(),
@@ -544,10 +543,6 @@ impl FamilyHooks for Hooks {
 
     fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
         let kind = h.ents.mob(h.target)?.kind;
-        if is_raider(kind) {
-            // `Raider.hurtServer`: the raid bar before the damage.
-            Game::on_raider_hurt(h.ents, h.target, h.env.out);
-        }
         match kind {
             // `noPhysics` during its tick: a vex never suffocates in blocks.
             Kind::Vex if h.source.kind == h.env.types.in_wall => None,

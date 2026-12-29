@@ -4,11 +4,13 @@
     reason = "wire format conversion: values are clamped to the target type's range first"
 )]
 
-use super::{Cx, V1_21, V1_21_2, V1_21_4, V1_21_5, V26_1, V26_2, angle, json_slice, nbt_slice};
-use crate::Result;
+use super::{
+    Cx, JSON_TEXT_MAX, V1_21, V1_21_2, V1_21_4, V1_21_5, V26_1, V26_2, angle, json_slice, nbt_slice,
+};
 use crate::generated::Cb;
 use crate::io;
 use crate::legacy::{self, V1_20_2, V1_20_3, V1_20_5};
+use crate::{Error, Result};
 use soulshale_protocol::codec::{Reader, write_str, write_varint};
 
 impl Cx<'_, '_> {
@@ -363,6 +365,19 @@ impl Cx<'_, '_> {
         Ok(())
     }
 
+    /// One text of a team as the newer version sends it: JSON before 1.20.3 (that step converted
+    /// it already), else network NBT.
+    fn team_text<'a>(&self, r: &mut Reader<'a>) -> Result<&'a [u8]> {
+        if self.next() >= V1_20_3 {
+            return nbt_slice(r);
+        }
+        let start = r.rest();
+        r.string(JSON_TEXT_MAX)?;
+        start
+            .get(..start.len().saturating_sub(r.remaining()))
+            .ok_or(Error::UnexpectedEnd)
+    }
+
     /// `set_player_team`: parameters changed in 1.21.5 (visibility and collision as enums
     /// instead of names) and 26.2 (new order, optional team colour).
     pub(super) fn team(&self, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
@@ -376,15 +391,15 @@ impl Cx<'_, '_> {
             let (name, options, visibility, collision, color, prefix, suffix);
             let mut nr = Vec::new();
             if self.next() >= V26_2 {
-                name = nbt_slice(r)?;
-                prefix = nbt_slice(r)?;
-                suffix = nbt_slice(r)?;
+                name = self.team_text(r)?;
+                prefix = self.team_text(r)?;
+                suffix = self.team_text(r)?;
                 visibility = Some(r.varint()?);
                 collision = Some(r.varint()?);
                 color = if r.u8()? != 0 { r.varint()? } else { 21 };
                 options = r.u8()?;
             } else {
-                name = nbt_slice(r)?;
+                name = self.team_text(r)?;
                 options = r.u8()?;
                 if self.next() >= V1_21_5 {
                     visibility = Some(r.varint()?);
@@ -396,8 +411,8 @@ impl Cx<'_, '_> {
                     collision = None;
                 }
                 color = r.varint()?;
-                prefix = nbt_slice(r)?;
-                suffix = nbt_slice(r)?;
+                prefix = self.team_text(r)?;
+                suffix = self.team_text(r)?;
             }
             let enum_name = |names: &[&'static str; 4], v: i32| {
                 usize::try_from(v)

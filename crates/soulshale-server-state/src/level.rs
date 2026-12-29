@@ -319,8 +319,7 @@ impl LevelState {
         }
         // Else like `DedicatedServer.forceDifficulty`: `server.properties` decides.
         difficulty_name(values.difficulty()).clone_into(&mut level_data.difficulty);
-        let separate =
-            separate.then(|| Separate::new(setup.values.separate_time, new_clocks, difficulty));
+        let separate = separate.then(|| Separate::new(setup.values.separate_time, new_clocks));
         let level_data = Arc::new(Mutex::new(level_data));
         LevelState {
             time_sync: AtomicI64::new(i64::MIN),
@@ -1126,6 +1125,20 @@ mod tests {
         assert_eq!(own.moved_difficulty, None);
         assert!(!own.values().rules.bool(Rule::KEEP_INVENTORY));
         assert_eq!(folder.nether_keeps(&own), Some(true));
+    }
+
+    /// A world created later starts with the difficulty the main world has then, as on Paper,
+    /// not with that of `server.properties` (easy here), and keeps its own afterwards.
+    #[test]
+    fn a_new_world_starts_with_the_main_worlds_difficulty() {
+        let folder = Folder::new("difficulty");
+        let level = folder.load(Some(true), false);
+        level.set_difficulty(level.values(), Difficulty::Hard);
+        let data = SavedDataStore::new(folder.world("minecraft:farm"), folder.writer.clone());
+        let farm = level.open_values(&data, None).unwrap().values;
+        assert_eq!(farm.difficulty(), Difficulty::Hard);
+        level.set_difficulty(level.values(), Difficulty::Normal);
+        assert_eq!(farm.difficulty(), Difficulty::Hard);
     }
 
     /// Vanilla knows only the world-wide files and leaves the main world's own ones behind.

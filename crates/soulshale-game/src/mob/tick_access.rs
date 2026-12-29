@@ -208,17 +208,20 @@ impl Tick<'_, '_> {
 
     /// Position and eye height of another living entity (player or mob).
     pub fn other(&self, id: EntityId) -> Option<Other> {
+        let alive = match self.ents.mob(id) {
+            Some(m) => m.is_alive(),
+            None => !self.ents.player(id)?.survival.is_dead_or_dying(),
+        };
+        alive.then(|| self.other_or_dying(id)).flatten()
+    }
+
+    /// [`Self::other`] also of a dying entity, as goals keep their target until they stop.
+    pub fn other_or_dying(&self, id: EntityId) -> Option<Other> {
         let e = self.ents.store.get(id)?;
         let eye = if let Some(m) = self.ents.mob(id) {
-            if !m.is_alive() {
-                return None;
-            }
             eye_height(m)
         } else {
-            let p = self.ents.player(id)?;
-            if p.survival.is_dead_or_dying() {
-                return None;
-            }
+            self.ents.player(id)?;
             // `EntityDimensions.eyeHeight` of the player's pose, scaled with its size.
             let pose = e.pose();
             let base: f32 = match pose {

@@ -25,6 +25,11 @@ version shows its section.
   change worlds or respawn.
 - **More works as in Vanilla:** long `/execute` commands, conditions of data pack enchantments, falls
   into lava, loot in open chests, and redstone in worlds with the "Redstone Experiments" pack.
+- **Ravagers with riders move and attack in raids.** Before, they stood still in the later waves on normal
+  and hard difficulty.
+- **A new world starts with the difficulty the main world has at that moment** when each world has its own
+  settings, as with Java plugins. Before, it took the one in `server.properties`. Worlds you already have
+  keep theirs.
 - **Your own resource packs for Bedrock players.** We have tested this only with our own test client,
   not with a real Bedrock client. Please tell us if something looks wrong. More in
   [Resource packs for Bedrock players](docs/bedrock.md).
@@ -204,6 +209,23 @@ The complete list follows.
 
 ### Fixes
 
+- **Opening a brewing stand no longer cuts off players on Minecraft 1.20.1 to 26.2.** These players lost
+  the connection as soon as they opened one.
+- **The particles `current_down` and `bubble_column_up` no longer cut off players on Minecraft 26.4 and
+  26.4.1.** `/particle` and plugins can show them now, with `radius` and `pop_chance` as in Vanilla.
+- **Players on older Minecraft versions can read signs and use horse inventories again.** On 1.20.1 to
+  1.21.4 the text of signs was missing when a line was empty or had several words. On 1.20.1 to 1.20.6 the
+  slots of horses, donkeys and llamas stayed empty. The enchanting table now also names the right
+  enchantment there.
+- **Players on Minecraft 1.20 and 1.20.1 see teams again:** the colours, prefixes and suffixes of names.
+  Before, the server left the teams out for them.
+- **Sculk sensors no longer cut off players on Minecraft 1.20.3 and 1.20.4.** These players lost the
+  connection when a sensor near them noticed something.
+- **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the
+  connection when something exploded near them, because the server sent them a list of particles that only
+  1.21.9 and newer know.
+- **Explosions show the right smoke on Minecraft 1.21.9 to 26.1.** Before, players on these versions saw
+  other particles, such as those of a totem, at the blocks around an explosion.
 - **A short outage of a player's line no longer ends the game so soon.** The server now waits 30 seconds
   for a sign of life, as Paper does, instead of 15. The profiles `vanilla` and `spigot` keep the 15
   seconds of Vanilla.

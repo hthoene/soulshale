@@ -104,6 +104,12 @@ impl Kind {
         )
     }
 
+    /// Whether the kind is in the data pack's `#raiders` (without tags: [`Kind::is_raider`]).
+    pub fn in_raiders_tag(self, data: Option<&soulshale_gamedata::GameData>) -> bool {
+        let raiders = soulshale_data::tags::entity_type::RAIDERS;
+        crate::tags::entity_known(data, self.type_id(), raiders).unwrap_or_else(|| self.is_raider())
+    }
+
     pub fn is_monster(self) -> bool {
         if !self.classic() {
             return fam::is_monster(self);

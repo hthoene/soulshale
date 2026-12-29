@@ -259,10 +259,10 @@ impl Cx<'_, '_> {
             }
             "item" => self.items().particle_item(r, out)?,
             "vibration" => {
-                // The position source type: a registry id from 1.20.5 on, its name before.
-                let block = if new >= V1_20_5 {
+                // The position source type: a registry id from 1.20.3 on, its name before.
+                let block = if new >= V1_20_3 {
                     let kind = r.varint()?;
-                    if old >= V1_20_5 {
+                    if old >= V1_20_3 {
                         write_varint(out, kind);
                     } else {
                         write_str(
@@ -356,7 +356,24 @@ impl Cx<'_, '_> {
             }
             out.extend_from_slice(&particle);
             out.extend_from_slice(&sound);
-            out.extend_from_slice(r.take_rest());
+            if self.old() >= V1_21_9 {
+                // Block particles: particle, scaling, speed, weight.
+                let n = io::len(r, 1024, 2)?;
+                let mut list = Vec::new();
+                let mut kept = 0usize;
+                for _ in 0..n {
+                    let mut entry = Vec::new();
+                    let known = self.particle(r, &mut entry)?;
+                    io::bytes(r, &mut entry, 8)?;
+                    io::varint(r, &mut entry)?;
+                    if known {
+                        list.extend_from_slice(&entry);
+                        kept = kept.saturating_add(1);
+                    }
+                }
+                io::write_len(out, kept);
+                out.extend_from_slice(&list);
+            }
             return Ok(true);
         }
         // Until 1.21.1: power, affected blocks, knockback (floats), block interaction, small and

@@ -1,0 +1,405 @@
+{
+ "description": "A whole raid of level 5 on hard whose raiders die in lava: like mob_raid_ominous_five_whole, but the player is in creative mode, the platform has a rim one block high, and lava covers it from 60 to 240 ticks after each wave came; what is left (raiders that jumped into the water below) is killed later. Covers raiders and ravagers with riders in lava, burning drops and swimming raiders.",
+ "tier": "bulk",
+ "dimensions": true,
+ "difficulty": "hard",
+ "feedback": true,
+ "client_view": true,
+ "progress_state": true,
+ "world": {
+  "layers": [
+   [
+    "minecraft:bedrock",
+    1
+   ],
+   [
+    "minecraft:sand",
+    2
+   ],
+   [
+    "minecraft:water",
+    8
+   ]
+  ]
+ },
+ "region": [
+  [
+   -32,
+   -61,
+   -32
+  ],
+  [
+   32,
+   -15,
+   32
+  ]
+ ],
+ "ticks": 6830,
+ "time": 6000,
+ "entities": [
+  {
+   "name": "steve",
+   "type": "minecraft:player",
+   "pos": [
+    -6.5,
+    -19.0,
+    -6.5
+   ],
+   "game_mode": "creative"
+  },
+  {
+   "name": "villager",
+   "type": "minecraft:villager",
+   "pos": [
+    1.5,
+    -23.0,
+    1.5
+   ],
+   "seed": 5
+  }
+ ],
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    -8,
+    -20,
+    -8
+   ],
+   "to": [
+    8,
+    -20,
+    8
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -3,
+    -24,
+    -3
+   ],
+   "to": [
+    4,
+    -21,
+    6
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -2,
+    -23,
+    -2
+   ],
+   "to": [
+    3,
+    -21,
+    5
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "set",
+   "pos": [
+    3,
+    -23,
+    -2
+   ],
+   "block": "minecraft:fletching_table"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -2,
+    -23,
+    3
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    -2,
+    -23,
+    4
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    0,
+    -23,
+    3
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    0,
+    -23,
+    4
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -9,
+    -20,
+    -9
+   ],
+   "to": [
+    9,
+    -19,
+    -9
+   ],
+   "block": "minecraft:cobblestone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -9,
+    -20,
+    9
+   ],
+   "to": [
+    9,
+    -19,
+    9
+   ],
+   "block": "minecraft:cobblestone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    -9,
+    -20,
+    -9
+   ],
+   "to": [
+    -9,
+    -19,
+    9
+   ],
+   "block": "minecraft:cobblestone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    9,
+    -20,
+    -9
+   ],
+   "to": [
+    9,
+    -19,
+    9
+   ],
+   "block": "minecraft:cobblestone"
+  }
+ ],
+ "actions": [
+  {
+   "tick": 60,
+   "op": "use_item",
+   "entity": "steve",
+   "item": "minecraft:ominous_bottle",
+   "components": "{\"minecraft:ominous_bottle_amplifier\":4}"
+  },
+  {
+   "tick": 110,
+   "op": "command",
+   "command": "effect clear steve minecraft:raid_omen"
+  },
+  {
+   "tick": 110,
+   "op": "command",
+   "command": "effect give steve minecraft:raid_omen 1 4"
+  },
+  {
+   "tick": 490,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 670,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 810,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 811,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 1190,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 1370,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 1510,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 1511,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 1890,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 2070,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 2210,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 2211,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 2590,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 2770,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 2910,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 2911,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 3290,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 3470,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 3610,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 3611,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 3990,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 4170,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 4310,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 4311,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 4690,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 4870,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 5010,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 5011,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 5390,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 5570,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 5710,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 5711,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  },
+  {
+   "tick": 6090,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -19 8 minecraft:lava keep"
+  },
+  {
+   "tick": 6270,
+   "op": "command",
+   "command": "fill -8 -19 -8 8 -18 8 minecraft:air replace minecraft:lava"
+  },
+  {
+   "tick": 6410,
+   "op": "command",
+   "command": "kill @e[type=#minecraft:raiders,distance=..300]"
+  },
+  {
+   "tick": 6411,
+   "op": "command",
+   "command": "kill @e[type=minecraft:vex]"
+  }
+ ]
+}

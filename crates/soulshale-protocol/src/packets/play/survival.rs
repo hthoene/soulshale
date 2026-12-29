@@ -441,7 +441,7 @@ impl Particle {
                 r.varint()?;
             }
             "entity_effect" | "tinted_leaves" | "flash" | "dragon_breath" | "sculk_charge"
-            | "geyser" | "geyser_plume" => r.skip(4)?,
+            | "geyser" | "geyser_plume" | "current_down" | "bubble_column_up" => r.skip(4)?,
             "dust" | "effect" | "instant_effect" | "geyser_base" | "geyser_poof" => r.skip(8)?,
             "dust_color_transition" => r.skip(12)?,
             "trail" => {
