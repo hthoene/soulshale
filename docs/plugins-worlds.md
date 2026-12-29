@@ -785,7 +785,7 @@ ctx.world(world).relight_chunks(&[(x >> 4, z >> 4)])?;
 - **After a kill or crash of the server** the chunks that still waited keep the light of their last
   save: ask again.
 
-WebAssembly plugins get this with a later version of their layer.
+WebAssembly plugins need version 0.1.7 of their layer for this.
 
 ### Reading chunks on other threads
 
