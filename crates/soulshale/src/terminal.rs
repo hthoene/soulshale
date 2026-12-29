@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use soulshale_server::ServerHandle;
 
+use crate::console;
+
 /// Whether the console thread waits in the line editor.
 static EDITING: AtomicBool = AtomicBool::new(false);
 /// The terminal settings before the line editor, restored on exit.
@@ -101,7 +103,7 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
                     Ok((printer, mut rl)) => {
                         rl.set_helper(Some(Completion(handle.clone())));
                         *SAVED.lock().unwrap_or_else(PoisonError::into_inner) = saved;
-                        crate::logger::set_printer(Box::new(printer));
+                        console::set_printer(Box::new(printer));
                         let _ = ready.send(None);
                         return edit(rl, &handle);
                     }
@@ -210,11 +212,19 @@ fn complete(
 }
 
 /// Before the process ends: prints what the line editor still holds, restores the terminal and
-/// removes the prompt.
+/// removes the prompt. A terminal nobody reads only gets its settings back.
 pub fn finish() {
-    let Some(mut printer) = crate::logger::take_printer() else {
-        return;
-    };
+    console::after_the_lines(|| {
+        if let Some(printer) = console::take_printer() {
+            leave_editor(printer);
+        }
+    });
+    if !console::flush(console::AT_THE_END) {
+        restore_mode();
+    }
+}
+
+fn leave_editor(mut printer: console::Printer) {
     let vt = cfg!(not(windows)) || std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
     if EDITING.load(Ordering::SeqCst) {
         // The editor takes one line at a time: once the second empty print is taken, the last
@@ -223,12 +233,17 @@ pub fn finish() {
         let _ = printer.print(up.to_owned());
         let _ = printer.print(up.to_owned());
     }
-    if let Some(mode) = SAVED.lock().unwrap_or_else(PoisonError::into_inner).take() {
-        mode.restore();
-    }
+    restore_mode();
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(if vt { b"\r\x1b[2K" } else { b"\r\n" });
     let _ = out.flush();
+}
+
+/// Gives the terminal the settings it had before the line editor.
+fn restore_mode() {
+    if let Some(mode) = SAVED.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        mode.restore();
+    }
 }
 
 /// Asks at the console whether the user accepts the Minecraft EULA. Only when a person sits at
@@ -238,6 +253,8 @@ pub fn accept_eula(dir: &Path) -> bool {
     if !interactive() {
         return false;
     }
+    // The question comes after the lines that explain it.
+    console::flush(console::AT_THE_END);
     print!(
         "Do you accept the Minecraft EULA (https://aka.ms/MinecraftEULA)? Type 'yes' to accept: "
     );
