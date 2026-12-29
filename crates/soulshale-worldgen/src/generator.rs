@@ -50,6 +50,8 @@ use crate::volume::DensityVolume;
 
 mod column;
 mod fill;
+#[cfg(test)]
+mod fill_tests;
 mod flat;
 mod memo;
 mod neighbours;
@@ -1095,10 +1097,14 @@ impl TerrainGenerator {
     }
 
     /// The terrain self-check: builds the terrain of `job` again from `alone` (its chunk before
-    /// the terrain stage) with fresh buffers and without the shared corners, and logs an error
+    /// the terrain stage) with fresh buffers, without the shared corners and block by block where
+    /// the noise is filled by cells, and logs an error
     /// if a block differs, so wrong terrain from shared state shows up in the log (#367).
     fn verify_terrain(&self, job: &TerrainJob, mut alone: ProtoChunk) {
-        let mut scratch = TerrainScratch::default();
+        let mut scratch = TerrainScratch {
+            by_blocks: true,
+            ..TerrainScratch::default()
+        };
         self.bind_beardifier(&mut scratch.ctx, alone.pos(), &job.structures);
         scratch.bind_blender(job.blender.clone());
         let (parts, pool) = ((None, None), &self.dense_pool);
@@ -1190,6 +1196,7 @@ impl TerrainGenerator {
             bounds,
             dense,
             columns,
+            by_blocks,
             density,
             states,
             blender,
@@ -1235,7 +1242,7 @@ impl TerrainGenerator {
                 &mut aquifer,
                 ctx,
                 bounds,
-                columns,
+                (!*by_blocks).then_some(&mut *columns),
                 (density, states),
             );
         if noted && watched {

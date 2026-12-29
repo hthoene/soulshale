@@ -7,13 +7,17 @@
 //! the corners of each cell. Every rule widens its result a little, so the bounds hold for the
 //! rounded `float` values the interpreter computes; an instruction without a rule counts with
 //! its static range or as unbounded. A function the rules cannot bound simply proves nothing.
+//!
+//! The cells of a chunk's final density are bounded the same way from their exact corners
+//! ([`Program::cell_signs`]): there a cell's interpolations are sampled only where the bounds
+//! found so far leave them a say.
 
 use soulshale_base::jcast;
 use std::rc::Rc;
 
 use super::exec::{SamplerContext, gradient};
 use super::function::{Axis, leaky_relu, squeeze};
-use super::program::{GradientTiling, Op, OpIndex, Program};
+use super::program::{ContextField, GradientTiling, Op, OpIndex, Program};
 use super::{FnId, spline::SplineProgram};
 use crate::mth::{clamp_f, lerp_f, max_f, min_f};
 use crate::volume::DensityVolume;
@@ -101,17 +105,134 @@ fn widen((lo, hi): (f32, f32)) -> (f32, f32) {
     }
 }
 
+/// The lower of two values, either one if one is a NaN: a single instruction.
+#[inline(always)]
+fn lower(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+/// The higher of two values, as [`lower`].
+#[inline(always)]
+fn higher(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
 /// The hull of two intervals.
 #[inline]
 fn hull(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
     (a.0.min(b.0), a.1.max(b.1))
 }
 
-/// Whether bounds are evaluated at the lattice points or over whole cells.
+#[allow(
+    clippy::needless_bitwise_bool,
+    reason = "without branches, so it vectorises"
+)]
+impl Asked {
+    /// The same for the cells whose `bounds` (lower, upper) pass `test`.
+    fn only(&self, bounds: &Bounds, test: impl Fn(f32, f32) -> bool) -> Self {
+        let mut cells = vec![false; self.cells.len()];
+        let bounds = bounds.lo.iter().zip(&bounds.hi);
+        for ((only, &asked), (&lo, &hi)) in cells.iter_mut().zip(&*self.cells).zip(bounds) {
+            *only = asked & test(lo, hi);
+        }
+        Self {
+            cells: Rc::new(cells),
+            sign: self.sign,
+        }
+    }
+}
+
+/// Fills `out` with `f` of the values of four columns in each row. (One output per loop: with
+/// more the loops do not vectorise.)
+#[inline]
+fn per_row(out: &mut [f32], columns: [&[f32]; 4], f: impl Fn([f32; 4]) -> f32) {
+    let [a, b, c, d] = columns.map(|column| &column[..out.len()]);
+    for (y, out) in out.iter_mut().enumerate() {
+        *out = f([a[y], b[y], c[y], d[y]]);
+    }
+}
+
+/// Bounds of an interpolation over the cells of `lattice` (those of `asked`, if given) from the
+/// bounds `lo` and `hi` of its corners: the hull of each cell's eight corners. The other cells
+/// stay as they are.
+#[allow(
+    clippy::needless_bitwise_bool,
+    reason = "without branches, so it vectorises"
+)]
+fn cell_hulls(
+    lattice: &DensityVolume,
+    (lo, hi): (&[f32], &[f32]),
+    asked: Option<&[bool]>,
+    out: &mut Bounds,
+) {
+    let rows = jcast::index(lattice.size_y);
+    // Of the four corners of each row of a column of cells: the lowest, the highest and a sum
+    // that is only finite if all of them are.
+    let mut lows = vec![0.0_f32; rows];
+    let mut highs = vec![0.0_f32; rows];
+    let mut sums = vec![0.0_f32; rows];
+    let mut high_sums = vec![0.0_f32; rows];
+    for z in 0..lattice.size_z - 1 {
+        for x in 0..lattice.size_x - 1 {
+            let start = lattice.index(x, 0, z);
+            if asked.is_some_and(|asked| !asked[start..start + rows].contains(&true)) {
+                continue;
+            }
+            let starts =
+                [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dz)| lattice.index(x + dx, 0, z + dz));
+            let (lo, hi) = (
+                starts.map(|start| &lo[start..][..rows]),
+                starts.map(|start| &hi[start..][..rows]),
+            );
+            per_row(&mut lows, lo, |[a, b, c, d]| {
+                lower(lower(a, b), lower(c, d))
+            });
+            per_row(&mut highs, hi, |[a, b, c, d]| {
+                higher(higher(a, b), higher(c, d))
+            });
+            per_row(&mut sums, lo, |[a, b, c, d]| a + b + c + d);
+            per_row(&mut high_sums, hi, |[a, b, c, d]| a + b + c + d);
+            for (sum, &high) in sums.iter_mut().zip(&high_sums) {
+                *sum += high;
+            }
+            let cells = rows - 1;
+            let next = [&lows[1..], &highs[1..], &sums[1..]].map(|next| &next[..cells]);
+            let (lows, highs, sums) = (&lows[..cells], &highs[..cells], &sums[..cells]);
+            let (out_lo, out_hi) = (&mut out.lo[start..][..cells], &mut out.hi[start..][..cells]);
+            for y in 0..cells {
+                let lo = lower(lows[y], next[0][y]);
+                let hi = higher(highs[y], next[1][y]);
+                // The interpolation rounds at every step, relative to its largest corner. With
+                // a NaN (which `lower` and `higher` may miss), an infinite or a huge corner its
+                // steps may not even be numbers.
+                let slack = higher(lo.abs(), hi.abs()) * 1.0e-5;
+                let (lo, hi) = widen((lo - slack, hi + slack));
+                let sum = (sums[y] + next[2][y]).abs();
+                let sound = (sum < 1.0e30) & (lo > -1.0e30) & (hi < 1.0e30);
+                out_lo[y] = if sound { lo } else { f32::NEG_INFINITY };
+                out_hi[y] = if sound { hi } else { f32::INFINITY };
+            }
+        }
+    }
+}
+
+/// Whether bounds are evaluated at the lattice points/// Whether bounds are evaluated at the lattice points or over whole cells.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Points,
     Cells,
+}
+
+/// The blocks of the cell of `lattice` with the lowest corner `(x, y, z)`.
+fn cell_volume(lattice: &DensityVolume, x: i32, y: i32, z: i32) -> DensityVolume {
+    DensityVolume::new(
+        lattice.step_x,
+        lattice.step_y,
+        lattice.step_z,
+        lattice.block_x(x),
+        lattice.block_y(y),
+        lattice.block_z(z),
+    )
 }
 
 struct Evaluator<'a> {
@@ -128,6 +249,18 @@ struct Evaluator<'a> {
     open_branches: bool,
     /// Bounds at the lattice points by instruction.
     points: Vec<Option<Rc<Bounds>>>,
+    /// Bounds cells from the exact corners of the interpolations ([`CellGrids`], in `scratch`).
+    exact: Option<Asked>,
+}
+
+/// What is asked of exact bounds ([`Evaluator::exact`]).
+#[derive(Clone, Debug)]
+struct Asked {
+    /// The cells whose bounds are read, by their lowest corner; the others hold anything.
+    cells: Rc<Vec<bool>>,
+    /// Whether only the sign is asked: a lower bound above zero and an upper bound not above
+    /// zero hold, any other bound says nothing.
+    sign: bool,
 }
 
 impl Evaluator<'_> {
@@ -224,34 +357,199 @@ impl Evaluator<'_> {
     /// Bounds of an interpolation over each cell: the hull of the cell's eight corners.
     fn interpolated_cells(&mut self, input: OpIndex) -> Bounds {
         let corners = self.points(input);
-        let l = self.lattice;
         let mut out = Bounds::unknown(self.len());
-        for z in 0..l.size_z - 1 {
-            for x in 0..l.size_x - 1 {
-                for y in 0..l.size_y - 1 {
-                    let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
-                    for (dx, dz) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        for dy in 0..2 {
-                            let i = l.index(x + dx, y + dy, z + dz);
-                            lo = lo.min(corners.lo[i]);
-                            hi = hi.max(corners.hi[i]);
+        cell_hulls(&self.lattice, (&corners.lo, &corners.hi), None, &mut out);
+        out
+    }
+
+    /// The exact bounds of `op` over the cells `asked` for.
+    fn exact(&mut self, op: OpIndex, asked: Asked) -> Rc<Bounds> {
+        if !asked.cells.contains(&true) {
+            return Rc::new(Bounds::unknown(self.len()));
+        }
+        let before = self.exact.replace(asked);
+        let bounds = self.get(op, Mode::Cells);
+        self.exact = before;
+        bounds
+    }
+
+    /// The exact bounds of an interpolation over each cell asked for: the hull of the values
+    /// at its corners.
+    fn exact_cells(&mut self, op: OpIndex, asked: &Asked) -> Bounds {
+        let mut out = Bounds::unknown(self.len());
+        let corners = self.program.cell_corners(self.scratch, op, &asked.cells);
+        cell_hulls(
+            &self.lattice,
+            (corners, corners),
+            Some(&asked.cells),
+            &mut out,
+        );
+        out
+    }
+
+    /// Exact bounds of the instructions that ask less of their inputs than every cell's bounds;
+    /// `None` for the others, which their rule covers.
+    #[allow(
+        clippy::needless_bitwise_bool,
+        reason = "without branches, so it vectorises"
+    )]
+    fn exact_rule(&mut self, op: OpIndex, asked: &Asked) -> Option<Bounds> {
+        let len = self.len();
+        let whole = Asked {
+            sign: false,
+            ..asked.clone()
+        };
+        Some(match self.program.ops[op as usize] {
+            Op::Interpolated { .. } => self.exact_cells(op, asked),
+            Op::ContextBound { field, fallback } => {
+                let mut out = Bounds::constant(len, fallback);
+                if field == ContextField::Beardifier && self.beardifier_bound {
+                    let l = self.lattice;
+                    for z in 0..l.size_z - 1 {
+                        for x in 0..l.size_x - 1 {
+                            for y in 0..l.size_y - 1 {
+                                let i = l.index(x, y, z);
+                                let zero = asked.cells[i]
+                                    && self
+                                        .scratch
+                                        .beardifier_is_zero_in(&cell_volume(&l, x, y, z));
+                                (out.lo[i], out.hi[i]) = if zero {
+                                    (0.0, 0.0)
+                                } else {
+                                    (f32::NEG_INFINITY, f32::INFINITY)
+                                };
+                            }
                         }
                     }
-                    // The interpolation rounds at every step, relative to its largest
-                    // corner.
-                    let slack = lo.abs().max(hi.abs()) * 1.0e-5;
-                    let i = l.index(x, y, z);
-                    (out.lo[i], out.hi[i]) = widen((lo - slack, hi + slack));
+                }
+                out
+            }
+            // `x + 0` has the sign of `x`: a sum with something that is zero nearly everywhere
+            // (the beardifier) asks no more of `x` than its sign.
+            Op::Add { left, right } if asked.sign => {
+                let r = self.exact(right, whole);
+                let mut asked =
+                    asked.only(&r, |lo, hi| (lo > f32::NEG_INFINITY) | (hi < f32::INFINITY));
+                let bounds = asked.cells.iter().zip(r.lo.iter().zip(&r.hi));
+                let zero = bounds.fold(true, |zero, (&asked, (&lo, &hi))| {
+                    zero & (!asked | ((lo == 0.0) & (hi == 0.0)))
+                });
+                asked.sign = zero;
+                let l = self.exact(left, asked);
+                let sum = |a: (f32, f32), b: (f32, f32)| (a.0 + b.0, a.1 + b.1);
+                if zero {
+                    // Unwidened: where `right` is zero the sum is `left`.
+                    l.zip(&r, sum)
+                } else {
+                    l.zip(&r, sum).widened()
                 }
             }
-        }
-        out
+            Op::Min {
+                left,
+                right,
+                right_min,
+            } => {
+                let l = self.exact(left, asked.clone());
+                // Where `left` is not above zero, neither is the minimum; and where it is not
+                // above anything `right` can be, it is the minimum.
+                let sign = asked.sign;
+                let asks = |lo: f32, hi: f32| if sign { lo > 0.0 } else { hi > right_min };
+                let r = self.exact(right, asked.only(&l, asks));
+                l.zip(&r, |a, b| {
+                    if asks(a.0, a.1) {
+                        (lower(a.0, b.0), lower(a.1, b.1))
+                    } else {
+                        a
+                    }
+                })
+            }
+            Op::Max {
+                left,
+                right,
+                right_max,
+            } => {
+                let l = self.exact(left, asked.clone());
+                let sign = asked.sign;
+                let asks = |lo: f32, hi: f32| if sign { hi <= 0.0 } else { lo < right_max };
+                let r = self.exact(right, asked.only(&l, asks));
+                l.zip(&r, |a, b| {
+                    if asks(a.0, a.1) {
+                        (higher(a.0, b.0), higher(a.1, b.1))
+                    } else {
+                        a
+                    }
+                })
+            }
+            Op::RangeChoice {
+                input,
+                min_inclusive,
+                max_exclusive,
+                when_in_range,
+                when_out_of_range,
+            } => {
+                let input = self.exact(input, whole);
+                let may_be_in = |lo: f32, hi: f32| (hi >= min_inclusive) & (lo < max_exclusive);
+                let may_be_out = |lo: f32, hi: f32| (lo < min_inclusive) | (hi >= max_exclusive);
+                let inside = self.exact(when_in_range, asked.only(&input, may_be_in));
+                let outside = self.exact(when_out_of_range, asked.only(&input, may_be_out));
+                // A branch that is never chosen has empty bounds: the hull is the other's.
+                let none = (f32::INFINITY, f32::NEG_INFINITY);
+                let mut out = Bounds::unknown(len);
+                let (input_lo, input_hi) = (&input.lo[..len], &input.hi[..len]);
+                let (a_lo, a_hi) = (&inside.lo[..len], &inside.hi[..len]);
+                let (b_lo, b_hi) = (&outside.lo[..len], &outside.hi[..len]);
+                let (out_lo, out_hi) = (&mut out.lo[..len], &mut out.hi[..len]);
+                for i in 0..len {
+                    let (lo, hi) = (input_lo[i], input_hi[i]);
+                    let a = if may_be_in(lo, hi) {
+                        (a_lo[i], a_hi[i])
+                    } else {
+                        none
+                    };
+                    let b = if may_be_out(lo, hi) {
+                        (b_lo[i], b_hi[i])
+                    } else {
+                        none
+                    };
+                    (out_lo[i], out_hi[i]) = sane((lower(a.0, b.0), higher(a.1, b.1)));
+                }
+                out
+            }
+            Op::RangeChoiceConst {
+                input,
+                min_inclusive,
+                max_exclusive,
+                when_in_range,
+                when_out_of_range,
+            } => self.exact(input, whole).map(|lo, hi| {
+                if lo >= min_inclusive && hi < max_exclusive {
+                    (when_in_range, when_in_range)
+                } else if hi < min_inclusive || lo >= max_exclusive {
+                    (when_out_of_range, when_out_of_range)
+                } else {
+                    let (a, b) = (when_in_range, when_out_of_range);
+                    (a.min(b), a.max(b))
+                }
+            }),
+            // These keep the sign of their input.
+            Op::Squeeze { .. } | Op::Cube { .. } => return None,
+            Op::ConstMul { value, .. } if value > 0.0 => return None,
+            _ if asked.sign => {
+                let bounds = self.exact(op, whole);
+                return Some(bounds.as_ref().clone());
+            }
+            _ => return None,
+        })
     }
 
     /// Bounds of `op`: by its rule, within its static range where the compiler knows one.
     fn eval(&mut self, op: OpIndex, mode: Mode) -> Bounds {
         let range = self.program.ranges[op as usize];
-        if !range.is_nai() && !self.program.positional[op as usize] {
+        let exact = self.exact.clone().filter(|_| mode == Mode::Cells);
+        if let Some(bounds) = exact.as_ref().and_then(|asked| self.exact_rule(op, asked)) {
+            return bounds;
+        }
+        if exact.is_none() && !range.is_nai() && !self.program.positional[op as usize] {
             // Noises and constants only: the rules would find nothing tighter.
             return self.static_range(op);
         }
@@ -261,9 +559,12 @@ impl Evaluator<'_> {
             for (lo, hi) in bounds.lo.iter_mut().zip(&mut bounds.hi) {
                 // (An empty intersection would mean a value outside the static range: keep
                 // the rule's bounds then.)
-                if lo.max(min) <= hi.min(max) {
-                    (*lo, *hi) = (lo.max(min), hi.min(max));
-                }
+                let within = (higher(*lo, min), lower(*hi, max));
+                (*lo, *hi) = if within.0 <= within.1 {
+                    within
+                } else {
+                    (*lo, *hi)
+                };
             }
         }
         bounds
@@ -612,6 +913,7 @@ impl Program {
             exact_noises: 0,
             open_branches: false,
             points: vec![None; self.ops.len()],
+            exact: None,
         };
         let bounds = evaluator.eval(f.0, Mode::Cells);
         // From the top down: the rows whose cells are all proven.
@@ -743,7 +1045,79 @@ impl Program {
             exact_noises: 1,
             open_branches: true,
             points: vec![None; self.ops.len()],
+            exact: None,
         };
         Some((lattice, evaluator.eval(f.0, Mode::Cells)))
     }
+
+    /// The signs of the function being sampled cell by cell ([`Self::begin_cells`] returned
+    /// `lattice`) in the cells of `asked` (by their lowest corner), as far as the corners of
+    /// its interpolations prove them; [`Sign::Open`] or [`Sign::Solid`] hold for every block of
+    /// the cell. The other cells get [`Sign::Unknown`].
+    pub fn cell_signs(
+        &self,
+        ctx: &mut SamplerContext,
+        f: FnId,
+        lattice: &DensityVolume,
+        asked: &Rc<Vec<bool>>,
+        signs: &mut Vec<Sign>,
+    ) {
+        let bounds = self.cell_bounds(ctx, f, lattice, asked, true);
+        signs.clear();
+        let bounds = bounds.lo.iter().zip(&bounds.hi);
+        signs.extend(asked.iter().zip(bounds).map(|(&asked, (&lo, &hi))| {
+            if asked && lo > 0.0 {
+                Sign::Solid
+            } else if asked && hi <= 0.0 {
+                Sign::Open
+            } else {
+                Sign::Unknown
+            }
+        }));
+    }
+
+    /// Samples the corners that sampling the function over the cells of `asked` will need, all
+    /// at once (as [`Self::cell_signs`], for the values).
+    pub fn prepare_cells(
+        &self,
+        ctx: &mut SamplerContext,
+        f: FnId,
+        lattice: &DensityVolume,
+        asked: &Rc<Vec<bool>>,
+    ) {
+        self.cell_bounds(ctx, f, lattice, asked, false);
+    }
+
+    fn cell_bounds(
+        &self,
+        ctx: &mut SamplerContext,
+        f: FnId,
+        lattice: &DensityVolume,
+        asked: &Rc<Vec<bool>>,
+        sign: bool,
+    ) -> Rc<Bounds> {
+        let beardifier_bound = ctx.has_beardifier();
+        let mut evaluator = Evaluator {
+            program: self,
+            scratch: ctx,
+            lattice: *lattice,
+            beardifier_bound,
+            exact_noises: 0,
+            open_branches: true,
+            points: Vec::new(),
+            exact: None,
+        };
+        let cells = Rc::clone(asked);
+        evaluator.exact(f.0, Asked { cells, sign })
+    }
+}
+
+/// What the corners of a cell prove about a function in it ([`Program::cell_signs`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    /// Above zero at every block.
+    Solid,
+    /// Not above zero (and a number) at every block.
+    Open,
+    Unknown,
 }

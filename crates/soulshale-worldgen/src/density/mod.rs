@@ -45,6 +45,7 @@ use soulshale_base::random::LegacyRandom;
 use crate::noise::{Noise, NormalNoise};
 use crate::random::AnyRandom;
 
+pub use bounds::Sign;
 pub use compile::DensityCompiler;
 pub use exec::{
     BlendSampler, CORNER_CACHE_COLUMNS, ContextSampler, CornerCache, SHARED_CORNER_NOISES,
