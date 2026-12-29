@@ -4,6 +4,8 @@ The changes of each Soulshale release for players and server owners; the GitHub 
 version shows its section.
 
 ## Unreleased
+- **Ores, biomes and sculk of new chunks take less processor time.** The worlds stay the same, block
+  for block.
 - **The surface of new chunks takes less processor time.** Grass, sand, deepslate and the like are now
   placed for whole stretches of a column instead of block by block. In our test with `/pregen`, a new
   chunk took about 7 % less processor time. The worlds stay the same, block for block.
