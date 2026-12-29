@@ -754,6 +754,18 @@ pub(crate) fn lp_vec3(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
+/// Centre of the `explode` that only carries a push (`v26_3`): below everything a player can
+/// reach, so clients that play a sound and a particle of their own (before 1.20.3) do it out of
+/// earshot and sight.
+pub(crate) const PUSH_CENTER: [f64; 3] = [0.0, -3.0e7, 0.0];
+
+/// Whether an `explode` with this centre (as sent) only carries a push.
+pub(crate) fn is_push(center: &[u8]) -> bool {
+    center
+        .chunks_exact(8)
+        .eq(PUSH_CENTER.iter().map(|c| c.to_be_bytes()))
+}
+
 /// Reads an `LpVec3` (1.21.9): three 15-bit components scaled by a common factor.
 pub(crate) fn read_lp_vec3(r: &mut Reader<'_>) -> Result<[f64; 3]> {
     let b0 = r.u8()?;
