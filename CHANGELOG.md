@@ -209,7 +209,7 @@ The complete list follows.
 
 ### Fixes
 
-- **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players could lose the
+- **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the
   connection when something exploded near them, because the server sent them a list of particles that only
   1.21.9 and newer know.
 - **Explosions show the right smoke on Minecraft 1.21.9 to 26.1.** Before, players on these versions saw

@@ -36,7 +36,7 @@ impl Ids {
         let mut entries = list.as_array().unwrap().iter();
         let id = entries.position(|e| e.as_str() == Some(name)).expect(name);
         let mut out = Vec::new();
-        write_varint(&mut out, i32::try_from(id).unwrap() + add);
+        write_varint(&mut out, i32::try_from(id).unwrap().saturating_add(add));
         out
     }
 
