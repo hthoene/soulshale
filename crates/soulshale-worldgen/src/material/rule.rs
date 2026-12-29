@@ -60,8 +60,6 @@ pub(super) struct FoldedRules {
     above_surface: Vec<bool>,
     /// Members of the sequences, each a contiguous run.
     members: Vec<u32>,
-    /// The `StoneDepthCondition`s the tree tests.
-    stone_depths: Vec<StoneDepth>,
     /// `None` when the root never places a block.
     root: Option<u32>,
 }
@@ -89,25 +87,6 @@ enum Node {
     },
 }
 
-/// A `StoneDepthCondition` of the tree: true where the stone depth (above for a floor, below for
-/// a ceiling) is at most `1 + offset`, plus the column's surface depth and secondary depth.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct StoneDepth {
-    pub offset: i32,
-    pub add_surface_depth: bool,
-    pub secondary_depth_range: i32,
-    pub ceiling: bool,
-}
-
-/// What a block's Y is folded with (see [`FoldedRules::fold_at`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FoldMode {
-    /// The block is below its column's minimum surface level.
-    BelowSurface,
-    /// Every stone depth condition is false at the block.
-    DeepInStone,
-}
-
 /// What [`FoldedRules`] derives node Y ranges from: the chunk's generation context (to resolve
 /// anchors) and the ore veins' density Y ranges.
 pub(super) struct YBoundsInput<'a> {
@@ -117,26 +96,6 @@ pub(super) struct YBoundsInput<'a> {
 
 /// No Y restriction.
 const UNBOUNDED: [i32; 2] = [i32::MIN, i32::MAX];
-
-/// What [`FoldedRules`] does at a block below its column's minimum surface level, as far as the
-/// block's Y alone decides it (see [`FoldedRules::fold_at`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum BelowSurface {
-    /// No block is placed.
-    Nothing,
-    /// This block is placed.
-    Place(BlockState),
-    /// The rules have to be evaluated.
-    Unknown,
-}
-
-/// [`BelowSurface`] of one Y, valid where none of the ore veins of `ores` (bit `v`: vein `v`)
-/// has a positive density: those veins come before the outcome and place their own blocks.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct FoldedY {
-    pub outcome: BelowSurface,
-    pub ores: u32,
-}
 
 impl FoldedRules {
     /// Folds `rules` with `biome_folds` (per biome set: its constant value, if any); node Y
@@ -195,7 +154,6 @@ impl FoldedRules {
                 Some(true) => return self.fold(rules, folds, bounds, then_run),
                 None => {
                     let then_run = self.fold(rules, folds, bounds, then_run)?;
-                    self.note_stone_depths(rules, if_true);
                     match self.nodes[then_run as usize] {
                         Node::Block(state) => Node::ConditionBlock { if_true, state },
                         _ => Node::Condition { if_true, then_run },
@@ -222,35 +180,6 @@ impl FoldedRules {
         Some(self.nodes.len() as u32 - 1)
     }
 
-    /// Records the stone depth conditions condition `id` tests.
-    fn note_stone_depths(&mut self, rules: &MaterialRules, id: CondId) {
-        match rules.conditions[id as usize] {
-            Condition::StoneDepth {
-                offset,
-                add_surface_depth,
-                secondary_depth_range,
-                ceiling,
-            } => {
-                let condition = StoneDepth {
-                    offset,
-                    add_surface_depth,
-                    secondary_depth_range,
-                    ceiling,
-                };
-                if !self.stone_depths.contains(&condition) {
-                    self.stone_depths.push(condition);
-                }
-            }
-            Condition::Not(target) => self.note_stone_depths(rules, target),
-            _ => {}
-        }
-    }
-
-    /// The `StoneDepthCondition`s the tree tests.
-    pub(super) fn stone_depths(&self) -> &[StoneDepth] {
-        &self.stone_depths
-    }
-
     /// The block Y range where `node` (whose members are already folded) may place a block.
     fn y_bounds_of(&self, rules: &MaterialRules, input: &YBoundsInput<'_>, node: Node) -> [i32; 2] {
         match node {
@@ -273,80 +202,6 @@ impl FoldedRules {
             }
             Node::ConditionBlock { if_true, .. } => {
                 condition_y_bounds(rules, input.generation, if_true)
-            }
-        }
-    }
-
-    /// What the tree does at block Y `y` of a block `mode` describes, decided from that and the
-    /// conditions that depend on Y alone; the other inputs of the block (water height, biome,
-    /// noises, and the stone depth or the surface level) are then irrelevant: conditions have
-    /// no effects, so one that gates nothing but rules that place no block need not be known.
-    /// Ore veins whose bit is not in `ore_present` never place a block in this chunk.
-    pub(super) fn fold_at(
-        &self,
-        rules: &MaterialRules,
-        generation: &WorldGenerationContext,
-        ore_present: u32,
-        mode: FoldMode,
-        y: i32,
-    ) -> FoldedY {
-        let mut ores = 0;
-        let input = (rules, generation, ore_present, mode);
-        let outcome = match self.root {
-            Some(root) => self.fold_node(input, y, root, &mut ores),
-            None => BelowSurface::Nothing,
-        };
-        FoldedY { outcome, ores }
-    }
-
-    /// [`Self::fold_at`] of `node`, following `apply`.
-    fn fold_node(
-        &self,
-        input: (&MaterialRules, &WorldGenerationContext, u32, FoldMode),
-        y: i32,
-        node: u32,
-        ores: &mut u32,
-    ) -> BelowSurface {
-        let (rules, generation, ore_present, mode) = input;
-        let [min, max] = self.y_bounds[node as usize];
-        if y < min || y > max {
-            return BelowSurface::Nothing;
-        }
-        match self.nodes[node as usize] {
-            Node::Block(state) => BelowSurface::Place(state),
-            Node::Bandlands => BelowSurface::Unknown,
-            Node::OreVein(vein) if vein >= 32 => BelowSurface::Unknown,
-            Node::OreVein(vein) => {
-                // Without a positive density the vein places nothing and the sequence goes on.
-                *ores |= ore_present & (1 << vein);
-                BelowSurface::Nothing
-            }
-            Node::Sequence { start, end } => {
-                for &member in &self.members[start as usize..end as usize] {
-                    match self.fold_node(input, y, member, ores) {
-                        BelowSurface::Nothing => {}
-                        decided => return decided,
-                    }
-                }
-                BelowSurface::Nothing
-            }
-            Node::Condition { if_true, then_run } => {
-                match condition_at(rules, generation, if_true, mode, y) {
-                    Some(false) => BelowSurface::Nothing,
-                    Some(true) => self.fold_node(input, y, then_run, ores),
-                    // Whatever the condition is: nothing when its rule places nothing.
-                    None => match self.fold_node(input, y, then_run, ores) {
-                        BelowSurface::Nothing => BelowSurface::Nothing,
-                        _ => BelowSurface::Unknown,
-                    },
-                }
-            }
-            Node::ConditionBlock { if_true, state } => {
-                match condition_at(rules, generation, if_true, mode, y) {
-                    Some(false) => BelowSurface::Nothing,
-                    Some(true) => BelowSurface::Place(state),
-                    None => BelowSurface::Unknown,
-                }
             }
         }
     }
@@ -393,43 +248,6 @@ fn condition_y_bounds(
     }
 }
 
-/// The value of condition `id` at a block `mode` describes with block Y `y`, when those decide
-/// it (as `test` evaluates it).
-fn condition_at(
-    rules: &MaterialRules,
-    generation: &WorldGenerationContext,
-    id: CondId,
-    mode: FoldMode,
-    y: i32,
-) -> Option<bool> {
-    match rules.conditions[id as usize] {
-        Condition::AbovePreliminarySurface if mode == FoldMode::BelowSurface => Some(false),
-        Condition::StoneDepth { .. } if mode == FoldMode::DeepInStone => Some(false),
-        Condition::VerticalGradient {
-            true_at_and_below,
-            false_at_and_above,
-            ..
-        } => {
-            if y <= true_at_and_below.resolve_y(generation) {
-                Some(true)
-            } else if y >= false_at_and_above.resolve_y(generation) {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        Condition::Y {
-            anchor,
-            surface_depth_multiplier: 0,
-            add_stone_depth: false,
-        } => Some(y >= anchor.resolve_y(generation)),
-        Condition::Not(target) => {
-            condition_at(rules, generation, target, mode, y).map(|value| !value)
-        }
-        _ => None,
-    }
-}
-
 /// The constant condition `id` folds to with `folds`, if any.
 fn fold_condition(rules: &MaterialRules, folds: &[Option<bool>], id: CondId) -> Option<bool> {
     match rules.conditions[id as usize] {
@@ -440,7 +258,8 @@ fn fold_condition(rules: &MaterialRules, folds: &[Option<bool>], id: CondId) -> 
 }
 
 impl MaterialRuleContext<'_> {
-    /// `RuleEvaluator.tryApply(x, y, z)` of the root rule: the block to place, if any.
+    /// `RuleEvaluator.tryApply(x, y, z)` of the root rule at the current block: the block to
+    /// place, if any. The run of solid blocks gets the same down to [`Self::same_down_to`].
     pub(super) fn try_apply(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let rules = self.rules;
         let root = rules.root?;
@@ -461,7 +280,7 @@ impl MaterialRuleContext<'_> {
         loop {
             match rules.nodes[node as usize] {
                 Node::Block(state) => return Some(state),
-                Node::Bandlands => return Some(self.system.band(x, y, z)),
+                Node::Bandlands => return Some(self.band()),
                 Node::OreVein(vein) => return self.ore_vein(vein as usize, x, y, z),
                 Node::Condition { if_true, then_run } => {
                     if !self.test(if_true) {
@@ -477,8 +296,11 @@ impl MaterialRuleContext<'_> {
                     let (&last, rest) = members.split_last()?;
                     for &member in rest {
                         let [min, max] = rules.y_bounds[member as usize];
+                        if y > max {
+                            self.limit(max + 1);
+                            continue;
+                        }
                         if y < min
-                            || y > max
                             || (rules.above_surface[member as usize]
                                 && y < self.min_surface_level())
                         {
@@ -507,7 +329,11 @@ impl MaterialRuleContext<'_> {
                         }
                     }
                     let [min, max] = rules.y_bounds[last as usize];
-                    if y < min || y > max {
+                    if y > max {
+                        self.limit(max + 1);
+                        return None;
+                    }
+                    if y < min {
                         return None;
                     }
                     node = last;
@@ -520,16 +346,22 @@ impl MaterialRuleContext<'_> {
     fn ore_vein(&mut self, vein: usize, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let system = self.system;
         let rule = &system.rules.ore_veins[vein];
-        if let Some((min, max, _)) = system.ore_vein_fns[vein].y_range
-            && !(min..max).contains(&y)
-        {
-            // The density is a constant `<= 0` there.
-            return None;
+        if let Some((min, max, _)) = system.ore_vein_fns[vein].y_range {
+            // The density is a constant `<= 0` outside.
+            if y >= max {
+                self.limit(max);
+                return None;
+            }
+            if y < min {
+                return None;
+            }
         }
         let density = self.prefilled_density(vein, 0);
         if density <= 0.0 {
+            self.limit_to_empty_vein(vein);
             return None;
         }
+        self.limit(y);
         let mut random = system.ore_random.at(x, y, z);
         if random.next_float() > density {
             return None;

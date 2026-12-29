@@ -1233,7 +1233,7 @@ impl TerrainGenerator {
             density,
             states,
             blender,
-            zoom,
+            ..
         } = scratch;
         // Whether something may look at or change the chunk between the steps.
         let watched = observe.is_some() || hook.is_some();
@@ -1299,21 +1299,12 @@ impl TerrainGenerator {
                 .then(|| self.carving_mask(chunk, filter))
                 .flatten();
             let possible = neighbours.possible_biomes();
-            let only = match possible.as_slice() {
-                [biome] => Some(*biome),
-                _ => None,
-            };
-            // `chunk.getBiome`: the chunk's biomes per block, as the zoom gave them.
-            let zoom = &*zoom;
-            let biome_at =
-                |x: i32, y: i32, z: i32| only.unwrap_or_else(|| zoom.block_biome(x, y, z));
             let mut terrain = ColumnTerrain {
                 mask: mask.as_ref(),
                 aquifer: &mut aquifer,
                 uncarvable: &self.uncarvable,
                 dirt: self.dirt,
                 columns,
-                column: Vec::new(),
             };
             self.material.build_surface(
                 &self.program,
@@ -1321,7 +1312,6 @@ impl TerrainGenerator {
                 chunk,
                 &self.biomes,
                 &volume,
-                &biome_at,
                 &possible,
                 &mut terrain,
             );

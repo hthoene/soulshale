@@ -13,6 +13,7 @@
 //! found so far leave them a say.
 
 use soulshale_base::jcast;
+use soulshale_base::math::floor_div;
 use std::rc::Rc;
 
 use super::exec::{SamplerContext, gradient};
@@ -849,6 +850,47 @@ impl Evaluator<'_> {
     }
 }
 
+/// The cells of a volume where a function may be positive ([`Program::positive_cells`]).
+#[derive(Debug)]
+pub struct PositiveCells {
+    /// The corner points of the cells.
+    lattice: DensityVolume,
+    /// Per cell, by its lowest corner.
+    open: Vec<bool>,
+    /// The smallest box around those cells; `None` if there are none.
+    pub hull: Option<DensityVolume>,
+}
+
+impl PositiveCells {
+    /// The boxes one cell wide around those cells: one per column of cells that has any, widened
+    /// to multiples of `y_period` as far as `volume` reaches.
+    pub fn columns(
+        &self,
+        volume: &DensityVolume,
+        y_period: i32,
+    ) -> impl Iterator<Item = DensityVolume> + '_ {
+        let l = &self.lattice;
+        let (bottom, top) = (volume.min_y, volume.min_y + volume.size_y);
+        let columns = (0..l.size_z - 1).flat_map(move |z| (0..l.size_x - 1).map(move |x| (x, z)));
+        columns.filter_map(move |(x, z)| {
+            let start = l.index(x, 0, z);
+            let cells = &self.open[start..][..jcast::index(l.size_y - 1)];
+            let lowest = l.block_y(jcast::len(cells.iter().position(|&open| open)?));
+            let highest = l.block_y(jcast::len(cells.iter().rposition(|&open| open)?) + 1) - 1;
+            let from = (floor_div(lowest, y_period) * y_period).max(bottom);
+            let to = ((floor_div(highest, y_period) + 1) * y_period).min(top);
+            Some(DensityVolume::new(
+                l.step_x,
+                to - from,
+                l.step_z,
+                l.block_x(x),
+                from,
+                l.block_z(z),
+            ))
+        })
+    }
+}
+
 impl Program {
     /// The lowest block Y `top >= from_y` such that the masked-cache root `f` is proven to be
     /// `<= 0` at every block of `volume` from `top` up; `top` is a whole number of cell rows
@@ -934,29 +976,27 @@ impl Program {
         lattice.block_y(proven)
     }
 
-    /// The smallest box of whole cells of `volume` outside of which `f` is proven to be
-    /// `<= 0`, as a volume: `Some(None)` when it is proven everywhere, `None` when nothing can
-    /// be proven (as [`Self::not_positive_in`], whose bounds it uses per cell).
+    /// The cells of `volume` where `f` may be positive: everywhere else it is proven to be
+    /// `<= 0`. For small functions (the ore veins): the first noises the bounds meet are sampled
+    /// exactly at the corners of the interpolation cells, which costs a fraction of sampling the
+    /// volume. `None` if the volume is not made of whole cells.
     ///
     /// `scratch` is a context of the caller's other than the one `f` is sampled in.
-    #[allow(
-        clippy::option_option,
-        reason = "None: no bound; Some(None): an empty volume"
-    )]
-    pub fn positive_box(
+    pub fn positive_cells(
         &self,
         scratch: &mut SamplerContext,
         f: FnId,
         volume: &DensityVolume,
-    ) -> Option<Option<DensityVolume>> {
+    ) -> Option<PositiveCells> {
         let (lattice, bounds) = self.vein_bounds(scratch, f, volume)?;
         let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+        // (A NaN bound proves nothing.)
+        let open = bounds.hi.iter().map(|&hi| hi > 0.0 || hi.is_nan());
+        let open: Vec<bool> = open.collect();
         for z in 0..lattice.size_z - 1 {
             for x in 0..lattice.size_x - 1 {
                 for y in 0..lattice.size_y - 1 {
-                    // (A NaN bound proves nothing.)
-                    let bound = bounds.hi[lattice.index(x, y, z)];
-                    if bound > 0.0 || bound.is_nan() {
+                    if open[lattice.index(x, y, z)] {
                         for (axis, v) in [x, y, z].into_iter().enumerate() {
                             lo[axis] = lo[axis].min(v);
                             hi[axis] = hi[axis].max(v);
@@ -965,47 +1005,30 @@ impl Program {
                 }
             }
         }
-        if lo[0] > hi[0] {
-            return Some(None);
-        }
-        let (min_x, min_y, min_z) = (
-            lattice.block_x(lo[0]),
-            lattice.block_y(lo[1]),
-            lattice.block_z(lo[2]),
-        );
-        Some(Some(DensityVolume::new(
-            lattice.block_x(hi[0] + 1) - min_x,
-            lattice.block_y(hi[1] + 1) - min_y,
-            lattice.block_z(hi[2] + 1) - min_z,
-            min_x,
-            min_y,
-            min_z,
-        )))
-    }
-
-    /// Whether `f` is proven to be `<= 0` at every block of `volume`. For small functions
-    /// (the ore veins): the first single noise the bounds meet is sampled exactly at the
-    /// corners of the interpolation cells, which costs a fraction of sampling the volume. `false` if the
-    /// volume is not made of whole cells or nothing can be proven.
-    ///
-    /// `scratch` is a context of the caller's other than the one `f` is sampled in.
-    pub fn not_positive_in(
-        &self,
-        scratch: &mut SamplerContext,
-        f: FnId,
-        volume: &DensityVolume,
-    ) -> bool {
-        let Some((lattice, bounds)) = self.vein_bounds(scratch, f, volume) else {
-            return false;
-        };
-        (0..lattice.size_z - 1).all(|z| {
-            (0..lattice.size_x - 1)
-                .all(|x| (0..lattice.size_y - 1).all(|y| bounds.hi[lattice.index(x, y, z)] <= 0.0))
+        let hull = (lo[0] <= hi[0]).then(|| {
+            let (min_x, min_y, min_z) = (
+                lattice.block_x(lo[0]),
+                lattice.block_y(lo[1]),
+                lattice.block_z(lo[2]),
+            );
+            DensityVolume::new(
+                lattice.block_x(hi[0] + 1) - min_x,
+                lattice.block_y(hi[1] + 1) - min_y,
+                lattice.block_z(hi[2] + 1) - min_z,
+                min_x,
+                min_y,
+                min_z,
+            )
+        });
+        Some(PositiveCells {
+            lattice,
+            open,
+            hull,
         })
     }
 
     /// The interpolation lattice of `volume` for `f` and the bounds of `f` per cell (by the
-    /// cell's lowest corner), for the small functions of [`Self::not_positive_in`]; `None` if
+    /// cell's lowest corner), for the small functions of [`Self::positive_cells`]; `None` if
     /// the volume is not made of whole cells.
     fn vein_bounds(
         &self,
@@ -1040,9 +1063,9 @@ impl Program {
             scratch,
             lattice,
             beardifier_bound: true,
-            // The first noise met decides for most chunks (the one that says whether there
-            // is a vein at all); more would cost as much as they save.
-            exact_noises: 1,
+            // The first noise met decides for most chunks (whether there is a vein at all);
+            // where it leaves cells open, the two that shape the vein close most of them.
+            exact_noises: 3,
             open_branches: true,
             points: vec![None; self.ops.len()],
             exact: None,
