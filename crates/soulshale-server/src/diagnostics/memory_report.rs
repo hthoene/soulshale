@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use soulshale_platform::limits;
 use soulshale_platform::time::{Duration, Instant};
 
-use super::{Detail, WorldSnapshot, snapshot};
+use super::{Detail, WorldSnapshot, java_memory, snapshot};
 use crate::commands::server_facts;
 use crate::profiler::json::memory_json;
 use crate::server::Server;
@@ -59,19 +59,28 @@ impl MemoryReport {
 /// Gathers a report as `/soulshale memory` does. What asks the system runs on a worker thread:
 /// it walks the page tables of the process.
 pub(crate) fn gather(server: &mut Server, gathering: Arc<Gathering>) {
-    let facts = server_facts(server, true);
+    let mut facts = server_facts(server, true);
+    let budget = Arc::clone(server.budget());
     let global = Arc::clone(server.global_arc());
     let compute = server.compute().clone();
     server.gather_worlds(
         |world| snapshot(world, Detail::Memory),
         move |worlds: Vec<WorldSnapshot>| {
-            compute.spawn_background(PRIORITY, move || {
+            let asked = Arc::clone(&global);
+            let measure = move |java| {
                 let stats = &global.diagnostics.stats;
+                facts.java = java;
+                facts.allocator = budget.allocator_memory();
                 let (process, huge) = (limits::process(), limits::huge_page_memory());
                 let json = memory_json(stats.uptime_millis(), &facts, &worlds, process, huge);
                 stats.memory.state().latest = Some(json);
                 drop(gathering);
-            });
+            };
+            if java_memory::offered(&asked) {
+                java_memory::with(&asked, measure);
+            } else {
+                compute.spawn_background(PRIORITY, move || measure(None));
+            }
         },
     );
 }

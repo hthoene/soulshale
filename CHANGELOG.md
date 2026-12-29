@@ -206,6 +206,13 @@ version shows its section.
   Economy plugins report them with `services::payments_saved` (`soulshale.services` 1.5). More in
   [Payments with a number](docs/plugins-providers.md#payments-with-a-number).
 
+### Java plugins
+
+- **`/soulshale memory` shows how much memory Java uses.** Before, all of it was hidden in "Other" or
+  "Outside the heap". Now "Java" has its own line; point at it to see the heap in use, the reserved
+  heap and its limit, classes, compiled code and threads. On Linux, "Native libraries" shows what Java
+  itself and the databases of plugins use besides. Needs the next version of the Open Bukkit Layer.
+
 ### WebAssembly plugins
 
 - **A command of a busy WebAssembly plugin says so.** While a background task keeps the plugin busy, the

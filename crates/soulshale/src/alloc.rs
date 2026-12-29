@@ -264,7 +264,40 @@ pub(crate) fn memory() -> soulshale_server::budget::AllocatorMemory {
     soulshale_server::budget::AllocatorMemory {
         active: bytes(read(c"stats.arenas.4096.pactive")),
         reserve: bytes(reserve),
+        libraries: c_library(),
     }
+}
+
+/// mimalloc tells its pages only per thread: what the C library handed out alone.
+#[cfg(alloc = "mimalloc")]
+pub(crate) fn memory() -> soulshale_server::budget::AllocatorMemory {
+    soulshale_server::budget::AllocatorMemory {
+        libraries: c_library(),
+        ..Default::default()
+    }
+}
+
+/// What glibc's malloc has handed out, in all its arenas and in mappings of their own: the
+/// server itself does not use it with a release allocator, a JVM and the libraries of plugins do.
+/// `None` with another C library, and with glibc before 2.33.
+#[cfg(any(alloc = "jemalloc", alloc = "mimalloc"))]
+fn c_library() -> Option<u64> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // Looked up at run time: the program also starts where the function does not exist.
+        // SAFETY: a NUL-terminated name, looked up in what is loaded already.
+        let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"mallinfo2".as_ptr()) };
+        if found.is_null() {
+            return None;
+        }
+        // SAFETY: glibc's `mallinfo2` has this signature; any thread may call it.
+        let info = unsafe {
+            core::mem::transmute::<*mut libc::c_void, extern "C" fn() -> libc::mallinfo2>(found)()
+        };
+        u64::try_from(info.uordblks + info.hblkhd).ok()
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    None
 }
 
 /// mimalloc, with blocks of 128-512 KiB on pages of their own (#412).
@@ -372,8 +405,10 @@ pub(crate) fn install(builder: &mut soulshale_server::ServerBuilder) {
     builder.memory_release(release_memory);
     #[cfg(any(alloc = "jemalloc", alloc = "mimalloc"))]
     builder.thread_memory_release(release_thread_memory);
+    #[cfg(any(alloc = "jemalloc", alloc = "mimalloc"))]
+    builder.allocator_memory(memory);
     #[cfg(alloc = "jemalloc")]
-    builder.allocator_memory(memory).worker_heap(worker_arena);
+    builder.worker_heap(worker_arena);
 }
 
 /// Returns freed memory of the allocators to the system. glibc's malloc serves the server
