@@ -508,6 +508,14 @@ impl Program {
         self.root_lattice.is_some() && self.by_cell
     }
 
+    /// The cell sizes (XZ, Y) of the interpolations of `f`, if it is the function given to
+    /// [`Self::set_masked_cache_root`] and a volume cut at multiples of the Y size, sampled
+    /// part by part in any order, has the values of sampling it as a whole.
+    pub fn cut_cell(&self, f: super::FnId) -> Option<(i32, i32)> {
+        self.root_lattice
+            .and_then(|(root, xz, y)| (root == f).then_some((xz, y)))
+    }
+
     /// See [`Self::by_cell`].
     fn is_cheap_per_block(&self, root: super::FnId) -> bool {
         let mut stack = vec![root.0];

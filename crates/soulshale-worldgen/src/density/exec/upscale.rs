@@ -3,7 +3,7 @@
 
 use super::super::program::{DomainWarp, OpIndex, Program, UpscaleSpec};
 use super::super::upscale::Upscaler;
-use super::SamplerContext;
+use super::{InterpolationCell, SamplerContext};
 use crate::volume::DensityVolume;
 use soulshale_base::math::{f2i, floor_div, floor_mod};
 
@@ -76,7 +76,7 @@ impl Program {
             az.plan(v.min_z, v.size_z, v.step_z),
         );
         if let (Some(px), Some(py), Some(pz)) = plans {
-            self.sample_and_upscale(ctx, spec.input, [px, py, pz], out, v);
+            self.sample_and_upscale(ctx, spec.input, None, [px, py, pz], out, v);
             return;
         }
         // `sampleAndUpscaleFallback`: every block, then the volume's points.
@@ -97,7 +97,7 @@ impl Program {
             unreachable!("a block step divides every cell size");
         };
         let mut buffer = vec![0.0; blocks.len()];
-        self.sample_and_upscale(ctx, spec.input, [px, py, pz], &mut buffer, &blocks);
+        self.sample_and_upscale(ctx, spec.input, None, [px, py, pz], &mut buffer, &blocks);
         for z in 0..v.size_z {
             for x in 0..v.size_x {
                 for y in 0..v.size_y {
@@ -117,6 +117,7 @@ impl Program {
         &self,
         ctx: &mut SamplerContext,
         input: OpIndex,
+        interpolation: Option<&InterpolationCell>,
         plans: [super::super::upscale::AxisPlan; 3],
         out: &mut [f32],
         v: &DensityVolume,
@@ -138,7 +139,17 @@ impl Program {
             pz.cell_sample_step,
         );
         let mut cell_buffer = vec![0.0; cells.len()];
-        self.volume(ctx, input, &mut cell_buffer, &cells);
+        let shared = ctx
+            .corners
+            .as_ref()
+            .filter(|_| ctx.blender.is_none())
+            .zip(interpolation)
+            .and_then(|(cache, cell)| cache.slot(self, cell, &cells));
+        if shared.is_some() {
+            self.shared_corners(ctx, input, shared, &mut cell_buffer, &cells, None);
+        } else {
+            self.volume(ctx, input, &mut cell_buffer, &cells);
+        }
         let upscaler = Upscaler::new(
             [px.mode, py.mode, pz.mode],
             [px.cell_size, py.cell_size, pz.cell_size],
