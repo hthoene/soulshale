@@ -245,6 +245,8 @@ The complete list follows.
   once; before, the second one waited for the next input.
 - **Breaking a ladder or vine someone hangs on pushes them no earlier than in Vanilla.** Players and
   mobs count as climbing until their next tick, so a mob beside them did not move the same way.
+- **A block no longer breaks when a plugin refused to let the player dig it** and the player had started
+  on it before.
 
 ### Worlds and chunks for plugins
 
