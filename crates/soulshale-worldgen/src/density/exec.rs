@@ -142,6 +142,8 @@ pub struct CornerCache {
     columns: Mutex<CornerColumns>,
     /// The most columns kept; the oldest go first.
     capacity: usize,
+    /// Whether it keeps every column, not only those on chunk borders.
+    everywhere: bool,
 }
 
 /// The most corner columns a [`CornerCache`] keeps by default (about 1 MiB for the overworld):
@@ -187,7 +189,23 @@ impl CornerCache {
         Self {
             columns: Mutex::default(),
             capacity,
+            everywhere: false,
         }
+    }
+
+    /// The same, keeping the corners of every cell: for single columns of blocks, of which many
+    /// lie in the same few cells.
+    pub fn everywhere(capacity: usize) -> Self {
+        Self {
+            everywhere: true,
+            ..Self::new(capacity)
+        }
+    }
+
+    /// Whether it keeps the column of corners at block `x`, `z`.
+    #[inline]
+    fn keeps(&self, x: i32, z: i32) -> bool {
+        self.everywhere || on_border(x, z)
     }
 
     /// Forgets every column (they are sampled again when needed) and frees the memory.

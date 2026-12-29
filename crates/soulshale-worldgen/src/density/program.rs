@@ -446,6 +446,14 @@ impl Program {
             .all(|&input| self.skippable.get(input as usize).copied().unwrap_or(false))
     }
 
+    /// The cell sizes (XZ, Y) of the interpolations of `f`, if it is the function given to
+    /// [`Self::set_masked_cache_root`] and a volume cut at multiples of the Y size, sampled
+    /// part by part in any order, has the values of sampling it as a whole.
+    pub fn cut_cell(&self, f: super::FnId) -> Option<(i32, i32)> {
+        self.root_lattice
+            .and_then(|(root, xz, y)| (root == f).then_some((xz, y)))
+    }
+
     /// Lets the volume caches of the cells only `root` reads hold partial volumes (sampled
     /// where a branch of `root` needs them). Call it with the function that is only ever
     /// sampled as whole volumes (the final density).

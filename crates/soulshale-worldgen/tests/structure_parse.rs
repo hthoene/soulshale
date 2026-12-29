@@ -28,6 +28,16 @@ fn generator_of(
     dimension: &str,
     seed: i64,
 ) -> TerrainGenerator {
+    generator_with(packs, dimension, dimension, seed)
+}
+
+/// The generator of `dimension` with the noise settings `noise_settings`.
+fn generator_with(
+    packs: &soulshale_datapack::LoadedPacks,
+    noise_settings: &str,
+    dimension: &str,
+    seed: i64,
+) -> TerrainGenerator {
     let (biome_source, min_y, height) = match dimension {
         "minecraft:overworld" => (
             json!({"type": "minecraft:multi_noise", "preset": "minecraft:overworld"}),
@@ -42,7 +52,7 @@ fn generator_of(
         _ => (json!({"type": "minecraft:the_end"}), 0, 256),
     };
     let spec = DimensionSpec {
-        noise_settings: dimension,
+        noise_settings,
         biome_source: &biome_source,
         min_y,
         height,
@@ -377,6 +387,62 @@ fn base_height_matches_noise_fill() {
                 floor,
                 "floor at {bx} {bz}"
             );
+        }
+    }
+}
+
+/// `getBaseHeight` searches a column from the top and keeps what it sampled for the columns
+/// around: it finds the height the whole column has, for every noise setting, every heightmap
+/// and levels that cut the noise.
+#[test]
+fn base_height_is_the_height_of_the_base_column() {
+    use soulshale_base::random::{LegacyRandom, RandomSource};
+    use soulshale_chunk::{HeightmapKind, facts};
+    use soulshale_worldgen::structure::LevelHeight;
+    let mut random = LegacyRandom::new(2871);
+    for (settings, dimension) in [
+        ("minecraft:overworld", "minecraft:overworld"),
+        ("minecraft:large_biomes", "minecraft:overworld"),
+        ("minecraft:amplified", "minecraft:overworld"),
+        ("minecraft:nether", "minecraft:nether"),
+        ("minecraft:caves", "minecraft:nether"),
+        ("minecraft:end", "minecraft:end"),
+        ("minecraft:floating_islands", "minecraft:end"),
+    ] {
+        let generator = generator_with(common::packs(), settings, dimension, 1);
+        let (min_y, height) = (generator.min_y(), generator.gen_depth());
+        for area in 0..12 {
+            let level = match area {
+                0 => (-61, 211),
+                1 => (17, 90),
+                2 => (-128, 512),
+                3 => (63, 2),
+                _ => (min_y, height),
+            };
+            let level = LevelHeight {
+                min_y: level.0,
+                height: level.1,
+            };
+            let mut near = |range| random.next_int_bounded(range) - range / 2;
+            let (area_x, area_z) = (near(60_000), near(60_000));
+            for _ in 0..10 {
+                let (x, z) = (area_x + near(16), area_z + near(16));
+                let column = generator.base_column(x, z, level);
+                for kind in [
+                    HeightmapKind::WorldSurfaceWg,
+                    HeightmapKind::OceanFloorWg,
+                    HeightmapKind::MotionBlocking,
+                    HeightmapKind::MotionBlockingNoLeaves,
+                ] {
+                    let top = (level.min_y..level.min_y + level.height)
+                        .rfind(|&y| kind.matches(facts::block_flags(column.block(y).0)));
+                    assert_eq!(
+                        generator.base_height(x, z, kind, level),
+                        top.map_or(level.min_y, |top| top + 1),
+                        "{settings}: {kind:?} at {x} {z} in {level:?}"
+                    );
+                }
+            }
         }
     }
 }

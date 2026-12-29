@@ -67,6 +67,13 @@ pub use memo::{TerrainMemo, memo_key};
 pub use neighbours::NeighbourBiomes;
 use scratch::TerrainScratch;
 
+/// How many cells of the final density [`TerrainGenerator::base_height`] samples first; each
+/// further time it samples twice as many.
+const SEARCHED_CELLS: i32 = 2;
+
+/// The most corner columns [`TerrainGenerator::base_height`] keeps: those of a few villages.
+const HEIGHT_CORNER_COLUMNS: usize = 1024;
+
 /// A generation step of Vanilla's chunk pyramid that this crate implements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Stage {
@@ -203,6 +210,9 @@ pub struct TerrainGenerator {
     dense_pool: Arc<DensePool>,
     /// The interpolation corners on chunk borders, kept for the neighbours (#291).
     corners: Arc<CornerCache>,
+    /// The corners the searches of [`Self::base_height`] sampled: the pieces of a structure ask
+    /// for many heights close to each other.
+    height_corners: Arc<CornerCache>,
     /// Every how many terrain jobs one is built again on its own and compared (0: never):
     /// `SOULSHALE_VERIFY_TERRAIN=<n>` ([`Self::verify_terrain`], #367).
     verify_every: u32,
@@ -468,6 +478,7 @@ impl TerrainGenerator {
                     .unwrap_or(DENSE_CHUNKS),
             ),
             corners: Arc::default(),
+            height_corners: Arc::new(CornerCache::everywhere(HEIGHT_CORNER_COLUMNS)),
             verify_every: soulshale_platform::env::var("SOULSHALE_VERIFY_TERRAIN")
                 .ok()
                 .and_then(|n| n.parse().ok())
@@ -885,7 +896,7 @@ impl TerrainGenerator {
     /// `iterateNoiseColumn(heightAccessor, randomState, x, z, column, tester)`: samples the
     /// final density and the aquifer of one column top-down (a fresh `NoiseChunk` without
     /// structures); fills `column` bottom-up and returns the first Y above the highest state
-    /// matching `tester`.
+    /// matching `tester`. With a `tester` it samples from the top only as far as it has to.
     fn iterate_noise_column(
         &self,
         level: LevelHeight,
@@ -914,23 +925,44 @@ impl TerrainGenerator {
             &mut ctx,
             Some(&self.surface_levels),
         );
-        let mut density = vec![0.0_f32; volume.len()];
-        self.program
-            .sample_volume(&mut ctx, self.final_density, &mut density, &volume);
-        for y in (0..height).rev() {
-            let block_y = volume.block_y(y);
-            let value = density[volume.index(0, y, 0)];
-            let state = aquifer
-                .compute_substance(&self.program, &mut ctx, x, block_y, z, f64::from(value))
-                .unwrap_or(self.material.default_block());
-            if let Some(column) = column.as_deref_mut() {
-                column[jcast::index(y)] = state;
+        let (program, f) = (&self.program, self.final_density);
+        // Only a search leaves blocks out and shares corners; a whole column needs neither.
+        let cell = tester.and_then(|_| program.cut_cell(f));
+        ctx.share_corners(tester.map(|_| Arc::clone(&self.height_corners)));
+        // The blocks from `end` up are done; first those proven to be air, which match no
+        // heightmap.
+        let mut end = cell.map_or(min_y + height, |(xz, _)| {
+            let (cell_x, cell_z) = (x.div_euclid(xz) * xz, z.div_euclid(xz) * xz);
+            let cells = DensityVolume::new(xz, height, xz, cell_x, min_y, cell_z);
+            let mut bounds = SamplerContext::new(true);
+            program.not_positive_from(&mut bounds, f, &cells, aquifer.air_from_y(), false)
+        });
+        let mut density = Vec::new();
+        let mut cells = SEARCHED_CELLS;
+        while end > min_y {
+            let start = cell.map_or(min_y, |(_, y)| {
+                (((end - 1).div_euclid(y) + 1 - cells) * y).max(min_y)
+            });
+            cells *= 2;
+            let slice = DensityVolume::new(1, end - start, 1, x, start, z);
+            density.resize(slice.len(), 0.0_f32);
+            program.sample_volume(&mut ctx, f, &mut density, &slice);
+            for y in (0..slice.size_y).rev() {
+                let block_y = slice.block_y(y);
+                let value = density[slice.index(0, y, 0)];
+                let state = aquifer
+                    .compute_substance(program, &mut ctx, x, block_y, z, f64::from(value))
+                    .unwrap_or(self.material.default_block());
+                if let Some(column) = column.as_deref_mut() {
+                    column[jcast::index(block_y - min_y)] = state;
+                }
+                if let Some(kind) = tester
+                    && kind.matches(facts::block_flags(state.0))
+                {
+                    return Some(block_y + 1);
+                }
             }
-            if let Some(kind) = tester
-                && kind.matches(facts::block_flags(state.0))
-            {
-                return Some(block_y + 1);
-            }
+            end = start;
         }
         None
     }
@@ -1139,6 +1171,7 @@ impl TerrainGenerator {
         self.zoom_scratch.release();
         self.dense_pool.release_memory();
         self.corners.clear();
+        self.height_corners.clear();
         self.material.release_scratch();
         self.carver_plans.clear();
     }
