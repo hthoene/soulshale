@@ -55,7 +55,7 @@ pub struct Run {
 /// The columns of a chunk after its noise step. Columns are indexed `x + z * 16` (local), rows
 /// from the chunk's lowest block up; row `r` is bit `r % 64` of word `r / 64` of its column. A
 /// row that is neither solid nor fluid is air.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NoiseColumns {
     min_y: i32,
     height: usize,

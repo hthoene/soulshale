@@ -293,6 +293,9 @@ pub struct Program {
     /// interpolations share one lattice, and every cache cell that would then hold another
     /// volume (those not behind a Y slice) is a partial cell, which nothing else reads.
     pub(super) root_lattice: Option<(super::FnId, i32, i32)>,
+    /// Whether that function computes only cheap things per block outside its interpolations
+    /// (arithmetic, choices, gradients, bound fields), so that it may be sampled cell by cell.
+    pub(super) by_cell: bool,
     /// Per instruction: whether leaving out its sampling (or sampling it at only some points)
     /// cannot be noticed by anything but its own reader: every cache cell it reads is a
     /// partial cell (see `partial_cells`), or it reads none.
@@ -496,6 +499,67 @@ impl Program {
             self.skippable[op] = self.is_skippable(&self.ops[op]);
         }
         self.root_lattice = self.lattice_of(root).map(|(xz, y)| (root, xz, y));
+        self.by_cell = self.is_cheap_per_block(root);
+    }
+
+    /// Whether the function given to [`Self::set_masked_cache_root`] can be sampled cell by cell
+    /// ([`Self::begin_cells`]) where the volume allows it.
+    pub fn samples_by_cell(&self) -> bool {
+        self.root_lattice.is_some() && self.by_cell
+    }
+
+    /// See [`Self::by_cell`].
+    fn is_cheap_per_block(&self, root: super::FnId) -> bool {
+        let mut stack = vec![root.0];
+        let mut inputs = Vec::new();
+        // (Shared instructions count once per reader: they are computed that often.)
+        let mut budget = 64;
+        while let Some(op) = stack.pop() {
+            budget -= 1;
+            match self.ops[op as usize] {
+                _ if budget == 0 => return false,
+                Op::Interpolated {
+                    cell_size_xz,
+                    cell_size_y,
+                    ..
+                } => {
+                    // (A lattice of single blocks has no cells, one of large cells no masks.)
+                    if cell_size_xz < 2 || cell_size_y < 2 || cell_size_xz > 16 || cell_size_y > 64
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                Op::Constant { .. } | Op::ContextBound { .. } | Op::Gradient { .. } => continue,
+                // Those the bounds of a cell have a rule for.
+                Op::Add { .. }
+                | Op::Sub { .. }
+                | Op::Mul { .. }
+                | Op::Min { .. }
+                | Op::Max { .. }
+                | Op::ConstAdd { .. }
+                | Op::ConstSub { .. }
+                | Op::ConstMul { .. }
+                | Op::ConstMin { .. }
+                | Op::ConstMax { .. }
+                | Op::Abs { .. }
+                | Op::Square { .. }
+                | Op::Cube { .. }
+                | Op::LeakyRelu { .. }
+                | Op::Negate { .. }
+                | Op::Squeeze { .. }
+                | Op::Clamp { .. }
+                | Op::Lerp { .. }
+                | Op::LerpConstFirst { .. }
+                | Op::LerpConstSecond { .. }
+                | Op::RangeChoice { .. }
+                | Op::RangeChoiceConst { .. } => {}
+                _ => return false,
+            }
+            self.inputs(op, &mut inputs);
+            stack.append(&mut inputs);
+        }
+        true
     }
 
     /// Whether the cache cells the functions `roots` read are read by nothing else: sampling

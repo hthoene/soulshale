@@ -225,6 +225,23 @@ fn junction_contribution(junction: &JigsawJunction, x: i32, y: i32, z: i32) -> f
     beard_contribution(dx, dy, dz, dy) * 0.4
 }
 
+/// The blocks outside of which [`junction_contribution`] is `+0.0`.
+fn junction_reach(junction: &JigsawJunction) -> BoundingBox {
+    let (x, y, z) = (
+        junction.source_x,
+        junction.source_ground_y,
+        junction.source_z,
+    );
+    BoundingBox::new(
+        x - KERNEL_RADIUS,
+        y - KERNEL_RADIUS,
+        z - KERNEL_RADIUS,
+        x + KERNEL_RADIUS,
+        y + KERNEL_RADIUS,
+        z + KERNEL_RADIUS,
+    )
+}
+
 /// Adds `term` to the cells of `out` (a buffer over `v`) within the grid index ranges `cells`
 /// (x, y, z) whose blocks lie in `reach`.
 fn add_term(
@@ -268,6 +285,13 @@ impl ContextSampler for Beardifier {
         }
     }
 
+    fn is_zero_in(&self, v: &DensityVolume) -> bool {
+        let volume = BoundingBox::new(v.min_x, v.min_y, v.min_z, v.max_x(), v.max_y(), v.max_z());
+        let mut reaches = (self.rigids.iter().filter_map(Rigid::reach))
+            .chain(self.junctions.iter().map(junction_reach));
+        !self.affected_box.intersects(&volume) || !reaches.any(|reach| reach.intersects(&volume))
+    }
+
     /// `sampleVolume(context, outputBuffer, volume)`.
     fn sample_volume(&self, out: &mut [f32], v: &DensityVolume) {
         out.fill(0.0);
@@ -299,20 +323,7 @@ impl ContextSampler for Beardifier {
             }
         }
         for junction in &self.junctions {
-            let (x, y, z) = (
-                junction.source_x,
-                junction.source_ground_y,
-                junction.source_z,
-            );
-            let reach = BoundingBox::new(
-                x - KERNEL_RADIUS,
-                y - KERNEL_RADIUS,
-                z - KERNEL_RADIUS,
-                x + KERNEL_RADIUS,
-                y + KERNEL_RADIUS,
-                z + KERNEL_RADIUS,
-            );
-            add_term(out, v, cells, &reach, |x, y, z| {
+            add_term(out, v, cells, &junction_reach(junction), |x, y, z| {
                 junction_contribution(junction, x, y, z)
             });
         }
@@ -374,6 +385,46 @@ mod tests {
                 0x3fc4_df58_5eb9_dc78
             ]
         );
+    }
+
+    /// Where `is_zero_in` says so, no block of the volume gets any density.
+    #[test]
+    fn zero_volumes_are_zero() {
+        let bx = BoundingBox::new(20, 60, 20, 26, 66, 24);
+        let rigids = [
+            TerrainAdjustment::Bury,
+            TerrainAdjustment::BeardThin,
+            TerrainAdjustment::BeardBox,
+            TerrainAdjustment::Encapsulate,
+        ];
+        for adjustment in rigids {
+            let beardifier = Beardifier {
+                rigids: vec![Rigid {
+                    bx,
+                    adjustment,
+                    ground_level_delta: 2,
+                }],
+                junctions: Vec::new(),
+                affected_box: bx.inflated_by(24, 24, 24),
+            };
+            let (mut zeros, mut others) = (0, 0);
+            for i in 0..16 * 16 * 16 {
+                let (x, y, z) = ((i & 15) * 4 - 8, (i >> 4 & 15) * 8, (i >> 8) * 4 - 8);
+                let cell = DensityVolume::new(4, 8, 4, x, y, z);
+                let mut values = vec![0.0; cell.len()];
+                beardifier.sample_volume(&mut values, &cell);
+                if beardifier.is_zero_in(&cell) {
+                    assert!(
+                        values.iter().all(|v| v.to_bits() == 0),
+                        "{adjustment:?} {cell:?}"
+                    );
+                    zeros += 1;
+                } else {
+                    others += 1;
+                }
+            }
+            assert!(zeros > 0 && others > 0);
+        }
     }
 
     #[test]

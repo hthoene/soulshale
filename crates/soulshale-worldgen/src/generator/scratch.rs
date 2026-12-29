@@ -18,7 +18,9 @@ pub(super) struct TerrainScratch {
     pub(super) dense: Vec<u16>,
     /// The columns of the noise step, for the surface step.
     pub(super) columns: NoiseColumns,
-    /// The final density of the chunk volume.
+    /// Fills the noise block by block even where it could go cell by cell: to check that.
+    pub(super) by_blocks: bool,
+    /// The final density of the blocks being filled.
     pub(super) density: Vec<f32>,
     /// The states of one column.
     pub(super) states: Vec<BlockState>,
@@ -47,6 +49,7 @@ impl Default for TerrainScratch {
             bounds: SamplerContext::new(true),
             dense: Vec::new(),
             columns: NoiseColumns::default(),
+            by_blocks: false,
             density: Vec::new(),
             states: Vec::new(),
             blender: None,

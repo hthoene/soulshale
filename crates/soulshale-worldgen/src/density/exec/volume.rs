@@ -579,6 +579,9 @@ impl Program {
                 cell_size_y_inv,
                 ..
             } => {
+                if self.grid_volume(ctx, op, out, v, mask) {
+                    return;
+                }
                 let cell = InterpolationCell {
                     input,
                     size_xz: cell_size_xz,

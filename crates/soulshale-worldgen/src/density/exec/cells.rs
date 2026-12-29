@@ -167,9 +167,10 @@ pub(super) fn fill_full_cell(
             let step = (v1 - v0) * cell.size_y_inv;
             let start = v.index(out_x + x, out_y, out_z + z);
             let (v0x4, stepx4) = (f32x4::splat(v0), f32x4::splat(step));
-            let column = &mut out[start..start + 8];
-            column[..4].copy_from_slice(&(v0x4 + stepx4 * low).to_array());
-            column[4..].copy_from_slice(&(v0x4 + stepx4 * high).to_array());
+            if let ([lower, upper, ..], _) = out[start..].as_chunks_mut::<4>() {
+                *lower = (v0x4 + stepx4 * low).to_array();
+                *upper = (v0x4 + stepx4 * high).to_array();
+            }
         }
     }
 }
