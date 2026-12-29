@@ -98,6 +98,7 @@ impl ChunkSystem {
                             status: next,
                             targets,
                             written: Vec::new(),
+                            unread: Vec::new(),
                             relight: Vec::new(),
                             patches: Vec::new(),
                             weight: 1,
@@ -149,6 +150,7 @@ impl ChunkSystem {
                     next,
                     targets: vec![target],
                     neighbours,
+                    unread: self.unread_by_light(&written),
                     written,
                     finished,
                     zoom_seed,
@@ -160,6 +162,13 @@ impl ChunkSystem {
             ),
         };
         self.set_job(&queued);
+    }
+
+    /// Those of `chunks` whose blocks no light was computed from yet
+    /// ([`super::ProtoHolder::light_read`]).
+    pub(super) fn unread_by_light(&self, chunks: &[ChunkPos]) -> Vec<ChunkPos> {
+        let unread = |pos: &ChunkPos| self.protos.get(pos).is_some_and(|h| !h.light_read);
+        chunks.iter().copied().filter(unread).collect()
     }
 
     /// Queues the job of a generation step (single chunk or group, [`super::group`]).
@@ -402,6 +411,9 @@ pub(super) struct GenerationJob {
     pub(super) neighbours: Vec<Arc<ProtoChunk>>,
     /// The neighbours the step writes (busy until it is applied).
     pub(super) written: Vec<ChunkPos>,
+    /// Those of [`Self::written`] whose blocks no light was computed from yet: the light steps to
+    /// come take the blocks as they are, so nobody looks for changes of light in them.
+    pub(super) unread: Vec<ChunkPos>,
     /// The finished neighbours in the write radius.
     pub(super) finished: Vec<Arc<ProtoChunk>>,
     /// Set when a target needs its biomes zoomed ([`retrogen_biomes`]).
@@ -424,6 +436,7 @@ impl GenerationJob {
             mut targets,
             mut neighbours,
             mut written,
+            unread,
             finished,
             zoom_seed,
             unneeded,
@@ -450,7 +463,7 @@ impl GenerationJob {
         let before: Vec<(usize, Arc<ProtoChunk>)> = written_at
             .iter()
             .map(|&i| (i, &neighbours[i]))
-            .filter(|(_, n)| n.status >= ChunkStatus::InitializeLight)
+            .filter(|(_, n)| n.status >= ChunkStatus::InitializeLight && !unread.contains(&n.pos))
             .map(|(i, n)| (i, Arc::clone(n)))
             .collect();
         // `generate` catches a panic of the step.
@@ -488,6 +501,7 @@ impl GenerationJob {
             status: next,
             targets,
             written,
+            unread,
             relight,
             patches,
             weight,

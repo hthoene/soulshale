@@ -29,6 +29,44 @@ use crate::highest_filled_section;
 const CELLS: usize = 4096;
 /// Bits of a cell's index within its section in a packed cell.
 const LOCAL_BITS: u32 = 12;
+/// Bits of a packed cell: the 256 layers of the highest world in 25 chunks.
+const CELL_BITS: u32 = 25;
+const CELL_MASK: u32 = (1 << CELL_BITS) - 1;
+/// Set with a queued cell whose block has no occlusion shape: a step out of it then needs its
+/// block state only where the other block has one.
+const PLAIN: u32 = 1 << 31;
+/// Set with a queued sky light source that has another one below it (the one above it is one
+/// anyway): its light gains nothing above and below. Bit `CELL_BITS + dir` skips `dir`.
+const SKIP_VERTICAL: u32 = skip(Direction::Down) | skip(Direction::Up);
+
+/// The mark of a queued cell whose neighbour in direction `dir` has at least the light the cell
+/// could give it, as it gave the cell its own.
+const fn skip(dir: Direction) -> u32 {
+    1 << (CELL_BITS + dir as u32)
+}
+
+/// The directions in which the neighbours of a cell lie in another section, one bit each.
+#[inline]
+fn leaving(local: usize) -> u32 {
+    let (x, z, y) = (local & 15, (local >> 4) & 15, local >> 8);
+    let bit = |leaves: bool, dir: Direction| u32::from(leaves) << dir as u32;
+    bit(y == 0, Direction::Down)
+        | bit(y == 15, Direction::Up)
+        | bit(z == 0, Direction::North)
+        | bit(z == 15, Direction::South)
+        | bit(x == 0, Direction::West)
+        | bit(x == 15, Direction::East)
+}
+
+/// The steps of [`STEPS`] in the directions of `open`, one bit each.
+#[inline]
+fn steps(mut open: u32) -> impl Iterator<Item = &'static (Direction, isize, u32)> {
+    std::iter::from_fn(move || {
+        let step = STEPS.get(open.trailing_zeros() as usize)?;
+        open &= open - 1;
+        Some(step)
+    })
+}
 /// Neighbours of a chunk in the grid ([`Grid::sides`]).
 const NORTH: u8 = 1;
 const SOUTH: u8 = 2;
@@ -73,15 +111,22 @@ impl Blocks<'_> {
     }
 }
 
-/// The directions in Vanilla's order with the step to the next cell in a section.
-const STEPS: [(Direction, isize); 6] = [
-    (Direction::Down, -256),
-    (Direction::Up, 256),
-    (Direction::North, -16),
-    (Direction::South, 16),
-    (Direction::West, -1),
-    (Direction::East, 1),
+/// The directions in Vanilla's order with the step to the next cell in a section and the marks of
+/// a cell that took its light from that step ([`skip`]).
+static STEPS: [(Direction, isize, u32); 6] = [
+    (Direction::Down, -256, skip(Direction::Up)),
+    (Direction::Up, 256, skip(Direction::Down)),
+    (Direction::North, -16, skip(Direction::South)),
+    (Direction::South, 16, skip(Direction::North)),
+    (Direction::West, -1, skip(Direction::East)),
+    (Direction::East, 1, skip(Direction::West)),
 ];
+
+/// The mark of a queued cell with a block of `shape` ([`LightFacts::passes`]).
+#[inline]
+fn plain(shaped: bool) -> u32 {
+    if shaped { 0 } else { PLAIN }
+}
 
 /// The levels of one kind of light, per section of the grid.
 #[derive(Debug, Default)]
@@ -186,6 +231,7 @@ impl<'a> Grid<'a> {
         let stride = layers.max(1).next_power_of_two();
         let width = size * 16;
         let below = bottom / 16;
+        debug_assert!(chunks.len() * stride <= 1 << (CELL_BITS - LOCAL_BITS));
         let mut blocks = Vec::with_capacity(chunks.len() * stride);
         for (chunk, store) in chunks.iter().zip(&store) {
             blocks.extend((0..stride).map(|layer| {
@@ -443,13 +489,32 @@ impl<'a> Grid<'a> {
                 section.copy_to(&mut blocks);
                 (&blocks, 0, 8)
             };
+            // Per column of a section in entry order: the height of its highest block that is not
+            // air plus one.
+            let mut heights = [0u16; 256];
+            if dense.is_none() {
+                for (row, y) in states.as_chunks::<256>().0.iter().zip(1..) {
+                    for (height, &state) in heights.iter_mut().zip(row) {
+                        *height = if state == air { *height } else { y };
+                    }
+                }
+            }
             'columns: for n in 0..count {
                 let column = usize::from(open[n]);
                 let mut above = top_state[column];
-                // Air into air always passes: in a dense array the air on top of a column below
-                // air is skipped at once.
+                // Air into air always passes: the air on top of a column below air is skipped at
+                // once.
                 let mut start = 15;
-                if above == air
+                if above == air && dense.is_none() {
+                    let height = usize::from(heights[column]);
+                    if height == 0 {
+                        top_y[column] = index * 16;
+                        open[kept] = open[n];
+                        kept += 1;
+                        continue;
+                    }
+                    start = height - 1;
+                } else if above == air
                     && let Some(states) = dense
                 {
                     let cells = &states[column << 4..][..16];
@@ -549,12 +614,11 @@ impl<'a> Grid<'a> {
             self.low_range[i] = range;
         }
         let mut queue = std::mem::take(&mut self.sky_queue);
-        for z in 0..width {
-            for x in 0..width {
-                if !seed((z >> 4) * self.size + (x >> 4)) {
-                    continue;
-                }
-                let low = usize::from(self.lows[self.column_at(x, z)]);
+        for i in (0..self.chunks.len()).filter(|&i| seed(i)) {
+            let (x0, z0) = (i % self.size * 16, i / self.size * 16);
+            for column in 0..256 {
+                let (x, z) = (x0 + (column & 15), z0 + (column >> 4));
+                let low = usize::from(self.lows[(i << 8) | column]);
                 // A missing neighbour column counts as having sources everywhere
                 // below the world (no sideways propagation into it).
                 let side = |dx: isize, dz: isize| {
@@ -572,8 +636,10 @@ impl<'a> Grid<'a> {
                 let neighbour_low = side(-1, 0).max(side(1, 0)).max(side(0, -1)).max(side(0, 1));
                 // Queued: the lowest source and those a neighbour column has none beside, bottom
                 // up.
+                let mut skip = skip(Direction::Up);
                 for y in low..self.height.min(neighbour_low.max(low + 1)) {
-                    queue[15].push(self.cell(x, y, z));
+                    queue[15].push(self.cell(x, y, z) | skip);
+                    skip = SKIP_VERTICAL;
                 }
             }
         }
@@ -658,20 +724,41 @@ impl<'a> Grid<'a> {
         let fill_below = sky && self.bottom > 0;
         let sides: Vec<u8> = (0..self.chunks.len()).map(|i| self.sides(i)).collect();
         for level in (2..=15u8).rev() {
-            while let Some(cell) = queue[usize::from(level)].pop() {
-                let (section, local) = ((cell >> LOCAL_BITS) as usize, cell as usize & (CELLS - 1));
+            while let Some(queued) = queue[usize::from(level)].pop() {
+                let cell = (queued & CELL_MASK) as usize;
+                let (section, local) = (cell >> LOCAL_BITS, cell & (CELLS - 1));
                 if self.level(light, sky, section, local) != level {
                     continue;
                 }
-                let Some(from) = self.state(section, local) else {
-                    continue;
+                // The block of the cell, where its shape may matter.
+                let from = if queued & PLAIN != 0 {
+                    None
+                } else {
+                    let Some(from) = self.state(section, local) else {
+                        continue;
+                    };
+                    Some(from).filter(|&state| self.facts.passes(state).1)
                 };
-                if self.spread_inside(light, queue, section, local, from, level) {
-                    continue;
+                // The directions the cell has no mark for ([`skip`]).
+                let mut open = !queued >> CELL_BITS & 63;
+                if light.slot[section] != 0 {
+                    let leaving = leaving(local);
+                    self.spread_inside(
+                        light,
+                        queue,
+                        (section, local),
+                        open & !leaving,
+                        from,
+                        level,
+                    );
+                    open &= leaving;
+                    if open == 0 {
+                        continue;
+                    }
                 }
                 let chunk = section >> self.shift;
                 let bottom_row = fill_below && section & (self.stride - 1) == 1 && local >> 8 == 0;
-                for dir in Direction::ALL {
+                for &(dir, _, back) in steps(open) {
                     let Some((to_section, to_local)) = self.step(section, local, sides[chunk], dir)
                     else {
                         continue;
@@ -683,13 +770,15 @@ impl<'a> Grid<'a> {
                     let Some(to) = self.state(to_section, to_local) else {
                         continue;
                     };
-                    let new = level.saturating_sub(LightFacts::opacity(to));
-                    if new <= current || self.facts.occludes(from, to, dir) {
+                    let (opacity, shaped) = self.facts.passes(to);
+                    let new = level.saturating_sub(opacity);
+                    if new <= current || self.closed(from, to, shaped, dir) {
                         continue;
                     }
                     self.array(light, sky, to_section)[to_local] = new;
                     if new > 1 {
-                        queue[usize::from(new)].push(pack(to_section, to_local));
+                        queue[usize::from(new)]
+                            .push(pack(to_section, to_local) | back | plain(shaped));
                     }
                     let to_chunk = to_section >> self.shift;
                     if bottom_row
@@ -704,26 +793,29 @@ impl<'a> Grid<'a> {
         }
     }
 
-    /// Spreads `level` from a cell whose neighbours all lie in its own section and which has
-    /// levels of its own, as [`Self::propagate`] does; false (nothing done) for other cells.
+    /// Whether the face between two blocks is closed: `from` is the block light leaves, `None`
+    /// without an occlusion shape, `shaped` whether `to` has one.
+    #[inline]
+    fn closed(&self, from: Option<u16>, to: u16, shaped: bool, dir: Direction) -> bool {
+        (shaped || from.is_some()) && self.facts.occludes(from.unwrap_or(0), to, dir)
+    }
+
+    /// Spreads `level` from a cell of a section that has levels of its own to its neighbours in
+    /// the directions of `open`, which lie in the section, as [`Self::propagate`] does.
     #[inline]
     fn spread_inside(
         &self,
         light: &mut Levels,
         queue: &mut [Vec<u32>; 16],
-        section: usize,
-        local: usize,
-        from: u16,
+        (section, local): (usize, usize),
+        open: u32,
+        from: Option<u16>,
         level: u8,
-    ) -> bool {
-        let inner = |v: usize| (1..15).contains(&v);
+    ) {
         let slot = light.slot[section] as usize;
-        if slot == 0 || !inner(local & 15) || !inner((local >> 4) & 15) || !inner(local >> 8) {
-            return false;
-        }
         let blocks = self.blocks[section];
         let array = &mut light.arrays[slot - 1];
-        for (dir, offset) in STEPS {
+        for &(dir, offset, back) in steps(open) {
             let to_local = local.wrapping_add_signed(offset) & (CELLS - 1);
             let current = array[to_local];
             if level - 1 <= current {
@@ -732,16 +824,16 @@ impl<'a> Grid<'a> {
             let Some(to) = blocks.state(to_local) else {
                 continue;
             };
-            let new = level.saturating_sub(LightFacts::opacity(to));
-            if new <= current || self.facts.occludes(from, to, dir) {
+            let (opacity, shaped) = self.facts.passes(to);
+            let new = level.saturating_sub(opacity);
+            if new <= current || self.closed(from, to, shaped, dir) {
                 continue;
             }
             array[to_local] = new;
             if new > 1 {
-                queue[usize::from(new)].push(pack(section, to_local));
+                queue[usize::from(new)].push(pack(section, to_local) | back | plain(shaped));
             }
         }
-        true
     }
 
     /// Raises the column below the world at `local & 255` of grid section `section` (layer 0)

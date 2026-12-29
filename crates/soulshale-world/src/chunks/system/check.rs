@@ -77,6 +77,9 @@ impl ChunkSystem {
             if !self.groups.is_empty() {
                 self.release_groups(port);
             }
+            if !port.player_centers().is_empty() {
+                self.end_pregen_waits(port);
+            }
             self.dispatch_steps::<false>(port)
         }
     }
@@ -172,6 +175,9 @@ impl ChunkSystem {
         };
         if holder.refused {
             return Check::Done;
+        }
+        if !self.pregen_waits.is_empty() {
+            self.pregen_waits.remove(&pos);
         }
         let Some(next) = status.next().filter(|_| status < required) else {
             if !reserved {
@@ -274,6 +280,11 @@ impl ChunkSystem {
             self.enqueue(other, port);
             return Check::Blocked(other);
         }
+        if next == ChunkStatus::Light
+            && let Some(other) = self.light_waits_for(pos, port)
+        {
+            return Check::Blocked(other);
+        }
         let write = next.write_radius().cast_signed();
         for dz in -write..=write {
             for dx in -write..=write {
@@ -289,6 +300,7 @@ impl ChunkSystem {
             }
         }
         if guard::stopped(&*self.slots.generator, next) {
+            self.light_at_once(port);
             return Check::Done;
         }
         if grouped {

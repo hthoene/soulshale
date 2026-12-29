@@ -359,6 +359,13 @@ pub(super) struct ChunkSystem {
     /// The chunks a waiting tick loads together, with the distance to a player that keeps
     /// their features in their order ([`ChunkSystem::want_area`]).
     area: FxHashMap<ChunkPos, u64>,
+    /// Chunks a pregeneration gives their tickets soon ([`ChunkSystem::expect_pregen`]).
+    pregen_next: FxHashSet<ChunkPos>,
+    /// Chunks whose light step waits until one of [`Self::pregen_next`] got its ticket.
+    pregen_waits: FxHashSet<ChunkPos>,
+    /// Light steps do not wait for the features around them ([`ChunkSystem::light_waits_for`]):
+    /// some may never come, as a stored chunk was refused or the generator failed.
+    lights_at_once: bool,
     /// Whether a step a waiting tick may need was given up since it was last asked
     /// ([`soulshale_chunk::slots::give_up_step`]).
     pub(super) given_up: bool,
@@ -451,6 +458,9 @@ impl ChunkSystem {
             urgent: Vec::new(),
             wanted: FxHashMap::default(),
             area: FxHashMap::default(),
+            pregen_next: FxHashSet::default(),
+            pregen_waits: FxHashSet::default(),
+            lights_at_once: false,
             given_up: false,
             given_up_once: FxHashSet::default(),
             waiters: FxHashMap::default(),
@@ -677,19 +687,17 @@ impl ChunkSystem {
     ) {
         if new > MAX_LEVEL {
             self.dequeue(pos);
-            if self.settings.vanilla_feature_order {
-                self.wake(pos, port);
-            }
+            self.pregen_waits.remove(&pos);
+            // The chunks waiting for its features do not have to any more.
+            self.wake(pos, port);
             return;
         }
         self.requeue(pos, new);
         if new < old && required_status(new) != required_status(old) {
             self.enqueue(pos, port);
-        } else if new > old
-            && required_status(new) != required_status(old)
-            && self.settings.vanilla_feature_order
-        {
-            // Chunks waiting to decorate after it may not have to any more.
+        } else if new > old && required_status(new) != required_status(old) {
+            // Chunks waiting for its features (to decorate after it, to be lit) may not have to
+            // any more.
             self.wake(pos, port);
         }
     }
