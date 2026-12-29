@@ -21,7 +21,7 @@ use super::legacy::{is_falling_block, place_spawner};
 use crate::Error;
 use crate::feature::field;
 use crate::feature::region::{WorldGenRegion, entity_tag};
-use crate::structure::piece::{PieceContext, data_2d, with_facing};
+use crate::structure::piece::{PieceContext, data_2d, saved_parts, with_facing};
 use crate::structure::{
     BiomeFilter, GenerationContext, GenerationStub, PieceBase, StructureParser, StructurePiece,
     StructurePiecesBuilder, StructureType,
@@ -1333,6 +1333,11 @@ impl StructurePiece for MineshaftPiece {
                 level.set_block(pos, state, 2);
             }
         }
+    }
+
+    fn restore(&self, saved: &Compound) {
+        let done = saved_parts(saved, &[("hps", SPIDER)]);
+        self.base.placed.restore(None, done);
     }
 
     fn post_process(

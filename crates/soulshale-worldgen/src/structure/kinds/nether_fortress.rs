@@ -1198,6 +1198,22 @@ impl StructurePiece for FortressPiece {
         Some(tag)
     }
 
+    fn restore(&self, saved: &Compound) {
+        let done = match self.kind {
+            FortressKind::CastleSmallCorridorLeftTurn {
+                is_needing_chest: true,
+            }
+            | FortressKind::CastleSmallCorridorRightTurn {
+                is_needing_chest: true,
+            } => saved.get_bool("Chest") == Some(false),
+            FortressKind::MonsterThrone => saved.get_bool_or("Mob", false),
+            _ => false,
+        };
+        if done {
+            self.base.placed.restore(None, ONCE);
+        }
+    }
+
     fn post_process(
         &self,
         ctx: &mut PieceContext<'_, '_>,

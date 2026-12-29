@@ -36,15 +36,37 @@ pub struct Placed {
 }
 
 std::thread_local! {
-    /// The parts this thread marked since [`marked_by`] began.
-    static MARKED: Cell<u8> = const { Cell::new(0) };
+    /// What this thread changed since [`changed_by`] began.
+    static CHANGED: Cell<Changes> = const { Cell::new(Changes { parts: 0, settled: false }) };
 }
 
-/// Runs `place`, which places one piece on this thread; the parts it marked as placed.
-pub fn marked_by(place: impl FnOnce()) -> u8 {
-    MARKED.set(0);
+/// What placing a piece changed about it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// The parts it marked as placed.
+    pub parts: u8,
+    /// Whether it settled at another height.
+    pub settled: bool,
+}
+
+impl Changes {
+    /// Whether there are any.
+    pub fn any(self) -> bool {
+        self != Self::default()
+    }
+}
+
+/// Runs `place`, which places one piece on this thread; what it changed about the piece.
+pub fn changed_by(place: impl FnOnce()) -> Changes {
+    CHANGED.set(Changes::default());
     place();
-    MARKED.take()
+    CHANGED.take()
+}
+
+fn note(change: impl FnOnce(&mut Changes)) {
+    let mut changes = CHANGED.get();
+    change(&mut changes);
+    CHANGED.set(changes);
 }
 
 /// No [`Settled`] encodes to it: no height is `i32::MIN`.
@@ -75,6 +97,7 @@ impl Placed {
     pub fn settle(&self, at: Settled) {
         if self.settled() != Some(at) && commit_step() {
             self.settled.store(encode(at), Ordering::Relaxed);
+            note(|c| c.settled = true);
         }
     }
 
@@ -91,7 +114,12 @@ impl Placed {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, settle);
         match before.map_err(decode) {
             Err(Some(before)) if keeps(before) => (before, false),
-            _ => (at, true),
+            changed => {
+                if changed.is_ok() {
+                    note(|c| c.settled = true);
+                }
+                (at, true)
+            }
         }
     }
 
@@ -108,13 +136,21 @@ impl Placed {
     /// Marks `parts`; those that were not before.
     fn mark(&self, parts: u8) -> u8 {
         let new = parts & !self.done.fetch_or(parts, Ordering::Relaxed);
-        MARKED.set(MARKED.get() | new);
+        note(|c| c.parts |= new);
         new
     }
 
-    /// The `parts` a step marked ([`marked_by`]) are not placed: the step was given up.
+    /// The `parts` a step marked ([`changed_by`]) are not placed: the step was given up.
     pub fn take_back(&self, parts: u8) {
         self.done.fetch_and(!parts, Ordering::Relaxed);
+    }
+
+    /// Takes over what was stored of a piece just made again, before others see it.
+    pub(super) fn restore(&self, settled: Option<Settled>, parts: u8) {
+        if let Some(at) = settled {
+            self.settled.store(encode(at), Ordering::Relaxed);
+        }
+        self.done.fetch_or(parts, Ordering::Relaxed);
     }
 
     /// Adds the parts `other`, a copy of this piece, placed since it was made (what was placed

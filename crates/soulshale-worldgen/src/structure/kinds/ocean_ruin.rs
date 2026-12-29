@@ -462,6 +462,10 @@ impl StructurePiece for OceanRuinPiece {
         self.template.rotation()
     }
 
+    fn restore(&self, saved: &Compound) {
+        self.template.restore(saved, false);
+    }
+
     fn post_process(
         &self,
         ctx: &mut PieceContext<'_, '_>,

@@ -770,6 +770,18 @@ impl StructurePiece for DesertPyramidPiece {
         Some(tag)
     }
 
+    fn restore(&self, saved: &Compound) {
+        self.scattered.restore(
+            saved,
+            &[
+                ("hasPlacedChest0", chest(0)),
+                ("hasPlacedChest1", chest(1)),
+                ("hasPlacedChest2", chest(2)),
+                ("hasPlacedChest3", chest(3)),
+            ],
+        );
+    }
+
     fn post_process(
         &self,
         ctx: &mut PieceContext<'_, '_>,

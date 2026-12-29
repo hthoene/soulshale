@@ -12,7 +12,8 @@
 //! saves it: `structures` (`starts` with their pieces, `References`) and the `entities` that
 //! generation added. Starts are shared between the chunks they reach, and pieces remember what
 //! they did while they were placed, so the generator keeps every start it made (or regenerated
-//! for a chunk from storage; starts are a function of the seed) by chunk.
+//! for a chunk from storage, from the seed and what is stored of their pieces: [`stored_starts`])
+//! by chunk.
 
 use soulshale_base::jcast;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -55,6 +56,7 @@ use in_flight::{InFlight, Job};
 mod kept_starts;
 use kept_starts::KeptStarts;
 mod plan;
+pub(crate) mod stored_starts;
 pub(crate) use plan::ParsedFeatures;
 pub use plan::{
     FeaturePlan, FeaturePlanner, FeatureRequest, PlanError, PlannerWorld, prepare as prepare_plans,
@@ -576,10 +578,16 @@ fn extra(chunk: &slots::ProtoChunk) -> Compound {
 
 /// Replaces the stored tags of a chunk ([`extra`]).
 fn set_extra(chunk: &mut slots::ProtoChunk, tags: &Compound) {
-    let mut bytes = Vec::new();
-    if soulshale_nbt::write::write_network_compound(tags, &mut bytes).is_ok() {
-        chunk.extra = Some(bytes.into());
+    if let Some(bytes) = encoded(tags) {
+        chunk.extra = Some(bytes);
     }
+}
+
+/// `tags` as a chunk stores them ([`extra`]).
+fn encoded(tags: &Compound) -> Option<Arc<[u8]>> {
+    let mut bytes = Vec::new();
+    soulshale_nbt::write::write_network_compound(tags, &mut bytes).ok()?;
+    Some(bytes.into())
 }
 
 /// The runtime's chunk as a proto chunk: its sections plus the generation state it carries, or
@@ -969,23 +977,15 @@ impl VanillaChunkGenerator {
         if let Some(starts) = self.starts.get(chunk.pos) {
             return starts;
         }
-        let stored = extra(chunk)
-            .get("structures")
-            .and_then(Tag::as_compound)
-            .and_then(|s| s.get("starts"))
-            .and_then(Tag::as_compound)
-            .is_some_and(|starts| !starts.is_empty());
-        let starts = if stored {
+        let starts = stored_starts::restored(extra(chunk), || {
             let generator = self.terrain.get();
             let mut proto = generator.new_chunk(chunk.pos);
             if retrogen::ends_at_zero(chunk) {
                 proto.set_upgrading(Some(self.old_structures(chunk)));
             }
             generator.generate_structure_starts(std::slice::from_mut(&mut proto));
-            proto.structure_starts().clone()
-        } else {
-            ChunkStarts::new()
-        };
+            (proto.structure_starts().clone(), generator)
+        });
         self.starts.keep(chunk.pos, starts)
     }
 
@@ -1012,8 +1012,8 @@ impl ChunkGenerator for VanillaChunkGenerator {
 
     fn release_memory(&self) {
         self.terrain.release();
-        // Starts are a function of the seed and of what the chunks store: forgotten ones are
-        // made again when a chunk needs them (as beyond their limit).
+        // Starts are a function of the seed and of what the chunks store ([`stored_starts`]):
+        // forgotten ones are made again when a chunk needs them (as beyond their limit).
         self.starts.clear();
     }
 

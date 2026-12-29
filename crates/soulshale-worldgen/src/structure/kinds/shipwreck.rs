@@ -243,6 +243,11 @@ impl StructurePiece for ShipwreckPiece {
         self.template.rotation()
     }
 
+    fn restore(&self, saved: &Compound) {
+        let adjusted = !self.height_adjusted && saved.get_bool_or("height_adjusted", false);
+        self.template.restore(saved, adjusted);
+    }
+
     fn post_process(
         &self,
         ctx: &mut PieceContext<'_, '_>,

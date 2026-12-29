@@ -6,12 +6,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::slots::{StructureDecision, StructureHook, StructurePart, undo_on_give_up};
+use soulshale_chunk::slots::{
+    StructureDecision, StructureHook, StructurePart, note_changed_start, undo_on_give_up,
+};
 
 use soulshale_nbt::{Compound, List, Tag};
 
 use super::piece::{PieceContext, StructurePiece, create_bounding_box, data_2d};
-use super::placed::marked_by;
+use super::placed::{Changes, changed_by};
 use super::{StructureId, StructureRegistry};
 use crate::proto::ProtoChunk;
 use crate::template::BoundingBox;
@@ -98,42 +100,62 @@ impl StructureStart {
     /// pieces (`Children`) with their `createTag` (`id`, `BB`, `O`, `GD` and the
     /// piece's own fields).
     pub fn create_tag(&self) -> Compound {
-        let children: Vec<Tag> = self
-            .pieces
-            .iter()
-            .map(|piece| {
-                let bb = piece.bounding_box();
-                let mut tag = Compound::new()
-                    .with("id", piece.base().kind)
-                    .with(
-                        "BB",
-                        vec![
-                            bb.min_x(),
-                            bb.min_y(),
-                            bb.min_z(),
-                            bb.max_x(),
-                            bb.max_y(),
-                            bb.max_z(),
-                        ],
-                    )
-                    .with(
-                        "O",
-                        piece.orientation().map_or(-1, |o| jcast::len(data_2d(o))),
-                    )
-                    .with("GD", piece.gen_depth());
-                if let Some(data) = piece.additional_save_data() {
-                    for (name, value) in data.iter() {
-                        tag.insert(name, value.clone());
-                    }
-                }
-                Tag::Compound(tag)
-            })
+        let children: Vec<Tag> = (self.pieces.iter())
+            .map(|piece| Tag::Compound(piece_tag(&**piece)))
             .collect();
         Compound::new()
             .with("ChunkX", self.chunk_pos.x)
             .with("ChunkZ", self.chunk_pos.z)
             .with("references", self.references())
             .with("Children", Tag::List(List(children)))
+    }
+
+    /// The pieces with their tags in a start stored for this one (`Children`): the same piece at
+    /// the same place, whatever its height.
+    fn saved_pieces<'a>(
+        &'a self,
+        saved: &'a mut Compound,
+    ) -> impl Iterator<Item = (&'a dyn StructurePiece, &'a mut Compound)> {
+        let children = match saved.get_mut("Children") {
+            Some(Tag::List(List(children))) => children.as_mut_slice(),
+            _ => &mut [],
+        };
+        (self.pieces.iter().zip(children)).filter_map(|(piece, child)| {
+            let Tag::Compound(child) = child else {
+                return None;
+            };
+            let bb = piece.bounding_box();
+            let same = child.get("id").and_then(Tag::as_str) == Some(piece.base().kind)
+                && matches!(child.get("BB"), Some(Tag::IntArray(at))
+                    if matches!(at[..], [min_x, _, min_z, max_x, _, max_z]
+                        if (min_x, min_z) == (bb.min_x(), bb.min_z())
+                            && (max_x, max_z) == (bb.max_x(), bb.max_z())));
+            same.then_some((&**piece, child))
+        })
+    }
+
+    /// Takes over from `saved`, this start as its chunk stores it, what placing its pieces
+    /// changed: for a start just made again from the seed, before others see it. Without it the
+    /// chunks still to come would place a mineshaft's spawner again and the rest of a temple at
+    /// another height.
+    pub(crate) fn restore(&self, saved: &mut Compound) {
+        for (piece, saved) in self.saved_pieces(saved) {
+            piece.restore(saved);
+        }
+    }
+
+    /// Brings the pieces of `saved`, this start as its chunk stores it, up to date; whether any
+    /// changed.
+    pub(crate) fn update_saved(&self, saved: &mut Compound) -> bool {
+        let mut changed = false;
+        for (piece, saved) in self.saved_pieces(saved) {
+            let now = piece_tag(piece);
+            if *saved != now {
+                *saved = now;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// `getPieces()`.
@@ -153,11 +175,12 @@ impl StructureStart {
         chunk_bb: &mut BoundingBox,
         chunk_pos: ChunkPos,
     ) {
+        let name = registry.structure(self.structure).name.as_str();
         let decision = match hook {
             Some(hook) if hook.wants() => {
                 let bb = &self.bounding_box;
                 hook.placing(&StructurePart {
-                    structure: registry.structure(self.structure).name.as_str(),
+                    structure: name,
                     chunk: chunk_pos,
                     bounds: (
                         BlockPos::new(bb.min_x(), bb.min_y(), bb.min_z()),
@@ -167,18 +190,26 @@ impl StructureStart {
             }
             _ => StructureDecision::Place,
         };
-        let marked = |index: usize, parts| {
-            let start = Arc::clone(self);
-            undo_on_give_up(move || start.pieces[index].base().placed.take_back(parts));
+        let changed = |index: usize, changes: Changes| {
+            if changes.parts != 0 {
+                let start = Arc::clone(self);
+                undo_on_give_up(move || {
+                    start.pieces[index].base().placed.take_back(changes.parts);
+                });
+            }
+            let (start, structure) = (Arc::clone(self), name.to_owned());
+            note_changed_start(self.chunk_pos, name, move |chunk| {
+                crate::slot::stored_starts::updated(chunk, &structure, &start)
+            });
         };
         match decision {
             StructureDecision::Place => {
-                self.place_pieces(registry, ctx, chunk_bb, chunk_pos, marked);
+                self.place_pieces(registry, ctx, chunk_bb, chunk_pos, changed);
             }
             StructureDecision::Skip => {}
             StructureDecision::Transform(mut transform) => {
                 ctx.level.record_structure_writes();
-                self.place_pieces(registry, ctx, chunk_bb, chunk_pos, marked);
+                self.place_pieces(registry, ctx, chunk_bb, chunk_pos, changed);
                 ctx.level.apply_transform(&mut *transform);
             }
         }
@@ -196,15 +227,15 @@ impl StructureStart {
         self.place_pieces(registry, ctx, chunk_bb, chunk_pos, |_, _| {});
     }
 
-    /// [`Self::place_in_chunk`]; `marked` gets the index of each piece that placed parts which
-    /// are placed only once, and those parts.
+    /// [`Self::place_in_chunk`]; `changed` gets the index of each piece whose state changed, and
+    /// the changes.
     fn place_pieces(
         &self,
         registry: &StructureRegistry,
         ctx: &mut PieceContext<'_, '_>,
         chunk_bb: &mut BoundingBox,
         chunk_pos: ChunkPos,
-        marked: impl Fn(usize, u8),
+        changed: impl Fn(usize, Changes),
     ) {
         let Some(first) = self.pieces.first() else {
             return;
@@ -215,9 +246,11 @@ impl StructureStart {
         ctx.level.set_placing(Some(self.structure));
         for (index, piece) in self.pieces.iter().enumerate() {
             if piece.bounding_box().intersects(chunk_bb) {
-                let parts = marked_by(|| piece.post_process(ctx, chunk_bb, chunk_pos, reference));
-                if parts != 0 {
-                    marked(index, parts);
+                let changes = changed_by(|| {
+                    piece.post_process(ctx, chunk_bb, chunk_pos, reference);
+                });
+                if changes.any() {
+                    changed(index, changes);
                 }
             }
         }
@@ -227,6 +260,35 @@ impl StructureStart {
             .after_place(ctx, chunk_bb, chunk_pos, &self.pieces);
         ctx.level.set_placing(None);
     }
+}
+
+/// `StructurePiece.createTag(context)`.
+fn piece_tag(piece: &dyn StructurePiece) -> Compound {
+    let bb = piece.bounding_box();
+    let mut tag = Compound::new()
+        .with("id", piece.base().kind)
+        .with(
+            "BB",
+            vec![
+                bb.min_x(),
+                bb.min_y(),
+                bb.min_z(),
+                bb.max_x(),
+                bb.max_y(),
+                bb.max_z(),
+            ],
+        )
+        .with(
+            "O",
+            piece.orientation().map_or(-1, |o| jcast::len(data_2d(o))),
+        )
+        .with("GD", piece.gen_depth());
+    if let Some(data) = piece.additional_save_data() {
+        for (name, value) in data.iter() {
+            tag.insert(name, value.clone());
+        }
+    }
+    tag
 }
 
 /// The starts stored in one chunk (`ChunkAccess.structureStarts`), in insertion order.

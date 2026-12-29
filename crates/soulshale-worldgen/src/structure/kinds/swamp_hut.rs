@@ -94,6 +94,11 @@ impl StructurePiece for SwampHutPiece {
         )
     }
 
+    fn restore(&self, saved: &Compound) {
+        self.scattered
+            .restore(saved, &[("Witch", WITCH), ("Cat", CAT)]);
+    }
+
     fn post_process(
         &self,
         ctx: &mut PieceContext<'_, '_>,

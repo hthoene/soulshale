@@ -162,6 +162,22 @@ impl PieceBase {
     }
 }
 
+/// The lowest block of the box (`BB`) of a stored piece.
+pub(super) fn saved_min_y(saved: &Compound) -> Option<i32> {
+    match saved.get("BB")? {
+        Tag::IntArray(bb) => bb.get(1).copied(),
+        _ => None,
+    }
+}
+
+/// The bits of `parts` whose flag is set in a stored piece.
+pub(super) fn saved_parts(saved: &Compound, parts: &[(&str, u8)]) -> u8 {
+    parts
+        .iter()
+        .filter(|(name, _)| saved.get_bool_or(name, false))
+        .fold(0, |done, (_, bit)| done | bit)
+}
+
 /// `StructurePiece.BlockSelector`: picks the block of each position of a box.
 pub trait BlockSelector {
     /// `next(random, worldX, worldY, worldZ, isEdge)`: chooses the next block.
@@ -216,6 +232,11 @@ pub trait StructurePiece: Any + Send + Sync + fmt::Debug {
     fn additional_save_data(&self) -> Option<Compound> {
         None
     }
+
+    /// The `load` constructor's part of [`Self::additional_save_data`] that placing the piece
+    /// changes: takes it over from `saved`, the piece's stored tag, into this piece made again
+    /// from the seed. Pieces that keep something in [`PieceBase::placed`] read it here.
+    fn restore(&self, _saved: &Compound) {}
 
     /// For `PoolElementStructurePiece`s: what the `Beardifier` reads of them (`getElement()
     /// .getProjection()`, `getGroundLevelDelta()`, `getJunctions()`). `None` for other pieces.

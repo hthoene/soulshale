@@ -371,6 +371,18 @@ impl StructurePiece for JungleTemplePiece {
         )
     }
 
+    fn restore(&self, saved: &Compound) {
+        self.scattered.restore(
+            saved,
+            &[
+                ("placedMainChest", MAIN_CHEST),
+                ("placedHiddenChest", HIDDEN_CHEST),
+                ("placedTrap1", TRAP1),
+                ("placedTrap2", TRAP2),
+            ],
+        );
+    }
+
     fn post_process(
         &self,
         ctx: &mut PieceContext<'_, '_>,

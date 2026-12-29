@@ -241,8 +241,8 @@ impl Chunks {
         Some((save_allowed, ready))
     }
 
-    /// Whether the full chunk `pos` unloads now: no ticket needs it, its time came and its
-    /// light is the light of its blocks.
+    /// Whether the full chunk `pos` unloads now: no ticket needs it, its time came, its
+    /// light is the light of its blocks and no step may still change its structure starts.
     pub(super) fn may_unload(
         &self,
         system: &system::ChunkSystem,
@@ -267,6 +267,7 @@ impl Chunks {
                 && holder.unload_at.is_some_and(|at| at <= self.tick)
                 && (save_allowed || !holder.unsaved())
         }) && !system.relight_reaches(pos, &self.relight)
+            && !system.may_change_starts(pos)
     }
 
     /// Whether the unload of a chunk is still to be told to the game: it went live, was not told
