@@ -209,6 +209,9 @@ The complete list follows.
 
 ### Fixes
 
+- **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players could lose the
+  connection when something exploded near them, because the server sent them a list of particles that only
+  1.21.9 and newer know.
 - **A short outage of a player's line no longer ends the game so soon.** The server now waits 30 seconds
   for a sign of life, as Paper does, instead of 15. The profiles `vanilla` and `spigot` keep the 15
   seconds of Vanilla.
