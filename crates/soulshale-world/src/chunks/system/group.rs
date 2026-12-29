@@ -322,6 +322,7 @@ impl ChunkSystem {
                 next,
                 targets: chunks,
                 neighbours,
+                unread: self.unread_by_light(&written),
                 written,
                 finished,
                 zoom_seed: None,

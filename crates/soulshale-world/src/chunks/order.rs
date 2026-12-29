@@ -91,4 +91,35 @@ impl super::Chunks {
         self.with_system(|system, world| system.set_vanilla_feature_order(on, world))
             .unwrap_or(old)
     }
+
+    /// A pregeneration gives the chunk at `pos` a ticket soon ([`Self::add_pregen_ticket`], or
+    /// [`Self::skip_pregen`]). The chunks next to it are lit after that, from the final blocks
+    /// around them, instead of now and again once their neighbours are decorated. Nothing waits
+    /// while a player is in the world.
+    pub fn expect_pregen(&mut self, pos: ChunkPos) {
+        if self.player_centers.is_empty()
+            && let Some(system) = &mut self.system
+        {
+            system.expect_pregen(pos);
+        }
+    }
+
+    /// The pregeneration gives the chunk at `pos` no ticket: it is there already.
+    pub fn skip_pregen(&mut self, pos: ChunkPos) {
+        self.pregen_came.push(pos);
+    }
+
+    /// The pregeneration gives no tickets for now or for good: no chunk waits for one.
+    pub fn end_pregen_waits(&mut self) {
+        self.pregen_came.clear();
+        self.with_system(|system, world| system.end_pregen_waits(world));
+    }
+
+    /// How many chunks wait for the next tickets of a pregeneration ([`Self::expect_pregen`]):
+    /// they have work only after those, so they must not hold them up.
+    pub fn pregen_waits(&self) -> usize {
+        self.system
+            .as_ref()
+            .map_or(0, |system| system.pregen_waits())
+    }
 }

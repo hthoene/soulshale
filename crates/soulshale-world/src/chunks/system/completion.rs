@@ -37,6 +37,9 @@ pub(in crate::chunks) enum SystemDone {
         status: ChunkStatus,
         targets: Vec<ProtoChunk>,
         written: Vec<Arc<ProtoChunk>>,
+        /// The written chunks `relight` leaves out, as no light had read their blocks when the
+        /// job started.
+        unread: Vec<ChunkPos>,
         /// The blocks of written chunks at `InitializeLight` or later whose change can change
         /// light, found on the worker that wrote them.
         relight: Vec<(ChunkPos, Vec<BlockPos>)>,
@@ -309,6 +312,7 @@ impl ChunkSystem {
             holder.job_done();
             holder.refused = true;
             self.wake(pos, port);
+            self.light_at_once(port);
         }
     }
 
@@ -357,7 +361,8 @@ impl ChunkSystem {
                 status,
                 targets,
                 written,
-                relight,
+                unread,
+                mut relight,
                 patches,
                 starts,
                 weight,
@@ -388,6 +393,15 @@ impl ChunkSystem {
                 for mut chunk in written {
                     let pos = chunk.pos;
                     if chunk.status >= ChunkStatus::InitializeLight {
+                        // Light read its blocks while the job ran.
+                        if unread.contains(&pos)
+                            && let Some(holder) = self.protos.get(&pos)
+                            && holder.light_read
+                            && let Some(old) = &holder.chunk
+                        {
+                            let light = &*self.slots.light;
+                            relight.push((pos, finished::light_changes(light, old, &chunk)));
+                        }
                         self.keep_light(&mut chunk);
                     }
                     self.put_back(pos, chunk, port);

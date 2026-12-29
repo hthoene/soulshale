@@ -628,6 +628,9 @@ pub struct Chunks {
     /// While a pregeneration runs: the ticks a chunk that leaves the loaded levels waits before
     /// it unloads while no player ticket is in the world ([`Chunks::set_pregen_hold`]).
     pregen_hold: Option<u64>,
+    /// The chunks [`Chunks::expect_pregen`] announced that got their ticket or need none, until
+    /// the ticket levels are applied.
+    pregen_came: Vec<ChunkPos>,
     /// Chunks that leave the loaded levels before this tick while no player ticket is in the
     /// world unload at once ([`Chunks::unload_early`]).
     early_until: u64,
@@ -887,6 +890,7 @@ impl Chunks {
             pregen: TicketLevels::default(),
             player_centers: Vec::new(),
             pregen_hold: None,
+            pregen_came: Vec::new(),
             early_until: 0,
             requests_open: false,
             revisits: revisits::Revisits::default(),

@@ -5,7 +5,7 @@
 //! ```text
 //! cargo run --profile release-fast -p soulshale-server --example chunk_bench -- \
 //!     --radius 16 --threads 4 [--tick-ms 50] [--pump] [--inline] [--vanilla-order] [--seed N] [--dir /tmp/bench] \\
-//!     [--group N] [--hash] [--load] [--anti-xray] [--cold] [--fly N] [--areas N]
+//!     [--group N [--in-flight N]] [--hash] [--load] [--anti-xray] [--cold] [--fly N] [--areas N]
 //! ```
 //!
 //! `--tick-ms` is the world tick interval: the runtime applies results and starts jobs once per
@@ -22,6 +22,8 @@
 //! `--inline` runs every job on the world thread at submission (the test-mode scheduler): one
 //! deterministic job order, for instruction counts (callgrind) that compare between builds.
 //! `--group N` uses pregeneration tickets with groups of side N (1 for individual jobs).
+//! `--in-flight N` (with `--group`) gives a ticket to N chunks at a time, in a spiral from the
+//! middle, as a pregeneration does, instead of to all of them at once.
 //! `--hash` hashes the encoded chunks inside the outer ring.
 //! `--areas N` generates areas of 16×16 chunks far away, apart from the world, on N threads of
 //! their own meanwhile, as plugins do (`soulshale.worldgen`, `area_generate`), and reports how
@@ -381,6 +383,7 @@ struct Args {
     cold: bool,
     fly: i32,
     group: u8,
+    in_flight: usize,
     hash: bool,
 }
 
@@ -401,6 +404,7 @@ fn args() -> Args {
         fly: 0,
         max_jobs: ChunkSettings::default().max_jobs,
         group: 0,
+        in_flight: 0,
         hash: false,
     };
     let mut it = std::env::args().skip(1);
@@ -422,6 +426,7 @@ fn args() -> Args {
             "--cold" => a.cold = true,
             "--fly" => a.fly = value().parse().expect("fly"),
             "--group" => a.group = value().parse().expect("group side"),
+            "--in-flight" => a.in_flight = value().parse().expect("in flight"),
             "--hash" => a.hash = true,
             other => panic!("unknown flag {other}"),
         }
@@ -494,6 +499,7 @@ fn run(
     chunks: &mut Chunks,
     radius: i32,
     pregen: bool,
+    in_flight: usize,
     tick: Duration,
     wake: Option<&mpsc::Receiver<()>>,
 ) -> (Duration, Duration, f64) {
@@ -502,12 +508,19 @@ fn run(
     // One ticket reaches at most 32 chunks; larger areas get a ticket per chunk, as a
     // pregenerator does.
     let mut tickets = Vec::new();
+    let mut waiting = Vec::new();
+    let mut admitted = Vec::new();
     let ticket = if pregen {
         Chunks::add_pregen_ticket
     } else {
         Chunks::add_ticket
     };
-    if radius < i32::from(FULL_LEVEL) {
+    if in_flight > 0 {
+        waiting = spiral(radius);
+        for &pos in &waiting {
+            chunks.expect_pregen(pos);
+        }
+    } else if radius < i32::from(FULL_LEVEL) {
         tickets.push(ticket(
             chunks,
             ChunkPos::new(0, 0),
@@ -525,6 +538,7 @@ fn run(
     let total = (2 * radius + 1).pow(2) as usize;
     loop {
         let tick_start = Instant::now();
+        admit(chunks, in_flight, &mut waiting, &mut admitted);
         chunks.tick();
         if first.is_none() && chunks.chunk(ChunkPos::new(0, 0)).is_some() {
             first = Some(start.elapsed());
@@ -546,6 +560,8 @@ fn run(
                 while let Some(rest) = deadline.checked_duration_since(Instant::now()) {
                     if wake.recv_timeout(rest).is_ok() {
                         chunks.pump();
+                        admit(chunks, in_flight, &mut waiting, &mut admitted);
+                        chunks.apply_tickets_between_ticks();
                         // As the server does for the chunks its players wait for: here all.
                         chunks.take_due(&mut due);
                         if !due.is_empty() {
@@ -565,6 +581,39 @@ fn run(
                 }
             }
         }
+    }
+}
+
+/// The chunks within `radius` ring by ring from the middle, the last one first.
+fn spiral(radius: i32) -> Vec<ChunkPos> {
+    let mut order = vec![ChunkPos::new(0, 0)];
+    for k in 1..=radius {
+        order.extend((-k + 1..=k).map(|z| ChunkPos::new(k, z)));
+        order.extend((-k..k).rev().map(|x| ChunkPos::new(x, k)));
+        order.extend((-k..k).rev().map(|z| ChunkPos::new(-k, z)));
+        order.extend((-k + 1..=k).map(|x| ChunkPos::new(x, -k)));
+    }
+    order.reverse();
+    order
+}
+
+/// Takes the tickets of the full chunks and gives the next ones theirs, at most `in_flight` at
+/// a time.
+fn admit(
+    chunks: &mut Chunks,
+    in_flight: usize,
+    waiting: &mut Vec<ChunkPos>,
+    admitted: &mut Vec<(ChunkPos, soulshale_world::chunks::TicketId)>,
+) {
+    if waiting.is_empty() {
+        return;
+    }
+    // Held until the end: the hash needs them.
+    admitted.retain(|(pos, _)| chunks.chunk(*pos).is_none());
+    while admitted.len() < in_flight + chunks.pregen_waits()
+        && let Some(pos) = waiting.pop()
+    {
+        admitted.push((pos, chunks.add_pregen_ticket(pos, FULL_LEVEL)));
     }
 }
 
@@ -591,7 +640,7 @@ fn report(
         "{{\"phase\":\"{phase}\",\"radius\":{},\"threads\":{},\"tick_ms\":{},\"full_chunks\":{full},\
          \"loaded_chunks\":{},\"first_ms\":{:.0},\"first_cpu_ms\":{first_cpu:.0},\"wall_ms\":{:.0},\"full_per_s\":{:.1},\
          \"process_cpu_ms\":{cpu:.0},\"rss_mib\":{},\"peak_rss_mib\":{},\"group_side\":{},\
-         \"group_jobs\":{},\"grouped_steps\":{},\"stages\":{{{}}}}}",
+         \"group_jobs\":{},\"grouped_steps\":{},\"relights\":[{},{},{:.1}],\"stages\":{{{}}}}}",
         a.radius,
         a.threads,
         a.tick.as_millis(),
@@ -604,6 +653,9 @@ fn report(
         a.group,
         chunks.group_stats().jobs,
         chunks.group_stats().chunks,
+        chunks.relights().computed,
+        chunks.relights().discarded,
+        chunks.relights().time.as_secs_f64() * 1000.0,
         stages.join(",")
     );
 }
@@ -729,7 +781,14 @@ fn main() {
             .map(|n| (n, &generator, &done))
             .map(|(n, generator, done)| scope.spawn(move || areas(&**generator, n, done)))
             .collect();
-        let times = run(&mut chunks, a.radius, a.group != 0, a.tick, wake);
+        let times = run(
+            &mut chunks,
+            a.radius,
+            a.group != 0,
+            a.in_flight,
+            a.tick,
+            wake,
+        );
         done.store(true, Ordering::Relaxed);
         let made: usize = workers.into_iter().map(|w| w.join().expect("areas")).sum();
         if a.areas > 0 {
@@ -780,7 +839,14 @@ fn main() {
             chunks.set_waker(Arc::new(waker));
         }
         let cpu = cpu_ms();
-        let times = run(&mut chunks, a.radius, a.group != 0, a.tick, wake);
+        let times = run(
+            &mut chunks,
+            a.radius,
+            a.group != 0,
+            a.in_flight,
+            a.tick,
+            wake,
+        );
         report("load", &a, &chunks, &timings, times, cpu_ms() - cpu);
         if a.fly > 0 {
             drop(chunks);
