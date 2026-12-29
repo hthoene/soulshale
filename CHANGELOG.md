@@ -25,6 +25,11 @@ version shows its section.
   change worlds or respawn.
 - **More works as in Vanilla:** long `/execute` commands, conditions of data pack enchantments, falls
   into lava, loot in open chests, and redstone in worlds with the "Redstone Experiments" pack.
+- **Ravagers with riders move and attack in raids.** Before, they stood still in the later waves on normal
+  and hard difficulty.
+- **A new world starts with the difficulty the main world has at that moment** when each world has its own
+  settings, as with Java plugins. Before, it took the one in `server.properties`. Worlds you already have
+  keep theirs.
 - **Your own resource packs for Bedrock players.** We have tested this only with our own test client,
   not with a real Bedrock client. Please tell us if something looks wrong. More in
   [Resource packs for Bedrock players](docs/bedrock.md).
