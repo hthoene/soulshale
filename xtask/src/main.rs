@@ -172,13 +172,14 @@ pub const USAGE: &str = "usage:
       client is downloaded from Mojang into <cache> (default the data cache's clients/, never
       the repository), runs in its own Xvfb display with software OpenGL and is played with
       xdotool: join, walk, break and place a block, inventory, chest, chat, /tp, nether
-      portal, death and respawn, disconnect; RCON checks every step on the server and the
+      portal, death and respawn, a tour of common events (explosions, particles, mobs,
+      containers, ...), disconnect; RCON checks every step on the server and the
       client log must stay free of errors. --jobs clients at a time (default 3). Writes
       report.md, result.json, the logs and screenshots to <work> (default
       target/real-clients); fails if a version fails. Needs Java, Xvfb and xdotool.
   cargo xtask multiversion client-parity [--versions <a,b,...>] [--jobs N] [--port N]
                                         [--shard i/n] [--binary FILE] [--profile P] [--work DIR]
-                                        [--cache DIR]
+                                        [--cache DIR] [--soulshale-only]
       The session of real-clients for each version twice, against Mojang's server of that
       version and against Soulshale (each its own server with only this client, void
       superflat world, no compression), with a relay that reads what the client gets.
@@ -188,7 +189,8 @@ pub const USAGE: &str = "usage:
       into lost by the translation and changed by the server's version, which therefore
       always runs too. Every difference must be listed in
       crates/soulshale-multiversion/client-differences.toml (cause and owner), else the run
-      fails. --shard i/n takes every n-th version from the i-th. Writes report.md and
+      fails. --soulshale-only leaves Mojang's servers and the comparison out: only failed
+      steps and events without effect count. --shard i/n takes every n-th version from the i-th. Writes report.md and
       result.json to <work> (default target/client-parity). Ports: from --port (default 25600),
       six per version from it (both servers with RCON, two relays).
   cargo xtask codegen [--check]

@@ -64,13 +64,13 @@ cause = "Comparison limit: 1.20.1 receives its synchronised registries inside th
 owner = "edge developer (harness)"
 
 [[difference]]
-versions = ["1.20.1", "1.20.2", "1.20.4", "1.20.6", "1.21.1", "1.21.4"]
+versions = ["1.20.1", "1.20.2", "1.20.4", "1.20.6", "1.21.1", "1.21.3", "1.21.4"]
 key = "tags *: tags the current version lacks"
 cause = "A tag a later older version had and the current one renamed or removed (dry_vegetation_may_place_on, ignores_poison_and_regen) is recreated at that version's step and passes on to still older clients, which never read it by name."
 owner = "edge developer (by design)"
 
 [[difference]]
-versions = ["1.20.2", "1.20.4", "1.20.6", "1.21.1"]
+versions = ["1.20.2", "1.20.4", "1.20.6", "1.21.1", "1.21.3"]
 key = "tags *: members the current version lacks"
 cause = "A recreated tag holds the members of the later older version it was recreated for (overworld_carver_replaceables with powder_snow, trim_templates with the 1.21 templates); the extra members only concern server-side rules."
 owner = "edge developer (by design)"
@@ -78,10 +78,48 @@ owner = "edge developer (by design)"
 # --- Vanilla changed it since that version: world behaviour ---
 
 [[difference]]
-versions = ["1.20.1"]
+versions = ["*"]
 key = "play: missing minecraft:set_passengers"
-cause = "Vanilla 1.20.1 builds the nether exit portal of the portal step (x=0) at x=1..2, z=4, the current version (and Soulshale like it) at x=-16..-15, z=4. The strider jockey of seed 462 at 58 31 30 is about 62 blocks from the 1.20.1 exit (inside the 64-block tracking range at view distance 4) but 77 blocks from the current one, so only Mojang's 1.20.1 server pairs it in that step."
+cause = "Portal step: the strider jockey of seed 462 at 58 31 30 is at the edge of the 64-block tracking range at view distance 4. Vanilla 1.20.1 and 1.20.2 build the nether exit portal at x=1..2, z=4, about 62 blocks away; the current version (and Soulshale like it) at x=-16..-15, z=4, 77 blocks away, so Soulshale pairs it in most runs, not in all. That passengers arrive at all is checked by the \"events\" step, which requires this packet."
 owner = "network developer (Vanilla version difference)"
+
+# --- Only in the "events" step, which Mojang's server does not play ---
+
+[[difference]]
+versions = ["*"]
+key = "client log: Told to remove advancement * but I don't know what that is"
+cause = "The \"events\" step takes all advancements back; the client removes the children together with their parent and then warns for each child that follows in the same packet. Only Soulshale plays that step."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["*"]
+key = "client log: Unable to play unknown or empty soundEvent: *"
+cause = "The \"events\" step plays a sound no client has, on purpose; some mobs also have ambient sounds without a file in the client's own assets."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["1.20.4", "1.20.6", "1.21.1", "1.21.3"]
+key = "client log: Skipping Entity with id entity.minecraft.*"
+cause = "That version has the entity only behind an experiment (breeze, bogged, creaking, pale oak boats); the client leaves it out and plays on."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["1.20.4", "1.20.6", "1.21.1", "1.21.3"]
+key = "client log: Received passengers for unknown entity"
+cause = "Follows from an entity the client left out because it is behind an experiment in that version."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["26.1.2", "26.2"]
+key = "client log: Can't create item stack with properties *"
+cause = "Mojang's newer recipes show a stack of four beds; beds stacked only to one in that version, so the client leaves out the picture. Recipe books only."
+owner = "test developer (harness)"
+
+[[difference]]
+versions = ["1.20.1"]
+key = "client log: Entity * does not have attribute null"
+cause = "An effect of a newer version changes an attribute 1.20.1 does not have; the client skips that modifier."
+owner = "test developer (harness)"
 
 # --- Open bugs ---
 

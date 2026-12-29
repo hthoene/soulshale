@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use crate::realclients::events::PACKETS;
+
 use super::{Leg, PacketList, string, varint};
 
 /// A difference between the two runs of a version: `key` names it in the list of known
@@ -28,7 +30,50 @@ pub(super) fn all(
     string_lists(v, s, &mut out);
     steps(v, s, &mut out);
     logs(v, s, &mut out);
+    events(s, data, &mut out);
     out
+}
+
+/// What a run against Soulshale alone (`--soulshale-only`) can tell: failed steps and events
+/// without effect.
+pub(super) fn alone(s: &Leg, data: &PacketList) -> Vec<Difference> {
+    let mut out = Vec::new();
+    for (step, r) in &s.result.steps {
+        if let Err(e) = r {
+            out.push(Difference {
+                key: format!("step {step} fails"),
+                detail: e.clone(),
+            });
+        }
+    }
+    events(s, data, &mut out);
+    out
+}
+
+/// The step only Soulshale plays: its packets are not compared.
+const EVENTS: &str = "events";
+
+/// Packets of the "events" step the client's version knows and did not get.
+fn events(s: &Leg, data: &PacketList, out: &mut Vec<Difference>) {
+    let got: BTreeSet<&str> = s
+        .seen
+        .iter()
+        .filter(|p| p.step == EVENTS && p.state == "play")
+        .map(|p| p.name.trim_start_matches("minecraft:"))
+        .collect();
+    let known = |name: &str| {
+        data.get("play")
+            .is_some_and(|l| l.iter().any(|n| n.trim_start_matches("minecraft:") == name))
+    };
+    for name in PACKETS {
+        if known(name) && !got.contains(name) {
+            out.push(Difference {
+                key: format!("events: no {name}"),
+                detail: "a group of the \"events\" step had no effect (see its screenshots)"
+                    .to_owned(),
+            });
+        }
+    }
 }
 
 /// Play packets about other entities and batched block changes. Whether and how often a
@@ -61,7 +106,7 @@ fn packet_kinds(v: &Leg, s: &Leg, out: &mut Vec<Difference>) {
     type Kinds = BTreeMap<&'static str, BTreeMap<String, BTreeMap<String, usize>>>;
     let kinds = |l: &Leg| {
         let mut m = Kinds::new();
-        for p in &l.seen {
+        for p in l.seen.iter().filter(|p| p.step != EVENTS) {
             *m.entry(p.state)
                 .or_default()
                 .entry(p.name.clone())
