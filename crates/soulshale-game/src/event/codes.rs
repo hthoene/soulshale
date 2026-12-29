@@ -1017,6 +1017,8 @@ codes! {
         ANGER = 7,
         /// A plugin.
         PLUGIN = 8,
+        /// A player holds food that tempts it: it follows the player, its attack target stays.
+        TEMPT = 9,
     }
 
     /// Flags of a failed move (`gameplay_action::FAIL_MOVE`).
