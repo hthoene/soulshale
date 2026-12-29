@@ -17886,7 +17886,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 39
+#define SOUL_ENTITIES_MINOR 40
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -18307,6 +18307,21 @@ struct SoulEntities {
      * for a dead entity.
      */
     SoulStatus (*move_to)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to, uint32_t flags);
+    /**
+     * Since 1.40. Shows entities that only clients know, by the network ids of the packets
+     * a plugin sends, as passengers of the entity: every `set_passengers` of it, also to
+     * players that see it later and to the player itself, names them after its own
+     * passengers. Replaces the ones shown before; none ends it. At most
+     * `entity_limits::MAX_SHOWN_PASSENGERS`. Only a view: `passengers` does not list them,
+     * no event is fired and nothing is saved. It ends when the entity is removed, a player
+     * respawns or it changes worlds.
+     */
+    SoulStatus (*set_shown_passengers)(SoulContext *ctx, SoulUuid entity, SoulItems_i32 network_ids);
+    /**
+     * Since 1.40. How many passengers of `set_shown_passengers` the entity has now: 0 once
+     * they ended.
+     */
+    SoulStatus (*shown_passengers)(SoulContext *ctx, SoulUuid entity, uint32_t *out);
 };
 
 /**
@@ -24095,6 +24110,7 @@ struct SoulInterop {
 #define SOUL_ENTITY_LIMITS_MAX_LIST_ENTITIES 4096u
 #define SOUL_ENTITY_LIMITS_MAX_LIST_BYTES 16777216u
 #define SOUL_ENTITY_LIMITS_MAX_LIST_MEMORY 268435456u
+#define SOUL_ENTITY_LIMITS_MAX_SHOWN_PASSENGERS 1024u
 
 /**
  * Flags of `spawn_list`. Since 1.30.

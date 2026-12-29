@@ -139,6 +139,14 @@ impl<'c> EntityMut<'c> {
         raw::entities::dismount(self.ctx, self.uuid)
     }
 
+    /// Shows entities that only clients know, by the network ids of the packets the plugin sends,
+    /// as its passengers to everyone who sees it, now and later; an empty list ends it. Nothing is
+    /// saved, and it ends with a respawn or a change of worlds.
+    pub fn set_shown_passengers(&self, network_ids: &[i32]) -> Result<()> {
+        // SAFETY: plain numbers, borrowed for the call.
+        unsafe { raw::entities::set_shown_passengers(self.ctx, self.uuid, network_ids) }
+    }
+
     /// An attribute's base and current value.
     pub fn attribute(&self, attribute: Key) -> Result<AttributeValue> {
         raw::entities::attribute(self.ctx, self.uuid, attribute.raw())

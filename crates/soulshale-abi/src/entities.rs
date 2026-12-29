@@ -1055,6 +1055,8 @@ decl! {
             /// Since 1.30. The most memory the list of `spawn_list` may take when it is read, in
             /// bytes, estimated as Vanilla does (`NbtAccounter`).
             MAX_LIST_MEMORY = 1 << 28,
+            /// Since 1.40. The most network ids of `set_shown_passengers`.
+            MAX_SHOWN_PASSENGERS = 1024,
         }
         /// Flags of `spawn_list`. Since 1.30.
         pub mod spawn_list_flag: u32 {
@@ -1205,7 +1207,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 39), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 40), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1482,6 +1484,17 @@ interface! {
         /// entity is in; [`status::NOT_FOUND`] for a world that is not loaded; [`status::DENIED`]
         /// for a dead entity.
         fn move_to(ctx: Ctx, entity: Uuid, to: In<Location>, flags: u32) [write(entity)];
+        /// Since 1.40. Shows entities that only clients know, by the network ids of the packets
+        /// a plugin sends, as passengers of the entity: every `set_passengers` of it, also to
+        /// players that see it later and to the player itself, names them after its own
+        /// passengers. Replaces the ones shown before; none ends it. At most
+        /// [`entity_limits::MAX_SHOWN_PASSENGERS`]. Only a view: `passengers` does not list them,
+        /// no event is fired and nothing is saved. It ends when the entity is removed, a player
+        /// respawns or it changes worlds.
+        fn set_shown_passengers(ctx: Ctx, entity: Uuid, network_ids: Items<i32>) [write(entity)];
+        /// Since 1.40. How many passengers of `set_shown_passengers` the entity has now: 0 once
+        /// they ended.
+        fn shown_passengers(ctx: Ctx, entity: Uuid) -> u32 [read(entity)];
     }
 }
 

@@ -200,6 +200,7 @@ impl Entities {
     /// Drops the riding and leash links of a removed entity (`ejectPassengers`,
     /// `removeVehicle`, `dropLeash`); clients learn it from the removal itself.
     fn unlink(&mut self, id: EntityId) {
+        self.set_shown_passengers(id, &[]);
         if self.riding_is_empty() && !self.any_leashes() {
             return;
         }

@@ -4840,6 +4840,27 @@ static SoulStatus conf_call_Entities_move_to(ConfCall *c, const void *table) {
     return conf_done(c, t->move_to(conf_ctx(c), a1, a2, a3));
 }
 
+static SoulStatus conf_call_Entities_set_shown_passengers(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    SoulItems_i32 a2;
+    { int32_t *e3 = (int32_t *)conf_alloc(c, 1 * sizeof *e3);
+    e3[0] = (int32_t)conf_int(c, sizeof(int32_t));
+    a2.ptr = e3; a2.len = conf_count(c, 1); }
+    return conf_done(c, t->set_shown_passengers(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Entities_shown_passengers(ConfCall *c, const void *table) {
+    const SoulEntities *t = (const SoulEntities *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    struct { uint32_t v; uint8_t canary[CONF_CANARY]; } o;
+    uint32_t *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->shown_passengers(conf_ctx(c), a1, out));
+}
+
 static SoulStatus conf_call_Ai_target(ConfCall *c, const void *table) {
     const SoulAi *t = (const SoulAi *)table;
     SoulUuid a1;
@@ -10675,6 +10696,8 @@ static const ConfFunction conf_functions[] = {
     {8, "open_unloaded", offsetof(SoulEntities, open_unloaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_open_unloaded},
     {8, "close_unloaded", offsetof(SoulEntities, close_unloaded), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Entities_close_unloaded},
     {8, "move_to", offsetof(SoulEntities, move_to), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_move_to},
+    {8, "set_shown_passengers", offsetof(SoulEntities, set_shown_passengers), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_set_shown_passengers},
+    {8, "shown_passengers", offsetof(SoulEntities, shown_passengers), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_shown_passengers},
     {9, "target", offsetof(SoulAi, target), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Ai_target},
     {9, "set_target", offsetof(SoulAi, set_target), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_set_target},
     {9, "navigate", offsetof(SoulAi, navigate), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Ai_navigate},
