@@ -484,8 +484,10 @@ pub const USAGE: &str = "usage:
       the overworld's view distance never reached --expect-view-distance (memory pressure,
       performance.overload.memory-percent), fell below --hold-view-distance after reaching
       it, or the memory the server holds itself (its
-      cgroup's anon + shmem) went above --max-owned-mib; the smallest machines: --small --memory-mib 128
-      --expect-view-distance 4.
+      cgroup's anon + shmem) went above --max-owned-mib. The view distance reached depends on
+      the page cache too; to judge only the server's memory fix it: --small --memory-mib 128
+      --rule performance.distances.view-distance=3
+      --rule performance.overload.memory-percent=disabled --max-owned-mib <n>.
   cargo xtask bench all|<scenario>... [--servers <server,...>] [--publish] [--no-deploy | --binary <file>]
                                      [--limits 4c8g|1c1g] [--repeat <n>]
       Benchmark suite (`bench list` shows the scenarios): every scenario against Soulshale

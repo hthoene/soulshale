@@ -15,8 +15,10 @@
 //! run fails when the overworld's view distance under memory pressure never reached the
 //! expected one, fell below the held one after reaching it, or the
 //! memory the server holds itself (its cgroup's `anon` + `shmem`, what the view distance follows)
-//! went above the bound; e.g. `--small --memory-mib 128 --expect-view-distance 4` for the
-//! smallest machines.
+//! went above the bound. The view distance a small machine reaches also depends on which pages of
+//! the program are in the page cache already, so a gate on the server's own memory fixes it:
+//! `--small --memory-mib 128 --rule performance.distances.view-distance=3
+//! --rule performance.overload.memory-percent=disabled --max-owned-mib <n>`.
 
 use std::io::{BufRead, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
@@ -534,13 +536,30 @@ fn overworld_view_distance(line: &str) -> Option<u8> {
         .ok()
 }
 
+/// The view distance of a run whose log names no change: memory pressure never lowered it.
+fn configured_view_distance(o: &Options) -> u8 {
+    o.rules
+        .iter()
+        .rfind(|(key, _)| key == "performance.distances.view-distance")
+        .and_then(|(_, value)| value.parse().ok())
+        .unwrap_or(10)
+}
+
+/// The highest view distance of the overworld during the run.
+fn reached_view_distance(o: &Options, view_distances: &[(f64, u8)]) -> u8 {
+    view_distances
+        .iter()
+        .map(|v| v.1)
+        .max()
+        .unwrap_or_else(|| configured_view_distance(o))
+}
+
 /// The memory gate of `o` on a finished run's `result`: what failed, empty when it passed or
 /// was not asked for.
 fn memory_gate(o: &Options, result: &Value, view_distances: &[(f64, u8)]) -> Vec<String> {
     let mut failed = Vec::new();
     if let Some(expected) = o.expect_view_distance {
-        // Without a change in the log memory pressure never lowered it: the configured 10.
-        let reached = view_distances.iter().map(|v| v.1).max().unwrap_or(10);
+        let reached = reached_view_distance(o, view_distances);
         if reached < expected {
             failed.push(format!(
                 "the view distance reached {reached}, expected at least {expected}"
@@ -782,13 +801,18 @@ impl Run {
             .lock()
             .map(|d| d.view_distances.clone())
             .unwrap_or_default();
+        let reached = reached_view_distance(o, &view_distances);
         result["view_distances"] = json!(view_distances);
+        result["view_distance_reached"] = json!(reached);
         let gate = memory_gate(o, result, &view_distances);
         println!(
-            "== memory: held {} MiB at most (RSS {} MiB), view distance {}{}",
+            "== memory: held {} MiB at most (RSS {} MiB), view distance {} at the end, {reached} at \
+             most{}",
             show(&result["owned_mib"]["max"]),
             show(&result["rss_mib"]["max"]),
-            view_distances.last().map_or(10, |v| v.1),
+            view_distances
+                .last()
+                .map_or_else(|| configured_view_distance(o), |v| v.1),
             if gate.is_empty() {
                 String::new()
             } else {
