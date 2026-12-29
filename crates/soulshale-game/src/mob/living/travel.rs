@@ -64,7 +64,16 @@ pub(super) fn climbable_at(
     facts: &crate::survival::blocks::BlockFacts,
     pos: BlockPos,
 ) -> bool {
-    let state = level.block(pos);
+    climbable_state(level, facts, pos, level.block(pos))
+}
+
+/// [`climbable_at`] for an entity that sees `state` at its feet at `pos`.
+pub(super) fn climbable_state(
+    level: &crate::state::Level,
+    facts: &crate::survival::blocks::BlockFacts,
+    pos: BlockPos,
+    state: BlockState,
+) -> bool {
     if facts.is_climbable(state.block()) {
         return true;
     }

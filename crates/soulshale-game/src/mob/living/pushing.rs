@@ -116,11 +116,11 @@ fn climbing(
 ) -> bool {
     ents.store.get(id).is_some_and(|e| {
         let p = e.pos();
-        memo.climbable(
-            level,
-            facts,
-            soulshale_base::BlockPos::containing(p.x, p.y, p.z),
-        )
+        let feet = soulshale_base::BlockPos::containing(p.x, p.y, p.z);
+        match ents.replaced_feet(id, feet) {
+            Some(seen) => super::travel::climbable_state(level, facts, feet, seen),
+            None => memo.climbable(level, facts, feet),
+        }
     })
 }
 
@@ -152,6 +152,11 @@ fn mob_candidate(
                 | Kind::HappyGhast
                 | Kind::Ghast
         ) || k.is_abstract_horse();
+        let feet = soulshale_base::BlockPos::containing(p.x, p.y, p.z);
+        if let Some(seen) = ents.replaced_feet(o, feet) {
+            return memo.feet_allow(level, facts, &ents.store, p, true)
+                && (climbs || !super::travel::climbable_state(level, facts, feet, seen));
+        }
         memo.feet_allow(level, facts, &ents.store, p, climbs)
     })
 }
@@ -523,6 +528,8 @@ pub fn player_ai_step_end(
     };
     let spectator = p.unseen();
     let step = p.survival.server_step;
+    // The player's `baseTick` is over.
+    ents.forget_replaced_feet(player);
     let Some(home) = ents.store.get(player).map(|e| e.pos()) else {
         return;
     };

@@ -124,6 +124,8 @@ version shows its section.
   the console of the server and of the proxy without a message, and all later commands were lost. Now
   the log warns and only that line is ignored. The proxy also runs commands that arrive together at
   once; before, the second one waited for the next input.
+- **Breaking a ladder or vine someone hangs on pushes them no earlier than in Vanilla.** Players and
+  mobs count as climbing until their next tick, so a mob beside them did not move the same way.
 
 ### Worlds and chunks for plugins
 

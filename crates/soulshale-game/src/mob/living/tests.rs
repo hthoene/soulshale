@@ -86,3 +86,45 @@ fn a_silverfish_going_into_stone_still_pushes_its_neighbour() {
     }
     panic!("the silverfish never went into the stone");
 }
+
+/// `Entity.inBlockState` is cached until the entity's next `baseTick`: a mob whose climbable
+/// block was just removed is not pushed before its own tick.
+#[test]
+fn a_mob_climbs_a_removed_block_until_its_next_tick() {
+    use crate::mob::{Kind, MobData};
+    use soulshale_data::block::property::OPEN;
+    let mut w = crate::mob::boss::dragon::sim_tests::World::new();
+    let feet = BlockPos::new(0, -59, 0);
+    // An open trapdoor above a ladder with the same facing, both by default to the north.
+    let ladder = ids::LADDER.default_state();
+    let trapdoor = ids::OAK_TRAPDOOR.default_state().with(OPEN, true).unwrap();
+    w.level.set_block(feet.offset(0, -1, 0), ladder, 2 | 16);
+    w.level.set_block(feet, trapdoor, 2 | 16);
+    let network_ids = std::sync::Arc::clone(w.level.network_ids_arc());
+    let mut spawn = |uuid, x| {
+        crate::mob::spawn(
+            None,
+            &mut w.level.entities,
+            &network_ids,
+            uuid,
+            Vec3::new(x, -59.0, 0.5),
+            soulshale_world::entity::Rotation::default(),
+            MobData::new(Kind::Zombie, 7),
+        )
+    };
+    let (pusher, climber) = (spawn(1, -0.1), spawn(2, 0.3));
+    let pushed = |w: &mut crate::mob::boss::dragon::sim_tests::World| {
+        for (id, x) in [(pusher, -0.1), (climber, 0.3)] {
+            let mut e = w.level.entities.store.get_mut(id).unwrap();
+            e.set_pos(Vec3::new(x, -59.0, 0.5));
+            e.set_velocity(Vec3::ZERO);
+        }
+        w.tick_mob(pusher);
+        w.level.entities.store.get(climber).unwrap().velocity().x > 0.0
+    };
+    assert!(!pushed(&mut w), "climbs");
+    w.level.set_block(feet, BlockState::AIR, 2 | 16);
+    assert!(!pushed(&mut w), "has not looked at the block again");
+    w.tick_mob(climber);
+    assert!(pushed(&mut w), "looked at the block again");
+}

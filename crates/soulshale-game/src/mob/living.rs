@@ -200,6 +200,7 @@ fn base_tick(t: &mut Tick<'_, '_>) {
     if !t.exists() {
         return;
     }
+    t.ents.forget_replaced_feet(t.id);
     {
         let m = t.mob();
         m.extinguish_sound_cooldown = m.extinguish_sound_cooldown.saturating_sub(1);
