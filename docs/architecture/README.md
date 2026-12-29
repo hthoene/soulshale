@@ -130,7 +130,7 @@ change.
 
 | Crate | Depends on | Role and boundary |
 |---|---|---|
-| `soulshale-platform` | — | The one place of the core that talks to the operating system: clock, threads, limits, system random, files, sockets, HTTP, environment, the process (its id and program, programs it starts, the descriptors a restart hands over), libraries loaded at run time, fatal fault handlers, stack samples of running threads; the WASI build's allocator. Backends (`native`, `wasi`) chosen at compile time. |
+| `soulshale-platform` | — | The one place of the core that talks to the operating system: clock, threads, limits, system random, files, console lines, sockets, HTTP, environment, the process (its id and program, programs it starts, the descriptors a restart hands over), libraries loaded at run time, fatal fault handlers, stack samples of running threads; the WASI build's allocator. Backends (`native`, `wasi`) chosen at compile time. |
 | `soulshale-handover` | `soulshale-platform` | Hands a world between owner threads without deadlock: the per-world request slot, lending a held world to a waiting caller, and `owner_wait` for every blocking wait of a world owner (with the chain report of long waits). Holds the only `unsafe` of this handover and its soundness argument. |
 | `soulshale-release` | — | Whether the files of a release or a development build are the ones the project's workflow published: the Sigstore signature of `SHA256SUMS`. No I/O. |
 | `soulshale-base` | `soulshale-platform` | Java-exact maths and random generators (`mth_next_int`), positions (`BlockPos`, `ChunkPos`, `SectionPos` with their packed longs; the protocol uses the same types), bounding boxes, slot maps, bit sets, the per-tick arena, ordered work (`order`). No Minecraft data. |

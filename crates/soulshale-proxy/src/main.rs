@@ -105,16 +105,19 @@ fn main() -> ExitCode {
     // belong to the new process.
     let released = proxy.console_released();
     let _ = soulshale_platform::thread::named("Console".to_owned()).spawn(move || {
-        let stdin = std::io::stdin();
-        let mut line = String::new();
-        while stdin_ready(&released) {
-            line.clear();
-            match stdin.read_line(&mut line) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-            if stop_tx.send(Some(line.trim_end().to_owned())).is_err() {
-                break;
+        use soulshale_platform::console::{Line, read_line};
+        // An own buffer, larger than the one of `Stdin`, which it thereby bypasses: lines that
+        // came together are in it, where `stdin_ready` does not see them.
+        let mut stdin = std::io::BufReader::with_capacity(64 * 1024, std::io::stdin());
+        while !stdin.buffer().is_empty() || stdin_ready(&released) {
+            match read_line(&mut stdin) {
+                Line::Text(line) => {
+                    if stop_tx.send(Some(line.trim_end().to_owned())).is_err() {
+                        break;
+                    }
+                }
+                Line::Skipped => {}
+                Line::End => break,
             }
         }
     });
