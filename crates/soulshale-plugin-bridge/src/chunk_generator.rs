@@ -695,6 +695,7 @@ impl PluginGenerator {
                     let Some(mut data) = std::str::from_utf8(bytes)
                         .ok()
                         .and_then(|s| soulshale_nbt::snbt::parse_compound(s).ok())
+                        .filter(soulshale_nbt::write::compound_fits)
                     else {
                         return false;
                     };
