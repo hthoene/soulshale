@@ -180,7 +180,8 @@ entity selectors need 2. Besides that:
 - `execute as` changes nothing: the command still has the rights of the program.
 - It reaches a plugin's command only when that command allows it with `.programs()` on its first
   literal, and only with `Allow` for `soulshale.program.<name of the command>`. For that node
-  `Undefined` is not enough. All other plugin commands do not exist for programs.
+  `Undefined` is not enough. A command without `.programs()` does not run and answers
+  `A program cannot run this command.`
 - The commands of Java plugins allow programs with an Open Bukkit Layer that knows
   `soulshale.commands` 1.16. They need `Allow` for `soulshale.program.<label>` (each alias is a
   label of its own) and the permissions the Java plugin asks for, for example `essentials.heal`.
