@@ -970,7 +970,8 @@ impl ServerWorld {
 
     /// Places the entities whose destination is loaded, moves players through gateways whose
     /// exit is loaded and lets portal tickets and unasked travel areas expire.
-    pub(crate) fn tick_travel(&mut self, global: &Global) {
+    /// `runs_normally`: the game is not frozen.
+    pub(crate) fn tick_travel(&mut self, global: &Global, runs_normally: bool) {
         self.place_arrivals(global, &std::sync::Arc::clone(&self.frame));
         self.expire_travel_areas();
         self.send_deferred_trees(global);
@@ -987,9 +988,24 @@ impl ServerWorld {
         });
         self.gateway_waits = waits;
         let now = self.ticks;
+        // `TicketStorage.canTicketExpire`: the time stands still while the chunk loads as far as
+        // the ticket's level asks, for ticking entities with the two chunks around it. One that
+        // cannot be read never loads.
+        let pearl = FULL_LEVEL - u8::try_from(mob::TICKET_RADIUS).unwrap_or(0);
+        let loads: Vec<_> = (self.portal_tickets.iter().map(|t| (t.pos, t.level)))
+            .chain(self.pearl_tickets.keys().map(|&pos| (pos, pearl)))
+            .filter(|&(pos, level)| {
+                let around = i32::from(FULL_LEVEL) - i32::from(level);
+                runs_normally
+                    && around >= 0
+                    && !self.area_loaded(pos, around.min(2))
+                    && !self.area_refused(pos, around.min(2))
+            })
+            .collect();
         let chunks = &mut self.level.chunks;
         let before = self.portal_tickets.len();
-        self.portal_tickets.retain(|t| {
+        self.portal_tickets.retain_mut(|t| {
+            t.until += u64::from(loads.contains(&(t.pos, t.level)));
             let keep = now < t.until;
             if !keep {
                 chunks.remove_ticket(t.load);
@@ -999,8 +1015,9 @@ impl ServerWorld {
         });
         self.tickets_dirty |= self.portal_tickets.len() != before;
         self.pearl_tickets
-            .retain(|_, &mut (until, ticket, simulation)| {
-                let keep = now < until;
+            .retain(|&pos, &mut (ref mut until, ticket, simulation)| {
+                *until += u64::from(loads.contains(&(pos, pearl)));
+                let keep = now < *until;
                 if !keep {
                     chunks.remove_ticket(ticket);
                     chunks.remove_simulation_ticket(simulation);

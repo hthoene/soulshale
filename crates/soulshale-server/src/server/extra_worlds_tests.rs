@@ -1085,6 +1085,9 @@ mod travel;
 #[path = "extra_worlds_tests/refused_portals.rs"]
 mod refused_portals;
 
+#[path = "extra_worlds_tests/chunk_loaders.rs"]
+mod chunk_loaders;
+
 #[path = "extra_worlds_tests/portal_values.rs"]
 mod portal_values;
 

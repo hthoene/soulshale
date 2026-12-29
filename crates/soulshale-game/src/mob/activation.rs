@@ -4,7 +4,8 @@
 //! only ages ([`age`]) and, with the goal selector throttle, chooses goals now and then ([`super::think`]).
 //!
 //! Immunities keep mobs active that are busy with something a player may care about: fresh
-//! mobs, leashed, burning or just hurt ones and those on a plugin's path at once; mobs in water, falling, riding or ridden,
+//! mobs, leashed, burning or just hurt ones, travellers through portals and those on a plugin's path at once;
+//! mobs in water, falling, riding or ridden,
 //! with a target, recently attacked, in love, and panicking or working villagers from the
 //! check every 20 ticks of inactivity. The wake-up plan lets a capped number of long inactive
 //! mobs per group and tick run fully for a while, so breeders and villages still progress.
@@ -201,6 +202,9 @@ impl Activation {
         let phase = u64::from(e.network_id().0.unsigned_abs());
         let leashed = ents.is_leashed(id);
         let riding = ents.vehicle_of(id).is_some() || !ents.passengers_of(id).is_empty();
+        // In a portal or cooling down after one: the cooldown counts the mob's full ticks, and a
+        // portal ticket keeps the chunks of a mob that goes back and forth only 300 ticks.
+        let travels = (ents.kinds_of(id)).is_some_and(|kinds| kinds.portals.contains_key(&id));
         let Some(m) = ents.mob_mut(id) else {
             return Decision::Active;
         };
@@ -215,6 +219,7 @@ impl Activation {
             || m.hurt_time > 0
             || m.fire_ticks > 0
             || leashed
+            || travels
             || steered && !m.no_ai
             // Path timeouts count world ticks. Pollination pauses navigation and steers
             // directly, even after the bee has stopped its path at the flower.
@@ -494,6 +499,25 @@ mod tests {
             }
         }
         active
+    }
+
+    /// A far mob that came through a portal cools down at Vanilla's pace, then rests again.
+    #[test]
+    fn portal_travellers_cool_down_far_from_players() {
+        let mut ents = Entities::default();
+        let near = spawn(&mut ents, Kind::Cow, 1, 20.0);
+        let far = spawn(&mut ents, Kind::Pig, 2, 200.0);
+        let mut a = Activation::default();
+        ents.kinds_of_mut(far)
+            .unwrap()
+            .portals
+            .entry(far)
+            .or_default()
+            .cooldown = 300;
+        assert_eq!(run(&mut a, &mut ents, &[near, far], 1000), [20, 20]);
+        ents.kinds_of_mut(far).unwrap().portals.remove(&far);
+        run(&mut a, &mut ents, &[near, far], 1020);
+        assert_eq!(run(&mut a, &mut ents, &[near, far], 1040), [20, 1]);
     }
 
     /// Mobs in range tick fully at any height; idle far ones once per 20 ticks; far animals in
