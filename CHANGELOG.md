@@ -121,6 +121,9 @@ The complete list follows.
 
 ### Worlds, mobs and players
 
+- **Ender pearls and mobs keep chunk loaders running, as in Vanilla.** Before, the chunks of a pearl
+  could unload again while they were still loading after its owner joined, and mobs far from players
+  took much longer until they could use a portal again.
 - **Your own resource packs for Bedrock players.** Put `.mcpack` or `.zip` files into a folder and name
   it in `soulshale.toml`: `resource-packs` under `[bedrock]`. Players are asked to download the packs
   when they join; with `require-resource-packs = true` only those who take them may play. It is off by
