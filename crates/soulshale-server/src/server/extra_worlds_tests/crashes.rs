@@ -161,6 +161,26 @@ fn a_crash_keeps_the_last_save_parallel_without_a_journal() {
     a_crash_keeps_the_last_save("parallel-direct", true, false);
 }
 
+/// Crashes the world once it has ticked `ticks` times; `reported` is dropped after the server was
+/// told: a crashed world drops its tasks.
+fn crash_after(
+    ticks: u64,
+    world: Sender<WorldMsg>,
+    reported: std::sync::mpsc::Sender<()>,
+) -> crate::world::WorldTask {
+    Box::new(move |w| {
+        if w.ticks() < ticks {
+            // Behind the tick message, once that is there.
+            soulshale_platform::thread::sleep(Duration::from_millis(1));
+            let again = crash_after(ticks, world.clone(), reported);
+            let _ = world.send(WorldMsg::Task(again));
+            return;
+        }
+        let _ = world.send(WorldMsg::Task(Box::new(move |_| drop(reported))));
+        std::panic::resume_unwind(Box::new("a crash of the test"));
+    })
+}
+
 /// The Nether crashes before the server's tick message, as in its input, or right after its tick,
 /// while the End takes long: the server waits for the End all the same.
 fn a_crash_waits_for_the_other_worlds(name: &str, after_tick: bool) {
@@ -168,27 +188,29 @@ fn a_crash_waits_for_the_other_worlds(name: &str, after_tick: bool) {
     let dir = new_dir(name);
     let mut server = start_in(&dir, "[performance.tick]\nparallel-dimensions = true\n");
     server.step_once();
-    let crash: crate::world::WorldTask =
-        Box::new(|_| std::panic::resume_unwind(Box::new("a crash of the test")));
     let Worlds::Parallel(threads) = &server.worlds else {
         panic!("the worlds have threads");
     };
     let nether = threads[1].as_ref().unwrap().sender.clone();
-    let first: crate::world::WorldTask = if after_tick {
-        Box::new(move |_| {
-            // The tick message is there by then.
-            soulshale_platform::thread::sleep(SLOW / 4);
-            let _ = nether.send(WorldMsg::Task(crash));
-        })
-    } else {
-        crash
-    };
+    let (reported, crash) = std::sync::mpsc::channel();
     let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let end = Arc::clone(&ended);
-    server.run_in_world(WorldId(1), first);
+    server.run_in_world(
+        WorldId(1),
+        Box::new(move |w| {
+            let ticks = w.ticks() + u64::from(after_tick);
+            crash_after(ticks, nether, reported)(w);
+        }),
+    );
     server.run_in_world(
         WorldId(2),
         Box::new(move |_| {
+            // However long the crash takes on a busy machine, the End takes longer.
+            let deadline = Instant::now() + WAIT;
+            while crash.try_recv() != Err(std::sync::mpsc::TryRecvError::Disconnected) {
+                assert!(Instant::now() < deadline, "the Nether did not crash");
+                soulshale_platform::thread::sleep(Duration::from_millis(1));
+            }
             soulshale_platform::thread::sleep(SLOW);
             end.store(true, Ordering::Relaxed);
         }),
