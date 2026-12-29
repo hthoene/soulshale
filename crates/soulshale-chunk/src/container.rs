@@ -553,14 +553,14 @@ impl<S: Strategy> PalettedContainer<S> {
         (!matches!(repacked.data, ContainerData::Direct { .. })).then_some(repacked)
     }
 
-    /// The indirect form with `bits` bits per entry (an indirect bit count of `S`), `palette`
-    /// in its order and the palette index of every entry (`S::ENTRIES` of them, in index
-    /// order, each below `palette.len()`).
-    pub(crate) fn indirect_from_indices(bits: u8, palette: Vec<u16>, indices: &[u8]) -> Self {
-        debug_assert_eq!(indices.len(), S::ENTRIES);
+    /// The indirect form with `bits` (at most 4) bits per entry, `palette` in its order and the
+    /// palette index of every entry of a section: 16 entries per row in index order, four bits
+    /// each from the lowest up, below `1 << bits`.
+    pub(crate) fn indirect_from_rows(bits: u8, palette: Vec<u16>, rows: &[u64; 256]) -> Self {
+        debug_assert_eq!(S::ENTRIES, 4096);
         Self::wrap(ContainerData::Indirect {
             bits,
-            data: bits::pack(S::ENTRIES, bits, |i| u32::from(indices[i])),
+            data: bits::pack_rows(bits, rows),
             palette,
         })
     }

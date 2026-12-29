@@ -225,6 +225,9 @@ pub struct WorldGenRegion<'a> {
     read_only_writes: Vec<(BlockPos, BlockState)>,
     /// The blocks whose state nothing around them changes ([`Self::set_kept_states`]).
     kept_states: soulshale_block::KeptStates,
+    /// The bounds of the `OCEAN_FLOOR_WG` heights of the first chunks, once asked for
+    /// ([`Self::height_bounds`]).
+    floor_bounds: [Cell<Option<(i32, i32)>>; 9],
 }
 
 impl<'a> WorldGenRegion<'a> {
@@ -305,6 +308,7 @@ impl<'a> WorldGenRegion<'a> {
             read_only: 0,
             read_only_writes: Vec::new(),
             kept_states: soulshale_block::KeptStates::default(),
+            floor_bounds: Default::default(),
         }
     }
 
@@ -799,6 +803,11 @@ impl<'a> WorldGenRegion<'a> {
                 let local = |v: i32| (v & 15).cast_unsigned() as usize;
                 let (x0, x1) = (local(min.0.max(cx << 4)), local(max.0.min((cx << 4) + 15)));
                 let heights = self.chunks[slot].heights(kind);
+                match self.height_bounds(kind, slot, heights) {
+                    Some((_, highest)) if highest < y => continue,
+                    Some((lowest, _)) if y <= lowest => return true,
+                    _ => {}
+                }
                 for z in z0..=z1 {
                     let row = local(z) * 16;
                     if heights[row + x0..=row + x1].iter().any(|&h| y <= h) {
@@ -808,6 +817,28 @@ impl<'a> WorldGenRegion<'a> {
             }
         }
         false
+    }
+
+    /// The lowest and highest of `heights`, the heightmap `kind` of the chunk in `slot`, if it
+    /// stays as it is while features are placed.
+    fn height_bounds(
+        &self,
+        kind: HeightmapKind,
+        slot: usize,
+        heights: &[i32; 256],
+    ) -> Option<(i32, i32)> {
+        if kind != HeightmapKind::OceanFloorWg || !self.chunks[slot].terrain_done() {
+            return None;
+        }
+        let known = self.floor_bounds.get(slot)?;
+        if let Some(bounds) = known.get() {
+            return Some(bounds);
+        }
+        let bounds = (heights.iter()).fold((i32::MAX, i32::MIN), |(lowest, highest), &height| {
+            (lowest.min(height), highest.max(height))
+        });
+        known.set(Some(bounds));
+        Some(bounds)
     }
 
     /// `getHeightmapPos(type, pos)`.
