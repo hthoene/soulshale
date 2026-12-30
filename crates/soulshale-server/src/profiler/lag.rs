@@ -303,7 +303,7 @@ mod tests {
             kind: Kind::Lag,
             wall: Duration::from_secs(1),
             ticks: 10,
-            server: [Duration::ZERO; 3],
+            server: crate::profiler::ServerTimes::default(),
             tick_time: Duration::from_millis(100),
             plugins: vec![PluginTime {
                 name: "Example".into(),

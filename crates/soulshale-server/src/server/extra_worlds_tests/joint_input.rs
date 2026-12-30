@@ -613,8 +613,23 @@ fn repeating_tasks_stay_on_their_worlds_thread() {
     ) {
         return;
     }
-    let (dir, mut server, inbound) =
-        super::player_commands::with_plugin("joint-tasks", "worker", worker);
+    let parallel = "[performance.tick]\nparallel-dimensions = true\n";
+    let (dir, mut server) = start("joint-tasks", parallel);
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"worker\"\nname = \"worker\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
+                    library = \"worker\"\n";
+    host.load_linked(manifest, worker)
+        .expect("the plugin loads");
+    let on = host.enable_linked("worker", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(on, soulshale_plugin_host::Switched::On { pack: false });
+    drop(std::panic::take_hook());
+    let inbound = server.join_unread("Worker", RECEIVER, None, 2);
+    let deadline = Instant::now() + WAIT;
+    while server.global.roster.players.count() == 0 && Instant::now() < deadline {
+        server.step_once();
+    }
+    // The packets of a player are handled from the tick after its join on.
+    server.step_once();
     *SERVER_THREAD.lock().unwrap() = Some(std::thread::current().id());
     server.step_once();
     for joint_by_packet in [false, true] {

@@ -33,6 +33,63 @@ scheduler::run_concurrent(move || save_to_database(&stats))?;
 - A background task has to return ([Background tasks](#background-tasks)).
 - Tasks get no plugin state; they capture what they need (an `Arc`, a UUID).
 
+## Which thread a task runs on
+
+In the `balanced` and `performance` profiles every world has its own thread, and the worlds tick at
+the same time. In `vanilla` (`parallel-dimensions = false`) one thread ticks them one after another,
+and all tasks run on it.
+
+| Owner | Where it runs | Do other worlds wait? |
+|---|---|---|
+| `Owner::World`, `Owner::Region` | On the thread of the world | No |
+| `Owner::Entity` | On the thread of the world the entity is in | No |
+| `Owner::Global` | On the server's thread, before the worlds tick | Yes, all of them |
+| `Owner::Exclusive` | On the server's thread, which borrows every world for it | Yes, all of them |
+| `Owner::Background` | On the threads for background work | No |
+
+`/soulshale profile` shows the time of world and entity tasks as `<world>: plugins`, and that of global
+and exclusive tasks as `server: before worlds, global tasks of plugins`. Further rows show the search for
+the worlds of entity tasks and the player input that is handled before the worlds tick.
+
+**What makes worlds wait for each other**
+
+- **A `serialized` plugin, which is the default.** Only one of its callbacks runs at a time. Its tasks
+  are on the threads of their worlds, but wait there for each other. With many tasks in several worlds,
+  make the plugin `concurrent` ([Threading](plugins-concepts.md#threading)).
+- **Work in global tasks.** Also when the task only goes through mobs or blocks of one world.
+- **A new task for a mob from a global or background task.** The server does not know the mob's world
+  there. It borrows every world once and looks for the mob. A repeating task pays this only once, a new
+  task in every tick pays it every time.
+- **Handlers of what players do.** While a plugin listens to joins, quits, clicks on blocks or
+  entities, attacks, damage of entities, broken blocks, sneaking, sprinting, flying, another hotbar slot,
+  swapped hands or dropped items, the server's thread handles the packets that can fire an event some
+  plugin listens to, one world after another, as on Paper. If a plugin then also listens to
+  `PlayerMove` or `PlayersMoved`, that is nearly every packet. It does not matter whether one plugin
+  listens to both or two plugins do. Tasks without a delay that such a handler schedules for its
+  world run there too. All other tasks stay on their world's thread.
+
+**How to keep work on the thread of a world**
+
+```rust
+// Bad: every tick a global task makes a new task for each mob.
+scheduler::every(Owner::Global, 0, 1, move |_ctx| {
+    for mob in mobs.iter().copied() {
+        scheduler::run_on(Owner::of_entity(mob), 0, move |ctx| think(ctx, mob))?;
+    }
+    Ok(())
+})?;
+
+// Good: one repeating task for each mob, made once. It ends with the mob.
+scheduler::every(Owner::of_entity(mob), 1, 1, move |ctx| think(ctx, mob))?;
+
+// Also good: one repeating task for each world, for all its mobs.
+scheduler::every(Owner::World(world), 1, 1, move |ctx| think_all(ctx, world))?;
+```
+
+- Start the tasks of a mob where it spawns: in a handler or a task of its world.
+- Keep handlers of moves short, and listen to `PlayerMove` or `PlayersMoved` only if you need
+  the steps. A repeating task that reads the places of the players costs less when a second is early enough.
+
 ## Background tasks
 
 **A background task has to return.** Give everything it waits for a time limit: connections,

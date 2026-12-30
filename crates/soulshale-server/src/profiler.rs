@@ -251,18 +251,90 @@ struct Session<S> {
     kind: Kind,
     until: Instant,
     started: Instant,
-    server: [Duration; 3],
+    server: ServerTimes,
     tick_time: Duration,
     ticks: u64,
 }
 
-/// What the server tick reports of itself while a profile runs.
+/// The parts of a server tick outside of the worlds' own ticks, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServerPart {
+    /// What waited for the server's thread: commands of RCON, hand-overs, menus.
+    Waiting,
+    /// The joint input phase.
+    Input,
+    /// The global and exclusive tasks of plugins.
+    Tasks,
+    /// The search for the worlds of entity tasks.
+    EntityWorlds,
+    /// The clocks and the joins.
+    Joins,
+    /// The worlds tick; their own profiles tell of it.
+    Worlds,
+    After,
+    /// A whole tick without the worlds' (paused, plugins reload).
+    Held,
+}
+
+impl ServerPart {
+    const ALL: [Self; 8] = [
+        Self::Waiting,
+        Self::Input,
+        Self::Tasks,
+        Self::EntityWorlds,
+        Self::Joins,
+        Self::Worlds,
+        Self::After,
+        Self::Held,
+    ];
+
+    /// The name of its row in the report; `None` without one.
+    fn label(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Waiting => "server: before worlds, waiting work (RCON, menus, travel)",
+            Self::Input => "server: before worlds, player input that plugins listen to",
+            Self::Tasks => "server: before worlds, global tasks of plugins",
+            Self::EntityWorlds => "server: before worlds, finding the worlds of entity tasks",
+            Self::Joins => "server: before worlds, clocks and joins",
+            Self::Worlds => return None,
+            Self::After => "server: after worlds (console, hand-offs, saving)",
+            Self::Held => "server: ticks without worlds (paused, plugins reload)",
+        })
+    }
+}
+
+/// What the server tick reports of itself while a profile runs, by [`ServerPart`].
+pub(crate) type ServerTimes = [Duration; ServerPart::ALL.len()];
+
+/// The times of a server tick while a profile runs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ServerLaps {
-    pub(crate) before: Duration,
-    pub(crate) worlds: Duration,
-    pub(crate) after: Duration,
-    pub(crate) total: Duration,
+    /// When the tick began and the last part ended, on the server's clock.
+    began: u64,
+    last: u64,
+    pub(crate) parts: ServerTimes,
+}
+
+impl ServerLaps {
+    pub(crate) fn new(began: u64) -> Self {
+        Self {
+            began,
+            last: began,
+            parts: ServerTimes::default(),
+        }
+    }
+
+    /// The time since the last lap belongs to `part`.
+    pub(crate) fn lap(&mut self, part: ServerPart, now: u64) {
+        if let Some(slot) = self.parts.get_mut(part as usize) {
+            *slot += Duration::from_nanos(now.saturating_sub(self.last));
+        }
+        self.last = now;
+    }
+
+    fn total(&self) -> Duration {
+        Duration::from_nanos(self.last.saturating_sub(self.began))
+    }
 }
 
 /// A finished profile's server part, handed to the report with the worlds' parts.
@@ -273,7 +345,7 @@ pub(crate) struct Finished<S = CommandSource> {
     pub(crate) kind: Kind,
     pub(crate) wall: Duration,
     pub(crate) ticks: u64,
-    pub(crate) server: [Duration; 3],
+    pub(crate) server: ServerTimes,
     pub(crate) tick_time: Duration,
     /// The plugins' own time (the server adds it when the measurement ends).
     pub(crate) plugins: Vec<PluginTime>,
@@ -333,7 +405,7 @@ impl<S> Profiler<S> {
             kind,
             until: now + Duration::from_secs(u64::from(seconds)),
             started: now,
-            server: [Duration::ZERO; 3],
+            server: ServerTimes::default(),
             tick_time: Duration::ZERO,
             ticks: 0,
         });
@@ -365,12 +437,8 @@ impl<S> Profiler<S> {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let session = guard.as_mut()?;
         session.ticks += 1;
-        session.tick_time += laps.total;
-        for (slot, lap) in session
-            .server
-            .iter_mut()
-            .zip([laps.before, laps.worlds, laps.after])
-        {
+        session.tick_time += laps.total();
+        for (slot, lap) in session.server.iter_mut().zip(laps.parts) {
             *slot += lap;
         }
         if soulshale_platform::time::now() < session.until {
@@ -533,16 +601,13 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         }
     };
     let mut phases = Vec::new();
-    phases.push(row(
-        "server: before worlds (console, global tasks, joins)".into(),
-        finished.server[0],
-        0,
-    ));
-    phases.push(row(
-        "server: after worlds (hand-offs, saving)".into(),
-        finished.server[2],
-        0,
-    ));
+    for (part, time) in ServerPart::ALL.into_iter().zip(finished.server) {
+        if let Some(label) = part.label()
+            && time > Duration::ZERO
+        {
+            phases.push(row(label.into(), time, 0));
+        }
+    }
     let mut types: FxHashMap<EntityTypeId, (Duration, u64)> = FxHashMap::default();
     let mut chunks = Vec::new();
     let mut sync_loads = (0, Duration::ZERO);
@@ -738,13 +803,16 @@ mod tests {
     use super::*;
 
     fn finished(ticks: u64, tick_ms: u64) -> Finished<()> {
+        let mut laps = ServerLaps::new(0);
+        laps.lap(ServerPart::Input, ticks * 1_000_000);
+        let server = laps.parts;
         Finished {
             number: 1,
             source: (),
             kind: Kind::Profile,
             wall: Duration::from_secs(1),
             ticks,
-            server: [Duration::from_millis(ticks), Duration::ZERO, Duration::ZERO],
+            server,
             tick_time: Duration::from_millis(ticks * tick_ms),
             plugins: Vec::new(),
         }
@@ -798,9 +866,8 @@ mod tests {
             [
                 "overworld: entities",
                 "overworld: chunk system (load, light)",
-                "server: before worlds (console, global tasks, joins)",
+                "server: before worlds, player input that plugins listen to",
                 "overworld: block entities",
-                "server: after worlds (hand-offs, saving)",
             ]
         );
         let first = &report.phases[0];
@@ -886,12 +953,8 @@ mod tests {
         assert_eq!(profiler.start((), Kind::Profile, 0), Some(1));
         assert!(profiler.is_active());
         assert_eq!(profiler.start((), Kind::Profile, 0), None);
-        let laps = ServerLaps {
-            before: Duration::from_millis(1),
-            worlds: Duration::from_millis(2),
-            after: Duration::ZERO,
-            total: Duration::from_millis(3),
-        };
+        let mut laps = ServerLaps::new(0);
+        laps.lap(ServerPart::Worlds, 3_000_000);
         let done = profiler
             .server_tick(laps)
             .expect("zero seconds end at once");
