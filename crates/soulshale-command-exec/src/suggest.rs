@@ -41,7 +41,7 @@ pub fn answer_suggestions(
     let waits = frame.async_suggestions();
     let event = frame.wants_event(soulshale_abi::events::event::TAB_COMPLETE);
     for (id, request, line) in pending {
-        let Some(mut source) = player_source(&mut level.entities, global, frame, id, world) else {
+        let Some(mut source) = player_source(&level.entities, global, frame, id, world) else {
             continue;
         };
         let env = crate::Env {

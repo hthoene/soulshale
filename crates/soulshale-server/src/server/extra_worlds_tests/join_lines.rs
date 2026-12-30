@@ -115,7 +115,7 @@ fn joins_and_leaves_are_in_the_console() {
         visit(&mut server, "Loud", 2),
         ["Loud is here", "Loud is gone"]
     );
-    assert!(visit(&mut server, "Quiet", 3).is_empty());
+    assert_eq!(visit(&mut server, "Quiet", 3), [""; 0]);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

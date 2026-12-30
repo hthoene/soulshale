@@ -1,7 +1,7 @@
 //! Joining players: their spawn chunk, prepared spawns and placing them in the world.
 
-use super::*;
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
+use super::*;
 use soulshale_protocol::text::{java_double, style};
 
 /// How long after its arrival a join waits for a busy plugin at most (`hosting.set_join_gate`).

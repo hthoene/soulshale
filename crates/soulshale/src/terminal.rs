@@ -506,22 +506,26 @@ mod tests {
             let mut keys = File::from(pty.master);
             let mut screen = keys.try_clone().unwrap();
             let (prompt, prompted) = mpsc::channel();
-            std::thread::spawn(move || {
-                let (mut seen, mut buf) = (Vec::new(), [0; 1024]);
-                while let Ok(n @ 1..) = screen.read(&mut buf) {
-                    seen.extend_from_slice(&buf[..n]);
-                    if seen.windows(2).any(|w| w == b"> ") {
-                        let _ = prompt.send(());
+            soulshale_platform::thread::named("pty".to_owned())
+                .spawn(move || {
+                    let (mut seen, mut buf) = (Vec::new(), [0; 1024]);
+                    while let Ok(n @ 1..) = screen.read(&mut buf) {
+                        seen.extend_from_slice(&buf[..n]);
+                        if seen.windows(2).any(|w| w == b"> ") {
+                            let _ = prompt.send(());
+                        }
                     }
-                }
-            });
+                })
+                .unwrap();
             let mut stderr = child.stderr.take().unwrap();
             let (all, ended) = mpsc::channel();
-            std::thread::spawn(move || {
-                let mut text = String::new();
-                let _ = stderr.read_to_string(&mut text);
-                let _ = all.send(text);
-            });
+            soulshale_platform::thread::named("pty".to_owned())
+                .spawn(move || {
+                    let mut text = String::new();
+                    let _ = stderr.read_to_string(&mut text);
+                    let _ = all.send(text);
+                })
+                .unwrap();
 
             let wait = Duration::from_secs(30);
             let shown = prompted.recv_timeout(wait);
