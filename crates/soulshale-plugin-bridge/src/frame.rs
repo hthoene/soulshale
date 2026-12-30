@@ -140,13 +140,6 @@ pub struct HurtRest {
     pub menu: Option<DeadMenu>,
 }
 
-impl HurtRest {
-    /// Whether the level has nothing to do.
-    pub fn is_empty(&self) -> bool {
-        self.effects.is_empty() && self.menu.is_none()
-    }
-}
-
 /// The open menu of a dead player ([`HurtRest::menu`]).
 #[derive(Debug)]
 pub struct DeadMenu {
@@ -330,8 +323,12 @@ pub trait PluginFrame: CommandFrame {
         hurt: Option<(DamageSource, f32)>,
     ) -> (bool, HurtRest);
 
-    /// The drops, packets, the kill and the menu [`Self::hurt_apart`] left.
-    fn deliver_apart(&self, level: &mut Level, dimension: &str, rest: HurtRest);
+    /// The drops, packets and the kill [`Self::hurt_apart`] left, after [`Self::give_menu_back`].
+    fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>);
+
+    /// Gives a dead player the menu back it died with, before the first write that waits applies
+    /// and the rest of the death closes it.
+    fn give_menu_back(&self, level: &mut Level, menu: DeadMenu);
 
     /// The time packet `uuid` gets in `world` (its own time or the world's).
     fn time_for(&self, uuid: u128, world: WorldId) -> SetTime;

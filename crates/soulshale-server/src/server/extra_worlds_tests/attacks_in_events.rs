@@ -4,10 +4,15 @@
 use std::sync::Mutex;
 
 use soulshale_abi::BlockPos;
+use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
 use soulshale_data::item::ids::{DIAMOND, DIAMOND_SWORD, TOTEM_OF_UNDYING};
+use soulshale_game::hooks::{DamageReductions, DamageWorld, DamagedBy};
 use soulshale_game::item::ItemStack as Item;
 use soulshale_game::level::{BlockEntity, Level};
-use soulshale_plugin::{Concurrent, ConcurrentPlugin, Ctx, Damage, Load, Owner, Player, event};
+use soulshale_plugin::{
+    Concurrent, ConcurrentPlugin, Ctx, Damage, ItemStack, Load, Owner, Player, event,
+};
+use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::packets::play::serverbound::{
     AcceptTeleportation, Attack, Hand, PlayerLoaded, UseItemOn,
 };
@@ -76,6 +81,34 @@ fn copy(
     chest.set_contents(0, &[stack])
 }
 
+/// Puts `stack` into the chest at `slot`.
+fn put(
+    ctx: &Ctx<'_>,
+    world: WorldHandle,
+    slot: u32,
+    stack: ItemStack,
+) -> soulshale_plugin::Result<()> {
+    let chest = ctx.world(world).block_entity_at(CHEST);
+    chest.set_contents(slot, &[stack])
+}
+
+/// Kills `who`, then puts copies of all a plugin still finds on it into the chest.
+fn die_and_copy_all(ctx: &Ctx<'_>, world: WorldHandle, who: Uuid) -> soulshale_plugin::Result<()> {
+    ctx.entity(who).set_health(0.0)?;
+    let menu = ctx.player(who).menu();
+    let mut found = vec![menu.cursor()?];
+    for slot in 0..36 {
+        found.push(ctx.entity(who).slot(&format!("container.{slot}"))?);
+    }
+    for (slot, stack) in (9..).zip(found.into_iter().filter(|s| !s.is_empty())) {
+        put(ctx, world, slot, stack)?;
+    }
+    Ok(())
+}
+
+/// The slot of an open chest menu that shows the slot 1 of its player.
+const SHOWN: u32 = 27 + 27 + 1;
+
 fn die_and_copy(ctx: &Ctx<'_>, world: WorldHandle, who: Uuid) -> soulshale_plugin::Result<()> {
     ctx.entity(who).set_health(0.0)?;
     copy(ctx, world, who, "container.1")
@@ -103,6 +136,10 @@ struct Case {
     handler: Handler,
     /// Whether the players are dead afterwards.
     dead: [bool; 2],
+}
+
+fn empty() -> ItemStack {
+    ItemStack::from_handle(soulshale_abi::item_stack::EMPTY)
 }
 
 /// A place in the other world.
@@ -262,6 +299,91 @@ const CASES: &[Case] = &[
         dead: [true, true],
     },
     Case {
+        name: "with the cursor of a chest moved into it before",
+        how: How::Burn,
+        setup: on_cursor,
+        handler: |ctx, world, [a, _]| {
+            let menu = ctx.player(a).menu();
+            put(ctx, world, 0, menu.cursor()?)?;
+            menu.set_cursor(&empty())?;
+            die_and_copy_all(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "with the cursor of a chest moved into a slot before",
+        how: How::Burn,
+        setup: on_cursor,
+        handler: |ctx, world, [a, _]| {
+            let menu = ctx.player(a).menu();
+            menu.set_slot(SHOWN, &menu.cursor()?)?;
+            menu.set_cursor(&empty())?;
+            die_and_copy_all(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "with a slot moved to the cursor of a chest before",
+        how: How::Burn,
+        setup: on_cursor,
+        handler: |ctx, world, [a, _]| {
+            // First back into the slot, then on the cursor again.
+            let menu = ctx.player(a).menu();
+            let diamonds = menu.cursor()?;
+            menu.set_cursor(&empty())?;
+            ctx.entity(a).set_slot("container.1", &diamonds)?;
+            ctx.entity(a).set_slot("container.1", &empty())?;
+            menu.set_cursor(&diamonds)?;
+            die_and_copy_all(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "with the cursor moved without a menu before",
+        how: How::Burn,
+        setup: on_cursor,
+        handler: |ctx, world, [a, _]| {
+            let menu = ctx.player(a).menu();
+            put(ctx, world, 0, menu.cursor()?)?;
+            menu.set_cursor(&empty())?;
+            die_and_copy_all(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "with the cursor of a chest changed by damage and a teleport before",
+        how: How::Burn,
+        setup: on_cursor,
+        handler: |ctx, world, [a, _]| {
+            let menu = ctx.player(a).menu();
+            put(ctx, world, 0, menu.cursor()?)?;
+            menu.set_cursor(&empty())?;
+            ctx.entity(a).teleport(&far())?;
+            assert!(ctx.entity(a).damage(1000.0, &Damage::generic())?);
+            die_and_copy_all(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "in a menu of another world",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| die_and_copy_all(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "in a menu of another world, its cursor moved before",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            let menu = ctx.player(a).menu();
+            put(ctx, world, 0, menu.cursor()?)?;
+            menu.set_cursor(&empty())?;
+            die_and_copy_all(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
         name: "a totem saves",
         how: How::Burn,
         setup: |level, [a, _]| {
@@ -419,6 +541,11 @@ fn take_up_at_chest(server: &mut Server, player: u128, inbound: &InboundSender) 
     };
     send(inbound, ServerboundPlay::UseItemOn(click));
     server.step_once();
+    on_menu_cursor(server, player);
+}
+
+/// Holds the player's diamonds on the cursor of its open menu.
+fn on_menu_cursor(server: &mut Server, player: u128) {
     on(server, WorldId(0), |w| {
         let entities = w.entities_mut();
         let id = entities.player_by_uuid(player).unwrap();
@@ -433,6 +560,42 @@ fn take_up_at_chest(server: &mut Server, player: u128, inbound: &InboundSender) 
         inventory.menu.carried = Item::EMPTY;
         *inventory.carried_mut() = Item::new(DIAMOND.0, 10);
     });
+}
+
+/// Opens a chest of the other world for the player, whose diamonds are on the cursor.
+fn open_far_chest(server: &mut Server, player: u128) {
+    let world = to(&server.services(), OTHER_WORLD).world;
+    let at = soulshale_base::BlockPos::new(8, 100, 12);
+    let identity = on(server, OTHER_WORLD, |w| {
+        let level = w.level_mut();
+        let chest = soulshale_data::block::ids::CHEST.default_state();
+        level.set_block(at, chest, soulshale_game::level::update::ALL);
+        level.block_entity_identity(at).unwrap()
+    });
+    let pos = BlockPos {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+    };
+    let spec = MenuTarget {
+        size: soulshale_abi::size_of::<MenuTarget>(),
+        kind: menu_owner::BLOCK,
+        world,
+        entity: Uuid::from_u128(0),
+        pos,
+        other: pos,
+        first: identity,
+        second: 0,
+        reachable: 0,
+        session: 1,
+    };
+    let mut worlds = lent::LentWorlds::new(server);
+    worlds.lend();
+    let title = soulshale_plugin_host::Text::Plain("Chest");
+    let opened = worlds.open_remote(player, &spec, "minecraft:generic_9x3", title);
+    opened.expect("the menu opens");
+    drop(worlds);
+    on_menu_cursor(server, player);
 }
 
 /// Removes what is left of a round.
@@ -504,6 +667,9 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     server.run_console_command(&format!("gamerule keep_inventory {keeps}"));
     if leaves || name.contains("cursor of a chest") {
         take_up_at_chest(server, ids[0], &inbound[0]);
+    }
+    if name.contains("a menu of another world") {
+        open_far_chest(server, ids[0]);
     }
     if case.how == How::Thorns {
         let line = format!(
@@ -605,4 +771,59 @@ fn players_killed_during_attacks_keep_every_item_once() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The player a plugin killed is out of its level while its packets are handled: what is left of
+/// the death waits until it is back.
+#[test]
+fn the_drops_of_a_death_wait_for_the_players_data() {
+    const PLAYER: u128 = 0x3000;
+    if !own_process::is_own(
+        module_path!(),
+        "the_drops_of_a_death_wait_for_the_players_data",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start_server("drops-that-wait");
+    let _inbound = join(&mut server, PLAYER, [8.5, 100.0, 8.5]);
+    let handler: Handler = |ctx, _, [a, _]| ctx.entity(a).set_health(0.0);
+    *PLAN.lock().unwrap() = Some((PIG, handler, [Uuid::from_u128(PLAYER); 2]));
+    let global = Arc::clone(&server.global);
+    on(&mut server, WorldId(0), |w| {
+        let level = w.level_mut();
+        let pig = "{id:\"minecraft:pig\",NoAI:1b,Pos:[9.6d,100d,9.5d]}";
+        let pig = soulshale_nbt::snbt::parse_compound(pig).unwrap();
+        assert!(level.load_entity(pig.with("UUID", soulshale_nbt::Tag::uuid(PIG))));
+        let player = level.entities.player_by_uuid(PLAYER).unwrap();
+        let data = level.entities.player_mut(player).unwrap();
+        data.inventory.items[1] = Item::new(DIAMOND.0, 10);
+        let hooks = level.hooks().cloned().unwrap();
+        level.with_lent_entities(|level, entities| {
+            hooks.entity_damage(
+                DamageWorld::Split(Some(level), entities),
+                PIG,
+                "minecraft:pig",
+                "minecraft:generic",
+                1.0,
+                &DamageReductions::default(),
+                &DamagedBy::default(),
+            )
+        });
+        assert!(PLAN.lock().unwrap().is_none(), "the event came");
+        let lying = |level: &Level| -> i32 {
+            let items = level.entities.all_items();
+            items.map(|(_, i)| i.stack.count).sum()
+        };
+        let data = level.entities.take_player(player).unwrap();
+        assert!(data.data.inventory.items[1].is_empty());
+        w.apply_waiting_writes(&global);
+        assert_eq!(lying(w.level()), 0);
+        w.level_mut().entities.return_player(data);
+        for _ in 0..2 {
+            w.apply_waiting_writes(&global);
+            assert_eq!(lying(w.level()), 10);
+        }
+    });
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }

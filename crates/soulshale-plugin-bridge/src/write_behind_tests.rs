@@ -209,6 +209,7 @@ fn the_servers_own_part_outlives_writes_without_an_end() {
                 let own = Arc::clone(&own);
                 again.push_own(
                     WORLD,
+                    None,
                     Box::new(move |_| {
                         own.store(true, Ordering::Relaxed);
                         Ok(())

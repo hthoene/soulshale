@@ -245,6 +245,28 @@ impl LevelView<'_> {
         Ok(())
     }
 
+    /// Puts `stack` into the inventory slot of `player` that slot `slot` of its open menu shows, as
+    /// a write to that slot by its own name; `WRONG_OWNER` for any other slot.
+    pub(super) fn set_shown_slot(
+        &mut self,
+        player: Uuid,
+        slot: u32,
+        stack: ItemStack,
+    ) -> Result<()> {
+        let there = match menu_place(self, player, slot) {
+            Some((owner, place)) if owner == player.to_u128() => match place {
+                0..36 => Some(place),
+                99 => Some(40),
+                100..104 => Some(place - 100 + 36),
+                _ => None,
+            },
+            _ => None,
+        };
+        let there = there.ok_or_else(Error::wrong_owner)?;
+        let there = EntitySlot::Inventory(there as usize);
+        self.write_player_slots(player, vec![(there, stack)], false)
+    }
+
     /// Puts stacks into the slots of a player from `first` on, numbered as [`slot`] does.
     pub(super) fn write_player(
         &mut self,

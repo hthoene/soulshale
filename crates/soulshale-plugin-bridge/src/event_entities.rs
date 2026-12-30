@@ -9,7 +9,7 @@ use soulshale_game::hooks::{DamageWorld, LentWrites};
 use soulshale_game::level::Level;
 use soulshale_game::survival::DamageSource;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_plugin_host::api::{Error, Owned, Result, Subject};
+use soulshale_plugin_host::api::{Error, Owned, Result, World};
 use soulshale_server_state::WorldId;
 use soulshale_world::entity::EntityId;
 
@@ -35,8 +35,8 @@ impl LevelView<'_> {
     /// by what `hurt` makes, or kills it (`None`): what the plugin reads and writes after the call
     /// is the inventory after the death, as on Paper. The drops and packets reach the level at its
     /// next apply point, in the order of the plugin's writes. `WRONG_OWNER`, with nothing done,
-    /// where the event does not lend the player's data, or while a write waits that moves what the
-    /// player carries.
+    /// where the event does not lend the player's data, or while a write waits that changes its
+    /// inventory. One to its cursor or its open menu applies before the menu closes.
     pub(super) fn hurt_apart(
         &mut self,
         uuid: u128,
@@ -48,7 +48,7 @@ impl LevelView<'_> {
         let weak = self.stacks.frame.get().ok_or_else(Error::wrong_owner)?;
         let frame = weak.upgrade().ok_or_else(Error::wrong_owner)?;
         let nested = NESTED.get();
-        if nested >= MAX_NESTED || behind.moves_items(&Subject::Entity(Uuid::from_u128(uuid))) {
+        if nested >= MAX_NESTED || behind.moves_inventory(uuid) {
             return Err(Error::wrong_owner());
         }
         let Some(DamageWorld::Split(Some(level), entities)) = &mut self.damage else {
@@ -64,21 +64,30 @@ impl LevelView<'_> {
         NESTED.set(nested + 1);
         let (done, mut rest) = frame.hurt_apart(level, entities, &dimension, id, hurt);
         NESTED.set(nested);
-        if !rest.is_empty() {
+        let player = Uuid::from_u128(uuid);
+        let mut menu = rest.menu.take();
+        let shut = menu.is_some().then_some(player);
+        if shut.is_some() {
+            let weak = weak.clone();
+            let put_back = move |world: &mut dyn World| {
+                let level = level_with_data_of(world, uuid)?;
+                if let (Some(frame), Some(menu)) = (weak.upgrade(), menu.take()) {
+                    frame.give_menu_back(level, menu);
+                }
+                Ok(())
+            };
+            behind.push_first(player, Box::new(put_back));
+        }
+        if shut.is_some() || !rest.effects.is_empty() {
             let weak = weak.clone();
             behind.push_own(
                 handle,
+                shut,
                 Box::new(move |world| {
-                    let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
-                    let level = level.ok_or_else(Error::wrong_owner)?;
-                    // While its packets are handled the player is out of the level.
-                    let entities = &level.entities;
-                    let here = entities.player_by_uuid(uuid);
-                    if here.is_some_and(|id| entities.player(id).is_none()) {
-                        return Err(Error::wrong_owner());
-                    }
+                    let level = level_with_data_of(world, uuid)?;
                     if let Some(frame) = weak.upgrade() {
-                        frame.deliver_apart(level, &dimension, std::mem::take(&mut rest));
+                        let effects = std::mem::take(&mut rest.effects);
+                        frame.deliver_apart(level, &dimension, effects);
                     }
                     Ok(())
                 }),
@@ -230,4 +239,18 @@ impl LevelView<'_> {
         let level = self.event_level()?;
         Ok(level.with_lent_entities(|level, entities| f(Some(level), entities)))
     }
+}
+
+/// The level of `world`; `WRONG_OWNER` where only a part of it is lent, or while the data of
+/// `player` is out of it (its packets are handled).
+fn level_with_data_of(world: &mut dyn World, player: u128) -> Result<&mut Level> {
+    let level = world
+        .level_mut()
+        .and_then(|l| l.downcast_mut::<Level>())
+        .ok_or_else(Error::wrong_owner)?;
+    let id = level.entities.player_by_uuid(player);
+    if id.is_some_and(|id| level.entities.player(id).is_none()) {
+        return Err(Error::wrong_owner());
+    }
+    Ok(level)
 }

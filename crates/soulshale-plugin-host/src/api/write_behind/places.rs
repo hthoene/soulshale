@@ -226,6 +226,12 @@ impl Aspect {
         })
     }
 
+    /// Whether it is a slot of the inventory of `player`: its items, its armour or its off hand.
+    pub(super) fn in_inventory_of(&self, player: u128) -> bool {
+        matches!(self, Aspect::Slot(Slot { place: Some((of, 0..36 | MAIN_HAND..=103)), .. })
+            if *of == player)
+    }
+
     /// The slot `slot` of a holder.
     pub fn numbered(holder: impl Into<HolderKey>, slot: u32) -> Aspect {
         let key = holder.into();

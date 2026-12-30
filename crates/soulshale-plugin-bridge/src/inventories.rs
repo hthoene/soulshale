@@ -1281,7 +1281,12 @@ impl InventoriesWrite for LevelView<'_> {
             (self.pick_menu(player.to_u128())?, slot as usize)
         } else {
             let Some(lent) = self.lent_menu(player.to_u128()) else {
-                return self.standing(|w| w.set_menu_slot(player, slot, handle));
+                return match self.standing(|w| w.set_menu_slot(player, slot, handle)) {
+                    Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {
+                        self.set_shown_slot(player, slot, stack)
+                    }
+                    done => done,
+                };
             };
             let slot = lent_menu_slot(lent, slot)?;
             (lent.slots_mut(), slot)

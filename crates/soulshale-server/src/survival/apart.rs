@@ -10,7 +10,7 @@ use soulshale_base::random::LegacyRandom;
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{DamageWorld, GameHooks};
 use soulshale_game::level::Level;
-use soulshale_game::survival::{DamageSource, PlayerHurt};
+use soulshale_game::survival::{DamageSource, Effect, PlayerHurt};
 use soulshale_plugin_bridge::{DeadMenu, HurtRest};
 use soulshale_world::entity::EntityId;
 
@@ -98,42 +98,38 @@ impl WorldSurvival {
         global: &Global,
         frame: &Arc<crate::frame::Frame>,
         dimension: &str,
-        rest: HurtRest,
+        mut effects: Vec<Effect>,
     ) {
-        let HurtRest { mut effects, menu } = rest;
-        if let Some(menu) = menu {
-            give_menu_back(level, menu);
-        }
         Self::deliver_hurt(level, global, frame, dimension, &mut effects);
         super::post_game_events(level, &effects);
+    }
+
+    /// Gives the dead player its menu back, which closes with the rest of the death
+    /// ([`Self::deliver_apart`]). Where the player left the level or has another menu since then,
+    /// it closes here and what it held drops where the player died.
+    pub(crate) fn give_menu_back(level: &mut Level, dead: DeadMenu) {
+        let DeadMenu { player, pos, menu } = dead;
+        let id = level.entities.player_by_uuid(player);
+        if let Some(data) = id.and_then(|id| level.entities.player_mut(id))
+            && data.inventory.container.is_none()
+        {
+            data.inventory.container = Some(menu);
+            return;
+        }
+        for drop in soulshale_game::menu::close_orphan(level, *menu) {
+            soulshale_game::block::spawn_item(level, pos, drop.stack, Vec3::ZERO, 40, None);
+        }
     }
 }
 
 /// Takes the open menu of the player `id` when it is dead: a plugin that reads its cursor or the
-/// menu's own slots now would copy what drops as the menu closes. A menu of another world stays.
+/// menu's own slots now would copy what drops as the menu closes.
 fn menu_of_dead(entities: &mut Entities, id: EntityId) -> Option<DeadMenu> {
     let (player, pos) = entities.store.get(id).map(|e| (e.uuid(), e.pos()))?;
     let data = entities.player_mut(id)?;
     if !data.survival.is_dead_or_dying() {
         return None;
     }
-    let menu = (data.inventory.container).take_if(|m| m.remote.is_none())?;
+    let menu = data.inventory.container.take()?;
     Some(DeadMenu { player, pos, menu })
-}
-
-/// Gives the dead player its menu back, which closes with the rest of the death. Where the player
-/// left the level or has another menu since then, it closes here and what it held drops where the
-/// player died.
-fn give_menu_back(level: &mut Level, dead: DeadMenu) {
-    let DeadMenu { player, pos, menu } = dead;
-    let id = level.entities.player_by_uuid(player);
-    if let Some(data) = id.and_then(|id| level.entities.player_mut(id))
-        && data.inventory.container.is_none()
-    {
-        data.inventory.container = Some(menu);
-        return;
-    }
-    for drop in soulshale_game::menu::close_orphan(level, *menu) {
-        soulshale_game::block::spawn_item(level, pos, drop.stack, Vec3::ZERO, 40, None);
-    }
 }
