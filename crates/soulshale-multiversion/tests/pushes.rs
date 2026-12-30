@@ -192,31 +192,17 @@ fn pushes_of_the_own_player_arrive_at_once() {
     }
 }
 
-/// A steered boat is pushed where the client can add to its motion, everything else never.
+/// No packet of these versions adds to the motion of a vehicle: a rowed boat stood still when each
+/// push came as a relative teleport.
 #[test]
-fn pushes_of_a_boat() {
+fn pushes_of_vehicles_are_left_out() {
     for dir in VERSIONS {
         println!("{dir}");
         let mut client = Client::join(dir);
         client.spawn(8, "oak_boat");
-        client.spawn(9, "bamboo_chest_raft");
-        client.spawn(10, "horse");
-        assert_eq!(client.push(10), None);
-        assert_eq!(client.push(11), None);
-        for entity in [8, 9] {
-            let sent = client.push(entity);
-            assert_eq!(sent.is_some(), client.protocol >= 771);
-            let Some(sent) = sent else { continue };
-            let mut r = Reader::new(&sent);
-            let id = index(
-                &client.old_packets["play"]["clientbound"],
-                "teleport_entity",
-            );
-            assert_eq!(r.varint().unwrap(), id);
-            assert_eq!(r.varint().unwrap(), entity);
-            assert_eq!(r.take(24).unwrap(), [0; 24]);
-            assert_push([(); 3].map(|()| r.f64().unwrap()));
-            assert_eq!(r.rest(), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0]);
+        client.spawn(9, "horse");
+        for entity in [8, 9, 10] {
+            assert_eq!(client.push(entity), None);
         }
     }
 }

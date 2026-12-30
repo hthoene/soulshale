@@ -114,11 +114,10 @@ Each builder gives an `OutPacket`: `send(player)`, `encode()` for a listener's `
 vehicle it steers. It fits small pushes every tick, like a water current. Clients older than 26.4
 do not have the packet; the server translates it for them:
 
-| Who is pushed | 26.4 | 1.21.6 to 26.3 | 1.20 to 1.21.5 |
-|---|---|---|---|
-| The player | yes | yes | yes |
-| A boat or raft the player steers | yes | yes | no |
-| A horse or another mount the player steers | yes | no | no |
+| Who is pushed | 26.4 | Older |
+|---|---|---|
+| The player | yes | yes |
+| A boat, a horse or another vehicle the player steers | yes | no |
 
 Where it says no, nothing is sent. `set_entity_motion` reaches those clients, but it replaces the
 speed instead of adding to it.

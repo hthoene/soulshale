@@ -272,7 +272,7 @@ The complete list follows.
   WebAssembly plugins now get `InvalidArgument`, and the old value stays. Store long texts as bytes.
   Java plugins see no change.
 - **Pushes by plugins reach players on versions before 26.4 at once.** Before, they felt them only at the
-  next explosion. Boats they steer are pushed from 1.21.6 on. More in
+  next explosion. A push of a boat or mount they steer still needs 26.4. More in
   [Pushing a player](docs/plugins-packets.md#pushing-a-player).
 - **Sidebars of plugins update in one step.** Setting a row sends one packet with its value, text and
   number format, and none when nothing changed. New rows no longer show an internal name for a moment,
