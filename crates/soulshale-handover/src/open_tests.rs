@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Log, spawn};
-use crate::{Refused, Slot, Wait, end_leases, owner_wait};
+use crate::{Refused, Slot, Wait, as_steady, end_leases, owner_wait};
 
 /// Waits as plugin code does (a Java plugin's `awaitTermination`): without serving anything,
 /// at most `limit`; whether `done` came.
@@ -38,6 +38,81 @@ fn a_caller_takes_an_open_world_while_its_holder_blocks_in_plugin_code() {
     assert!(waited, "the caller did not take the open world");
     assert_eq!(caller.join().expect("caller"), Ok(()));
     assert_eq!(world, ["holder", "caller"]);
+}
+
+/// The same for a steady caller, which waits for a lend first: only once for all its calls, as the
+/// plugin code that waits for it goes on only after the last.
+#[test]
+fn a_steady_caller_takes_an_open_world_while_its_holder_waits_for_it() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let done = Arc::new(AtomicBool::new(false));
+    let caller = {
+        let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
+        spawn(move || {
+            let start = soulshale_platform::time::now();
+            let calls = as_steady(|| {
+                (0..100).all(|_| {
+                    slot.call(false, |w, _| w.len()).is_ok()
+                        && slot.call(true, |w, _| w.push("caller")).is_ok()
+                })
+            });
+            done.store(true, Ordering::Release);
+            (calls, start.elapsed())
+        })
+    };
+    let mut world = Vec::new();
+    let waited = slot.open(&mut world, true, || {
+        crate::away(|| plugin_wait(&done, std::time::Duration::from_secs(20)))
+    });
+    assert!(waited, "the caller did not take the open world");
+    let (calls, took) = caller.join().expect("caller");
+    assert!(calls && world.len() == 100);
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}
+
+/// What a steady caller read stays so until it writes, also when the holder runs short plugin code
+/// again and again: a world open for one call would change in between.
+#[test]
+#[cfg_attr(miri, ignore = "depends on times")]
+fn a_steady_caller_leaves_worlds_open_for_a_moment() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let caller = {
+        let slot = Arc::clone(&slot);
+        spawn(move || {
+            let (mut kept, mut changed) = (0, 0);
+            for _ in 0..200 {
+                as_steady(|| {
+                    let read = slot.call(false, |w, _| w.len()).expect("lent");
+                    let start = soulshale_platform::time::now();
+                    while start.elapsed() < std::time::Duration::from_micros(40) {}
+                    let now = slot.call(true, |w, _| w.len()).expect("lent");
+                    // Not when the system put a thread aside meanwhile.
+                    if start.elapsed() < crate::lend::STEADY_LEASE {
+                        kept += 1;
+                        changed += usize::from(read != now);
+                    }
+                });
+            }
+            (kept, changed)
+        })
+    };
+    let mut world = Vec::new();
+    while !caller.is_finished() {
+        slot.open(&mut world, true, || {
+            crate::away(|| {
+                let start = std::time::Instant::now();
+                while start.elapsed() < std::time::Duration::from_micros(20) {}
+            });
+        });
+        world.push("a step");
+        slot.serve(&mut world, true);
+        world.push("a step");
+    }
+    let (kept, changed) = caller.join().expect("caller");
+    assert!(
+        kept > 0 && changed == 0,
+        "{changed} of {kept} changed in between"
+    );
 }
 
 /// A caller that needs all worlds of a holder at once gets them, and the holder's next host call

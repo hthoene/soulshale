@@ -190,6 +190,35 @@ fn a_steady_caller_takes_a_view_when_there_is_no_more() {
     assert_eq!(caller.join().expect("caller"), Ok(false));
 }
 
+/// A long phase costs a steady caller only the call that met it: the next one asks for the whole
+/// world again.
+#[test]
+fn a_steady_caller_asks_for_the_whole_world_again_after_a_view() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let viewed = Arc::new(AtomicBool::new(false));
+    let caller = {
+        let (slot, viewed) = (Arc::clone(&slot), Arc::clone(&viewed));
+        spawn(move || {
+            as_steady(|| {
+                let read = slot.call(false, |_, whole| whole);
+                viewed.store(true, Ordering::Release);
+                [read, slot.call(false, |_, whole| whole)]
+            })
+        })
+    };
+    let mut world = Vec::new();
+    while !viewed.load(Ordering::Acquire) {
+        slot.serve(&mut world, false);
+        std::thread::yield_now();
+    }
+    while !caller.is_finished() {
+        slot.serve(&mut world, true);
+        slot.serve(&mut world, false);
+    }
+    let whole = caller.join().expect("caller");
+    assert_eq!(whole, [Ok(false), Ok(true)]);
+}
+
 #[test]
 fn an_idle_lease_ends_without_the_caller() {
     let slot = Arc::new(Slot::<Log>::new("a"));

@@ -312,7 +312,9 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    (at most 5 seconds, with the worlds lent, `beside.rs` of the plugin host; the stop also runs the
    tasks between ticks meanwhile, which a handler may wait for). What a handler reads of a world stays
    true while its calls follow each other: it is a steady caller of the hand-over (`as_steady`, which
-   keeps a lent world through pauses of up to 0.2 ms).
+   waits for the whole world also for a read and keeps it through pauses of up to 0.2 ms, 10 ms in
+   all). Where plugin code keeps the world from it for 50 ms, or anything for a second, it takes the
+   world for single calls until it is lent the whole one again.
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket

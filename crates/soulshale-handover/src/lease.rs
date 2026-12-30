@@ -4,9 +4,10 @@
 //! ticks or with the worlds lent, what such a handler read stayed true until it wrote. Here the
 //! world could tick in between, and a slot that was read, changed and set again would double or
 //! lose an item. So a steady caller asks for the whole world also for a read (a view would have to
-//! go back before the write), and keeps it while it goes on calling: others who wait do not end its
-//! lease, a pause of [`STEADY_LEASE`] or [`STEADY_TURN`] does. A handler that waits for something
-//! else holds the world up no longer than that pause.
+//! go back before the write, and an open world goes back after each call), and keeps it while it
+//! goes on calling: others who wait do not end its lease, a pause of [`STEADY_LEASE`] or
+//! [`STEADY_TURN`] does. A handler that waits for something else holds the world up no longer than
+//! that pause.
 
 use super::{
     Duration, Frame, IDLE, IN_CALL, Ordering, REVOKED, Request, Served, lease_state, lease_word,
@@ -23,10 +24,15 @@ pub(crate) const STEADY_LEASE: Duration = Duration::from_micros(200);
 /// inventory slot by slot takes.
 const STEADY_TURN: Duration = Duration::from_millis(10);
 
-/// How long a steady caller waits for the whole world where a view would do: a tick, as a long
-/// phase of one has no point where the world is whole. The one who has the world may run code that
-/// waits for the caller, which nobody sees, so after that a view must do.
+/// How long the same plugin code may keep the world from a steady caller that waits for the whole
+/// one: it may wait for the caller, which nobody sees. After that the caller takes a view, or the
+/// world for one call where the plugin code has it open.
 pub(super) const WHOLE_FIRST: Duration = Duration::from_millis(50);
+
+/// The same for whatever else keeps the world: longer than any phase of a tick, where the world is
+/// not whole.
+pub(super) const WHOLE_AT_MOST: Duration =
+    Duration::from_millis(if cfg!(test) { 200 } else { 1000 });
 
 /// Whether a thread is a steady caller.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,7 +41,8 @@ pub(super) enum Steady {
     No,
     /// It asks for the whole world.
     Whole,
-    /// It did not get that once: it takes what does for each call.
+    /// It did not get that in time: it takes what does for each call, until the world is lent to
+    /// it again.
     Any,
 }
 
@@ -47,6 +54,16 @@ impl Steady {
 
     pub(super) fn take_any() {
         local(|l| l.steady.set(Steady::Any));
+    }
+
+    /// The world was lent to this thread, so who has it does not wait for the thread: it may wait
+    /// for the whole one again.
+    pub(super) fn whole_again() {
+        local(|l| {
+            if l.steady.get() == Steady::Any {
+                l.steady.set(Steady::Whole);
+            }
+        });
     }
 }
 

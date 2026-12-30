@@ -60,15 +60,18 @@ impl Kept {
     /// Whether the same plugin code, in no host call meanwhile, keeps the world of `core` for
     /// longer than [`KEPT_AT_MOST`] now: it may wait for this thread, which nothing here shows.
     pub(super) fn too_long(&mut self, core: &Core) -> bool {
+        self.longer_than(KEPT_AT_MOST, core)
+    }
+
+    /// The same for `limit`.
+    pub(super) fn longer_than(&mut self, limit: Duration, core: &Core) -> bool {
         let Some((thread, code)) = keeper(core).as_ref().and_then(bell::plugin_code_behind) else {
             self.0 = None;
             return false;
         };
         let at = now();
         match self.0 {
-            Some((t, c, since)) if (t, c) == (thread, code) => {
-                at.duration_since(since) >= KEPT_AT_MOST
-            }
+            Some((t, c, since)) if (t, c) == (thread, code) => at.duration_since(since) >= limit,
             _ => {
                 self.0 = Some((thread, code, at));
                 false

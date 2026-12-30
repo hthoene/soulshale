@@ -158,7 +158,7 @@ use handler::Kept;
 #[cfg(all(test, not(loom)))]
 pub(crate) use lease::STEADY_LEASE;
 pub(crate) use lease::end_lends;
-use lease::{Steady, WHOLE_FIRST, take_back};
+use lease::{Steady, WHOLE_AT_MOST, WHOLE_FIRST, take_back};
 pub use lease::{as_steady, end_leases};
 pub(crate) use open::Gate;
 pub use open::{Back, away, back, nested, open_inside, opens_worlds, withdraw};
@@ -818,14 +818,21 @@ fn lend_to(frame: &Frame, request: &Arc<Request>) {
     // Publishes the address and the offer (module docs, point 2).
     request.phase.store(LENT, Ordering::Release);
     request.caller.ring();
-    let started = now();
+    let mut started = None;
     bell::wait_for(
         Wait::Lent,
         Some(Target::Lent(Arc::clone(request))),
         None,
         || {
             let word = request.lease.load(Ordering::Acquire);
-            let over = now().duration_since(started) >= request.turn();
+            // The turn of a steady caller starts with its first call: one that wakes up late would
+            // lose the world right after what it read.
+            let over = if request.steady && word == lease_word(0, IDLE) {
+                false
+            } else {
+                let at = now();
+                at.duration_since(*started.get_or_insert(at)) >= request.turn()
+            };
             match lease_state(word) {
                 DONE | REVOKED => return Check::Done(()),
                 IDLE => {}
@@ -1165,7 +1172,7 @@ impl<L: Lend> Slot<L> {
             return Ok(own.run::<L, R>(f));
         }
         if let Some(lease) = self.lease() {
-            if whole && !lease.lent_whole.load(Ordering::Relaxed) {
+            if (whole || Steady::whole_first()) && !lease.lent_whole.load(Ordering::Relaxed) {
                 lease.finish();
                 drop_lease(&lease);
             } else {
@@ -1179,9 +1186,11 @@ impl<L: Lend> Slot<L> {
         if local(|l| l.owned.borrow().iter().any(|c| Arc::ptr_eq(c, &self.core))) == Some(true) {
             return Err(Refused::Reentrant);
         }
-        // A view does for the call, but not for what a steady caller does next.
-        let mut asks = whole || Steady::whole_first();
-        if let Some(took) = self.take_open(asks, None) {
+        // A view, or an open world for this call alone, does for the call, but not for what a
+        // steady caller does next.
+        let mut patient = Steady::whole_first();
+        let mut asks = whole || patient;
+        if !patient && let Some(took) = self.take_open(asks, None) {
             return Ok(took.run::<L, R>(f));
         }
         if reclaim() {
@@ -1221,7 +1230,10 @@ impl<L: Lend> Slot<L> {
                     Check::Done(DECLINED_CYCLE)
                 }
                 // A world its holder opened while it runs plugin code: taken at once.
-                WAITING => match self.take_open(asks, Some(&request)) {
+                WAITING => match (!patient)
+                    .then(|| self.take_open(asks, Some(&request)))
+                    .flatten()
+                {
                     Some(t) => {
                         took = Some(t);
                         Check::Done(TOOK)
@@ -1233,8 +1245,9 @@ impl<L: Lend> Slot<L> {
                     {
                         Check::Done(KEPT)
                     }
-                    None if asks == whole => Check::Sleep(crate::REPORT_AFTER),
-                    None if now().duration_since(asked) >= WHOLE_FIRST
+                    None if !patient => Check::Sleep(crate::REPORT_AFTER),
+                    None if (kept.longer_than(WHOLE_FIRST, &self.core)
+                        || now().duration_since(asked) >= WHOLE_AT_MOST)
                         && self.core.take_back(&request) =>
                     {
                         Check::Done(KEPT)
@@ -1251,11 +1264,13 @@ impl<L: Lend> Slot<L> {
             }
             match phase {
                 LENT => {
+                    Steady::whole_again();
                     local(|l| l.leases.borrow_mut().push(Arc::clone(&request)));
                     return Ok(run::<L, R>(&request, f));
                 }
-                DECLINED | DECLINED_LOAD | DECLINED_CYCLE | KEPT if asks != whole => {
+                DECLINED | DECLINED_LOAD | DECLINED_CYCLE | KEPT if patient => {
                     Steady::take_any();
+                    patient = false;
                     asks = whole;
                 }
                 DECLINED => return Err(Refused::LockHolder),

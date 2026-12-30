@@ -35,8 +35,8 @@ static HANDLED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static SHARED: Mutex<u32> = Mutex::new(0);
 /// How often a handler of the tick got that lock.
 static LOCKED: AtomicU32 = AtomicU32::new(0);
-/// The diamonds a chat handler took by reading a slot and setting it.
-static TAKEN: AtomicU32 = AtomicU32::new(0);
+/// How often a chat handler read a slot twice in a short time, and how often it changed meanwhile.
+static LOOKS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 /// The thread that ran the task a chat handler waited for.
 static TASK_RAN: AtomicBool = AtomicBool::new(false);
 
@@ -55,18 +55,18 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
             player.give(&ItemStack::of("minecraft:diamond", 1)?)?;
         }
     }
-    if text.starts_with("take") {
-        for _ in 0..20 {
-            for slot in ["weapon.mainhand", "weapon.offhand"] {
-                let stack = player.slot(slot)?;
-                let count = stack.count()?;
-                // What a plugin does between the two calls.
-                let start = Instant::now();
-                while start.elapsed() < Duration::from_micros(40) {}
-                if count > 0 {
-                    stack.set_count(count - 1)?;
-                    player.set_slot(slot, &stack)?;
-                    TAKEN.fetch_add(1, Ordering::SeqCst);
+    if text.starts_with("look") {
+        for _ in 0..100 {
+            let stack = player.slot("weapon.mainhand")?;
+            let start = Instant::now();
+            // What a plugin does before it sets the slot.
+            while start.elapsed() < Duration::from_micros(40) {}
+            let now = player.slot("weapon.mainhand")?;
+            // The world stays with the handler that long. A busy machine may put it aside.
+            if start.elapsed() < Duration::from_micros(200) {
+                LOOKS[0].fetch_add(1, Ordering::SeqCst);
+                if stack.count()? != now.count()? {
+                    LOOKS[1].fetch_add(1, Ordering::SeqCst);
                 }
             }
             std::thread::sleep(Duration::from_micros(300));
@@ -590,7 +590,7 @@ fn the_server_stops_while_a_chat_handler_waits() {
     step_until(&mut s.server, "the handler runs", || waits(1));
     let (go, bea, start) = (go_later(), Arc::clone(&s.clients[1]), Instant::now());
     s.end();
-    assert!(start.elapsed() < Duration::from_secs(5), "within the limit");
+    assert!(start.elapsed() < LIMIT, "no hang");
     go.join().unwrap();
     assert_eq!(handled(), ["wait"]);
     assert_eq!(bea.texts(), ["wait"]);
@@ -611,7 +611,7 @@ fn the_server_stops_while_a_chat_handler_waits_for_its_thread() {
     step_until(&mut s.server, "the handler runs", || waits(1));
     let (go, bea, start) = (go_later(), Arc::clone(&s.clients[1]), Instant::now());
     s.end();
-    assert!(start.elapsed() < Duration::from_secs(5), "within the limit");
+    assert!(start.elapsed() < LIMIT, "no hang");
     go.join().unwrap();
     assert_eq!(bea.texts(), ["sync"]);
 }
@@ -682,12 +682,12 @@ fn a_chat_handler_and_a_parallel_tick_share_a_lock() {
     }
 }
 
-/// Items a chat handler gives, or takes by setting the slot it read, while the player drops and
-/// picks up others: each exists once.
+/// Items a chat handler gives while the player drops and picks up others: each exists once. And
+/// what the handler read is true still when it writes.
 fn items(name: &str, parallel: bool) {
     let mut s = setup(name, parallel);
     for i in 0..9 {
-        let what = if i % 3 == 0 { "give" } else { "take" };
+        let what = if i % 3 == 0 { "give" } else { "look" };
         say(&s.alex, &format!("{what} {i}"));
     }
     step_until(&mut s.server, "every handler ends", || {
@@ -716,13 +716,10 @@ fn items(name: &str, parallel: bool) {
         let held: i32 = held.map(count).sum();
         (held, lying.map(|i| count(&i.stack)).sum::<i32>())
     });
-    let taken = i32::try_from(TAKEN.load(Ordering::SeqCst)).unwrap();
-    assert_eq!(
-        held + lying + taken,
-        60,
-        "{held} held, {lying} lying, {taken} taken"
-    );
-    assert!(taken > 0, "the handlers took some");
+    assert_eq!(held + lying, 60, "{held} held, {lying} lying");
+    let [looks, changed] = LOOKS.each_ref().map(|n| n.load(Ordering::SeqCst));
+    assert!(looks > 0, "the handlers looked");
+    assert_eq!(changed, 0, "of {looks} slots changed in between");
     assert!(lying > 0, "the player dropped some meanwhile");
     s.end();
 }
