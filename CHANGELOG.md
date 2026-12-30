@@ -112,6 +112,11 @@ The complete list follows.
   not know the free space there.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
+- **Mobs that died just before a crash stay dead.** Before, a mob that died in the last second before
+  a save could be alive again after a crash. In rare cases its drops were there too, for example those of
+  a mob that sat in a boat on a chunk border.
+- **Who rides a dying mob is saved, too.** Before, a stop or crash within the second in which the mob
+  died could remove its riders.
 - **The server also starts after a crash when a player's file became unreadable just while it was being
   saved.** The player has the last saved state, and the unreadable file is kept.
 - **Backups and copies of a running world keep very large containers and items whole.** These have files

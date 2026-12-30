@@ -87,6 +87,61 @@ fn cut_takes_item_membership_and_riding_changes_only() {
     );
 }
 
+/// A dying mob is not saved: the cut after its death takes it out of its chunk's record, else a
+/// crash brings it back next to its drops. One that lives on goes back in.
+#[test]
+fn a_mobs_death_goes_into_the_cut() {
+    let mut level = flat_level();
+    let chunk = ChunkPos::new(0, 0);
+    let golem = spawn(
+        &mut level,
+        "{id:\"minecraft:iron_golem\",Pos:[4.5d,-60.0d,4.5d],UUID:[I;1,2,3,4]}",
+    );
+    level.save_cut(&inline_fork);
+    assert_eq!(level.chunks.stored_entities(chunk).len(), 1);
+    assert_eq!(marked(&level), []);
+
+    let health = level.entities.mob(golem).expect("golem").health;
+    level.entities.mob_mut(golem).expect("golem").health = 0.0;
+    assert_eq!(marked(&level), [chunk]);
+    level.save_cut(&inline_fork);
+    assert_eq!(level.chunks.stored_entities(chunk).len(), 0);
+    assert_eq!(marked(&level), [], "written once");
+
+    level.entities.mob_mut(golem).expect("golem").health = health;
+    level.save_cut(&inline_fork);
+    assert_eq!(level.chunks.stored_entities(chunk).len(), 1);
+}
+
+/// Who rides a dying mob lives on: it is saved without it, below a living vehicle too.
+#[test]
+fn riders_of_a_dying_mob_stay_saved() {
+    let mut level = flat_level();
+    let chunk = ChunkPos::new(0, 0);
+    let boat = spawn(
+        &mut level,
+        "{id:\"minecraft:oak_boat\",Pos:[4.5d,-60.0d,4.5d],UUID:[I;1,2,3,4]}",
+    );
+    let horse = spawn(
+        &mut level,
+        "{id:\"minecraft:skeleton_horse\",Pos:[4.5d,-60.0d,4.5d],UUID:[I;1,2,3,5],\
+         Passengers:[{id:\"minecraft:pig\",Pos:[4.5d,-59.0d,4.5d],UUID:[I;1,2,3,6]}]}",
+    );
+    level.entities.mob_mut(horse).expect("horse").health = 0.0;
+    let uuids = |level: &Level| {
+        let stored = level.chunks.stored_entities(chunk);
+        let mut lines = super::cut::project_records(stored.iter().map(|b| &b[..]));
+        lines.retain(|l| l.contains(".UUID "));
+        lines.len()
+    };
+    level.save_cut(&inline_fork);
+    assert_eq!(uuids(&level), 2, "boat and pig");
+    level.entities.add_passenger(horse, boat, false);
+    level.save_cut(&inline_fork);
+    assert_eq!(uuids(&level), 2, "the pig in the boat's record");
+    assert_eq!(level.chunks.stored_entities(chunk).len(), 1);
+}
+
 /// The record round writes what the cut left out; a despawned entity's marks go.
 #[test]
 fn record_round_writes_the_rest() {
