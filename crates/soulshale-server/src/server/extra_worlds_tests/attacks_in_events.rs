@@ -12,7 +12,7 @@ use soulshale_abi::inventories::{Holder, holder};
 use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
 use soulshale_data::item::ids::{
     ARROW, BOW, CARROT_ON_A_STICK, DIAMOND, DIAMOND_BOOTS, DIAMOND_CHESTPLATE, DIAMOND_HELMET,
-    DIAMOND_LEGGINGS, DIAMOND_SWORD, FISHING_ROD, TOTEM_OF_UNDYING, TRIDENT,
+    DIAMOND_LEGGINGS, DIAMOND_SWORD, EMERALD, FISHING_ROD, TOTEM_OF_UNDYING, TRIDENT,
 };
 use soulshale_game::hooks::{DamageReductions, DamageWorld, DamagedBy};
 use soulshale_game::item::ItemStack as Item;
@@ -61,6 +61,12 @@ static ASKS_DEATHS: AtomicBool = AtomicBool::new(false);
 /// Whose next death is cancelled.
 static REVIVED: Mutex<Option<Uuid>> = Mutex::new(None);
 
+/// Whose next death a plugin changes the drops of.
+static REDROPPED: Mutex<Option<Uuid>> = Mutex::new(None);
+
+/// How many items broke.
+static BROKE: AtomicU32 = AtomicU32::new(0);
+
 /// What a handler found otherwise than on Paper.
 static FOUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -91,6 +97,10 @@ impl ConcurrentPlugin for Killer {
             .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
         load.on::<event::ItemDamage>()
             .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
+        load.on::<event::ItemBreak>().handle(|_, _, _| {
+            BROKE.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        })?;
         load.on::<event::EntityPickupItem>()
             .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
         load.on::<event::EntityPotionEffect>()
@@ -108,6 +118,13 @@ impl ConcurrentPlugin for Killer {
                         .is_some()
                     {
                         event.cancel();
+                    }
+                    let changes = (REDROPPED.lock().unwrap()).take_if(|p| *p == player);
+                    if changes.is_some() {
+                        let extra = ItemStack::of("minecraft:emerald", 1)?;
+                        let mut drops: Vec<_> = event.drops().iter().map(|d| d.handle()).collect();
+                        drops.push(extra.handle());
+                        event.set_drops(&drops);
                     }
                     Ok(())
                 })?;
@@ -852,6 +869,9 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     }
     wrong.extend(count_tools(server, case));
     wrong.extend(new_stack_wore(server, case, ids[0]));
+    if name.contains("Redropped") && count(server, EMERALD.0) != 1 {
+        wrong.push(format!("{name}: the changed drops do not lie there"));
+    }
     if count(server, TOTEM_OF_UNDYING.0) != 0 {
         wrong.push(format!("{name}: the used totem is still there"));
     }

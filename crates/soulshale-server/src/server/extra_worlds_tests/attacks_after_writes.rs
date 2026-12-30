@@ -31,6 +31,8 @@ enum Fate {
     Cleared,
     /// It dies and keeps its inventory.
     Keeps,
+    /// It dies of a hit, and a plugin adds an emerald to its drops.
+    Redropped,
     /// It dies of a hit, but a plugin cancels the death.
     Revived,
     /// It would die by `setHealth(0)`, but a plugin cancels the death.
@@ -101,6 +103,7 @@ fn write_then_hit(
         Fate::Armour => return hit_and_see(ctx, who),
         _ => {
             *REVIVED.lock().unwrap() = (fate == Fate::Revived).then_some(who);
+            *REDROPPED.lock().unwrap() = (fate == Fate::Redropped).then_some(who);
             *SPARED.lock().unwrap() = (fate == Fate::Spared).then_some(who);
             player.damage(1000.0, &Damage::generic())?;
         }
@@ -112,6 +115,7 @@ fn write_then_hit(
             }
             copy_all_ways(ctx, world, who)
         }
+        Fate::Redropped => die_and_copy_all(ctx, world, who),
         Fate::Cleared => {
             let nothing = [soulshale_abi::item_stack::EMPTY; 41];
             raw::inventories::set_slots(ctx, &slots_of(who), 0, &nothing)
@@ -135,11 +139,12 @@ fn hits_after_writes(test: &str, hows: &[How]) {
         Write::WithCursor,
         Write::Moved,
     ];
-    const FATES: [Fate; 8] = [
+    const FATES: [Fate; 9] = [
         Fate::Hit,
         Fate::Killed,
         Fate::Cleared,
         Fate::Keeps,
+        Fate::Redropped,
         Fate::Revived,
         Fate::RevivedAtZero,
         Fate::Armour,
@@ -163,7 +168,10 @@ fn hits_after_writes(test: &str, hows: &[How]) {
                 } else {
                     ""
                 };
-                let dead = matches!(fate, Fate::Hit | Fate::Killed | Fate::Cleared | Fate::Keeps);
+                let dead = matches!(
+                    fate,
+                    Fate::Hit | Fate::Killed | Fate::Cleared | Fate::Keeps | Fate::Redropped
+                );
                 let case = Case {
                     name: format!("{keeps}{load} {WRITTEN} {how:?} {write:?} {fate:?}{armour}")
                         .leak(),
@@ -179,6 +187,47 @@ fn hits_after_writes(test: &str, hows: &[How]) {
                 wrong.extend(run(&mut server, round, &case));
                 round += 1;
             }
+        }
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The sword of the first player breaks at its next use.
+fn worn_out(level: &mut Level, [player, _]: [EntityId; 2]) {
+    let inventory = &mut level.entities.player_mut(player).unwrap().inventory;
+    let sword = &mut inventory.items[0];
+    let most = soulshale_game::item::max_damage(sword);
+    soulshale_game::item::set_damage(sword, most - 1);
+}
+
+/// A plugin puts another stack into the slot of an item that breaks and hurts its player: the item
+/// breaks all the same, in no slot, and the new one stays.
+#[test]
+fn an_item_replaced_as_it_breaks_is_told() {
+    if !own_process::is_own(module_path!(), "an_item_replaced_as_it_breaks_is_told") {
+        return;
+    }
+    let (dir, mut server) = start_server("replaced-as-it-breaks");
+    let mut wrong = Vec::new();
+    for (round, how) in (0..).zip([How::Wear, How::Dig]) {
+        let case = Case {
+            name: "a replaced item breaks",
+            how,
+            setup: worn_out,
+            handler: |ctx, _, [who, _]| {
+                write(ctx, who, Write::Contents)?;
+                ctx.entity(who).damage(1.0, &Damage::generic())?;
+                see(ctx, who, false)
+            },
+            dead: [false, false],
+        };
+        BROKE.store(0, Ordering::Relaxed);
+        wrong.extend(run(&mut server, round, &case));
+        let broke = BROKE.load(Ordering::Relaxed);
+        if broke != 1 {
+            wrong.push(format!("{how:?}: {broke} items broke"));
         }
     }
     server.shutdown();
