@@ -51,10 +51,7 @@ pub(super) fn check_extra(t: &mut Tick<'_, '_>, b: &mut Behavior) -> bool {
             };
             // `CamelPanic`: not while a mob rides a camel husk (`isMobControlled`).
             let mob_controlled = t.mob_ref().kind == Kind::CamelHusk
-                && t.ents
-                    .passengers_of(t.id)
-                    .first()
-                    .is_some_and(|&p| t.ents.mob(p).is_some());
+                && crate::mob::first_mob_passenger(t.ents, t.id).is_some();
             (hurt || brain_ref(t).has(M::IsPanicking)) && !mob_controlled
         }
         Behavior::AnimalMakeLove { partner, .. } => {

@@ -1,0 +1,181 @@
+{
+ "description": "RandomStandGoal: a penned horse rears by itself. Its sound has a fixed pitch (playSound(sound)), so the goal draws no voice pitch from the horse's random. A saddled horse with a rider is not immobile (AbstractHorse.isImmobile) and rolls for it too. An armor stand is no mob that steers: the untamed horse below one runs around and throws it off.",
+ "tier": "fast",
+ "time": 6000,
+ "rules": {
+  "spawn_monsters": "false"
+ },
+ "region": [
+  [
+   0,
+   -61,
+   0
+  ],
+  [
+   9,
+   -57,
+   3
+  ]
+ ],
+ "ticks": 970,
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    0,
+    -60,
+    0
+   ],
+   "to": [
+    0,
+    -59,
+    3
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    3,
+    -60,
+    0
+   ],
+   "to": [
+    3,
+    -59,
+    3
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    0
+   ],
+   "to": [
+    6,
+    -59,
+    3
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    9,
+    -60,
+    0
+   ],
+   "to": [
+    9,
+    -59,
+    3
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    0,
+    -60,
+    0
+   ],
+   "to": [
+    9,
+    -59,
+    0
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    0,
+    -60,
+    3
+   ],
+   "to": [
+    9,
+    -59,
+    3
+   ],
+   "block": "minecraft:stone"
+  }
+ ],
+ "entities": [
+  {
+   "name": "horse0",
+   "type": "minecraft:horse",
+   "pos": [
+    2.0,
+    -60.0,
+    2.0
+   ],
+   "seed": 37
+  },
+  {
+   "name": "ridden",
+   "type": "minecraft:horse",
+   "pos": [
+    5.0,
+    -60.0,
+    2.0
+   ],
+   "seed": 1
+  },
+  {
+   "name": "untamed",
+   "type": "minecraft:horse",
+   "pos": [
+    8.0,
+    -60.0,
+    2.0
+   ],
+   "seed": 2
+  },
+  {
+   "name": "rider",
+   "type": "minecraft:armor_stand",
+   "pos": [
+    5.0,
+    -60.0,
+    2.0
+   ],
+   "seed": 99
+  },
+  {
+   "name": "stand",
+   "type": "minecraft:armor_stand",
+   "pos": [
+    8.0,
+    -60.0,
+    2.0
+   ],
+   "seed": 99
+  }
+ ],
+ "actions": [
+  {
+   "tick": 1,
+   "op": "command",
+   "command": "data merge entity @e[type=minecraft:horse,x=5.0,y=-60,z=2.0,distance=..0.5,limit=1] {Tame:1b}"
+  },
+  {
+   "tick": 1,
+   "op": "command",
+   "command": "item replace entity @e[type=minecraft:horse,x=5.0,y=-60,z=2.0,distance=..0.5,limit=1] saddle with minecraft:saddle"
+  },
+  {
+   "tick": 2,
+   "op": "command",
+   "command": "ride @e[type=minecraft:armor_stand,x=5.0,y=-60,z=2.0,distance=..0.5,limit=1] mount @e[type=minecraft:horse,x=5.0,y=-60,z=2.0,distance=..0.5,limit=1]"
+  },
+  {
+   "tick": 2,
+   "op": "command",
+   "command": "ride @e[type=minecraft:armor_stand,x=8.0,y=-60,z=2.0,distance=..0.5,limit=1] mount @e[type=minecraft:horse,x=8.0,y=-60,z=2.0,distance=..0.5,limit=1]"
+  }
+ ]
+}

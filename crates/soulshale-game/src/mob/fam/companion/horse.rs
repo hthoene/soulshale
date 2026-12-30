@@ -84,11 +84,7 @@ pub fn is_saddled(m: &MobData) -> bool {
 
 /// `isMobControlled` (a zombie horse with a mob rider): no player taming.
 fn mob_controlled(t: &Tick<'_, '_>) -> bool {
-    t.mob_ref().kind == Kind::ZombieHorse
-        && t.ents
-            .passengers_of(t.id)
-            .first()
-            .is_some_and(|&p| t.ents.mob(p).is_some())
+    t.mob_ref().kind == Kind::ZombieHorse && crate::mob::first_mob_passenger(t.ents, t.id).is_some()
 }
 
 fn set_flag(m: &mut MobData, bit: u8, on: bool) {
@@ -1196,14 +1192,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             *next_stand += 1;
             if *next_stand > 0 && t.mob().random.next_int_bounded(1000) < *next_stand {
                 *next_stand = -400;
-                let immobile = {
-                    let m = t.mob_ref();
-                    m.is_dead_or_dying()
-                        || has_flag(m, EATING)
-                        || has_flag(m, STANDING)
-                        || (super::is_vehicle(t) && is_saddled(m))
-                };
-                !immobile && t.mob().random.next_int_bounded(10) == 0
+                !is_immobile(t.mob_ref()) && t.mob().random.next_int_bounded(10) == 0
             } else {
                 false
             }
@@ -1255,9 +1244,9 @@ pub fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
         Goal::RandomStand { .. } => {
             stand_if_possible(t.mob());
             t.core_mut().mark_data_dirty();
+            // `playStandSound`: `playSound(sound)`, which draws no voice pitch.
             if let Some(s) = ambient_sound(t.mob_ref()) {
-                let id = t.id;
-                crate::mob::combat::mob_sound(t.ents, t.env, id, s);
+                crate::mob::kinds::play_sound(t, s, 1.0, 1.0);
             }
         }
         Goal::SkeletonTrap => {}

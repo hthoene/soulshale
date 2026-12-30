@@ -514,7 +514,14 @@ fn on_relation(relation: Relation, source: &CommandSource, env: &Env<'_>) -> Vec
             ents.passengers_of(own)
                 .first()
                 .copied()
-                .filter(|&p| soulshale_game::riding::controls(ents, p, own))
+                .filter(|&p| {
+                    soulshale_game::riding::controls(ents, p, own)
+                        || soulshale_game::mob::controlling_mob_passenger(
+                            level.game_data(),
+                            ents,
+                            own,
+                        ) == Some(p)
+                })
                 .into_iter()
                 .collect()
         }
