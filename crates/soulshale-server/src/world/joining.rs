@@ -392,6 +392,7 @@ impl ServerWorld {
         let weather = self.survival.join_weather();
         let (uuid, name) = (arrival.uuid, arrival.profile.name.clone());
         let back = arrival.resumed().is_some();
+        let old_name = crate::players::old_name(global, &arrival);
         let vehicle = arrival
             .saved
             .as_ref()
@@ -431,6 +432,7 @@ impl ServerWorld {
             frame,
             self.id,
             arrival,
+            old_name.as_deref(),
             fresh,
             &weather,
             &state,
@@ -454,11 +456,15 @@ impl ServerWorld {
         if plugins.wants(soulshale_abi::events::event::PLAYER_JOIN) {
             if self.players.in_joint() {
                 // The join event gets every world: the server runs it next.
-                self.players
-                    .queue_joint(crate::players::JointInput::Join { uuid, name, back });
+                self.players.queue_joint(crate::players::JointInput::Join {
+                    uuid,
+                    name,
+                    old_name,
+                    back,
+                });
                 return;
             }
-            let message = crate::players::joined_message(global, &name, uuid);
+            let message = crate::players::joined_message(global, &name, uuid, old_name.as_deref());
             let message = crate::plugins::player_message(&**frame, message, |json| {
                 plugins.player_join(
                     soulshale_plugin_host::EventWorlds::Own(Some(
@@ -470,10 +476,7 @@ impl ServerWorld {
                 )
             });
             if let Some(message) = message.filter(|_| !back) {
-                global
-                    .roster
-                    .players
-                    .broadcast_join(crate::player_list::Uuid(uuid), message);
+                crate::players::announce_join(global, uuid, message);
             }
             crate::players::send_player_list(global, frame, uuid);
         }

@@ -150,19 +150,17 @@ fn random(
             };
             let value = offset.wrapping_add(min);
             if op == RandomOp::Roll {
-                global.roster.players.broadcast_system(
-                    tr(
-                        "commands.random.roll",
-                        vec![
-                            Arg::from(source.display_name(global)),
-                            Arg::Int(value),
-                            Arg::Int(min),
-                            Arg::Int(max),
-                        ],
-                    ),
-                    false,
-                    None,
+                let message = tr(
+                    "commands.random.roll",
+                    vec![
+                        Arg::from(source.display_name(global)),
+                        Arg::Int(value),
+                        Arg::Int(min),
+                        Arg::Int(max),
+                    ],
                 );
+                log::info!("System chat: {}", source.frame.console_text(&message));
+                global.roster.players.broadcast_system(message, false, None);
             } else {
                 source.send_success(
                     global,

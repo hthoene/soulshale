@@ -43,6 +43,7 @@ impl WorldPlayers {
         frame: &std::sync::Arc<crate::frame::Frame>,
         world: crate::world::WorldId,
         arrival: Arrival,
+        old_name: Option<&str>,
         fresh_spawn: Option<Vec3>,
         weather: &[soulshale_protocol::packets::play::clientbound::GameEvent],
         state: &player::LevelPackets,
@@ -193,6 +194,7 @@ impl WorldPlayers {
             network_id,
             sink: &sink,
             resumed,
+            old_name,
             pos,
             rot,
             transferred: arrival.transferred,
@@ -304,10 +306,8 @@ impl WorldPlayers {
                 .plugins
                 .wants(soulshale_abi::events::event::PLAYER_JOIN)
         {
-            global.roster.players.broadcast_join(
-                Uuid(info.uuid),
-                super::joined_message(global, info.name, info.uuid),
-            );
+            let message = super::joined_message(global, info.name, info.uuid, info.old_name);
+            super::announce_join(global, info.uuid, message);
         }
         let connection = &mut player.connection;
         connection
@@ -1115,6 +1115,7 @@ struct JoinInfo<'a> {
     network_id: i32,
     sink: &'a Arc<dyn PacketSink>,
     resumed: Option<std::time::Duration>,
+    old_name: Option<&'a str>,
     pos: Vec3,
     rot: (f32, f32),
     transferred: bool,

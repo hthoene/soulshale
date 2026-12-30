@@ -21,6 +21,8 @@ pub(crate) enum JointInput {
     Join {
         uuid: u128,
         name: String,
+        /// Its [`old_name`](super::old_name).
+        old_name: Option<String>,
         /// It came back from configuration (no join message).
         back: bool,
     },
