@@ -14,6 +14,9 @@ use super::*;
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// How often the server asked the gate.
 static ASKED: AtomicU32 = AtomicU32::new(0);
+/// The join handler works longer than the joins of a tick may take.
+static SLOW: AtomicBool = AtomicBool::new(false);
+static JOINED: Mutex<Vec<u128>> = Mutex::new(Vec::new());
 static LOG: Mutex<Vec<&str>> = Mutex::new(Vec::new());
 
 extern "C" fn ready(_: *mut std::ffi::c_void) -> Bool {
@@ -26,8 +29,12 @@ struct Layer;
 
 impl Plugin for Layer {
     fn load(load: &mut Load<Self>) -> Result<Self> {
-        load.on::<event::PlayerJoin>().handle(|_, _, _| {
+        load.on::<event::PlayerJoin>().handle(|_, _, e| {
             LOG.lock().unwrap().push("join");
+            JOINED.lock().unwrap().push(e.player().to_u128());
+            if SLOW.load(Ordering::Relaxed) {
+                soulshale_platform::thread::sleep(std::time::Duration::from_millis(30));
+            }
             Ok(())
         })?;
         load.on::<event::PlayerLeave>().handle(|_, _, _| {
@@ -63,6 +70,13 @@ impl Plugin for Layer {
 
 extern "C" fn entry() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Layer>>()
+}
+
+/// A player joins while the plugin is busy.
+fn joins_with(server: &mut Server, player: u128) -> InboundSender {
+    BUSY.store(true, Ordering::Relaxed);
+    let line = Some(Arc::new(Line::default()) as Arc<dyn soulshale_game::player::PacketSink>);
+    server.join_saved(&format!("Waiter{player}"), player, line, 2, None, None)
 }
 
 /// A player joins while the plugin is busy, up to the first "no" and some ticks more.
@@ -181,6 +195,45 @@ fn a_join_waits_for_a_busy_plugin_and_the_world_does_not() {
         dir.join(name).exists()
     };
     assert!(saved(4) && !saved(5));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Many players come at once to a plugin with a slow join handler: one after the other, in the order
+/// they came, and one who leaves before its turn was never there.
+#[test]
+fn slow_joins_share_the_ticks_in_their_order() {
+    if !own_process::is_own(module_path!(), "slow_joins_share_the_ticks_in_their_order") {
+        return;
+    }
+    let (dir, mut server) = start_layer("slow-joins");
+    let joined = || JOINED.lock().unwrap().clone();
+    let mut all: Vec<_> = (1..=5)
+        .map(|player| joins_with(&mut server, player))
+        .collect();
+    let deadline = Instant::now() + WAIT;
+    while ASKED.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
+        server.step_once();
+    }
+    steps(&mut server, 2);
+    assert_eq!(joined(), [0; 0]);
+    SLOW.store(true, Ordering::Relaxed);
+    BUSY.store(false, Ordering::Relaxed);
+    steps(&mut server, 1);
+    assert_eq!(joined(), [1]);
+    steps(&mut server, 1);
+    assert_eq!(joined(), [1, 2]);
+    drop(all.remove(2));
+    steps(&mut server, 1);
+    assert_eq!(joined(), [1, 2, 4]);
+    // Fast ones share a tick.
+    SLOW.store(false, Ordering::Relaxed);
+    all.push(joins_with(&mut server, 6));
+    BUSY.store(false, Ordering::Relaxed);
+    steps(&mut server, 4);
+    assert_eq!(joined(), [1, 2, 4, 5, 6]);
+    assert_eq!(events(), ["join"; 5]);
+    assert_eq!(server.global.roster.players.taken(), 5);
+    server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
 

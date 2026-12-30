@@ -1267,7 +1267,7 @@ impl Server {
             test_bots: Vec::new(),
             plugin_reload: None,
             dupe_waiting: Vec::new(),
-            joins_this_tick: 0,
+            joins_this_tick: crate::join_time::TickJoins::default(),
             pre_logins: None,
             layout: parts.layout,
             player_store: parts.player_store,

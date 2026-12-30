@@ -116,6 +116,11 @@ version shows its section.
   the longest pause at the first bot in new terrain fell from about 0.75 to 0.25 seconds.
 - **Chat plugins no longer hold up the game.** When a chat plugin waits, for example for a database or a
   web request, only the messages of that player wait. Before, every world stood still meanwhile.
+- **Many players who join at once with plugins hold up the game less.** The server now spreads the work
+  plugins do for joining players over several ticks, by the time it takes. This helps most right after the
+  start, when that work is slowest. In our test with 100 players and 11 Java plugins, 16 ticks took longer
+  than a quarter of a second before and 4 do now. Players still join in the order they came, and at least
+  one in every tick.
 
 ### Fixes
 

@@ -174,7 +174,7 @@ pub struct ServerWorld {
     /// The centre chunk of every player with tickets.
     player_tickets: FxHashMap<EntityId, ChunkPos>,
     /// Joins waiting for the chunks around their spawn (`PrepareSpawnTask`) or a busy plugin.
-    spawn_waiting: Vec<joining::WaitingJoin>,
+    spawn_waiting: joining::WaitingJoins,
     /// Spawn tickets of logins still configuring.
     spawn_prepared: Vec<PreparedSpawn>,
     /// The players' chunk ticket and simulation ticket at each centre chunk with the number
@@ -408,7 +408,7 @@ impl ServerWorld {
             packets,
             updates: WorldUpdates::default(),
             player_tickets: FxHashMap::default(),
-            spawn_waiting: Vec::new(),
+            spawn_waiting: joining::WaitingJoins::default(),
             spawn_prepared: Vec::new(),
             focus: tickets::Focus::default(),
             load_rates,
