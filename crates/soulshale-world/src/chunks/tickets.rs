@@ -80,6 +80,7 @@ impl Chunks {
     /// A deferred ticket from the pregeneration driver. Only generation steps within
     /// its reach can run in groups, and only while this world has no player load tickets.
     pub fn add_pregen_ticket(&mut self, pos: ChunkPos, level: u8) -> TicketId {
+        self.skip_pregen(pos);
         if self.settings.pregen_group_side <= 1 {
             return self.add_ticket_deferred(pos, level);
         }
@@ -361,6 +362,10 @@ impl Chunks {
             }
         }
         self.player_left.clear();
+        // Their levels are there now: what waits for them sees the chunks around them needed.
+        for pos in std::mem::take(&mut self.pregen_came) {
+            system.pregen_comes(pos, self);
+        }
     }
 
     /// Vanilla's reads of accessible chunks (`ServerChunkCache.getChunk(x, z, FULL, true)`)

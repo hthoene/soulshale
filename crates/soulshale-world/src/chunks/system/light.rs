@@ -12,6 +12,7 @@ use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::{ChunkSystem, LivePort, SystemDone};
 use crate::chunks::LightChange;
+use crate::chunks::levels::required_status;
 use crate::chunks::relight_queue::{Relight, RelightQueue};
 
 /// Which chunk of a 3 × 3 area a position is.
@@ -184,6 +185,138 @@ impl ChunkSystem {
         match self.protos.get(&pos) {
             Some(holder) => holder.chunk.as_ref().is_some_and(|c| c.light_on),
             None => port.full(pos).is_some(),
+        }
+    }
+
+    /// The chunk the light step of `pos` waits for: one two away that is still to be decorated.
+    /// Its features write into the chunks next to `pos`, whose blocks the step reads. Lit after
+    /// it, `pos` is lit from the final blocks; before it, the light there is computed again.
+    ///
+    /// Only chunks whose own level asks for their features count, never one at the border of the
+    /// loaded area that nobody decorates, and those a pregeneration comes to soon
+    /// ([`Self::expect_pregen`]). Features need no light, so no two chunks wait for each other. A
+    /// chunk somebody waits for (a tick) is lit at once, and so is every chunk while a player is in
+    /// the world: waiting would show the player the chunks later.
+    pub(super) fn light_waits_for(
+        &mut self,
+        pos: ChunkPos,
+        port: &impl LivePort,
+    ) -> Option<ChunkPos> {
+        if self.lights_at_once
+            || !port.player_centers().is_empty()
+            || self.is_wanted(pos, ChunkStatus::Light.reach())
+            || self.protos.get(&pos).is_none_or(|holder| holder.urgent)
+        {
+            return None;
+        }
+        let ring = (-2..=2).flat_map(|dz: i32| {
+            let step = if dz.abs() == 2 { 1 } else { 4 };
+            (-2..=2).step_by(step).map(move |dx| (dx, dz))
+        });
+        let undecorated = ring
+            .map(|(dx, dz)| ChunkPos::new(pos.x + dx, pos.z + dz))
+            .find(|other| {
+                self.protos.get(other).is_some_and(|holder| {
+                    holder.status() < Some(ChunkStatus::Features)
+                        && required_status(holder.level) >= Some(ChunkStatus::Features)
+                })
+            });
+        if undecorated.is_some() || self.pregen_next.is_empty() {
+            return undecorated;
+        }
+        // The ticket of a chunk decorates the chunks around it, two away from `pos` among them.
+        let coming = around(pos).find(|at| self.pregen_next.contains(at))?;
+        self.pregen_waits.insert(pos);
+        Some(coming)
+    }
+
+    /// A pregeneration gives the chunk at `pos` its ticket soon: the light steps of the chunks
+    /// next to it wait for that, until [`Self::pregen_comes`] or [`Self::end_pregen_waits`].
+    pub(in crate::chunks) fn expect_pregen(&mut self, pos: ChunkPos) {
+        self.pregen_next.insert(pos);
+    }
+
+    /// The chunk at `pos` got its ticket, or needs none any more: the chunks waiting for that
+    /// check again.
+    pub(in crate::chunks) fn pregen_comes(&mut self, pos: ChunkPos, port: &impl LivePort) {
+        if self.pregen_next.remove(&pos) {
+            self.wake_waiters(pos, port);
+        }
+    }
+
+    /// The pregeneration gives no tickets for now, or a player is there: no chunk waits for it.
+    pub(in crate::chunks) fn end_pregen_waits(&mut self, port: &impl LivePort) {
+        self.pregen_next.clear();
+        for pos in std::mem::take(&mut self.pregen_waits) {
+            self.enqueue(pos, port);
+        }
+    }
+
+    /// How many chunks wait for the tickets of a pregeneration.
+    pub(in crate::chunks) fn pregen_waits(&self) -> usize {
+        self.pregen_waits.len()
+    }
+
+    /// From now on no light step waits for features ([`Self::light_waits_for`]); those that do
+    /// check again.
+    #[cold]
+    pub(super) fn light_at_once(&mut self, port: &impl LivePort) {
+        if !std::mem::replace(&mut self.lights_at_once, true) {
+            self.check_waiting_light(port);
+        }
+    }
+
+    /// The first player came to the world, or the last one left: with a player no light step waits
+    /// ([`Self::light_waits_for`]), so those that do check again.
+    pub(super) fn note_players(&mut self, port: &impl LivePort) {
+        let players = !port.player_centers().is_empty();
+        if players {
+            self.end_pregen_waits(port);
+        }
+        if !std::mem::replace(&mut self.had_players, players) && players {
+            self.check_waiting_light(port);
+        }
+    }
+
+    /// The level of `pos` may no longer ask for its features: chunks that wait for them, to decorate
+    /// after it or to be lit ([`Self::light_waits_for`]), check again. The others stay parked, as
+    /// they need the chunk itself: checked now, they would take a generation ticket and go on
+    /// generating at the edge a player leaves behind.
+    pub(super) fn features_dropped(&mut self, pos: ChunkPos, port: &impl LivePort) {
+        if self.settings.vanilla_feature_order {
+            self.wake(pos, port);
+            return;
+        }
+        if self.lights_at_once || !port.player_centers().is_empty() {
+            return;
+        }
+        let Some(mut waiters) = self.waiters.remove(&pos) else {
+            return;
+        };
+        let lit_next: Vec<ChunkPos> = waiters
+            .extract_if(.., |waiter| self.is_lit_next(*waiter))
+            .collect();
+        if !waiters.is_empty() {
+            self.waiters.insert(pos, waiters);
+        }
+        for waiter in lit_next {
+            self.enqueue(waiter, port);
+        }
+    }
+
+    /// Whether the next step of the chunk is its light.
+    fn is_lit_next(&self, pos: ChunkPos) -> bool {
+        let holder = self.protos.get(&pos);
+        holder.is_some_and(|h| h.status() == Some(ChunkStatus::InitializeLight))
+    }
+
+    /// The chunks whose light step waits for another chunk check again.
+    #[cold]
+    fn check_waiting_light(&mut self, port: &impl LivePort) {
+        let waiting = self.waiters.values().flatten().copied();
+        let lit_next = waiting.filter(|pos| self.is_lit_next(*pos));
+        for pos in lit_next.collect::<Vec<_>>() {
+            self.enqueue(pos, port);
         }
     }
 

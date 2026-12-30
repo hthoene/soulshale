@@ -127,7 +127,7 @@ impl Run {
     }
 
     /// Applies the answered lookups: finished chunks are done, the others wait for a ticket.
-    fn apply_lookups(&mut self) {
+    fn apply_lookups(&mut self, world: &mut ServerWorld) {
         let Some(mut statuses) = self.statuses.take() else {
             return;
         };
@@ -139,6 +139,7 @@ impl Run {
                 self.skip();
             } else {
                 self.queue.push_back((index, pos));
+                world.chunks_mut().expect_pregen(pos);
             }
         });
         self.statuses = Some(statuses);
@@ -240,20 +241,30 @@ impl Run {
         world.chunks_mut().set_pregen_hold(ticks);
     }
 
-    /// Gives the waiting chunks their tickets while fewer than `max_in_flight` have one;
+    /// The chunks with a ticket that have work to do before the next ones get theirs.
+    fn in_flight(&self, world: &ServerWorld) -> usize {
+        self.admitted
+            .len()
+            .saturating_sub(world.chunks().pregen_waits())
+    }
+
+    /// Gives the waiting chunks their tickets while fewer than `max_in_flight` are in flight;
     /// whether it gave any.
     fn give_tickets(&mut self, world: &mut ServerWorld) -> bool {
         let mut gave = false;
-        while self.admitted.len() < self.job.max_in_flight
+        let mut in_flight = self.in_flight(world);
+        while in_flight < self.job.max_in_flight
             && let Some((index, pos)) = self.queue.pop_front()
         {
             if world.chunks().is_full(pos) {
                 // Generated meanwhile, as a player's chunk.
                 self.job.done.fetch_add(1, Ordering::Relaxed);
+                world.chunks_mut().skip_pregen(pos);
                 continue;
             }
             let ticket = world.chunks_mut().add_pregen_ticket(pos, FULL_LEVEL);
             self.admitted.insert(pos, (index, ticket));
+            in_flight += 1;
             gave = true;
         }
         gave
@@ -360,19 +371,26 @@ pub(crate) fn admit(world: &mut ServerWorld, global: &Global) {
             world.chunks_mut().remove_ticket(ticket);
         }
         world.chunks_mut().set_pregen_hold(None);
+        world.chunks_mut().end_pregen_waits();
         finish(world.frame(), job, false);
         return;
     }
     job.measure_disk(|| world.data.dir().join("region"));
-    run.apply_lookups();
+    run.apply_lookups(world);
     run.room = !job.paused.load(Ordering::Relaxed) && ticks_have_room(global);
     run.hold(world);
     if run.room {
         run.give_tickets(world);
         run.look_up(world);
-    } else if let Some(ring) = &mut run.ring {
-        // A pause says nothing about the pace: the ring is measured again from here.
-        *ring = Ring::at(run.next);
+    } else {
+        if let Some(ring) = &mut run.ring {
+            // A pause says nothing about the pace: the ring is measured again from here.
+            *ring = Ring::at(run.next);
+        }
+        if run.in_flight(world) == 0 {
+            // The next tickets may take long.
+            world.chunks_mut().end_pregen_waits();
+        }
     }
     world.pregen = Some(run);
 }
@@ -413,9 +431,9 @@ pub(crate) fn between_ticks(world: &mut ServerWorld, promoted: &[ChunkPos]) -> b
         return false;
     }
     let mut changed = run.release(world, promoted);
-    run.apply_lookups();
+    run.apply_lookups(world);
     if run.room && !job.paused.load(Ordering::Relaxed) {
-        if run.admitted.len() <= job.max_in_flight / 2 {
+        if run.in_flight(world) <= job.max_in_flight / 2 {
             changed |= run.give_tickets(world);
         }
         run.look_up(world);
@@ -429,6 +447,7 @@ fn end_or_keep(world: &mut ServerWorld, run: Box<Run>, job: &Arc<Job>) {
     job.resume_at.store(run.resume_at(), Ordering::Relaxed);
     if run.finished() {
         world.chunks_mut().set_pregen_hold(None);
+        world.chunks_mut().end_pregen_waits();
         finish(world.frame(), Arc::clone(job), true);
         return;
     }
