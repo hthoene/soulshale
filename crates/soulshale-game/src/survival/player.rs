@@ -582,7 +582,8 @@ impl Survival {
         self.food = l.food;
         self.effects = l.effects;
         self.attributes = l.attributes;
-        self.equipment_modifiers = l.equipment_modifiers;
+        // `AttributeMap.apply` leaves the equipment's modifiers: the armour protects until the next
+        // `detectEquipmentUpdates` compares it.
         self.equipment_dirty = true;
         self.health = l.health;
         self.absorption = l.absorption;

@@ -226,9 +226,9 @@ fn kind_code(kind: PortalKind) -> u32 {
 
 /// Fires `ENTITY_PORTAL_ENTER` (Bukkit's `EntityPortalEnterEvent`, an entity inside the portal
 /// block `pos`) or `ENTITY_PORTAL_READY` (Paper's `EntityPortalReadyEvent`): whether it goes on.
-pub fn portal_event(
+pub fn portal_event<'w>(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
+    world: impl Into<crate::hooks::DamageWorld<'w>>,
     slot: crate::hooks::EventKind,
     entity: u128,
     kind: PortalKind,
@@ -247,15 +247,15 @@ pub fn portal_event(
         to: crate::hooks::Place::at(block),
         ..crate::hooks::Event::new(slot)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     !ev.cancelled
 }
 
 /// `ENTITY_PORTAL_READY` (Paper's `EntityPortalReadyEvent`) of a player about to use the
 /// portal `kind` at `entry`: whether it goes on (only nether portals ask; cancelled, it stays).
-pub fn ready(
+pub fn ready<'w>(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
+    world: impl Into<crate::hooks::DamageWorld<'w>>,
     entity: u128,
     kind: PortalKind,
     entry: BlockPos,

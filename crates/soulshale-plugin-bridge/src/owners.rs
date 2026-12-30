@@ -4,7 +4,6 @@ use std::hash::BuildHasher;
 
 use soulshale_abi::WorldHandle;
 use soulshale_abi::inventories::SlotContent;
-use soulshale_game::hooks::HookWorld;
 use soulshale_plugin_host::api::write_behind::{
     Carried, Copies, Remains, Take, Wearing, WriteBehind, WriteCall,
 };
@@ -96,18 +95,10 @@ pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
 /// wear in it ([`WriteBehind::begin_wear`]).
 pub(super) fn wear(
     hooks: &crate::Hooks<'_>,
-    world: HookWorld<'_>,
+    mut view: LevelView<'_>,
     event: &mut soulshale_game::hooks::Event,
     stack: &soulshale_game::item::ItemStack,
 ) {
-    if !hooks.host.wants_game_event(
-        crate::game_codes::abi_kind(event.kind),
-        event.entity,
-        event.flags,
-    ) {
-        return;
-    }
-    let mut view = hooks.view(world);
     let queue = view.behind;
     let outer = queue.and_then(|queue| {
         queue.begin_wear(Wearing {
@@ -507,7 +498,7 @@ impl Owned for LevelView<'_> {
         level
             || matches!(subject, Subject::Entity(_))
                 && (self.lent_entities.is_some()
-                    || matches!(self.damage, Some(DamageWorld::Split(..))))
+                    || !self.hurts_only && matches!(self.damage, Some(DamageWorld::Split(..))))
     }
 
     fn stamp(&self, take: &Take) -> Option<u64> {

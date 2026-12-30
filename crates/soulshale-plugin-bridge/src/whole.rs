@@ -209,7 +209,8 @@ impl LevelView<'_> {
     /// player stands in the level meanwhile ([`LentPlay::stand_in`]). The writes that wait and
     /// that the level can make come first. False, with nothing done, where the site holds a
     /// part (or at an apply point in the middle of a step), or while a write still waits that
-    /// moves what an acting player carries. A command's view has its own way ([`Self::on_whole`]):
+    /// moves what a player here carries: a death before it would drop the items and leave them
+    /// to that write too. A command's view has its own way ([`Self::on_whole`]):
     /// nobody stands in its level, so what that one refused would slip past the check here.
     pub(super) fn on_standing(&mut self, f: &mut dyn FnMut(&mut dyn World)) -> bool {
         if self.command.is_some() {
@@ -225,7 +226,6 @@ impl LevelView<'_> {
         let mut stands = |uuid| stand(&parts, uuid);
         let mut done = false;
         let mut run = |level: &mut Level| {
-            let acting = level.entities.standing_players();
             let mut level = CommandLevel {
                 level,
                 id,
@@ -235,8 +235,9 @@ impl LevelView<'_> {
             };
             let mut world = PluginWorld(&mut level, &*frame);
             world.apply_waiting();
-            let waits = |uuid| behind.moves_items(&Subject::Entity(Uuid::from_u128(uuid)));
-            if !acting.into_iter().any(waits) {
+            let entities = &world.0.level().entities;
+            let here = |uuid| entities.player_by_uuid(uuid).is_some();
+            if !behind.item_movers().into_iter().any(here) {
                 f(&mut world);
                 done = true;
             }

@@ -323,6 +323,15 @@ pub trait PluginFrame: CommandFrame {
         hurt: Option<(DamageSource, f32)>,
     ) -> (bool, HurtRest);
 
+    /// Reads the saved data of the player `id` again over it (Paper's `Player.loadData`), also where
+    /// an event lends the entities apart from `level`. Logs why it cannot be read.
+    fn reload_player(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        id: EntityId,
+    ) -> std::io::Result<()>;
+
     /// The drops, packets and the kill [`Self::hurt_apart`] left, after [`Self::give_menu_back`].
     fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>);
 
@@ -580,10 +589,6 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     /// Sends `player` its world again (`respawn`: as after a respawn); false when it is not
     /// in this world.
     fn refresh_player(&mut self, player: u128, respawn: bool) -> bool;
-
-    /// Loads `player`'s saved data into the online player; false when it is not in this
-    /// world.
-    fn reload_player(&mut self, player: u128) -> std::io::Result<bool>;
 
     /// Saves `player`'s data now; false when it is not in this world.
     fn save_player_data(&mut self, player: u128) -> std::io::Result<bool>;

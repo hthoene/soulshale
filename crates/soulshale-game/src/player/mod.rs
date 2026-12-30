@@ -346,16 +346,17 @@ impl EquipmentEvents {
         self.armor.is_empty() && self.changed.is_empty()
     }
 
-    /// Fires them for the player `uuid`, its handlers reading `world`.
+    /// Fires them for the player `uuid`, its handlers reading `world` and hurting its
+    /// players at once.
     pub fn fire(
         &self,
         hooks: &dyn crate::hooks::GameHooks,
-        world: crate::hooks::HookWorld<'_>,
+        mut world: crate::hooks::DamageWorld<'_>,
         uuid: u128,
     ) {
         let kind = crate::hooks::EventKind::ArmorChange;
         for (slot, old, now) in &self.armor {
-            crate::inventory_events::slot_change(hooks, world, kind, uuid, *slot, old, now);
+            crate::inventory_events::slot_change(hooks, world.lend(), kind, uuid, *slot, old, now);
         }
         if !self.changed.is_empty() {
             let player = names::entity_type::PLAYER;

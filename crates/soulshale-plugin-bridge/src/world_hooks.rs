@@ -184,6 +184,15 @@ impl GameHooks for WorldHooks {
         self.hooks().item_damage(world, event, stack);
     }
 
+    fn event_hurting(
+        &self,
+        world: soulshale_game::hooks::DamageWorld<'_>,
+        event: &mut soulshale_game::hooks::Event,
+        worn: Option<&soulshale_game::item::ItemStack>,
+    ) {
+        self.hooks().event_hurting(world, event, worn);
+    }
+
     fn event_entities(
         &self,
         level: Option<&Level>,

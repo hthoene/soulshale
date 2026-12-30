@@ -1,13 +1,18 @@
-//! Players that a plugin kills in the damage event of another entity while they attack, ride, leave
-//! or have a menu open: whatever runs then, every item stays there once.
+//! Players that a plugin hurts or kills in the damage event of another entity while they attack,
+//! ride, leave or have a menu open, or in an event of their own tick: whatever runs then, every item
+//! stays there once, and who survives never looks empty.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_abi::BlockPos;
+use soulshale_abi::events::effect_cause;
 use soulshale_abi::inventories::{Holder, holder};
 use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
-use soulshale_data::item::ids::{DIAMOND, DIAMOND_SWORD, TOTEM_OF_UNDYING};
+use soulshale_data::item::ids::{
+    DIAMOND, DIAMOND_BOOTS, DIAMOND_CHESTPLATE, DIAMOND_HELMET, DIAMOND_LEGGINGS, DIAMOND_SWORD,
+    TOTEM_OF_UNDYING,
+};
 use soulshale_game::hooks::{DamageReductions, DamageWorld, DamagedBy};
 use soulshale_game::item::ItemStack as Item;
 use soulshale_game::level::{BlockEntity, Level};
@@ -48,6 +53,18 @@ static PLAN: Mutex<Option<(u128, Handler, [Uuid; 2])>> = Mutex::new(None);
 /// Whose next damage event is cancelled.
 static SPARED: Mutex<Option<Uuid>> = Mutex::new(None);
 
+/// What a handler found otherwise than on Paper.
+static FOUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Runs what is planned for an event about `entity`.
+fn run_plan(ctx: &Ctx<'_>, entity: Uuid) -> soulshale_plugin::Result<()> {
+    let plan = (PLAN.lock().unwrap()).take_if(|(of, ..)| *of == entity.to_u128());
+    match (plan, ctx.owner()?) {
+        (Some((_, handler, players)), Owner::World(world)) => handler(ctx, world, players),
+        _ => Ok(()),
+    }
+}
+
 struct Killer;
 
 impl ConcurrentPlugin for Killer {
@@ -60,13 +77,16 @@ impl ConcurrentPlugin for Killer {
                 if spared.is_some() {
                     event.cancel();
                 }
-                let plan = (PLAN.lock().unwrap()).take_if(|(of, ..)| *of == entity);
-                match (plan, ctx.owner()?) {
-                    (Some((_, handler, players)), Owner::World(world)) => {
-                        handler(ctx, world, players)
-                    }
-                    _ => Ok(()),
-                }
+                run_plan(ctx, event.entity())
+            })?;
+        load.on::<event::EntityRegainHealth>()
+            .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
+        load.on::<event::EntityPickupItem>()
+            .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
+        load.on::<event::EntityPotionEffect>()
+            .handle(|_, ctx, event| match event.cause() {
+                effect_cause::EXPIRATION => run_plan(ctx, event.entity()),
+                _ => Ok(()),
             })?;
         // The menus of the dead close for this listener.
         load.on::<event::InventoryClose>()
@@ -124,7 +144,49 @@ fn die_and_copy(ctx: &Ctx<'_>, world: WorldHandle, who: Uuid) -> soulshale_plugi
     copy(ctx, world, who, "container.1")
 }
 
-/// What hurts the entity whose event the handler answers.
+/// Notes when the living `who` does not have its diamonds where a plugin reads.
+fn see_all(ctx: &Ctx<'_>, who: Uuid, when: &str) -> soulshale_plugin::Result<()> {
+    let dead = ctx.entity(who).nbt()?.contains("Health:0.0f");
+    let seen = ctx.entity(who).slot("container.1")?;
+    let count = if seen.is_empty() { 0 } else { seen.count()? };
+    if count != 10 || dead {
+        let text = format!("{when}: {count} diamonds, dead: {dead}");
+        FOUND.lock().unwrap().push(text);
+    }
+    Ok(())
+}
+
+/// Hits `who` with `amount`, which it survives, then gives it a stack and hits it again.
+fn survive(ctx: &Ctx<'_>, who: Uuid, amount: f32) -> soulshale_plugin::Result<()> {
+    let hit = Damage::of(soulshale_plugin::Key::of("minecraft:player_attack")?);
+    ctx.entity(who).damage(amount, &hit)?;
+    see_all(ctx, who, "after a hit")?;
+    let gift = ItemStack::of("minecraft:emerald", 3)?;
+    ctx.entity(who).set_slot("container.4", &gift)?;
+    ctx.entity(who).damage(amount + 1.0, &hit)?;
+    see_all(ctx, who, "after another hit")?;
+    if ctx.entity(who).slot("container.4")?.is_empty() {
+        FOUND.lock().unwrap().push("the gift is gone".to_owned());
+    }
+    Ok(())
+}
+
+/// Wears diamond armour, which leaves a player alive that a hit would kill without.
+fn in_armour(level: &mut Level, [player, _]: [EntityId; 2]) {
+    let inventory = &mut level.entities.player_mut(player).unwrap().inventory;
+    let armour = [
+        DIAMOND_BOOTS,
+        DIAMOND_LEGGINGS,
+        DIAMOND_CHESTPLATE,
+        DIAMOND_HELMET,
+    ];
+    for (slot, item) in (36..).zip(armour) {
+        *inventory.get_mut(slot).unwrap() = Item::new(item.0, 1);
+    }
+}
+
+/// What hurts the entity whose event the handler answers, or which event of the first player's own
+/// tick it answers.
 #[derive(Clone, Copy, PartialEq)]
 enum How {
     /// The pig burns in its own tick.
@@ -137,6 +199,19 @@ enum How {
     Thorns,
     /// An explosion next to all of them.
     Explosion,
+    /// The first player regains health.
+    Regain,
+    /// An effect of the first player ends.
+    Effect,
+    /// The first player picks an item up.
+    Pickup,
+}
+
+impl How {
+    /// Whether the event is one of the first player's own.
+    fn is_own(self) -> bool {
+        matches!(self, How::Thorns | How::Regain | How::Effect | How::Pickup)
+    }
 }
 
 struct Case {
@@ -194,7 +269,8 @@ fn copy_all_ways(ctx: &Ctx<'_>, world: WorldHandle, who: Uuid) -> soulshale_plug
             put(ctx, world, slot, stack)?;
         }
     }
-    if ctx.entity(who).nbt()?.contains("diamond") {
+    // The recipes it knows name diamonds too.
+    if ctx.entity(who).nbt()?.contains("id:\"minecraft:diamond") {
         put(ctx, world, 8, ItemStack::of("minecraft:diamond", 1)?)?;
     }
     copy(ctx, world, who, "player.cursor")?;
@@ -203,6 +279,16 @@ fn copy_all_ways(ctx: &Ctx<'_>, world: WorldHandle, who: Uuid) -> soulshale_plug
     ctx.entity(who).set_slot("container.4", &gift)?;
     assert!(!ctx.entity(who).slot("container.4")?.is_empty());
     Ok(())
+}
+
+/// Kills `who`, then [`copy_all_ways`].
+fn copy_all_ways_dead(
+    ctx: &Ctx<'_>,
+    world: WorldHandle,
+    who: Uuid,
+) -> soulshale_plugin::Result<()> {
+    ctx.entity(who).set_health(0.0)?;
+    copy_all_ways(ctx, world, who)
 }
 
 /// How deep the hurts of [`nest`] are.
@@ -526,6 +612,19 @@ const CASES: &[Case] = &[
             raw::players::load_data(ctx, a)?;
             *SPARED.lock().unwrap() = Some(a);
             ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            see_all(ctx, a, "after a cancelled hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "a hit with its data loaded after another write is cancelled",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            ctx.entity(a).teleport(&far())?;
+            raw::players::load_data(ctx, a)?;
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
             // It only looks empty: the write must not replace the diamonds.
             let gift = ItemStack::of("minecraft:emerald", 3)?;
             ctx.entity(a).set_slot("container.1", &gift)
@@ -550,6 +649,168 @@ const CASES: &[Case] = &[
             die_and_copy(ctx, world, a)?;
             let _ = ctx.entity(a).teleport(&far());
             Ok(())
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while it regains health",
+        how: How::Regain,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| survive(ctx, a, 20.0),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while it regains health",
+        how: How::Regain,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            see_all(ctx, a, "after a cancelled hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while it regains health",
+        how: How::Regain,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while it regains health",
+        how: How::Regain,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "dies after a write while it regains health",
+        how: How::Regain,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            let diamonds = ctx.entity(a).slot("container.1")?;
+            ctx.entity(a).set_slot("container.1", &empty())?;
+            ctx.entity(a).set_slot("container.7", &diamonds)?;
+            copy_all_ways_dead(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while its effect ends",
+        how: How::Effect,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| survive(ctx, a, 20.0),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its effect ends",
+        how: How::Effect,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            see_all(ctx, a, "after a cancelled hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its effect ends",
+        how: How::Effect,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its effect ends",
+        how: How::Effect,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "dies after a write while its effect ends",
+        how: How::Effect,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            let diamonds = ctx.entity(a).slot("container.1")?;
+            ctx.entity(a).set_slot("container.1", &empty())?;
+            ctx.entity(a).set_slot("container.7", &diamonds)?;
+            copy_all_ways_dead(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while it picks up",
+        how: How::Pickup,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| survive(ctx, a, 20.0),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while it picks up",
+        how: How::Pickup,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            see_all(ctx, a, "after a cancelled hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while it picks up",
+        how: How::Pickup,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while it picks up",
+        how: How::Pickup,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "dies after a write while it picks up",
+        how: How::Pickup,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            let diamonds = ctx.entity(a).slot("container.1")?;
+            ctx.entity(a).set_slot("container.1", &empty())?;
+            ctx.entity(a).set_slot("container.7", &diamonds)?;
+            copy_all_ways_dead(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour with its data loaded before",
+        how: How::Attack,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            survive(ctx, a, 20.0)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit in its attack with its data loaded before",
+        how: How::Attack,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
         },
         dead: [true, false],
     },
@@ -735,6 +996,44 @@ fn clear(server: &mut Server) {
     }
 }
 
+/// Makes the event of `how` come, for the player with the network ids of what it may attack.
+fn trigger(
+    server: &mut Server,
+    how: How,
+    (player, inbound): (u128, &InboundSender),
+    network: [i32; 3],
+) {
+    let target = match how {
+        How::Attack => Some(network[0]),
+        How::Sweep => Some(network[1]),
+        How::Thorns => Some(network[2]),
+        _ => None,
+    };
+    if let Some(entity_id) = target {
+        send(inbound, ServerboundPlay::Attack(Attack { entity_id }));
+    }
+    match how {
+        How::Explosion => server.run_console_command("summon tnt 9.6 101 7.5 {fuse:1s}"),
+        How::Pickup => {
+            let line = "summon item 8.5 100 8.5 {Item:{id:dirt},PickupDelay:0s}";
+            server.run_console_command(line);
+        }
+        How::Effect => {
+            server.run_console_command(&format!("effect give P{player} speed 1"));
+        }
+        How::Regain => {
+            server.run_console_command("gamerule natural_health_regeneration true");
+            on(server, WorldId(0), |w| {
+                let entities = w.entities_mut();
+                let id = entities.player_by_uuid(player).unwrap();
+                let survival = &mut entities.player_mut(id).unwrap().survival;
+                (survival.health, survival.food.saturation) = (19.0, 5.0);
+            });
+        }
+        _ => {}
+    }
+}
+
 fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     let name = case.name;
     let mut wrong = Vec::new();
@@ -813,21 +1112,13 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     if before != [20, 2] {
         wrong.push(format!("{name}: starts with {before:?}"));
     }
-    let hurt = if case.how == How::Thorns { ids[0] } else { PIG };
+    if name.contains("armour") {
+        server.step_once();
+    }
+    let about = if case.how.is_own() { ids[0] } else { PIG };
     let players = ids.map(Uuid::from_u128);
-    *PLAN.lock().unwrap() = Some((hurt, case.handler, players));
-    let target = match case.how {
-        How::Attack => Some(network[0]),
-        How::Sweep => Some(network[1]),
-        How::Thorns => Some(network[2]),
-        How::Burn | How::Explosion => None,
-    };
-    if let Some(entity_id) = target {
-        send(&inbound[0], ServerboundPlay::Attack(Attack { entity_id }));
-    }
-    if case.how == How::Explosion {
-        server.run_console_command("summon tnt 9.6 101 7.5 {fuse:1s}");
-    }
+    *PLAN.lock().unwrap() = Some((about, case.handler, players));
+    trigger(server, case.how, (ids[0], &inbound[0]), network);
     let deadline = Instant::now() + WAIT / 4;
     while PLAN.lock().unwrap().is_some() && Instant::now() < deadline {
         server.step_once();
@@ -835,9 +1126,12 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     if PLAN.lock().unwrap().take().is_some() {
         wrong.push(format!("{name}: the event never came"));
     }
+    server.run_console_command("gamerule natural_health_regeneration false");
     for _ in 0..3 {
         server.step_once();
     }
+    let found = std::mem::take(&mut *FOUND.lock().unwrap());
+    wrong.extend(found.into_iter().map(|f| format!("{name}: {f}")));
     for (uuid, dead) in ids.into_iter().zip(case.dead) {
         let is = [WorldId(0), OTHER_WORLD].map(|world| {
             on(server, world, |w| {

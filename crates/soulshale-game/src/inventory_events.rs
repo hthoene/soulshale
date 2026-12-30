@@ -603,9 +603,9 @@ pub type PlayerHooks<'a> = (&'a dyn GameHooks, u128, HookWorld<'a>);
 /// Paper's `PlayerInventorySlotChangeEvent` or `PlayerArmorChangeEvent` (`kind`): `slot` of
 /// `player`'s inventory menu changed from `old` to `new`. Whether the change triggers
 /// advancements.
-pub fn slot_change(
+pub fn slot_change<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<crate::hooks::DamageWorld<'w>>,
     kind: crate::hooks::EventKind,
     player: u128,
     slot: i32,
@@ -623,7 +623,7 @@ pub fn slot_change(
         flags: 1,
         ..Event::new(kind)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     ev.flags & 1 != 0
 }
 
@@ -632,9 +632,9 @@ pub type EquipmentChange = (u8, ItemStack, ItemStack);
 
 /// Paper's `EntityEquipmentChangedEvent` (`EQUIPMENT_CHANGE`): the equipment of `entity` (of
 /// type `kind`) changed in `changes`, in `EquipmentSlot` order.
-pub fn equipment_changed(
+pub fn equipment_changed<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<crate::hooks::DamageWorld<'w>>,
     entity: u128,
     kind: &str,
     changes: &[EquipmentChange],
@@ -653,7 +653,7 @@ pub fn equipment_changed(
         item: list(|c| &c.2),
         ..Event::new(EventKind::EquipmentChange)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
 }
 
 /// The event of [`recipe_discover`].

@@ -222,12 +222,24 @@ impl WriteBehind {
         let Subject::Entity(player) = subject else {
             return false;
         };
-        self.is_pending()
-            && self.lock().writes.iter().any(|w| {
-                matches!(w.subject, Subject::Entity(e) if e.to_u128() == player.to_u128())
-                    && (call_name(w.call) == "players::load_data"
-                        || call_name(w.call).starts_with("inventories::"))
-            })
+        self.item_movers().contains(&player.to_u128())
+    }
+
+    /// The entities whose carried items a write that waits moves ([`Self::moves_items`]).
+    pub fn item_movers(&self) -> Vec<u128> {
+        if !self.is_pending() {
+            return Vec::new();
+        }
+        let moves = |w: &Write| match w.subject {
+            Subject::Entity(e)
+                if call_name(w.call) == "players::load_data"
+                    || call_name(w.call).starts_with("inventories::") =>
+            {
+                Some(e.to_u128())
+            }
+            _ => None,
+        };
+        self.lock().writes.iter().filter_map(moves).collect()
     }
 
     /// Whether a write waits that changes the inventory of `player` (its cursor, its crafting grid,

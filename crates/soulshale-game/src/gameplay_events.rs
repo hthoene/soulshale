@@ -5,7 +5,7 @@
 
 use crate::hooks::EventKind;
 use crate::hooks::stat_events::StatEventsExt as _;
-use crate::hooks::{Event, GameHooks, HookWorld, Place, event_item};
+use crate::hooks::{DamageWorld, Event, GameHooks, HookWorld, Place, event_item};
 use crate::item::ItemStack;
 use soulshale_data::names;
 
@@ -13,9 +13,9 @@ pub use crate::hooks::codes::{exhaustion_reason, toggle_kind};
 
 /// `EntityExhaustionEvent`: `player` is about to get `amount` exhaustion for `reason`
 /// ([`exhaustion_reason`]). The exhaustion to add, `None` when cancelled.
-pub fn exhaustion(
+pub fn exhaustion<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     player: u128,
     reason: u32,
     amount: f32,
@@ -30,7 +30,7 @@ pub fn exhaustion(
         amount: f64::from(amount),
         ..Event::new(EventKind::EntityExhaustion)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     #[allow(clippy::cast_possible_truncation, reason = "exhaustion is f32")]
     (!ev.cancelled).then_some((ev.amount as f32).max(0.0))
 }
@@ -114,15 +114,37 @@ pub fn item_damage(
     let Some(o) = owner.filter(|o| o.hooks.wants(EventKind::ItemDamage)) else {
         return damage;
     };
-    let mut ev = Event {
-        entity: o.uuid,
-        entity_type: o.kind.to_owned(),
+    let mut ev = damage_event((o.uuid, o.kind), stack, damage, original);
+    o.hooks.item_damage(o.world, &mut ev, stack);
+    damage_left(&ev)
+}
+
+fn damage_event(
+    (entity, kind): (u128, &str),
+    stack: &ItemStack,
+    damage: i32,
+    original: i32,
+) -> Event {
+    Event {
+        entity,
+        entity_type: kind.to_owned(),
         item: event_item(stack),
         value: i64::from(damage),
         extra: i64::from(original),
         ..Event::new(EventKind::ItemDamage)
-    };
-    o.hooks.item_damage(o.world, &mut ev, stack);
+    }
+}
+
+/// [`item_damage`] of the player `uuid` in a world its handlers may hurt it in.
+pub(crate) fn player_item_damage(
+    hooks: &dyn GameHooks,
+    world: DamageWorld<'_>,
+    uuid: u128,
+    stack: &ItemStack,
+    (damage, original): (i32, i32),
+) -> i32 {
+    let mut ev = damage_event((uuid, names::entity_type::PLAYER), stack, damage, original);
+    world.fire(hooks, &mut ev, Some(stack));
     damage_left(&ev)
 }
 
@@ -192,18 +214,28 @@ pub fn broke_in(
 /// Bukkit's `PlayerItemBreakEvent`: `stack` (as it was) of `owner` broke. The event has it at
 /// its most damage, as on Paper.
 pub fn item_break(owner: ItemOwner<'_>, stack: &ItemStack) {
-    if !owner.hooks.wants(EventKind::ItemBreak) {
+    broke(owner.hooks, owner.world, (owner.uuid, owner.kind), stack);
+}
+
+/// [`item_break`] of the `entity` with its type, in a world its handlers may hurt a player in.
+pub(crate) fn broke<'w>(
+    hooks: &dyn GameHooks,
+    world: impl Into<DamageWorld<'w>>,
+    (entity, kind): (u128, &str),
+    stack: &ItemStack,
+) {
+    if !hooks.wants(EventKind::ItemBreak) {
         return;
     }
     let mut worn = stack.clone();
     crate::item::set_damage(&mut worn, crate::item::max_damage(stack));
     let mut ev = Event {
-        entity: owner.uuid,
-        entity_type: owner.kind.to_owned(),
+        entity,
+        entity_type: kind.to_owned(),
         item: event_item(&worn),
         ..Event::new(EventKind::ItemBreak)
     };
-    owner.hooks.event(owner.world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
 }
 
 /// Bukkit's `PlayerItemMendEvent`: an orb is about to repair `repair` durability of `stack` in
@@ -253,7 +285,13 @@ pub fn equipment_slot(slot: crate::item::EquipmentSlot) -> u32 {
 }
 
 /// Bukkit's `PlayerLevelChangeEvent`: `player`'s level changed from `old` to `new`.
-pub fn level_change(hooks: &dyn GameHooks, world: HookWorld<'_>, player: u128, old: i32, new: i32) {
+pub fn level_change<'w>(
+    hooks: &dyn GameHooks,
+    world: impl Into<DamageWorld<'w>>,
+    player: u128,
+    old: i32,
+    new: i32,
+) {
     if old == new || !hooks.wants(EventKind::PlayerLevelChange) {
         return;
     }
@@ -264,14 +302,14 @@ pub fn level_change(hooks: &dyn GameHooks, world: HookWorld<'_>, player: u128, o
         extra: i64::from(new),
         ..Event::new(EventKind::PlayerLevelChange)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
 }
 
 /// `EntityToggleGlideEvent`, `EntityToggleSwimEvent`, Paper's `EntityToggleSitEvent`: `entity`
 /// is about to start (`on`) or stop `toggle` ([`toggle_kind`]). Whether it may.
-pub fn toggle(
+pub fn toggle<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     entity: u128,
     entity_type: &str,
     toggle: u32,
@@ -287,7 +325,7 @@ pub fn toggle(
         flags: u32::from(on),
         ..Event::new(EventKind::EntityToggle)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     !ev.cancelled
 }
 

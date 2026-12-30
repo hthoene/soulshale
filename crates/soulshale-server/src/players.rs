@@ -42,6 +42,7 @@ mod menus;
 mod orbs;
 mod protection;
 mod reload;
+pub(crate) use reload::reload_player;
 mod riders;
 pub(crate) use arrival::SpawnAt;
 pub(crate) use connection_tick::closed;

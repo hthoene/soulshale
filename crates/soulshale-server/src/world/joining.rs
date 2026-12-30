@@ -102,15 +102,19 @@ impl ServerWorld {
     }
 
     /// Paper's `Player.loadData` on an online player of this world: its saved data over the
-    /// live state ([`WorldPlayers::reload_player`]). `false` for a player that is not in this
+    /// live state ([`reload_player`]). `false` for a player that is not in this
     /// world.
     ///
-    /// [`WorldPlayers::reload_player`]: crate::players::WorldPlayers::reload_player
+    /// [`reload_player`]: crate::players::reload_player
+    #[cfg(test)]
     pub(crate) fn reload_player(&mut self, global: &Global, uuid: u128) -> std::io::Result<bool> {
         let Some(id) = self.level.entities.player_by_uuid(uuid) else {
             return Ok(false);
         };
-        self.players.reload_player(&mut self.level, global, id)?;
+        let store = &self.players.store;
+        self.level.with_lent_entities(|level, entities| {
+            crate::players::reload_player(store, (level, entities), global, id)
+        })?;
         Ok(true)
     }
 

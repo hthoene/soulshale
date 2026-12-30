@@ -18,6 +18,7 @@ impl LevelView<'_> {
     pub(super) fn has_player(&mut self, uuid: u128) -> bool {
         self.lent_play(uuid).is_some()
             || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
+            || self.player_apart(uuid).is_ok()
     }
 
     /// Hurts the player `uuid` at once in an event that lends the entities apart from their level,
@@ -42,14 +43,9 @@ impl LevelView<'_> {
         if behind.moves_inventory(uuid) {
             return Err(Error::wrong_owner());
         }
-        let Some(DamageWorld::Split(Some(level), entities)) = &mut self.damage else {
-            return Err(Error::wrong_owner());
-        };
-        let id = entities.player_by_uuid(uuid);
-        let id = id.filter(|&id| entities.player(id).is_some());
-        let id = id.ok_or_else(Error::wrong_owner)?;
-        let hurt = hurt(entities, &*frame)?;
         let world = u16::try_from(self.id).map_err(|_| Error::wrong_owner())?;
+        let (level, entities, id) = self.player_apart(uuid)?;
+        let hurt = hurt(entities, &*frame)?;
         let dimensions = &frame.parts().world.dimensions;
         let dimension = dimensions.name_or_overworld(WorldId(world)).to_owned();
         let (done, mut rest) = frame.hurt_apart(level, entities, &dimension, id, hurt);
@@ -85,6 +81,41 @@ impl LevelView<'_> {
         Ok(done)
     }
 
+    /// The player `uuid` with its data among the entities the event lends apart from their level.
+    pub(super) fn player_apart(&mut self, uuid: u128) -> Result<(&Level, &mut Entities, EntityId)> {
+        let (level, entities) = match (&mut self.damage, &mut self.lent_entities) {
+            (Some(DamageWorld::Split(level, entities)), _) => (*level, &mut **entities),
+            (None, Some(entities)) if self.peers.is_none() => (self.world.level, &mut **entities),
+            _ => return Err(Error::wrong_owner()),
+        };
+        let level = level.ok_or_else(Error::wrong_owner)?;
+        let id = entities.player_by_uuid(uuid);
+        let id = id.filter(|&id| entities.player(id).is_some());
+        Ok((level, entities, id.ok_or_else(Error::wrong_owner)?))
+    }
+
+    /// `Player.loadData` inside the event, so what the plugin does next finds the loaded player
+    /// (a hit its armour, a death its items), as on Paper. `WRONG_OWNER`, with nothing done, while
+    /// a write to the player waits or where the event does not let go of it.
+    pub(super) fn load_player(&mut self, player: Uuid) -> Result<()> {
+        let uuid = player.to_u128();
+        if self.behind.is_none_or(|b| b.waits_for(uuid)) || self.command.is_some() {
+            return Err(Error::wrong_owner());
+        }
+        match self.standing(|w| w.load_data(player)) {
+            Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
+            done => return done,
+        }
+        // In the middle of its step the player's tick has copies of what a load replaces.
+        if self.hurts_only {
+            return Err(Error::wrong_owner());
+        }
+        let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
+        let frame = frame.ok_or_else(Error::wrong_owner)?;
+        let (level, entities, id) = self.player_apart(uuid)?;
+        super::players::loaded(frame.reload_player(level, entities, id))
+    }
+
     /// The item entity `entity` a block drop event announces: nothing else holds it before it
     /// joins the world, so its handlers change all of it at once. Not in a spawn event, which
     /// has the entity's plugin data out.
@@ -108,6 +139,9 @@ impl LevelView<'_> {
         if let Some((entities, id)) = self.waiting_item(entity) {
             entities.despawn_unspawned(id);
             return Some(Ok(()));
+        }
+        if self.hurts_only {
+            return None;
         }
         let Some(DamageWorld::Split(level, entities)) = &mut self.damage else {
             return None;
@@ -202,6 +236,7 @@ impl LevelView<'_> {
     /// Whether the event lends its entities next to the level, not the whole level.
     fn lends_entities(&self) -> bool {
         self.peers.is_none()
+            && !self.hurts_only
             && (self.lent_entities.is_some() || matches!(self.damage, Some(DamageWorld::Split(..))))
     }
 

@@ -592,9 +592,13 @@ pub fn tick(data: Option<&soulshale_gamedata::GameData>, host: &mut dyn EffectHo
         let effect = e.effect;
         // `tickServer`.
         if !e.has_remaining_duration() {
-            if expiry_cancelled(host, next) {
-                next += 1;
-                continue;
+            match expiry_cancelled(host, next) {
+                None => break,
+                Some(true) => {
+                    next += 1;
+                    continue;
+                }
+                Some(false) => {}
             }
             let fx = host.effects();
             fx.list.remove(next);
@@ -673,9 +677,13 @@ pub fn tick(data: Option<&soulshale_gamedata::GameData>, host: &mut dyn EffectHo
             if modified {
                 break;
             }
-            if expiry_cancelled(host, i) {
-                next = i + 1;
-                continue;
+            match expiry_cancelled(host, i) {
+                None => break,
+                Some(true) => {
+                    next = i + 1;
+                    continue;
+                }
+                Some(false) => {}
             }
             let fx = host.effects();
             fx.list.remove(i);
@@ -699,13 +707,15 @@ pub fn tick(data: Option<&soulshale_gamedata::GameData>, host: &mut dyn EffectHo
 }
 
 /// Bukkit's `EntityPotionEffectEvent` of the effect at `index` running out: whether a plugin
-/// keeps it.
-fn expiry_cancelled(host: &mut dyn EffectHost, index: usize) -> bool {
+/// keeps it. `None` when its handlers changed the effects (a hit that a totem saved the player
+/// from): Vanilla's iterator throws at its next step then.
+fn expiry_cancelled(host: &mut dyn EffectHost, index: usize) -> Option<bool> {
     if !host.wants_effect_changes() {
-        return false;
+        return Some(false);
     }
+    let mods = host.effects().mods.0;
     let Some(old) = host.effects().list.get(index).cloned() else {
-        return false;
+        return Some(false);
     };
     let change = EffectChange {
         old: Some(&old),
@@ -714,7 +724,8 @@ fn expiry_cancelled(host: &mut dyn EffectHost, index: usize) -> bool {
         cause: effect_cause::EXPIRATION,
         source: 0,
     };
-    host.effect_change(change, None) == EffectVerdict::Cancelled
+    let cancelled = host.effect_change(change, None) == EffectVerdict::Cancelled;
+    (host.effects().mods.0 == mods).then_some(cancelled)
 }
 
 /// `removeEffect` for a plugin `cause` (`effect_cause`): fires `EntityPotionEffectEvent`

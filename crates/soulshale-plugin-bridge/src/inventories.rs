@@ -1197,6 +1197,13 @@ impl LevelView<'_> {
                 .and_then(|level| level.entities.acting_inventory_mut(player))
                 .ok_or_else(Error::wrong_owner);
         }
+        // Its items too, so a hit after them need not wait. The slot of an item that takes damage
+        // changes with its event.
+        if self.hurts_only && self.behind.is_some_and(|b| !b.wears()) {
+            let (_, entities, id) = self.player_apart(player)?;
+            let data = entities.player_mut(id).ok_or_else(Error::wrong_owner)?;
+            return Ok(&mut data.inventory);
+        }
         let entities = self.event_entities()?;
         let id = entities
             .player_by_uuid(player)
