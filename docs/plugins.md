@@ -265,8 +265,11 @@ asked in load order, the first that has the key wins. The texts keep their colou
 hovers; arguments and children may be translatable texts too.
 
 Rendered are the texts of chat and system messages, the action bar, titles, boss bars,
-scoreboards and teams, the tab list, menu titles, death messages, kicks and entity names.
-Item names and lore stay as they are, as on Paper: for those, take the pattern with
+scoreboards and teams, the tab list, menu titles, dialogs (all their texts, also those of nested
+dialogs), death messages, kicks, entity names, advancements, map markers, command suggestion
+tooltips, server links, the server's description and the prompt of a resource pack sent in play.
+Item names and lore stay as they are, also in dialogs, and so do signs and all that a plugin sends
+before the player is in play: for those, take the pattern with
 `translations::pattern(key, locale)`, or with `translations::find`, which also tells the locale the text
 is from. `Player::locale` gives the language of a player's client. Keys of Minecraft and keys no plugin has reach the client
 unchanged, and while no plugin has a pattern the server does no work for it at all.
