@@ -12,6 +12,7 @@
 
 use crate::actions::{
     BlockActions, BlockNbt, DecorationActions, Game, MobMissile, MobNbt, MobProjectile,
+    PluginStateActions,
 };
 use soulshale_data::names;
 use soulshale_item::effect::attribute::Attribute;
@@ -399,7 +400,7 @@ pub fn save_full(
     // Paper's `Entity.saveWithoutId`.
     entities.save_spawn_info(id, &mut nbt);
     save_persistent(entities, id, &mut nbt);
-    entities.save_live_keys(id, &mut nbt);
+    Game::save_live_keys(entities, id, &mut nbt);
     // `Leashable.writeLeashData`: the holder, a knot by its block.
     if let Some(h) = entities.leash_holder(id)
         && let Some(holder) = entities.store.get(h)
