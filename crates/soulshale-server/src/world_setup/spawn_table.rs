@@ -413,8 +413,8 @@ mod tests {
             "spawns_by_category": {"monster": one("zombie"), "creature": one("cow")}
         }));
         let base = Arc::new(SpawnTable::new(
-            vec![Default::default()],
-            Default::default(),
+            vec![soulshale_game::mob::BiomeSpawns::default()],
+            soulshale_base::hash::FxHashMap::default(),
         ));
         let mut spawns = TimedSpawns {
             biomes: vec![below],

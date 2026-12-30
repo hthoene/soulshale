@@ -1,55 +1,8 @@
+use crate::activity::{Activity, Schedule};
 use crate::state::mob::brain::behavior::{Behavior, Status};
 use crate::state::mob::brain::memory::{MEMORY_COUNT, MemoryStatus, MemoryType, Slot};
 use crate::state::mob::brain::sensor::SensorState;
 use soulshale_base::random::LegacyRandom;
-
-/// `Activity`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum Activity {
-    Core,
-    Idle,
-    Work,
-    Play,
-    Rest,
-    Meet,
-    Panic,
-    Raid,
-    PreRaid,
-    Hide,
-    Fight,
-    Celebrate,
-    AdmireItem,
-    Avoid,
-    Ride,
-    PlayDead,
-    LongJump,
-    Ram,
-    Tongue,
-    Swim,
-    LaySpawn,
-    Sniff,
-    Investigate,
-    Roar,
-    Emerge,
-    Dig,
-}
-
-/// A brain's schedule (`Brain.setSchedule`): the attribute that names its activity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Schedule {
-    /// `EnvironmentAttributes.VILLAGER_ACTIVITY`.
-    Villager,
-    /// `EnvironmentAttributes.BABY_VILLAGER_ACTIVITY`.
-    BabyVillager,
-}
-
-/// The activities the schedules give now, where no biome changes them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScheduledActivities {
-    pub villager: Activity,
-    pub baby_villager: Activity,
-}
 
 /// One behaviour in the brain's arena.
 #[derive(Clone, Debug)]

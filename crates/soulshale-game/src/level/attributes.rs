@@ -7,7 +7,7 @@
 use soulshale_base::{BlockPos, Vec3};
 
 use super::Level;
-use crate::mob::brain::{Activity, ScheduledActivities};
+use crate::activity::{Activity, ScheduledActivities};
 use soulshale_gamedata::environment::{
     Discrete, EnvironmentAttributes, Sample, attr, discrete_bit, float_bit,
 };

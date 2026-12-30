@@ -760,7 +760,7 @@ mod tests {
             level.entities.mob_mut(id).unwrap(),
             &tag,
             0,
-            Default::default(),
+            crate::activity::ScheduledActivities::default(),
         );
         assert!(level.entities.mob(id).unwrap().effects.is_empty());
         assert!((speed(&level) - fast).abs() < 1.0e-9);

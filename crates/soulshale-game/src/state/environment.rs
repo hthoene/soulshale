@@ -31,7 +31,7 @@ pub struct Environment {
     /// The time of the overworld day (ticks into the `minecraft:overworld` clock's day).
     pub day_time: i64,
     /// `EnvironmentAttributes.VILLAGER_ACTIVITY` and `BABY_VILLAGER_ACTIVITY`.
-    pub scheduled: crate::state::mob::brain::ScheduledActivities,
+    pub scheduled: crate::activity::ScheduledActivities,
     /// `EnvironmentAttributes.BEES_STAY_IN_HIVE`.
     pub bees_stay_in_hive: bool,
     /// `EnvironmentAttributes.CREAKING_ACTIVE`.

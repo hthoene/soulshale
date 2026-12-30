@@ -162,7 +162,7 @@ pub struct Entities {
     pub game_time: i64,
     /// The activities of the villagers' schedules now, like [`Entities::game_time`]; the world
     /// sets them with each tick's environment.
-    pub scheduled: crate::state::mob::brain::ScheduledActivities,
+    pub scheduled: crate::activity::ScheduledActivities,
     /// The key of the level's dimension; empty for entities in no level.
     pub(crate) dimension: Box<str>,
     /// Core columns, tick order and section index.
