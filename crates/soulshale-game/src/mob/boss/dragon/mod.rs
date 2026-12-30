@@ -17,6 +17,7 @@ pub mod phase;
 pub(crate) mod sim_tests;
 pub(crate) mod walls;
 
+use soulshale_base::hash::FxHashMap;
 use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -26,7 +27,7 @@ use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::data;
 use crate::mob::{MobContext, Tick, WorldAction, combat};
-use crate::rules::Rule;
+use crate::rules::{Difficulty, Rule};
 use crate::state::Entities;
 use crate::state::Level;
 use crate::state::context::Env;
@@ -103,6 +104,7 @@ impl Default for State {
             podium: None,
             in_fight: false,
             sitting_damage_received: 0.0,
+            sight: FxHashMap::default(),
             graph: None,
             hit_part: None,
             health_before: 0.0,
@@ -280,7 +282,8 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
 
 /// `EnderDragon.aiStep` (replaces `LivingEntity.aiStep`).
 pub fn ai_step(t: &mut Tick<'_, '_>) {
-    // `hasLineOfSight` of the dragon is not cached per tick (no `Sensing`).
+    // The strafing dragon asks `hasLineOfSight` itself, without `Sensing`; the perched one keeps
+    // its answers in `State::sight`.
     {
         let m = t.mob();
         m.seen.clear();
@@ -999,7 +1002,8 @@ pub fn on_crystal_destroyed(
             let p = e.pos();
             Vec3::new(p.x.floor(), p.y.floor(), p.z.floor())
         });
-        pos.and_then(|pos| phase::nearest_player(ents, env, pos, None, phase::Targeting::default()))
+        pos.filter(|_| env.difficulty != Difficulty::Peaceful)
+            .and_then(|pos| phase::nearest_player(ents, pos, |_, _| true))
     };
     let nearest = ents
         .mob(dragon)

@@ -782,3 +782,46 @@ fn a_perched_dragon_leaves_players_of_its_team_alone() {
         assert_eq!(phase == Phase::SittingScanning, in_team, "{phase:?}");
     }
 }
+
+/// The perched dragon only finds players it sees, and keeps the first answer about each one.
+#[test]
+fn a_perched_dragon_looks_for_players_in_sight() {
+    let wall = |w: &mut World, block: BlockState| {
+        for (x, y) in (-6..7).flat_map(|x| (-60..-50).map(move |y| (x, y))) {
+            w.level.set_block(BlockPos::new(x, y, -11), block, 2);
+        }
+    };
+    let (stone, air) = (ids::STONE.default_state(), BlockState::AIR);
+    for (first, then, attacks) in [
+        (air, air, true),
+        (stone, stone, false),
+        (air, stone, true),
+        (stone, air, false),
+    ] {
+        let mut w = World::new();
+        let dragon = w.spawn_dragon(Vec3::new(0.5, -60.0, 0.5), Phase::SittingScanning);
+        crate::block::spawner_tests::add_player(
+            &mut w.level,
+            Vec3::new(0.5, -60.0, -12.5),
+            soulshale_config::GameMode::Survival,
+        );
+        let phase = |w: &World| {
+            let m = w.level.entities.mob(dragon).unwrap();
+            m.boss.dragon().unwrap().phase
+        };
+        wall(&mut w, first);
+        w.tick_mob(dragon);
+        wall(&mut w, then);
+        for _ in 1..30 {
+            w.tick_mob(dragon);
+        }
+        assert_eq!(phase(&w) != Phase::SittingScanning, attacks);
+        if !attacks {
+            // After 100 ticks it looks 150 blocks far, also only at what it sees.
+            for _ in 30..100 {
+                w.tick_mob(dragon);
+            }
+            assert_eq!(phase(&w), Phase::Takeoff);
+        }
+    }
+}

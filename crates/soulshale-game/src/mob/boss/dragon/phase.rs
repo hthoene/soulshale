@@ -9,14 +9,13 @@
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_chunk::HeightmapKind;
-use soulshale_world::entity::{EntityFlags, EntityId};
+use soulshale_world::entity::EntityId;
 
 use super::path::{Node, Path};
 use super::{HEAD, PARTS, State, alive_crystals, fight, podium, st, st_ref, y_rot};
 use crate::mob::Tick;
-use crate::rules::Difficulty;
+use crate::mob::brain::sensing::visibility_percent;
 use crate::state::Entities;
-use crate::state::context::Env;
 
 pub use crate::state::mob::boss::dragon::phase::{Phase, Phases};
 
@@ -262,35 +261,12 @@ fn wrap_ring(index: i32, in_outer: bool) -> usize {
     usize::try_from(i).unwrap_or(0)
 }
 
-/// Targeting conditions of the dragon's player searches (`TargetingConditions.forCombat()`).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Targeting {
-    /// `range`, 0 for none.
-    pub range: f64,
-    /// The scanning selector: at most this far above or below the dragon.
-    pub max_dy: Option<f64>,
-    /// Whether any entity is in a team this tick: players allied to the dragon are left alone.
-    pub teams: bool,
-}
-
-impl Targeting {
-    /// The conditions without a range.
-    fn unlimited(t: &Tick<'_, '_>) -> Targeting {
-        Targeting {
-            teams: t.cx.has_teams,
-            ..Targeting::default()
-        }
-    }
-}
-
-/// `getNearestPlayer(conditions, targeter, x, y, z)`: the closest player the conditions allow
-/// (`targeter` is the searching dragon's id and position, `None` for none).
+/// `getNearestPlayer(conditions, x, y, z)` with combat conditions: the closest player `accepts`
+/// allows. It is asked about every player who can be seen as an enemy, not only the closest.
 pub fn nearest_player(
     ents: &Entities,
-    env: &Env<'_>,
     from: Vec3,
-    targeter: Option<(EntityId, Vec3)>,
-    cond: Targeting,
+    mut accepts: impl FnMut(EntityId, Vec3) -> bool,
 ) -> Option<EntityId> {
     let mut best = -1.0;
     let mut result = None;
@@ -303,36 +279,8 @@ pub fn nearest_player(
             continue;
         }
         let pos = e.pos();
-        match targeter {
-            None => {
-                if env.difficulty == Difficulty::Peaceful {
-                    continue;
-                }
-            }
-            Some((me, at)) => {
-                if let Some(dy) = cond.max_dy
-                    && (pos.y - at.y).abs() > dy
-                {
-                    continue;
-                }
-                if cond.range > 0.0 {
-                    let flags = e.flags();
-                    let mut visibility = 1.0;
-                    if flags.contains(EntityFlags::CROUCHING) {
-                        visibility *= 0.8;
-                    }
-                    if flags.contains(EntityFlags::INVISIBLE) {
-                        visibility *= 0.7 * 0.1;
-                    }
-                    let d = (cond.range * visibility).max(2.0);
-                    if at.distance_to_sqr(pos) > d * d {
-                        continue;
-                    }
-                }
-                if cond.teams && crate::mob::attack::is_allied(ents, env, me, id) {
-                    continue;
-                }
-            }
+        if !accepts(id, pos) {
+            continue;
         }
         let dist = pos.distance_to_sqr(from);
         if best == -1.0 || dist < best {
@@ -341,6 +289,43 @@ pub fn nearest_player(
         }
     }
     result
+}
+
+/// `isAlliedTo`: the dragon leaves players of its own team alone.
+fn allied(t: &Tick<'_, '_>, player: EntityId) -> bool {
+    t.cx.has_teams && crate::mob::attack::is_allied(t.ents, t.env, t.id, player)
+}
+
+/// The flying dragon's search: the player closest to the egg, at any distance and also behind
+/// walls (`ignoreLineOfSight`).
+fn player_near_egg(t: &Tick<'_, '_>, egg: BlockPos) -> Option<EntityId> {
+    let from = Vec3::new(f64::from(egg.x), f64::from(egg.y), f64::from(egg.z));
+    nearest_player(t.ents, from, |id, _| !allied(t, id))
+}
+
+/// The perched dragon's search: the closest player within `range` it sees, at most `max_dy`
+/// above or below it.
+fn player_in_sight(t: &mut Tick<'_, '_>, range: f64, max_dy: f64) -> Option<EntityId> {
+    let mut sight = std::mem::take(&mut st(t).sight);
+    let at = t.pos();
+    let seen = &*t;
+    let found = nearest_player(seen.ents, at, |id, pos| {
+        if (pos.y - at.y).abs() > max_dy || allied(seen, id) {
+            return false;
+        }
+        let d = (range * visibility_percent(seen, id)).max(2.0);
+        if at.distance_to_sqr(pos) > d * d {
+            return false;
+        }
+        let Some(e) = seen.ents.store.get(id) else {
+            return false;
+        };
+        *sight
+            .entry(e.network_id())
+            .or_insert_with(|| crate::mob::living::direct_sight(seen, id))
+    });
+    st(t).sight = sight;
+    found
 }
 
 /// The fly target of the current phase (`getFlyTargetLocation`).
@@ -488,9 +473,7 @@ fn holding_tick(t: &mut Tick<'_, '_>) {
             set_phase(t, Phase::LandingApproach);
             return;
         }
-        let from = Vec3::new(f64::from(egg.x), f64::from(egg.y), f64::from(egg.z));
-        let me = (t.id, t.pos());
-        let player = nearest_player(t.ents, t.env, from, Some(me), Targeting::unlimited(t));
+        let player = player_near_egg(t, egg);
         let dist = player
             .and_then(|p| t.ents.store.get(p))
             .map_or(64.0, |e| dist_to_center_sqr(egg, e.pos()) / 512.0);
@@ -670,9 +653,7 @@ fn approach_tick(t: &mut Tick<'_, '_>) {
     {
         let current = closest_node(t);
         let egg = egg(t);
-        let from = Vec3::new(f64::from(egg.x), f64::from(egg.y), f64::from(egg.z));
-        let me = (t.id, t.pos());
-        let player = nearest_player(t.ents, t.env, from, Some(me), Targeting::unlimited(t));
+        let player = player_near_egg(t, egg);
         let target = match player.and_then(|p| t.ents.store.get(p)).map(|e| e.pos()) {
             Some(pp) => {
                 let aim = Vec3::new(pp.x, 0.0, pp.z).normalize();
@@ -814,13 +795,7 @@ fn flaming_tick(t: &mut Tick<'_, '_>) {
 fn scanning_tick(t: &mut Tick<'_, '_>) {
     st(t).phases.scanning_time += 1;
     let time = st_ref(t).phases.scanning_time;
-    let me = (t.id, t.pos());
-    let scan = Targeting {
-        range: 20.0,
-        max_dy: Some(10.0),
-        teams: t.cx.has_teams,
-    };
-    let target = nearest_player(t.ents, t.env, t.pos(), Some(me), scan);
+    let target = player_in_sight(t, 20.0, 10.0);
     if let Some(target) = target {
         if time > 25 {
             set_phase(t, Phase::SittingAttacking);
@@ -863,12 +838,7 @@ fn scanning_tick(t: &mut Tick<'_, '_>) {
             super::set_y_rot(t, yr + a);
         }
     } else if time >= 100 {
-        let charge = Targeting {
-            range: 150.0,
-            max_dy: None,
-            teams: t.cx.has_teams,
-        };
-        let target = nearest_player(t.ents, t.env, t.pos(), Some(me), charge);
+        let target = player_in_sight(t, 150.0, f64::INFINITY);
         set_phase(t, Phase::Takeoff);
         if let Some(tp) = target.and_then(|id| t.ents.store.get(id)).map(|e| e.pos()) {
             set_phase(t, Phase::ChargingPlayer);
