@@ -28,6 +28,9 @@ pub(super) trait Grow: BlockLevel + Sized {
     /// The level; under a plan as it was before the growth.
     fn base(&self) -> &Level;
 
+    /// [`Self::base`] for an event of the growth.
+    fn base_mut(&mut self) -> &mut Level;
+
     /// The level random.
     fn random(&mut self) -> &mut LegacyRandom;
 
@@ -89,6 +92,10 @@ impl Grow for Level {
         self
     }
 
+    fn base_mut(&mut self) -> &mut Level {
+        self
+    }
+
     fn random(&mut self) -> &mut LegacyRandom {
         Level::random(self)
     }
@@ -143,7 +150,7 @@ struct Area {
 
 /// What a growth would do to the level: reads see its own writes, the level stays as it is.
 pub(super) struct Plan<'l> {
-    level: &'l Level,
+    level: &'l mut Level,
     random: LegacyRandom,
     steps: Vec<Step>,
     /// The state of each written block now.
@@ -156,7 +163,7 @@ pub(super) struct Plan<'l> {
 }
 
 impl<'l> Plan<'l> {
-    pub(super) fn new(level: &'l Level, random: LegacyRandom) -> Self {
+    pub(super) fn new(level: &'l mut Level, random: LegacyRandom) -> Self {
         #[cfg(test)]
         PLANS.set(PLANS.get() + 1);
         Self {
@@ -178,16 +185,17 @@ impl<'l> Plan<'l> {
 
     /// Whether plugins let the block at `source` change the one at `pos` to `new` (`kind`).
     fn may_change(
-        &self,
+        &mut self,
         kind: EventKind,
         source: BlockPos,
         pos: BlockPos,
         new: BlockState,
     ) -> bool {
-        he::passes(self.level, kind, |base| Event {
+        let old = he::state_text(self.block(pos));
+        he::passes(self.level, kind, |_, base| Event {
             pos,
             from: Place::at(crate::game_events::center(source)),
-            key: he::state_text(self.block(pos)),
+            key: old,
             state: Some(new),
             ..base
         })
@@ -263,6 +271,10 @@ impl BlockLevel for Plan<'_> {
 
 impl Grow for Plan<'_> {
     fn base(&self) -> &Level {
+        self.level
+    }
+
+    fn base_mut(&mut self) -> &mut Level {
         self.level
     }
 

@@ -138,7 +138,7 @@ pub fn attempt_to_ring(
         .unwrap_or(Direction::North);
     // `BELL_RING` (Bukkit's `BellRingEvent`).
     let he = crate::block::hook_events::uuid(level, entity);
-    if !crate::block::hook_events::passes(level, crate::hooks::EventKind::BellRing, |base| {
+    if !crate::block::hook_events::passes(level, crate::hooks::EventKind::BellRing, |_, base| {
         crate::hooks::Event {
             pos,
             cause: direction as u32,
@@ -273,14 +273,15 @@ fn make_raiders_glow(level: &mut Level, pos: BlockPos, nearby: &[EntityId]) {
             .filter(|&&id| is_raider_near(level, pos, id, 48.0))
             .map(|&id| crate::block::hook_events::uuid(level, Some(id)))
             .collect();
-        let ev =
-            crate::block::hook_events::fire(level, crate::hooks::EventKind::BellResonate, |base| {
-                crate::hooks::Event {
-                    pos,
-                    text: crate::hooks::ids_text(raiders.iter().copied()),
-                    ..base
-                }
-            });
+        let ev = crate::block::hook_events::fire(
+            level,
+            crate::hooks::EventKind::BellResonate,
+            |_, base| crate::hooks::Event {
+                pos,
+                text: crate::hooks::ids_text(raiders.iter().copied()),
+                ..base
+            },
+        );
         if let Some(ev) = ev {
             if ev.cancelled {
                 return;

@@ -271,7 +271,7 @@ pub fn ready<'w>(
 /// events were all cancelled is dropped (the portal ignores the player).
 pub fn entered(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
+    mut world: crate::hooks::DamageWorld<'_>,
     entity: u128,
     at: Vec3,
     portals: &mut crate::survival::blocks::InsidePortals,
@@ -279,7 +279,7 @@ pub fn entered(
 ) {
     crate::gameplay_actions::veto_portals(
         hooks,
-        world,
+        world.lend(),
         entity,
         names::entity_type::PLAYER,
         portals,
@@ -289,9 +289,9 @@ pub fn entered(
         return;
     }
     let [nether, end, gateway] = each;
-    let allowed = |kind, pos: Option<BlockPos>, all: &[BlockPos]| {
+    let mut allowed = |kind, pos: Option<BlockPos>, all: &[BlockPos]| {
         enter_each(pos, all, |p| {
-            portal_event(hooks, world, slot, entity, kind, p, at)
+            portal_event(hooks, world.lend(), slot, entity, kind, p, at)
         })
     };
     portals.nether = allowed(PortalKind::Nether, portals.nether, nether);
@@ -326,7 +326,7 @@ fn enter_each(
 /// [`portal_event`] for an entity of `ents`.
 fn entity_portal_event(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     slot: crate::hooks::EventKind,
     id: EntityId,
     kind: PortalKind,
@@ -338,8 +338,8 @@ fn entity_portal_event(
     let Some(e) = ents.store.get(id) else {
         return true;
     };
-    let world = crate::hooks::HookWorld::split(level, ents);
-    portal_event(&*hooks, world, slot, e.uuid(), kind, pos, e.pos())
+    let (uuid, at) = (e.uuid(), e.pos());
+    portal_event(&*hooks, (level, ents), slot, uuid, kind, pos, at)
 }
 
 /// `entityInside` of the portal blocks for an entity besides players on its way this tick (the
@@ -440,8 +440,7 @@ pub fn enter_pushed(level: &mut Level, id: EntityId, swept: soulshale_base::Aabb
         crate::survival::blocks::InsidePortals::default()
     };
     if inside != crate::survival::blocks::InsidePortals::default() {
-        let level: &Level = level;
-        crate::gameplay_actions::veto_portals_of(level, &level.entities, id, &mut inside);
+        crate::gameplay_actions::veto_portals_in(level, id, &mut inside);
     }
     for (kind, pos) in [
         (PortalKind::Nether, inside.nether),
@@ -1040,7 +1039,6 @@ fn exit_portal_blocks(
 /// height) and returns its inside. `logical_height` is the dimension type's. It is for the travel
 /// of `entity` (0 for none), which plugins may cancel (`PORTAL_CREATE`, Bukkit's
 /// `PortalCreateEvent`): then nothing is built and `None` returned.
-/// A travelling player's `inventory`, out of every world, is readable during the event.
 pub fn create_portal_by(
     level: &mut Level,
     origin: BlockPos,
@@ -1048,7 +1046,6 @@ pub fn create_portal_by(
     logical_height: i32,
     radius: i32,
     entity: u128,
-    inventory: Option<&crate::state::inventory::PlayerInventory>,
 ) -> Option<FoundRectangle> {
     let direction = axis.positive();
     let [dx, _, dz] = direction.normal();
@@ -1129,12 +1126,7 @@ pub fn create_portal_by(
                 .collect(),
             ..crate::hooks::Event::new(crate::hooks::EventKind::PortalCreate)
         };
-        let world = crate::hooks::HookWorld::of(level);
-        let world = match inventory {
-            Some(inventory) => world.with_player(entity, inventory),
-            None => world,
-        };
-        hooks.event(world, &mut ev);
+        crate::hooks::DamageWorld::from(&mut *level).fire(&*hooks, &mut ev, None);
         if ev.cancelled {
             return None;
         }

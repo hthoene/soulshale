@@ -676,7 +676,7 @@ impl DragonFight {
     /// is the one whose death opens the portal (0 for none).
     fn form_exit_portal(&mut self, level: &mut Level, active: bool, dragon: u128) {
         let at = self.exit_portal_at(level);
-        if portal::podium_may_form(level, at, active, dragon, Vec::new) {
+        if portal::podium_may_form(level, at, active, dragon, |_| Vec::new()) {
             portal::place_podium(level, at, active);
         }
     }
@@ -776,7 +776,7 @@ impl DragonFight {
         }
         // Cancelled, the old podium stays as it is.
         let at = self.exit_portal_at(level);
-        let old_frames = || self.exit_portals(level);
+        let old_frames = |level: &Level| self.exit_portals(level);
         if portal::podium_may_form(level, at, false, 0, old_frames) {
             while let Some(c) = self.find_exit_portal(level) {
                 portal::clear_frame(level, c);

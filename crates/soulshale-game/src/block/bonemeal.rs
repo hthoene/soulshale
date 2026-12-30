@@ -88,7 +88,7 @@ pub fn fertilize(
     let at = water.unwrap_or(pos);
     let player = by.player();
     let kind = crate::hooks::EventKind::BlockFertilize;
-    if !super::hook_events::passes(level, kind, |base| crate::hooks::Event {
+    if !super::hook_events::passes(level, kind, |_, base| crate::hooks::Event {
         player,
         pos,
         state: Some(state),
@@ -717,7 +717,7 @@ fn perform_more<L: Grow>(level: &mut L, pos: BlockPos, state: BlockState, player
             } else {
                 names::worldgen::feature::WARPED_FUNGUS_PLANTED
             };
-            if super::tree::structure_may_grow(level.base(), pos, state, player) {
+            if super::tree::structure_may_grow(level.base_mut(), pos, state, player) {
                 level.grows(name);
                 super::tree::place_named(level, name, pos);
             }
@@ -726,7 +726,7 @@ fn perform_more<L: Grow>(level: &mut L, pos: BlockPos, state: BlockState, player
             // `growMushroom`: the mushroom goes, and comes back if the feature fails.
             if let Some((name, _)) = mushroom_feature(block)
                 && level.base().tree_features().is_some()
-                && super::tree::structure_may_grow(level.base(), pos, state, player)
+                && super::tree::structure_may_grow(level.base_mut(), pos, state, player)
             {
                 level.grows(name);
                 let fluid = level.fluid(pos).block_state();

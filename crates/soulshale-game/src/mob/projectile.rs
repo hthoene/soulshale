@@ -899,7 +899,7 @@ fn in_rain(level: &Level, pos: Vec3) -> bool {
 /// behind Paper's `EntityInsideBlockEvent`. A burning arrow melts the powder snow and lowers
 /// the cauldron it goes out in where it may (`Projectile.mayInteract`).
 fn fire_effects(
-    (level, ents): (&Level, &Entities),
+    (level, ents): (&Level, &mut Entities),
     id: EntityId,
     a: &mut ArrowData,
     random: &mut LegacyRandom,
@@ -933,8 +933,9 @@ fn fire_effects(
     let previous = a.fire;
     let griefing = env.rules.bool(crate::rules::Rule::MOB_GRIEFING);
     let owner = a.owner;
+    let by_player = owner.is_some_and(|o| ents.player(o).is_some());
     let may_interact = |pos: BlockPos| match owner {
-        Some(o) if ents.player(o).is_some() => level.may_interact(o, pos),
+        Some(o) if by_player => level.may_interact(o, pos),
         Some(_) => griefing,
         None => true,
     };

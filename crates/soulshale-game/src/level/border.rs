@@ -490,7 +490,7 @@ impl super::Level {
             ..crate::hooks::Place::default()
         };
         let kind = crate::hooks::EventKind::BorderSizeFinish;
-        crate::block::hook_events::fire(self, kind, |base| crate::hooks::Event {
+        crate::block::hook_events::fire(self, kind, |_, base| crate::hooks::Event {
             from: place(from),
             to: place(size),
             ..base

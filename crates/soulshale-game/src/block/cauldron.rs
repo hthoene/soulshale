@@ -38,7 +38,7 @@ pub(super) fn fill(block: BlockId, b: &mut BlockBehaviour) {
 /// Whether plugins let the cauldron at `pos` become `new` (`CAULDRON_LEVEL_CHANGE`, Bukkit's
 /// `CauldronLevelChangeEvent`; `reason` from `cauldron_reason`). `true` when no plugin listens.
 pub fn may_change(
-    level: &Level,
+    level: &mut Level,
     pos: BlockPos,
     new: BlockState,
     entity: u128,
@@ -47,7 +47,7 @@ pub fn may_change(
     super::hook_events::passes(
         level,
         crate::hooks::EventKind::CauldronLevelChange,
-        |base| crate::hooks::Event {
+        |level, base| crate::hooks::Event {
             pos,
             key: super::hook_events::state_text(level.block(pos)),
             state: Some(new),

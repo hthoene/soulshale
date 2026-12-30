@@ -1,6 +1,6 @@
 use crate::actions::{Game, PortalActions};
 use crate::contact_blocks::InsidePortals;
-use crate::state::hooks::{GameHooks, HookWorld};
+use crate::state::hooks::{DamageWorld, GameHooks};
 use crate::state::portal::{PortalKind, TravelRequest};
 use crate::state::{Entities, Level};
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -19,7 +19,7 @@ impl PortalActions for Game {
     #[inline(always)]
     fn entered(
         hooks: &dyn GameHooks,
-        world: HookWorld<'_>,
+        world: DamageWorld<'_>,
         entity: u128,
         at: Vec3,
         portals: &mut InsidePortals,
@@ -34,7 +34,7 @@ impl PortalActions for Game {
     #[inline(always)]
     fn portal_ready(
         hooks: &dyn GameHooks,
-        world: crate::hooks::DamageWorld<'_>,
+        world: DamageWorld<'_>,
         entity: u128,
         kind: PortalKind,
         entry: BlockPos,

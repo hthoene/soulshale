@@ -7,7 +7,6 @@
 //! A client that keeps its player in the air too long is kicked ([`super::floating`]). Not yet
 //! ported: collisions with entities (boats, shulkers) in these checks.
 
-use soulshale_data::names;
 use soulshale_platform::time::{Duration, Instant};
 
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -28,8 +27,11 @@ const TELEPORT_RESEND_TICKS: i32 = 20;
 const CLIENT_LOADED_TIMEOUT: i32 = 60;
 
 mod context;
+mod teleports;
 
 pub use context::{FailedMove, MoveCheck, MoveContext};
+pub(crate) use teleports::acting_teleport_event;
+pub use teleports::{checked_place, teleport_event, teleport_within_world};
 
 pub use crate::state::player::movement::Body;
 
@@ -1369,129 +1371,6 @@ impl CollideInput {
             delta,
         }
     }
-}
-
-/// A destination a plugin set: position and rotation when they are finite, the position
-/// clamped like a client's move (`clampHorizontal`, `clampVertical`).
-pub fn checked_place(place: &crate::hooks::Place) -> Option<(Vec3, f32, f32)> {
-    let [x, y, z] = place.pos;
-    if !(x.is_finite()
-        && y.is_finite()
-        && z.is_finite()
-        && place.yaw.is_finite()
-        && place.pitch.is_finite())
-    {
-        return None;
-    }
-    Some((
-        Vec3::new(clamp_horizontal(x), clamp_vertical(y), clamp_horizontal(z)),
-        wrap_degrees(place.yaw),
-        place.pitch.clamp(-90.0, 90.0),
-    ))
-}
-
-/// Bukkit's `PlayerTeleportEvent` (`crate::hooks::EventKind::PlayerTeleport`) of the player
-/// `id` going to `to`, `cause` from `crate::hooks::codes::teleport_cause`: `None` when a plugin
-/// cancelled it, else the destination: a handler's checked and clamped ([`checked_place`];
-/// `world` set for another world, which only callers that can move players between worlds
-/// honour). Without hooks or a listener `to` comes back at once. Handlers read `world` (the
-/// player's world: its blocks too where the site lends its level, as Paper's handlers may).
-pub fn teleport_event(
-    hooks: Option<&dyn crate::hooks::GameHooks>,
-    world: crate::hooks::HookWorld<'_>,
-    id: soulshale_world::entity::EntityId,
-    cause: u32,
-    to: crate::hooks::Place,
-) -> Option<crate::hooks::Place> {
-    let kind = crate::hooks::EventKind::PlayerTeleport;
-    let Some(hooks) = hooks.filter(|h| h.wants(kind)) else {
-        return Some(to);
-    };
-    let Some(entity) = world
-        .entities
-        .or(world.level.map(|l| &*l.entities))
-        .and_then(|ents| ents.store.get(id))
-    else {
-        return Some(to);
-    };
-    let rot = entity.rot();
-    let mut ev = crate::hooks::Event {
-        entity: entity.uuid(),
-        entity_type: names::entity_type::PLAYER.to_owned(),
-        cause,
-        from: crate::hooks::Place::looking(entity.pos(), rot.y_rot, rot.x_rot),
-        to,
-        ..crate::hooks::Event::new(kind)
-    };
-    hooks.event(world, &mut ev);
-    if ev.cancelled {
-        return None;
-    }
-    if ev.to == to {
-        return Some(to);
-    }
-    Some(match checked_place(&ev.to) {
-        Some((pos, yaw, pitch)) => crate::hooks::Place {
-            world: ev.to.world,
-            pos: [pos.x, pos.y, pos.z],
-            yaw,
-            pitch,
-        },
-        None => to,
-    })
-}
-
-/// `ServerPlayer.teleport` within its world (`teleportSameDimension`, `connection.teleport`):
-/// the player goes to `pos` with the rotation and the [`relative`] bits of the transition, and
-/// its client follows. Returns the new position.
-///
-/// [`relative`]: soulshale_protocol::packets::play::clientbound::relative
-pub fn teleport_within_world(
-    ents: &mut crate::state::Entities,
-    id: soulshale_world::entity::EntityId,
-    pos: Vec3,
-    y_rot: f32,
-    x_rot: f32,
-    relatives: i32,
-) -> Option<Vec3> {
-    use soulshale_world::entity::EntityFlags;
-    let entity = ents.store.get(id)?;
-    let rot = entity.rot();
-    let flags = entity.flags();
-    let mut body = Body {
-        pos: entity.pos(),
-        velocity: entity.velocity(),
-        y_rot: rot.y_rot,
-        x_rot: rot.x_rot,
-        on_ground: flags.contains(EntityFlags::ON_GROUND),
-        horizontal_collision: false,
-        fall_flying: flags.contains(EntityFlags::FALL_FLYING),
-    };
-    let player = ents.player_mut(id)?;
-    let sink = std::sync::Arc::clone(&player.connection.sink);
-    player.connection.movement.teleport_relative(
-        &mut body,
-        pos,
-        y_rot,
-        x_rot,
-        relatives,
-        sink.as_ref(),
-    );
-    player.connection.movement.reset_position(body.pos);
-    player.survival.teleported();
-    if let Some(mut entity) = ents.store.get_mut(id) {
-        entity.set_pos(body.pos);
-        entity.set_velocity(body.velocity);
-        entity.set_old_pos();
-        // `teleportSetPosition`: `setYRot`, `setYHeadRot` and `setXRot` of the absolute
-        // rotation (a relative 0 turns -0.0 into 0.0, a plugin's turn applies).
-        entity.set_rot(soulshale_world::entity::Rotation {
-            y_rot: body.y_rot,
-            x_rot: body.x_rot,
-            y_head_rot: body.y_rot,
-        });
-    }
-    Some(body.pos)
 }
 
 #[cfg(test)]

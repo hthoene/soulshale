@@ -356,16 +356,16 @@ fn cycle_display_item(level: &mut Level, pos: BlockPos, state: VaultState) {
         .unwrap_or_else(|| v.loot_table.clone());
     let mut item = random_display_item(level, pos, &table);
     // `VAULT_DISPLAY_ITEM` (Bukkit's `VaultDisplayItemEvent`).
-    if let Some(ev) =
-        super::hook_events::fire(level, crate::hooks::EventKind::VaultDisplayItem, |base| {
-            crate::hooks::Event {
-                pos,
-                state: Some(level.block(pos)),
-                item: crate::hooks::event_item(&item),
-                ..base
-            }
-        })
-    {
+    if let Some(ev) = super::hook_events::fire(
+        level,
+        crate::hooks::EventKind::VaultDisplayItem,
+        |level, base| crate::hooks::Event {
+            pos,
+            state: Some(level.block(pos)),
+            item: crate::hooks::event_item(&item),
+            ..base
+        },
+    ) {
         if ev.cancelled {
             return;
         }
@@ -419,15 +419,17 @@ fn set_vault_state(
     let ominous = block.get(OMINOUS) == Some(true);
     if let Some(next) = block.with(VAULT_STATE, to) {
         // `VAULT_CHANGE_STATE` (Paper's `VaultChangeStateEvent`): cancelled, it stays.
-        if !super::hook_events::passes(level, crate::hooks::EventKind::VaultChangeState, |base| {
-            crate::hooks::Event {
+        if !super::hook_events::passes(
+            level,
+            crate::hooks::EventKind::VaultChangeState,
+            |_, base| crate::hooks::Event {
                 pos,
                 player,
                 key: super::hook_events::state_text(block),
                 state: Some(next),
                 ..base
-            }
-        }) {
+            },
+        ) {
             return;
         }
         level.set_block(pos, next, update::ALL);

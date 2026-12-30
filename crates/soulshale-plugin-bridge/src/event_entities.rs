@@ -17,9 +17,17 @@ use super::{LevelView, PluginFrame, ReadWorld, entity_ops, player_props};
 impl crate::Hooks<'_> {
     /// The view of an event whose handlers may hurt the players of `world` at once
     /// ([`soulshale_game::hooks::GameHooks::event_hurting`]).
-    pub(super) fn hurting_view<'v>(&'v self, world: DamageWorld<'v>) -> LevelView<'v> {
+    pub(super) fn hurting_view<'v>(&'v self, world: DamageWorld<'v>, wears: bool) -> LevelView<'v> {
         match world {
             DamageWorld::Read(world) => self.view(world),
+            // The acting player is out of the level: its hit waits, as the site may go on with
+            // the item it uses, which a death would drop too.
+            DamageWorld::Level(level) if !wears => {
+                let mut view = self.view(HookWorld::default());
+                view.level_mut = Some(level);
+                view.writes = LentWrites::PluginData;
+                view
+            }
             world => {
                 let mut view = self.view(HookWorld::default());
                 view.damage = Some(world);

@@ -1,6 +1,7 @@
 //! What a plugin writes in an event that runs inside one of its tasks: it is in the world before
 //! the task goes on and before another thread gets the world, as on Paper.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, mpsc};
 
 use soulshale_abi::BlockPos;
@@ -52,23 +53,37 @@ fn look(ctx: &Ctx<'_>, world: WorldHandle) -> soulshale_plugin::Result<()> {
     Ok(())
 }
 
+/// Whether the test fires the event of a spawn itself, not the world.
+static BY_HAND: AtomicBool = AtomicBool::new(false);
+
 struct Trader;
+
+fn first(ctx: &Ctx<'_>) -> soulshale_plugin::Result<()> {
+    let Owner::World(world) = ctx.owner()? else {
+        return Ok(());
+    };
+    let handler = *HANDLER.lock().unwrap();
+    if let Some(handler) = handler {
+        return handler(ctx, world);
+    }
+    put(ctx, world, 0, "minecraft:gold_ingot")?;
+    put(ctx, world, 1, "minecraft:emerald")?;
+    put(ctx, world, 2, "minecraft:diamond")
+}
 
 impl ConcurrentPlugin for Trader {
     fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
         load.on::<event::BlockFertilize>()
             .nested()
+            .handle(|_, ctx, _| first(ctx))?;
+        // Its place lends the world to read only.
+        load.on::<event::PreCreatureSpawn>()
+            .nested()
             .handle(|_, ctx, _| {
-                let Owner::World(world) = ctx.owner()? else {
-                    return Ok(());
-                };
-                let handler = *HANDLER.lock().unwrap();
-                if let Some(handler) = handler {
-                    return handler(ctx, world);
+                if BY_HAND.load(Ordering::Relaxed) {
+                    first(ctx)?;
                 }
-                put(ctx, world, 0, "minecraft:gold_ingot")?;
-                put(ctx, world, 1, "minecraft:emerald")?;
-                put(ctx, world, 2, "minecraft:diamond")
+                Ok(())
             })?;
         load.on::<event::PlayerSwapHands>()
             .nested()
@@ -340,7 +355,7 @@ fn a_slot_the_game_changes_drops_only_what_moves_its_items() {
             let (level, _) = w.level_and_frame();
             let pos = soulshale_base::BlockPos::new(CROP.x, CROP.y, CROP.z);
             let kind = soulshale_game::hooks::EventKind::BlockFertilize;
-            soulshale_game::block::hook_events_fire(level, kind, |event| {
+            soulshale_game::block::hook_events_fire(level, kind, |_, event| {
                 soulshale_game::hooks::Event { pos, ..event }
             })
             .expect("the plugin listens");
@@ -541,8 +556,10 @@ fn writes_to_the_acting_players_slots_keep_their_order() {
             let mut taken = level.entities.take_player(id).unwrap();
             taken.data.lend_to(level, id, |level| {
                 let hooks = Arc::clone(level.hooks().unwrap());
-                let mut event = Event::new(EventKind::BlockFertilize);
+                let mut event = Event::new(EventKind::PreCreatureSpawn);
+                BY_HAND.store(true, Ordering::Relaxed);
                 hooks.event(HookWorld::of(level), &mut event);
+                BY_HAND.store(false, Ordering::Relaxed);
                 if used {
                     let inventory = level.entities.acting_inventory_mut(PLAYER).unwrap();
                     inventory.items[0] = soulshale_game::item::ItemStack::EMPTY;
@@ -686,7 +703,7 @@ fn an_item_moved_by_two_names_of_its_slot_is_there_once() {
             player.inventory.items = [const { Item::EMPTY }; 36];
             set(&mut player.inventory, gold);
             let kind = soulshale_game::hooks::EventKind::BlockFertilize;
-            soulshale_game::block::hook_events_fire(level, kind, |event| event)
+            soulshale_game::block::hook_events_fire(level, kind, |_, event| event)
                 .expect("the plugin listens");
             let player = level.entities.player_mut(id).unwrap();
             if meanwhile == Meanwhile::Taken {

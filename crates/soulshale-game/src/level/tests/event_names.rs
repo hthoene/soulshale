@@ -141,14 +141,14 @@ fn chained_tnt_names_the_exploding_entity() {
     level.set_hooks(hooks.clone());
     let center = POS.offset(3, 0, 0);
     assert!(!crate::block::tnt::may_explode(
-        &level,
+        &mut level,
         POS,
         None,
         Some(tnt),
         center
     ));
     assert!(!crate::block::tnt::may_explode(
-        &level, POS, None, None, center
+        &mut level, POS, None, None, center
     ));
     let seen = hooks.seen();
     assert_eq!((seen[0].entity, seen[0].other, seen[0].flags), (1, 1, 0));

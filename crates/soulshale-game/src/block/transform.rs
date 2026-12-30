@@ -138,7 +138,7 @@ pub(crate) fn transform_unheld(
     stack: &mut ItemStack,
     (pos, face): (BlockPos, Direction),
     list: &[TransformData],
-    may_change: impl FnOnce(&Level, BlockState) -> bool,
+    may_change: impl FnOnce(&mut Level, BlockState) -> bool,
 ) -> bool {
     let Some((t, target)) = find_transform(level, list, pos, face) else {
         return false;

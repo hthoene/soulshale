@@ -69,7 +69,9 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         kind,
         super::super::Kind::Spider | super::super::Kind::CaveSpider
     );
-    let veto = crate::gameplay_actions::inside_veto_of(level, t.ents, id);
+    // Asked by the walk and by its handler in turn.
+    let ents = std::cell::RefCell::new(&mut *t.ents);
+    let veto = crate::gameplay_actions::inside_veto_shared(level, &ents, id);
     let way = (dims, fast_fall);
     let walk = if alive { path.as_slice() } else { &[] };
     let inside = inside_walk(t.env.blocks, t.env.facts, way, walk, None, veto, |cell| {
@@ -116,7 +118,13 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
                 soulshale_block::class_of_block(block),
                 soulshale_block::Class::Crop | soulshale_block::Class::PitcherCrop
             )
-            && crate::hook_events::change_block_of(level, t.ents, id, pos, BlockState::AIR)
+            && crate::hook_events::change_block_of(
+                level,
+                &mut ents.borrow_mut(),
+                id,
+                pos,
+                BlockState::AIR,
+            )
         {
             // `CropBlock.entityInside` / `PitcherCropBlock.entityInside`.
             actions.push(super::super::WorldAction::DestroyBlockBy(pos, true, id));
@@ -139,16 +147,8 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     if !t.exists() {
         return;
     }
-    // `PowderSnowBlock.entityInside` acts on a living entity only while its feet are in the
-    // snow, once per powder snow block touched.
     if feet_in_snow {
-        for y in snow_ys {
-            let v = t.velocity();
-            if v.x != 0.0 || v.z != 0.0 {
-                let p = t.pos();
-                crate::block::contact::snowflakes(t.env.random, &mut t.cx.actions, p, y);
-            }
-        }
+        snowflakes(t, &snow_ys);
     }
     let fire_immune = t.core().kind().info().fire_immune;
     let previous_fire = t.mob_ref().fire_ticks;
@@ -200,6 +200,18 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     }
     for (pos, drag_down) in bubbles.into_iter().take(bubble_count) {
         bubble_column(t, pos, drag_down);
+    }
+}
+
+/// `PowderSnowBlock.entityInside` of a living entity whose feet are in the snow: once per powder
+/// snow block touched, `snow_ys` their heights.
+fn snowflakes(t: &mut Tick<'_, '_>, snow_ys: &[i32]) {
+    for &y in snow_ys {
+        let v = t.velocity();
+        if v.x != 0.0 || v.z != 0.0 {
+            let p = t.pos();
+            crate::block::contact::snowflakes(t.env.random, &mut t.cx.actions, p, y);
+        }
     }
 }
 

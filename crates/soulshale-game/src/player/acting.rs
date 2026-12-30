@@ -332,8 +332,7 @@ impl<T: ActingMenu + crate::hooks::LentMenu> crate::hooks::LentPlay for T {
         let id = level.entities.player_by_uuid(attributes.uuid)?;
         let hooks = level.hooks_for(EventKind::PlayerTeleport);
         let hooks = hooks.as_deref().map(|h| -> &dyn GameHooks { h });
-        let cause = crate::hooks::codes::teleport_cause::PLUGIN;
-        let Some(place) = super::teleport_event(hooks, world, id, cause, to) else {
+        let Some(place) = super::movement::acting_teleport_event(hooks, self, id, to) else {
             return Some(false);
         };
         Some(place.world.is_none() && self.world_mut().0.move_acting(id, &place))

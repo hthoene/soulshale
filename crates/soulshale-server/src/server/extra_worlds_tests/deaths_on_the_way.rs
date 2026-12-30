@@ -1,6 +1,6 @@
 //! A plugin hurts or kills a player that joins, leaves, is kicked, moves, teleports or goes to
 //! another world, in the event of it: its items lie on the ground once, and its saved data has
-//! none of them. The same for a player near a hopper or a piston.
+//! none of them. The same for a player near a hopper, a piston or another block of an event.
 
 #[allow(
     clippy::wildcard_imports,
@@ -29,6 +29,9 @@ enum When {
     /// The plugin cancels the death.
     HopperCancel,
     Piston,
+    Redstone,
+    Note,
+    Border,
 }
 
 /// How it does.
@@ -76,8 +79,8 @@ struct Striker;
 impl ConcurrentPlugin for Striker {
     fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
         use When::{
-            ChangeWorld, Hopper, HopperCancel, HopperKeep, HopperTotem, Join, Kick, Leave, Move,
-            Piston, Portal, Teleport, TeleportAway,
+            Border, ChangeWorld, Hopper, HopperCancel, HopperKeep, HopperTotem, Join, Kick, Leave,
+            Move, Note, Piston, Portal, Redstone, Teleport, TeleportAway,
         };
         load.on::<event::PlayerLeave>()
             .handle(|_, ctx, e| strike(ctx, &[Leave], Some(e.player())))?;
@@ -107,6 +110,12 @@ impl ConcurrentPlugin for Striker {
             })?;
         load.on::<event::BlockPiston>()
             .handle(|_, ctx, _| strike(ctx, &[Piston], None))?;
+        load.on::<event::BlockRedstone>()
+            .handle(|_, ctx, _| strike(ctx, &[Redstone], None))?;
+        load.on::<event::NotePlay>()
+            .handle(|_, ctx, _| strike(ctx, &[Note], None))?;
+        load.on::<event::BorderSizeChange>()
+            .handle(|_, ctx, _| strike(ctx, &[Border], None))?;
         Ok(Self)
     }
 }
@@ -210,6 +219,15 @@ fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<Strin
             server.run_console_command("setblock 4 100 4 piston[facing=up]");
             server.run_console_command("setblock 5 100 4 redstone_block");
         }
+        When::Redstone => {
+            server.run_console_command("setblock 4 100 4 redstone_wire");
+            server.run_console_command("setblock 5 100 4 redstone_block");
+        }
+        When::Note => {
+            server.run_console_command("setblock 4 100 4 note_block");
+            server.run_console_command("setblock 5 100 4 redstone_block");
+        }
+        When::Border => server.run_console_command("worldborder set 1000"),
     }
     let deadline = Instant::now() + WAIT / 4;
     while NEXT.lock().unwrap().is_some() && Instant::now() < deadline {
@@ -231,6 +249,7 @@ fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<Strin
         "gamerule keep_inventory false",
         "fill 4 100 4 5 102 4 air",
         "setblock 8 100 8 air",
+        "worldborder set 59999968",
     ] {
         server.run_console_command(line);
     }
@@ -250,8 +269,6 @@ fn expected(when: When, blow: Blow) -> (bool, i32, i32, bool) {
     match when {
         // Nothing hurts a player whose client loads the world, only `set_health` kills it.
         When::Join | When::ChangeWorld if blow != Blow::Zero => (true, 0, 10, true),
-        // The hit waits for the end of the event: it lends the world to read only.
-        When::Teleport | When::TeleportAway | When::Portal => (true, 10, 10, true),
         // The player keeps its items, or lives. A totem does not save it from `set_health(0)`.
         When::HopperKeep | When::HopperCancel => (true, 0, 10, true),
         When::HopperTotem if blow != Blow::Zero => (true, 0, 10, true),
@@ -284,6 +301,9 @@ fn a_player_killed_on_its_way_drops_its_items_once() {
         When::HopperTotem,
         When::HopperCancel,
         When::Piston,
+        When::Redstone,
+        When::Note,
+        When::Border,
     ] {
         for how in [Blow::Damage, Blow::Zero, Blow::AfterWrite] {
             wrong.extend(blow(&mut server, uuid, when, how));

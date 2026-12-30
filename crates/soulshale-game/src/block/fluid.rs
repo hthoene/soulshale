@@ -908,7 +908,7 @@ fn try_absorb_water_with_event(level: &mut Level, start: BlockPos) {
     if found.is_empty() {
         return;
     }
-    let ev = super::hook_events::fire(level, crate::hooks::EventKind::SpongeAbsorb, |base| {
+    let ev = super::hook_events::fire(level, crate::hooks::EventKind::SpongeAbsorb, |_, base| {
         crate::hooks::Event {
             pos: start,
             blocks: crate::hooks::PlannedBlock::at(found.iter().copied()),

@@ -63,23 +63,24 @@ pub fn drop_resources_by(
     level.restore_random(random);
     level.blocks_dropped = level.blocks_dropped.wrapping_add(1);
     if let Some(source) = source
-        && let Some(ev) =
-            super::hook_events::fire(level, crate::hooks::EventKind::BlockBreakBlock, |base| {
-                crate::hooks::Event {
-                    pos,
-                    state: Some(state),
-                    from: crate::hooks::Place {
-                        pos: [
-                            f64::from(source.x),
-                            f64::from(source.y),
-                            f64::from(source.z),
-                        ],
-                        ..crate::hooks::Place::default()
-                    },
-                    item: crate::hooks::event_items(&stacks),
-                    ..base
-                }
-            })
+        && let Some(ev) = super::hook_events::fire(
+            level,
+            crate::hooks::EventKind::BlockBreakBlock,
+            |_, base| crate::hooks::Event {
+                pos,
+                state: Some(state),
+                from: crate::hooks::Place {
+                    pos: [
+                        f64::from(source.x),
+                        f64::from(source.y),
+                        f64::from(source.z),
+                    ],
+                    ..crate::hooks::Place::default()
+                },
+                item: crate::hooks::event_items(&stacks),
+                ..base
+            },
+        )
         && let Some(drops) = crate::hooks::drops_out(&ev)
     {
         stacks = drops;

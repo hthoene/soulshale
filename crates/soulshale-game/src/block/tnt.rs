@@ -212,12 +212,12 @@ impl Primer {
 
 /// Whether plugins let the TNT at `pos` prime (`TNT_PRIME`, Bukkit's `TNTPrimeEvent`). `true`
 /// when no plugin listens.
-pub fn may_prime(level: &Level, pos: BlockPos, primer: Primer) -> bool {
+pub fn may_prime(level: &mut Level, pos: BlockPos, primer: Primer) -> bool {
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::TntPrime) else {
         return true;
     };
     let mut ev = primer.event(&level.entities, pos);
-    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    crate::hooks::DamageWorld::from(&mut *level).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 
@@ -252,7 +252,7 @@ pub fn prime(level: &mut Level, pos: BlockPos, source: Option<EntityId>) -> bool
 /// `source` is behind the explosion of the entity `exploding`, or of the block at `center`
 /// without one.
 pub fn may_explode(
-    level: &Level,
+    level: &mut Level,
     pos: BlockPos,
     source: Option<EntityId>,
     exploding: Option<EntityId>,

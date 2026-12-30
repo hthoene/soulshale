@@ -236,7 +236,7 @@ fn revoke_with_events(
     }
     for ev in revoked {
         let kind = ev.kind;
-        soulshale_game::block::hook_events_fire(level, kind, |_| ev);
+        soulshale_game::block::hook_events_fire(level, kind, |_, _| ev);
     }
     count
 }

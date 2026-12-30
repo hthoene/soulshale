@@ -1039,7 +1039,7 @@ impl GameHooks for Hooks<'_> {
         if !self.hears(event) {
             return;
         }
-        let mut view = self.hurting_view(world);
+        let mut view = self.hurting_view(world, worn.is_some());
         match worn {
             Some(stack) => owners::wear(self, view, event, stack),
             None => self.event_in(Some(&mut view), event),

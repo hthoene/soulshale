@@ -459,7 +459,12 @@ pub fn grow_tree(level: &mut Level, pos: BlockPos, state: BlockState) -> bool {
 /// Whether plugins let the sapling, mushroom or fungus `state` at `pos` grow into its tree or
 /// huge plant (`STRUCTURE_GROW`, Bukkit's `StructureGrowEvent`); `player` (0 for none) used
 /// bone meal on it. `true` when no plugin listens.
-pub fn structure_may_grow(level: &Level, pos: BlockPos, state: BlockState, player: u128) -> bool {
+pub fn structure_may_grow(
+    level: &mut Level,
+    pos: BlockPos,
+    state: BlockState,
+    player: u128,
+) -> bool {
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::StructureGrow) else {
         return true;
     };
@@ -470,7 +475,7 @@ pub fn structure_may_grow(level: &Level, pos: BlockPos, state: BlockState, playe
         player,
         ..crate::hooks::Event::new(crate::hooks::EventKind::StructureGrow)
     };
-    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    crate::hooks::DamageWorld::from(&mut *level).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 
@@ -493,7 +498,7 @@ pub(super) fn grow_tree_by<L: Grow>(
         && let Some(&id) = trees.ids.get(name)
         && let Some((dx, dz)) = two_by_two(level.base(), state, pos)
     {
-        if !structure_may_grow(level.base(), pos, state, player) {
+        if !structure_may_grow(level.base_mut(), pos, state, player) {
             return false;
         }
         let saplings: Vec<(BlockState, BlockPos)> = [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -527,7 +532,7 @@ pub(super) fn grow_tree_by<L: Grow>(
     let Some(&id) = trees.ids.get(name) else {
         return false;
     };
-    if !structure_may_grow(level.base(), pos, state, player) {
+    if !structure_may_grow(level.base_mut(), pos, state, player) {
         return false;
     }
     level.grows(name);

@@ -40,7 +40,7 @@ impl Touched {
 /// `EntityInsideBlockEvent`. Only the snowflakes of powder snow act at once.
 pub(crate) fn walk(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     env: &mut Env<'_>,
     cx: &mut MobContext,
     id: EntityId,
