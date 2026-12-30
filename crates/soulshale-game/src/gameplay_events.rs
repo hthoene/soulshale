@@ -194,9 +194,9 @@ pub fn before_break(hooks: &dyn GameHooks, stack: &ItemStack) -> Option<ItemStac
 
 /// Bukkit's `PlayerItemBreakEvent` of the player `id` of `entities` when its item `broke`,
 /// with the stack [`before_break`] kept; fired once the item is changed, so plugins read the
-/// player and its inventory in `entities`.
+/// player and its inventory in `entities`, and may hurt or kill it at once.
 pub fn broke_in(
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     hooks: &dyn GameHooks,
     world: HookWorld<'_>,
     id: soulshale_world::entity::EntityId,
@@ -205,9 +205,11 @@ pub fn broke_in(
 ) {
     if broke
         && let Some(before) = before
-        && let Some(o) = ItemOwner::of(entities, hooks, world, id).filter(ItemOwner::is_player)
+        && entities.player(id).is_some()
+        && let Some(uuid) = entities.store.get(id).map(|e| e.uuid())
     {
-        item_break(o, &before);
+        let world = DamageWorld::Split(world.level, entities);
+        broke(hooks, world, (uuid, names::entity_type::PLAYER), &before);
     }
 }
 

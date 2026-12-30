@@ -5,7 +5,6 @@ use soulshale_base::Vec3;
 use soulshale_base::random::RandomSource;
 use soulshale_config::GameMode;
 use soulshale_data::names;
-use soulshale_gamedata::GameData;
 use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::{EntityId, NetworkIds};
@@ -138,16 +137,10 @@ pub(super) fn crossbow_shoot(
 
 /// `hurtAndBreak(amount, player, slot)` of the stack `used` from inventory slot `i`: the
 /// `item_damage` effects (Unbreaking) from the level random, with the plugins' item events of
-/// the player read in `ents` (`hooks` and their world); whether it broke (the caller sends the
-/// break entity event).
+/// the player; whether it broke (the caller sends the break entity event).
 fn hurt_held(
-    data: Option<&GameData>,
     ents: &mut Entities,
-    (level, random): (
-        Option<&crate::state::Level>,
-        &mut soulshale_base::random::LegacyRandom,
-    ),
-    (hooks, world): (&dyn crate::hooks::GameHooks, crate::hooks::HookWorld<'_>),
+    env: &mut Env<'_>,
     player: EntityId,
     (i, used): (usize, &ItemStack),
     amount: i32,
@@ -157,16 +150,7 @@ fn hurt_held(
         .player(player)
         .is_none_or(|p| p.inventory.is_another(i));
     let mut stack = used_stack(ents, player, i, used);
-    let owner = crate::gameplay_events::ItemOwner::of(ents, hooks, world, player);
-    let points = crate::durability::change_by(
-        data,
-        &stack,
-        amount,
-        false,
-        &EffectLevel::item(level),
-        random,
-        owner,
-    );
+    let points = crate::durability::change_of_player(ents, env, player, &stack, amount, false);
     if points == 0 {
         return false;
     }
@@ -178,14 +162,14 @@ fn hurt_held(
         _ => &mut stack,
     };
     let d = item::damage(s).saturating_add(points);
-    let before = crate::gameplay_events::before_break(hooks, s);
+    let before = crate::gameplay_events::before_break(env.hooks, s);
     let broke = crate::advancements::view::apply_damage(
         Some(&mut p.advancements),
         Some(&mut p.stats),
         s,
         d,
     );
-    crate::gameplay_events::broke_in(ents, hooks, world, player, before, broke);
+    crate::gameplay_events::broke_in(ents, env.hooks, env.hook_world, player, before, broke);
     broke
 }
 
@@ -201,9 +185,7 @@ fn wear(
         let creative = ents
             .player(player)
             .is_none_or(|p| p.game_mode == GameMode::Creative);
-        let hooks = (env.hooks, env.hook_world);
-        let draws = (env.level, &mut *env.random);
-        let broke = !creative && hurt_held(env.data, ents, draws, hooks, player, weapon, amount);
+        let broke = !creative && hurt_held(ents, env, player, weapon, amount);
         if broke {
             // `onEquippedItemBroken` of the weapon's hand.
             crate::durability::broken_in_env(ents, env, player, hand_slot(hand));

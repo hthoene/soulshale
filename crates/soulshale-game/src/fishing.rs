@@ -236,16 +236,7 @@ fn hurt_rod(
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-    let points = crate::durability::change_by(
-        env.data,
-        rod,
-        damage,
-        creative,
-        &crate::loot::EffectLevel::item(env.level),
-        env.random,
-        owner,
-    );
+    let points = crate::durability::change_of_player(ents, env, player, rod, damage, creative);
     if points == 0 {
         return;
     }

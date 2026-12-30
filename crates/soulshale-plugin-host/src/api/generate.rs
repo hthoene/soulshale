@@ -812,14 +812,13 @@ macro_rules! shim {
             $first,
             $crate::api::Subject::from(($($s),+)),
             |world| <dyn $crate::api::World as $w>::$f(world, $($p),*),
-            |args, view| {
-                let _ = (&args, view);
-                let seen = $crate::api::write_behind::overlay::seen_of_taken!(args, view, $w $f ($($p),*))?;
+            |args, _| {
+                let _ = &args;
                 $( let $p = $crate::api::write_behind::keep::keep!(args, [$($ty)*], $p)?; )*
                 let write: $crate::api::write_behind::QueuedWrite = Box::new(move |world: &mut dyn $crate::api::World| {
                     <dyn $crate::api::World as $w>::$f(world, $($crate::api::write_behind::keep::lend!([$($ty)*], $p)),*).map(drop)
                 });
-                Ok((true, (None, seen, write)))
+                Ok((true, (None, Vec::new(), write)))
             },
             |answer| $crate::api::generate::Deliver::deliver(answer, $out),
         )

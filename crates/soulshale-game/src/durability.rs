@@ -59,8 +59,8 @@ pub fn change_by(
 }
 
 /// [`change_by`] for an item in the inventory of the player `player` in `ents`, whose handlers may
-/// hurt or kill it at once: 0 then once it is dead. For sites that hold no copy of the inventory
-/// over this.
+/// hurt or kill it at once: 0 then once it is dead. A site that holds a copy of the stack over this
+/// must not put it back into a dead player's slot.
 pub(crate) fn change_of_player(
     ents: &mut crate::state::Entities,
     env: &mut crate::survival::Env<'_>,

@@ -330,17 +330,15 @@ pub(super) fn send(w: &mut PluginWorld<'_>, uuid: Uuid, id: EntityId) {
     soulshale_game::player::send_inventory(&mut w.0.level_mut().entities, id);
 }
 
-/// Whether the living player `player` of `w` drops what it carries once `hit` (`None`:
-/// `setHealth(0)`) reaches it. Its armour, its effects and the events are not asked: until they
-/// are, a hit of all its health counts as its death.
-pub(super) fn drops_items(w: &impl ReadWorld, player: u128, hit: Option<f32>) -> bool {
-    use soulshale_config::GameMode;
+/// Whether the living player `player` of `w` drops what it carries when it dies, unless a plugin
+/// decides otherwise in the event of its death.
+pub(super) fn drops_items(w: &impl ReadWorld, player: u128) -> bool {
     let entities = w.entities().ok();
     let here = || entities.and_then(|e| e.player(e.player_by_uuid(player)?));
-    let (survival, mode) = if let Some(acting) = w.lent_attributes(player) {
-        (acting.survival, acting.game_mode)
+    let (dead, mode) = if let Some(acting) = w.lent_attributes(player) {
+        (acting.survival.is_dead_or_dying(), acting.game_mode)
     } else if let Some(data) = here() {
-        (&data.survival, data.game_mode)
+        (data.survival.is_dead_or_dying(), data.game_mode)
     } else {
         return false;
     };
@@ -348,19 +346,7 @@ pub(super) fn drops_items(w: &impl ReadWorld, player: u128, hit: Option<f32>) ->
         let rule = soulshale_game::survival::Rule::KEEP_INVENTORY;
         level.values.rules.bool(rule)
     });
-    if survival.is_dead_or_dying() || keeps || mode == GameMode::Spectator {
-        return false;
-    }
-    let Some(hit) = hit else {
-        return true;
-    };
-    let inventory = w.lent_inventory(player).or(here().map(|p| &p.inventory));
-    let totem = inventory.is_some_and(|inventory| {
-        let data = crate::game_data_of(w);
-        let (main, off) = (inventory.selected_item(), &inventory.offhand);
-        soulshale_game::totem::protecting_hand(data.as_deref(), main, off).is_some()
-    });
-    !survival.abilities.invulnerable && !totem && hit >= survival.health + survival.absorption
+    !dead && !keeps && mode != soulshale_config::GameMode::Spectator
 }
 
 /// The type of the menu `uuid` has open (`open_menu_type`); empty without one.

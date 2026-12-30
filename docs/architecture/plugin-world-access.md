@@ -163,17 +163,18 @@ flowchart TD
   and its damage pause; all else waits. Their sites go on with what they find afterwards, also a
   dead player. So a hit meets armour, effects and events before the plugin reads again, and who
   survives never looks empty. `players.load_data` loads inside the call too.
-  Hit and death wait only where the player's data is out of the lent entities (a bow, trident,
-  fishing rod or steering rod wears), or while a write to its inventory waits (all slots with the
-  cursor at once, a load or a slot written while an item wears).
-- **A death that waits drops all the player carries.** From `setHealth(0)`, or a hit of all its
-  health, until that write applies, reads see the player's inventory, cursor and open menu empty by
-  every name (`Aspect::Carried` in the overlay, one entry of the death's own). Writes made before it
-  apply before it, so they are in the drops; writes made after it wait behind it and land in the dead
-  player's inventory, as on Paper. The death takes the drops once, from what is there then. With the
-  `keepInventory` rule nothing is hidden. Should the player live on, or a plugin let it keep its
-  items, a write made to a slot that only looked empty is refused with a warning instead of
-  replacing what lies there.
+  Hit and death wait only where the event does not lend the player, or while a write to its
+  inventory waits (all slots with the cursor at once, a load or a slot written while an item wears).
+- **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a
+  totem or a plugin may still save the player, and a plugin that saved an empty inventory then would
+  lose its items. The same goes for a `setHealth(0)` that waits while a plugin listens to the death
+  event, which can cancel the death or keep the items, and with the `keepInventory` rule. Without
+  such a listener reads see the player's inventory, cursor and open menu empty by every name from
+  that `setHealth(0)` until it applies (`Aspect::Carried` in the overlay, one entry of the death's
+  own). Writes made before it apply before it, so they are in the drops; writes made after it wait
+  behind it and land in the dead player's inventory, as on Paper. The death takes the drops once,
+  from what is there then. Should the player live on after all, a write made to a slot that only
+  looked empty is refused with a warning instead of replacing what lies there.
 - **Events of applied writes.** Events fired by the applied writes fire there, on the owner, as their own events. Writes the
   handlers of those events queue apply in the same apply point, at most 64 rounds; the rest is
   dropped with an error line.

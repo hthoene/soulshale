@@ -36,7 +36,8 @@ pub fn take_held(ents: &mut Entities, player: EntityId, hand: Hand) -> ItemStack
 }
 
 /// Puts what a use left of the stack `before` into its hand. A stack a plugin put there meanwhile
-/// stays, unless the use turned the item into another one (`setItemInHand` of its result).
+/// stays, unless the use turned the item into another one (`setItemInHand` of its result). Nothing
+/// goes back into the hand a player lost in the use: its death dropped the stack.
 pub fn put_back(
     ents: &mut Entities,
     player: EntityId,
@@ -46,6 +47,7 @@ pub fn put_back(
 ) {
     let i = hand_index(ents, player, hand);
     if let Some(p) = ents.player_mut(player)
+        && !(p.survival.is_dead_or_dying() && p.inventory.get(i).is_empty())
         && (!p.inventory.is_replaced(i) || !stack.is_empty() && stack.item != before.item)
     {
         p.inventory.set(i, stack);

@@ -555,8 +555,13 @@ impl Owned for LevelView<'_> {
         self.player_inventory(player.to_u128()).is_some()
     }
 
-    fn drops_items(&self, player: soulshale_abi::Uuid, hit: Option<f32>) -> bool {
-        crate::player_slots::drops_items(self, player.to_u128(), hit)
+    fn drops_items(&self, player: soulshale_abi::Uuid) -> bool {
+        let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
+        let asked = frame.is_none_or(|frame| {
+            let plugins = &frame.parts().plugin.plugins;
+            plugins.wants(soulshale_abi::events::event::PLAYER_DEATH)
+        });
+        !asked && crate::player_slots::drops_items(self, player.to_u128())
     }
 
     fn stack_stamp(&self, stack: soulshale_abi::ItemStack) -> Option<u64> {

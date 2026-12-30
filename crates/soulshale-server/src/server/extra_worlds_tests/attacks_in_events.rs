@@ -11,8 +11,8 @@ use soulshale_abi::events::effect_cause;
 use soulshale_abi::inventories::{Holder, holder};
 use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
 use soulshale_data::item::ids::{
-    DIAMOND, DIAMOND_BOOTS, DIAMOND_CHESTPLATE, DIAMOND_HELMET, DIAMOND_LEGGINGS, DIAMOND_SWORD,
-    TOTEM_OF_UNDYING,
+    ARROW, BOW, CARROT_ON_A_STICK, DIAMOND, DIAMOND_BOOTS, DIAMOND_CHESTPLATE, DIAMOND_HELMET,
+    DIAMOND_LEGGINGS, DIAMOND_SWORD, FISHING_ROD, TOTEM_OF_UNDYING, TRIDENT,
 };
 use soulshale_game::hooks::{DamageReductions, DamageWorld, DamagedBy};
 use soulshale_game::item::ItemStack as Item;
@@ -23,7 +23,8 @@ use soulshale_plugin::{
 };
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::packets::play::serverbound::{
-    AcceptTeleportation, Attack, DigAction, Hand, PlayerActionPacket, PlayerLoaded, UseItemOn,
+    AcceptTeleportation, Attack, DigAction, Hand, PlayerActionPacket, PlayerLoaded, UseItem,
+    UseItemOn,
 };
 use soulshale_protocol::sets::ServerboundPlay;
 use soulshale_protocol::{Inbound, InboundSender};
@@ -183,6 +184,37 @@ fn survive(ctx: &Ctx<'_>, who: Uuid, amount: f32) -> soulshale_plugin::Result<()
     Ok(())
 }
 
+/// Hits `who` in its armour with what would kill it without.
+fn hit_in_armour(ctx: &Ctx<'_>, who: Uuid) -> soulshale_plugin::Result<()> {
+    let hit = Damage::of(soulshale_plugin::Key::of("minecraft:player_attack")?);
+    ctx.entity(who).damage(20.0, &hit)?;
+    see_all(ctx, who, "after a hit")
+}
+
+/// Hits `who` with what would kill it, had no plugin cancelled it.
+fn cancelled_hit(ctx: &Ctx<'_>, who: Uuid) -> soulshale_plugin::Result<()> {
+    *SPARED.lock().unwrap() = Some(who);
+    ctx.entity(who).damage(1000.0, &Damage::generic())?;
+    see_all(ctx, who, "after a cancelled hit")
+}
+
+/// Puts what `who` has in each slot there again, slot by slot.
+fn write_all_again(ctx: &Ctx<'_>, who: Uuid) -> soulshale_plugin::Result<()> {
+    for slot in 0..36 {
+        let name = format!("container.{slot}");
+        let stack = ctx.entity(who).slot(&name)?;
+        ctx.entity(who).set_slot(&name, &stack)?;
+    }
+    Ok(())
+}
+
+/// [`write_all_again`] by one write of all slots.
+fn write_at_once_again(ctx: &Ctx<'_>, who: Uuid) -> soulshale_plugin::Result<()> {
+    let mut all = [soulshale_abi::item_stack::EMPTY; 46];
+    raw::inventories::slots(ctx, &all_of(who), 0, &mut all)?;
+    raw::inventories::set_slots(ctx, &all_of(who), 0, &all)
+}
+
 /// Wears diamond armour, which leaves a player alive that a hit would kill without.
 fn in_armour(level: &mut Level, [player, _]: [EntityId; 2]) {
     let inventory = &mut level.entities.player_mut(player).unwrap().inventory;
@@ -221,12 +253,31 @@ enum How {
     Wear,
     /// The sword of the first player wears by a block it breaks.
     Dig,
+    /// The bow of the first player wears by a shot.
+    Shoot,
+    /// The trident of the first player wears by its throw.
+    Throw,
+    /// The fishing rod of the first player wears as it reels in.
+    Reel,
+    /// The carrot on a stick of the first player wears as it steers the pig.
+    Boost,
 }
 
 impl How {
     /// Whether the event is one of the first player's own.
     fn is_own(self) -> bool {
         !matches!(self, How::Burn | How::Attack | How::Sweep | How::Explosion)
+    }
+
+    /// The item the first player uses for it instead of its sword.
+    fn tool(self) -> Option<u16> {
+        match self {
+            How::Shoot => Some(BOW.0),
+            How::Throw => Some(TRIDENT.0),
+            How::Reel => Some(FISHING_ROD.0),
+            How::Boost => Some(CARROT_ON_A_STICK.0),
+            _ => None,
+        }
     }
 }
 
@@ -971,6 +1022,230 @@ const CASES: &[Case] = &[
         },
         dead: [true, false],
     },
+    Case {
+        name: "survives in armour while its bow wears",
+        how: How::Shoot,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| hit_in_armour(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its bow wears",
+        how: How::Shoot,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| cancelled_hit(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its bow wears",
+        how: How::Shoot,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its bow wears",
+        how: How::Shoot,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while its trident wears",
+        how: How::Throw,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| hit_in_armour(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its trident wears",
+        how: How::Throw,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| cancelled_hit(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its trident wears",
+        how: How::Throw,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its trident wears",
+        how: How::Throw,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while its fishing rod wears",
+        how: How::Reel,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| hit_in_armour(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its fishing rod wears",
+        how: How::Reel,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| cancelled_hit(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its fishing rod wears",
+        how: How::Reel,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its fishing rod wears",
+        how: How::Reel,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while its carrot on a stick wears",
+        how: How::Boost,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| hit_in_armour(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its carrot on a stick wears",
+        how: How::Boost,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| cancelled_hit(ctx, a),
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its carrot on a stick wears",
+        how: How::Boost,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its carrot on a stick wears",
+        how: How::Boost,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "its data loaded before, survives in armour while its sword wears",
+        how: How::Wear,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written before, survives in armour while its sword wears",
+        how: How::Wear,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            write_all_again(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written before, a cancelled hit while its sword wears",
+        how: How::Wear,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            write_all_again(ctx, a)?;
+            cancelled_hit(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its data loaded before, survives in armour while its sword wears by a block",
+        how: How::Dig,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written before, survives in armour while its sword wears by a block",
+        how: How::Dig,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            write_all_again(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written before, a cancelled hit while its sword wears by a block",
+        how: How::Dig,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            write_all_again(ctx, a)?;
+            cancelled_hit(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its data loaded before, survives in armour while its bow wears",
+        how: How::Shoot,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written before, survives in armour while its bow wears",
+        how: How::Shoot,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            write_all_again(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written before, a cancelled hit while its bow wears",
+        how: How::Shoot,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            write_all_again(ctx, a)?;
+            cancelled_hit(ctx, a)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its slots written at once before, survives in armour while it regains health",
+        how: How::Regain,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            write_at_once_again(ctx, a)?;
+            hit_in_armour(ctx, a)
+        },
+        dead: [false, false],
+    },
 ];
 
 fn send(inbound: &InboundSender, packet: ServerboundPlay) {
@@ -1203,7 +1478,47 @@ fn trigger(
                 (survival.health, survival.food.saturation) = (19.0, 5.0);
             });
         }
+        How::Shoot | How::Throw => {
+            send(inbound, ServerboundPlay::UseItem(use_held(1)));
+            for _ in 0..25 {
+                server.step_once();
+            }
+            let packet = PlayerActionPacket {
+                action: DigAction::ReleaseUseItem,
+                pos: soulshale_base::BlockPos::new(0, 0, 0),
+                direction: 0,
+                sequence: 0,
+            };
+            send(inbound, ServerboundPlay::PlayerAction(packet));
+        }
+        How::Reel => {
+            send(inbound, ServerboundPlay::UseItem(use_held(1)));
+            // The hook lands on the ground, which costs the rod when it comes back.
+            for _ in 0..40 {
+                server.step_once();
+            }
+            send(inbound, ServerboundPlay::UseItem(use_held(2)));
+        }
+        How::Boost => {
+            on(server, WorldId(0), |w| {
+                let entities = w.entities_mut();
+                let id = entities.player_by_uuid(player).unwrap();
+                let pig = entities.store.by_uuid(PIG).unwrap();
+                assert!(entities.add_passenger(id, pig, true));
+            });
+            send(inbound, ServerboundPlay::UseItem(use_held(1)));
+        }
         _ => {}
+    }
+}
+
+/// Uses the item in the main hand, looking down.
+fn use_held(sequence: i32) -> UseItem {
+    UseItem {
+        hand: Hand::MainHand,
+        sequence,
+        y_rot: 180.0,
+        x_rot: 60.0,
     }
 }
 
@@ -1237,7 +1552,7 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
             };
             let pig = format!(
                 "{{id:\"minecraft:pig\",NoAI:1b,Health:1000f,{fire}attributes:[{{id:max_health,\
-                 base:1000}}],Pos:[{at}d,100d,9.5d]}}"
+                 base:1000}}],equipment:{{saddle:{{id:saddle}}}},Pos:[{at}d,100d,9.5d]}}"
             );
             let pig = soulshale_nbt::snbt::parse_compound(&pig).unwrap();
             assert!(level.load_entity(pig.with("UUID", soulshale_nbt::Tag::uuid(uuid))));
@@ -1251,6 +1566,12 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
             p.survival.damage_cooldown = 0;
             p.survival.abilities.invulnerable = false;
             p.connection.movement.mark_client_loaded();
+        }
+        if let Some(tool) = case.how.tool() {
+            let inventory = &mut level.entities.player_mut(players[0]).unwrap().inventory;
+            inventory.items[2] = Item::new(tool, 1);
+            inventory.items[3] = Item::new(ARROW.0, 1);
+            inventory.selected = 2;
         }
         (case.setup)(level, players);
         let network = |uuid| {
@@ -1321,6 +1642,23 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     let after = [DIAMOND, DIAMOND_SWORD].map(|i| count(server, i.0));
     if after != before {
         wrong.push(format!("{name}: {before:?} became {after:?}"));
+    }
+    if let Some(tool) = case.how.tool() {
+        // A trident that flies is no item, and nobody gets it when its thrower's death dropped one.
+        let flies = case.how == How::Throw && !case.dead[0];
+        let tools = count(server, tool);
+        if tools != i32::from(!flies) {
+            wrong.push(format!("{name}: {tools} tools"));
+        }
+        let free = on(server, WorldId(0), |w| {
+            let tridents = w.entities().all_missiles();
+            tridents
+                .filter(|(_, d)| d.item.item == TRIDENT.0 && d.pickup != 0)
+                .count()
+        });
+        if free != usize::from(flies) {
+            wrong.push(format!("{name}: {free} tridents to pick up"));
+        }
     }
     if count(server, TOTEM_OF_UNDYING.0) != 0 {
         wrong.push(format!("{name}: the used totem is still there"));

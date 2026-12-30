@@ -499,10 +499,10 @@ pub trait Owned {
     fn lends_player(&self, _player: Uuid) -> bool {
         false
     }
-    /// Whether the player `player`, alive now, drops what it carries once a hit of `hit` (`None`:
-    /// `setHealth(0)`), which waits in this world's queue, reaches it: a hit of all its health or
-    /// more counts, as its armour and the damage event come only then.
-    fn drops_items(&self, _player: Uuid, _hit: Option<f32>) -> bool {
+    /// Whether it is certain that the player `player`, alive now, drops what it carries once a
+    /// `setHealth(0)` that waits in this world's queue reaches it: no event can spare it or leave
+    /// it its items.
+    fn drops_items(&self, _player: Uuid) -> bool {
         false
     }
     /// `value` in the range of `attribute` (`Attribute.sanitizeValue`), for the value queued

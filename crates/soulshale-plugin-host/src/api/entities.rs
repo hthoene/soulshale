@@ -113,7 +113,7 @@ pub(crate) fn set_property(raw: Ctx, entity: Uuid, prop: u32, value: &Value) -> 
             _ => false,
         };
         if prop == prop::HEALTH && zero {
-            seen.extend(write_behind::overlay::dropped(args, world, entity, None)?);
+            seen.extend(write_behind::overlay::dropped(args, world, entity)?);
         }
         let kept = write_behind::keep::Keep::keep(value, args)?;
         let write: write_behind::QueuedWrite = Box::new(move |world: &mut dyn super::World| {

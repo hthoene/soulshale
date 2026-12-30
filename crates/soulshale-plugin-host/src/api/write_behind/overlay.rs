@@ -188,16 +188,16 @@ pub fn seen_of_set(entity: Uuid, prop: u32, value: &abi::Value) -> Vec<(Aspect, 
     })
 }
 
-/// What a player carries once `hit` (`None`: `setHealth(0)`) killed it: nothing, for all reads and
+/// What a player carries once a `setHealth(0)` that waits killed it: nothing, for all reads and
 /// for the writes after it, until the death applies and its items lie on the ground. A plugin that
-/// copied or moved them meanwhile would double them. Empty where it does not die or keeps them.
+/// copied or moved them meanwhile would double them. Empty unless that is certain
+/// ([`api::Owned::drops_items`]): a plugin that saves a player who lives on would lose its items.
 pub(crate) fn dropped(
     args: &CallArgs,
     world: &dyn api::World,
     entity: Uuid,
-    hit: Option<f32>,
 ) -> Result<Vec<(Aspect, Seen)>> {
-    if !world.drops_items(entity, hit) {
+    if !world.drops_items(entity) {
         return Ok(Vec::new());
     }
     let empty = args.stack(abi::item_stack::EMPTY)?;
@@ -206,18 +206,6 @@ pub(crate) fn dropped(
         Seen::Stack(empty),
     )])
 }
-
-/// [`seen!`] of a `[write]` call that answers whether it did something.
-macro_rules! seen_of_taken {
-    ($args:ident, $world:ident, EntitiesWrite damage ($entity:ident, $amount:ident, $spec:ident)) => {
-        $crate::api::write_behind::overlay::dropped(&$args, $world, $entity, Some($amount))
-    };
-    ($args:ident, $world:ident, $w:ident $f:ident $p:tt) => {
-        Ok::<_, $crate::api::Error>(Vec::new())
-    };
-}
-
-pub(crate) use seen_of_taken;
 
 /// Tells what the `[write]` call `$f` of trait `$w` with arguments `($p…)` changes, for reads
 /// of the same world until it applies (a `Result<Vec<(Aspect, Seen)>>`).
