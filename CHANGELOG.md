@@ -97,6 +97,8 @@ version shows its section.
   their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
+- **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900
+  wheat plants and the rule at 120 instead of 3, a tick took about 20 % less time.
 - **The published servers are built to fit what a running server really does.** Each release now first
   measures how often its code runs, with new chunks, players, mobs and flight, and is then compiled with
   that. In our test with 100 players on the small PC with a Ryzen 5 5560U, a tick took about 7 % less time

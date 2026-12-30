@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_block as shared;
+use soulshale_chunk::TickingPalette;
 
 use super::tiles::{PHASE_PART, Phases};
 use super::timings::{BlockCost, Timer, Untimed};
@@ -175,6 +176,7 @@ impl Level {
     /// [`Level::tick_chunks`] over its chunks, already chosen.
     pub(super) fn tick_listed_chunks(&mut self, scratch: &[ChunkPos]) {
         let speed = self.settings.random_tick_speed;
+        let mut ticking = (speed > MANY_PICKS).then(TickingPalette::default);
         for (i, &chunk) in scratch.iter().enumerate() {
             // The chunks ahead start loading into the cache while this one ticks.
             for (ahead, stage) in [(4, 0), (3, 1), (2, 2)] {
@@ -182,7 +184,7 @@ impl Level {
                     self.chunks.prefetch(next, stage);
                 }
             }
-            self.tick_chunk(chunk, speed, scratch.get(i + 1).copied());
+            self.tick_chunk(chunk, speed, scratch.get(i + 1).copied(), &mut ticking);
         }
     }
 
@@ -208,7 +210,14 @@ impl Level {
     /// `ServerLevel.tickChunk`: precipitation checks and `randomTickSpeed` random ticks per
     /// section that has randomly ticking blocks or fluids. `next` is the chunk that ticks
     /// next: the blocks its random ticks will probably pick start loading into the cache.
-    pub(super) fn tick_chunk(&mut self, chunk: ChunkPos, speed: i32, next: Option<ChunkPos>) {
+    /// `ticking`: with many picks per section, which blocks of the last palette tick.
+    fn tick_chunk(
+        &mut self,
+        chunk: ChunkPos,
+        speed: i32,
+        next: Option<ChunkPos>,
+        ticking: &mut Option<TickingPalette>,
+    ) {
         let min_x = chunk.x * 16;
         let min_z = chunk.z * 16;
         for _ in 0..speed {
@@ -254,7 +263,31 @@ impl Level {
             }
             let section = &sections[index];
             let min_y = (min_section + index as i32) * 16;
-            while left > 0 {
+            if let Some(ticking) = ticking.as_mut() {
+                let mut pos = BlockPos::ZERO;
+                let picks = std::iter::from_fn(|| {
+                    if left == 0 {
+                        return None;
+                    }
+                    left -= 1;
+                    pos = random_pos(rand_value, min_x, min_y, min_z, 15);
+                    Some((
+                        (pos.x & 15) as u32,
+                        (pos.y & 15) as u32,
+                        (pos.z & 15) as u32,
+                    ))
+                });
+                if section.any_ticks_randomly(ticking, picks) == Some(true) {
+                    let state = section.block(
+                        (pos.x & 15) as u32,
+                        (pos.y & 15) as u32,
+                        (pos.z & 15) as u32,
+                    );
+                    hit = Some((pos, BlockState(state)));
+                }
+            }
+            // Few picks, or a section without a palette.
+            while hit.is_none() && left > 0 {
                 left -= 1;
                 let pos = random_pos(rand_value, min_x, min_y, min_z, 15);
                 let state = BlockState(section.block(
@@ -277,9 +310,16 @@ impl Level {
     /// Prefetch hint for the random ticks of `next` after `chunk`: the blocks they pick if the
     /// randomly ticking sections of both stay as they are and `next` draws no precipitation
     /// position, or one (each section's picks plus one). Only reads; a wrong guess only costs
-    /// the cache lines.
+    /// the cache lines. Many picks hit nearly every cache line of a section: then all of them.
     fn prefetch_picks(&self, chunk: ChunkPos, next: ChunkPos, speed: i32) {
-        if speed > MAX_PREFETCH_SPEED {
+        if speed > MANY_PICKS {
+            if let Some(there) = self.chunks.chunk(next) {
+                let mut index = 0;
+                while let Some(found) = there.chunk.next_randomly_ticking(index) {
+                    there.chunk.sections()[found].prefetch_blocks();
+                    index = found + 1;
+                }
+            }
             return;
         }
         let (Some(here), Some(there)) = (self.chunks.chunk(chunk), self.chunks.chunk(next)) else {
@@ -445,8 +485,9 @@ impl Level {
     }
 }
 
-/// Above this `randomTickSpeed`, the picks of the next chunk are not prefetched.
-const MAX_PREFETCH_SPEED: i32 = 16;
+/// Above this `randomTickSpeed`, whole sections of the next chunk are prefetched instead of its
+/// picks, and a section's picks look the blocks up in a table of its palette.
+const MANY_PICKS: i32 = 32;
 
 /// `getBlockRandomPos` over a `randValue`: the level's, or a tile's with parallel chunk ticks.
 #[inline]
@@ -458,4 +499,56 @@ pub(super) fn random_pos(rand_value: &mut i32, x: i32, y: i32, z: i32, mask: i32
         y + (value >> 16 & mask),
         z + (value >> 8 & mask),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::tests::flat_level;
+    use soulshale_data::block::ids;
+
+    /// With and without the table of the palette the same blocks tick with the same random
+    /// numbers: in sections with few and many states, with lava, and with one state.
+    #[test]
+    fn many_picks_tick_the_same_blocks() {
+        let ticked = |table: bool| {
+            let mut level = flat_level();
+            for (x, z) in (0..32).flat_map(|x| (0..16).map(move |z| (x, z))) {
+                let mut set = |y, state| level.set_block(BlockPos::new(x, y, z), state, 0);
+                if (x + z) % 3 == 0 {
+                    set(-61, ids::DIRT.default_state());
+                }
+                set(-20, BlockState(u16::try_from(1 + x + z).unwrap()));
+                set(-19, ids::LAVA.default_state());
+                for y in 0..16 {
+                    set(y, ids::GRASS_BLOCK.default_state());
+                }
+            }
+            let mut ticking = table.then(TickingPalette::default);
+            let chunks = [ChunkPos::new(0, 0), ChunkPos::new(1, 0)];
+            for _ in 0..200 {
+                for (chunk, next) in [(chunks[0], Some(chunks[1])), (chunks[1], None)] {
+                    level.tick_chunk(chunk, 120, next, &mut ticking);
+                }
+            }
+            let blocks: Vec<BlockState> = (-64..32)
+                .flat_map(|y| (0..512).map(move |i| BlockPos::new(i / 16, y, i % 16)))
+                .map(|pos| level.block(pos))
+                .collect();
+            (
+                blocks,
+                level.rand_value,
+                level.random.next_int_bounded(1 << 30),
+            )
+        };
+        let (with, without) = (ticked(true), ticked(false));
+        let differs = with.0.iter().zip(&without.0).position(|(a, b)| a != b);
+        assert_eq!(differs, None, "the first other block");
+        assert_eq!((with.1, with.2), (without.1, without.2));
+        let dirt = |b: &&BlockState| b.block() == ids::DIRT;
+        assert!(
+            with.0.iter().filter(dirt).count() > 1000,
+            "covered grass dies"
+        );
+    }
 }

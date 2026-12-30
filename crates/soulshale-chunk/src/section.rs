@@ -2,9 +2,11 @@
 //!
 //! Vanilla: `net.minecraft.world.level.chunk.LevelChunkSection`.
 
-use crate::container::{BlockBiomes, BlockStates, ContainerData, PalettedContainer};
+use crate::bits;
+use crate::container::{BlockBiomes, BlockStates, ContainerData, PalettedContainer, Strategy};
 use crate::facts::{self, BiomeId, BlockStateId};
 use crate::wire::{self, DecodeError};
+use soulshale_base::prefetch;
 
 /// Counts kept up to date on every block change, so systems can skip sections.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -70,6 +72,36 @@ impl SectionSummary {
     #[inline]
     pub fn is_randomly_ticking(&self) -> bool {
         self.ticking_blocks > 0 || self.ticking_fluids > 0
+    }
+}
+
+/// Which entries of a block palette tick randomly ([`Section::any_ticks_randomly`]).
+#[derive(Debug, Clone)]
+pub struct TickingPalette {
+    palette: Vec<BlockStateId>,
+    ticks: [bool; 256],
+}
+
+impl Default for TickingPalette {
+    fn default() -> Self {
+        Self {
+            palette: Vec::new(),
+            ticks: [false; 256],
+        }
+    }
+}
+
+impl TickingPalette {
+    #[inline]
+    fn update(&mut self, palette: &[BlockStateId]) {
+        if self.palette != palette {
+            self.palette.clear();
+            self.palette.extend_from_slice(palette);
+            for (ticks, &state) in self.ticks.iter_mut().zip(palette) {
+                let ticking = facts::RANDOM_TICKING | facts::FLUID_RANDOM_TICKING;
+                *ticks = facts::block_flags(state) & ticking != 0;
+            }
+        }
     }
 }
 
@@ -213,10 +245,50 @@ impl Section {
         self.blocks.get_at(x, y, z)
     }
 
+    /// Whether a block at one of `picks` (local coordinates, 0..16), or its fluid, ticks
+    /// randomly; no pick after the first such one is taken. `None`, with no pick taken, for a
+    /// section without a palette.
+    ///
+    /// For many picks per section: `ticking` holds which entries of the palette tick, so a pick
+    /// reads only its packed index. It is made anew only for another palette.
+    #[inline]
+    pub fn any_ticks_randomly(
+        &self,
+        ticking: &mut TickingPalette,
+        picks: impl Iterator<Item = (u32, u32, u32)>,
+    ) -> Option<bool> {
+        let ContainerData::Indirect {
+            bits,
+            palette,
+            data,
+        } = self.blocks.data()
+        else {
+            return None;
+        };
+        ticking.update(palette);
+        let picks = picks.map(|(x, y, z)| BlockStates::index(x, y, z));
+        Some(bits::any(data, *bits, picks, |id| {
+            ticking.ticks[(id & 255) as usize]
+        }))
+    }
+
     /// Prefetch hint for the block at local coordinates (0..16).
     #[inline(always)]
     pub fn prefetch_block(&self, x: u32, y: u32, z: u32) {
         self.blocks.prefetch_at(x, y, z);
+    }
+
+    /// Prefetch hint for the blocks of the whole section.
+    #[inline]
+    pub fn prefetch_blocks(&self) {
+        match self.blocks.data() {
+            ContainerData::Single(_) => {}
+            ContainerData::Indirect { palette, data, .. } => {
+                prefetch::lines(palette.as_slice());
+                prefetch::lines(&**data);
+            }
+            ContainerData::Direct { data, .. } => prefetch::lines(&**data),
+        }
     }
 
     /// Sets a block state and returns the previous one; the summary follows.
@@ -312,6 +384,40 @@ mod tests {
         let mut copy = section.clone();
         copy.recalculate_summary();
         assert_eq!(copy.summary(), summary);
+    }
+
+    #[test]
+    fn picks_stop_at_the_first_ticking_block() {
+        test_support::install();
+        let mut ticking = TickingPalette::default();
+        assert_eq!(
+            Section::new(TICKING, 0).any_ticks_randomly(&mut ticking, std::iter::empty()),
+            None
+        );
+        let mut section = Section::new(STONE, 0);
+        // More states than fit in 4 bits, so the palette grows after the first round.
+        for states in [2, 20] {
+            for (x, state) in (0..states).zip(STONE + 1..) {
+                section.set_block(x % 16, 9, x / 16, state);
+            }
+            section.set_block(3, 4, 5, TICKING);
+            section.set_block(6, 7, 8, WATER);
+            let mut all = (0..4096).map(|i| (i & 15, i >> 8, i >> 4 & 15));
+            loop {
+                let from = all.clone();
+                let found = section.any_ticks_randomly(&mut ticking, &mut all).unwrap();
+                let ticks = |&(x, y, z): &(u32, u32, u32)| {
+                    let flags = facts::block_flags(section.block(x, y, z));
+                    flags & (facts::RANDOM_TICKING | facts::FLUID_RANDOM_TICKING) != 0
+                };
+                let mut rest = from;
+                assert_eq!(found, rest.any(|p| ticks(&p)));
+                assert!(rest.eq(all.clone()), "no pick more or less is taken");
+                if !found {
+                    break;
+                }
+            }
+        }
     }
 
     #[test]
