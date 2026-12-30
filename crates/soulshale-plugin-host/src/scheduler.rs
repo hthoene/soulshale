@@ -52,6 +52,9 @@ thread_local! {
     /// How many tasks this thread put on a world's queue to run in the same tick: a plugin
     /// that changes what its event's site holds (a player's packets) writes through them.
     static SAME_TICK_WORLD_TASKS: Cell<u64> = const { Cell::new(0) };
+    /// While this thread runs the deferred tasks of a world ahead of its turn
+    /// ([`Tasks::run_deferred`]): the world and the first tick its queue runs what they schedule.
+    static AFTER_DEFERRED: Cell<Option<(u32, u64)>> = const { Cell::new(None) };
 }
 
 /// Whether a background task runs on this thread.
@@ -312,20 +315,14 @@ impl Waiting {
         due
     }
 
-    /// Takes the tasks scheduled after the task `since` that were due before `tick`, in due order.
+    /// Takes the tasks due before `tick`, in due order, if one of them was scheduled after the
+    /// task `since`: the older ones wait as long as none has to run after them.
     fn take_deferred(&mut self, since: u64, tick: u64) -> Vec<Task> {
-        let ids: Vec<(u64, u64)> = self
-            .due
-            .range(..(tick, 0))
-            .map(|(key, _)| *key)
-            .filter(|&(_, id)| id > since)
-            .collect();
-        ids.into_iter()
-            .filter_map(|key| {
-                self.at.remove(&key.1);
-                self.due.remove(&key)
-            })
-            .collect()
+        let deferred = (self.due.range(..(tick, 0))).any(|(&(_, id), _)| id > since);
+        match tick.checked_sub(1) {
+            Some(before) if deferred => self.take_due(before),
+            _ => Vec::new(),
+        }
     }
 
     /// Takes the tasks not to `keep`, with their due ticks.
@@ -590,7 +587,13 @@ impl Tasks {
             self.push_between(request.queue, task);
             return Ok(id);
         }
-        waiting.push(now.saturating_add(request.delay), task);
+        let mut due = now.saturating_add(request.delay);
+        if let Some((world, next)) = AFTER_DEFERRED.get()
+            && request.queue == Queue::World(world)
+        {
+            due = due.max(next);
+        }
+        waiting.push(due, task);
         Ok(id)
     }
 
@@ -870,8 +873,9 @@ impl Tasks {
     }
 
     /// Runs the tasks without a delay that this tick's input put on the world's queue before the
-    /// worlds tick: the changes its handlers put off. The other due tasks wait for the world's
-    /// tick ([`Self::run_world`]).
+    /// worlds tick: the changes its handlers put off, after those without a delay that already
+    /// waited. The other due tasks wait for the world's tick ([`Self::run_world`]), and what these
+    /// schedule for the world for the next one, as after a world's turn.
     pub(crate) fn run_deferred(&self, inner: &Inner, world: &mut dyn crate::api::World, tick: u64) {
         let Some(queue) = self.existing(Queue::World(world.handle().index)) else {
             return;
@@ -880,7 +884,10 @@ impl Tasks {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take_deferred(self.before_tick.load(Ordering::Relaxed), tick);
+        let next = (world.handle().index, tick.saturating_add(1));
+        let outer = AFTER_DEFERRED.replace(Some(next));
         self.run_in_world(inner, world, tick, due);
+        AFTER_DEFERRED.set(outer);
     }
 
     fn run_in_world(

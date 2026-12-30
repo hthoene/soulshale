@@ -69,7 +69,7 @@ impl ServerWorld {
         lap!(self, NetworkIn);
         let frame = Arc::clone(&self.frame);
         crate::plugins::chunks::report_saved(self, &*frame);
-        if self.players.in_joint() {
+        if ctx.tasks_later {
             // The server's thread has every world now: the due tasks wait for this world's own
             // thread. Only what the handlers of this input deferred runs before the next world.
             let plugins = ctx.global.plugin.plugins.clone();
@@ -101,6 +101,8 @@ impl ServerWorld {
         }
         let waiting = ctx.global.plugin.plugins.has_world_tasks(self.id.0.into());
         if waiting {
+            // What handlers of the players' actions and the global tasks wrote since the packets.
+            self.apply_plugin_writes(ctx);
             self.run_plugin_tasks(ctx);
             self.tick_actions(ctx);
             self.plugin_phase_end(ctx);
