@@ -130,6 +130,34 @@ pub type PluginTask = Box<dyn FnOnce(&mut dyn PluginPorts) + Send + 'static>;
 /// Work for the server thread between ticks (the global phase).
 pub type GlobalTask = Box<dyn FnOnce(&dyn PluginFrame) + Send + 'static>;
 
+/// What [`PluginFrame::hurt_apart`] leaves for the whole level.
+#[derive(Debug, Default)]
+pub struct HurtRest {
+    /// The drops, packets and the kill.
+    pub effects: Vec<Effect>,
+    /// The menu the player died with: shut for every reader since then, as on Paper, it closes
+    /// with its event once the level is whole.
+    pub menu: Option<DeadMenu>,
+}
+
+impl HurtRest {
+    /// Whether the level has nothing to do.
+    pub fn is_empty(&self) -> bool {
+        self.effects.is_empty() && self.menu.is_none()
+    }
+}
+
+/// The open menu of a dead player ([`HurtRest::menu`]).
+#[derive(Debug)]
+pub struct DeadMenu {
+    /// The dead player.
+    pub player: u128,
+    /// Where it died.
+    pub pos: soulshale_base::Vec3,
+    /// The menu with the stack on its cursor.
+    pub menu: Box<soulshale_game::menu::ContainerMenu>,
+}
+
 /// The server as the plugin bridge sees it, implemented by the server: command execution's
 /// frame ([`CommandFrame`]) plus what only plugins need, grouped by purpose. It hands out no
 /// server internals as a whole.
@@ -300,10 +328,10 @@ pub trait PluginFrame: CommandFrame {
         dimension: &str,
         id: EntityId,
         hurt: Option<(DamageSource, f32)>,
-    ) -> (bool, Vec<Effect>);
+    ) -> (bool, HurtRest);
 
-    /// The drops, packets and the kill [`Self::hurt_apart`] left.
-    fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>);
+    /// The drops, packets, the kill and the menu [`Self::hurt_apart`] left.
+    fn deliver_apart(&self, level: &mut Level, dimension: &str, rest: HurtRest);
 
     /// The time packet `uuid` gets in `world` (its own time or the world's).
     fn time_for(&self, uuid: u128, world: WorldId) -> SetTime;

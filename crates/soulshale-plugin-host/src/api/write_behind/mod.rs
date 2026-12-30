@@ -87,6 +87,8 @@ struct Write {
     used: Vec<used::Used>,
     /// Further stamps of slots it changes that are no game change ([`worn`]).
     worn: Vec<(Aspect, u64)>,
+    /// The server's own ([`WriteBehind::push_own`]): never dropped.
+    own: bool,
     apply: QueuedWrite,
 }
 
@@ -283,7 +285,7 @@ impl WriteBehind {
     }
 
     /// Queues what the server itself has to do in `world` after a call it made at once: no
-    /// plugin's failed write drops it.
+    /// plugin's failed write drops it, nor do writes that keep answering each other.
     pub fn push_own(&self, world: WorldHandle, apply: QueuedWrite) {
         let write = Write {
             seq: 0,
@@ -295,6 +297,7 @@ impl WriteBehind {
             guard: Vec::new(),
             used: Vec::new(),
             worn: Vec::new(),
+            own: true,
             apply,
         };
         self.add(write, Vec::new());
@@ -323,6 +326,7 @@ impl WriteBehind {
                 guard,
                 used,
                 worn: Vec::new(),
+                own: false,
                 apply,
             },
             seen,
@@ -547,9 +551,15 @@ impl WriteBehind {
             }
         }
         let mut queue = self.lock();
-        let dropped = std::mem::take(&mut queue.writes).len();
+        let writes = std::mem::take(&mut queue.writes);
+        let all = writes.len();
+        let own: Vec<Write> = writes.into_iter().filter(|w| w.own).collect();
+        let dropped = all - own.len();
         queue.settled();
-        self.pending.store(false, Ordering::Relaxed);
+        // What the server itself still has to do (a death's drops) comes at the next apply point.
+        self.pending.store(!own.is_empty(), Ordering::Relaxed);
+        self.due.fetch_or(!own.is_empty(), Ordering::Relaxed);
+        queue.writes = own;
         log::error!(
             "Plugins kept answering their own writes in events; {dropped} writes were dropped"
         );

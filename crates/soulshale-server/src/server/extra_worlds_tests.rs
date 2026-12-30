@@ -1127,6 +1127,8 @@ mod plugin_builds;
 #[path = "extra_worlds_tests/event_write_tests.rs"]
 mod event_write_tests;
 
+#[path = "extra_worlds_tests/attacks_in_events.rs"]
+mod attacks_in_events;
 #[path = "extra_worlds_tests/background_task_tests.rs"]
 mod background_task_tests;
 #[path = "extra_worlds_tests/deaths_in_events.rs"]

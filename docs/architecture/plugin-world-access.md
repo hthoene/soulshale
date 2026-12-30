@@ -153,7 +153,8 @@ flowchart TD
   inside the call, also where a tick lends the entities apart from their level (`Split`, the damage
   of another entity): what the plugin reads and writes next is the inventory after the death. The
   drops, packets and the kill reach the level at the next apply point, in the order of the writes
-  (`LevelView::hurt_apart`). Only where the player's data is out of the lent entities both wait.
+  (`LevelView::hurt_apart`). The dead player's open menu is out of reach meanwhile, with the stack
+  on its cursor, and closes there too. Only where the player's data is out of the lent entities both wait.
   Events fired by the applied writes fire there, on the owner, as their own events. Writes the
   handlers of those events queue apply in the same apply point, at most 64 rounds; the rest is
   dropped with an error line.

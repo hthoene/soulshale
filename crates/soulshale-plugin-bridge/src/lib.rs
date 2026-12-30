@@ -30,8 +30,8 @@ use soulshale_server_state::{WorldId, access, dimensions, player_list};
 
 pub use bounds::valid_position;
 pub use frame::{
-    GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
-    PluginPorts, PluginTask, RestartPlan,
+    DeadMenu, GlobalTask, HurtRest, MobPorts, PackProblems, PackSelection, PluginFrame,
+    PluginLevel, PluginParts, PluginPorts, PluginTask, RestartPlan,
 };
 
 mod advancements;

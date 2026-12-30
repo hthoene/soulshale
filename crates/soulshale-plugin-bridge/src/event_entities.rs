@@ -62,17 +62,23 @@ impl LevelView<'_> {
         let dimensions = &frame.parts().world.dimensions;
         let dimension = dimensions.name_or_overworld(WorldId(world)).to_owned();
         NESTED.set(nested + 1);
-        let (done, mut effects) = frame.hurt_apart(level, entities, &dimension, id, hurt);
+        let (done, mut rest) = frame.hurt_apart(level, entities, &dimension, id, hurt);
         NESTED.set(nested);
-        if !effects.is_empty() {
+        if !rest.is_empty() {
             let weak = weak.clone();
             behind.push_own(
                 handle,
                 Box::new(move |world| {
                     let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
                     let level = level.ok_or_else(Error::wrong_owner)?;
+                    // While its packets are handled the player is out of the level.
+                    let entities = &level.entities;
+                    let here = entities.player_by_uuid(uuid);
+                    if here.is_some_and(|id| entities.player(id).is_none()) {
+                        return Err(Error::wrong_owner());
+                    }
                     if let Some(frame) = weak.upgrade() {
-                        frame.deliver_apart(level, &dimension, std::mem::take(&mut effects));
+                        frame.deliver_apart(level, &dimension, std::mem::take(&mut rest));
                     }
                     Ok(())
                 }),
