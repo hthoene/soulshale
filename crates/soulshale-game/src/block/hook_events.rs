@@ -6,7 +6,7 @@
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
 
-use crate::hooks::{Event, EventKind};
+use crate::hooks::{DamageWorld, Event, EventKind};
 use crate::state::Level;
 use crate::update;
 
@@ -121,42 +121,47 @@ pub fn set_block_and_update(
 /// `cause` from `crate::hooks::codes::ignite_cause`, `entity` and `player` the cause when known (0
 /// otherwise). `true` when no plugin listens.
 #[inline]
-pub fn may_ignite(level: &Level, pos: BlockPos, cause: u32, entity: u128, player: u128) -> bool {
-    let world = crate::hooks::HookWorld::of(level);
-    ignite_event(level, world, pos, cause, entity, player, None)
+pub fn may_ignite(
+    level: &mut Level,
+    pos: BlockPos,
+    cause: u32,
+    entity: u128,
+    player: u128,
+) -> bool {
+    ignite_event(level.into(), pos, cause, entity, player, None)
 }
 
 /// [`may_ignite`] of a fire that the block at `source` lights (lava, spreading fire, a
 /// dispenser).
 #[inline]
-pub fn block_may_ignite(level: &Level, pos: BlockPos, cause: u32, source: BlockPos) -> bool {
-    let world = crate::hooks::HookWorld::of(level);
-    ignite_event(level, world, pos, cause, 0, 0, Some(source))
+pub fn block_may_ignite(level: &mut Level, pos: BlockPos, cause: u32, source: BlockPos) -> bool {
+    ignite_event(level.into(), pos, cause, 0, 0, Some(source))
 }
 
 /// [`may_ignite`] in the tick of the entity `entity`, with `entities` taken out of `level`.
 #[inline]
 pub fn entity_may_ignite(
     level: &Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     pos: BlockPos,
     cause: u32,
     entity: u128,
 ) -> bool {
-    let world = crate::hooks::HookWorld::split(level, entities);
-    ignite_event(level, world, pos, cause, entity, 0, None)
+    ignite_event((level, entities).into(), pos, cause, entity, 0, None)
 }
 
 #[inline]
 fn ignite_event(
-    level: &Level,
-    world: crate::hooks::HookWorld<'_>,
+    world: DamageWorld<'_>,
     pos: BlockPos,
     cause: u32,
     entity: u128,
     player: u128,
     source: Option<BlockPos>,
 ) -> bool {
+    let Some(level) = world.level() else {
+        return true;
+    };
     match level.hooks_for(EventKind::BlockIgnite) {
         None => true,
         Some(hooks) => {
@@ -171,7 +176,7 @@ fn ignite_event(
                 state: Some(level.block(pos)),
                 ..Event::new(EventKind::BlockIgnite)
             };
-            hooks.event(world, &mut ev);
+            world.fire(&*hooks, &mut ev, None);
             !ev.cancelled
         }
     }
@@ -181,14 +186,17 @@ fn ignite_event(
 /// projectile gives the cause. `entities` are those of `level`, which a tick may have lent out.
 #[inline]
 pub fn may_projectile_ignite(
-    level: &Level,
-    entities: &crate::state::Entities,
+    world: DamageWorld<'_>,
     pos: BlockPos,
     id: soulshale_world::entity::EntityId,
     shooter: Option<soulshale_world::entity::EntityId>,
 ) -> bool {
     use crate::hooks::codes::ignite_cause;
     use soulshale_data::entity::ids;
+    let read = world.read();
+    let (Some(level), Some(entities)) = (read.level, read.entities) else {
+        return true;
+    };
     let Some(hooks) = level.hooks_for(EventKind::BlockIgnite) else {
         return true;
     };
@@ -212,7 +220,7 @@ pub fn may_projectile_ignite(
         state: Some(level.block(pos)),
         ..Event::new(EventKind::BlockIgnite)
     };
-    hooks.event(crate::hooks::HookWorld::split(level, entities), &mut ev);
+    world.fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 
@@ -220,17 +228,25 @@ pub fn may_projectile_ignite(
 /// when a plugin listens to `kind`: the event with the handlers' changes, `None` when no plugin
 /// listens.
 #[inline]
-pub fn fire(level: &Level, kind: EventKind, build: impl FnOnce(Event) -> Event) -> Option<Event> {
+pub fn fire(
+    level: &mut Level,
+    kind: EventKind,
+    build: impl FnOnce(&Level, Event) -> Event,
+) -> Option<Event> {
     let hooks = level.hooks_for(kind)?;
-    let mut ev = build(Event::new(kind));
-    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    let mut ev = build(level, Event::new(kind));
+    DamageWorld::from(level).fire(&*hooks, &mut ev, None);
     Some(ev)
 }
 
 /// Whether plugins let the event `build` makes happen (see [`fire`]); `true` when no plugin
 /// listens.
 #[inline]
-pub fn passes(level: &Level, kind: EventKind, build: impl FnOnce(Event) -> Event) -> bool {
+pub fn passes(
+    level: &mut Level,
+    kind: EventKind,
+    build: impl FnOnce(&Level, Event) -> Event,
+) -> bool {
     fire(level, kind, build).is_none_or(|ev| !ev.cancelled)
 }
 
@@ -238,7 +254,7 @@ pub fn passes(level: &Level, kind: EventKind, build: impl FnOnce(Event) -> Event
 /// `entities` form `state` at `pos` (a snow golem's snow, the rose of the wither's victim).
 pub fn entity_may_form(
     level: &Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     pos: BlockPos,
     state: BlockState,
@@ -253,7 +269,7 @@ pub fn entity_may_form(
         entity: entities.store.get(id).map_or(0, |e| e.uuid()),
         ..Event::new(EventKind::EntityBlockForm)
     };
-    hooks.event(crate::hooks::HookWorld::split(level, entities), &mut ev);
+    DamageWorld::from((level, entities)).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 
@@ -278,7 +294,7 @@ fn fire_update(
         ..Event::new(kind)
     });
     if level.moves_items() {
-        hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+        DamageWorld::from(level).fire(&*hooks, &mut ev, None);
         return Some((ev, false));
     }
     let dropped = level.blocks_dropped;
@@ -429,14 +445,14 @@ pub(crate) fn plant_goes(level: &mut Level, pos: BlockPos) -> bool {
 /// `pos` ejecting `items` from `table` (for `player`, 0 for none): whether it goes on; a
 /// handler may change the items.
 pub fn dispense_loot(
-    level: &Level,
+    level: &mut Level,
     pos: BlockPos,
     player: u128,
     table: &str,
     items: &mut Vec<crate::item::ItemStack>,
 ) -> bool {
     let kind = crate::hooks::EventKind::BlockDispenseLoot;
-    let Some(ev) = fire(level, kind, |base| Event {
+    let Some(ev) = fire(level, kind, |_, base| Event {
         pos,
         player,
         key: table.to_owned(),
@@ -463,7 +479,7 @@ pub fn destroy(
     breaker: Option<soulshale_world::entity::EntityId>,
 ) -> bool {
     let kind = crate::hooks::EventKind::BlockDestroy;
-    let ev = fire(level, kind, |base| Event {
+    let ev = fire(level, kind, |_, base| Event {
         pos,
         key: state_text(state),
         state: Some(fluid),

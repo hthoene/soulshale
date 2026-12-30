@@ -423,7 +423,7 @@ fn on_hit(t: &mut MissileTick<'_, '_>, owner: Owner) {
 /// The plugins' teleport event of the owner landing at `to` in the pearl's world: `None`
 /// when cancelled, else where it lands; `turn` gets the change of its rotation a handler made.
 fn pearl_event(
-    t: &MissileTick<'_, '_>,
+    t: &mut MissileTick<'_, '_>,
     player: EntityId,
     to: Vec3,
     turn: &mut (f32, f32),
@@ -435,7 +435,7 @@ fn pearl_event(
     let place = crate::hooks::Place::looking(to, rot.y_rot, rot.x_rot);
     let landing = Game::teleport_event(
         Some(t.env.hooks),
-        crate::hooks::HookWorld::split(t.level, t.ents),
+        (t.level, &mut *t.ents).into(),
         player,
         crate::hooks::codes::teleport_cause::ENDER_PEARL,
         place,

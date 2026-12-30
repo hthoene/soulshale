@@ -98,15 +98,17 @@ fn replace_at(
     }
     let state = change.state.get_state(level, random, pos);
     // `ENTITY_BLOCK_FORM` (Bukkit's `EntityBlockFormEvent`, e.g. Frost Walker's ice).
-    if !crate::block::hook_events::passes(level, crate::hooks::EventKind::EntityBlockForm, |base| {
-        crate::hooks::Event {
+    if !crate::block::hook_events::passes(
+        level,
+        crate::hooks::EventKind::EntityBlockForm,
+        |level, base| crate::hooks::Event {
             pos,
             key: crate::block::hook_events::state_text(level.block(pos)),
             state: Some(state),
             entity: crate::block::hook_events::uuid(level, Some(entity)),
             ..base
-        }
-    }) {
+        },
+    ) {
         return;
     }
     if level.set_block_and_update(pos, state) {

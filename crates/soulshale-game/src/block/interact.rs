@@ -232,26 +232,26 @@ pub(crate) fn interact_loot(level: &mut Level, table: &str, state: BlockState) -
 /// `pos`: `None` when a plugin cancelled it, else the drops (`drops` or what a plugin put in
 /// their place).
 pub(super) fn shear_block_event(
-    level: &Level,
+    level: &mut Level,
     state: BlockState,
     pos: BlockPos,
     ctx: &UseContext,
     stack: &ItemStack,
     drops: Vec<ItemStack>,
 ) -> Option<Vec<ItemStack>> {
-    let Some(ev) =
-        super::hook_events::fire(level, crate::hooks::EventKind::PlayerShearBlock, |base| {
-            crate::hooks::Event {
-                pos,
-                state: Some(state),
-                player: super::hook_events::uuid(level, Some(ctx.player)),
-                other_item: crate::hooks::event_item(stack),
-                item: crate::hooks::event_items(&drops),
-                cause: u32::from(!ctx.main_hand),
-                ..base
-            }
-        })
-    else {
+    let Some(ev) = super::hook_events::fire(
+        level,
+        crate::hooks::EventKind::PlayerShearBlock,
+        |level, base| crate::hooks::Event {
+            pos,
+            state: Some(state),
+            player: super::hook_events::uuid(level, Some(ctx.player)),
+            other_item: crate::hooks::event_item(stack),
+            item: crate::hooks::event_items(&drops),
+            cause: u32::from(!ctx.main_hand),
+            ..base
+        },
+    ) else {
         return Some(drops);
     };
     if ev.cancelled {
@@ -324,7 +324,7 @@ fn pumpkin_use_item_on(
 /// harvest of the block at `pos` with `hand` (0 main, 1 off): `None` when a plugin cancelled
 /// it, else the harvest (`drops` or what a plugin put in its place). Fired for players only.
 fn harvest_event(
-    level: &Level,
+    level: &mut Level,
     source: Option<EntityId>,
     hand: u32,
     pos: BlockPos,
@@ -343,17 +343,17 @@ fn harvest_event(
     if player == 0 || !source.is_some_and(is_player) {
         return Some(drops);
     }
-    let Some(ev) =
-        super::hook_events::fire(level, crate::hooks::EventKind::PlayerHarvestBlock, |base| {
-            crate::hooks::Event {
-                pos,
-                player,
-                item: crate::hooks::event_items(&drops),
-                cause: hand,
-                ..base
-            }
-        })
-    else {
+    let Some(ev) = super::hook_events::fire(
+        level,
+        crate::hooks::EventKind::PlayerHarvestBlock,
+        |_, base| crate::hooks::Event {
+            pos,
+            player,
+            item: crate::hooks::event_items(&drops),
+            cause: hand,
+            ..base
+        },
+    ) else {
         return Some(drops);
     };
     if ev.cancelled {

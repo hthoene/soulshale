@@ -24,6 +24,8 @@ pub(crate) struct LightFacts {
     flags: Box<[u8]>,
     /// Per state id: its emission (0 beyond the states); every `u16` is an index.
     emission: Box<[u8]>,
+    /// Per state: [`Self::passes`], the opacity with 16 for a shape.
+    passes: Box<[u8]>,
 }
 
 /// The state's dampening is not 0.
@@ -63,12 +65,20 @@ impl LightFacts {
                 (u8::from(dampens) * DAMPENS) | (u8::from(shape != 0) * SHAPED)
             })
             .collect();
+        let passes = shape
+            .iter()
+            .enumerate()
+            .map(|(id, &shape)| {
+                Self::opacity(u16::try_from(id).unwrap_or(0)) | (u8::from(shape != 0) << 4)
+            })
+            .collect();
         let emission = (0..=u16::MAX).map(|state| Self::light(state).0).collect();
         LightFacts {
             shape,
             faces,
             flags,
             emission,
+            passes,
         }
     }
 
@@ -96,6 +106,13 @@ impl LightFacts {
     #[inline]
     pub(crate) fn opacity(state: u16) -> u8 {
         Self::light(state).1.max(1)
+    }
+
+    /// The [`Self::opacity`] of a state and whether it has an occlusion shape for light.
+    #[inline]
+    pub(crate) fn passes(&self, state: u16) -> (u8, bool) {
+        let packed = self.passes.get(usize::from(state)).copied().unwrap_or(1);
+        (packed & 15, packed & 16 != 0)
     }
 
     /// The occlusion shape of a state, as an index (0: none for light).

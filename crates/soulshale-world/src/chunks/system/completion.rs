@@ -37,6 +37,9 @@ pub(in crate::chunks) enum SystemDone {
         status: ChunkStatus,
         targets: Vec<ProtoChunk>,
         written: Vec<Arc<ProtoChunk>>,
+        /// The written chunks `relight` leaves out, as no light had read their blocks when the
+        /// job started.
+        unread: Vec<ChunkPos>,
         /// The blocks of written chunks at `InitializeLight` or later whose change can change
         /// light, found on the worker that wrote them.
         relight: Vec<(ChunkPos, Vec<BlockPos>)>,
@@ -252,6 +255,7 @@ impl ChunkSystem {
             chunk.chunk.light_mut().reset_sky_sources();
         }
         let full = chunk.status == ChunkStatus::Full;
+        self.reached.note(&chunk);
         holder.chunk = Some(Arc::new(chunk));
         holder.job_done();
         holder.saved.entities_stored = entities_stored;
@@ -309,6 +313,7 @@ impl ChunkSystem {
             holder.job_done();
             holder.refused = true;
             self.wake(pos, port);
+            self.light_at_once(port);
         }
     }
 
@@ -331,6 +336,37 @@ impl ChunkSystem {
         if !self.deferred_starts.is_empty() {
             let starts = std::mem::take(&mut self.deferred_starts);
             self.store_starts(starts, port);
+        }
+    }
+
+    /// Puts the chunks back that a step wrote beside its targets, and adds to `relight` what those
+    /// of `unread` need whose blocks light read while the job ran.
+    fn apply_written(
+        &mut self,
+        written: Vec<Arc<ProtoChunk>>,
+        unread: &[ChunkPos],
+        relight: &mut Vec<(ChunkPos, Vec<BlockPos>)>,
+        port: &mut impl LivePort,
+    ) {
+        for mut chunk in written {
+            let pos = chunk.pos;
+            if chunk.status >= ChunkStatus::InitializeLight {
+                // Light read its blocks while the job ran.
+                if unread.contains(&pos)
+                    && let Some(holder) = self.protos.get(&pos)
+                    && holder.light_read
+                    && let Some(old) = &holder.chunk
+                {
+                    let light = &*self.slots.light;
+                    relight.push((pos, finished::light_changes(light, old, &chunk)));
+                }
+                self.keep_light(&mut chunk);
+            }
+            self.put_back(pos, chunk, port);
+            if let Some(holder) = self.protos.get_mut(&pos) {
+                holder.job_done();
+            }
+            self.wake(pos, port);
         }
     }
 
@@ -357,7 +393,8 @@ impl ChunkSystem {
                 status,
                 targets,
                 written,
-                relight,
+                unread,
+                mut relight,
                 patches,
                 starts,
                 weight,
@@ -385,17 +422,7 @@ impl ChunkSystem {
                     }
                     self.wake(pos, port);
                 }
-                for mut chunk in written {
-                    let pos = chunk.pos;
-                    if chunk.status >= ChunkStatus::InitializeLight {
-                        self.keep_light(&mut chunk);
-                    }
-                    self.put_back(pos, chunk, port);
-                    if let Some(holder) = self.protos.get_mut(&pos) {
-                        holder.job_done();
-                    }
-                    self.wake(pos, port);
-                }
+                self.apply_written(written, &unread, &mut relight, port);
                 self.relight_written(relight, port);
                 self.store_starts(starts, port);
             }
@@ -430,6 +457,7 @@ impl ChunkSystem {
                             current.noise_biomes.clone_from(&target.noise_biomes);
                         }
                         current.status = ChunkStatus::Light;
+                        self.reached.note(current);
                         holder.stored_light = None;
                         holder.job_done();
                         holder.touch(pos, port);
@@ -504,6 +532,7 @@ impl ChunkSystem {
     /// Puts a chunk a job wrote back into its holder.
     fn put_back(&mut self, pos: ChunkPos, chunk: Arc<ProtoChunk>, port: &mut impl LivePort) {
         if let Some(holder) = self.protos.get_mut(&pos) {
+            self.reached.note(&chunk);
             if let Some(old) = holder.chunk.replace(chunk) {
                 self.dead.chunk(old);
             }

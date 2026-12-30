@@ -504,20 +504,17 @@ impl crate::hooks::LentPlay for PlayLoan<'_, '_> {
         };
         // Without the packet's own movement the move waits for the player's world; so does one
         // to a place that is not loaded.
-        let (Some(motion), Some(id)) = (&mut self.motion, ctx.actor.entity) else {
+        let (Some(_), Some(id)) = (&self.motion, ctx.actor.entity) else {
             return None;
         };
         ctx.level.level()?.entities.store.get(id)?;
         if !loaded(ctx, to.vec()) {
             return None;
         }
-        let Some(place) = crate::player::teleport_event(
-            Some(ctx.hooks),
-            ctx.hook_world(),
-            id,
-            crate::hooks::codes::teleport_cause::PLUGIN,
-            to,
-        ) else {
+        let hooks = ctx.hooks;
+        let place = crate::player::movement::acting_teleport_event(Some(hooks), self, id, to);
+        let ctx = &mut *self.ctx;
+        let (Some(place), Some(motion)) = (place, &mut self.motion) else {
             return Some(false);
         };
         let Some((pos, yaw, pitch)) = crate::player::movement::checked_place(&place) else {

@@ -53,7 +53,13 @@ fn entity_inside(level: &mut Level, state: BlockState, pos: BlockPos, entity: En
 }
 
 /// Whether plugins let `entity` tilt the leaf.
-fn may_tilt(level: &Level, state: BlockState, pos: BlockPos, entity: EntityId, tilt: Tilt) -> bool {
+fn may_tilt(
+    level: &mut Level,
+    state: BlockState,
+    pos: BlockPos,
+    entity: EntityId,
+    tilt: Tilt,
+) -> bool {
     crate::hook_events::change_block_in(level, entity, pos, state.set(TILT, tilt))
 }
 

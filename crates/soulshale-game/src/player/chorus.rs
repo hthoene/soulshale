@@ -39,7 +39,7 @@ fn can_teleport_onto(data: Option<&soulshale_gamedata::GameData>, state: BlockSt
 /// The plugins' teleport event (`CONSUMABLE`) of the player about to land at `to`: where it
 /// lands and how a handler turns it; `None` when cancelled, which ends the tries.
 fn fruit_event(
-    ents: &Entities,
+    ents: &mut Entities,
     env: &Env<'_>,
     player: EntityId,
     to: Vec3,
@@ -51,7 +51,7 @@ fn fruit_event(
     let rot = ents.store.get(player)?.rot();
     let landing = super::movement::teleport_event(
         Some(&*hooks),
-        crate::hooks::HookWorld::split(env.hook_world.level, ents),
+        (env.hook_world.level, ents).into(),
         player,
         crate::hooks::codes::teleport_cause::CONSUMABLE,
         crate::hooks::Place::looking(to, rot.y_rot, rot.x_rot),

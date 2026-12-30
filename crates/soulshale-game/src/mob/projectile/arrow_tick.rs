@@ -224,7 +224,7 @@ fn inside_collision(state: BlockState, block_pos: BlockPos, pos: Vec3) -> bool {
 #[inline]
 fn tick_in_ground(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     env: &mut Env<'_>,
     cx: &mut MobContext,
     ArrowHit {
@@ -489,7 +489,7 @@ fn arrow_hit_block(
 /// Block effects see the incoming velocity, before a hit can stop or deflect the arrow.
 fn step_effects(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     env: &mut Env<'_>,
     cx: &mut MobContext,
     h: &mut ArrowHit<'_>,

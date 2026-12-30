@@ -815,7 +815,7 @@ fn spawn_death_drops(
 /// where it died if `mob_griefing` allows and the rose survives there, else as an item.
 pub fn create_wither_rose(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     env: &mut Env<'_>,
     cx: &mut MobContext,
     (victim, pos): (EntityId, Vec3),

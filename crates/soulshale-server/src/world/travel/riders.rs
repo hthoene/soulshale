@@ -123,7 +123,7 @@ impl ServerWorld {
     /// Fires the teleport event of every player on `vehicle` while all still ride, also of who
     /// gets on meanwhile, and notes them in `asked`: whether all go where the vehicle takes them.
     pub(super) fn riders_agree(
-        &self,
+        &mut self,
         vehicle: EntityId,
         target: WorldId,
         landing: &Landing,

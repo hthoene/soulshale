@@ -311,7 +311,7 @@ impl ChunkSystem {
         }
         let positions: Vec<ChunkPos> = chunks.iter().map(|c| c.pos).collect();
         let (neighbours, written, finished) =
-            self.step_neighbours::<true>(&positions, radius, write, port);
+            self.step_neighbours::<true>(&positions, next, radius, write, port);
         let weight = (chunks.len() + written.len())
             .div_ceil(CHUNKS_PER_JOB)
             .max(1);
@@ -322,6 +322,7 @@ impl ChunkSystem {
                 next,
                 targets: chunks,
                 neighbours,
+                unread: self.unread_by_light(&written),
                 written,
                 finished,
                 zoom_seed: None,

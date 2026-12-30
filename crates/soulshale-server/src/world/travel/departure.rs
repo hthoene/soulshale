@@ -58,7 +58,7 @@ impl ServerWorld {
     /// world and route, which a handler may point elsewhere, also into another world (the exit
     /// portal search starts there, or the entity lands there). Without listeners one branch.
     fn portal_event(
-        &self,
+        &mut self,
         global: &Global,
         id: EntityId,
         kind: PortalKind,
@@ -72,7 +72,7 @@ impl ServerWorld {
             return Some((target, route));
         };
         let entity = self.level.entities.store.get(id)?;
-        let rot = entity.rot();
+        let (rot, kind_of) = (entity.rot(), entity.kind());
         let to = match &route {
             // `getExitPortal`: the block of the scaled position, where the search starts.
             Route::NetherPortal { scaled, .. } => {
@@ -113,7 +113,7 @@ impl ServerWorld {
             },
             ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::EntityPortal)
         };
-        hooks.event(soulshale_game::hooks::HookWorld::of(&self.level), &mut ev);
+        soulshale_game::hooks::DamageWorld::from(&mut self.level).fire(&*hooks, &mut ev, None);
         if ev.cancelled {
             return None;
         }
@@ -144,7 +144,7 @@ impl ServerWorld {
                     search,
                     entry,
                 },
-                _ if entity.kind() == soulshale_data::entity::ids::PLAYER => Route::Command {
+                _ if kind_of == soulshale_data::entity::ids::PLAYER => Route::Command {
                     pos: new,
                     y_rot: rot.y_rot,
                     x_rot: rot.x_rot,
@@ -688,7 +688,7 @@ impl ServerWorld {
                 let hooks: &dyn soulshale_game::hooks::GameHooks = &*hooks;
                 let Some(place) = soulshale_game::player::teleport_event(
                     Some(hooks),
-                    soulshale_game::hooks::HookWorld::of(&self.level),
+                    (&mut self.level).into(),
                     id,
                     cause,
                     to,

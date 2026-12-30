@@ -376,7 +376,10 @@ fn fireball_hit(t: &mut MissileTick<'_, '_>, d: &MissileData, hit: Hit, at: Vec3
                     let shooter = owner(t.ents, d);
                     if t.level.block(fire_pos).is_air()
                         && crate::block::hook_events::may_projectile_ignite(
-                            t.level, t.ents, fire_pos, me, shooter,
+                            (t.level, &mut *t.ents).into(),
+                            fire_pos,
+                            me,
+                            shooter,
                         )
                     {
                         let below =

@@ -421,8 +421,9 @@ fn douse_fire(t: &mut SpecialTick<'_, '_>, pos: BlockPos, owner: Option<EntityId
     let blocks = &soulshale_block::tags().blocks;
     let lit = state.get(LIT) == Some(true);
     let (level, id) = (t.level, t.id);
-    let allowed =
-        |ents: &Entities, state| crate::hook_events::change_block_of(level, ents, id, pos, state);
+    let allowed = |ents: &mut Entities, state| {
+        crate::hook_events::change_block_of(level, ents, id, pos, state)
+    };
     if state.is(block_ids::FIRE) || state.is(block_ids::SOUL_FIRE) {
         if !allowed(t.ents, BlockState::AIR) {
             return;

@@ -239,26 +239,45 @@ pub fn allowed_in(
 /// cell may act; `None` where no plugin listens (the walk stays as it is).
 pub fn inside_veto<'a>(
     hooks: &'a dyn GameHooks,
-    world: HookWorld<'a>,
+    mut world: DamageWorld<'a>,
     uuid: u128,
     kind: &'a str,
-) -> Option<impl Fn(&crate::state::motion::Cell) -> bool + 'a> {
+) -> Option<impl FnMut(&crate::state::motion::Cell) -> bool + 'a> {
     wants(hooks, action::INSIDE_BLOCK).then_some(move |cell: &crate::state::motion::Cell| {
-        inside_allowed(hooks, world, uuid, kind, cell.pos)
+        inside_allowed(hooks, world.lend(), uuid, kind, cell.pos)
     })
 }
 
 /// [`inside_veto`] of the entity `id` of `entities`, lent out of `level`.
 pub fn inside_veto_of<'a>(
     level: &'a crate::state::Level,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
-) -> Option<impl Fn(&crate::state::motion::Cell) -> bool + 'a> {
+) -> Option<impl FnMut(&crate::state::motion::Cell) -> bool + 'a> {
     let hooks = entities.hooks_for(kind_of(action::INSIDE_BLOCK))?;
     let e = entities.store.get(id)?;
     let (uuid, kind) = (e.uuid(), e.kind().name());
-    let world = HookWorld::split(level, entities);
+    let mut world = DamageWorld::from((level, entities));
     Some(move |cell: &crate::state::motion::Cell| {
+        inside_allowed(&*hooks, world.lend(), uuid, kind, cell.pos)
+    })
+}
+
+/// [`inside_veto_of`] of a walk whose own handler needs the entities too.
+pub fn inside_veto_shared<'a>(
+    level: &'a crate::state::Level,
+    entities: &'a std::cell::RefCell<&'a mut crate::state::Entities>,
+    id: soulshale_world::entity::EntityId,
+) -> Option<impl FnMut(&crate::state::motion::Cell) -> bool + 'a> {
+    let (hooks, uuid, kind) = {
+        let entities = entities.borrow();
+        let hooks = entities.hooks_for(kind_of(action::INSIDE_BLOCK))?;
+        let e = entities.store.get(id)?;
+        (hooks, e.uuid(), e.kind().name())
+    };
+    Some(move |cell: &crate::state::motion::Cell| {
+        let mut entities = entities.borrow_mut();
+        let world = DamageWorld::from((level, &mut **entities));
         inside_allowed(&*hooks, world, uuid, kind, cell.pos)
     })
 }
@@ -287,7 +306,7 @@ pub(crate) fn item_inside_allowed(
 /// [`veto_portals`] of the entity `id` of `entities`, lent out of `level`.
 pub fn veto_portals_of(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     portals: &mut crate::state::survival::blocks::InsidePortals,
 ) {
@@ -297,14 +316,30 @@ pub fn veto_portals_of(
     let Some(e) = entities.store.get(id) else {
         return;
     };
-    let world = HookWorld::split(level, entities);
-    veto_portals(&*hooks, world, e.uuid(), e.kind().name(), portals);
+    let (uuid, kind) = (e.uuid(), e.kind().name());
+    veto_portals(&*hooks, (level, entities).into(), uuid, kind, portals);
+}
+
+/// [`veto_portals`] of the entity `id` of the whole `level`.
+pub(crate) fn veto_portals_in(
+    level: &mut crate::state::Level,
+    id: soulshale_world::entity::EntityId,
+    portals: &mut crate::state::survival::blocks::InsidePortals,
+) {
+    let Some(hooks) = level.hooks_for(kind_of(action::INSIDE_BLOCK)) else {
+        return;
+    };
+    let Some(e) = level.entities.store.get(id) else {
+        return;
+    };
+    let (uuid, kind) = (e.uuid(), e.kind().name());
+    veto_portals(&*hooks, level.into(), uuid, kind, portals);
 }
 
 /// `INSIDE_BLOCK` of the entity `uuid` (of type `kind`) at `pos`: whether the block may act.
 fn inside_allowed(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     uuid: u128,
     kind: &str,
     pos: BlockPos,
@@ -320,7 +355,7 @@ fn inside_allowed(
 /// left out (`NetherPortalBlock`, `EndPortalBlock` and `EndGatewayBlock.entityInside`).
 pub fn veto_portals(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    mut world: DamageWorld<'_>,
     uuid: u128,
     kind: &str,
     portals: &mut crate::state::survival::blocks::InsidePortals,
@@ -330,7 +365,7 @@ pub fn veto_portals(
     }
     for portal in [&mut portals.nether, &mut portals.end, &mut portals.gateway] {
         if let Some(pos) = *portal
-            && !inside_allowed(hooks, world, uuid, kind, pos)
+            && !inside_allowed(hooks, world.lend(), uuid, kind, pos)
         {
             *portal = None;
         }
@@ -350,6 +385,20 @@ pub fn fire<'a>(
     let hooks = entities.hooks_for(kind_of(action))?;
     let a = build(Action::of(entities, action, id)?);
     Some(a.fire(&*hooks, HookWorld::split(level, entities)))
+}
+
+/// [`fire`] whose handlers hurt and kill players of `entities` at once: the caller reads again
+/// what it goes on with.
+pub fn fire_in<'a>(
+    level: impl Into<Option<&'a crate::state::Level>>,
+    entities: &'a mut crate::state::Entities,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action) -> Action,
+) -> Option<Fired> {
+    let hooks = entities.hooks_for(kind_of(action))?;
+    let a = build(Action::of(entities, action, id)?);
+    Some(a.fire(&*hooks, (level, entities)))
 }
 
 /// [`allowed`] with `entities` lent to the handlers, who may change them at once, and `level`
@@ -542,14 +591,14 @@ pub fn explosion_prime(
 /// `None` when cancelled.
 pub fn teleport(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     to: Vec3,
 ) -> Option<Vec3> {
     let e = entities.store.get(id)?;
     let (from, rot) = (e.pos(), e.rot());
     let (yaw, pitch) = (rot.y_rot, rot.x_rot);
-    let Some(f) = fire(level, entities, action::ENTITY_TELEPORT, id, |a| {
+    let Some(f) = fire_in(level, entities, action::ENTITY_TELEPORT, id, |a| {
         a.from(from, yaw, pitch).to(to, yaw, pitch)
     }) else {
         return Some(to);
@@ -561,7 +610,7 @@ pub fn teleport(
 /// plugin listens, else where the handlers send it (`Some(None)`: nowhere, cancelled).
 #[allow(clippy::option_option, reason = "not asked, cancelled or answered")]
 pub fn teleport_to(
-    level: &crate::state::Level,
+    level: &mut crate::state::Level,
     id: soulshale_world::entity::EntityId,
     to: Place,
 ) -> Option<Option<Place>> {
@@ -574,7 +623,7 @@ pub fn teleport_to(
         rot.x_rot,
     );
     a.ev.to = to;
-    hooks.event(HookWorld::of(level), &mut a.ev);
+    DamageWorld::from(level).fire(&*hooks, &mut a.ev, None);
     Some((!a.ev.cancelled).then_some(a.ev.to))
 }
 

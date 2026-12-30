@@ -94,7 +94,7 @@ fn play_note(level: &mut Level, source: Option<EntityId>, state: BlockState, pos
         let note = state.get(NOTE).unwrap_or(0);
         let mut param = 0;
         if let Some(ev) =
-            crate::block::hook_events::fire(level, crate::hooks::EventKind::NotePlay, |base| {
+            crate::block::hook_events::fire(level, crate::hooks::EventKind::NotePlay, |_, base| {
                 crate::hooks::Event {
                     pos,
                     key: instrument(state).to_owned(),
