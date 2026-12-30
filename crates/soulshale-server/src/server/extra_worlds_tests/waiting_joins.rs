@@ -281,13 +281,13 @@ fn records_of_a_player_are_not_replaced_before_its_world_has_it() {
     use soulshale_data::item::ids as items;
     use soulshale_nbt::{Compound, List, Tag};
 
+    const PLAYER: u128 = 0x2903;
     if !own_process::is_own(
         module_path!(),
         "records_of_a_player_are_not_replaced_before_its_world_has_it",
     ) {
         return;
     }
-    const PLAYER: u128 = 0x2903;
     let (dir, mut server) = start_layer("records-while-joining");
     let comes = |server: &mut Server| {
         let saved = server.player_store.load(PLAYER).unwrap();
