@@ -541,8 +541,10 @@ mod tests {
                 level.random.next_int_bounded(1 << 30),
             )
         };
-        let with = ticked(true);
-        assert!(with == ticked(false));
+        let (with, without) = (ticked(true), ticked(false));
+        let differs = with.0.iter().zip(&without.0).position(|(a, b)| a != b);
+        assert_eq!(differs, None, "the first other block");
+        assert_eq!((with.1, with.2), (without.1, without.2));
         let dirt = |b: &&BlockState| b.block() == ids::DIRT;
         assert!(
             with.0.iter().filter(dirt).count() > 1000,

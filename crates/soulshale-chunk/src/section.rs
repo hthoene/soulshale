@@ -397,8 +397,8 @@ mod tests {
         let mut section = Section::new(STONE, 0);
         // More states than fit in 4 bits, so the palette grows after the first round.
         for states in [2, 20] {
-            for i in 0..states {
-                section.set_block(i % 16, 9, i / 16, STONE + 1 + i as u16 % 40);
+            for (x, state) in (0..states).zip(STONE + 1..) {
+                section.set_block(x % 16, 9, x / 16, state);
             }
             section.set_block(3, 4, 5, TICKING);
             section.set_block(6, 7, 8, WATER);
