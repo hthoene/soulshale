@@ -783,12 +783,7 @@ pub fn mob_shoot(t: &mut crate::mob::Tick<'_, '_>, target: Option<EntityId>, pow
                 return true;
             }
             let owner = item_hooks.as_deref().and_then(|h| {
-                crate::gameplay_events::ItemOwner::of(
-                    ents,
-                    h,
-                    crate::hooks::HookWorld::split(t.level, ents),
-                    id,
-                )
+                crate::gameplay_events::ItemOwner::of((t.level, &mut *ents).into(), h, id)
             });
             let change = crate::durability::change_by(
                 t.level.game_data(),

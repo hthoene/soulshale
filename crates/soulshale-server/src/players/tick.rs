@@ -317,7 +317,7 @@ impl WorldPlayers {
                 else {
                     continue;
                 };
-                events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+                events.fire(&hooks, (&mut *level).into(), uuid);
                 if let Some(p) = level.entities.player_mut(picker) {
                     p.stats.apply_new(events);
                 }
@@ -408,7 +408,7 @@ impl WorldPlayers {
             .stats
             .prepare_increases(&mut changes, soulshale_game::hooks::listened(&hooks))
         {
-            events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+            events.fire(&hooks, (&mut *level).into(), uuid);
             if let Some(player) = level.entities.player_mut(id) {
                 changes.append(&mut player.stats.apply(events));
             }
@@ -878,7 +878,7 @@ fn player_events(
     hooks: &soulshale_plugin_bridge::Hooks<'_>,
     chunks: &[(soulshale_base::ChunkPos, bool)],
 ) {
-    use soulshale_game::hooks::{EventKind, HookWorld};
+    use soulshale_game::hooks::{DamageWorld, EventKind};
     let chunks = if hooks.wants(EventKind::PlayerChunkSend) {
         chunks
     } else {
@@ -897,12 +897,17 @@ fn player_events(
         return;
     };
     level.player_chunk_events(hooks, uuid, chunks);
-    let prepared = level.entities.player(id).and_then(|p| {
-        p.inventory
-            .craft_prepared(level.game_data(), hooks, HookWorld::of(level), uuid)
+    let prepared = level
+        .entities
+        .player(id)
+        .and_then(|p| p.inventory.craft_prepared(level.game_data(), hooks, uuid));
+    let prepared = prepared.and_then(|mut event| {
+        DamageWorld::Level(level).fire(hooks, &mut event, None);
+        event.new_item()
     });
     if let Some(new) = prepared
         && let Some(p) = level.entities.player_mut(id)
+        && !p.survival.is_dead_or_dying()
     {
         p.inventory.set_craft_prepared(new);
     }
@@ -1044,9 +1049,8 @@ fn pick_up_items(
         }
         // Paper's `playerTouch` discards the emptied item again: one more `EntityRemoveEvent`.
         if let Some(uuid) = detached.filter(|_| emptied) {
-            soulshale_game::gameplay_actions::removed_again(
-                &*level,
-                &level.entities,
+            soulshale_game::gameplay_actions::removed_again_in(
+                level,
                 uuid,
                 names::entity_type::ITEM,
                 PICKED_UP,

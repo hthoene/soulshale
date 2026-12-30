@@ -204,7 +204,7 @@ impl GameHooks for WorldHooks {
 
     fn advancement_done(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         advancement: &str,
         message: &str,
@@ -215,7 +215,7 @@ impl GameHooks for WorldHooks {
 
     fn event_spawn(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         event: &mut soulshale_game::hooks::Event,
         data: &mut soulshale_nbt::Compound,
     ) {
@@ -325,7 +325,7 @@ impl GameHooks for WorldHooks {
 
     fn bed_enter(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         pos: BlockPos,
         state: BlockState,
@@ -333,13 +333,19 @@ impl GameHooks for WorldHooks {
         self.hooks().bed_enter(world, player, pos, state)
     }
 
-    fn bed_leave(&self, world: HookWorld<'_>, player: u128, pos: BlockPos, state: BlockState) {
+    fn bed_leave(
+        &self,
+        world: soulshale_game::hooks::DamageWorld<'_>,
+        player: u128,
+        pos: BlockPos,
+        state: BlockState,
+    ) {
         self.hooks().bed_leave(world, player, pos, state);
     }
 
     fn spawn_change(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         change: &mut soulshale_game::hooks::SpawnChange,
     ) -> bool {
@@ -369,7 +375,7 @@ impl GameHooks for WorldHooks {
 
     fn entity_death(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         entity: u128,
         entity_type: &str,
         damage_type: &str,
@@ -381,7 +387,7 @@ impl GameHooks for WorldHooks {
 
     fn player_interact(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         action: u32,
         hand: u32,

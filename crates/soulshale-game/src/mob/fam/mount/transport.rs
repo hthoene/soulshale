@@ -591,7 +591,7 @@ fn enter_cooldown(t: &mut Tick<'_, '_>, s: &mut Transport) {
 /// `INVENTORY_MOVE_ITEM` of the golem moving `stack` out of the chest `c`, or into it (`puts`):
 /// whether it may. Handlers only read: the chest and the hand stay as the golem saw them, and what
 /// they write waits until the chest has the change ([`settle_containers`]).
-fn may_move(t: &Tick<'_, '_>, c: ContainerRef, stack: &ItemStack, puts: bool) -> bool {
+fn may_move(t: &mut Tick<'_, '_>, c: ContainerRef, stack: &ItemStack, puts: bool) -> bool {
     let kind = crate::hooks::EventKind::InventoryMoveItem;
     let Some(hooks) = t.ents.hooks_for(kind) else {
         return true;
@@ -611,7 +611,7 @@ fn may_move(t: &Tick<'_, '_>, c: ContainerRef, stack: &ItemStack, puts: bool) ->
         value: i64::from(puts),
         ..crate::hooks::Event::new(kind)
     };
-    hooks.event(crate::hooks::HookWorld::split(t.level, t.ents), &mut ev);
+    crate::hooks::DamageWorld::from((t.level, &mut *t.ents)).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 

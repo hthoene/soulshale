@@ -612,7 +612,7 @@ pub fn burn_effects(level: &mut crate::state::Level, id: EntityId, burn: &Burn) 
     }
     // Paper's `EntityLandEvent`: cancelled, the landing does nothing.
     if let Some((at, on, distance)) = burn.landed
-        && crate::gameplay_actions::entity_land(level, &level.entities, id, on, distance).is_some()
+        && crate::gameplay_actions::entity_land((&mut *level).into(), id, on, distance).is_some()
     {
         let on_state = level.block(on);
         // `Block.fallOn`: only farmland draws for an item (`nextFloat() < fallDistance - 0.5`

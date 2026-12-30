@@ -150,7 +150,7 @@ fn knot_placed(
         ents,
         crate::gameplay_actions::action::HANGING_PLACE,
         knot,
-        |a| a.other_of(ents, Some(player)).pos(pos).cause(6),
+        |a, ents| a.other_of(ents, Some(player)).pos(pos).cause(6),
     );
     if !placed {
         ents.despawn_in(

@@ -83,13 +83,7 @@ pub fn start_fall_flying(
         let start = !flying && can_glide(&entity, data) && !f.in_water() && !f.in_lava();
         if (start || flying)
             && !crate::gameplay_events::toggle_of(
-                ents,
-                crate::hooks::HookWorld {
-                    level,
-                    entities: Some(ents),
-                    player: None,
-                    attributes: None,
-                },
+                (level, &mut *ents).into(),
                 player,
                 crate::gameplay_events::toggle_kind::GLIDE,
                 start,

@@ -785,7 +785,7 @@ pub(crate) fn nearest_player_with(
     combat: bool,
     range: f64,
     line_of_sight: bool,
-    selector: impl Fn(&Tick<'_, '_>, EntityId) -> bool,
+    selector: impl FnMut(&mut Tick<'_, '_>, EntityId) -> bool,
 ) -> Option<EntityId> {
     let p = t.pos();
     nearest_player_to(
@@ -806,7 +806,7 @@ pub(crate) fn nearest_player_to(
     combat: bool,
     range: f64,
     line_of_sight: bool,
-    selector: impl Fn(&Tick<'_, '_>, EntityId) -> bool,
+    mut selector: impl FnMut(&mut Tick<'_, '_>, EntityId) -> bool,
 ) -> Option<EntityId> {
     let p = t.pos();
     let r = range.max(2.0);
@@ -1034,23 +1034,52 @@ pub(crate) fn enderman_set_target(t: &mut Tick<'_, '_>, target: Option<EntityId>
 /// (or without a change) one branch.
 pub(crate) fn target_event<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    ents: &'a crate::state::Entities,
+    ents: &'a mut crate::state::Entities,
     id: EntityId,
     old: Option<EntityId>,
     new: Option<EntityId>,
     reason: u32,
 ) -> bool {
+    let Some((hooks, mut ev)) = targeting(ents, id, old, new, reason) else {
+        return true;
+    };
+    crate::hooks::DamageWorld::from((level, ents)).fire(&*hooks, &mut ev, None);
+    !ev.cancelled
+}
+
+/// [`target_event`] of an entity in the whole `level`.
+pub(crate) fn target_event_in(
+    level: &mut crate::state::Level,
+    id: EntityId,
+    old: Option<EntityId>,
+    new: Option<EntityId>,
+    reason: u32,
+) -> bool {
+    let Some((hooks, mut ev)) = targeting(&level.entities, id, old, new, reason) else {
+        return true;
+    };
+    crate::hooks::DamageWorld::from(level).fire(&*hooks, &mut ev, None);
+    !ev.cancelled
+}
+
+/// The event of [`target_event`], where a plugin listens and the target changes.
+fn targeting(
+    ents: &crate::state::Entities,
+    id: EntityId,
+    old: Option<EntityId>,
+    new: Option<EntityId>,
+    reason: u32,
+) -> Option<(
+    std::sync::Arc<dyn crate::state::hooks::GameHooks + Send>,
+    crate::hooks::Event,
+)> {
     if old == new {
-        return true;
+        return None;
     }
-    let Some(hooks) = ents.hooks_for(crate::hooks::EventKind::EntityTarget) else {
-        return true;
-    };
-    let Some(e) = ents.store.get(id) else {
-        return true;
-    };
+    let hooks = ents.hooks_for(crate::hooks::EventKind::EntityTarget)?;
+    let e = ents.store.get(id)?;
     let target = new.and_then(|n| ents.store.get(n));
-    let mut ev = crate::hooks::Event {
+    let ev = crate::hooks::Event {
         entity: e.uuid(),
         entity_type: e.kind().name().to_owned(),
         other: target
@@ -1062,14 +1091,13 @@ pub(crate) fn target_event<'a>(
         cause: reason,
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTarget)
     };
-    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
-    !ev.cancelled
+    Some((hooks, ev))
 }
 
 /// Asks the plugins ([`target_event`], reason `TEMPT`) whether the ticking mob may follow `found`,
 /// who holds what tempts it: `None` when one cancels it. As in Paper on each search that finds a
 /// player, so also while the mob follows; its attack target is not involved.
-pub(crate) fn ask_tempting(t: &Tick<'_, '_>, found: Option<EntityId>) -> Option<EntityId> {
+pub(crate) fn ask_tempting(t: &mut Tick<'_, '_>, found: Option<EntityId>) -> Option<EntityId> {
     let reason = crate::hooks::codes::target_reason::TEMPT;
     found.filter(|&player| target_event(t.level, t.ents, t.id, None, Some(player), reason))
 }

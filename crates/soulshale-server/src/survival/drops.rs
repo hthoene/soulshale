@@ -194,14 +194,14 @@ fn drop_event(
     let Some(hooks) = entities.hooks_for(EventKind::EntityDropItem) else {
         return true;
     };
-    let world = soulshale_game::hooks::HookWorld {
-        level,
-        entities: Some(entities),
-        player: None,
-        attributes: None,
-    };
     let item = soulshale_game::item::item_id(stack);
-    let falls = soulshale_game::hook_events::entity_drop_item(&*hooks, world, dropper, uuid, item);
+    let falls = soulshale_game::hook_events::entity_drop_item(
+        &*hooks,
+        (level, &mut *entities).into(),
+        dropper,
+        uuid,
+        item,
+    );
     if !falls {
         entities.despawn_unspawned(id);
     }

@@ -29,13 +29,12 @@ pub(super) fn touch_orb(
     // Paper's `PlayerPickupExperienceEvent`: cancelled, the orb stays; then the cooldown
     // (`PlayerExpCooldownChangeEvent`, which a plugin may change).
     let fired = player.lend_to(level, id, |level| {
-        soulshale_game::gameplay_actions::fire(
-            &*level,
-            &level.entities,
+        soulshale_game::gameplay_actions::fire_in(
+            level,
             soulshale_game::gameplay_actions::action::PICKUP_EXPERIENCE,
             id,
-            |a| {
-                a.other_of(&level.entities, Some(orb))
+            |a, entities| {
+                a.other_of(entities, Some(orb))
                     .value(i64::from(orbs::TAKE_XP_DELAY))
             },
         )
@@ -64,7 +63,9 @@ pub(super) fn touch_orb(
             &mut |inventory, stack, slot, repair, used| match &mend_hooks {
                 Some(hooks) => soulshale_game::gameplay_events::item_mend(
                     &**hooks,
-                    soulshale_game::hooks::HookWorld::of(level).with_player(uuids.0, inventory),
+                    soulshale_game::hooks::HookWorld::of(level)
+                        .with_player(uuids.0, inventory)
+                        .into(),
                     uuids.0,
                     uuids.1,
                     stack,
@@ -96,7 +97,7 @@ pub(super) fn touch_orb(
                 )
             };
             player.lend_to(level, id, |level| {
-                hooks.event(soulshale_game::hooks::HookWorld::of(level), &mut ev);
+                soulshale_game::hooks::DamageWorld::from(level).fire(&*hooks, &mut ev, None);
             });
             points = i32::try_from(ev.value.clamp(0, i64::from(i32::MAX))).unwrap_or(0);
         }

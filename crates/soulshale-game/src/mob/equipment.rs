@@ -523,7 +523,7 @@ pub fn changed_event(t: &mut Tick<'_, '_>) {
         return;
     };
     let (uuid, name) = (e.uuid(), e.kind().name());
-    let world = crate::hooks::HookWorld::split(t.level, t.ents);
+    let world = (t.level, &mut *t.ents);
     crate::inventory_events::equipment_changed(hooks.as_ref(), world, uuid, name, &changes);
 }
 

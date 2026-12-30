@@ -380,7 +380,9 @@ fn death_event_killer_gives_the_kill_credit() {
             let ents = match world {
                 DamageWorld::Level(level) => &mut *level.entities,
                 DamageWorld::Split(_, ents) => ents,
-                DamageWorld::Read(_) => panic!("the death event lends no world"),
+                DamageWorld::Play(_) | DamageWorld::Read(_) => {
+                    panic!("the death event lends no world")
+                }
             };
             let killer = ents.player_by_uuid(self.killer).expect("killer");
             let victim = ents.player_by_uuid(player).expect("victim");

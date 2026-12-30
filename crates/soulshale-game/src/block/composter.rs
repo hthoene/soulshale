@@ -162,7 +162,7 @@ pub(super) fn add_layer(
     let mut random = level.lend_random();
     let layers = provider_at(provider, level, pos, source, state, &mut random);
     level.restore_random(random);
-    let layers = crate::hook_events::compost(level, &level.entities, source, pos, stack, layers)?;
+    let layers = crate::hook_events::compost((&mut *level).into(), source, pos, stack, layers)?;
     if layers <= 0 {
         return Some(state);
     }

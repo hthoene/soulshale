@@ -675,7 +675,7 @@ impl Level {
     /// The plugins' `KNOCKBACK` of the entity `id` the explosion is about to push: the push it
     /// gets, none when cancelled. Living entities have the event even where nothing reaches them
     /// (as on Paper), others only when they move.
-    fn explosion_knockback(&self, blast: &Blast, id: EntityId, power: f64, push: Vec3) -> Vec3 {
+    fn explosion_knockback(&mut self, blast: &Blast, id: EntityId, power: f64, push: Vec3) -> Vec3 {
         use crate::gameplay_actions::{Action, action, kind_of, knockback_cause};
         let ents = &self.entities;
         let Some(hooks) = ents.hooks_for(kind_of(action::KNOCKBACK)) else {
@@ -701,7 +701,7 @@ impl Level {
             .amount(power)
             .from(velocity, 0.0, 0.0)
             .to(push, 0.0, 0.0)
-            .fire(&*hooks, crate::hooks::HookWorld::of(self));
+            .fire(&*hooks, &mut *self);
         if fired.cancelled {
             Vec3::ZERO
         } else {

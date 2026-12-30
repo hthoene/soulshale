@@ -7,7 +7,8 @@
     reason = "the handlers and types of the parent module"
 )]
 use super::*;
-use soulshale_protocol::packets::play::serverbound::{MoveFlags, MovePlayerPos};
+use soulshale_protocol::packets::play::serverbound::{Interact, MoveFlags, MovePlayerPos};
+use soulshale_protocol::types::LpVec3;
 
 /// The event in which the plugin strikes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +33,14 @@ enum When {
     Redstone,
     Note,
     Border,
+    /// It swaps its hands.
+    Swap,
+    /// It puts one of its diamonds into an item frame.
+    Frame,
+    /// A pig spawns.
+    Spawn,
+    /// A snowball hits the ground.
+    Hit,
 }
 
 /// How it does.
@@ -66,7 +75,7 @@ fn strike(ctx: &Ctx<'_>, when: &[When], of: Option<Uuid>) -> soulshale_plugin::R
     } else {
         player.damage(1000.0, &Damage::generic())?;
     }
-    for slot in ["container.1", "container.6"] {
+    for slot in ["container.0", "container.1", "container.6"] {
         if !player.slot(slot)?.is_empty() {
             LATE.store(true, Ordering::Relaxed);
         }
@@ -79,8 +88,8 @@ struct Striker;
 impl ConcurrentPlugin for Striker {
     fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
         use When::{
-            Border, ChangeWorld, Hopper, HopperCancel, HopperKeep, HopperTotem, Join, Kick, Leave,
-            Move, Note, Piston, Portal, Redstone, Teleport, TeleportAway,
+            Border, ChangeWorld, Frame, Hit, Hopper, HopperCancel, HopperKeep, HopperTotem, Join,
+            Kick, Leave, Move, Note, Piston, Portal, Redstone, Spawn, Swap, Teleport, TeleportAway,
         };
         load.on::<event::PlayerLeave>()
             .handle(|_, ctx, e| strike(ctx, &[Leave], Some(e.player())))?;
@@ -116,6 +125,14 @@ impl ConcurrentPlugin for Striker {
             .handle(|_, ctx, _| strike(ctx, &[Note], None))?;
         load.on::<event::BorderSizeChange>()
             .handle(|_, ctx, _| strike(ctx, &[Border], None))?;
+        load.on::<event::PlayerSwapHands>()
+            .handle(|_, ctx, _| strike(ctx, &[Swap], None))?;
+        load.on::<event::PlayerItemFrameChange>()
+            .handle(|_, ctx, _| strike(ctx, &[Frame], None))?;
+        load.on::<event::EntitySpawn>()
+            .handle(|_, ctx, _| strike(ctx, &[Spawn], None))?;
+        load.on::<event::ProjectileHit>()
+            .handle(|_, ctx, _| strike(ctx, &[Hit], None))?;
         Ok(Self)
     }
 }
@@ -160,6 +177,26 @@ fn ready(server: &mut Server, uuid: u128) {
     });
 }
 
+/// An item frame before the player, which holds its diamonds: its network id.
+fn framed(server: &mut Server, uuid: u128) -> i32 {
+    server.run_console_command("setblock 8 101 10 stone");
+    server.run_console_command("summon item_frame 8 101 9 {Facing:2b}");
+    server.step_once();
+    on(server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(uuid).unwrap();
+        let inventory = &mut entities.player_mut(id).unwrap().inventory;
+        inventory.items.swap(0, 1);
+        let frame = soulshale_data::entity::ids::ITEM_FRAME;
+        let ids: Vec<_> = entities.store.ids().collect();
+        (ids.into_iter())
+            .filter_map(|id| entities.store.get(id))
+            .find(|e| e.kind() == frame)
+            .map(|e| e.network_id().0)
+            .expect("the frame is there")
+    })
+}
+
 /// What is wrong after `blow` in the event of `when`.
 fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<String> {
     let mut inbound = Some(join(server, uuid, [8.5, 100.0, 8.5]));
@@ -168,6 +205,7 @@ fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<Strin
         inbound = None;
         wait_until_gone(server);
     }
+    let frame = (when == When::Frame).then(|| framed(server, uuid));
     LATE.store(false, Ordering::Relaxed);
     *NEXT.lock().unwrap() = Some((when, uuid, blow));
     match when {
@@ -228,6 +266,33 @@ fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<Strin
             server.run_console_command("setblock 5 100 4 redstone_block");
         }
         When::Border => server.run_console_command("worldborder set 1000"),
+        When::Swap => {
+            let packet = PlayerActionPacket {
+                action: DigAction::SwapItemWithOffhand,
+                pos: soulshale_base::BlockPos::new(0, 0, 0),
+                direction: 0,
+                sequence: 0,
+            };
+            send(
+                inbound.as_ref().unwrap(),
+                ServerboundPlay::PlayerAction(packet),
+            );
+        }
+        When::Frame => {
+            let packet = Interact {
+                entity_id: frame.unwrap(),
+                hand: Hand::MainHand,
+                location: LpVec3(soulshale_protocol::types::Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                }),
+                using_secondary_action: false,
+            };
+            send(inbound.as_ref().unwrap(), ServerboundPlay::Interact(packet));
+        }
+        When::Spawn => server.run_console_command("summon pig 4 100 4"),
+        When::Hit => server.run_console_command("summon snowball 4 101 4"),
     }
     let deadline = Instant::now() + WAIT / 4;
     while NEXT.lock().unwrap().is_some() && Instant::now() < deadline {
@@ -239,6 +304,11 @@ fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<Strin
     }
     drop(inbound);
     wait_until_gone(server);
+    if when == When::Frame {
+        // It drops what is in it.
+        server.run_console_command("kill @e[type=item_frame]");
+        server.step_once();
+    }
     let ground = count(server, DIAMOND.0);
     let again = rejoin(server, uuid);
     wait_until_here(server, uuid);
@@ -246,8 +316,10 @@ fn blow(server: &mut Server, uuid: u128, when: When, blow: Blow) -> Option<Strin
     drop(again);
     wait_until_gone(server);
     for line in [
+        "kill @e[type=!player,type=!item]",
         "gamerule keep_inventory false",
         "fill 4 100 4 5 102 4 air",
+        "setblock 8 101 10 air",
         "setblock 8 100 8 air",
         "worldborder set 59999968",
     ] {
@@ -304,6 +376,10 @@ fn a_player_killed_on_its_way_drops_its_items_once() {
         When::Redstone,
         When::Note,
         When::Border,
+        When::Swap,
+        When::Frame,
+        When::Spawn,
+        When::Hit,
     ] {
         for how in [Blow::Damage, Blow::Zero, Blow::AfterWrite] {
             wrong.extend(blow(&mut server, uuid, when, how));

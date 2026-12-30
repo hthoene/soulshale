@@ -158,7 +158,7 @@ impl Connection {
 /// (`ServerPlayer.updateOptions`) for the `client_information` a player sent this tick
 /// (`PLAYER_CLIENT_OPTIONS`, `PLAYER_LOCALE_CHANGE`).
 pub fn client_options(
-    level: &crate::state::Level,
+    level: &mut crate::state::Level,
     player: u128,
     before: &ClientInformation,
     state: &PlayerState,
@@ -169,7 +169,7 @@ pub fn client_options(
         return;
     };
     let mut ev = client_options_event(player, client);
-    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    crate::hooks::DamageWorld::from(level).fire(&*hooks, &mut ev, None);
 }
 
 /// The `PLAYER_CLIENT_OPTIONS` event of a player's options (the server also fires one with

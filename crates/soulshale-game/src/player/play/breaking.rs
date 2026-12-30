@@ -428,7 +428,7 @@ impl PlayContext<'_> {
     }
 }
 
-pub(super) struct PlayLoan<'a, 'b> {
+pub(crate) struct PlayLoan<'a, 'b> {
     pub(super) ctx: &'a mut PlayContext<'b>,
     pub(super) active: Vec<BlockPos>,
     pub(super) motion: Option<super::PacketMotion<'a>>,
@@ -606,16 +606,11 @@ impl crate::hooks::LentPlay for PlayLoan<'_, '_> {
         let sink = self.motion.as_ref()?.sink;
         let ctx = &mut *self.ctx;
         let found = if unlock && ctx.hooks.wants(crate::hooks::EventKind::RecipeDiscover) {
-            let known = ctx.recipe_book.as_deref()?;
+            let new = crate::player::new_recipes(ctx.recipe_book.as_deref()?, ctx.data, &[key]);
             let (hooks, uuid) = (ctx.hooks, ctx.actor.uuid);
-            Some(crate::player::recipe_discoveries(
-                hooks,
-                ctx.hook_world(),
-                uuid,
-                known,
-                ctx.data,
-                &[key],
-            ))
+            let mut play = ctx.loan();
+            let world = crate::hooks::DamageWorld::Play(&mut play);
+            Some(crate::player::recipe_discoveries(hooks, world, uuid, new))
         } else {
             None
         };

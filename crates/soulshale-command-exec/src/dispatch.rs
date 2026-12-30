@@ -168,7 +168,7 @@ pub fn resolve_message(
 /// `MessageArgument.resolveChatMessage` of the argument `name`: the signed message with the
 /// resolved text as unsigned content, or a system message when the argument is not signed.
 pub fn chat_message(
-    env: &Env<'_>,
+    env: &mut Env<'_>,
     source: &CommandSource,
     parsed: &Parsed<CommandId>,
     signed: &SignedArguments,
@@ -181,7 +181,7 @@ pub fn chat_message(
         .wants_event(soulshale_abi::events::event::COMMAND_MESSAGE)
         && let Some(new) =
             env.frame
-                .command_message((&*env.level, env.world), source.uuid(), &formatted)
+                .command_message((&mut *env.level, env.world), source.uuid(), &formatted)
     {
         formatted = new;
     }
@@ -372,7 +372,7 @@ pub fn execute(
         | CommandId::TimeResume
         | CommandId::TimeRate => time(
             source,
-            (global, env.level_ref(source.world).as_deref()),
+            (global, env.level_mut(source.world).as_deref_mut()),
             parsed,
         ),
         CommandId::GameRuleQuery(index) => Ok(survival::game_rule_query(
@@ -387,8 +387,9 @@ pub fn execute(
                 (None, Some(i)) => *i,
                 (None, None) => return Err(missing("value")),
             };
-            let level = env.level_ref(source.world);
-            survival::game_rule_set(source, (global, level.as_deref()), env.frame, rule, value)
+            let frame = env.frame;
+            let mut level = env.level_mut(source.world);
+            survival::game_rule_set(source, (global, level.as_deref_mut()), frame, rule, value)
         }
         CommandId::KillSelf | CommandId::KillTargets => {
             let victims = if parsed.command == CommandId::KillSelf {
@@ -546,8 +547,8 @@ fn execute_other(
         }
         CommandId::DifficultyQuery => Ok(super::world_cmd::difficulty_query(source, global)),
         CommandId::DifficultySet(id) => {
-            let level = env.level_ref(source.world);
-            super::world_cmd::difficulty_set(source, (global, level.as_deref()), id)
+            let mut level = env.level_mut(source.world);
+            super::world_cmd::difficulty_set(source, (global, level.as_deref_mut()), id)
         }
         CommandId::DefaultGameMode => {
             super::world_cmd::default_game_mode(&parsed.args, source, env)
@@ -633,7 +634,7 @@ fn teleport(
 /// The `time` commands of `execute`.
 fn time(
     source: &CommandSource,
-    (global, level): (&crate::Parts<'_>, Option<&soulshale_game::level::Level>),
+    (global, level): (&crate::Parts<'_>, Option<&mut soulshale_game::level::Level>),
     parsed: &Parsed<CommandId>,
 ) -> Result<i32, CommandError> {
     let clock = survival::clock(

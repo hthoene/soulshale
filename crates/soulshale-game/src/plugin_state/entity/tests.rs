@@ -559,7 +559,7 @@ fn a_death_listener_sees_and_changes_what_the_mob_carries() {
 /// whatever the plugin did to the drops: nothing drops, no death is announced.
 #[test]
 fn a_cancelled_death_leaves_the_mob_as_it_was() {
-    use crate::hooks::{Dying, EventKind, GameHooks, HookWorld};
+    use crate::hooks::{DamageWorld, Dying, EventKind, GameHooks};
     use crate::output::Effect;
     use crate::state::Entities;
 
@@ -583,7 +583,7 @@ fn a_cancelled_death_leaves_the_mob_as_it_was() {
             dying.cancelled = true;
         }
 
-        fn entity_death(&self, _: HookWorld<'_>, _: u128, _: &str, _: &str, _: Option<u128>) {
+        fn entity_death(&self, _: DamageWorld<'_>, _: u128, _: &str, _: &str, _: Option<u128>) {
             panic!("a cancelled death was announced");
         }
 

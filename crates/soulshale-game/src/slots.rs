@@ -621,19 +621,16 @@ pub fn craft_item_event<L: crate::hooks::LentMenu>(
 }
 
 /// `CRAFT_PREPARE` (Bukkit's `PrepareItemCraftEvent`) for the crafting result just computed
-/// from the player's own `grid` (`width` × `height`): the result as plugins change it (`None`:
-/// unchanged).
+/// from the player's own `grid` (`width` × `height`), `None` when no handler wants it. Its item
+/// afterwards is the result as plugins change it.
 pub fn craft_prepare_event(
     data: Option<&soulshale_gamedata::GameData>,
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
     player: u128,
     result: &ItemStack,
     grid: (&[ItemStack], usize, usize),
-) -> Option<ItemStack> {
-    let mut ev = craft_prepare(data, hooks, player, result, grid, (INVENTORY, 0))?;
-    hooks.event(world, &mut ev);
-    ev.new_item()
+) -> Option<crate::hooks::Event> {
+    craft_prepare(data, hooks, player, result, grid, (INVENTORY, 0))
 }
 
 /// [`craft_prepare_event`] of an open container's crafting grid: `parts` reads the result and

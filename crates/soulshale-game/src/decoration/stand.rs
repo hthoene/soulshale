@@ -584,14 +584,15 @@ fn swap(
         ents,
         crate::gameplay_actions::action::ARMOR_STAND_MANIPULATE,
         player,
-        |a| {
+        |a, ents| {
             a.other_of(ents, Some(id))
                 .cause(crate::gameplay_events::equipment_slot(slot))
                 .value(i64::from(hand == Hand::OffHand))
                 .item(&held)
                 .other_item(&current)
         },
-    ) {
+    ) || !crate::gameplay_actions::still_uses(ents, player)
+    {
         return true;
     }
     let infinite = crate::mob::animal::infinite(ents, player);

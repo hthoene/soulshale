@@ -408,9 +408,9 @@ pub fn use_on(
 }
 
 /// `HANGING_BREAK` of the cushion `id` just placed into a fire: whether it breaks.
-fn may_burn_placed(level: &Level, id: EntityId) -> bool {
+fn may_burn_placed(level: &mut Level, id: EntityId) -> bool {
     use crate::gameplay_actions::{action, hanging_cause};
-    crate::gameplay_actions::allowed_in(level, action::HANGING_BREAK, id, |a| {
+    crate::gameplay_actions::allowed_in(level, action::HANGING_BREAK, id, |a, _| {
         a.cause(hanging_cause::DEFAULT)
     })
 }

@@ -8,7 +8,9 @@ use crate::hooks::EventKind;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::BlockState;
 
-use crate::hooks::{Event, EventItems, GameHooks, HookWorld, LentLevel, Place, event_item};
+use crate::hooks::{
+    DamageWorld, Event, EventItems, GameHooks, HookWorld, LentLevel, Place, event_item,
+};
 use crate::item::ItemStack;
 use crate::state::Level;
 
@@ -27,7 +29,7 @@ pub fn wants(hooks: &dyn GameHooks, kind: crate::hooks::EventKind) -> bool {
 /// by `player` (0 for none). `false` cancels it (it is not added, an item stays).
 pub fn vehicle_create(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     vehicle: u128,
     vehicle_type: &str,
     player: u128,
@@ -50,7 +52,7 @@ pub fn vehicle_create(
 /// by `direct` (its projectile or itself; 0 for none). The damage to apply, `None` when cancelled.
 pub fn vehicle_damage(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     vehicle: u128,
     vehicle_type: &str,
     (attacker, direct): (u128, u128),
@@ -69,7 +71,7 @@ pub fn vehicle_damage(
         amount: f64::from(damage),
         ..Event::new(EventKind::VehicleDamage)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
     #[allow(clippy::cast_possible_truncation, reason = "damage is f32 in Vanilla")]
     (!ev.cancelled).then_some(ev.amount as f32)
 }
@@ -106,7 +108,7 @@ pub fn vehicle_destroy(
 /// `wants(hooks, VEHICLE_MOVE)` before building the places).
 pub fn vehicle_move(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     vehicle: u128,
     vehicle_type: &str,
     from: Place,
@@ -122,13 +124,13 @@ pub fn vehicle_move(
         to,
         ..Event::new(EventKind::VehicleMove)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
 }
 
 /// `VehicleUpdateEvent`: `vehicle` ticks.
 pub fn vehicle_update(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     vehicle: u128,
     vehicle_type: &str,
 ) {
@@ -140,13 +142,13 @@ pub fn vehicle_update(
         entity_type: vehicle_type.to_owned(),
         ..Event::new(EventKind::VehicleUpdate)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
 }
 
 /// `VehicleBlockCollisionEvent`: `vehicle` ran into the block at `pos` with `velocity`.
 pub fn vehicle_block_collision(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     vehicle: u128,
     vehicle_type: &str,
     pos: BlockPos,
@@ -162,14 +164,14 @@ pub fn vehicle_block_collision(
         to: Place::at(velocity),
         ..Event::new(EventKind::VehicleBlockCollision)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
 }
 
 /// `VehicleEntityCollisionEvent`: `vehicle` is about to push or pick up `entity`. The
 /// `vehicle_collision` bits to apply, `None` when cancelled (neither happens).
 pub fn vehicle_entity_collision(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     vehicle: u128,
     vehicle_type: &str,
     entity: u128,
@@ -183,7 +185,7 @@ pub fn vehicle_entity_collision(
         other: entity,
         ..Event::new(EventKind::VehicleEntityCollision)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
     (!ev.cancelled).then_some(ev.flags)
 }
 
@@ -496,7 +498,7 @@ pub fn enchant_prepare(
 /// set, `None` when cancelled (the client is corrected).
 pub fn creative_slot(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     player: u128,
     slot: i32,
     stack: ItemStack,
@@ -510,7 +512,7 @@ pub fn creative_slot(
         item: event_item(&stack),
         ..Event::new(EventKind::InventoryCreative)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
     if ev.cancelled {
         return None;
     }
@@ -567,7 +569,7 @@ pub fn player_trade(
 /// `None` when cancelled; else the replaced offer SNBT, if a plugin replaced it.
 pub fn villager_trade(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     kind: crate::hooks::EventKind,
     merchant: u128,
     merchant_type: &str,
@@ -584,7 +586,7 @@ pub fn villager_trade(
         text: offer.to_owned(),
         ..Event::new(kind)
     };
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
     let sandboxed = ev.text_sandboxed;
     let offer = |text: &str| match soulshale_nbt::snbt::parse_compound(text) {
         Ok(mut offer) if sandboxed => {
@@ -670,7 +672,7 @@ pub(crate) fn recipe_discover_event(player: u128, recipe: &str, notify: bool) ->
 /// a toast, `None` when cancelled (it stays locked).
 pub fn recipe_discover(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     player: u128,
     recipe: &str,
     notify: bool,
@@ -679,7 +681,7 @@ pub fn recipe_discover(
         return Some(notify);
     }
     let mut ev = recipe_discover_event(player, recipe, notify);
-    hooks.event(world, &mut ev);
+    world.fire(hooks, &mut ev, None);
     (!ev.cancelled).then_some(ev.flags & 1 != 0)
 }
 

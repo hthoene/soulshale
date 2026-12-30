@@ -32,7 +32,7 @@ fn set_resting(t: &mut Tick<'_, '_>, on: bool) -> bool {
             t.ents,
             crate::gameplay_actions::action::BAT_TOGGLE_SLEEP,
             t.id,
-            |a| a.flags(u32::from(on)),
+            |a, _| a.flags(u32::from(on)),
         ) {
             return false;
         }

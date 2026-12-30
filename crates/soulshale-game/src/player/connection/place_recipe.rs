@@ -132,13 +132,15 @@ impl Connection {
 /// Paper's `PlayerRecipeBookClickEvent`: whether as many as possible are placed (a handler may
 /// change it); `None` when a handler cancelled it and nothing is placed.
 fn click_event(
-    play: &PlayContext<'_>,
+    play: &mut PlayContext<'_>,
     recipe: &impl std::fmt::Display,
     use_max_items: bool,
 ) -> Option<bool> {
     let kind = crate::hooks::EventKind::PlayerRecipeBookClick;
-    let hook_world = play.hook_world();
-    match crate::player::player_event(play.hooks, hook_world, kind, play.actor.uuid, |e| {
+    let (hooks, uuid) = (play.hooks, play.actor.uuid);
+    let mut loan = play.loan();
+    let world = crate::hooks::DamageWorld::Play(&mut loan);
+    match crate::player::player_event(hooks, world, kind, uuid, |e| {
         e.key = recipe.to_string();
         e.flags = u32::from(use_max_items);
     }) {

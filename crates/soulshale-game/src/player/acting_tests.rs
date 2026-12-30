@@ -65,7 +65,8 @@ impl GameHooks for Reads {
     }
 
     fn event(&self, world: HookWorld<'_>, event: &mut Event) {
-        self.read(event.kind, world.entities.expect("the level's entities"));
+        let entities = world.entities.or(world.level.map(|l| &*l.entities));
+        self.read(event.kind, entities.expect("the level's entities"));
     }
 
     fn event_play(&self, play: &mut dyn LentPlay, event: &mut Event) {

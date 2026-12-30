@@ -5,6 +5,7 @@ use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::EntityId;
 
 use crate::actions::{EffectActions, Game, PluginStateActions};
+use crate::hooks::DamageWorld;
 use crate::state::minecart::MinecartKind;
 use crate::state::vehicle::BoatKind;
 
@@ -59,9 +60,18 @@ impl Entities {
             self.record_spawn(id, reason);
             let mut data = self.take_spawn_data(id);
             self.unadded.push(id);
-            let world = crate::hooks::HookWorld::split(level, self);
-            let keep = self.spawn_event(world, id, reason, parent, placer, &mut data);
+            let keep = Self::spawn_event(
+                (level, &mut *self).into(),
+                id,
+                reason,
+                parent,
+                placer,
+                &mut data,
+            );
             self.unadded.pop();
+            // A placer killed by a handler dropped the item of the vehicle.
+            let placer = (placer != 0).then(|| self.player_by_uuid(placer)).flatten();
+            let keep = keep && placer.is_none_or(|p| crate::gameplay_actions::still_uses(self, p));
             if !self.finish_spawn_event(id, data, keep) {
                 return false;
             }
@@ -91,43 +101,48 @@ impl Entities {
     /// structure, a plugin), before its spawn event; `placer` is the player who placed it (0 for
     /// none). Whether it may stay; other entities and no listener: `true` at one branch.
     fn vehicle_created(
-        &self,
-        world: crate::hooks::HookWorld<'_>,
+        world: DamageWorld<'_>,
         id: EntityId,
         placer: u128,
         data: &mut soulshale_nbt::Compound,
     ) -> bool {
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::VehicleCreate) else {
+        let read = world.read();
+        let Some(entities) = read.entities else {
             return true;
         };
-        let Some(e) = self.store.get(id) else {
+        let Some(hooks) = entities.hooks_for(crate::hooks::EventKind::VehicleCreate) else {
             return true;
         };
-        let kind = e.kind();
+        let Some((uuid, kind)) = entities.store.get(id).map(|e| (e.uuid(), e.kind())) else {
+            return true;
+        };
         if BoatKind::of(kind).is_none() && MinecartKind::of(kind).is_none() {
             return true;
         }
-        crate::inventory_events::vehicle_create(&*hooks, world, e.uuid(), kind.name(), placer, data)
+        crate::inventory_events::vehicle_create(&*hooks, world, uuid, kind.name(), placer, data)
     }
 
     /// The spawn event of [`Self::spawned`] with what plugins may read; whether the entity may
     /// stay (the caller removes it otherwise).
     pub(crate) fn spawn_event(
-        &self,
-        world: crate::hooks::HookWorld<'_>,
+        mut world: DamageWorld<'_>,
         id: EntityId,
         reason: u32,
         parent: u128,
         placer: u128,
         data: &mut soulshale_nbt::Compound,
     ) -> bool {
-        if !self.vehicle_created(world, id, placer, data) {
+        if !Self::vehicle_created(world.lend(), id, placer, data) {
             return false;
         }
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::EntitySpawn) else {
+        let read = world.read();
+        let Some(entities) = read.entities else {
             return true;
         };
-        let Some(e) = self.store.get(id) else {
+        let Some(hooks) = entities.hooks_for(crate::hooks::EventKind::EntitySpawn) else {
+            return true;
+        };
+        let Some(e) = entities.store.get(id) else {
             return false;
         };
         if e.kind() == ids::PLAYER {
@@ -159,7 +174,7 @@ impl Entities {
     /// `crate::hooks::codes::transform_reason`. Returns whether it may (`false`: it stays as it is).
     /// Without listeners one branch.
     pub fn transforming(
-        &self,
+        &mut self,
         level: Option<&crate::state::Level>,
         id: EntityId,
         into: EntityTypeId,
@@ -186,7 +201,7 @@ impl Entities {
             player: uuid(thrower),
             ..crate::hooks::Event::new(crate::hooks::EventKind::EntityTransform)
         };
-        hooks.event(crate::hooks::HookWorld::split(level, self), &mut ev);
+        DamageWorld::from((level, self)).fire(&*hooks, &mut ev, None);
         !ev.cancelled
     }
 

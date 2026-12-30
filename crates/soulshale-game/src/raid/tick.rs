@@ -127,7 +127,7 @@ impl Raid {
     #[inline]
     pub(super) fn tick_celebration(
         &mut self,
-        level: &Level,
+        level: &mut Level,
         raid_id: i32,
         valid: &RaidSnapshot,
         out: &mut Vec<Effect>,

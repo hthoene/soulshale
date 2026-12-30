@@ -105,7 +105,8 @@ pub fn tick_skull(t: &mut SpecialTick<'_, '_>) {
     }
     let hit_entity = best.map(|(other, _, at)| (other, at));
     // Bukkit's `ProjectileHitEvent`: a cancelled hit is ignored, the skull flies on.
-    let hit_event = |what| crate::mob::missile::hit_event(t.level, t.ents, id, skull.owner, what);
+    let mut hit_event =
+        |what| crate::mob::missile::hit_event(t.level, t.ents, id, skull.owner, what);
     let hit_entity =
         hit_entity.filter(|&(target, _)| hit_event(crate::mob::missile::HitWhat::Entity(target)));
     let block_hit = block_hit.filter(|&(block, at)| {

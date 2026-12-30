@@ -80,16 +80,11 @@ fn cancelled(
         return false;
     };
     level.entities.restore_players(std::mem::take(players));
-    let event = crate::gameplay_events::player_event(
-        &*hooks,
-        crate::hooks::HookWorld::of(level),
-        kind,
-        uuid,
-        |e| {
+    let event =
+        crate::gameplay_events::player_event(&*hooks, (&mut *level).into(), kind, uuid, |e| {
             e.other = arrow;
             e.item = crate::hooks::event_item(&item);
-        },
-    );
+        });
     *players = level.entities.lend_players();
     event.is_some_and(|e| e.cancelled)
 }

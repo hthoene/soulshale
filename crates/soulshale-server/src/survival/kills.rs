@@ -247,7 +247,7 @@ fn fire_stats(level: &mut Level, hooks: &crate::plugins::Hooks<'_>, id: EntityId
     else {
         return;
     };
-    events.fire(hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+    events.fire(hooks, (&mut *level).into(), uuid);
     if let Some(p) = level.entities.player_mut(id) {
         p.stats.apply_new(events);
     }

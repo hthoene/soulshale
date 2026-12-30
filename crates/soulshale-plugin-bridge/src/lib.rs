@@ -679,6 +679,15 @@ impl<'a> LevelView<'a> {
         }
     }
 
+    /// The world with the acting player's data where the site of the event lends it.
+    fn site_world(&self) -> HookWorld<'_> {
+        match (&self.play, &self.damage) {
+            (Some(play), _) => play.world(),
+            (None, Some(soulshale_game::hooks::DamageWorld::Play(play))) => play.world(),
+            (None, _) => self.world,
+        }
+    }
+
     fn play_mut(&mut self) -> Option<&mut dyn LentPlay> {
         match (&mut self.play, &mut self.lent) {
             (Some(play), _) => Some(&mut **play),
@@ -717,9 +726,7 @@ impl<'a> LevelView<'a> {
         match &self.lent {
             Some((uuid, lent)) if *uuid == player => Some(lent.inventory()),
             _ => self
-                .play
-                .as_ref()
-                .map_or(self.world, |p| p.world())
+                .site_world()
                 .player
                 .filter(|(uuid, _)| *uuid == player)
                 .map(|(_, inventory)| inventory)
@@ -827,39 +834,6 @@ impl<'a> Hooks<'a> {
         self.packet_frame = Some(frame);
         self
     }
-
-    /// Lends players without granting access to their menus or block writes.
-    pub fn player_view<'v>(&'v self, level: &'v mut Level) -> LevelView<'v> {
-        let mut view = self.view(HookWorld::default());
-        view.peers = Some(level);
-        view
-    }
-
-    fn play_view<'v>(&'v self, play: &'v mut dyn LentPlay) -> LevelView<'v> {
-        let mut view = self.view(HookWorld::default());
-        view.play = Some(play);
-        view.packet_frame = self.packet_frame;
-        soulshale_plugin_host::api::Owned::apply_waiting(&mut view);
-        view
-    }
-
-    /// A view of this world for an event whose hook site lends its level writable.
-    pub fn lent_view<'v>(&'v self, lent: &'v mut LentLevel<'_>) -> LevelView<'v> {
-        let world = HookWorld {
-            level: None,
-            entities: None,
-            player: lent.player,
-            attributes: lent.attributes,
-        };
-        let mut view = self.view(world);
-        view.writes = lent.writes;
-        if let LentWrites::WorldAndEntities | LentWrites::Released = lent.writes {
-            view.damage = Some(soulshale_game::hooks::DamageWorld::Level(lent.level));
-        } else {
-            view.level_mut = Some(&mut *lent.level);
-        }
-        view
-    }
 }
 
 impl Hooks<'_> {
@@ -867,7 +841,7 @@ impl Hooks<'_> {
     fn player_block(
         &self,
         kind: u32,
-        world: HookWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         pos: BlockPos,
         state: BlockState,
@@ -875,7 +849,7 @@ impl Hooks<'_> {
         !self.host.wants(kind)
             || self.host.player_block(
                 kind,
-                Some(&mut self.view(world)),
+                Some(&mut self.hurting_view(world.lend(), false)),
                 self.world,
                 player,
                 [pos.x, pos.y, pos.z],
@@ -1032,14 +1006,14 @@ impl GameHooks for Hooks<'_> {
 
     fn event_hurting(
         &self,
-        world: soulshale_game::hooks::DamageWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         event: &mut soulshale_game::hooks::Event,
         worn: Option<&soulshale_game::item::ItemStack>,
     ) {
         if !self.hears(event) {
             return;
         }
-        let mut view = self.hurting_view(world, worn.is_some());
+        let mut view = self.hurting_view(world.lend(), worn.is_some());
         match worn {
             Some(stack) => owners::wear(self, view, event, stack),
             None => self.event_in(Some(&mut view), event),
@@ -1048,7 +1022,7 @@ impl GameHooks for Hooks<'_> {
 
     fn advancement_done(
         &self,
-        world: HookWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         advancement: &str,
         message: &str,
@@ -1057,7 +1031,7 @@ impl GameHooks for Hooks<'_> {
         if !self.host.wants(kind) {
             return None;
         }
-        let mut view = self.view(world);
+        let mut view = self.hurting_view(world.lend(), false);
         Some(
             match self
                 .host
@@ -1090,11 +1064,12 @@ impl GameHooks for Hooks<'_> {
 
     fn event_spawn(
         &self,
-        world: HookWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         event: &mut soulshale_game::hooks::Event,
         data: &mut soulshale_nbt::Compound,
     ) {
-        let mut view = self.view(world).with_entity_data(event.entity, data);
+        let mut view =
+            (self.hurting_view(world.lend(), false)).with_entity_data(event.entity, data);
         self.event_in(Some(&mut view), event);
     }
 
@@ -1180,7 +1155,7 @@ impl GameHooks for Hooks<'_> {
 
     fn entity_damage(
         &self,
-        world: soulshale_game::hooks::DamageWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         entity: u128,
         entity_type: &str,
         damage_type: &str,
@@ -1192,7 +1167,7 @@ impl GameHooks for Hooks<'_> {
             return Some(amount);
         }
         let mut view = self.view(HookWorld::default());
-        view.damage = Some(world);
+        view.damage = Some(world.lend());
         let r = reductions;
         let reductions = soulshale_plugin_host::DamageReductions {
             protection: r.protection,
@@ -1262,7 +1237,7 @@ impl GameHooks for Hooks<'_> {
 
     fn bed_enter(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         pos: BlockPos,
         state: BlockState,
@@ -1276,7 +1251,13 @@ impl GameHooks for Hooks<'_> {
         )
     }
 
-    fn bed_leave(&self, world: HookWorld<'_>, player: u128, pos: BlockPos, state: BlockState) {
+    fn bed_leave(
+        &self,
+        world: soulshale_game::hooks::DamageWorld<'_>,
+        player: u128,
+        pos: BlockPos,
+        state: BlockState,
+    ) {
         self.player_block(
             soulshale_abi::events::event::PLAYER_BED_LEAVE,
             world,
@@ -1288,7 +1269,7 @@ impl GameHooks for Hooks<'_> {
 
     fn spawn_change(
         &self,
-        world: HookWorld<'_>,
+        world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         change: &mut soulshale_game::hooks::SpawnChange,
     ) -> bool {
@@ -1317,7 +1298,7 @@ impl GameHooks for Hooks<'_> {
 
     fn entity_death(
         &self,
-        world: HookWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         entity: u128,
         entity_type: &str,
         damage_type: &str,
@@ -1327,7 +1308,7 @@ impl GameHooks for Hooks<'_> {
             return;
         }
         self.host.entity_death(
-            Some(&mut self.view(world)),
+            Some(&mut self.hurting_view(world.lend(), false)),
             Victim {
                 world: self.world,
                 entity,
@@ -1342,7 +1323,7 @@ impl GameHooks for Hooks<'_> {
 
     fn player_interact(
         &self,
-        world: HookWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         action: u32,
         hand: u32,
@@ -1350,8 +1331,9 @@ impl GameHooks for Hooks<'_> {
         block: Option<soulshale_game::hooks::InteractBlock>,
         click: soulshale_game::hooks::Click,
     ) -> soulshale_game::hooks::Click {
+        let world = &mut world;
         self.interact(
-            || self.view(world),
+            move || self.hurting_view(world.lend(), false),
             player,
             (action, hand),
             stack,

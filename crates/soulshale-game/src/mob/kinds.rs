@@ -968,7 +968,7 @@ pub fn eat_block(t: &mut Tick<'_, '_>) {
             t.ents,
             crate::gameplay_actions::action::SHEEP_REGROW_WOOL,
             t.id,
-            |a| a,
+            |a, _| a,
         );
     let m = t.mob();
     if regrow {

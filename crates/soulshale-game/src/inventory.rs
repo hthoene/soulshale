@@ -631,21 +631,19 @@ impl PlayerInventory {
     }
 
     /// `CRAFT_PREPARE` (Bukkit's `PrepareItemCraftEvent`) for a 2 × 2 crafting result computed
-    /// since the last [`Self::flush_result_updates`], in `world` (whose handlers read the grid
-    /// through this inventory): the result a plugin set, for [`Self::set_craft_prepared`].
+    /// since the last [`Self::flush_result_updates`], for its handlers: the result they set goes to
+    /// [`Self::set_craft_prepared`].
     pub fn craft_prepared(
         &self,
         game_data: Option<&soulshale_gamedata::GameData>,
         hooks: &dyn crate::hooks::GameHooks,
-        world: crate::hooks::HookWorld<'_>,
         player: u128,
-    ) -> Option<ItemStack> {
+    ) -> Option<crate::hooks::Event> {
         if self.result_updates.is_empty() {
             return None;
         }
         let grid = (&self.craft[..], 2, 2);
-        let world = world.with_player(player, self);
-        menu::craft_prepare_event(game_data, hooks, world, player, &self.craft_result, grid)
+        menu::craft_prepare_event(game_data, hooks, player, &self.craft_result, grid)
     }
 
     /// Whether a 2 × 2 crafting result waits for [`Self::craft_prepared`].

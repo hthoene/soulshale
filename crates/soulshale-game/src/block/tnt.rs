@@ -616,13 +616,9 @@ fn explode(level: &mut Level, id: EntityId, pos: Vec3, data: PrimedTntData, fire
     let height = f64::from(entity_ids::TNT.info().height);
     let center = Vec3::new(pos.x, pos.y + height * 0.0625, pos.z);
     // Bukkit's `ExplosionPrimeEvent`: cancelled, the TNT goes without exploding.
-    let Some((power, fire)) = crate::gameplay_actions::explosion_prime(
-        Some(level),
-        &level.entities,
-        id,
-        data.explosion_power,
-        fire,
-    ) else {
+    let Some((power, fire)) =
+        crate::gameplay_actions::explosion_prime_in(level, id, data.explosion_power, fire)
+    else {
         return;
     };
     // `USED_PORTAL_DAMAGE_CALCULATOR` after a portal.

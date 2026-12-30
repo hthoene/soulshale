@@ -550,7 +550,7 @@ impl PlayerAdvancements {
         if let Some((hooks, uuid, world)) = events {
             let mut changes = self.inventory_changes(inventory);
             let world = world.with_player(uuid, inventory);
-            fire_slot_changes(hooks, world, uuid, inventory, &mut changes);
+            fire_slot_changes(hooks, world.into(), uuid, &mut changes);
             self.inventory_changed(inventory, &changes);
             return;
         }
@@ -1043,25 +1043,40 @@ pub struct SlotChange {
     advance: bool,
 }
 
-/// Paper's `PlayerInventorySlotChangeEvent` of each of `changes` (the inventory now: `inventory`)
-/// of the player `uuid`, its handlers reading `world`: whether each still advances.
+/// Paper's `PlayerInventorySlotChangeEvent` of each of `changes`
+/// of the player `uuid`, its handlers in `world`: whether each still advances.
 pub fn fire_slot_changes(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
+    mut world: crate::hooks::DamageWorld<'_>,
     uuid: u128,
-    inventory: &PlayerInventory,
     changes: &mut [SlotChange],
 ) {
     let kind = crate::hooks::EventKind::InventorySlotChange;
     for change in changes {
-        let Some(now) = stack_at(inventory, change.index) else {
+        // A handler of the change before may have changed the player's inventory.
+        let read = world.read();
+        let inventory = match read.player {
+            Some((player, inventory)) if player == uuid => Some(inventory),
+            _ => read.entities.and_then(|entities| {
+                let id = entities.player_by_uuid(uuid)?;
+                entities.player(id).map(|p| &p.inventory)
+            }),
+        };
+        let Some(now) = inventory.and_then(|i| stack_at(i, change.index)).cloned() else {
             continue;
         };
         let slot = crate::inventory::menu_slot_of(change.index)
             .and_then(|s| i32::try_from(s).ok())
             .unwrap_or(-1);
-        change.advance =
-            crate::inventory_events::slot_change(hooks, world, kind, uuid, slot, &change.old, now);
+        change.advance = crate::inventory_events::slot_change(
+            hooks,
+            world.lend(),
+            kind,
+            uuid,
+            slot,
+            &change.old,
+            &now,
+        );
     }
 }
 /// Appends a JSON string; a name without characters to escape as it is.

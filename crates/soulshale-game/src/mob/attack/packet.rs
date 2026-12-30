@@ -138,8 +138,9 @@ impl PacketAttack {
                             // The world lent as in the player's own hurt: the death event's
                             // `setKiller` gives the kill credit.
                             let (hooks, types, world) = (env.hooks, env.types, env.hook_world);
-                            player::lend_event_world(env, e, p, |lent| {
-                                hurt.ask(hooks, types, lent.unwrap_or(DamageWorld::Read(world)));
+                            player::lend_event_world(env, e, p, |lent| match lent {
+                                Some(lent) => hurt.ask(hooks, types, lent),
+                                None => hurt.ask(hooks, types, DamageWorld::Read(world)),
                             });
                         }
                     },

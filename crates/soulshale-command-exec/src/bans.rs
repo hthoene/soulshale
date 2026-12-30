@@ -75,7 +75,7 @@ pub enum BanChange<'a> {
 pub fn change_bans(
     access: &Access,
     frame: &dyn crate::CommandFrame,
-    (world, level): (crate::WorldId, Option<&Level>),
+    (world, level): (crate::WorldId, Option<&mut Level>),
     change: BanChange<'_>,
 ) -> bool {
     use soulshale_abi::{events::event::BAN_CHANGE, server::access_list};
@@ -129,10 +129,11 @@ pub fn change_bans(
 }
 
 /// [`change_bans`] for a command.
-fn change(source: &CommandSource, env: &Env<'_>, change: BanChange<'_>) -> bool {
-    let level = env.level_ref(source.world);
-    let place = (source.world, level.as_deref());
-    change_bans(&env.global.roster.access, env.frame, place, change)
+fn change(source: &CommandSource, env: &mut Env<'_>, change: BanChange<'_>) -> bool {
+    let (access, frame) = (&env.global.roster.access, env.frame);
+    let mut level = env.level_mut(source.world);
+    let place = (source.world, level.as_deref_mut());
+    change_bans(access, frame, place, change)
 }
 
 /// The reason argument as plain text (`MessageArgument.getMessage(...).getString()`).

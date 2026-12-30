@@ -480,7 +480,7 @@ fn tick_move(level: &mut Level, id: EntityId) -> Option<Resume> {
         // Paper's `EntityLandEvent`: cancelled, the landing does nothing.
         if distance > 0.0
             && let Some(distance) =
-                crate::gameplay_actions::entity_land(level, &level.entities, id, on_pos, distance)
+                crate::gameplay_actions::entity_land((&mut *level).into(), id, on_pos, distance)
         {
             if on_state.is(ids::HONEY_BLOCK) {
                 super::contact::honey_fall_on(level, id, crate::output::SOUND_NEUTRAL);

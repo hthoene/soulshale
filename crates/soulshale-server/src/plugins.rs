@@ -84,13 +84,13 @@ pub(crate) fn java_plugins(global: &Global) -> bool {
 pub(crate) fn fire_in(
     global: &Global,
     world: WorldId,
-    level: &soulshale_game::level::Level,
+    level: &mut soulshale_game::level::Level,
     event: &mut soulshale_game::hooks::Event,
 ) {
     let wanted = soulshale_plugin_bridge::game_codes::abi_kind(event.kind);
     if global.plugin.plugins.wants(wanted) {
         let hooks = hooks_of_world(global, world);
-        let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
+        let mut view = hooks.level_view(level);
         hooks.event_in(Some(&mut view), event);
     }
 }

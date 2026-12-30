@@ -253,10 +253,10 @@ fn cookie_response(
 }
 
 /// A plugin message of the player `uuid`, for the plugins. Their handlers read the player's
-/// world like Paper's (on its owner, read-only), and other worlds' players where the server
-/// lends them.
+/// world like Paper's (on its owner) and hurt its players at once, and they read other worlds'
+/// players where the server lends them.
 fn plugin_message(
-    level: &Level,
+    level: &mut Level,
     global: &Global,
     world: WorldId,
     uuid: u128,
@@ -268,7 +268,7 @@ fn plugin_message(
         return;
     }
     let hooks = crate::plugins::hooks_of_world(global, world);
-    let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
+    let mut view = hooks.level_view(level);
     plugins.plugin_message(
         soulshale_plugin_host::EventWorlds::Own(Some(&mut view)),
         uuid,
@@ -406,7 +406,7 @@ fn short_mode_name(mode: GameMode) -> &'static str {
 /// A dialog's custom action to the plugins, its payload as SNBT; their handlers read the
 /// player's world like a plugin message's.
 fn custom_click(
-    level: &Level,
+    level: &mut Level,
     global: &Global,
     world: WorldId,
     uuid: u128,
@@ -425,7 +425,7 @@ fn custom_click(
             .map(|tag| soulshale_nbt::snbt::to_string(&tag))
             .unwrap_or_default();
     let hooks = crate::plugins::hooks_of_world(global, world);
-    let mut view = hooks.view(soulshale_game::hooks::HookWorld::of(level));
+    let mut view = hooks.level_view(level);
     // A plugin's click callback (`players.click_callback`) instead of the event.
     if !plugins.click_callback(Some(&mut view), uuid, id, &payload) {
         plugins.player_custom_click(Some(&mut view), uuid, id, &payload);

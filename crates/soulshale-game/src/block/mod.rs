@@ -485,16 +485,11 @@ pub fn hurt_used_item(
 
 /// The player `player` of `level` as the owner of an item for the plugins' item events.
 fn item_owner<'a>(
-    level: &'a Level,
+    level: &'a mut Level,
     hooks: Option<&'a (dyn crate::hooks::GameHooks + Send)>,
     player: EntityId,
 ) -> Option<crate::gameplay_events::ItemOwner<'a>> {
-    crate::gameplay_events::ItemOwner::of(
-        &level.entities,
-        hooks?,
-        crate::hooks::HookWorld::of(level),
-        player,
-    )
+    crate::gameplay_events::ItemOwner::of(level.into(), hooks?, player)
 }
 
 /// `level.findBlocksIn(from, to).filterState(predicate).forEach`: the matching positions in

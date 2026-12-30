@@ -80,7 +80,7 @@ pub(super) fn select_bundle_item(slot: i32, index: i32, play: &mut PlayContext<'
 }
 
 impl PlayContext<'_> {
-    pub(super) fn is_dead(&self) -> bool {
+    pub(in crate::player) fn is_dead(&self) -> bool {
         (self.survival.as_ref()).is_some_and(|s| s.is_dead_or_dying())
     }
 

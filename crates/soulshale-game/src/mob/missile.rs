@@ -556,7 +556,7 @@ pub fn reverse(
 /// branch.
 pub fn hit_event(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     projectile: EntityId,
     shooter: Option<EntityId>,
     hit: HitWhat,
@@ -590,7 +590,7 @@ pub fn hit_event(
             ev.to = crate::hooks::Place::at(at);
         }
     }
-    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
+    crate::hooks::DamageWorld::from((level, &mut *ents)).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 

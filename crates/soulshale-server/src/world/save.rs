@@ -56,10 +56,9 @@ impl ServerWorld {
             .level
             .hooks_for(soulshale_game::hooks::EventKind::WorldSave)
         {
-            hooks.event(
-                soulshale_game::hooks::HookWorld::of(&self.level),
-                &mut soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::WorldSave),
-            );
+            let kind = soulshale_game::hooks::EventKind::WorldSave;
+            let mut ev = soulshale_game::hooks::Event::new(kind);
+            soulshale_game::hooks::DamageWorld::from(&mut self.level).fire(&*hooks, &mut ev, None);
             let global = Arc::clone(&self.frame.global);
             self.apply_waiting_writes(&global);
         }

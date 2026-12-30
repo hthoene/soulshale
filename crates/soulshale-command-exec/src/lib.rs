@@ -87,7 +87,7 @@ pub use entities_cmd::{dismount, hurt_any, kill_any, mount, mount_refusal};
 pub use exec::permission_event;
 pub use execute::{SPAWN_CANCELLED, spawn_prepared, summon_for};
 pub use locate::{plugin_locate, plugin_locate_biome_in, plugin_locate_in};
-pub use others::{LeftLevels, LevelRead, LevelSlots, OtherLevels};
+pub use others::{LeftLevels, LevelRead, LevelSlots, LevelWrite, OtherLevels};
 pub use particle::particle;
 pub use player_data::add_experience;
 pub use select::{find_uuid, local as local_target};
@@ -242,6 +242,14 @@ impl Env<'_> {
             return Some(LevelRead::Own(&*self.level));
         }
         self.others.level(world.index()).map(LevelRead::Other)
+    }
+
+    /// [`Self::level_of`] for an event of the command, whose handlers may change the level.
+    pub fn level_mut(&mut self, world: WorldId) -> Option<LevelWrite<'_>> {
+        if world == self.world {
+            return Some(LevelWrite::Own(&mut *self.level));
+        }
+        self.others.level(world.index()).map(LevelWrite::Other)
     }
 
     /// The other levels at hand and not in use, with their worlds; each is borrowed until the
@@ -742,7 +750,7 @@ fn send_vanilla_error(
 /// Vanilla's error lines.
 fn command_failed(
     source: &CommandSource,
-    at: Option<(&soulshale_game::level::Level, WorldId)>,
+    at: Option<(&mut soulshale_game::level::Level, WorldId)>,
     global: &Parts<'_>,
     error: &CommandError,
     command: &str,
@@ -848,7 +856,7 @@ pub fn run_player_command(
         Ok(ready) => ready,
         Err(kick) => return kick.map(|k| *k),
     };
-    // The handlers of the command event read the player's world like Paper's (read-only).
+    // The handlers of the command event read the player's world like Paper's and hurt its players at once.
     let decision = frame.player_command(level, world, ready.uuid, &ready.name, &ready.command);
     finish_player_command(level, global, frame, id, world, ready, decision)
 }
@@ -983,7 +991,7 @@ pub fn finish_player_command(
             run_line_then(&mut env, line, source, |_| {});
         }
         Err(e) => {
-            let at = Some((&*env.level, world));
+            let at = Some((&mut *env.level, world));
             command_failed(&source, at, global, &e, &command, || unknown);
         }
     }
@@ -1387,7 +1395,8 @@ fn run_server_command_at(
                         .next()
                         .is_none()
                 };
-                let at = Some((world.level(), world.id()));
+                let id = world.id();
+                let at = Some((world.level_mut(), id));
                 command_failed(&source, at, global, &e, command, unknown);
                 return;
             }

@@ -111,7 +111,13 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         .store
         .get(ix.target)
         .map_or(0.0, |e| f64::from(e.dims().height));
-    if name == names::item::SHEARS && has_body_item(m) && crate::gameplay_actions::shear_ok(ix) {
+    if name == names::item::SHEARS && has_body_item(m) {
+        if !crate::gameplay_actions::shear_ok(ix) {
+            return Interaction::Pass;
+        }
+        let Some(m) = ix.ents.mob(ix.target) else {
+            return Interaction::Pass;
+        };
         // `shear`: the block pops out at the passenger point.
         let sheared = crate::state::advancements::trigger::TriggerKind::PLAYER_SHEARED_EQUIPMENT;
         let award = crate::advancements::view::listens(ix.ents, ix.player, sheared)

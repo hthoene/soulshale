@@ -278,13 +278,13 @@ pub fn can_trample(width: f32, height: f32) -> bool {
 /// other entity: whether a plugin cancelled the step of `entity` on the block at `pos`
 /// (pressure plates, tripwire, farmland, turtle eggs, redstone ore, sculk, dripleaves; an arrow
 /// in a button).
-pub fn physical_cancelled(level: &Level, pos: BlockPos, entity: EntityId) -> bool {
+pub fn physical_cancelled(level: &mut Level, pos: BlockPos, entity: EntityId) -> bool {
     if level.entities.player(entity).is_none() {
         return !crate::gameplay_actions::allowed_in(
             level,
             crate::gameplay_actions::action::ENTITY_INTERACT,
             entity,
-            |a| a.pos(pos),
+            |a, _| a.pos(pos),
         );
     }
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::PlayerInteract) else {
@@ -298,13 +298,14 @@ pub fn physical_cancelled(level: &Level, pos: BlockPos, entity: EntityId) -> boo
         .position(|&d| d == soulshale_base::Direction::Up)
         .and_then(|i| u32::try_from(i).ok())
         .unwrap_or(1);
+    let state = level.block(pos);
     let click = hooks.player_interact(
-        crate::hooks::HookWorld::of(level),
+        (&mut *level).into(),
         uuid,
         crate::hooks::codes::interact::PHYSICAL,
         crate::hooks::codes::hand::MAIN,
         &crate::item::ItemStack::EMPTY,
-        Some((pos, up, level.block(pos), None)),
+        Some((pos, up, state, None)),
         crate::hooks::Click::default(),
     );
     click.refuses_block()

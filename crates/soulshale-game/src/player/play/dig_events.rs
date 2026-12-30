@@ -28,14 +28,7 @@ fn dig_event(
         ..crate::hooks::Event::new(kind)
     };
     fill(&mut ev);
-    if matches!(
-        kind,
-        EventKind::BlockDamage | EventKind::BlockDamageAbort | EventKind::BlockCanBuild
-    ) {
-        ctx.lend_event(&mut ev);
-    } else {
-        ctx.hooks.event(ctx.hook_world(), &mut ev);
-    }
+    ctx.lend_event(&mut ev);
     Some(ev)
 }
 

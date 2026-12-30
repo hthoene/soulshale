@@ -15,6 +15,12 @@ use soulshale_world::entity::EntityId;
 use super::{LevelView, PluginFrame, ReadWorld, entity_ops, player_props};
 
 impl crate::Hooks<'_> {
+    /// The view of an event of the whole `level`: its handlers read it, and hurt and kill its players
+    /// at once.
+    pub fn level_view<'v>(&'v self, level: &'v mut Level) -> LevelView<'v> {
+        self.hurting_view(level.into(), false)
+    }
+
     /// The view of an event whose handlers may hurt the players of `world` at once
     /// ([`soulshale_game::hooks::GameHooks::event_hurting`]).
     pub(super) fn hurting_view<'v>(&'v self, world: DamageWorld<'v>, wears: bool) -> LevelView<'v> {
@@ -35,6 +41,45 @@ impl crate::Hooks<'_> {
                 view
             }
         }
+    }
+
+    /// Lends players without granting access to their menus or block writes.
+    pub fn player_view<'v>(&'v self, level: &'v mut Level) -> LevelView<'v> {
+        let mut view = self.view(HookWorld::default());
+        view.peers = Some(level);
+        view
+    }
+
+    pub(super) fn play_view<'v>(
+        &'v self,
+        play: &'v mut dyn soulshale_game::hooks::LentPlay,
+    ) -> LevelView<'v> {
+        let mut view = self.view(HookWorld::default());
+        view.play = Some(play);
+        view.packet_frame = self.packet_frame;
+        soulshale_plugin_host::api::Owned::apply_waiting(&mut view);
+        view
+    }
+
+    /// A view of this world for an event whose hook site lends its level writable.
+    pub fn lent_view<'v>(
+        &'v self,
+        lent: &'v mut soulshale_game::hooks::LentLevel<'_>,
+    ) -> LevelView<'v> {
+        let world = HookWorld {
+            level: None,
+            entities: None,
+            player: lent.player,
+            attributes: lent.attributes,
+        };
+        let mut view = self.view(world);
+        view.writes = lent.writes;
+        if let LentWrites::WorldAndEntities | LentWrites::Released = lent.writes {
+            view.damage = Some(DamageWorld::Level(lent.level));
+        } else {
+            view.level_mut = Some(&mut *lent.level);
+        }
+        view
     }
 }
 
@@ -57,6 +102,7 @@ impl LevelView<'_> {
         if self.hurts_only {
             return match &mut self.damage {
                 Some(DamageWorld::Level(level)) => Some(level),
+                Some(DamageWorld::Play(play)) => play.level_mut(),
                 _ => None,
             };
         }

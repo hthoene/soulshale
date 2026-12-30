@@ -2,7 +2,7 @@
 //! and removals, before they go out.
 
 use soulshale_game::hook_events::{Tracked, track_entity, untrack_entity};
-use soulshale_game::hooks::{EventKind, HookWorld};
+use soulshale_game::hooks::EventKind;
 use soulshale_world::entity::{EntityId, LevelChange};
 use soulshale_world::tracking::EntityUpdate;
 
@@ -27,13 +27,21 @@ impl ServerWorld {
             return;
         }
         let hooks = std::sync::Arc::clone(hooks);
-        let world = HookWorld::of(&self.level);
-        let store = &self.level.entities.store;
-        let seen = self.level.entities.seen_by();
+        let level = &mut self.level;
         let mut withheld = Vec::new();
         let dead = &mut self.survival.untracked_dead;
         for (index, message) in self.entity_updates.messages().iter().enumerate() {
+            let tracked = match message.update {
+                EntityUpdate::Spawn { .. } => track,
+                EntityUpdate::Remove => untrack,
+                _ => false,
+            };
+            if !tracked {
+                continue;
+            }
+            let seen = level.entities.seen_by();
             let viewers = self.entity_updates.viewers_of(message, seen);
+            let viewers = uuids_of(level, viewers);
             match message.update {
                 EntityUpdate::Spawn {
                     kind,
@@ -50,10 +58,8 @@ impl ServerWorld {
                         pos,
                         rot: (unpack(y_rot), unpack(x_rot)),
                     };
-                    for &viewer in viewers {
-                        if let Some(player) = store.get(viewer).map(|p| p.uuid())
-                            && !track_entity(&*hooks, world, player, entity)
-                        {
+                    for (viewer, player) in viewers {
+                        if !track_entity(&*hooks, (&mut *level).into(), player, entity) {
                             withheld.push((index, viewer));
                         }
                     }
@@ -65,14 +71,12 @@ impl ServerWorld {
                         continue;
                     }
                     let Some((entity, removed)) =
-                        untracked(&self.level.entities, message.entity, message.network_id)
+                        untracked(&level.entities, message.entity, message.network_id)
                     else {
                         continue;
                     };
-                    for &viewer in viewers {
-                        if let Some(player) = store.get(viewer).map(|p| p.uuid()) {
-                            untrack_entity(&*hooks, world, player, entity, removed);
-                        }
+                    for (_, player) in viewers {
+                        untrack_entity(&*hooks, (&mut *level).into(), player, entity, removed);
                     }
                 }
                 _ => {}
@@ -83,6 +87,14 @@ impl ServerWorld {
                 .withhold(index, viewer, self.level.entities.seen_by());
         }
     }
+}
+
+/// The players among `viewers` that are still here, with their UUIDs.
+fn uuids_of(level: &soulshale_game::level::Level, viewers: &[EntityId]) -> Vec<(EntityId, u128)> {
+    let store = &level.entities.store;
+    (viewers.iter())
+        .filter_map(|&v| Some((v, store.get(v)?.uuid())))
+        .collect()
 }
 
 /// The entity a removal of the tracker is about: the one in the store, else the one that
@@ -138,29 +150,26 @@ fn unpack(packed: i8) -> f32 {
 /// their network ids), as `ChunkMap.removeEntity` → `TrackedEntity.removePlayer` fires it when
 /// the player leaves the tracking without the tracker (death, respawn).
 pub(crate) fn untrack_seen(
-    level: &soulshale_game::level::Level,
+    level: &mut soulshale_game::level::Level,
     viewer: EntityId,
     seen: &[soulshale_world::entity::NetworkId],
 ) {
     let Some(hooks) = level.hooks_for(EventKind::PlayerUntrackEntity) else {
         return;
     };
-    let entities = &level.entities;
-    let Some(player) = entities.store.get(viewer).map(|p| p.uuid()) else {
+    let Some(player) = level.entities.store.get(viewer).map(|p| p.uuid()) else {
         return;
     };
-    let world = HookWorld::of(level);
     let mut wanted: Vec<i32> = seen.iter().map(|n| n.0).collect();
     wanted.sort_unstable();
-    for id in entities.store.ids() {
-        let Some(network_id) = entities.store.get(id).map(|e| e.network_id()) else {
-            continue;
-        };
-        if wanted.binary_search(&network_id.0).is_ok()
-            && let Some((entity, removed)) = untracked(entities, id, network_id)
-        {
-            untrack_entity(&*hooks, world, player, entity, removed);
-        }
+    let entities = &level.entities;
+    let gone: Vec<_> = (entities.store.ids())
+        .filter_map(|id| Some((id, entities.store.get(id)?.network_id())))
+        .filter(|(_, network_id)| wanted.binary_search(&network_id.0).is_ok())
+        .filter_map(|(id, network_id)| untracked(entities, id, network_id))
+        .collect();
+    for (entity, removed) in gone {
+        untrack_entity(&*hooks, (&mut *level).into(), player, entity, removed);
     }
 }
 
@@ -168,7 +177,7 @@ pub(crate) fn untrack_seen(
 /// `TrackedEntity.broadcastRemoved` fires it when the entity leaves the tracking without the
 /// tracker (a player's death); whether it fired.
 pub(crate) fn untrack_viewers(
-    level: &soulshale_game::level::Level,
+    level: &mut soulshale_game::level::Level,
     viewers: &[EntityId],
     entity: EntityId,
 ) -> bool {
@@ -182,11 +191,8 @@ pub(crate) fn untrack_viewers(
     let Some((tracked, removed)) = untracked(entities, entity, network_id) else {
         return false;
     };
-    let world = HookWorld::of(level);
-    for &viewer in viewers {
-        if let Some(player) = entities.store.get(viewer).map(|p| p.uuid()) {
-            untrack_entity(&*hooks, world, player, tracked, removed);
-        }
+    for (_, player) in uuids_of(level, viewers) {
+        untrack_entity(&*hooks, (&mut *level).into(), player, tracked, removed);
     }
     true
 }

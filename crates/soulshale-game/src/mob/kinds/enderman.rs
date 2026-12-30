@@ -15,15 +15,14 @@ use soulshale_world::entity::EntityId;
 
 /// `EnderMan.isBeingStaredBy` behind Paper's `EndermanAttackPlayerEvent`, which starts
 /// cancelled where Vanilla says no: a plugin may turn the answer either way.
-pub fn is_stared_at_by(t: &Tick<'_, '_>, player: EntityId) -> bool {
+pub fn is_stared_at_by(t: &mut Tick<'_, '_>, player: EntityId) -> bool {
     let stared = stared_at_by(t, player);
-    let ents: &Entities = t.ents;
     crate::gameplay_actions::fire(
         t.level,
-        ents,
+        t.ents,
         crate::gameplay_actions::action::ENDERMAN_ATTACK_PLAYER,
         t.id,
-        |a| {
+        |a, ents| {
             a.other_of(ents, Some(player))
                 .flags(u32::from(stared))
                 .cancelled(!stared)

@@ -244,16 +244,19 @@ fn add_offers_from_set(
 /// `VILLAGER_ACQUIRE_TRADE`.
 fn add_trades(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     id: EntityId,
     pos: Vec3,
     offers: &mut MerchantOffers,
     random: &mut LegacyRandom,
 ) {
-    let Some(m) = ents.mob(id) else {
+    let Some(sets) = ents.mob(id).map(trade_sets) else {
         return;
     };
-    for key in trade_sets(m) {
+    for key in sets {
+        let Some(m) = ents.mob(id) else {
+            return;
+        };
         let start = offers.0.len();
         add_offers_from_set(level, m, id, pos, &key, offers, random, false);
         acquire_trades(level, ents, id, offers, start);
@@ -282,7 +285,7 @@ fn search_next_level(level: &Level, ents: &Entities, id: EntityId, random: &mut 
 /// on, just added for the merchant `id`: a cancelled one goes, plugins may replace one.
 fn acquire_trades(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     id: EntityId,
     offers: &mut MerchantOffers,
     start: usize,
@@ -300,7 +303,7 @@ fn acquire_trades(
     while let Some(offer) = offers.0.get(i) {
         let snbt = soulshale_gamedata::trading::nbt::offer_snbt(offer);
         let index = i32::try_from(i).unwrap_or(i32::MAX);
-        let world = crate::hooks::HookWorld::split(level, ents);
+        let world = (level, &mut *ents).into();
         match villager_trade(&*hooks, world, kind, uuid, type_name, index, &snbt) {
             None => {
                 offers.0.remove(i);
@@ -355,7 +358,7 @@ fn replenish_offers(level: &Level, ents: &mut Entities, id: EntityId) {
         if offer.uses > 0 {
             let snbt = soulshale_gamedata::trading::nbt::offer_snbt(offer);
             let index = i32::try_from(i).unwrap_or(i32::MAX);
-            let world = crate::hooks::HookWorld::split(level, ents);
+            let world = (level, &mut *ents).into();
             match villager_trade(&*hooks, world, kind, uuid, type_name, index, &snbt) {
                 None => continue,
                 Some(new) => {
@@ -801,7 +804,7 @@ pub fn notify_trade_in_level(
         let mut offers = s.merchant.offers.take().unwrap_or_default();
         let mut ents = std::mem::take(&mut level.entities);
         let mut random = level.lend_random();
-        add_trades(level, &ents, id, pos, &mut offers, &mut random);
+        add_trades(level, &mut ents, id, pos, &mut offers, &mut random);
         search_next_level(level, &ents, id, &mut random);
         level.restore_random(random);
         if let Some(m) = ents.mob_mut(id) {

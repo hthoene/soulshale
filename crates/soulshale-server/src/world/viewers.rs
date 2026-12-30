@@ -79,7 +79,7 @@ impl ServerWorld {
         else {
             return;
         };
-        super::track_events::untrack_viewers(&self.level, &[viewer], entity);
+        super::track_events::untrack_viewers(&mut self.level, &[viewer], entity);
         if let Some(player) = self.level.entities.player(viewer) {
             player.connection.sink.send(&RemoveEntities {
                 ids: soulshale_protocol::types::VarIntList(vec![network_id.0]),

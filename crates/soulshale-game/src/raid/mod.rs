@@ -636,7 +636,7 @@ impl Raids {
         &mut self,
         seeds: &crate::seeds::Seeds,
         level: Option<&Level>,
-        ents: &Entities,
+        ents: &mut Entities,
         player: EntityId,
         pos: BlockPos,
         amplifier: Option<i32>,

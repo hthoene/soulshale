@@ -1174,7 +1174,8 @@ fn weather_change_event(world: &mut soulshale_game::level::Level) {
         ..soulshale_game::hooks::Event::new(soulshale_game::hooks::EventKind::WeatherChange)
     };
     if let Some(hooks) = world.hooks() {
-        hooks.event(soulshale_game::hooks::HookWorld::of(world), &mut ev);
+        let hooks = std::sync::Arc::clone(hooks);
+        soulshale_game::hooks::DamageWorld::from(&mut *world).fire(&*hooks, &mut ev, None);
     }
     if ev.cancelled {
         let mut data = values.weather();

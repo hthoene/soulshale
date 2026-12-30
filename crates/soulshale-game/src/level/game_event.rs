@@ -168,24 +168,23 @@ impl Level {
     /// `ServerLevel.gameEvent(event, position, context)` (`GameEventDispatcher.post`).
     pub fn game_event(&mut self, event: u16, position: Vec3, context: GameEventContext) {
         let source = crate::block::hook_events::uuid(self, context.source);
-        if let Some(radius) = self.game_event_radius(None, event, position, source) {
+        if let Some(radius) = Self::game_event_radius((&mut *self).into(), event, position, source)
+        {
             self.game_event_within(radius, event, position, context);
         }
     }
 
     /// `GENERIC_GAME_EVENT` (Bukkit's `GenericGameEvent`) of the entity `source`: how far the
     /// event reaches, which a plugin may change, `None` when one cancelled it: nothing hears it.
-    /// `entities`: the level's, where they are lent out.
     pub(crate) fn game_event_radius(
-        &self,
-        entities: Option<&crate::state::Entities>,
+        world: crate::hooks::DamageWorld<'_>,
         event: u16,
         position: Vec3,
         source: u128,
     ) -> Option<i32> {
         let radius = notification_radius(event);
         let kind = crate::hooks::EventKind::GenericGameEvent;
-        let hooks = entities.map_or_else(|| self.hooks_for(kind), |ents| ents.hooks_for(kind));
+        let hooks = world.read().entities.and_then(|ents| ents.hooks_for(kind));
         let Some(hooks) = hooks else {
             return Some(radius);
         };
@@ -197,10 +196,7 @@ impl Level {
             value: i64::from(radius),
             ..crate::hooks::Event::new(kind)
         };
-        let world = entities.map_or(crate::hooks::HookWorld::of(self), |ents| {
-            crate::hooks::HookWorld::split(self, ents)
-        });
-        hooks.event(world, &mut ev);
+        world.fire(&*hooks, &mut ev, None);
         (!ev.cancelled).then(|| i32::try_from(ev.value.clamp(0, 256)).unwrap_or(radius))
     }
 
@@ -278,20 +274,24 @@ impl Level {
         source: Vec3,
     ) {
         match listener {
-            Listener::Block { pos, .. } => match self.block_entities.get(pos) {
-                Some(super::BlockEntity::SculkSensor(_) | super::BlockEntity::SculkShrieker(_))
-                    if self.game_event_refused(pos, event, context) => {}
-                Some(super::BlockEntity::SculkSensor(_)) => {
-                    crate::block::sculk::handle_game_event(self, pos, event, context, source);
+            Listener::Block { pos, .. } => {
+                let sensor = match self.block_entities.get(pos) {
+                    Some(super::BlockEntity::SculkSensor(_)) => true,
+                    Some(super::BlockEntity::SculkShrieker(_)) => false,
+                    // Catalysts hear deaths through `sculk_catalyst::on_mob_death`.
+                    _ => return,
+                };
+                if self.game_event_refused(pos, event, context) {
+                    return;
                 }
-                Some(super::BlockEntity::SculkShrieker(_)) => {
+                if sensor {
+                    crate::block::sculk::handle_game_event(self, pos, event, context, source);
+                } else {
                     crate::block::sculk_shrieker::handle_game_event(
                         self, pos, event, context, source,
                     );
                 }
-                // Catalysts hear deaths through `sculk_catalyst::on_mob_death`.
-                _ => {}
-            },
+            }
             Listener::Entity { id, kind, .. } => match self.entities.mob(id).map(|m| m.kind) {
                 Some(crate::mob_kind::Kind::Warden) => {
                     Game::warden_handle_game_event(self, id, event, context, source);
@@ -306,7 +306,7 @@ impl Level {
 
     /// Bukkit's `BlockReceiveGameEvent` (`BLOCK_RECEIVE_GAME_EVENT`) of a sculk sensor or
     /// shrieker at `pos`: whether a handler cancelled its reception of `event`.
-    fn game_event_refused(&self, pos: BlockPos, event: u16, context: GameEventContext) -> bool {
+    fn game_event_refused(&mut self, pos: BlockPos, event: u16, context: GameEventContext) -> bool {
         let kind = crate::hooks::EventKind::BlockReceiveGameEvent;
         let Some(hooks) = self.hooks_for(kind) else {
             return false;
@@ -318,7 +318,7 @@ impl Level {
             other: source,
             ..crate::hooks::Event::new(kind)
         };
-        hooks.event(crate::hooks::HookWorld::of(self), &mut e);
+        crate::hooks::DamageWorld::from(self).fire(&*hooks, &mut e, None);
         e.cancelled
     }
 

@@ -303,9 +303,13 @@ fn use_composter(t: &mut Tick<'_, '_>, pos: BlockPos) {
                 );
                 // Cancelled, the villager keeps the item and tries the next one, as on Paper.
                 let who = Some(t.id);
-                let Some(layers) =
-                    crate::hook_events::compost(t.level, t.ents, who, pos, &held, layers)
-                else {
+                let Some(layers) = crate::hook_events::compost(
+                    (t.level, &mut *t.ents).into(),
+                    who,
+                    pos,
+                    &held,
+                    layers,
+                ) else {
                     continue;
                 };
                 if layers > 0 {

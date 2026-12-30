@@ -14,7 +14,7 @@ use soulshale_abi::{Aabb, BlockPos};
 use soulshale_base::ChunkPos;
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
-use soulshale_game::hooks::{Event, EventKind, GameHooks, HookWorld, LentLevel};
+use soulshale_game::hooks::{DamageWorld, Event, EventKind, GameHooks, LentLevel};
 use soulshale_game::level::Level;
 use soulshale_nbt::{Budget, Compound, List, Tag, read::MAX_DEPTH, snbt};
 use soulshale_plugin_host::GlobalWorlds;
@@ -387,7 +387,7 @@ impl GameHooks for Meddler {
         }
     }
 
-    fn event_spawn(&self, _: HookWorld<'_>, event: &mut Event, _: &mut Compound) {
+    fn event_spawn(&self, _: DamageWorld<'_>, event: &mut Event, _: &mut Compound) {
         event.cancelled = event.entity == self.cancels;
     }
 

@@ -47,8 +47,7 @@ impl Entities {
         };
         let mut data = self.take_spawn_data(id);
         self.unadded.push(id);
-        let world = crate::hooks::HookWorld::split(level, self);
-        hooks.event_spawn(world, &mut ev, &mut data);
+        hooks.event_spawn((level, &mut *self).into(), &mut ev, &mut data);
         self.unadded.pop();
         self.finish_spawn_event(id, data, !ev.cancelled)
     }

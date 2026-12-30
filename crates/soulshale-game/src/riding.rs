@@ -803,7 +803,12 @@ fn queue_dismount(
         let event = crate::game_events::events().entity_dismount;
         // The plugins hear it now, before what the passenger does next.
         let radius = match level {
-            Some(level) => match level.game_event_radius(Some(ents), event, at, uuid) {
+            Some(level) => match crate::state::Level::game_event_radius(
+                (level, &mut *ents).into(),
+                event,
+                at,
+                uuid,
+            ) {
                 Some(radius) => Some(radius),
                 None => return,
             },

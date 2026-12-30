@@ -342,7 +342,7 @@ impl Level {
             .item(placing.item);
         // Not in the world yet, as in its spawn event: searches leave it out.
         self.entities.unadded.push(id);
-        let fired = a.fire(&*hooks, crate::hooks::HookWorld::of(self));
+        let fired = a.fire(&*hooks, &mut *self);
         self.entities.unadded.pop();
         if fired.cancelled {
             self.entities.despawn_unspawned(id);
@@ -382,8 +382,8 @@ impl Level {
         } else if self.entities.has_hooks() {
             let mut data = self.entities.take_spawn_data(id);
             self.entities.unadded.push(id);
-            let keep = self.entities.spawn_event(
-                crate::hooks::HookWorld::of(self),
+            let keep = crate::state::Entities::spawn_event(
+                (&mut *self).into(),
                 id,
                 reason,
                 parent,

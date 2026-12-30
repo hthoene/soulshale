@@ -325,44 +325,33 @@ impl EffectHost for MobHost<'_, '_, '_> {
             .is_some()
     }
     fn effect_tick(&mut self, effect: MobEffect, amplifier: i32) -> bool {
-        let ents = &*self.t.ents;
+        let (level, ents) = (self.t.level, &mut *self.t.ents);
         let Some(hooks) = ents.hooks_for(crate::hooks::EventKind::EntityEffectTick) else {
             return true;
         };
         let Some(e) = ents.store.get(self.t.id) else {
             return true;
         };
-        crate::gameplay_actions::effect_tick(
-            &*hooks,
-            crate::hooks::HookWorld::split(self.t.level, ents),
-            e.uuid(),
-            e.kind().name(),
-            effect,
-            amplifier,
-        )
+        let (uuid, kind) = (e.uuid(), e.kind().name());
+        crate::gameplay_actions::effect_tick(&*hooks, (level, ents), uuid, kind, effect, amplifier)
     }
     fn effect_change(
         &mut self,
         mut change: active::EffectChange<'_>,
         source: Option<EntityId>,
     ) -> active::EffectVerdict {
-        let ents = &*self.t.ents;
+        let (level, ents) = (self.t.level, &mut *self.t.ents);
         let Some(hooks) = ents.hooks_for(crate::hooks::EventKind::EntityPotionEffect) else {
             return active::EffectVerdict::Go { replace: true };
         };
         let Some(e) = ents.store.get(self.t.id) else {
             return active::EffectVerdict::Go { replace: true };
         };
+        let (uuid, kind) = (e.uuid(), e.kind().name());
         change.source = source
             .and_then(|s| ents.store.get(s))
             .map_or(0, |s| s.uuid());
-        crate::gameplay_actions::effect_change(
-            &*hooks,
-            crate::hooks::HookWorld::split(self.t.level, ents),
-            e.uuid(),
-            e.kind().name(),
-            change,
-        )
+        crate::gameplay_actions::effect_change(&*hooks, (level, ents), uuid, kind, change)
     }
     fn health(&self) -> f32 {
         self.t.mob_ref().health

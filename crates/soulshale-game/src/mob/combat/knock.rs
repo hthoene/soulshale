@@ -41,7 +41,7 @@ pub fn knockback(
 /// the velocity it gets, `None` when cancelled.
 pub(super) fn knockback_event(
     level: Option<&crate::state::Level>,
-    ents: &Entities,
+    ents: &mut Entities,
     target: EntityId,
     by: Option<EntityId>,
     power: f64,
@@ -54,13 +54,15 @@ pub(super) fn knockback_event(
     } else {
         knockback_cause::DAMAGE
     };
-    let Some(f) = crate::gameplay_actions::fire(level, ents, action::KNOCKBACK, target, |a| {
-        a.other_of(ents, by)
-            .cause(cause)
-            .amount(power)
-            .from(velocity, 0.0, 0.0)
-            .to(v - velocity, 0.0, 0.0)
-    }) else {
+    let Some(f) =
+        crate::gameplay_actions::fire(level, ents, action::KNOCKBACK, target, |a, ents| {
+            a.other_of(ents, by)
+                .cause(cause)
+                .amount(power)
+                .from(velocity, 0.0, 0.0)
+                .to(v - velocity, 0.0, 0.0)
+        })
+    else {
         return Some(v);
     };
     (!f.cancelled).then(|| crate::physics::plugin_motion(velocity + f.to))

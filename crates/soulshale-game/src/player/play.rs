@@ -264,15 +264,15 @@ pub(crate) struct PacketMotion<'a> {
 
 impl<'a> PlayContext<'a> {
     /// `CRAFT_PREPARE` of the player's 2 × 2 crafting result computed since the last flush,
-    /// its handlers reading the player's world ([`Self::hook_world`]).
+    /// its handlers in the player's world.
     pub fn craft_prepare_event(&mut self) {
-        let new = self.inventory.craft_prepared(
-            Some(self.data),
-            self.hooks,
-            self.hook_world(),
-            self.actor.uuid,
-        );
-        if let Some(new) = new {
+        let (hooks, uuid) = (self.hooks, self.actor.uuid);
+        let event = (self.inventory).craft_prepared(Some(self.data), hooks, uuid);
+        let Some(mut event) = event else {
+            return;
+        };
+        self.lend_event(&mut event);
+        if let Some(new) = event.new_item().filter(|_| !self.is_dead()) {
             self.inventory.set_craft_prepared(new);
         }
     }
@@ -511,7 +511,7 @@ impl<'a> PlayContext<'a> {
         }
     }
 
-    fn loan(&mut self) -> breaking::PlayLoan<'_, 'a> {
+    pub(in crate::player) fn loan(&mut self) -> breaking::PlayLoan<'_, 'a> {
         breaking::PlayLoan {
             ctx: self,
             active: Vec::new(),
@@ -647,14 +647,10 @@ impl<'a> PlayContext<'a> {
                 Some(advancements) => advancements.inventory_changes(self.inventory),
                 None => return,
             };
-            let world = self.hook_world();
-            crate::advancements::fire_slot_changes(
-                self.hooks,
-                world,
-                self.actor.uuid,
-                self.inventory,
-                &mut changes,
-            );
+            let (hooks, uuid) = (self.hooks, self.actor.uuid);
+            let mut play = self.loan();
+            let world = crate::hooks::DamageWorld::Play(&mut play);
+            crate::advancements::fire_slot_changes(hooks, world, uuid, &mut changes);
             if let Some(advancements) = self.advancements.as_deref_mut() {
                 advancements.inventory_changed(self.inventory, &changes);
             }
@@ -667,13 +663,10 @@ impl<'a> PlayContext<'a> {
         if self.actor.creative() || self.survival.is_none() {
             return;
         }
-        let amount = crate::gameplay_events::exhaustion(
-            self.hooks,
-            self.hook_world(),
-            self.actor.uuid,
-            reason,
-            amount,
-        );
+        let (hooks, uuid) = (self.hooks, self.actor.uuid);
+        let mut play = self.loan();
+        let world = crate::hooks::DamageWorld::Play(&mut play);
+        let amount = crate::gameplay_events::exhaustion(hooks, world, uuid, reason, amount);
         if let (Some(amount), Some(s)) = (amount, self.survival.as_deref_mut()) {
             s.food.add_exhaustion(amount);
         }
