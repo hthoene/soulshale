@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::Server;
 use super::lent::LentWorlds;
+use crate::profiler::{ServerLaps, ServerPart};
 use crate::world::{WorldId, WorldTask};
 
 impl Server {
@@ -14,8 +15,18 @@ impl Server {
     /// scheduled for the next tick runs in this one and sees the time the packet saw. A plugin
     /// reload G1 started skips the input (no player acts while the plugins are off) but still
     /// runs the tasks before the tick is held, as held ticks run them. Returns the cross-world
-    /// work the input queued, for the world phase.
-    pub(super) fn input_and_plugin_tasks(&mut self, input: bool) -> Vec<Vec<(WorldId, WorldTask)>> {
+    /// work the input queued, for the world phase. `laps`: of a running profile.
+    pub(super) fn input_and_plugin_tasks(
+        &mut self,
+        input: bool,
+        mut laps: Option<&mut ServerLaps>,
+    ) -> Vec<Vec<(WorldId, WorldTask)>> {
+        let clock = self.global.ticking.clock;
+        let mut lap = |part| {
+            if let Some(laps) = &mut laps {
+                laps.lap(part, clock.now());
+            }
+        };
         let global = Arc::clone(&self.global);
         let tick = self.tick_count;
         let mut outboxes = self.new_outboxes();
@@ -30,6 +41,7 @@ impl Server {
             if joint > 0 {
                 worlds.input(&mut outboxes, joint);
             }
+            lap(ServerPart::Input);
             if global
                 .plugin
                 .paused
@@ -37,9 +49,14 @@ impl Server {
             {
                 global.plugin.plugins.run_paused_tasks(tick, &mut worlds);
             } else {
-                global.plugin.plugins.run_global_tasks(tick, &mut worlds);
+                let plugins = &global.plugin.plugins;
+                plugins.run_global_owner_tasks(tick, &mut worlds);
+                lap(ServerPart::Tasks);
+                plugins.find_entity_tasks(tick, &mut worlds);
             }
         }
+        // With the worlds back on their threads.
+        lap(ServerPart::EntityWorlds);
         crate::plugins::permission_grants::expire(&*self.frame, tick);
         // Not while the plugins are off: their answers would be missing in the trees.
         if self.plugin_reload.is_none() {

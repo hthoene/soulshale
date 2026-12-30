@@ -898,6 +898,13 @@ impl std::fmt::Debug for Tick<'_, '_> {
     }
 }
 
+/// `getFirstPassenger() instanceof Mob`: the first passenger of `vehicle` if it is a mob (armor
+/// stands and mannequins are living entities, but no `Mob`s).
+pub fn first_mob_passenger(ents: &Entities, vehicle: EntityId) -> Option<EntityId> {
+    let &first = ents.passengers_of(vehicle).first()?;
+    (ents.mob(first)?.kind.family() != Family::Decor).then_some(first)
+}
+
 /// `Mob.getControllingPassenger` for mob riders: the first passenger of a mob with AI when it
 /// is a mob that can control vehicles (not in `#non_controlling_rider`). Player controllers
 /// (saddled horses, pigs, striders) are not mobs and never steer through the AI.
@@ -906,7 +913,7 @@ pub fn controlling_mob_passenger(
     ents: &Entities,
     vehicle: EntityId,
 ) -> Option<EntityId> {
-    let &first = ents.passengers_of(vehicle).first()?;
+    let first = first_mob_passenger(ents, vehicle)?;
     if ents.mob(vehicle)?.no_ai {
         return None;
     }

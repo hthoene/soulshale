@@ -59,7 +59,7 @@ pub(super) fn after_a_kill(dir: &Path, toml: &str) -> [usize; 2] {
 }
 
 /// The files a kill of the server in `dir` leaves now, in a folder of their own.
-pub(super) fn killed(dir: &Path, name: &str) -> PathBuf {
+pub(in crate::server) fn killed(dir: &Path, name: &str) -> PathBuf {
     let image = dir.with_extension(name);
     let _ = fs::remove_dir_all(&image);
     // A kill leaves all files as they are at one moment, a copy takes one after the other. The

@@ -332,7 +332,15 @@ fn asked(s: &mut Session) -> Result<()> {
     sleep_ms(300);
     s.key("F3+i")?;
     sleep_ms(300);
-    // The only recipe in the book, without the items for it.
+    // The only recipe in the book, without the items for it: what lies around from the groups
+    // before (a mob's bone) unlocks its own recipe once picked up. Each fails without a match.
+    for command in [
+        "kill @e[type=item]".to_owned(),
+        format!("clear {n}"),
+        format!("recipe take {n} *"),
+    ] {
+        let _ = s.rcon(&command);
+    }
     s.run(&[
         format!("setblock {x} {y} 2 air"),
         format!("gamemode survival {n}"),

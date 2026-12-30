@@ -6,6 +6,7 @@ use std::path::Path;
 use soulshale_base::ChunkPos;
 use soulshale_world::chunks::FULL_LEVEL;
 
+use super::super::extra_worlds_tests::unload_transfers::killed;
 use super::super::*;
 use crate::operator::pregen::{self, Area, Shape, Spec};
 
@@ -156,9 +157,60 @@ fn pregeneration_resumes_after_a_restart() {
     server.pregen_test_finish();
     assert_eq!(resumed.done.load(Ordering::Relaxed), area.total());
     assert!(resumed.started.1 > 0, "it goes on where it stopped");
+    server.shutdown();
     assert!(!dir.join(pregen::STATE_FILE).exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A kill after the last chunk is generated and before a save has them all: the next start goes on
+/// with the pregeneration, also with a second one of the same world that began meanwhile. A save
+/// ends both.
+#[test]
+fn a_kill_before_the_last_chunks_are_saved_resumes_the_pregeneration() {
+    const TOML: &str = "[storage]\nworld-format = \"anvil\"\ncommit-interval = 300\n";
+    let area = |x| Area {
+        center: (x, 20),
+        radius: 2,
+        shape: Shape::Square,
+    };
+    let saved = |server: &mut Server, dir: &Path| {
+        server.save_everything(false, true, None);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while dir.join(pregen::STATE_FILE).exists() {
+            assert!(Instant::now() < deadline, "the save ends the pregeneration");
+            server.pregen_test_step();
+        }
+    };
+    let full = |dir: &Path, area: Area| {
+        let statuses = saved_statuses(dir, area);
+        statuses.get("minecraft:full").copied().unwrap_or(0)
+    };
+
+    let (dir, mut server) = test_server("killed", TOML);
+    pregen::start(&mut server, Spec::new(WorldId(0), area(-30)), None).expect("starts");
+    server.pregen_test_finish();
+    pregen::start(&mut server, Spec::new(WorldId(0), area(30)), None).expect("starts");
+    let image = killed(&dir, "image");
+    assert!(full(&image, area(-30)) < 25, "not everything is saved yet");
+    server.pregen_test_finish();
+    saved(&mut server, &dir);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+
+    let mut server = restart_test_server(&image);
+    let resumed = server.frame.operator.pregen.of(WorldId(0));
+    assert_eq!(resumed.expect("resumed after the kill").area, area(-30));
+    let state = fs::read_to_string(image.join(pregen::STATE_FILE)).expect("the state is kept");
+    assert_eq!(
+        state.matches("center_x").count(),
+        2,
+        "a kill now keeps both"
+    );
+    server.pregen_test_finish();
+    saved(&mut server, &image);
+    assert_eq!((full(&image, area(-30)), full(&image, area(30))), (25, 25));
+    server.shutdown();
+    let _ = fs::remove_dir_all(&image);
 }
 
 /// How many chunks of the overworld's Anvil files are saved at each status.
