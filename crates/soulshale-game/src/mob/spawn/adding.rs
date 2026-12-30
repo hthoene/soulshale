@@ -235,7 +235,7 @@ pub(crate) fn mount_spawned(ents: &mut Entities, passenger: EntityId, vehicle: E
         return;
     }
     ents.add_passenger(passenger, vehicle, false);
-    crate::riding::look_along_horse(ents, passenger, vehicle);
+    super::super::fam::mount::look_along_horse(ents, passenger, vehicle);
 }
 
 /// `Zombie.finalizeSpawn` on a free chicken: `chicken.setChickenJockey(true)`, then riding it.

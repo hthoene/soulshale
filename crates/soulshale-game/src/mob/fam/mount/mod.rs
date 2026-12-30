@@ -21,7 +21,7 @@ use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::packets::play::clientbound::SoundSource;
-use soulshale_world::entity::{Dimensions, EntityId};
+use soulshale_world::entity::{Dimensions, EntityId, Rotation};
 
 use super::{FamilyHooks, Hurt, Interact, SpawnContext, SpawnReason};
 use crate::entity_data::DataWriter;
@@ -730,4 +730,33 @@ pub fn behavior_stop(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) {
 }
 pub fn behavior_trigger(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
     ai::behavior_trigger(t, b, now)
+}
+
+/// `AbstractHorse.addPassenger`: the new passenger looks where the horse looked at the start of
+/// its last tick (`absSnapRotationTo(getViewYRot(0), getViewXRot(0))`; yaw 0 for a horse that
+/// never ticked).
+pub(crate) fn look_along_horse(ents: &mut Entities, passenger: EntityId, vehicle: EntityId) {
+    let is_player = ents.player(passenger).is_some();
+    let horse_view = ents.mob(vehicle).and_then(|m| {
+        if super::companion::is_horse(m.kind) {
+            Some(super::companion::st(m).view_rot_o)
+        } else {
+            camel::camel(m).map(|c| c.view_rot_o)
+        }
+    });
+    if let Some([y, x]) = horse_view
+        && let Some(mut p) = ents.store.get_mut(passenger)
+    {
+        // `absSnapRotationTo` leaves a mob's head yaw (a player's head follows its yaw).
+        let y_head_rot = if is_player {
+            y % 360.0
+        } else {
+            p.as_ref().rot().y_head_rot
+        };
+        p.set_rot(Rotation {
+            y_rot: y % 360.0,
+            x_rot: x.clamp(-90.0, 90.0) % 360.0,
+            y_head_rot,
+        });
+    }
 }

@@ -13,7 +13,7 @@ use soulshale_base::random::RandomSource;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::SetPassengers;
 use soulshale_protocol::types::VarIntList;
-use soulshale_world::entity::{EntityFlags, EntityId, Pose, Rotation, TickCursor};
+use soulshale_world::entity::{EntityFlags, EntityId, Pose, TickCursor};
 
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::mob::Kind;
@@ -271,35 +271,6 @@ pub(crate) fn can_add_passenger(ents: &Entities, vehicle: EntityId) -> bool {
     count == 0
 }
 
-/// `AbstractHorse.addPassenger`: the new passenger looks where the horse looked at the start of
-/// its last tick (`absSnapRotationTo(getViewYRot(0), getViewXRot(0))`; yaw 0 for a horse that
-/// never ticked).
-pub(crate) fn look_along_horse(ents: &mut Entities, passenger: EntityId, vehicle: EntityId) {
-    let is_player = ents.player(passenger).is_some();
-    let horse_view = ents.mob(vehicle).and_then(|m| {
-        if crate::mob::fam::companion::is_horse(m.kind) {
-            Some(crate::mob::fam::companion::st(m).view_rot_o)
-        } else {
-            crate::mob::fam::mount::camel::camel(m).map(|c| c.view_rot_o)
-        }
-    });
-    if let Some([y, x]) = horse_view
-        && let Some(mut p) = ents.store.get_mut(passenger)
-    {
-        // `absSnapRotationTo` leaves a mob's head yaw (a player's head follows its yaw).
-        let y_head_rot = if is_player {
-            y % 360.0
-        } else {
-            p.as_ref().rot().y_head_rot
-        };
-        p.set_rot(Rotation {
-            y_rot: y % 360.0,
-            x_rot: x.clamp(-90.0, 90.0) % 360.0,
-            y_head_rot,
-        });
-    }
-}
-
 /// `startRiding(vehicle, force)`: `passenger` gets on `vehicle`. Returns whether it did.
 pub fn start_riding(
     ents: &mut Entities,
@@ -383,7 +354,7 @@ pub fn start_riding(
         crate::mob::fam::mount::ghast::add_passenger(ents, env, vehicle, first);
     }
     ents.add_passenger(passenger, vehicle, first);
-    look_along_horse(ents, passenger, vehicle);
+    crate::mob::fam::mount::look_along_horse(ents, passenger, vehicle);
     if ghast {
         crate::mob::fam::mount::ghast::passenger_added(ents, vehicle);
     }
