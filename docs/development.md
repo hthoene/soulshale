@@ -391,17 +391,19 @@ A crash becomes a regular regression test next to the exploit tests in
 
 ## Memory checks
 
-`scripts/memory-check.sh [miri|address]` runs the tests of the crates that hold the plugin ABI's
-unsafe code (`soulshale-abi`, `soulshale-plugin`, `soulshale-plugin-host`) with a nightly toolchain:
+`scripts/memory-check.sh [miri|address|loom]` runs the tests of the crates that hold the plugin ABI's
+unsafe code (`soulshale-abi`, `soulshale-plugin`, `soulshale-plugin-host`) and the model of the world
+handover between threads (`soulshale-handover`) with a nightly toolchain:
 
 | Check | What it sees |
 |---|---|
 | `miri` | The unit tests in the interpreter: breaches of the language's memory model (freed or foreign memory, wrong lifetimes, invalid values, data races). It loads no libraries. |
 | `address` | All tests with the address sanitizer, also those that load real plugin libraries through the C ABI: the examples and the conformance plugins. |
+| `loom` | The handover's loom tests, each in its own process: every interleaving of the threads that lend a world to each other, within the bounds of the tests (deadlocks, lost wake-ups, wrongly refused calls). |
 
 Leaks are not reported: the host keeps every plugin's record until the process ends, on purpose.
 It needs `rustup toolchain install nightly --component miri --component rust-src`. The nightly
-runs both. The count of `unsafe` per crate is held by `unsafe-baseline.toml` (`cargo xtask
+runs all three. The count of `unsafe` per crate is held by `unsafe-baseline.toml` (`cargo xtask
 unsafe-count`): a changed count needs its reason there.
 
 ## Parity tests

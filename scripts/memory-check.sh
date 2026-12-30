@@ -3,12 +3,15 @@
 # Runs the tests of the crates that hold the plugin ABI's unsafe code under a checker that sees
 # what a normal test run does not: reads of freed or foreign memory, wrong lifetimes, data races.
 # Leaks are not reported: the host keeps every plugin's record until the process ends, on purpose.
-# Usage: scripts/memory-check.sh [miri|address]...   (default: both; the nightly runs each)
+# Usage: scripts/memory-check.sh [miri|address|loom]...   (default: all; the nightly runs each)
 #   miri     The interpreter: every rule of the language's memory model, but no loaded library, so
 #            only the unit tests of soulshale-abi, soulshale-plugin and soulshale-plugin-host.
 #   address  The address sanitizer: also the tests that load real plugin libraries through the
 #            C ABI (the examples and the conformance plugins, built with the sanitizer too).
-# Needs the nightly toolchain with the components miri and rust-src, and cargo-nextest for miri.
+#   loom     The model checker: every interleaving of the threads that hand a world to each other
+#            (soulshale-handover), within the bounds of its tests.
+# Needs the nightly toolchain with the components miri and rust-src, and cargo-nextest for miri
+# and loom.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export RUSTUP_TOOLCHAIN="${MEMORY_CHECK_TOOLCHAIN:-nightly}"
@@ -33,11 +36,21 @@ address() {
     cargo test --no-fail-fast -p soulshale-abi -p soulshale-plugin -p soulshale-plugin-host
 }
 
-for check in "${@:-miri address}"; do
+loom() {
+  # A failed model aborts its process: nextest runs every test in one of its own, so the others
+  # still run, without a core dump, which would hold the environment. Optimized, since a model
+  # runs its threads many thousand times.
+  ulimit -c 0
+  CARGO_TARGET_DIR="$target_dir/loom" RUSTFLAGS="--cfg loom" \
+    cargo nextest run --locked --profile nightly --cargo-profile release --lib -p soulshale-handover \
+    -E 'test(/^loom_tests::/)'
+}
+
+for check in "${@:-miri address loom}"; do
   for name in $check; do
     case $name in
-      miri | address) echo "== $name"; "$name" ;;
-      *) echo "usage: scripts/memory-check.sh [miri|address]..." >&2; exit 2 ;;
+      miri | address | loom) echo "== $name"; "$name" ;;
+      *) echo "usage: scripts/memory-check.sh [miri|address|loom]..." >&2; exit 2 ;;
     esac
   done
 done

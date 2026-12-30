@@ -22,3 +22,6 @@ bedrock-identity.key
 # Python bytecode
 __pycache__/
 .scratch/
+
+# Core dumps of a crashed test: they hold its environment.
+core.[0-9]*
