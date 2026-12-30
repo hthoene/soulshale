@@ -699,6 +699,11 @@ fn a_save_with_light_waits_for_it_without_blocking() {
     let pos = ChunkPos::new(0, 0);
     chunks.add_ticket(pos, 30);
     settle(&mut chunks, &pool, 0..=0, 0..=0);
+    // The chunks around it, too: those still being generated wait as well.
+    while chunks.steps_in_flight() {
+        pool.run(usize::MAX);
+        chunks.tick();
+    }
     let second = std::time::Duration::from_secs(1);
     let change = |chunks: &mut Chunks| {
         let block = BlockPos::new(1, 1, 1);
@@ -742,6 +747,59 @@ fn a_save_with_light_waits_for_it_without_blocking() {
     };
     assert!(ok);
     assert!(chunks.relights().computed >= before + 2, "saved too early");
+}
+
+/// While `save-all flush` waits for light, it leaves the chunks still being generated for the end,
+/// so none is written twice, and then saves them all.
+#[test]
+fn a_save_that_waits_for_light_takes_unfinished_chunks_last() {
+    let (mut chunks, pool) = world();
+    let pos = ChunkPos::new(0, 0);
+    chunks.add_ticket(pos, 30);
+    settle(&mut chunks, &pool, 0..=0, 0..=0);
+    chunks.add_ticket(ChunkPos::new(60, 0), 30);
+    let unfinished = |chunks: &Chunks| -> Vec<ChunkPos> {
+        let system = chunks.system.as_ref().unwrap();
+        let going_on = |pos: &ChunkPos| system.goes_on(*pos);
+        chunks.changed.iter().copied().filter(going_on).collect()
+    };
+    let mut steps = 0;
+    while unfinished(&chunks).is_empty() {
+        assert!(steps < 1000, "nothing is generated");
+        pool.run(1);
+        chunks.tick();
+        steps += 1;
+    }
+    chunks.relight.push(pos, BlockPos::new(1, 1, 1));
+    let unfinished = unfinished(&chunks);
+    let (done, saved) = std::sync::mpsc::channel();
+    chunks.save_with_light();
+    chunks.when_saved(Box::new(move |ok| done.send(ok).unwrap()));
+    let second = std::time::Duration::from_secs(1);
+    chunks.autosave_step(second);
+    let left = chunks.save.round_chunks().unwrap();
+    assert!(unfinished.iter().all(|pos| left.contains(pos)));
+
+    let mut rounds = 0;
+    let ok = loop {
+        assert!(rounds < 10, "unfinished chunks hold the save up");
+        pool.run(usize::MAX);
+        chunks.autosave_step(second);
+        chunks.tick();
+        rounds += 1;
+        if let Ok(ok) = saved.try_recv() {
+            break ok;
+        }
+    };
+    assert!(ok);
+    let system = chunks.system.as_ref().unwrap();
+    let stored = |pos| {
+        !system
+            .protos
+            .get(pos)
+            .is_some_and(super::system::ProtoHolder::unsaved)
+    };
+    assert!(unfinished.iter().all(stored));
 }
 
 /// Empty chunks that note the order of their features steps.

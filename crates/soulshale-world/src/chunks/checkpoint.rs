@@ -96,9 +96,10 @@ impl Chunks {
     }
 
     /// [`Chunks::start_save_round`] that also saves the light of every block changed so far: the
-    /// chunks that light can reach are captured once it is computed and applied, which the ticks
-    /// do not wait for, the others at once. The round takes up to half of each tick's remaining
-    /// time and at least [`PROMPT_TIME`], as somebody waits for it.
+    /// chunks that light can reach, and those still being generated, are captured once it is
+    /// computed and applied, which the ticks do not wait for, the others at once. The round takes
+    /// up to half of each tick's remaining time and at least [`PROMPT_TIME`], as somebody waits
+    /// for it.
     pub fn save_with_light(&mut self) {
         self.start_save_round(None);
         self.save.hurry();
@@ -200,7 +201,8 @@ impl Chunks {
             let mut unlit = Vec::new();
             while let Some(pos) = self.save.next_in_round() {
                 visited += 1;
-                if !lit && system.awaited_light_reaches(pos) {
+                // A chunk still being generated would be written once more at the round's end.
+                if !lit && (system.awaited_light_reaches(pos) || system.goes_on(pos)) {
                     unlit.push(pos);
                 } else if let Some(chunk) = self.capture(pos, system) {
                     batch.push(chunk);

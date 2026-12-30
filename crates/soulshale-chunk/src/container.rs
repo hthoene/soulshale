@@ -546,11 +546,78 @@ impl<S: Strategy> PalettedContainer<S> {
             }
             ContainerData::Direct { .. } => {}
         }
+        if let ContainerData::Indirect {
+            bits,
+            palette,
+            data,
+        } = &self.data
+        {
+            return Some(Self::reordered(*bits, palette, data));
+        }
         let mut values = vec![0u16; S::ENTRIES];
         self.copy_to(&mut values);
         let repacked = Self::from_values(&values);
         // Above the indirect range the global form stays as it is.
         (!matches!(repacked.data, ContainerData::Direct { .. })).then_some(repacked)
+    }
+
+    /// [`Self::from_values`] of a paletted form's values, worked out on the palette indices.
+    fn reordered(bits: u8, palette: &[u16], data: &[bits::Word]) -> Self {
+        // Only the last of 256 values gets this place, and the search ends with it.
+        const NEW: u8 = u8::MAX;
+        // A value's first index stands for it, also when the palette has it twice.
+        let mut first = [0u8; 256];
+        let mut distinct = 0;
+        for (id, &value) in palette.iter().enumerate() {
+            let at = find(palette, value).unwrap_or(id);
+            first[id] = at as u8;
+            distinct += usize::from(at == id);
+        }
+        let mut order: Vec<u16> = Vec::with_capacity(distinct);
+        let mut place = [NEW; 256];
+        let (mask, per) = ((1u64 << bits) - 1, bits::per_word(bits));
+        let mut before = None;
+        'words: for (i, word) in data.iter().enumerate() {
+            // Most words repeat the one before.
+            if before.replace(word) == Some(word) {
+                continue;
+            }
+            let mut packed = u64::from_be_bytes(*word);
+            for _ in 0..per.min(S::ENTRIES - i * per) {
+                let id = usize::from(first[(packed & mask) as usize]);
+                if place[id] == NEW {
+                    place[id] = order.len() as u8;
+                    order.push(palette[id]);
+                    if order.len() == distinct {
+                        break 'words;
+                    }
+                }
+                packed >>= bits;
+            }
+        }
+        let needed = (order.len() - 1).bit_width() as u8;
+        let (1.., Some(to)) = (needed, S::indirect_bits(needed)) else {
+            return Self::new(order[0]);
+        };
+        let map: [u8; 256] = std::array::from_fn(|id| place[usize::from(first[id])]);
+        let data = if (bits, to) == (4, 4) {
+            // Two entries per byte.
+            let pairs: [u8; 256] =
+                std::array::from_fn(|pair| map[pair & 15] & 15 | map[pair >> 4] << 4);
+            data.iter()
+                .map(|word| word.map(|pair| pairs[usize::from(pair)]))
+                .collect()
+        } else {
+            let mut ids = [0u16; bits::MAX_ENTRIES];
+            let ids = &mut ids[..S::ENTRIES];
+            bits::unpack(data, bits, ids, |id| u16::from(map[id as usize & 255]));
+            bits::pack(S::ENTRIES, to, |i| u32::from(ids[i]))
+        };
+        Self::wrap(ContainerData::Indirect {
+            bits: to,
+            palette: order,
+            data,
+        })
     }
 
     /// The indirect form with `bits` (at most 4) bits per entry, `palette` in its order and the
@@ -1147,6 +1214,57 @@ mod tests {
         one.set(3, 1);
         one.set(3, 0);
         assert_eq!(one.repacked().and_then(|r| r.single()), Some(0));
+    }
+
+    /// Repacking on the palette indices gives the form worked out from the values, for every
+    /// width, with unused palette entries and with a value twice.
+    #[test]
+    fn repacked_as_from_its_values() {
+        fn check<S: Strategy>(palettes: &[usize], bits_of: fn(usize) -> u8) {
+            let mut random = 0x9e37_79b9_u32;
+            let mut next = move |below: usize| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                random as usize % below
+            };
+            for &len in palettes {
+                for used in [1, 2, len / 2, len] {
+                    for repeated in [false, true] {
+                        let used = used.clamp(1, len);
+                        let palette: Vec<u16> = (0..len)
+                            .map(|i| if repeated { i / 2 } else { len - i } as u16)
+                            .collect();
+                        let ids: Vec<usize> = (0..S::ENTRIES)
+                            .map(|i| if i < S::ENTRIES / 2 { 0 } else { next(used) })
+                            .collect();
+                        let c = PalettedContainer::<S>::wrap(ContainerData::Indirect {
+                            bits: bits_of(len),
+                            data: bits::pack(S::ENTRIES, bits_of(len), |i| ids[i] as u32),
+                            palette: palette.clone(),
+                        });
+                        let values: Vec<u16> = ids.iter().map(|&id| palette[id]).collect();
+                        let ContainerData::Indirect {
+                            bits,
+                            palette,
+                            data,
+                        } = c.data()
+                        else {
+                            unreachable!()
+                        };
+                        assert_eq!(
+                            PalettedContainer::<S>::reordered(*bits, palette, data),
+                            PalettedContainer::from_values(&values),
+                            "{len} entries, {used} used, repeated: {repeated}"
+                        );
+                    }
+                }
+            }
+        }
+        test_support::install();
+        let blocks = |len: usize| ((len - 1).bit_width() as u8).max(4);
+        check::<BlockStates>(&[1, 2, 5, 16, 17, 40, 100, 200, 255, 256], blocks);
+        check::<Biomes>(&[1, 2, 3, 6, 8], |len| ((len - 1).bit_width() as u8).max(1));
     }
 
     #[test]
