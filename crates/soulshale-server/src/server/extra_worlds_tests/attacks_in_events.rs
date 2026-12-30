@@ -23,7 +23,7 @@ use soulshale_plugin::{
 };
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::packets::play::serverbound::{
-    AcceptTeleportation, Attack, Hand, PlayerLoaded, UseItemOn,
+    AcceptTeleportation, Attack, DigAction, Hand, PlayerActionPacket, PlayerLoaded, UseItemOn,
 };
 use soulshale_protocol::sets::ServerboundPlay;
 use soulshale_protocol::{Inbound, InboundSender};
@@ -81,6 +81,8 @@ impl ConcurrentPlugin for Killer {
                 run_plan(ctx, event.entity())
             })?;
         load.on::<event::EntityRegainHealth>()
+            .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
+        load.on::<event::ItemDamage>()
             .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
         load.on::<event::EntityPickupItem>()
             .handle(|_, ctx, event| run_plan(ctx, event.entity()))?;
@@ -215,12 +217,16 @@ enum How {
     Effect,
     /// The first player picks an item up.
     Pickup,
+    /// The sword of the first player wears by its attack.
+    Wear,
+    /// The sword of the first player wears by a block it breaks.
+    Dig,
 }
 
 impl How {
     /// Whether the event is one of the first player's own.
     fn is_own(self) -> bool {
-        matches!(self, How::Thorns | How::Regain | How::Effect | How::Pickup)
+        !matches!(self, How::Burn | How::Attack | How::Sweep | How::Explosion)
     }
 }
 
@@ -867,6 +873,84 @@ const CASES: &[Case] = &[
         dead: [true, false],
     },
     Case {
+        name: "survives in armour while its sword wears",
+        how: How::Wear,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            let hit = Damage::of(soulshale_plugin::Key::of("minecraft:player_attack")?);
+            ctx.entity(a).damage(20.0, &hit)?;
+            see_all(ctx, a, "after a hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its sword wears",
+        how: How::Wear,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            see_all(ctx, a, "after a cancelled hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its sword wears",
+        how: How::Wear,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its sword wears",
+        how: How::Wear,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
+        name: "survives in armour while its sword wears by a block",
+        how: How::Dig,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            let hit = Damage::of(soulshale_plugin::Key::of("minecraft:player_attack")?);
+            ctx.entity(a).damage(20.0, &hit)?;
+            see_all(ctx, a, "after a hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "a cancelled hit while its sword wears by a block",
+        how: How::Dig,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            see_all(ctx, a, "after a cancelled hit")
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "dies of a hit while its sword wears by a block",
+        how: How::Dig,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "dies while its sword wears by a block",
+        how: How::Dig,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| copy_all_ways_dead(ctx, world, a),
+        dead: [true, false],
+    },
+    Case {
         name: "survives in armour with its data loaded before",
         how: How::Attack,
         setup: in_armour,
@@ -1077,7 +1161,7 @@ fn trigger(
     network: [i32; 3],
 ) {
     let target = match how {
-        How::Attack => Some(network[0]),
+        How::Attack | How::Wear => Some(network[0]),
         How::Sweep => Some(network[1]),
         How::Thorns => Some(network[2]),
         _ => None,
@@ -1087,6 +1171,22 @@ fn trigger(
     }
     match how {
         How::Explosion => server.run_console_command("summon tnt 9.6 101 7.5 {fuse:1s}"),
+        How::Dig => {
+            server.run_console_command("setblock 7 100 9 oak_leaves[persistent=true]");
+            for action in [DigAction::StartDestroyBlock, DigAction::StopDestroyBlock] {
+                let pos = soulshale_base::BlockPos::new(7, 100, 9);
+                let packet = PlayerActionPacket {
+                    action,
+                    pos,
+                    direction: 1,
+                    sequence: 2,
+                };
+                send(inbound, ServerboundPlay::PlayerAction(packet));
+                for _ in 0..10 {
+                    server.step_once();
+                }
+            }
+        }
         How::Pickup => {
             let line = "summon item 8.5 100 8.5 {Item:{id:dirt},PickupDelay:0s}";
             server.run_console_command(line);

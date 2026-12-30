@@ -493,7 +493,7 @@ impl Owned for LevelView<'_> {
         let blocks = matches!(self.writes, LentWrites::World | LentWrites::WorldAndPlayer);
         let level = self.level_mut.is_some() && blocks
             || self.peers.is_some()
-            || matches!(self.damage, Some(DamageWorld::Level(_)))
+            || !self.hurts_only && matches!(self.damage, Some(DamageWorld::Level(_)))
             || self.play().is_some_and(|p| p.world().level.is_some());
         level
             || matches!(subject, Subject::Entity(_))

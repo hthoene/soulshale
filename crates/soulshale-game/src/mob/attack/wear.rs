@@ -18,16 +18,7 @@ pub(crate) fn hurt_inventory_item(
     let creative = p.game_mode == soulshale_config::GameMode::Creative;
     let slot = inventory_slot(p.inventory.selected, index);
     let stack = p.inventory.get(index).clone();
-    let item_owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, owner);
-    let damage = crate::durability::change_by(
-        env.data,
-        &stack,
-        amount,
-        creative,
-        &crate::loot::EffectLevel::item(env.level),
-        env.random,
-        item_owner,
-    );
+    let damage = crate::durability::change_of_player(ents, env, owner, &stack, amount, creative);
     if damage == 0 {
         return;
     }

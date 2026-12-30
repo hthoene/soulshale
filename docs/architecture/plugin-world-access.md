@@ -162,8 +162,8 @@ flowchart TD
   slots, its health and its damage pause there, all else waits, and its sites go on with what they find afterwards, also a dead player. So a hit
   meets armour, effects and events before the plugin reads again, and who survives never looks
   empty. `players.load_data` loads inside the call too.
-  Only where the player's data is out of the lent entities (its tool wears while it attacks or
-  digs), or a write to its inventory still waits (all slots with the cursor at once, a load while an
+  Only where the player's data is out of the lent entities (a bow, trident,
+  fishing rod or steering rod wears), or a write to its inventory still waits (all slots with the cursor at once, a load while an
   item wears), hit and death wait.
 - **A death that waits drops all the player carries.** From `setHealth(0)`, or a hit of all its
   health, until that write applies, reads see the player's inventory, cursor and open menu empty by

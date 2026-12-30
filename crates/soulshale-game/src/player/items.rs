@@ -390,16 +390,8 @@ fn use_instrument(
     // `hurtAndBreak(durabilityDamage, player, hand)`; plugins read the player in its events.
     let change = if instrument.durability_damage > 0 {
         let held = p.inventory.get(i).clone();
-        let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-        crate::durability::change_by(
-            env.data,
-            &held,
-            instrument.durability_damage,
-            creative,
-            &crate::loot::EffectLevel::item(env.level),
-            env.random,
-            owner,
-        )
+        let amount = instrument.durability_damage;
+        crate::durability::change_of_player(ents, env, player, &held, amount, creative)
     } else {
         0
     };

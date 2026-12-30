@@ -20,6 +20,8 @@ impl LevelView<'_> {
         self.lent_play(uuid).is_some()
             || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
             || self.player_apart(uuid).is_ok()
+            || matches!(&self.damage, Some(DamageWorld::Level(level))
+                if level.entities.player_by_uuid(uuid).is_some())
     }
 
     /// Hurts the player `uuid` at once in an event that lends the entities apart from their level,
@@ -206,10 +208,11 @@ impl LevelView<'_> {
         entity_ops::set_tags(entities, id, tags).map_err(Error::code)
     }
 
+    /// The whole level the event lends for writes.
     pub(super) fn event_level(&mut self) -> Result<&mut soulshale_game::level::Level> {
         let level = match (&mut self.peers, &mut self.damage) {
             (Some(level), _) => Some(&mut **level),
-            (None, Some(DamageWorld::Level(level))) => Some(&mut **level),
+            (None, Some(DamageWorld::Level(level))) if !self.hurts_only => Some(&mut **level),
             _ => match (&mut self.play, &mut self.lent) {
                 (Some(play), _) => play.level_mut(),
                 (None, Some((_, lent))) => lent.play_mut().and_then(|play| play.level_mut()),
