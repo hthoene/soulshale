@@ -13,6 +13,7 @@ pub(crate) mod arrow_pickup;
 pub(crate) mod attack;
 pub(crate) mod boss;
 pub(crate) mod brain;
+pub use brain::ScheduledActivities;
 pub(crate) mod combat;
 pub(crate) mod common;
 pub(crate) mod consume;
@@ -604,7 +605,6 @@ impl Default for Environment {
             has_sky_light: true,
             has_fixed_time: false,
             monster_block_light_limit: 0,
-            monster_light_test: (0, 7),
             ambient_light: 0.0,
             has_ceiling: false,
             surface_slime_chance: 0.0,
@@ -612,6 +612,7 @@ impl Default for Environment {
             world_seed: 0,
             sea_level: 63,
             day_time: 6000,
+            scheduled: brain::ScheduledActivities::vanilla(6000),
             bees_stay_in_hive: false,
             creaking_active: false,
             turtle_egg_hatch_chance: 0.002,
@@ -669,6 +670,15 @@ impl Environment {
             self.cat_waking_up_gift_chance = a.float_value(attr::CAT_WAKING_UP_GIFT_CHANCE, at);
             self.sun_angle = a.float_value(attr::SUN_ANGLE, at);
             self.surface_slime_chance = a.float_value(attr::SURFACE_SLIME_SPAWN_CHANCE, at);
+            let activity = |attribute, current| {
+                a.name_value(attribute, at)
+                    .and_then(brain::Activity::by_name)
+                    .unwrap_or(current)
+            };
+            self.scheduled = brain::ScheduledActivities {
+                villager: activity(attr::VILLAGER_ACTIVITY, self.scheduled.villager),
+                baby_villager: activity(attr::BABY_VILLAGER_ACTIVITY, self.scheduled.baby_villager),
+            };
             self.positional_attributes = a.positional();
             self.varying_attributes = a.positional() | a.time_based();
         });
@@ -863,7 +873,7 @@ pub fn make(
     rot: Rotation,
     mut mob: MobData,
 ) -> EntityId {
-    fam::created(&mut mob, entities.game_time, entities.day_time);
+    fam::created(&mut mob, entities.game_time, entities.scheduled);
     // The dragon's eight parts take the ids after its own.
     let network_id = if mob.kind == Kind::EnderDragon {
         network_ids.next_block(9)

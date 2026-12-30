@@ -17,6 +17,7 @@ fn table() -> SpawnTable {
         min,
         max,
         constant: min == max,
+        provider: None,
     };
     plains.by_category[Category::Monster.index()] =
         vec![entry(e::ZOMBIE, 100, 4, 4), entry(e::SPIDER, 100, 4, 4)];
@@ -276,6 +277,7 @@ fn spawn_lists_skip_structures_only_where_no_override_can_matter() {
         min: 1,
         max: 1,
         constant: true,
+        provider: None,
     };
     let empty = |piece| StructureOverride {
         piece,

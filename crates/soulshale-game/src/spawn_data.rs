@@ -11,6 +11,7 @@ use soulshale_data::entity::EntityTypeId;
 use soulshale_data::registry::qualify;
 use soulshale_data::tags::BiomeTag;
 use soulshale_world::entity::EntityId;
+use soulshale_worldgen::carver::providers::IntProvider;
 use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpawnReason {
@@ -189,21 +190,43 @@ impl Category {
 }
 
 /// One `SpawnerData` of a biome.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpawnEntry {
     pub type_id: EntityTypeId,
     pub weight: i32,
+    /// `count().minInclusive()`.
     pub min: i32,
+    /// `count().maxInclusive()`.
     pub max: i32,
     /// `count` is a `ConstantInt` (a plain number): sampling it draws nothing.
     pub constant: bool,
+    /// The `count` where it is neither a `ConstantInt` nor a `UniformInt`.
+    pub provider: Option<Arc<IntProvider>>,
 }
 
 impl SpawnEntry {
+    /// `weight` of the type `type_id` in groups of `count`.
+    pub fn new(type_id: EntityTypeId, weight: i32, count: IntProvider) -> Self {
+        SpawnEntry {
+            type_id,
+            weight,
+            min: count.min_inclusive(),
+            max: count.max_inclusive(),
+            constant: matches!(count, IntProvider::Constant(_)),
+            provider: (!matches!(
+                count,
+                IntProvider::Constant(_) | IntProvider::Uniform { .. }
+            ))
+            .then(|| Arc::new(count)),
+        }
+    }
+
     /// `count().sample(random)`.
     pub fn sample_count(&self, random: &mut impl RandomSource) -> i32 {
         if self.constant {
             self.min
+        } else if let Some(provider) = &self.provider {
+            provider.sample(random)
         } else {
             random.next_int_between_inclusive(self.min, self.max)
         }
@@ -225,14 +248,6 @@ pub struct BiomeSpawns {
     pub climate: FarmClimate,
     /// The base temperature of the biome.
     pub temperature: f32,
-    /// `minecraft:gameplay/can_pillager_patrol_spawn`.
-    pub patrol_spawn: bool,
-    /// `minecraft:gameplay/snow_golem_melts` where the biome sets it (else the dimension's).
-    pub snow_golem_melts: Option<bool>,
-    /// `minecraft:gameplay/increased_fire_burnout` where the biome sets it.
-    pub increased_fire_burnout: Option<bool>,
-    /// `minecraft:gameplay/piglins_zombify` where the biome sets it (else the dimension's).
-    pub piglins_zombify: Option<bool>,
 }
 
 impl BiomeSpawns {

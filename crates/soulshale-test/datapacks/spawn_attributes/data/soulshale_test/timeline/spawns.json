@@ -1,0 +1,41 @@
+{
+  "clock": "minecraft:overworld",
+  "period_ticks": 24000,
+  "tracks": {
+    "minecraft:gameplay/natural_mob_spawns": {
+      "modifier": "overlay",
+      "keyframes": [
+        {
+          "ticks": 12000,
+          "value": {
+            "spawn_costs": {},
+            "spawns_by_category": {
+              "monster": [
+                {
+                  "type": "minecraft:cave_spider",
+                  "weight": 1,
+                  "count": 2
+                }
+              ]
+            }
+          }
+        },
+        {
+          "ticks": 18000,
+          "value": {
+            "spawn_costs": {},
+            "spawns_by_category": {
+              "monster": [
+                {
+                  "type": "minecraft:creeper",
+                  "weight": 1,
+                  "count": 2
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -24,6 +24,7 @@ pub(super) fn environment(
     let mut env = Environment {
         sea_level: sea_level(spec),
         day_time: day,
+        scheduled: soulshale_game::mob::ScheduledActivities::vanilla(day),
         has_sky_light: true,
         ..Environment::default()
     };

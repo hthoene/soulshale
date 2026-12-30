@@ -107,11 +107,8 @@ fn elsewhere(registry: &str, place: &[String], field: &str) -> bool {
     })
 }
 
-/// Broken values Vanilla goes on with and Soulshale refuses: Vanilla logs them and leaves the
-/// rest of the list out (biomes) or fails later (`property`).
+/// Broken values Vanilla goes on with and Soulshale refuses: Vanilla fails later (`property`).
 const REFUSED: &[(&str, &str)] = &[
-    ("minecraft:worldgen/biome", "carvers"),
-    ("minecraft:worldgen/biome", "features"),
     ("minecraft:worldgen/block_state_provider", "property"),
     ("minecraft:worldgen/feature", "property"),
 ];
@@ -151,10 +148,8 @@ impl Readers<'_> {
             "biome" => {
                 let biome = crate::biome::BiomeData::from_json("test", 0, json, packs)?;
                 drop(biome);
-                for step in json["features"].as_array().into_iter().flatten() {
-                    features.placed_list(step)?;
-                }
-                Ok(())
+                let steps = json["features"].as_array().map_or(&[][..], Vec::as_slice);
+                features.biome_steps("test", steps).map(drop)
             }
             "block_state_provider" => features.state_provider(json).map(drop),
             "carver" => WorldCarver::from_json(json).map(drop),

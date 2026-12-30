@@ -157,7 +157,7 @@ impl ScenarioWorld for GameWorld {
         if self.env.day_time != self.clock_time || advance_weather {
             self.env = environment(&self.spec, self.clock_time, weather, &mut self.level);
             self.level.spawner_env.env = self.env;
-            self.level.entities.day_time = self.env.day_time;
+            self.level.entities.scheduled = self.env.scheduled;
         }
         let level = &mut self.level;
         level.tick_time();

@@ -20,7 +20,7 @@ pub(super) fn valid_position_for_type(
     structures: &mut super::super::structures::StructureIndex,
     input: &SpawnInput<'_>,
     category: Category,
-    entry: SpawnEntry,
+    entry: &SpawnEntry,
     pos: BlockPos,
     nearest: f64,
     known: Option<&[SpawnEntry]>,
@@ -39,7 +39,7 @@ pub(super) fn valid_position_for_type(
         Some(list) => list,
         None => mobs_at(level, table, structures, category, pos, None),
     };
-    if !list.contains(&entry) {
+    if !list.contains(entry) {
         return false;
     }
     if !spawn_position_ok(level, entry.type_id, pos) {
@@ -552,14 +552,8 @@ pub fn is_dark_enough_to_spawn(
     } else {
         max_local_raw_brightness(level, env, pos)
     };
-    // `monsterSpawnLightTest.sample`: a constant (the Nether's 7) draws nothing.
-    let (lo, hi) = env.monster_light_test;
-    let limit = if lo == hi {
-        lo
-    } else {
-        random.next_int_between_inclusive(lo, hi)
-    };
-    brightness <= limit
+    // A constant (the Nether's 7) draws nothing.
+    brightness <= level.settings.monster_light_test.sample(random)
 }
 
 /// `getHeight(heightmap, x, z)`: the first free y of a column.

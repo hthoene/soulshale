@@ -7,8 +7,9 @@
 use soulshale_base::{BlockPos, Vec3};
 
 use super::Level;
+use crate::activity::{Activity, ScheduledActivities};
 use soulshale_gamedata::environment::{
-    Discrete, EnvironmentAttributes, Sample, discrete_bit, float_bit,
+    Discrete, EnvironmentAttributes, Sample, attr, discrete_bit, float_bit,
 };
 
 pub use crate::state::level::attributes::LevelEnvironment;
@@ -80,6 +81,47 @@ impl Level {
             return None;
         }
         self.at_biome(pos, |env, sample| env.discrete_value(attribute, sample))
+    }
+
+    /// [`Self::attribute_at`] of a boolean attribute, `constant` where it is the dimension
+    /// type's.
+    pub fn bool_attribute_or(&self, attribute: u16, pos: Vec3, constant: bool) -> bool {
+        match self.attribute_at(attribute, pos) {
+            Some(Discrete::Bool(value)) => value,
+            _ => constant,
+        }
+    }
+
+    /// `getValue` of the villager schedules at `pos`; `dimension_value`: this tick's.
+    pub fn scheduled_activities_at(
+        &self,
+        pos: Vec3,
+        dimension_value: ScheduledActivities,
+    ) -> ScheduledActivities {
+        let at = |attribute, value| {
+            if self.spawner_env.env.positional_attributes & discrete_bit(attribute) == 0 {
+                return value;
+            }
+            self.at_biome(pos, |env, sample| {
+                env.name_value(attribute, sample)
+                    .and_then(Activity::by_name)
+            })
+            .flatten()
+            .unwrap_or(value)
+        };
+        ScheduledActivities {
+            villager: at(attr::VILLAGER_ACTIVITY, dimension_value.villager),
+            baby_villager: at(attr::BABY_VILLAGER_ACTIVITY, dimension_value.baby_villager),
+        }
+    }
+
+    /// `getValue(WATER_EVAPORATES, pos)`.
+    pub fn water_evaporates(&self, pos: BlockPos) -> bool {
+        self.bool_attribute_or(
+            attr::WATER_EVAPORATES,
+            center(pos),
+            self.settings.water_evaporates,
+        )
     }
 
     /// Runs `f` with the installed attribute layers and this tick's sample at the biome of

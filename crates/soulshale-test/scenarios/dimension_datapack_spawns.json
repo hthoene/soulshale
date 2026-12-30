@@ -1,0 +1,58 @@
+{
+  "description": "Natural spawning at night with a data pack: the biome's overlay replaces the monsters of the dimension type (witches in biased_to_bottom groups instead of strays), under a monster_spawn_light_level of the kind clamped. The level random is compared call by call.",
+  "tier": "fast",
+  "dimensions": true,
+  "level_rng": true,
+  "difficulty": "normal",
+  "time": 18001,
+  "world": {
+    "layers": [
+      [
+        "minecraft:bedrock",
+        1
+      ],
+      [
+        "minecraft:dirt",
+        2
+      ],
+      [
+        "minecraft:grass_block",
+        1
+      ]
+    ],
+    "seed": 4
+  },
+  "rules": {
+    "spawn_mobs": "true",
+    "spawn_phantoms": "false",
+    "spawn_patrols": "false"
+  },
+  "region": [
+    [
+      -24,
+      -61,
+      -24
+    ],
+    [
+      39,
+      -50,
+      39
+    ]
+  ],
+  "ticks": 450,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "client": true,
+      "game_mode": "creative",
+      "pos": [
+        8.5,
+        -60.0,
+        8.5
+      ],
+      "join": 2
+    }
+  ],
+  "datapack": "spawn_attributes"
+}

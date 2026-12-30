@@ -23,7 +23,10 @@ pub use color::{COLOR_ATTRIBUTES, Color, color_attribute, parse_color};
 mod keyframes;
 use keyframes::Keyframes;
 mod period;
+mod steps;
 pub use period::timeline_period;
+pub use steps::SpawnTrack;
+use steps::Steps;
 
 /// A float attribute of `EnvironmentAttributes` (types `float` and `angle_degrees`, the ones
 /// `AttributeType.toFloat` converts; no attribute of type `integer` exists).
@@ -36,6 +39,19 @@ pub struct FloatAttribute {
     max: f32,
     /// `isPositional`: read at the origin, else the dimension value.
     pub positional: bool,
+}
+
+impl FloatAttribute {
+    /// `AttributeRange.sanitize` (`Mth.clamp`; NaN stays NaN).
+    fn sanitize(&self, value: f32) -> f32 {
+        if value < self.min {
+            self.min
+        } else if value > self.max {
+            self.max
+        } else {
+            value
+        }
+    }
 }
 
 const ANY: (f32, f32) = (f32::NEG_INFINITY, f32::INFINITY);
@@ -271,16 +287,60 @@ pub mod attr {
     pub const STRAW_BED_RULE: u16 = 5;
     pub const RESPAWN_ANCHOR_WORKS: u16 = 6;
     pub const NETHER_PORTAL_SPAWNS_PIGLIN: u16 = 7;
+    pub const FAST_LAVA: u16 = 8;
+    pub const INCREASED_FIRE_BURNOUT: u16 = 9;
     pub const EYEBLOSSOM_OPEN: u16 = 10;
+    pub const PIGLINS_ZOMBIFY: u16 = 11;
+    pub const SNOW_GOLEM_MELTS: u16 = 12;
     pub const CREAKING_ACTIVE: u16 = 13;
     pub const BEES_STAY_IN_HIVE: u16 = 14;
     pub const MONSTERS_BURN: u16 = 15;
     pub const CAN_PILLAGER_PATROL_SPAWN: u16 = 16;
+    pub const VILLAGER_ACTIVITY: u16 = 17;
+    pub const BABY_VILLAGER_ACTIVITY: u16 = 18;
     pub const SUN_ANGLE: u16 = 7;
     pub const SKY_LIGHT_LEVEL: u16 = 13;
     pub const TURTLE_EGG_HATCH_CHANCE: u16 = 14;
     pub const SURFACE_SLIME_SPAWN_CHANCE: u16 = 15;
     pub const CAT_WAKING_UP_GIFT_CHANCE: u16 = 16;
+    pub const CREATURE_WORLD_GEN_SPAWN_PROBABILITY: u16 = 17;
+}
+
+/// The entry of the attribute `name` in the attribute map `map` of a data pack.
+fn map_entry<'v>(map: Option<&'v Value>, name: &str) -> Option<&'v Value> {
+    let map = map?.as_object()?;
+    map.get(name)
+        .or_else(|| map.iter().find(|(k, _)| qualify(k) == name).map(|e| e.1))
+}
+
+/// The discrete attribute `attribute` after the attribute maps `layers` (a dimension type's, a
+/// biome's), without timelines and weather.
+pub fn constant_discrete(attribute: u16, layers: &[Option<&Value>]) -> Discrete {
+    let mut value = Discrete::default_of(attribute);
+    let Some(def) = DISCRETE_ATTRIBUTES.get(usize::from(attribute)) else {
+        return value;
+    };
+    for &layer in layers {
+        if let Some(m) =
+            map_entry(layer, def.name).and_then(|v| DiscreteModifier::parse(def.kind, v))
+        {
+            value = m.apply(DiscreteRef::of(&value)).to_owned();
+        }
+    }
+    value
+}
+
+/// The float attribute `attribute` after the attribute maps `layers`, like
+/// [`constant_discrete`].
+pub fn constant_float(attribute: u16, layers: &[Option<&Value>]) -> f32 {
+    let Some(def) = FLOAT_ATTRIBUTES.get(usize::from(attribute)) else {
+        return 0.0;
+    };
+    let value = layers
+        .iter()
+        .filter_map(|&layer| Modifier::parse(map_entry(layer, def.name)?))
+        .fold(def.default, |value, m| m.apply(value));
+    def.sanitize(value)
 }
 
 /// The default values of the discrete attributes, parsed once.
@@ -505,52 +565,20 @@ fn discrete_map(v: Option<&Value>) -> Box<[(u16, DiscreteModifier)]> {
 #[derive(Clone, Debug)]
 struct DiscreteTrack {
     op: BoolOp,
-    keyframes: Box<[(i32, Discrete)]>,
-    period: Option<i32>,
-    clock: usize,
+    values: Box<[Discrete]>,
+    steps: Steps,
 }
 
 impl DiscreteTrack {
     fn parse(kind: DiscreteKind, v: &Value, period: Option<i32>, clock: usize) -> Option<Self> {
         let o = v.as_object()?;
         let op = bool_op(kind, o.get("modifier"))?;
-        let keyframes = o
-            .get("keyframes")?
-            .as_array()?
-            .iter()
-            .map(|k| {
-                let ticks = i32::try_from(k.get("ticks")?.as_i64()?).ok()?;
-                Some((ticks, Discrete::parse_kind(kind, k.get("value")?)?))
-            })
-            .collect::<Option<Box<[_]>>>()?;
-        if keyframes.is_empty() {
-            return None;
-        }
-        Some(DiscreteTrack {
-            op,
-            keyframes,
-            period,
-            clock,
-        })
-    }
-
-    /// `KeyframeTrackSampler.sample` with a step: the last keyframe reached; before the first
-    /// one the last (periodic) or the first.
-    fn sample(&self, ticks: i64) -> &Discrete {
-        let t = match self.period {
-            Some(p) => ticks.rem_euclid(i64::from(p)),
-            None => ticks,
-        };
-        let reached = self
-            .keyframes
-            .iter()
-            .rev()
-            .find(|(at, _)| i64::from(*at) <= t);
-        match (reached, self.period) {
-            (Some((_, v)), _) => v,
-            (None, Some(_)) => &self.keyframes[self.keyframes.len() - 1].1,
-            (None, None) => &self.keyframes[0].1,
-        }
+        let (steps, values) = Steps::parse(v, period, clock)?;
+        let values = values
+            .into_iter()
+            .map(|value| Discrete::parse_kind(kind, value))
+            .collect::<Option<_>>()?;
+        Some(DiscreteTrack { op, values, steps })
     }
 }
 
@@ -977,6 +1005,7 @@ struct TimelineTracks {
     tracks: Box<[(u16, Track)]>,
     discrete: Box<[(u16, DiscreteTrack)]>,
     colors: Box<[(u16, color::ColorTrack)]>,
+    spawns: Option<SpawnTrack>,
 }
 
 /// The weather layers (`WeatherAttributes.RAIN`, `THUNDER`) of the float attributes.
@@ -1074,6 +1103,7 @@ impl EnvironmentAttributes {
                 tracks: tracks.into(),
                 discrete: discrete.into(),
                 colors: color::color_tracks(json, period, clock),
+                spawns: SpawnTrack::of_timeline(json, period, clock),
             });
         }
         let dimension_types = dimension_types
@@ -1157,6 +1187,16 @@ impl EnvironmentAttributes {
         }
     }
 
+    /// The tracks of `gameplay/natural_mob_spawns` in the timelines of a dimension type, in
+    /// the order they apply.
+    pub fn spawn_tracks(&self, dimension_type: &str) -> impl Iterator<Item = &SpawnTrack> {
+        self.dimension_types
+            .get(dimension_type)
+            .into_iter()
+            .flat_map(|d| &d.timelines)
+            .filter_map(|&t| self.timelines.get(t)?.spawns.as_ref())
+    }
+
     /// The attributes a timeline or the weather changes: the others keep the dimension type's
     /// constant value where no biome changes them.
     #[inline]
@@ -1197,6 +1237,14 @@ impl EnvironmentAttributes {
         }
     }
 
+    /// [`Self::discrete_value`] of an attribute with names (activities), without copying it.
+    pub fn name_value(&self, attribute: u16, at: &Sample<'_>) -> Option<&str> {
+        match self.discrete_ref(attribute, at) {
+            DiscreteRef::Ref(Discrete::Name(n)) => Some(n),
+            _ => None,
+        }
+    }
+
     fn discrete_ref<'s>(&'s self, attribute: u16, at: &Sample<'_>) -> DiscreteRef<'s> {
         let Some(default) = DISCRETE_DEFAULTS.get(usize::from(attribute)) else {
             return DiscreteRef::Bool(false);
@@ -1227,8 +1275,9 @@ impl EnvironmentAttributes {
                 .binary_search_by_key(&attribute, |(a, _)| *a)
             {
                 let track = &tracks.discrete[i].1;
-                let argument = track.sample((at.clock_ticks)(track.clock));
-                value = apply_op(track.op, value, argument);
+                if let Some(argument) = track.values.get(track.steps.at(at.clock_ticks)) {
+                    value = apply_op(track.op, value, argument);
+                }
             }
         }
         if let Some((rain_level, thunder)) = at.weather
@@ -1284,14 +1333,7 @@ impl EnvironmentAttributes {
                 value = lerp(thunder, value, m.apply(value));
             }
         }
-        // `AttributeRange.sanitize` (`Mth.clamp`; NaN stays NaN).
-        if value < def.min {
-            def.min
-        } else if value > def.max {
-            def.max
-        } else {
-            value
-        }
+        def.sanitize(value)
     }
 }
 
@@ -1311,131 +1353,4 @@ pub const fn float_bit(attribute: u16) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn attribute_indices_match_the_registry() {
-        let d = |i: u16| DISCRETE_ATTRIBUTES[usize::from(i)].name;
-        let f = |i: u16| FLOAT_ATTRIBUTES[usize::from(i)].name;
-        assert_eq!(d(attr::CAN_START_RAID), "minecraft:gameplay/can_start_raid");
-        assert_eq!(d(attr::BED_RULE), "minecraft:gameplay/bed_rule");
-        assert_eq!(d(attr::STRAW_BED_RULE), "minecraft:gameplay/straw_bed_rule");
-        assert_eq!(
-            d(attr::RESPAWN_ANCHOR_WORKS),
-            "minecraft:gameplay/respawn_anchor_works"
-        );
-        assert_eq!(
-            d(attr::NETHER_PORTAL_SPAWNS_PIGLIN),
-            "minecraft:gameplay/nether_portal_spawns_piglin"
-        );
-        assert_eq!(
-            d(attr::EYEBLOSSOM_OPEN),
-            "minecraft:gameplay/eyeblossom_open"
-        );
-        assert_eq!(
-            d(attr::CREAKING_ACTIVE),
-            "minecraft:gameplay/creaking_active"
-        );
-        assert_eq!(
-            d(attr::BEES_STAY_IN_HIVE),
-            "minecraft:gameplay/bees_stay_in_hive"
-        );
-        assert_eq!(d(attr::MONSTERS_BURN), "minecraft:gameplay/monsters_burn");
-        assert_eq!(
-            d(attr::CAN_PILLAGER_PATROL_SPAWN),
-            "minecraft:gameplay/can_pillager_patrol_spawn"
-        );
-        assert_eq!(f(attr::SUN_ANGLE), "minecraft:visual/sun_angle");
-        assert_eq!(
-            f(attr::SKY_LIGHT_LEVEL),
-            "minecraft:gameplay/sky_light_level"
-        );
-        assert_eq!(
-            f(attr::TURTLE_EGG_HATCH_CHANCE),
-            "minecraft:gameplay/turtle_egg_hatch_chance"
-        );
-        assert_eq!(
-            f(attr::SURFACE_SLIME_SPAWN_CHANCE),
-            "minecraft:gameplay/surface_slime_spawn_chance"
-        );
-        assert_eq!(
-            f(attr::CAT_WAKING_UP_GIFT_CHANCE),
-            "minecraft:gameplay/cat_waking_up_gift_chance"
-        );
-    }
-
-    /// The `day` and `early_game` timelines as Vanilla 26.3 ships them (trimmed to the tracks
-    /// the simulation reads), a biome that wakes creakings and a rain layer.
-    #[test]
-    fn timeline_biome_and_weather_layers() {
-        let day: Value = serde_json::from_str(
-            r#"{"clock":"minecraft:overworld","period_ticks":24000,"tracks":{
-            "minecraft:gameplay/monsters_burn":{"keyframes":[{"ticks":12542,"value":false},{"ticks":23460,"value":true}],"modifier":"or"},
-            "minecraft:gameplay/bees_stay_in_hive":{"keyframes":[{"ticks":12542,"value":true},{"ticks":23460,"value":false}],"modifier":"or"},
-            "minecraft:gameplay/eyeblossom_open":{"keyframes":[{"ticks":12600,"value":true},{"ticks":23401,"value":false}]},
-            "minecraft:gameplay/sky_light_level":{"keyframes":[{"ticks":133,"value":1.0},{"ticks":11867,"value":1.0},{"ticks":13670,"value":0.26666668},{"ticks":22330,"value":0.26666668}],"modifier":"multiply"}}}"#,
-        )
-        .unwrap_or_default();
-        let early: Value = serde_json::from_str(
-            r#"{"clock":"minecraft:overworld","tracks":{"minecraft:gameplay/can_pillager_patrol_spawn":{"keyframes":[{"ticks":0,"value":false},{"ticks":120000,"value":true}],"modifier":"and"}}}"#,
-        )
-        .unwrap_or_default();
-        let overworld: Value = serde_json::from_str(r##"{"timelines":"#minecraft:in_overworld"}"##)
-            .unwrap_or_default();
-        let biome: Value = serde_json::from_str(
-            r#"{"attributes":{"minecraft:gameplay/creaking_active":{"modifier":"or","argument":true}}}"#,
-        )
-        .unwrap_or_default();
-        let env = EnvironmentAttributes::load(
-            [("minecraft:overworld", &overworld)],
-            [("test:shade", &biome)],
-            [
-                ("minecraft:day", &day, 0),
-                ("minecraft:early_game", &early, 0),
-            ],
-            &|tag| {
-                if tag == "minecraft:in_overworld" {
-                    vec![
-                        "minecraft:day".to_owned(),
-                        "minecraft:early_game".to_owned(),
-                    ]
-                } else {
-                    Vec::new()
-                }
-            },
-        );
-        assert_eq!(env.positional(), discrete_bit(attr::CREAKING_ACTIVE));
-        let at = |ticks: i64, biome: Option<&'static str>, weather: Option<(f32, f32)>| {
-            let clock = move |_: usize| ticks;
-            let sample = Sample {
-                dimension_type: "minecraft:overworld",
-                biome,
-                clock_ticks: &clock,
-                weather,
-            };
-            (
-                env.bool_value(attr::MONSTERS_BURN, &sample),
-                env.bool_value(attr::BEES_STAY_IN_HIVE, &sample),
-                env.tri_state_value(attr::EYEBLOSSOM_OPEN, &sample),
-                env.bool_value(attr::CAN_PILLAGER_PATROL_SPAWN, &sample),
-                env.float_value(attr::SKY_LIGHT_LEVEL, &sample),
-                env.bool_value(attr::CREAKING_ACTIVE, &sample),
-            )
-        };
-        assert_eq!(
-            at(6000, None, None),
-            (true, false, Some(false), false, 15.0, false)
-        );
-        assert_eq!(
-            at(18000, None, None),
-            (false, true, Some(true), false, 4.0, false)
-        );
-        assert!(at(126_000, None, None).3);
-        // The biome layer comes before the timelines: the day still makes monsters burn.
-        assert!(at(6000, Some("test:shade"), None).5);
-        assert!(at(6000, Some("test:shade"), None).0);
-        assert!(at(6000, None, Some((1.0, 0.0))).1);
-        assert!(at(6000, None, Some((1.0, 0.0))).4 < 15.0);
-    }
-}
+mod tests;
