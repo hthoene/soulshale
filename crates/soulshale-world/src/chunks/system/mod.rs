@@ -950,18 +950,22 @@ impl ChunkSystem {
 
     /// Marks what an encode job could not write unsaved again: `false` if the system has no
     /// loaded chunk there.
-    pub(super) fn keep_failed(&mut self, snapshot: &Snapshot, port: &mut impl LivePort) -> bool {
-        let pos = snapshot.chunk.pos;
+    pub(super) fn keep_failed(
+        &mut self,
+        pos: ChunkPos,
+        [blocks, entities, poi]: [bool; 3],
+        port: &mut impl LivePort,
+    ) -> bool {
         let Some(holder) = self.protos.get_mut(&pos).filter(|h| h.chunk.is_some()) else {
             return false;
         };
-        if snapshot.blocks {
+        if blocks {
             holder.touch(pos, port);
         }
-        if snapshot.entities {
+        if entities {
             holder.touch_entities(pos, port);
         }
-        if snapshot.poi {
+        if poi {
             holder.touch_poi(pos, port);
         }
         true

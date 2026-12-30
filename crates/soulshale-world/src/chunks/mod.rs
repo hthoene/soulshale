@@ -53,6 +53,8 @@ mod awaited_save_tests;
 mod block_changes;
 mod cold;
 mod finished;
+#[cfg(test)]
+mod foreign_store_tests;
 mod guard;
 mod holders;
 mod idle;
@@ -61,6 +63,7 @@ mod left_out_tests;
 pub mod levels;
 mod light_change;
 mod order;
+mod owed;
 mod port;
 mod promote;
 mod random_ticking;
@@ -594,6 +597,8 @@ enum Done {
     },
     /// An encode job submitted its records.
     Encoded {
+        /// Its batch.
+        token: soulshale_chunk::slots::Token,
         /// Captured for the save round.
         round: bool,
         /// Bytes of the snapshots counted while the job waited.
