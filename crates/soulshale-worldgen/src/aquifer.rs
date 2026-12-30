@@ -28,6 +28,8 @@ use crate::random_state::RandomState;
 use crate::settings::{AquiferConfig, NoiseGeneratorSettings};
 use crate::volume::DensityVolume;
 
+mod rows;
+
 /// `DimensionType.WAY_BELOW_MIN_Y`: the fluid level of a dry aquifer cell.
 pub const WAY_BELOW_MIN_Y: i32 = -2032 << 4;
 
@@ -116,6 +118,8 @@ pub struct AquiferFunctions {
     /// Whether the functions that decide a cell's fluid give the same values whenever they are
     /// sampled ([`Program::is_point_exact`]), so cells may be resolved ahead of their first use.
     pub cells_point_exact: bool,
+    /// The same for the barrier: with both, blocks may be asked in any order.
+    pub barrier_point_exact: bool,
     /// Whether the surface level at a position depends on the position alone
     /// ([`Program::is_position_only`]), so aquifers may share the levels they sampled.
     pub surface_level_position_only: bool,
@@ -132,6 +136,7 @@ impl AquiferFunctions {
             exclusion: compiler.compile(&config.exclusion),
             surface_level: compiler.compile(&config.surface_level),
             cells_point_exact: false,
+            barrier_point_exact: false,
             surface_level_position_only: false,
         };
         let program = compiler.program();
@@ -144,6 +149,7 @@ impl AquiferFunctions {
         ]
         .into_iter()
         .all(|function| program.is_point_exact(function));
+        functions.barrier_point_exact = program.is_point_exact(functions.barrier);
         functions.surface_level_position_only = program.is_position_only(functions.surface_level);
         functions
     }
@@ -250,6 +256,26 @@ impl Aquifer {
                 .max(aquifer.fluid_picker.sea_level)
                 .max(aquifer.fluid_picker.sea.fluid_level),
         }
+    }
+
+    /// Whether the blocks of a chunk may be asked in any order: what the aquifer samples for
+    /// them does not depend on what was sampled before.
+    pub fn any_order(&self) -> bool {
+        match self {
+            Self::Disabled(_) => true,
+            Self::NoiseBased(aquifer) => {
+                aquifer.functions.cells_point_exact && aquifer.functions.barrier_point_exact
+            }
+        }
+    }
+
+    /// The fluids it can place besides air: the default fluid and lava.
+    pub fn fluids(&self) -> [BlockState; 2] {
+        let picker = match self {
+            Self::Disabled(picker) => picker,
+            Self::NoiseBased(aquifer) => &aquifer.fluid_picker,
+        };
+        [picker.sea.fluid_type, picker.lava.fluid_type]
     }
 
     /// `shouldScheduleFluidUpdate()`: whether the last fluid placed must be ticked
@@ -977,6 +1003,21 @@ impl NoiseBasedAquifer {
             }
             AnchorState::Asked(_) => {}
         }
+        Some(self.resolved_summary(program, ctx, anchor))
+    }
+
+    /// The summary of an anchor, made now if it has none yet.
+    fn resolved_summary(
+        &mut self,
+        program: &Program,
+        ctx: &mut SamplerContext,
+        anchor: (i32, i32, i32),
+    ) -> AnchorSummary {
+        let slot = self.index(anchor.0, anchor.1, anchor.2);
+        if let AnchorState::Summary(summary) = self.anchor_summaries[slot] {
+            return summary;
+        }
+        self.anchor = Some(anchor);
         self.load_cells();
         let cells = *self.anchor_cells();
         let first = self.aquifer_status(program, ctx, cells[0].3);
@@ -992,7 +1033,7 @@ impl NoiseBasedAquifer {
             }
         }
         self.anchor_summaries[slot] = AnchorState::Summary(summary);
-        Some(summary)
+        summary
     }
 
     /// The cells of the current anchor, also when they are not loaded: then from the

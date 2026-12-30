@@ -21,6 +21,7 @@ use soulshale_nbt::Compound;
 use crate::structure::start::ChunkStarts;
 use crate::structure::{LongOpenHashSet, StructureId, StructureStart};
 
+mod noise_fill;
 mod plans;
 mod plugin_writes;
 mod retrogen;
@@ -694,81 +695,45 @@ impl ProtoChunk {
         true
     }
 
-    /// Replaces `old`, the block at a position inside the height, by `state` if that cannot
-    /// change a heightmap or a block count: while the terrain is built in the dense buffer and
-    /// both are non-air blocks matching the same world generation heightmaps (the heightmaps
-    /// already cover `old`). Returns whether it did; otherwise use [`Self::set_block`].
-    #[inline]
-    pub(crate) fn replace_solid(
-        &mut self,
-        x: i32,
-        y: i32,
-        z: i32,
-        old: BlockState,
-        state: BlockState,
-    ) -> bool {
-        const HEIGHTMAPS: u8 = facts::AIR | facts::BLOCKS_MOTION | facts::FLUID;
-        let (old_flags, flags) = (facts::block_flags(old.0), facts::block_flags(state.0));
-        let Some(dense) = &mut self.columns else {
-            return false;
-        };
-        if self.terrain_done
-            || old_flags & (facts::AIR | facts::FLUID) != 0
-            || (old_flags ^ flags) & HEIGHTMAPS != 0
-            || y < self.min_y
-            || jcast::index(y - self.min_y) >= dense.height
-        {
-            return false;
-        }
-        let index = dense.index(x, jcast::index(y - self.min_y), z);
-        match dense.states.get_mut(index) {
-            Some(slot) if *slot == old.0 => {
-                *slot = state.0;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// [`Self::replace_solid`] for the run of blocks of column `x`, `z` from `from_y` up, whose
-    /// current blocks are `olds`: replaces all of them by `state` if it can replace each one,
-    /// otherwise none. Returns whether it did.
+    /// [`Self::set_block`] with `state` for the blocks `from_y..=to_y` of column `x`, `z` in
+    /// the dense buffer of the terrain stage, if all of them are solid and `state` changes none
+    /// of the heightmaps there; otherwise it changes nothing. Returns whether it did.
     pub(crate) fn replace_solid_run(
         &mut self,
         x: i32,
         z: i32,
         from_y: i32,
-        olds: &[BlockState],
+        to_y: i32,
         state: BlockState,
     ) -> bool {
         const HEIGHTMAPS: u8 = facts::AIR | facts::BLOCKS_MOTION | facts::FLUID;
-        let flags = facts::block_flags(state.0);
         let Some(dense) = &mut self.columns else {
             return false;
         };
-        if self.terrain_done || from_y < self.min_y {
+        if self.terrain_done || from_y < self.min_y || to_y < from_y {
             return false;
         }
         let row = jcast::index(from_y - self.min_y);
-        if row + olds.len() > dense.height {
+        let count = jcast::index(to_y - from_y) + 1;
+        if row + count > dense.height {
             return false;
         }
         let start = dense.index(x, row, z);
-        let slots = &mut dense.states[start..start + olds.len()];
-        let mut checked = None;
-        for (&slot, old) in slots.iter().zip(olds) {
-            if slot != old.0 {
-                return false;
-            }
-            if checked != Some(slot) {
-                let old_flags = facts::block_flags(slot);
-                if old_flags & (facts::AIR | facts::FLUID) != 0
-                    || (old_flags ^ flags) & HEIGHTMAPS != 0
-                {
-                    return false;
-                }
-                checked = Some(slot);
-            }
+        let slots = &mut dense.states[start..start + count];
+        let flags = facts::block_flags(state.0);
+        let fits = |&slot: &u16| {
+            let old_flags = facts::block_flags(slot);
+            old_flags & (facts::AIR | facts::FLUID) == 0 && (old_flags ^ flags) & HEIGHTMAPS == 0
+        };
+        let first = slots[0];
+        // Mostly they are all the same block.
+        let same = slots.iter().fold(0, |other, slot| other | (slot ^ first)) == 0;
+        if !(if same {
+            fits(&first)
+        } else {
+            slots.iter().all(fits)
+        }) {
+            return false;
         }
         slots.fill(state.0);
         true
@@ -1137,80 +1102,55 @@ impl ProtoChunk {
         self.note_unmapped_change(old, state.0);
     }
 
-    /// [`Self::set_section_block`] for the blocks of column `x`, `z` from `y_min` to `y_max`
-    /// (inside the build height), bottom up: `replace` gets each block and returns its
-    /// replacement, if any. Dense sections are made their own once per section (at their first
-    /// change) instead of on every write. Returns the replacements.
-    pub(crate) fn replace_in_column(
+    /// [`Self::set_section_block`] for the blocks of up to 256 columns, each `(x + z * 16, lowest
+    /// Y, highest Y)` inside the build height: `replace` gives the replacement of a block, if
+    /// any, by its state alone. The columns go section by section. Returns the replacements.
+    pub(crate) fn replace_in_columns(
         &mut self,
-        (x, z): (i32, i32),
-        (y_min, y_max): (i32, i32),
-        mut replace: impl FnMut(BlockState) -> Option<BlockState>,
+        columns: &[(u8, i32, i32)],
+        replace: impl Fn(BlockState) -> Option<BlockState>,
     ) -> i32 {
+        // `note_unmapped_change` for all writes: whether one may change a final heightmap.
+        const MAPPED: u8 =
+            facts::AIR | facts::BLOCKS_MOTION | facts::BLOCKS_MOTION_NO_LEAVES | facts::FLUID;
         let min_y = self.min_y;
-        let check = self.terrain_done && self.final_heightmaps_exact;
+        let mut placed = 0;
         let Some(dense) = &mut self.dense else {
-            let mut placed = 0;
-            for y in y_min..=y_max {
-                let section = jcast::index(y - min_y) >> 4;
-                if let Some(state) = replace(self.section_block(section, x, y, z)) {
-                    self.set_section_block(section, x, y, z, state);
-                    placed += 1;
+            for &(column, y_min, y_max) in columns {
+                let (x, z) = (i32::from(column & 15), i32::from(column >> 4));
+                for y in y_min..=y_max {
+                    let section = jcast::index(y - min_y) >> 4;
+                    if let Some(state) = replace(self.section_block(section, x, y, z)) {
+                        self.set_section_block(section, x, y, z, state);
+                        placed += 1;
+                    }
                 }
             }
             return placed;
         };
-        let flags = facts::block_flag_table();
-        let flag = |state: u16| flags.get(usize::from(state)).copied().unwrap_or(0);
-        // `note_unmapped_change` for all writes: whether one changes a final heightmap.
+        let lowest = columns.iter().map(|column| column.1).min();
+        let highest = columns.iter().map(|column| column.2).max();
+        let (Some(lowest), Some(highest)) = (lowest, highest) else {
+            return 0;
+        };
         let mut exact = true;
-        let mut placed = 0;
-        let (mut row, last) = (jcast::index(y_min - min_y), jcast::index(y_max - min_y));
-        while row <= last {
-            let section = row >> 4;
-            let end = last.min((section << 4) | 15);
-            let first = dense.index(x, row, z);
-            let count = end - row + 1;
-            // Read until the first change: a section nothing changes in stays shared.
-            let states = dense.section_states(section);
-            let mut change = None;
-            for i in 0..count {
-                let old = states[(first + i) & 4095];
-                if let Some(state) = replace(BlockState(old)) {
-                    placed += 1;
-                    if state.0 != old {
-                        change = Some((i, state.0));
-                        break;
-                    }
-                }
-            }
-            if let Some((at, state)) = change {
-                let mut writer = dense.section_writer(section);
-                let mut next = Some(state);
-                for i in at..count {
-                    let state = match next.take() {
-                        Some(state) => state,
-                        None => match replace(BlockState(writer.get(first + i))) {
-                            Some(state) => {
-                                placed += 1;
-                                state.0
-                            }
-                            None => continue,
-                        },
-                    };
-                    let old = writer.set(first + i, state);
-                    if check && exact && old != state {
-                        let (old, new) = (flag(old), flag(state));
-                        exact = FINAL
-                            .iter()
-                            .all(|kind| kind.matches(old) == kind.matches(new));
-                    }
-                }
-            }
-            row = end + 1;
+        let sections = jcast::index(lowest - min_y) >> 4..=jcast::index(highest - min_y) >> 4;
+        for section in sections {
+            let bottom = min_y + (jcast::len(section) << 4);
+            // Per column, the indices of its blocks in the section.
+            let rows = columns.iter().filter_map(|&(column, y_min, y_max)| {
+                let (from, to) = ((y_min - bottom).max(0), (y_max - bottom).min(15));
+                let first = usize::from(column) << 4;
+                (from <= to).then(|| first + jcast::index(from)..=first + jcast::index(to))
+            });
+            let change = dense.replace_in_section(section, rows, |state| {
+                replace(BlockState(state)).map(|state| state.0)
+            });
+            placed += change.replaced;
+            exact &= change.flags & MAPPED == 0;
         }
         if !exact {
-            self.final_heightmaps_exact = false;
+            self.final_heightmaps_exact &= !self.terrain_done;
         }
         placed
     }
@@ -1283,6 +1223,12 @@ impl ProtoChunk {
             ),
             None => self.block_biome(quart_x << 2, quart_y << 2, quart_z << 2),
         }
+    }
+
+    /// The sections as they are, for their biomes: in the terrain stage they lack the blocks,
+    /// which are in the dense buffer.
+    pub(crate) fn sections_for_biomes(&self) -> &[Arc<Section>] {
+        &self.sections
     }
 
     /// `getBiome(x, y, z)`: the biome of a block of this chunk (y clamped to the chunk, x and z

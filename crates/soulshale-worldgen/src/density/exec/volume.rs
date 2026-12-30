@@ -8,8 +8,8 @@ use super::super::upscale::{UpscaleAxis, UpscaleMode};
 use super::cells::{InterpolationCell, fill_cell, fill_full_cell, full_cells};
 use super::{
     Choice, CornerColumn, Mask, SamplerContext, Scratch, complement, distance, end_islands,
-    gradient, in_range, java_pow, lerp_select, map_in_place, needed, on_border, refine,
-    select_in_range, select_index, worth_masking,
+    gradient, in_range, java_pow, lerp_select, map_in_place, needed, refine, select_in_range,
+    select_index, worth_masking,
 };
 use crate::mth::signum_f;
 use crate::noise::{Noise, POINT_LANES, PointLanes};
@@ -579,6 +579,9 @@ impl Program {
                 cell_size_y_inv,
                 ..
             } => {
+                if self.grid_volume(ctx, op, out, v, mask) {
+                    return;
+                }
                 let cell = InterpolationCell {
                     input,
                     size_xz: cell_size_xz,
@@ -1107,7 +1110,7 @@ impl Program {
         } else {
             // An aligned axis turns `nearest_neighbor` (cell size 1), which changes the
             // arithmetic of the others (`fillCellZy`); or the cells are counted in volume steps.
-            self.sample_and_upscale(ctx, cell.input, [px, py, pz], out, v);
+            self.sample_and_upscale(ctx, cell.input, Some(cell), [px, py, pz], out, v);
         }
     }
 
@@ -1256,7 +1259,7 @@ impl Program {
     /// The corners `cells` of an interpolation of `input` at the points of `needed` (all
     /// without): from the context's corner cache where a neighbour sampled them, else sampled
     /// (over the smallest box of `cells` holding them), adding those on chunk borders to it.
-    fn shared_corners(
+    pub(super) fn shared_corners(
         &self,
         ctx: &mut SamplerContext,
         input: OpIndex,
@@ -1278,7 +1281,8 @@ impl Program {
             for z in 0..cells.size_z {
                 for x in 0..cells.size_x {
                     let (block_x, block_z) = (cells.block_x(x), cells.block_z(z));
-                    let column = on_border(block_x, block_z)
+                    let column = cache
+                        .keeps(block_x, block_z)
                         .then(|| {
                             let key = (slot, block_x, block_z, cells.step_y);
                             kept.as_ref()?.columns.get(&key)
@@ -1347,7 +1351,8 @@ impl Program {
                         corners[i] = fresh[sub.index(x, y, z)];
                     }
                 }
-                if !on_border(block_x, block_z) || !(0..sub.size_y).any(|y| missing[at(x, y, z)]) {
+                if !cache.keeps(block_x, block_z) || !(0..sub.size_y).any(|y| missing[at(x, y, z)])
+                {
                     continue;
                 }
                 let Some(kept) = kept.as_deref_mut() else {

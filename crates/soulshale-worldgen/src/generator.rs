@@ -33,9 +33,9 @@ use crate::blocks::BlockSet;
 use crate::carver::{CarverId, CarverPlans, CarverRegistry, CarvingMask, carve_chunk};
 use crate::density::{ContextSampler, CornerCache, DensityCompiler, FnId, Program, SamplerContext};
 use crate::feature::{FeatureEnv, FeatureSet};
-use crate::material::{ColumnTerrain, MaterialSystem, fluid_mark_bit};
+use crate::material::{ColumnTerrain, MaterialSystem};
 use crate::parts::SharedParts;
-use crate::proto::{ProtoChunk, WgHeightmap};
+use crate::proto::ProtoChunk;
 use crate::random::WorldgenRandom;
 use crate::random_state::RandomState;
 use crate::settings::NoiseGeneratorSettings;
@@ -49,6 +49,9 @@ use crate::template::StructureTemplateManager;
 use crate::volume::DensityVolume;
 
 mod column;
+mod fill;
+#[cfg(test)]
+mod fill_tests;
 mod flat;
 mod memo;
 mod neighbours;
@@ -63,6 +66,13 @@ use flat::FlatTerrain;
 pub use memo::{TerrainMemo, memo_key};
 pub use neighbours::NeighbourBiomes;
 use scratch::TerrainScratch;
+
+/// How many cells of the final density [`TerrainGenerator::base_height`] samples first; each
+/// further time it samples twice as many.
+const SEARCHED_CELLS: i32 = 2;
+
+/// The most corner columns [`TerrainGenerator::base_height`] keeps: those of a few villages.
+const HEIGHT_CORNER_COLUMNS: usize = 1024;
 
 /// A generation step of Vanilla's chunk pyramid that this crate implements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -200,6 +210,9 @@ pub struct TerrainGenerator {
     dense_pool: Arc<DensePool>,
     /// The interpolation corners on chunk borders, kept for the neighbours (#291).
     corners: Arc<CornerCache>,
+    /// The corners the searches of [`Self::base_height`] sampled: the pieces of a structure ask
+    /// for many heights close to each other.
+    height_corners: Arc<CornerCache>,
     /// Every how many terrain jobs one is built again on its own and compared (0: never):
     /// `SOULSHALE_VERIFY_TERRAIN=<n>` ([`Self::verify_terrain`], #367).
     verify_every: u32,
@@ -465,6 +478,7 @@ impl TerrainGenerator {
                     .unwrap_or(DENSE_CHUNKS),
             ),
             corners: Arc::default(),
+            height_corners: Arc::new(CornerCache::everywhere(HEIGHT_CORNER_COLUMNS)),
             verify_every: soulshale_platform::env::var("SOULSHALE_VERIFY_TERRAIN")
                 .ok()
                 .and_then(|n| n.parse().ok())
@@ -882,7 +896,7 @@ impl TerrainGenerator {
     /// `iterateNoiseColumn(heightAccessor, randomState, x, z, column, tester)`: samples the
     /// final density and the aquifer of one column top-down (a fresh `NoiseChunk` without
     /// structures); fills `column` bottom-up and returns the first Y above the highest state
-    /// matching `tester`.
+    /// matching `tester`. With a `tester` it samples from the top only as far as it has to.
     fn iterate_noise_column(
         &self,
         level: LevelHeight,
@@ -911,23 +925,44 @@ impl TerrainGenerator {
             &mut ctx,
             Some(&self.surface_levels),
         );
-        let mut density = vec![0.0_f32; volume.len()];
-        self.program
-            .sample_volume(&mut ctx, self.final_density, &mut density, &volume);
-        for y in (0..height).rev() {
-            let block_y = volume.block_y(y);
-            let value = density[volume.index(0, y, 0)];
-            let state = aquifer
-                .compute_substance(&self.program, &mut ctx, x, block_y, z, f64::from(value))
-                .unwrap_or(self.material.default_block());
-            if let Some(column) = column.as_deref_mut() {
-                column[jcast::index(y)] = state;
+        let (program, f) = (&self.program, self.final_density);
+        // Only a search leaves blocks out and shares corners; a whole column needs neither.
+        let cell = tester.and_then(|_| program.cut_cell(f));
+        ctx.share_corners(tester.map(|_| Arc::clone(&self.height_corners)));
+        // The blocks from `end` up are done; first those proven to be air, which match no
+        // heightmap.
+        let mut end = cell.map_or(min_y + height, |(xz, _)| {
+            let (cell_x, cell_z) = (x.div_euclid(xz) * xz, z.div_euclid(xz) * xz);
+            let cells = DensityVolume::new(xz, height, xz, cell_x, min_y, cell_z);
+            let mut bounds = SamplerContext::new(true);
+            program.not_positive_from(&mut bounds, f, &cells, aquifer.air_from_y(), false)
+        });
+        let mut density = Vec::new();
+        let mut cells = SEARCHED_CELLS;
+        while end > min_y {
+            let start = cell.map_or(min_y, |(_, y)| {
+                (((end - 1).div_euclid(y) + 1 - cells) * y).max(min_y)
+            });
+            cells *= 2;
+            let slice = DensityVolume::new(1, end - start, 1, x, start, z);
+            density.resize(slice.len(), 0.0_f32);
+            program.sample_volume(&mut ctx, f, &mut density, &slice);
+            for y in (0..slice.size_y).rev() {
+                let block_y = slice.block_y(y);
+                let value = density[slice.index(0, y, 0)];
+                let state = aquifer
+                    .compute_substance(program, &mut ctx, x, block_y, z, f64::from(value))
+                    .unwrap_or(self.material.default_block());
+                if let Some(column) = column.as_deref_mut() {
+                    column[jcast::index(block_y - min_y)] = state;
+                }
+                if let Some(kind) = tester
+                    && kind.matches(facts::block_flags(state.0))
+                {
+                    return Some(block_y + 1);
+                }
             }
-            if let Some(kind) = tester
-                && kind.matches(facts::block_flags(state.0))
-            {
-                return Some(block_y + 1);
-            }
+            end = start;
         }
         None
     }
@@ -1094,10 +1129,14 @@ impl TerrainGenerator {
     }
 
     /// The terrain self-check: builds the terrain of `job` again from `alone` (its chunk before
-    /// the terrain stage) with fresh buffers and without the shared corners, and logs an error
+    /// the terrain stage) with fresh buffers, without the shared corners and block by block where
+    /// the noise is filled by cells, and logs an error
     /// if a block differs, so wrong terrain from shared state shows up in the log (#367).
     fn verify_terrain(&self, job: &TerrainJob, mut alone: ProtoChunk) {
-        let mut scratch = TerrainScratch::default();
+        let mut scratch = TerrainScratch {
+            by_blocks: true,
+            ..TerrainScratch::default()
+        };
         self.bind_beardifier(&mut scratch.ctx, alone.pos(), &job.structures);
         scratch.bind_blender(job.blender.clone());
         let (parts, pool) = ((None, None), &self.dense_pool);
@@ -1132,6 +1171,7 @@ impl TerrainGenerator {
         self.zoom_scratch.release();
         self.dense_pool.release_memory();
         self.corners.clear();
+        self.height_corners.clear();
         self.material.release_scratch();
         self.carver_plans.clear();
     }
@@ -1188,11 +1228,15 @@ impl TerrainGenerator {
             ctx,
             bounds,
             dense,
+            columns,
+            by_blocks,
             density,
             states,
             blender,
-            zoom,
+            ..
         } = scratch;
+        // Whether something may look at or change the chunk between the steps.
+        let watched = observe.is_some() || hook.is_some();
         let mut observe = |step: TerrainStep, chunk: &mut ProtoChunk, dense: &mut Vec<u16>| {
             if let Some(observe) = observe.as_mut() {
                 chunk.end_dense(dense);
@@ -1222,29 +1266,31 @@ impl TerrainGenerator {
             shared_levels,
         );
         chunk.begin_dense(dense);
-        if steps.noise {
-            self.fill_from_noise(chunk, &volume, &mut aquifer, ctx, bounds, density, states);
+        // The noise's columns as the surface step reads them, before the rules and carving change
+        // the blocks (Vanilla's `NoiseChunk` columns).
+        let noted = steps.noise
+            && self.fill_from_noise(
+                chunk,
+                &volume,
+                &mut aquifer,
+                ctx,
+                bounds,
+                (!*by_blocks).then_some(&mut *columns),
+                (density, states),
+            );
+        if noted && watched {
+            columns.record_marks(chunk);
         }
         observe(TerrainStep::Noise, chunk, dense);
         if let Some((_, hook)) = hook.as_mut() {
             hook(TerrainStep::Noise, chunk);
         }
 
-        // The noise's column tops and fluid marks, before the rules and carving change them
-        // (Vanilla's `NoiseChunk` columns).
-        let mut tops = [0; 256];
-        for (i, top) in tops.iter_mut().enumerate() {
-            *top = chunk.height_at(WgHeightmap::WorldSurface, i & 15, i >> 4) + 1;
-        }
         let noise_marks = chunk.take_post_processing();
+        if !noted || watched {
+            columns.read(chunk, &noise_marks);
+        }
         if steps.surface {
-            let (min_y, height) = (chunk.min_y(), chunk.height());
-            let mut fluid_marks =
-                vec![0u64; (256 * usize::try_from(height).unwrap_or(0)).div_ceil(64)];
-            for &(x, y, z) in &noise_marks {
-                let bit = fluid_mark_bit(x & 15, y, z & 15, min_y, height);
-                fluid_marks[bit / 64] |= 1 << (bit % 64);
-            }
             let filter = blender
                 .as_deref()
                 .and_then(crate::blending::Blender::carving_filter);
@@ -1253,22 +1299,12 @@ impl TerrainGenerator {
                 .then(|| self.carving_mask(chunk, filter))
                 .flatten();
             let possible = neighbours.possible_biomes();
-            let only = match possible.as_slice() {
-                [biome] => Some(*biome),
-                _ => None,
-            };
-            // `chunk.getBiome`: the chunk's biomes per block, as the zoom gave them.
-            let zoom = &*zoom;
-            let biome_at =
-                |x: i32, y: i32, z: i32| only.unwrap_or_else(|| zoom.block_biome(x, y, z));
             let mut terrain = ColumnTerrain {
                 mask: mask.as_ref(),
                 aquifer: &mut aquifer,
                 uncarvable: &self.uncarvable,
                 dirt: self.dirt,
-                tops: &tops,
-                fluid_marks: &fluid_marks,
-                column: Vec::new(),
+                columns,
             };
             self.material.build_surface(
                 &self.program,
@@ -1276,7 +1312,6 @@ impl TerrainGenerator {
                 chunk,
                 &self.biomes,
                 &volume,
-                &biome_at,
                 &possible,
                 &mut terrain,
             );
@@ -1297,135 +1332,6 @@ impl TerrainGenerator {
         observe(TerrainStep::Carvers, chunk, dense);
         // The blocks stay dense until the chunk is full, if the pool has room.
         chunk.end_terrain(dense, pool);
-    }
-
-    /// `doFill`: the final density over the chunk volume, turned into blocks by the aquifer.
-    /// `bounds` is the context the density bounds are computed in; `density` and `states` are
-    /// reused buffers.
-    #[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
-    fn fill_from_noise(
-        &self,
-        chunk: &mut ProtoChunk,
-        volume: &DensityVolume,
-        aquifer: &mut Aquifer,
-        ctx: &mut SamplerContext,
-        bounds: &mut SamplerContext,
-        density: &mut Vec<f32>,
-        states: &mut Vec<BlockState>,
-    ) {
-        // From this Y up a block that is not solid is air, without asking the aquifer.
-        let air_from_y = aquifer.air_from_y();
-        // And from `top` up the density is proven not to be positive: it is only sampled
-        // below, which gives the same values there.
-        let top = self.program.not_positive_from(
-            bounds,
-            self.final_density,
-            volume,
-            air_from_y,
-            ctx.has_beardifier() || ctx.has_blender(),
-        );
-        let whole = *volume;
-        let volume = &if top > whole.min_y && top <= whole.max_y() {
-            DensityVolume::new(
-                whole.size_x,
-                top - whole.min_y,
-                whole.size_z,
-                whole.min_x,
-                whole.min_y,
-                whole.min_z,
-            )
-        } else {
-            whole
-        };
-        // Every value is written by the sampling (the buffer only grows, never cleared).
-        if density.len() < volume.len() {
-            density.resize(volume.len(), 0.0);
-        }
-        let density = &mut density[..volume.len()];
-        self.program
-            .sample_volume(ctx, self.final_density, density, volume);
-        let default_block = self.material.default_block();
-        // Every row is written per column before the column is read.
-        if states.len() < jcast::index(volume.size_y) {
-            states.resize(jcast::index(volume.size_y), BlockState::AIR);
-        }
-        let states = &mut states[..jcast::index(volume.size_y)];
-        for z in 0..volume.size_z {
-            let block_z = volume.block_z(z);
-            for x in 0..volume.size_x {
-                let block_x = volume.block_x(x);
-                let start = volume.index(x, 0, z);
-                let column = &density[start..start + jcast::index(volume.size_y)];
-                // The column's blocks, top down as Vanilla fills it (the aquifer and the
-                // post-processing marks follow that order).
-                for y in (0..volume.size_y).rev() {
-                    let block_y = volume.block_y(y);
-                    let value = column[jcast::index(y)];
-                    states[jcast::index(y)] = if value > 0.0 {
-                        default_block
-                    } else if block_y >= air_from_y {
-                        // (Also for a NaN density, which is not solid in the aquifer either.)
-                        BlockState::AIR
-                    } else {
-                        let state = aquifer
-                            .compute_substance(
-                                &self.program,
-                                ctx,
-                                block_x,
-                                block_y,
-                                block_z,
-                                f64::from(value),
-                            )
-                            .unwrap_or(default_block);
-                        if !state.fluid_state().is_empty() && aquifer.should_schedule_fluid_update()
-                        {
-                            chunk.mark_post_processing(block_x, block_y, block_z);
-                        }
-                        state
-                    };
-                }
-                if !chunk.write_empty_column(block_x, block_z, volume.min_y, states) {
-                    self.write_column(chunk, block_x, block_z, volume.min_y, states);
-                }
-            }
-        }
-    }
-
-    /// Sets the blocks of a column block by block, top down, with the heightmap updates of
-    /// `doFill` (for a chunk that already holds blocks).
-    #[allow(
-        clippy::unused_self,
-        reason = "Vanilla instance method, kept as a method of its type like in Java"
-    )]
-    fn write_column(
-        &self,
-        chunk: &mut ProtoChunk,
-        block_x: i32,
-        block_z: i32,
-        min_y: i32,
-        states: &[BlockState],
-    ) {
-        let (lx, lz) = (jcast::index(block_x & 15), jcast::index(block_z & 15));
-        // Below the first block a heightmap matches, its updates change nothing.
-        let (mut surface_done, mut ocean_floor_done) = (false, false);
-        for (row, &state) in states.iter().enumerate().rev() {
-            if state == BlockState::AIR {
-                continue;
-            }
-            let block_y = min_y + jcast::len(row);
-            chunk.set_block_raw(block_x, block_y, block_z, state);
-            if !(surface_done && ocean_floor_done) {
-                let flags = facts::block_flags(state.0);
-                if !ocean_floor_done {
-                    chunk.update_heightmap(WgHeightmap::OceanFloor, lx, block_y, lz, state);
-                    ocean_floor_done = WgHeightmap::OceanFloor.kind().matches(flags);
-                }
-                if !surface_done {
-                    chunk.update_heightmap(WgHeightmap::WorldSurface, lx, block_y, lz, state);
-                    surface_done = WgHeightmap::WorldSurface.kind().matches(flags);
-                }
-            }
-        }
     }
 
     /// `generateCarvingMask`: the carving mask of the carvers of the 17 × 17 chunks around

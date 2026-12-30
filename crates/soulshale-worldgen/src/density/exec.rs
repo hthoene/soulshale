@@ -26,6 +26,7 @@ use crate::noise::Noise;
 use crate::volume::DensityVolume;
 use wide::f32x4;
 
+mod by_cell;
 mod cells;
 mod upscale;
 mod volume;
@@ -121,6 +122,8 @@ pub struct SamplerContext {
     blender: Option<Arc<dyn BlendSampler>>,
     /// The interpolation corners kept between chunks, if any ([`Self::share_corners`]).
     corners: Option<Arc<CornerCache>>,
+    /// The corner grids of the volume being sampled cell by cell, if one is.
+    grids: by_cell::CellGrids,
 }
 
 /// Corner values of interpolations kept between the chunks a generator builds (#291).
@@ -139,6 +142,8 @@ pub struct CornerCache {
     columns: Mutex<CornerColumns>,
     /// The most columns kept; the oldest go first.
     capacity: usize,
+    /// Whether it keeps every column, not only those on chunk borders.
+    everywhere: bool,
 }
 
 /// The most corner columns a [`CornerCache`] keeps by default (about 1 MiB for the overworld):
@@ -184,7 +189,23 @@ impl CornerCache {
         Self {
             columns: Mutex::default(),
             capacity,
+            everywhere: false,
         }
+    }
+
+    /// The same, keeping the corners of every cell: for single columns of blocks, of which many
+    /// lie in the same few cells.
+    pub fn everywhere(capacity: usize) -> Self {
+        Self {
+            everywhere: true,
+            ..Self::new(capacity)
+        }
+    }
+
+    /// Whether it keeps the column of corners at block `x`, `z`.
+    #[inline]
+    fn keeps(&self, x: i32, z: i32) -> bool {
+        self.everywhere || on_border(x, z)
     }
 
     /// Forgets every column (they are sampled again when needed) and frees the memory.
@@ -265,6 +286,7 @@ impl SamplerContext {
             cell.reset();
         }
         self.mask_scopes.clear();
+        self.grids.end();
     }
 
     /// `acquireBuffer(volume)`: a scratch buffer of `len` values (contents unspecified).
@@ -399,6 +421,11 @@ pub trait ContextSampler: Send + Sync + std::fmt::Debug {
     fn sample_value(&self, x: i32, y: i32, z: i32) -> f32;
     /// `sampleVolume(context, outputBuffer, volume)`: fills `out` in the volume's index order.
     fn sample_volume(&self, out: &mut [f32], volume: &DensityVolume);
+    /// Whether the value is known to be `+0.0` at every block of `volume` (`false` says
+    /// nothing).
+    fn is_zero_in(&self, _volume: &DensityVolume) -> bool {
+        false
+    }
 }
 
 use soulshale_base::jmath::pow as java_pow;
@@ -547,8 +574,12 @@ enum Choice {
     Some,
 }
 
-/// The needed points of `mask` where `values` satisfies `test` (into `chosen`), and how many
-/// of the needed points that is. Written without branches, so the loops vectorise.
+/// The needed points of `mask` where `values` satisfies `test` (into `chosen`), and whether
+/// that is all, some or none of the needed points. Written without branches, so the loops vectorise.
+#[allow(
+    clippy::needless_bitwise_bool,
+    reason = "without branches, so it vectorises"
+)]
 fn refine(
     chosen: &mut Vec<bool>,
     mask: Mask<'_>,
@@ -556,15 +587,22 @@ fn refine(
     test: impl Fn(f32) -> bool,
 ) -> Choice {
     chosen.clear();
-    let needed = if let Some(mask) = mask {
+    // Whether a needed point is chosen, and whether one is not.
+    let (mut some, mut others) = (false, false);
+    if let Some(mask) = mask {
         chosen.extend(mask.iter().zip(values).map(|(&m, &x)| m & test(x)));
-        mask.iter().map(|&m| usize::from(m)).sum()
+        for (&c, &m) in chosen.iter().zip(mask) {
+            some |= c;
+            others |= m & !c;
+        }
     } else {
         chosen.extend(values.iter().map(|&x| test(x)));
-        values.len()
-    };
-    let count: usize = chosen.iter().map(|&c| usize::from(c)).sum();
-    match (count > 0, count < needed) {
+        for &c in chosen.iter() {
+            some |= c;
+            others |= !c;
+        }
+    }
+    match (some, others) {
         (false, false) => Choice::Empty,
         (false, true) => Choice::None,
         (true, false) => Choice::All,
@@ -596,8 +634,8 @@ fn complement(chosen: &mut [bool], mask: Mask<'_>) {
 /// only at the remaining points is worth building their mask. Values outside the mask count
 /// like the others: this only chooses between two ways to the same result.
 fn worth_masking(values: &[f32], skipped: impl Fn(f32) -> bool) -> bool {
-    let count: usize = values.iter().map(|&x| usize::from(skipped(x))).sum();
-    count * 8 >= values.len()
+    let count: u32 = values.iter().map(|&x| u32::from(skipped(x))).sum();
+    count as usize * 8 >= values.len()
 }
 
 /// The lerp of `LerpFunction`'s samplers with their `alpha == 0` / `alpha == 1` shortcuts.

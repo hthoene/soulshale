@@ -5,6 +5,7 @@ use std::sync::Arc;
 use soulshale_data::block::BlockState;
 
 use crate::density::SamplerContext;
+use crate::noise_columns::NoiseColumns;
 
 /// The reused buffers of one terrain job.
 #[derive(Debug)]
@@ -15,7 +16,11 @@ pub(super) struct TerrainScratch {
     pub(super) bounds: SamplerContext,
     /// The dense block buffer of the chunk being built ([`ProtoChunk::begin_dense`]).
     pub(super) dense: Vec<u16>,
-    /// The final density of the chunk volume.
+    /// The columns of the noise step, for the surface step.
+    pub(super) columns: NoiseColumns,
+    /// Fills the noise block by block even where it could go cell by cell: to check that.
+    pub(super) by_blocks: bool,
+    /// The final density of the blocks being filled.
     pub(super) density: Vec<f32>,
     /// The states of one column.
     pub(super) states: Vec<BlockState>,
@@ -43,6 +48,8 @@ impl Default for TerrainScratch {
             ctx: SamplerContext::new(true),
             bounds: SamplerContext::new(true),
             dense: Vec::new(),
+            columns: NoiseColumns::default(),
+            by_blocks: false,
             density: Vec::new(),
             states: Vec::new(),
             blender: None,
