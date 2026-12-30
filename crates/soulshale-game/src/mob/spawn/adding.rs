@@ -97,17 +97,34 @@ pub fn finalize_in_group(
         env: *env,
         extra: Vec::new(),
         ride: None,
+        near: None,
     };
     kinds::finalize_spawn(level.game_data(), mob, &mut ctx, random);
     *group = ctx.group;
-    if let Some(vehicle) = ctx.ride {
-        ctx.extra.push(ExtraMob {
-            mob: MobData::new(Kind::Chicken, 0),
-            offset: Vec3::ZERO,
-            relation: Relation::Existing(vehicle),
-        });
-    }
-    ctx.extra
+    ctx.take_extra()
+}
+
+/// `finalizeSpawn` of a single mob standing `at`, with the entities `ents` around it (they may
+/// be taken out of `level`); returns the mobs that spawn with it.
+pub fn finalize_at(
+    level: &Level,
+    ents: &Entities,
+    mob: &mut MobData,
+    at: Vec3,
+    reason: SpawnReason,
+    random: &mut LegacyRandom,
+) -> Vec<ExtraMob> {
+    let pos = BlockPos::containing(at.x, at.y, at.z);
+    let installed = INSTALLED.get();
+    let biome = installed.as_ref().and_then(|t| t.biome(level.biome(pos)));
+    let mut ctx = SpawnContext {
+        climate: biome.map_or(FarmClimate::Temperate, |b| b.climate),
+        biome,
+        near: Some((ents, at)),
+        ..SpawnContext::at(level, pos, reason)
+    };
+    kinds::finalize_spawn(level.game_data(), mob, &mut ctx, random);
+    ctx.take_extra()
 }
 
 /// Adds a finished mob and the mobs spawned with it (`addFreshEntityWithPassengers`) for
@@ -212,10 +229,23 @@ pub(crate) fn extra_rotation(mob: &MobData, y_rot: f32, generated: bool) -> (Rot
     (rot, body)
 }
 
-/// `startRiding` of mobs that spawn together.
+/// `startRiding` of mobs that spawn together, if no plugin removed one of them.
 pub(crate) fn mount_spawned(ents: &mut Entities, passenger: EntityId, vehicle: EntityId) {
+    if !ents.store.contains(passenger) || !ents.store.contains(vehicle) {
+        return;
+    }
     ents.add_passenger(passenger, vehicle, false);
     crate::riding::look_along_horse(ents, passenger, vehicle);
+}
+
+/// `Zombie.finalizeSpawn` on a free chicken: `chicken.setChickenJockey(true)`, then riding it.
+pub(crate) fn mount_existing(ents: &mut Entities, id: EntityId, vehicle: EntityId) {
+    if let Some(c) = ents.mob_mut(vehicle)
+        && c.kind == Kind::Chicken
+    {
+        super::super::fam::classic::chicken_mut(c).jockey = true;
+    }
+    mount_spawned(ents, id, vehicle);
 }
 
 /// Adds the mobs spawned with the mob `id` (its riders, vehicles and companions).
@@ -232,13 +262,7 @@ pub(crate) fn add_extra(
     let mut spawned = Vec::with_capacity(extra.len());
     for e in extra {
         if let Relation::Existing(vehicle) = e.relation {
-            // `Zombie.finalizeSpawn`: `chicken.setChickenJockey(true)` before riding it.
-            if let Some(c) = level.entities.mob_mut(vehicle)
-                && c.kind == Kind::Chicken
-            {
-                super::super::fam::classic::chicken_mut(c).jockey = true;
-            }
-            mount_spawned(&mut level.entities, id, vehicle);
+            mount_existing(&mut level.entities, id, vehicle);
             spawned.push(vehicle);
             continue;
         }

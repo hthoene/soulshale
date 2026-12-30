@@ -295,7 +295,7 @@ pub fn spawn_extras(
     reason: super::SpawnReason,
 ) {
     use super::Relation;
-    use crate::mob::spawn::{extra_rotation, mount_spawned};
+    use crate::mob::spawn::{extra_rotation, mount_existing, mount_spawned};
     if extra.is_empty() {
         return;
     }
@@ -306,7 +306,7 @@ pub fn spawn_extras(
     let mut spawned = Vec::with_capacity(extra.len());
     for e in extra {
         if let Relation::Existing(vehicle) = e.relation {
-            mount_spawned(ents, id, vehicle);
+            mount_existing(ents, id, vehicle);
             spawned.push(vehicle);
             continue;
         }

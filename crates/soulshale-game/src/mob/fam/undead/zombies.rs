@@ -21,10 +21,10 @@ use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob::animal::Interaction;
 use crate::mob::common::{self, CommonGoal, MoveToBlock};
 use crate::mob::equipment::{self, PickupRules};
-use crate::mob::fam::{Hurt, Interact, SpawnContext, SpawnReason};
+use crate::mob::fam::{Hurt, Interact, SpawnReason};
 use crate::mob::goals::{self, MeleeKind};
 use crate::mob::nav::{self, MoveKind, NavKind};
-use crate::mob::{Environment, Kind, MobData, Tick, kinds, randompos};
+use crate::mob::{Environment, Kind, MobData, Tick, randompos};
 use crate::rules::{Difficulty, Rule};
 use crate::state::{Entities, Level};
 
@@ -879,8 +879,9 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         if crate::mob::goals::valid_for_others(h.ents, target) {
             crate::mob::goals::assign_target(&mut new, false, Some(target));
         }
-        let mut ctx = SpawnContext::at(h.level, spawn, SpawnReason::Reinforcement);
-        kinds::finalize_spawn(h.level.game_data(), &mut new, &mut ctx, h.env.random);
+        let reason = SpawnReason::Reinforcement;
+        let extra =
+            crate::mob::spawn::finalize_at(h.level, h.ents, &mut new, at, reason, h.env.random);
         let z = zs_mut(&mut new);
         z.callee_charge = true;
         z.refresh_reinforcement();
@@ -905,14 +906,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         if !h.spawned(id, crate::hooks::codes::spawn_reason::REINFORCEMENT, parent) {
             return;
         }
-        super::spawn_extras(
-            h.ents,
-            h.level,
-            id,
-            at,
-            ctx.extra,
-            SpawnReason::Reinforcement,
-        );
+        super::spawn_extras(h.ents, h.level, id, at, extra, SpawnReason::Reinforcement);
         if let Some(m) = h.ents.mob_mut(h.target) {
             let z = zs_mut(m);
             z.caller_charge = true;

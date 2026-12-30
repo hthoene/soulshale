@@ -865,7 +865,8 @@ fn spawn_animals(
                             level,
                             mob,
                             at,
-                            (y_rot, natural_look(seed)),
+                            // Saved with the chunk: `Entity.load` turns head and body to the yaw.
+                            (y_rot, (y_rot, y_rot)),
                             extra,
                             SpawnReason::ChunkGeneration,
                         );

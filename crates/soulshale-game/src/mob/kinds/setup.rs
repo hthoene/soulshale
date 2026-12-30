@@ -393,33 +393,31 @@ fn spider_finalize(
 )]
 pub fn zombie_chicken_jockey(
     data: Option<&soulshale_gamedata::GameData>,
+    m: &MobData,
     ctx: &mut fam::SpawnContext<'_>,
     random: &mut crate::mob::fam::SpawnRandom,
 ) {
     if random.next_float() < 0.05 {
-        let p = ctx.pos;
-        let center = Vec3::new(f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5);
-        let area = soulshale_base::Aabb::new(
-            center.x - 0.3 - 5.0,
-            center.y - 3.0,
-            center.z - 0.3 - 5.0,
-            center.x + 0.3 + 5.0,
-            center.y + 1.95 + 3.0,
-            center.z + 0.3 + 5.0,
-        );
-        if let Some(level) = ctx.level {
-            let ents = &level.entities;
+        // `getEntitiesOfClass(Chicken.class, getBoundingBox().inflate(5, 3, 5),
+        // ENTITY_NOT_BEING_RIDDEN)`.
+        if let Some((ents, at)) = ctx.surroundings() {
+            let area = super::mob_dimensions(m)
+                .bounding_box(at)
+                .inflate(5.0, 3.0, 5.0);
             let mut found = None;
             ents.store.for_each_in(&area, false, |id| {
                 if found.is_none()
-                    && ents.mob(id).is_some_and(|c| c.kind == Kind::Chicken)
+                    && ents
+                        .mob(id)
+                        .is_some_and(|c| c.kind == Kind::Chicken && c.is_alive())
                     && ents.passengers_of(id).is_empty()
+                    && ents.vehicle_of(id).is_none()
                 {
                     found = Some(id);
                 }
             });
-            if let Some(chicken) = found {
-                ctx.ride = Some(chicken);
+            if found.is_some() {
+                ctx.ride = found;
             }
         }
     } else if random.next_float() < 0.05 {

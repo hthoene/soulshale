@@ -73,7 +73,7 @@ fn zombie_finalize_with(
     if let Some(baby) = baby {
         if baby {
             super::super::set_baby(m, true);
-            kinds::zombie_chicken_jockey(game_data, ctx, random);
+            kinds::zombie_chicken_jockey(game_data, m, ctx, random);
         }
         let doors = random.next_float() < special * 0.1;
         set_can_break_doors(m, doors);

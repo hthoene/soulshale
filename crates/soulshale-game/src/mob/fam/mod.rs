@@ -131,6 +131,9 @@ pub struct SpawnContext<'a> {
     pub extra: Vec<ExtraMob>,
     /// An existing entity the new mob rides (a free chicken for a baby zombie).
     pub ride: Option<EntityId>,
+    /// The entities around and where the mob stands: set while the entities are taken out of
+    /// `level` or when the mob is not at the bottom centre of `pos`.
+    pub near: Option<(&'a crate::state::Entities, Vec3)>,
 }
 
 impl<'a> SpawnContext<'a> {
@@ -155,6 +158,7 @@ impl<'a> SpawnContext<'a> {
             env: Environment::default(),
             extra: Vec::new(),
             ride: None,
+            near: None,
         }
     }
 
@@ -163,6 +167,7 @@ impl<'a> SpawnContext<'a> {
     pub fn at(level: &'a Level, pos: BlockPos, reason: SpawnReason) -> SpawnContext<'a> {
         let instance = crate::level::difficulty::at(level, pos);
         SpawnContext {
+            seeds: level.seeds.clone(),
             difficulty: instance.base,
             special_multiplier: instance.special_multiplier(),
             effective_difficulty: instance.effective,
@@ -170,6 +175,28 @@ impl<'a> SpawnContext<'a> {
             level: Some(level),
             ..SpawnContext::simple(instance.base, reason)
         }
+    }
+
+    /// The entities around and where the mob stands.
+    pub fn surroundings(&self) -> Option<(&'a crate::state::Entities, Vec3)> {
+        self.near.or_else(|| {
+            let p = self.pos;
+            let at = Vec3::new(f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5);
+            self.level.map(|l| (&*l.entities, at))
+        })
+    }
+
+    /// The mobs that spawn with the finished mob, the existing one it rides among them.
+    pub fn take_extra(&mut self) -> Vec<ExtraMob> {
+        let mut extra = std::mem::take(&mut self.extra);
+        if let Some(vehicle) = self.ride.take() {
+            extra.push(ExtraMob {
+                mob: MobData::new(Kind::Chicken, 0),
+                offset: Vec3::ZERO,
+                relation: Relation::Existing(vehicle),
+            });
+        }
+        extra
     }
 
     /// The dimension the mob spawns in, where it is known.

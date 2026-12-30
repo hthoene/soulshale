@@ -534,6 +534,25 @@ fn generation_animals_are_there_in_the_load_event() {
     assert_eq!(seen, later);
 }
 
+/// The animals of a freshly generated chunk look along their yaw with head and body, as Vanilla
+/// loads them with the chunk.
+#[test]
+fn generation_animals_look_along_their_yaw() {
+    let mut level = generating_level();
+    level.chunks.add_ticket(ChunkPos::new(20, 0), 31);
+    for _ in 0..4 {
+        level.tick_chunk_runtime();
+        spawn_generation_animals(&mut level);
+    }
+    let mut turned = 0;
+    for (id, m) in level.entities.all_mobs() {
+        let rot = level.entities.store.get(id).expect("the animal").rot();
+        assert_eq!((rot.y_head_rot, m.y_body_rot), (rot.y_rot, rot.y_rot));
+        turned += usize::from(rot.y_rot != 0.0);
+    }
+    assert!(turned > 0);
+}
+
 /// A chunk whose animals left it before a save would be made again with new ones: they are its
 /// first change, whether they join before a plugin asks or after.
 #[test]

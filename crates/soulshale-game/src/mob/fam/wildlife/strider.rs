@@ -168,7 +168,9 @@ pub(super) fn before_tick(t: &mut Tick<'_, '_>) {
     }
     let pos = t.block_pos();
     let inside = t.level.block(pos);
-    let on = t.level.block(BlockPos::new(pos.x, pos.y - 1, pos.z));
+    // `getBlockStateOnLegacy`.
+    let on = crate::mob::living::on_pos(t, f64::from(0.2_f32));
+    let on = t.level.block(on);
     let tags = block_tags();
     let warm = tags.strider_warm_blocks.contains(inside)
         || tags.strider_warm_blocks.contains(on)
@@ -279,13 +281,14 @@ fn broadcast_equipment(ix: &mut Interact<'_, '_>) {
     });
 }
 
-/// `StriderGoToLavaGoal.isValidTarget`: lava with room to stand above.
+/// `StriderGoToLavaGoal.isValidTarget`: lava a mob can walk above.
 fn lava_target(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
     t.level.block(pos).block() == soulshale_data::block::ids::LAVA
-        && t.level
-            .block(BlockPos::new(pos.x, pos.y + 1, pos.z))
-            .collision_shape()
-            .is_empty()
+        && crate::mob::path::is_pathfindable_land(t.level.block(BlockPos::new(
+            pos.x,
+            pos.y + 1,
+            pos.z,
+        )))
 }
 
 pub(super) fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
