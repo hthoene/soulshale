@@ -23,7 +23,7 @@ use soulshale_chunk::sky_sources::UNKNOWN;
 use soulshale_chunk::{Chunk, SectionBlocks};
 
 use crate::facts::LightFacts;
-use crate::highest_filled_section;
+use crate::{highest_filled_section, lowest_source};
 
 /// Cells of a section.
 const CELLS: usize = 4096;
@@ -534,16 +534,13 @@ impl<'a> Grid<'a> {
             let mut range = [u16::MAX, 0];
             let lows = self.lows[i << 8..][..256].iter_mut().zip(&sources);
             for (column, (low, &source)) in lows.enumerate() {
-                let closed = |column: usize| {
+                let source = if changed {
                     let (x, z) = ((column & 15) as u32, (column >> 4) as u32);
-                    self.facts
-                        .edge_occluded(chunk.section_blocks(0).block(x, 0, z), 0)
-                };
-                *low = if source == 0 && !(changed && closed(column)) {
-                    below
+                    lowest_source(self.facts, chunk, x, z, |_| false)
                 } else {
-                    source + self.bottom
-                } as u16;
+                    Some(source).filter(|&source| source > 0)
+                };
+                *low = source.map_or(below, |source| source + self.bottom) as u16;
                 range = [range[0].min(*low), range[1].max(*low)];
             }
             self.low_range[i] = range;

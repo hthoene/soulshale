@@ -46,6 +46,7 @@ use crate::lowest_source;
 
 mod below;
 mod dense;
+mod sources;
 
 /// Marks a level that is not recomputed: the cells around the box and cells without a chunk.
 const FIXED: u8 = 0x80;
@@ -615,16 +616,11 @@ impl<'a> Update<'a> {
     /// Compares the lowest sky source of every column of a chunk (with its `changes`) before (from the
     /// stored light) and after (from the blocks), and notes the columns whose sources move
     /// (`[x, z, old, new]`: the cells from the lower to below the higher of both switch).
-    /// All columns: a section that becomes or stops being empty moves sources of other columns.
+    /// All columns: a stored level that does not fit the blocks does not stay.
     ///
-    /// A column open down to its bottom block is open below the world as well
-    /// (`ChunkSkyLightSources.findLowestSourceY`), except where `ChunkSkyLightSources.update`
-    /// looked at it after a change: that also tests the edge between the bottom block and the
-    /// air below the world, which a block with a full bottom face closes (a bottom slab, a snow
-    /// layer). It does so when the column was not open before or a block at the bottom changed.
-    /// A changed column of a chunk loaded with its light was open before if it was open down to
-    /// its bottom block: loading takes the sources from the blocks (`ChunkSkyLightSources
-    /// .fillFrom`, no edge test below the bottom block), whatever the stored light says.
+    /// Where a block with a full bottom face lies above an empty section or the bottom of the
+    /// world, the column's history tells whether its sources go on below it
+    /// ([`sources::Before::goes_on`]).
     fn sky_columns(&mut self, pos: ChunkPos, changes: &[BlockPos], switches: &mut Vec<[i32; 4]>) {
         let Some(proto) = self.chunk(pos) else {
             return;
@@ -632,39 +628,33 @@ impl<'a> Update<'a> {
         let chunk = &proto.chunk;
         let sections = chunk.section_count();
         let light = chunk.light();
-        let views: Vec<View<'_>> = (0..sections)
-            .map(|section| view(light, Kind::Sky, section + 1))
-            .collect();
-        let below = view(light, Kind::Sky, 0);
-        let mut bottom_changed = [false; 256];
+        let before = sources::Before {
+            chunk,
+            min_y: self.min_y,
+            changes,
+            sections: (0..sections)
+                .map(|section| view(light, Kind::Sky, section + 1))
+                .collect(),
+            below: view(light, Kind::Sky, 0),
+        };
         let mut column_changed = [false; 256];
         for change in changes {
             let column = jcast::index((change.z & 15) * 16 + (change.x & 15));
             column_changed[column] = true;
-            bottom_changed[column] |= change.y == self.min_y;
         }
         let mut lowest = Box::new([0u16; 256]);
         for z in 0..16usize {
             for x in 0..16usize {
-                let mut new = jcast::len(lowest_source(self.facts, chunk, x as u32, z as u32));
-                let mut old =
-                    Self::old_source(&views, x, z, column_changed[z * 16 + x], self.height);
+                let mut through = None;
+                let new = lowest_source(self.facts, chunk, x as u32, z as u32, |edge| {
+                    before.goes_on((x, z), edge, &mut through)
+                })
+                .map_or(-16, jcast::len);
+                let changed = column_changed[z * 16 + x];
+                let mut old = Self::old_source(&before.sections, x, z, changed, self.height);
                 // Open below the world: -16.
-                if old == 0 && below.get(x, 15, z) == 15 {
+                if old == 0 && before.below.get(x, 15, z) == 15 {
                     old = -16;
-                }
-                if new == 0 {
-                    let column = z * 16 + x;
-                    // Sources taken from the blocks at load are open below the world while
-                    // the column is open down to its bottom block.
-                    let open = old == -16
-                        || (old == 0 && column_changed[column] && light.sky_sources_reset(column));
-                    let bottom = chunk.section_blocks(0).block(x as u32, 0, z as u32);
-                    let closed =
-                        self.facts.edge_occluded(bottom, 0) && (!open || bottom_changed[column]);
-                    if !closed {
-                        new = -16;
-                    }
                 }
                 lowest[z * 16 + x] = jcast::i2c(new + 16);
                 if old == new {
