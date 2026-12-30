@@ -823,9 +823,12 @@ pub fn run_function(function: &Function, sender: &CommandSource, env: &mut Env<'
     let Ok(instantiated) = function.instantiate(None, env.global, env.frame) else {
         return;
     };
-    let mut engine = new_engine(env.global, sender.world);
-    engine.queue_function(instantiated, sender.clone(), Callback::Empty);
-    engine.run(env);
+    let sender = sender.clone();
+    crate::turns::in_turn(env, move |env, waited| {
+        let mut engine = new_engine(env.global, sender.world);
+        engine.queue_function(instantiated, sender, Callback::Empty);
+        engine.run_then(env, waited, |_, _| {})
+    });
 }
 
 /// An execution with the limits of `world`'s game rules (`Commands.executeCommandInContext`): at

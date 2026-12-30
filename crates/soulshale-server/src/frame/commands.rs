@@ -48,6 +48,10 @@ impl CommandFrame for Frame {
         self.run_held(world, move |w: &mut ServerWorld| task(w))
     }
 
+    fn turns(&self) -> &soulshale_command_exec::turns::Turns {
+        self.global.held_commands.turns()
+    }
+
     fn save_all(&self, flush: bool, then: AfterSave) -> bool {
         let Some(handle) = self.handle.get() else {
             return false;

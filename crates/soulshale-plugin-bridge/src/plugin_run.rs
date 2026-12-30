@@ -331,7 +331,7 @@ fn run_as(
     };
     let changing = soulshale_command_exec::Changing::of(&line, &source, &env);
     engine.queue_command(line, source, Callback::Empty);
-    engine.run_then(&mut env, move |env, _| {
+    engine.run_then(&mut env, false, move |env, _| {
         if let Some(changing) = changing {
             changing.publish(env);
         }

@@ -5,12 +5,14 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use soulshale_command_exec::turns::Turns;
+
 use crate::world::{ServerWorld, WorldId, WorldTask};
 
 /// The waiting commands in the order they came. A save point waits for them or runs them itself
 /// ([`crate::server`]), else each runs with its [`Turn`].
 #[derive(Clone, Default)]
-pub(crate) struct HeldCommands(Arc<Mutex<Waiting>>);
+pub(crate) struct HeldCommands(Arc<Mutex<Waiting>>, Arc<Turns>);
 
 #[derive(Default)]
 struct Waiting {
@@ -36,6 +38,11 @@ impl HeldCommands {
         waiting.commands.insert(id, (world, command));
         let held = self.clone();
         Turn { held, id }
+    }
+
+    /// The executions that start once those that wait for what a held command does ended.
+    pub(crate) fn turns(&self) -> &Turns {
+        &self.1
     }
 
     /// How many commands wait.

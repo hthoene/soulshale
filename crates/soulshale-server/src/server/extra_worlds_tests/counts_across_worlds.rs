@@ -7,6 +7,16 @@ const PAYS: &str = "execute store result score took t run clear Visitor minecraf
 execute if score took t matches 1 run give Visitor minecraft:emerald 1
 execute if score took t matches 0 run give Visitor minecraft:stick 1";
 
+/// Two shops of a pack keep their price in one score.
+const SHOPS: [&str; 2] = [
+    "scoreboard players set price t 5
+execute store result score took t run clear Visitor minecraft:diamond 1
+execute if score took t matches 1 if score price t matches 5 run give Visitor minecraft:emerald 5",
+    "scoreboard players set price t 2
+execute store result score took t run clear Visitor minecraft:oak_log 1
+execute if score took t matches 1 if score price t matches 2 run give Visitor minecraft:emerald 2",
+];
+
 /// `run <line>`, its result and success as told, then what it did to the player.
 fn told(server: &mut Server, line: &str) -> (i32, i32) {
     let global = Arc::clone(&server.global);
@@ -28,7 +38,11 @@ fn told(server: &mut Server, line: &str) -> (i32, i32) {
 }
 
 fn start_counts(name: &str) -> (PathBuf, Server, soulshale_protocol::InboundSender) {
-    let files = [("data/t/function/pays.mcfunction", PAYS)];
+    let files = [
+        ("data/t/function/pays.mcfunction", PAYS),
+        ("data/t/function/five.mcfunction", SHOPS[0]),
+        ("data/t/function/two.mcfunction", SHOPS[1]),
+    ];
     let (dir, mut server, inbound) = start_across(name, true, &files);
     console(&mut server, "gamemode creative Visitor");
     console(
@@ -136,13 +150,39 @@ fn a_function_pays_for_what_it_took_in_another_world() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A repeating block takes one diamond a tick, the conditional block after it pays each.
+/// As in Vanilla, a function that starts while another one waits for its count runs after it: both
+/// are paid with their own price.
+#[test]
+fn a_function_does_not_run_between_the_lines_of_one_that_waits() {
+    let (dir, mut server, _inbound) = start_counts("counts-turns");
+    for line in [
+        "item replace entity Visitor hotbar.0 with minecraft:diamond 4",
+        r#"setblock 8 101 5 minecraft:repeating_command_block{auto:1b,Command:"function t:five"}"#,
+        r#"setblock 8 101 7 minecraft:repeating_command_block{auto:1b,Command:"function t:two"}"#,
+    ] {
+        console(&mut server, line);
+    }
+    for _ in 0..20 {
+        server.step_once();
+    }
+    settle(&mut server);
+    let paid = 4 * 5 + 5 * 2;
+    assert_eq!(
+        player(&mut server),
+        [format!("{paid} emerald"), "7 dirt".to_owned()].map(|s| format!("far player: {s}"))
+    );
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A repeating block takes one diamond a tick, the conditional block after it pays each, also the
+/// last one before a command removes the block.
 #[test]
 fn the_blocks_after_a_command_block_follow_its_count() {
     let (dir, mut server, _inbound) = start_counts("counts-chain");
     console(
         &mut server,
-        "item replace entity Visitor hotbar.0 with minecraft:diamond 7",
+        "item replace entity Visitor hotbar.0 with minecraft:diamond 64",
     );
     for line in [
         r#"setblock 10 101 5 minecraft:chain_command_block[facing=east]{auto:1b,Command:"scoreboard players add ran t 1"}"#,
@@ -156,10 +196,11 @@ fn the_blocks_after_a_command_block_follow_its_count() {
     }
     console(&mut server, "setblock 8 101 5 minecraft:air");
     settle(&mut server);
-    assert_eq!(
-        player(&mut server),
-        ["5 oak_log", "7 dirt", "7 emerald"].map(|s| format!("far player: {s}"))
-    );
+    let mut has = player(&mut server);
+    has.retain(|s| s.ends_with("diamond") || s.ends_with("emerald"));
+    let count = |s: &String| s.split(' ').rev().nth(1).unwrap().parse::<i32>().unwrap();
+    assert_eq!(has.iter().map(count).sum::<i32>(), 64, "{has:?}");
+    assert_eq!(has.len(), 2, "{has:?}");
     let board = server.global.systems.game.scoreboard();
     let ran = board.score("ran", "t").map_or(0, |s| s.value);
     drop(board);

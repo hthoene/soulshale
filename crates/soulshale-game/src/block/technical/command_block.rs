@@ -347,17 +347,25 @@ fn take_outcome(level: &mut Level, owner: Owner, outcome: CommandOutcome) {
 }
 
 /// The command `owner` ran at `game_time` ended after it waited for another world: its results,
-/// then the chain after a block, which belongs to the tick the command ran in.
-pub fn ended_later(level: &mut Level, owner: Owner, game_time: i64, outcome: CommandOutcome) {
+/// then the chain after a block that faced `facing`, also when the block is gone by now: it
+/// belongs to the tick the command ran in.
+pub fn ended_later(
+    level: &mut Level,
+    owner: Owner,
+    (game_time, facing): (i64, Direction),
+    outcome: CommandOutcome,
+) {
     take_outcome(level, owner, outcome);
-    if let Owner::Block(pos) = owner
-        && command_block(level, pos).is_some()
-    {
+    if let Owner::Block(pos) = owner {
         let state = level.block(pos);
         level.update_neighbour_for_output_signal(pos, state.block());
-        let facing = state.get(FACING).unwrap_or(Direction::North);
         execute_chain(level, pos, facing, game_time);
     }
+}
+
+/// The direction the chain of the block at `pos` goes on in.
+pub fn facing(level: &Level, pos: BlockPos) -> Direction {
+    level.block(pos).get(FACING).unwrap_or(Direction::North)
 }
 
 fn command_block(level: &Level, pos: BlockPos) -> Option<&CommandBlock> {

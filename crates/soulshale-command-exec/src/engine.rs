@@ -17,7 +17,7 @@ use soulshale_protocol::text::Component;
 use super::functions::Instantiated;
 use super::prepared::Prepared;
 use super::source::CommandSource;
-use super::{Env, SignedArguments, asked, dispatch, execute, functions, handover};
+use super::{Env, SignedArguments, asked, dispatch, execute, functions, handover, turns};
 
 /// Vanilla's `MAX_QUEUE_DEPTH`.
 const MAX_QUEUE: usize = 10_000_000;
@@ -441,24 +441,18 @@ impl Engine {
     /// `runCommandQueue`. An execution that needs answers of other worlds goes on later
     /// ([`asked`]).
     pub fn run(self, env: &mut Env<'_>) {
-        self.run_then(env, |_, _| {});
+        self.run_then(env, false, |_, _| {});
     }
 
-    /// [`Engine::run`], then `then` with whether it waited; false when it still waits.
+    /// [`Engine::run`], then `then` with whether it waited, also before it ran (`waited`); false
+    /// when it still waits.
     pub fn run_then(
-        self,
-        env: &mut Env<'_>,
-        then: impl FnOnce(&mut Env<'_>, bool) + Send + 'static,
-    ) -> bool {
-        self.go_on(env, false, then)
-    }
-
-    fn go_on(
         mut self,
         env: &mut Env<'_>,
         waited: bool,
         then: impl FnOnce(&mut Env<'_>, bool) + Send + 'static,
     ) -> bool {
+        let _running = turns::Running::enter();
         self.push_new();
         loop {
             if self.quota <= 0 {
@@ -481,8 +475,10 @@ impl Engine {
             }
             self.push_new();
             if let Some(waiting) = self.waiting.take() {
+                let turn = turns::Turn::hold(env.frame);
                 waiting.then(move |env| {
-                    self.go_on(env, true, then);
+                    self.run_then(env, true, then);
+                    drop(turn);
                 });
                 return false;
             }
@@ -1348,24 +1344,26 @@ pub(crate) fn go_on(
     source: CommandSource,
     env: &mut Env<'_>,
 ) {
-    let changing = crate::Changing::of(&line, &source, env);
-    let mut engine = functions::new_engine(env.global, env.world);
-    let frame = engine.top_frame(Callback::Empty);
-    engine.queue_next(Entry {
-        frame,
-        action: Action::Build(Build {
-            line,
-            stage,
-            original: Box::new(source.clone()),
-            sources: vec![source],
-            later: None,
-            mods,
-        }),
-    });
-    engine.run_then(env, move |env, _| {
-        if let Some(changing) = changing {
-            changing.publish(env);
-        }
+    turns::in_turn(env, move |env, waited| {
+        let changing = crate::Changing::of(&line, &source, env);
+        let mut engine = functions::new_engine(env.global, env.world);
+        let frame = engine.top_frame(Callback::Empty);
+        engine.queue_next(Entry {
+            frame,
+            action: Action::Build(Build {
+                line,
+                stage,
+                original: Box::new(source.clone()),
+                sources: vec![source],
+                later: None,
+                mods,
+            }),
+        });
+        engine.run_then(env, waited, move |env, _| {
+            if let Some(changing) = changing {
+                changing.publish(env);
+            }
+        })
     });
 }
 

@@ -134,7 +134,7 @@ pub use sign::{DYE_COLORS, Sign, SignText};
 pub use spawner::SpawnerEnv;
 pub use technical::command_block::{
     CommandOutcome, CommandRun, CommandRunner, Owner as CommandOwner,
-    ended_later as command_ended_later, install_local_offset,
+    ended_later as command_ended_later, facing as command_facing, install_local_offset,
 };
 pub use technical::placement::{Placement, PlacementDraft};
 pub use technical::sent_key;

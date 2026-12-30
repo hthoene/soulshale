@@ -57,7 +57,7 @@ fn listened(global: &Global, request: &ChatRequest) -> bool {
 /// command of another world may have changed the player and told so, while the change waits for
 /// this world's turn. No command runs beside that phase, so the server applies what waits and
 /// then saves the player with it.
-pub(super) fn leaves_in_joint_phase(global: &Global) -> bool {
+pub(crate) fn leaves_in_joint_phase(global: &Global) -> bool {
     global.plugin.plugins.wants(event::PLAYER_LEAVE)
         || global.ticking.side_by_side
         || global.held_commands.waiting()

@@ -602,6 +602,7 @@ impl Server {
         // `/soulshale profile`: the laps are taken only while a profile runs.
         let profiling = self.global.diagnostics.stats.profiler.is_active();
         self.heartbeat.phase(ServerPhase::Commands);
+        self.end_waiting_commands();
         self.global_pre_phase();
         let outboxes = self.input_and_plugin_tasks(true);
         if self.plugin_reload.is_some() {

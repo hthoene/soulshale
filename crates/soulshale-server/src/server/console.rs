@@ -159,6 +159,7 @@ impl Server {
         &mut self,
         task: impl FnOnce(&mut ServerWorld, &dyn crate::commands::LevelSource) + Send + 'static,
     ) {
+        self.end_waiting_commands();
         let global = Arc::clone(&self.global);
         let mut task = Some(task);
         let mut run = |overworld: &mut ServerWorld, others: &crate::world::idle::IdleWorlds<'_>| {

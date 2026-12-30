@@ -280,7 +280,8 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    another world, every leave waits for this phase: no command runs beside it, so the server
    first runs those that wait (`run_held_commands`) and saves the player with what they told
    they did to it. A command that counts what it changes there (`/clear`) sends the change, and
-   its execution goes on with the answer (`asked.rs` in `soulshale-command-exec`).
+   its execution goes on with the answer (`asked.rs` in `soulshale-command-exec`); the ones
+   that would start meanwhile follow it (`turns.rs`).
    Their events see every world (`EventWorlds::All`), so a handler reads
    and changes other worlds and moves the player to another world at once, as on Paper; the
    request then finishes in the world the player is in. The phase runs only while such

@@ -132,7 +132,7 @@ pub(crate) fn ask(
     if source.asked.is_some()
         || selector.world_limited
         || selector.current_entity && own.is_some()
-        || env.global.world.dimensions.worlds().all(|w| env.has(w))
+        || env.has_all()
     {
         return None;
     }
