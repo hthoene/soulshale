@@ -21,6 +21,7 @@
 pub mod api;
 pub mod areas;
 mod audio;
+pub mod beside;
 mod blocks;
 mod change;
 mod children;
@@ -273,6 +274,8 @@ pub(crate) struct Plugin {
     pub(crate) enabled: AtomicBool,
     /// Its `disable` runs or ran since it was enabled ([`Self::call_for_area`]).
     pub(crate) disabling: AtomicBool,
+    /// Its handlers that run beside the ticks now ([`beside`]).
+    pub(crate) beside: AtomicU32,
     /// Its `disable` ran to its end as the server stopped.
     pub(crate) ended: AtomicBool,
     /// Why it does not run, when the host knows; for a crashed child whose handlers still run
@@ -305,7 +308,8 @@ pub(crate) struct Plugin {
     /// What the host gate counts of its calls to other worlds.
     pub(crate) gate: api::route::Counts,
     /// It runs code on threads of its own, which may wait for a world while a handler of it
-    /// waits for them: it hosts plugins, is hosted, or asked for a [`context::thread_ctx`].
+    /// waits for them: it hosts plugins, is hosted, has chat handlers beside
+    /// the ticks, or asked for a [`context::thread_ctx`].
     pub(crate) threads: AtomicBool,
     /// The calls its commands were refused.
     pub(crate) refusals: commands::Refusals,
@@ -349,6 +353,7 @@ impl Plugin {
             serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
             disabling: AtomicBool::new(false),
+            beside: AtomicU32::new(0),
             ended: AtomicBool::new(false),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
@@ -1265,6 +1270,7 @@ impl PluginHost {
         self.inner.withhold_names(old);
         if old.enabled.load(Ordering::Acquire) {
             self.inner.begin_disable(old);
+            old.end_beside(worlds);
             old.call_disable(worlds);
         }
         old.enabled.store(false, Ordering::Release);

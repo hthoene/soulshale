@@ -158,6 +158,15 @@ pub trait CommandFrame: Send + Sync + 'static {
         log_key: &str,
     );
 
+    /// Runs `send`, which sends a chat message of the player `sender` (0: of no player). Behind
+    /// the messages of that player which still wait for plugins, as the clients refuse those of
+    /// one player out of order; at once when none waits.
+    fn send_in_turn(
+        &self,
+        sender: u128,
+        send: Box<dyn FnOnce(&soulshale_server_state::parts::Roster) + Send>,
+    );
+
     /// A world border packet to the players of `entities` who see the world's own border
     /// (not those a plugin gave a border of their own).
     fn broadcast_border(&self, entities: &Entities, packet: &Arc<SharedPacket>);

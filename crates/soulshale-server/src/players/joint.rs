@@ -44,10 +44,10 @@ pub(crate) struct JointQueue {
 }
 
 /// Whether a plugin listens to the event of a chat request.
-fn listened(global: &Global, request: &ChatRequest) -> bool {
+fn listened(global: &Global, uuid: u128, request: &ChatRequest) -> bool {
     let plugins = &global.plugin.plugins;
     match request {
-        ChatRequest::Chat { .. } => plugins.wants(event::PLAYER_CHAT),
+        ChatRequest::Chat { .. } => crate::chat::waits_for_server(global, uuid),
         ChatRequest::Command { .. } => plugins.wants(event::PLAYER_COMMAND),
         ChatRequest::Admin(AdminRequest::PluginMessage { channel, .. }) => {
             plugins.wants_channel(channel)
@@ -109,7 +109,7 @@ impl WorldPlayers {
                     .chat
                     .requests
                     .iter()
-                    .any(|r| listened(global, r))
+                    .any(|r| listened(global, uuid, r))
             });
         if !joint {
             crate::chat::handle_requests(level, global, frame, id, world, &mut self.leaving);

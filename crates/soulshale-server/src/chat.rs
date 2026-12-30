@@ -8,6 +8,8 @@ use soulshale_protocol::packets::play::clientbound::{PlayerInfoUpdate, info_acti
 use soulshale_protocol::text::Component;
 use soulshale_world::entity::EntityId;
 
+pub(crate) mod beside;
+
 use crate::commands::BookAt;
 use crate::global::Global;
 use crate::player_list::Uuid;
@@ -70,7 +72,7 @@ fn handle_request(
             chat(level, global, (id, world), uuid, signature, body)
         }
         ChatRequest::Session(data) => {
-            session(global, uuid, data);
+            (global.chats).in_turn(global, uuid, move |global| session(global, uuid, data));
             None
         }
         ChatRequest::Admin(request) => {
@@ -133,6 +135,17 @@ fn chat(
     body: MessageBody,
 ) -> Option<Component> {
     let (name, message) = unpack(level, global, id, uuid, signature, body)?;
+    if goes_beside(global, uuid) {
+        let sink = std::sync::Arc::clone(&level.entities.player(id)?.connection.sink);
+        // Counted now: behind a slow plugin a player could else pile up as much as it wants.
+        let spam = chat_spam(level, global, id, uuid);
+        let said = beside::Said {
+            name,
+            message,
+            sink,
+        };
+        return (!global.chats.say(global, uuid, said, spam)).then(spamming);
+    }
     // A message a plugin cancelled still counts towards the spam limit. The chat event's
     // handlers read the player's world like Paper's (on its owner, read-only).
     let hooks = crate::plugins::hooks_of_world(global, world);
@@ -186,8 +199,24 @@ pub(crate) fn chat_spam(
     let player = level.entities.player_mut(id)?;
     let spam = &mut player.connection.chat.chat_spam;
     spam.increment();
-    (!spam.is_under_threshold() && global.roster.access.op_level(uuid).is_none())
-        .then(|| Component::translatable("disconnect.spam", vec![]))
+    (!spam.is_under_threshold() && global.roster.access.op_level(uuid).is_none()).then(spamming)
+}
+
+fn spamming() -> Component {
+    Component::translatable("disconnect.spam", vec![])
+}
+
+/// Whether a chat message of the player goes into its chain ([`beside`]): its plugin handlers
+/// may run beside the ticks, or earlier messages of the player still wait there.
+fn goes_beside(global: &Global, uuid: u128) -> bool {
+    global.plugin.plugins.chat_runs_beside() || global.chats.has(uuid)
+}
+
+/// Whether a chat message of the player waits for the joint input phase: plugins hear it, and one
+/// of them needs the server to wait for it.
+pub(crate) fn waits_for_server(global: &Global, uuid: u128) -> bool {
+    use soulshale_abi::events::event::PLAYER_CHAT;
+    global.plugin.plugins.wants(PLAYER_CHAT) && !goes_beside(global, uuid)
 }
 
 /// What the server does with a player's chat request in the joint input phase.
@@ -226,7 +255,7 @@ pub(crate) fn next_joint_request(
             salt,
             signature,
             last_seen,
-        } if plugins.wants(event::PLAYER_CHAT) => {
+        } if waits_for_server(global, uuid) => {
             let body = MessageBody {
                 content: message,
                 timestamp,
@@ -298,28 +327,56 @@ pub(crate) fn deliver(
     let plugins = &global.plugin.plugins;
     let mut decision = TextDecision::default();
     if plugins.wants(soulshale_abi::events::event::PLAYER_CHAT) {
-        let recipients: Vec<u128> = global.roster.players.uuids().iter().map(|u| u.0).collect();
-        decision = plugins.player_chat(
-            world,
-            uuid,
-            name,
-            &message.decorated_content().plain(),
-            message
-                .signature
-                .as_ref()
-                .map_or_else(ChatSignature::default, |s| ChatSignature {
-                    bytes: s.0.as_slice(),
-                    timestamp: message.body.timestamp,
-                    salt: message.body.salt,
-                }),
-            &recipients,
-        );
+        let (text, signature) = (message.decorated_content().plain(), signature(&message));
+        decision = plugins.player_chat(world, uuid, name, &text, signature, &online(global));
     }
     if decision.cancelled {
         return false;
     }
     show(global, name, uuid, message, decision);
     true
+}
+
+/// [`deliver`] on a chat thread. The message again, and nothing happened, when one of its handlers
+/// needs the server to wait for it. `open`: whether the player did not leave meanwhile.
+fn deliver_beside(
+    global: &Global,
+    uuid: u128,
+    mut said: beside::Said,
+    open: impl FnOnce() -> bool,
+) -> Option<beside::Said> {
+    let (text, signature) = (
+        said.message.decorated_content().plain(),
+        signature(&said.message),
+    );
+    let (plugins, to) = (&global.plugin.plugins, online(global));
+    let Some(decision) = plugins.player_chat_beside(uuid, &said.name, &text, signature, &to) else {
+        return Some(said);
+    };
+    if decision.cancelled {
+        return None;
+    }
+    // The clients check a message against the session of its sender. When that is over, they
+    // would show an error in its place, so it goes as a message without a sender.
+    if !open() {
+        said.message.sender = 0;
+    }
+    show(global, &said.name, uuid, said.message, decision);
+    None
+}
+
+/// Everyone a chat message may go to.
+fn online(global: &Global) -> Vec<u128> {
+    global.roster.players.uuids().iter().map(|u| u.0).collect()
+}
+
+fn signature(message: &ChatMessage) -> ChatSignature<'_> {
+    let signature = message.signature.as_ref();
+    signature.map_or_else(ChatSignature::default, |s| ChatSignature {
+        bytes: s.0.as_slice(),
+        timestamp: message.body.timestamp,
+        salt: message.body.salt,
+    })
 }
 
 /// Sends a player's message as the plugins want it (Bukkit's `AsyncPlayerChatEvent`): a new text

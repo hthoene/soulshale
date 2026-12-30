@@ -278,7 +278,8 @@
 # C callbacks with their reads of the lent record and a call through the host's own table.
 # 418: + the call of a generator's C callback for its exact spawn (`generator.rs`), as for `spawn`.
 # 419: + reading the bytes of a queued plugin value to check its texts (`write_behind/overlay.rs`).
-"crates/soulshale-plugin-host" = 419
+# 420: + a test's chat handler reads the record and its counter (`events/chat_tests.rs`).
+"crates/soulshale-plugin-host" = 420
 # 23: + reading the configuration event and its call of `ResourcePacksOut::add`.
 "crates/soulshale-plugin-host/tests/plugins/conformance" = 23
 # 3: the allocator setting jemalloc reads by symbol name and the two steps of taking over an
@@ -300,7 +301,10 @@
 # 25: + a test plugin that hosts a busy child (`server/extra_worlds_tests/busy_commands_tests.rs`):
 # the raw `hosting.add_child` and `commands.register`, and the C functions of both ends.
 # 26: + the allocator setting jemalloc reads by symbol name, in the chunk benchmark.
-"crates/soulshale-server" = 26
+# 28: + a test subscribes a chat handler while the server runs (`chat_beside_ticks_tests.rs`), which
+# the safe SDK does only as a plugin loads: the raw `events.subscribe` and its C function.
+# 29: + a chat handler of the tests schedules a task between ticks, which the safe SDK has not.
+"crates/soulshale-server" = 29
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

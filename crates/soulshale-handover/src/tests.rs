@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::{Lend, Refused, Slot, Wait, as_generator, as_part, end_leases, owner_wait, waker};
+use crate::{
+    Lend, Refused, Slot, Wait, as_generator, as_part, as_steady, end_leases, owner_wait, waker,
+};
 
 #[path = "help_tests.rs"]
 mod help_tests;
@@ -116,6 +118,105 @@ fn a_lease_serves_later_calls_without_a_new_request() {
     assert_eq!(world.len(), 100);
     // Idle timeouts may end a lease between two calls; most calls reuse it.
     assert!(lends < 50, "{lends} lends for 100 calls");
+}
+
+/// What a steady caller read is still so when it writes: it asks for the whole world at once, and
+/// neither a pause nor a request that waits ends its lease in between.
+#[test]
+#[cfg_attr(miri, ignore = "depends on times")]
+fn a_steady_caller_keeps_the_world_between_its_calls() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let done = Arc::new(AtomicBool::new(false));
+    let caller = {
+        let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
+        spawn(move || {
+            let (mut kept, mut changed) = (0, 0);
+            for _ in 0..200 {
+                as_steady(|| {
+                    let look = |w: &mut Vec<&str>, whole| (w.len(), whole);
+                    let read = slot.call(false, look).expect("lent");
+                    let start = soulshale_platform::time::now();
+                    while start.elapsed() < soulshale_platform::time::Duration::from_micros(40) {}
+                    let now = slot.call(true, look).expect("lent");
+                    // Not when the system put a thread aside meanwhile.
+                    if read.1 && start.elapsed() < crate::lend::STEADY_LEASE {
+                        kept += 1;
+                        changed += usize::from(read != now);
+                    }
+                });
+            }
+            done.store(true, Ordering::Release);
+            (kept, changed)
+        })
+    };
+    let other = {
+        let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
+        spawn(move || {
+            while !done.load(Ordering::Acquire) {
+                slot.call(false, |w, _| w.push("other")).expect("lent");
+                end_leases();
+            }
+        })
+    };
+    let mut world = Vec::new();
+    while !(caller.is_finished() && other.is_finished()) {
+        slot.serve(&mut world, false);
+        world.push("a step");
+        slot.serve(&mut world, true);
+        world.push("a step");
+    }
+    other.join().expect("other");
+    let (kept, changed) = caller.join().expect("caller");
+    assert!(
+        kept > 0 && changed == 0,
+        "{changed} of {kept} changed in between"
+    );
+}
+
+/// The one who has the world never has it whole again (it waits for the caller, unseen): the
+/// caller takes a view after a while.
+#[test]
+fn a_steady_caller_takes_a_view_when_there_is_no_more() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let caller = {
+        let slot = Arc::clone(&slot);
+        spawn(move || as_steady(|| slot.call(false, |_, whole| whole)))
+    };
+    let mut world = Vec::new();
+    while !caller.is_finished() {
+        slot.serve(&mut world, false);
+        std::thread::yield_now();
+    }
+    assert_eq!(caller.join().expect("caller"), Ok(false));
+}
+
+/// A long phase costs a steady caller only the call that met it: the next one asks for the whole
+/// world again.
+#[test]
+fn a_steady_caller_asks_for_the_whole_world_again_after_a_view() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let viewed = Arc::new(AtomicBool::new(false));
+    let caller = {
+        let (slot, viewed) = (Arc::clone(&slot), Arc::clone(&viewed));
+        spawn(move || {
+            as_steady(|| {
+                let read = slot.call(false, |_, whole| whole);
+                viewed.store(true, Ordering::Release);
+                [read, slot.call(false, |_, whole| whole)]
+            })
+        })
+    };
+    let mut world = Vec::new();
+    while !viewed.load(Ordering::Acquire) {
+        slot.serve(&mut world, false);
+        std::thread::yield_now();
+    }
+    while !caller.is_finished() {
+        slot.serve(&mut world, true);
+        slot.serve(&mut world, false);
+    }
+    let whole = caller.join().expect("caller");
+    assert_eq!(whole, [Ok(false), Ok(true)]);
 }
 
 #[test]

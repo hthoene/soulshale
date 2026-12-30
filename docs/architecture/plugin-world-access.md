@@ -545,8 +545,8 @@ flowchart TD
   for a lock the handler holds, but waits in the world's queue, or without one for the owner's
   next point with the whole world; and an entity the step has out of the level is not reported
   as not found (`Owned::may_lack`): a player answers as its last tick left it, anything else
-  waits like such a write. Events open worlds only for a plugin that hosts plugins, is hosted
-  or has used a context on a thread of its own, so handlers of other plugins cost nothing more. A callback
+  waits like such a write. Events open worlds only for a plugin that hosts plugins, is hosted,
+  has chat handlers beside the ticks, or has used a context on a thread of its own, so handlers of other plugins cost nothing more. A callback
   inside a host call or a hold (the handler of an event the host call fires) opens the world it got
   and those its thread has around it and does not use, all with the limits of an event handler's:
   that call is a step of its world. It has a gate of its own, the one around the host call stays
@@ -697,7 +697,7 @@ microseconds.
 | Event listeners, other world (also teleport) | At once | `WRONG_OWNER` (only player values readable); joint input lends all worlds | H; teleport as before (end of phase) with the target visible at once |
 | Netty threads: plugin decoders, packet listeners (ProtocolLib, PacketEvents), Emotecraft `getTrackedBy` | Racy live reads and writes, `AsyncCatcher` refusals | Status 7 (no context) | H from the network thread; R as Paper |
 | Bukkit plugin messages | Main thread | Joint input (all worlds) or own read view | All worlds: as before. Own view: W plus H |
-| Async events (`AsyncChatEvent`, `AsyncPlayerChatEvent`, `AsyncPlayerPreLoginEvent`, tab complete) | Async thread, racy, `AsyncCatcher` refusals | Chat: joint input or own read view. Pre-login: login thread without a world | H (W on the own view); R as Paper |
+| Async events (`AsyncChatEvent`, `AsyncPlayerChatEvent`, `AsyncPlayerPreLoginEvent`, tab complete) | Async thread, racy, `AsyncCatcher` refusals | Chat: joint input or own read view; a chat thread without a world when every handler has `BESIDE_TICKS`. Pre-login: login thread without a world | H (W on the own view); R as Paper |
 | Scheduler `runTask`, `runTaskTimer`, entity and region tasks | Main thread, everything | Exclusive between ticks (all worlds) or the world's owner | Unchanged (already exact); a cross-world call from a world task uses H |
 | `runTaskAsynchronously`, plugin threads and executors | Racy, `AsyncCatcher` refusals | `onWorldAndWait` for ~30 calls (up to 1 tick each), other calls refused | H for every call, R as Paper |
 | Console, RCON, control socket | Main thread | Global phases; worlds not lent | H. The worlds are between ticks, so they are lent at once |
@@ -724,7 +724,7 @@ microseconds.
 | The dragon fight's exit portal | PortalCreate | W after the fight's step |
 | Beds (18) | PlayerBedEnter | W after the player step |
 | Portals, orbs, save (19) | EntityPortal, PlayerTeleport, WorldSave | W; a change of world's own events (PortalCreate, the portal PlayerTeleport, PlayerChangedWorld) fire in its hand-over step with the other world of the pair held (H), while the player is still in its world (`travel.md`). No player is ever between worlds: the bridge's `between_worlds` is always false |
-| Joint input, joins, chat, commands, plugin messages (20, 21, 22) | PlayerJoin, AsyncChatEvent, PlayerCommandPreprocess | L (all worlds) as before; own-view fallback W plus H |
+| Joint input, joins, chat, commands, plugin messages (20, 21, 22) | PlayerJoin, AsyncChatEvent, PlayerCommandPreprocess | L (all worlds) as before; own-view fallback W plus H; chat beside the ticks H |
 | Detached and global events (17, 23) | WorldLoad, WeatherChange, ServerListPing, AsyncPlayerPreLogin | H (between ticks: immediate) |
 | Tracking (PlayerTrackEntityEvent, untrack) | #1832 | W after the tracking step, others H |
 | Network-thread plugin code (no event) | Emotecraft decoder, packet listeners | H |

@@ -154,6 +154,7 @@ impl LentWorlds<'_> {
         worlds: usize,
     ) {
         self.lend();
+        self.chats_for_server();
         for (index, outbox) in outboxes.iter_mut().enumerate().take(worlds) {
             self.input_part(index, outbox, ServerWorld::shared_input_ahead);
             self.run_joint(index);

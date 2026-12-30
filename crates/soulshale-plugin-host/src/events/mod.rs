@@ -105,14 +105,26 @@ pub enum EventWorlds<'a> {
         /// The index of the player's world.
         world: u32,
     },
+    /// None: the handlers run on a chat thread beside the ticks
+    /// ([`PluginHost::player_chat_beside`]).
+    Beside,
 }
 
-impl EventWorlds<'_> {
+impl<'a> EventWorlds<'a> {
+    fn into_scope(self) -> bus::Scope<'a> {
+        match self {
+            EventWorlds::Own(world) => bus::Scope::Local(world),
+            EventWorlds::All { worlds, .. } => bus::Scope::Global(worlds),
+            EventWorlds::Beside => bus::Scope::Beside,
+        }
+    }
+
     /// The index of the player's world, when known.
     fn index(&self) -> Option<u32> {
         match self {
             EventWorlds::Own(world) => world.as_deref().map(|w| w.handle().index),
             EventWorlds::All { world, .. } => Some(*world),
+            EventWorlds::Beside => None,
         }
     }
 }
@@ -140,11 +152,7 @@ impl Inner {
         let Some(list) = Slot::of(kind).and_then(|slot| self.events.list(slot)) else {
             return cancelled;
         };
-        let scope = match worlds {
-            EventWorlds::Own(world) => bus::Scope::Local(world),
-            EventWorlds::All { worlds, .. } => bus::Scope::Global(worlds),
-        };
-        self.fire_list(&list, kind, scope, None, cancelled, event)
+        self.fire_list(&list, kind, worlds.into_scope(), None, cancelled, event)
     }
 }
 
@@ -337,14 +345,50 @@ impl PluginHost {
         signature: ChatSignature<'_>,
         recipients: &[u128],
     ) -> TextDecision {
-        self.player_text(
-            event::PLAYER_CHAT,
-            world,
-            player,
-            (name, message),
-            signature,
-            recipients,
-        )
+        let kind = event::PLAYER_CHAT;
+        let Some(list) = self.listeners(kind) else {
+            return TextDecision::default();
+        };
+        let texts = (name, message);
+        self.player_text(kind, &list, world, player, texts, signature, recipients)
+    }
+
+    /// Whether every handler of `PLAYER_CHAT` may run beside the ticks
+    /// ([`ev::subscribe_flag::BESIDE_TICKS`]): then the server hands the messages to a chat thread
+    /// ([`Self::player_chat_beside`]). `false` when nobody listens.
+    pub fn chat_runs_beside(&self) -> bool {
+        (self.listeners(event::PLAYER_CHAT)).is_some_and(|list| list.iter().all(|s| s.beside))
+    }
+
+    /// [`Self::player_chat`] on a chat thread that holds no world. `None`, and no handler ran, when
+    /// one of them needs the server to wait for it.
+    pub fn player_chat_beside(
+        &self,
+        player: u128,
+        name: &str,
+        message: &str,
+        signature: ChatSignature<'_>,
+        recipients: &[u128],
+    ) -> Option<TextDecision> {
+        let kind = event::PLAYER_CHAT;
+        let Some(list) = self.listeners(kind) else {
+            return Some(TextDecision::default());
+        };
+        if !list.iter().all(|s| s.beside) {
+            return None;
+        }
+        let (worlds, texts) = (EventWorlds::Beside, (name, message));
+        // As on the server's thread, what a handler read is true still when it writes.
+        Some(soulshale_handover::as_steady(|| {
+            self.player_text(kind, &list, worlds, player, texts, signature, recipients)
+        }))
+    }
+
+    /// The handlers of `kind` while one of them is armed.
+    fn listeners(&self, kind: u32) -> Option<std::sync::Arc<[bus::Subscriber]>> {
+        self.wants(kind)
+            .then(|| self.inner.events.list(Slot::of(kind)?))
+            .flatten()
     }
 
     /// A player runs a command (without `/`): whether a plugin cancelled it, and the command
@@ -356,28 +400,25 @@ impl PluginHost {
         name: &str,
         command: &str,
     ) -> TextDecision {
-        self.player_text(
-            event::PLAYER_COMMAND,
-            world,
-            player,
-            (name, command),
-            ChatSignature::default(),
-            &[],
-        )
+        let kind = event::PLAYER_COMMAND;
+        let Some(list) = self.listeners(kind) else {
+            return TextDecision::default();
+        };
+        let (texts, unsigned) = ((name, command), ChatSignature::default());
+        self.player_text(kind, &list, world, player, texts, unsigned, &[])
     }
 
+    #[allow(clippy::too_many_arguments, reason = "what the event tells")]
     fn player_text(
         &self,
         kind: u32,
+        list: &[bus::Subscriber],
         world: EventWorlds<'_>,
         player: u128,
         (name, text): (&str, &str),
         signature: ChatSignature<'_>,
         recipients: &[u128],
     ) -> TextDecision {
-        if !self.wants(kind) {
-            return TextDecision::default();
-        }
         // A replaced command runs instead of the recorded one; chat is only shown.
         let slot = if kind == event::PLAYER_COMMAND {
             TextSlot::new()
@@ -391,7 +432,7 @@ impl PluginHost {
             ptr: receives.as_mut_ptr(),
             len: receives.len(),
         };
-        let renderer = chat::RendererSlot::new();
+        let renderer = chat::RendererSlot::new(matches!(world, EventWorlds::Beside));
         let renderer_out = if kind == event::PLAYER_CHAT {
             renderer.out()
         } else {
@@ -404,9 +445,12 @@ impl PluginHost {
             std::ptr::null()
         };
         let mut unlogged = false;
-        let cancelled = self.inner.fire_kind_in(
+        let beside = abi::Bool::from(matches!(world, EventWorlds::Beside));
+        let cancelled = self.inner.fire_list(
+            list,
             kind,
-            world,
+            world.into_scope(),
+            None,
             false,
             &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
                 let r = record!(
@@ -426,6 +470,7 @@ impl PluginHost {
                         salt: signature.salt,
                         unlogged: 0,
                         pieces_out,
+                        beside,
                     },
                     later | r,
                     _ | {

@@ -106,7 +106,10 @@ impl ServerWorld {
 /// phase ([`wait_for_joint_input`]).
 pub(crate) fn decide_shared_input(global: &Global) -> usize {
     let plugins = &global.plugin.plugins;
-    let classes = listened_classes(|kind| plugins.wants(kind), || plugins.wanted_kinds());
+    // Chat whose handlers run beside the ticks needs no phase.
+    let wants =
+        |kind| plugins.wants(kind) && (kind != event::PLAYER_CHAT || !plugins.chat_runs_beside());
+    let classes = listened_classes(wants, || plugins.wanted_kinds());
     global.plugin.joint_input.store(
         classes & !(input_class::CHAT | input_class::PAYLOAD),
         Ordering::Release,

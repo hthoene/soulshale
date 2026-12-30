@@ -239,6 +239,8 @@ A background task may not touch the game; it schedules a task on an owner for th
 ([Scheduler](plugins-scheduler.md)). Tasks get no plugin state: capture an `Arc` or UUIDs.
 Use `run_concurrent` for all work that waits. A `run_async` task of a `serialized` plugin keeps the
 plugin's events and commands waiting, and the world with them, until it returns.
+A chat handler that has to wait for its answer before the message goes out uses
+[`beside_ticks()`](plugins-events.md#handlers-that-wait).
 
 **Never hold a lock of your own while you call into the server.** A call may wait for another
 world's thread, and that thread may be inside your handler waiting for the same lock: both wait

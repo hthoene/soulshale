@@ -252,6 +252,18 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
         self
     }
 
+    /// Lets the handler run beside the ticks; for `PlayerChat` in a plugin with `threading =
+    /// "concurrent"`, or in a WebAssembly plugin. While every plugin that listens to chat asks for
+    /// it, the server handles a message on a chat thread: a handler that waits (a database, a web
+    /// request) holds up only its player's messages, not the worlds. It runs at the same time as
+    /// the plugin's other calls and owns no world, so the worlds may tick between two of its
+    /// calls: do not read an item and then set it, that can lose or double it; schedule such work
+    /// on the player's owner. A server with `soulshale.events` before 1.110 refuses such a handler.
+    pub fn beside_ticks(mut self) -> Self {
+        self.flags |= abi::events::subscribe_flag::BESIDE_TICKS;
+        self
+    }
+
     /// Registers the handler. An error it returns is logged under the plugin's name; a panic
     /// cancels the event if it can be cancelled.
     pub fn handle<F>(self, handler: F) -> Result<Subscription>

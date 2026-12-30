@@ -173,7 +173,9 @@ ProtocolLib reach.
   world hands itself over to the caller at its next safe point. A player of another world reads
   as that world ended its last tick (position, velocity, health, food, experience, game mode and
   similar values), with what plugins and commands (not command blocks) changed of it since. The events of player joins, leaves, chat, commands and plugin messages run
-  with every world lent, so their handlers read, change and teleport across worlds at once.
+  with every world lent, so their handlers read, change and teleport across worlds at once. Chat
+  whose handlers all have the subscribe flag `BESIDE_TICKS` runs on a thread without a world instead
+  (`chat_runs_beside`, `player_chat_beside`); a host of your own may always call `player_chat`.
 - Owners (`owner::*`):
 
   | Owner | Runs |

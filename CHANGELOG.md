@@ -171,6 +171,8 @@ version shows its section.
   let texts follow a player, switch the behaviour of a mob on again and run something after the last save.
 - **Answers of plugins in Go, .NET and Java are readable in the console.** Before, translated or coloured
   answers appeared there as raw data.
+- **Chat plugins no longer hold up the game.** When a chat plugin waits, for example for a database or a
+  web request, only the messages of that player wait. Before, every world stood still meanwhile.
 
 ## 0.1.0-beta.42
 

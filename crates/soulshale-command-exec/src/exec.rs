@@ -1065,36 +1065,37 @@ pub fn msg(
         target_name: None,
     };
     let max = global.roster.chat.max_pending_messages;
-    for target in targets {
-        let outgoing = ChatTypeBound {
-            chat_type: global.roster.chat_types.msg_outgoing,
-            name: sender.clone(),
-            target_name: Some(
-                global
-                    .roster
-                    .players
-                    .chat_name(Uuid(target.uuid))
-                    .unwrap_or_else(|| display_name(&target.name, target.uuid)),
-            ),
-        };
-        let to_sender = source.uuid().is_some_and(|u| {
-            global
-                .roster
-                .players
-                .send_chat(Uuid(u), message, &outgoing, max)
-        });
-        if !to_sender {
-            log::info!(
-                "You whisper to {}: {}",
-                target.name,
-                message.decorated_content().plain()
-            );
-        }
-        global
-            .roster
-            .players
-            .send_chat(Uuid(target.uuid), message, &incoming, max);
-    }
+    let to: Vec<(Uuid, String, ChatTypeBound)> = targets
+        .iter()
+        .map(|target| {
+            let shown = (global.roster.players.chat_name(Uuid(target.uuid)))
+                .unwrap_or_else(|| display_name(&target.name, target.uuid));
+            let outgoing = ChatTypeBound {
+                chat_type: global.roster.chat_types.msg_outgoing,
+                name: sender.clone(),
+                target_name: Some(shown),
+            };
+            (Uuid(target.uuid), target.name.clone(), outgoing)
+        })
+        .collect();
+    let (own, message) = (source.uuid(), message.clone());
+    source.frame.send_in_turn(
+        message.sender,
+        Box::new(move |roster| {
+            let players = &roster.players;
+            for (target, name, outgoing) in to {
+                let to_sender =
+                    own.is_some_and(|u| players.send_chat(Uuid(u), &message, &outgoing, max));
+                if !to_sender {
+                    log::info!(
+                        "You whisper to {name}: {}",
+                        message.decorated_content().plain()
+                    );
+                }
+                players.send_chat(target, &message, &incoming, max);
+            }
+        }),
+    );
     i32::try_from(targets.len()).unwrap_or(i32::MAX)
 }
 

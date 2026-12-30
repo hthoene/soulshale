@@ -1,7 +1,8 @@
 //! The time each plugin spends in calls from the server, measured only while the server
 //! measures (`/soulshale lag`, `/soulshale profile`): without a measurement a call pays one
 //! relaxed load. A plugin's time is its own: calls nested in it (another plugin's event handler
-//! it caused) count for the nested plugin only.
+//! it caused) count for the nested plugin only. A handler beside the ticks ([`beside`]) does not
+//! count: no tick waits for it.
 
 use soulshale_platform::time::Duration;
 use std::cell::Cell;
@@ -13,6 +14,17 @@ use crate::PluginHost;
 thread_local! {
     /// The time of the calls nested in the running timed call of this thread.
     static NESTED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// The next call of this thread is a handler beside the ticks.
+    static BESIDE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f`, one call of a handler beside the ticks, without its time. The calls it causes count:
+/// they have a world.
+pub(crate) fn beside<R>(f: impl FnOnce() -> R) -> R {
+    BESIDE.set(true);
+    let result = f();
+    BESIDE.set(false);
+    result
 }
 
 /// A plugin's measured time.
@@ -48,6 +60,9 @@ impl Timing {
 
     /// Runs `f` and adds its time without the calls nested in it.
     pub(crate) fn time<R>(&self, f: impl FnOnce() -> R) -> R {
+        if BESIDE.replace(false) {
+            return f();
+        }
         let outer = NESTED.replace(Duration::ZERO);
         let start = soulshale_platform::time::now();
         let result = f();
@@ -124,5 +139,14 @@ mod tests {
         assert!(inner_time >= Duration::from_millis(20));
         assert!(outer_time < Duration::from_millis(20), "{outer_time:?}");
         assert!(!outer.is_on());
+    }
+
+    #[test]
+    fn a_handler_beside_the_ticks_does_not_count_but_what_it_causes_does() {
+        let (chat, caused) = (Timing::default(), Timing::default());
+        chat.start();
+        caused.start();
+        beside(|| chat.time(|| caused.time(|| ())));
+        assert_eq!((chat.stop().1, caused.stop().1), (0, 1));
     }
 }

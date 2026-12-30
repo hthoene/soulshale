@@ -3,8 +3,9 @@
 #![allow(clippy::expect_used, reason = "a test: a failed step fails it")]
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use soulshale_abi::events::{PlayerTextEvent, SubscribeSpec, chat_side, event};
+use soulshale_abi::events::{PlayerTextEvent, SubscribeSpec, chat_side, event, subscribe_flag};
 use soulshale_abi::{Ctx, EventHeader, Status, Str, priority, size_of, status, text_format};
 
 use super::{ChatPieces, ChatSignature, EventWorlds, NewText, TextDecision};
@@ -129,4 +130,73 @@ fn a_plugin_adds_at_most_16_texts_of_8_kib() {
     listen(&hosted, "one", &one);
     let pieces = said(&hosted.host).pieces;
     assert_eq!((pieces.before.len(), pieces.after.len()), (16, 1));
+}
+
+/// Counts its calls, those beside the ticks as thousands.
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "the header is the start of a whole record of the kind"
+)]
+extern "C" fn beside(user: *mut c_void, _: Ctx, header: *mut EventHeader) -> Status {
+    // SAFETY: the test keeps the counter, and the host lends the whole record.
+    let (calls, e) = unsafe {
+        (
+            &*user.cast::<AtomicU32>(),
+            &*header.cast::<PlayerTextEvent>(),
+        )
+    };
+    let add = if e.beside == 0 { 1 } else { 1000 };
+    calls.fetch_add(add, Ordering::SeqCst);
+    status::OK
+}
+
+/// Chat leaves the ticks only while every handler of it says so, one of a serialized plugin only
+/// if it needs no lock.
+#[test]
+fn chat_runs_beside_the_ticks_when_every_handler_allows_it() {
+    const BESIDE: u32 = subscribe_flag::BESIDE_TICKS;
+    let hosted = Hosted::with("chat-beside", Settings::default());
+    let host = &hosted.host;
+    let calls = AtomicU32::new(0);
+    let subscribe = |plugin: &std::sync::Arc<crate::Plugin>, flags| {
+        let spec = SubscribeSpec {
+            size: size_of::<SubscribeSpec>(),
+            kind: event::PLAYER_CHAT,
+            priority: priority::NORMAL,
+            flags,
+            run: beside,
+            drop: None,
+            user: std::ptr::from_ref(&calls).cast_mut().cast(),
+        };
+        let added = hosted.call(plugin).subscribe(&spec);
+        added.map_err(|e| e.code).expect("the handler is added")
+    };
+    let said_beside = || {
+        let none = ChatSignature::default();
+        let said = host.player_chat_beside(1, "Alex", "hi", none, &[1]);
+        (said.is_some(), calls.swap(0, Ordering::SeqCst))
+    };
+    assert!(!host.chat_runs_beside(), "nobody listens");
+    let free = plugin_named(host, "free", None);
+    subscribe(&free, BESIDE);
+    assert!(host.chat_runs_beside());
+    assert!(free.threads.load(Ordering::Relaxed));
+    assert_eq!(said_beside(), (true, 1000));
+
+    let locked = plugin_named(host, "locked", Some(crate::SerialLock::default()));
+    let concurrent = subscribe(&locked, BESIDE | subscribe_flag::CONCURRENT);
+    assert_eq!(said_beside(), (true, 2000));
+    let needs_lock = subscribe(&locked, BESIDE);
+    assert!(!host.chat_runs_beside());
+    assert_eq!(said_beside(), (false, 0), "no handler ran");
+    said(host);
+    assert_eq!(calls.swap(0, Ordering::SeqCst), 3, "in the tick as before");
+    hosted.call(&locked).unsubscribe(needs_lock).ok();
+    assert_eq!(said_beside(), (true, 2000));
+    hosted.call(&locked).unsubscribe(concurrent).ok();
+
+    // Its `disable` began: no handler begins any more.
+    host.inner.begin_disable(&free);
+    assert_eq!(said_beside(), (true, 0));
+    assert_eq!(free.beside.load(Ordering::SeqCst), 0);
 }

@@ -49,6 +49,7 @@ impl Server {
         self.announce_waiting_backup();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
+        self.end_chat();
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
         // go back to their threads before they stop.
         let global = std::sync::Arc::clone(&self.global);
@@ -220,6 +221,31 @@ impl Server {
             if let ServerMsg::Global(task) | ServerMsg::Soon(task) = msg {
                 task(self);
             }
+        }
+    }
+
+    /// Before the plugins are disabled: a message goes through all of them, or none. Those that
+    /// run have a while to end. One may wait for a task of its plugin on this thread (Bukkit's
+    /// synchronous chat events), so those tasks run meanwhile.
+    fn end_chat(&mut self) {
+        use soulshale_plugin_host::beside::{WAIT, wait_until};
+        let global = Arc::clone(&self.global);
+        let (chats, plugins) = (&global.chats, &global.plugin.plugins);
+        chats.end();
+        let until = soulshale_platform::time::now() + WAIT;
+        while !chats.is_over() {
+            self.run_plugin_tasks_between_ticks();
+            let left = until.saturating_duration_since(soulshale_platform::time::now());
+            if left.is_zero() {
+                log::warn!(
+                    "A plugin still handles a chat message after {} s: the server stops without it",
+                    WAIT.as_secs()
+                );
+                return;
+            }
+            self.holding_worlds(|| {
+                wait_until(left, || chats.is_over() || plugins.between_ticks_pending());
+            });
         }
     }
 

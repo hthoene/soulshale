@@ -11,6 +11,7 @@ use soulshale_protocol::text::Component;
 
 use super::LentWorlds;
 use crate::chat::JointRequest;
+use crate::chat::beside::Link;
 use crate::players::{JointInput, Leave};
 use crate::plugins::asked_kicks::AskedKick;
 
@@ -99,6 +100,36 @@ impl LentWorlds<'_> {
         crate::players::send_player_list(&global, &frame, uuid);
         self.visit_world(index, |w| w.send_joined_chunks(uuid));
         self.on_player(uuid, |w| w.log_joined(uuid, address, resumed));
+    }
+
+    /// The chat chains with a message whose handlers need the server ([`crate::chat::beside`]):
+    /// all that waits in them, before anything new of their players.
+    pub(super) fn chats_for_server(&mut self) {
+        let global = Arc::clone(&self.global);
+        for uuid in global.chats.for_server() {
+            while let Some(link) = global.chats.next_for_server(uuid) {
+                let said = match link {
+                    Link::Chat(said) => said,
+                    Link::Send(send) => {
+                        send(&global);
+                        continue;
+                    }
+                    Link::Kick(kick) => {
+                        crate::players::kick_asking(&global, kick);
+                        continue;
+                    }
+                };
+                // A player that is in no world left.
+                let Some(index) = self.world_holding(uuid) else {
+                    continue;
+                };
+                let worlds = EventWorlds::All {
+                    worlds: self,
+                    world: u32::try_from(index).unwrap_or_default(),
+                };
+                crate::chat::deliver(&global, worlds, &said.name, uuid, said.message);
+            }
+        }
     }
 
     /// The chat requests of the player `uuid` in order, each where the player is then.

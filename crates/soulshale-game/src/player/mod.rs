@@ -40,8 +40,8 @@ pub(crate) mod world;
 pub use acting::Acting;
 pub use actor::player_actor;
 pub use chat::{
-    ChainError, ChatInbox, ChatMessage, ChatSettings, MessageBody, MessageChain, ServicesKeys,
-    is_chat_message_illegal, now_millis,
+    ChainError, ChatInbox, ChatMessage, ChatSession, ChatSettings, MessageBody, MessageChain,
+    ServicesKeys, is_chat_message_illegal, now_millis,
 };
 pub use chorus::apply_pending_teleports;
 pub use connection::RESUME_ROUNDS;

@@ -210,6 +210,7 @@ mod tests {
             unlogged: 0,
             // What lies behind a shorter record is not the host's: it must not be read.
             pieces_out: std::ptr::dangling(),
+            beside: 0,
         };
         // SAFETY: the test's own record, whose strings and lists are empty.
         let mut e = PlayerTextEvent::wrap(&mut raw, unsafe { Lent::new() });

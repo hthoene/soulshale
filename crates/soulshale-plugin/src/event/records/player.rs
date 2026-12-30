@@ -263,6 +263,13 @@ impl<'a> PlayerTextEvent<'a> {
     pub fn set_unlogged(&mut self, value: bool) {
         self.raw.unlogged = abi::Bool::from(value);
     }
+
+    ///  Since 1.110. `PLAYER_CHAT`: non-zero when the handlers run on a chat thread beside
+    ///  the ticks (`subscribe_flag::BESIDE_TICKS`),
+    ///  without a world; 0 when the server waits for them.
+    pub fn beside(&self) -> bool {
+        self.raw.beside != 0
+    }
 }
 
 ///  `PLAYERS_MOVED`: all moves of one world in one tick.

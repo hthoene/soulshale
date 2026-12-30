@@ -391,6 +391,9 @@ impl WorldPlayers {
         id: EntityId,
         how: Leave,
     ) -> Option<Leaving> {
+        if let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) {
+            global.chats.close(uuid);
+        }
         close_menu_of_leaving(level, id, matches!(how, Leave::Disconnected));
         // `ServerPlayer.disconnect`: its passengers get off, and it gets out of bed, before the
         // player is saved.

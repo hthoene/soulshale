@@ -670,6 +670,7 @@ impl PluginHost {
             plugin.set_stopped(Some(TURNED_OFF.to_owned()));
             plugin.enabled.store(false, Ordering::SeqCst);
             inner.begin_disable(&plugin);
+            plugin.end_beside(worlds);
             plugin.call_disable(worlds);
         }
         plugin.set_stopped(Some(TURNED_OFF.to_owned()));

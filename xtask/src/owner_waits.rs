@@ -35,6 +35,16 @@ const BLOCKING: [&str; 5] = [
 /// Raw blocking calls that cannot close a wait cycle: (file, code of the line, reason).
 const ALLOWED: &[(&str, &str, &str)] = &[
     (
+        "crates/soulshale-server/src/server/extra_worlds_tests/chat_beside_ticks_tests.rs",
+        "go.join()",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
+        "crates/soulshale-server/src/chat/beside.rs",
+        "Condvar",
+        "the chat threads own no world; they wait here for messages",
+    ),
+    (
         "crates/soulshale-server/src/diagnostics/java_memory.rs",
         "answered.recv_timeout(LIMIT)",
         "the thread of a memory report owns no world; it waits at most 3 s for Java",

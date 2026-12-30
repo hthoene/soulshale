@@ -73,6 +73,9 @@ soulshale-release = { workspace = true, features = ["test-support"] }
 soulshale-command-exec = { workspace = true, features = ["test-support"] }
 # The plugin of the console text test.
 soulshale-plugin.workspace = true
+# Signs the messages of a client in the chat tests.
+rsa.workspace = true
+sha1.workspace = true
 
 [lints]
 workspace = true
