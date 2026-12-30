@@ -41,6 +41,8 @@ pub(crate) use crate::physics;
 pub(crate) mod projectile;
 pub(crate) mod randompos;
 pub(crate) mod spawn;
+pub(crate) mod spawn_modifiers;
+pub(crate) mod state_modifiers;
 pub(crate) mod steps;
 pub(crate) mod structures;
 pub(crate) mod supporting;
@@ -208,6 +210,7 @@ pub use spawn::{
     due_categories, install_table, prepare_mob, spawn_generation_animals, tick as spawn_tick,
     tick_tiled,
 };
+pub use state_modifiers::SPRINTING;
 pub use structures::{StructureIndex, chunk_structures};
 pub use tame::{
     bind_player_mobs, drop_leash, knot_interact, leash_holder, new_knot, set_leashed_to,
@@ -465,7 +468,6 @@ impl MobData {
             equipment: equipment::Equipment::default(),
             can_pick_up_loot: false,
             left_handed: false,
-            spawn_bonus: 0.0,
             restrict_center: BlockPos::new(0, 0, 0),
             restrict_radius: -1,
             brain: None,

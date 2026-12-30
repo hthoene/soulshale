@@ -271,12 +271,7 @@ pub(super) fn spawn_offspring(
         return false;
     }
     // `setBaby(true)` with the zombies' and piglins' baby speed.
-    if child.kind == Kind::Piglin {
-        child.baby = true;
-        super::super::fam::brainy::piglin::apply_baby_speed(&mut child);
-    } else {
-        super::super::fam::undead::set_baby(&mut child, true);
-    }
+    super::super::fam::undead::set_baby(&mut child, true);
     if super::super::fam::undead::zombies::is_zombie(kind) {
         // `Zombie.onOffspringSpawnedFromEgg`: loot pickup from the parent's random.
         let special =
@@ -350,12 +345,8 @@ pub fn use_spawn_egg_on(
         f64::from(spawn_pos.z) + 0.5,
     );
     let yaw = soulshale_base::math::wrap_degrees_f(env.random.next_float() * 360.0);
-    let mut ctx = super::super::fam::SpawnContext::at(
-        level,
-        spawn_pos,
-        super::super::fam::SpawnReason::SpawnItemUse,
-    );
-    kinds::finalize_spawn(env.data, &mut m, &mut ctx, env.random);
+    let reason = super::super::fam::SpawnReason::SpawnItemUse;
+    let extra = super::super::spawn::finalize_at(level, ents, &mut m, p, reason, env.random);
     // `Shulker.finalizeSpawn` turns it back to yaw 0.
     let yaw = if kind == Kind::Shulker { 0.0 } else { yaw };
     if let Some(name) = stack.component(soulshale_protocol::components::ids::CUSTOM_NAME) {
@@ -375,6 +366,9 @@ pub fn use_spawn_egg_on(
     let by = ents.store.get(player).map_or(0, |e| e.uuid());
     if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, by) {
         return true;
+    }
+    if ents.store.contains(id) {
+        super::super::fam::undead::spawn_extras(ents, level, id, p, extra, reason);
     }
     play_ambient_sound(ents, env, id);
     if !infinite {
@@ -426,8 +420,8 @@ pub fn spawn_from_item(
     );
     let yaw = soulshale_base::math::wrap_degrees_f(level.random().next_float() * 360.0);
     let mut random = level.random().clone();
-    let mut ctx = super::super::fam::SpawnContext::at(level, pos, reason);
-    kinds::finalize_spawn(level_data.as_deref(), &mut m, &mut ctx, &mut random);
+    let extra =
+        super::super::spawn::finalize_at(level, &level.entities, &mut m, p, reason, &mut random);
     *level.random() = random;
     // `Shulker.finalizeSpawn` turns it back to yaw 0.
     let yaw = if kind == Kind::Shulker { 0.0 } else { yaw };
@@ -461,6 +455,9 @@ pub fn spawn_from_item(
     }
     if !level.spawned(id, reason.code(), by) {
         return None;
+    }
+    if level.entities.store.contains(id) {
+        super::super::spawn::add_extra(level, id, p, yaw, extra, reason.code());
     }
     // `mob.playAmbientSound()`: `makeSound` draws the volume and pitch before `playSound`
     // checks `isSilent`.
@@ -550,3 +547,7 @@ pub(crate) fn spawn_y_offset(
         if moved_up { -2.0 } else { -1.0 },
     )
 }
+
+#[cfg(test)]
+#[path = "spawn_egg_tests.rs"]
+mod tests;

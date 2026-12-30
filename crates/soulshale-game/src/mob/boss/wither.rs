@@ -447,7 +447,7 @@ fn test_target(t: &mut Tick<'_, '_>, target: EntityId, range: f64) -> bool {
             return false;
         }
     }
-    living::has_line_of_sight(t, target)
+    !crate::mob::attack::allied_to(t, target) && living::has_line_of_sight(t, target)
 }
 
 /// The living entities (players and mobs) in `area`, in section order.
@@ -539,7 +539,9 @@ pub fn goal_can_continue(t: &mut Tick<'_, '_>, g: &mut WitherGoal) -> bool {
             let Some(target) = t.target().or(*target_mob) else {
                 return false;
             };
-            if !can_attack(t.ents, t.env, t.id, target) {
+            if !can_attack(t.ents, t.env, t.id, target)
+                || crate::mob::attack::in_own_team(t, target)
+            {
                 return false;
             }
             let Some(o) = t.other(target) else {

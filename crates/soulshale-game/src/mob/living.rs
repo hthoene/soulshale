@@ -902,7 +902,7 @@ pub(crate) fn render_invisible(state: BlockState) -> bool {
 /// `getOnPos(offset)`: with a supporting block its column at `offset` below the feet (the
 /// supporting block itself under fences, walls and fence gates), else the block at `offset`
 /// below the position. Every path that clears `onGround` clears the supporting block too.
-fn on_pos(t: &Tick<'_, '_>, offset: f64) -> BlockPos {
+pub(crate) fn on_pos(t: &Tick<'_, '_>, offset: f64) -> BlockPos {
     let p = t.pos();
     let y = floor(p.y - offset);
     let Some(s) = t.mob_ref().supporting.filter(|_| t.on_ground()) else {

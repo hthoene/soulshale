@@ -1,0 +1,59 @@
+{
+  "description": "Natural spawning over a flat lava layer in the biome nether_wastes: striders, and a world spawn on the layers' height, as no column has a respawn position (FlatLevelSource.getSpawnHeight), which keeps mobs 24 blocks away. The level random is compared call by call.",
+  "tier": "fast",
+  "dimensions": true,
+  "level_rng": true,
+  "difficulty": "normal",
+  "time": 18001,
+  "world": {
+    "layers": [
+      [
+        "minecraft:bedrock",
+        1
+      ],
+      [
+        "minecraft:stone",
+        2
+      ],
+      [
+        "minecraft:lava",
+        1
+      ]
+    ],
+    "biome": "minecraft:nether_wastes",
+    "seed": 2,
+    "game_time": 385
+  },
+  "rules": {
+    "spawn_mobs": "true",
+    "spawn_phantoms": "false",
+    "spawn_patrols": "false"
+  },
+  "region": [
+    [
+      -40,
+      -61,
+      -40
+    ],
+    [
+      55,
+      -50,
+      55
+    ]
+  ],
+  "ticks": 30,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "client": true,
+      "game_mode": "creative",
+      "pos": [
+        8.5,
+        -58,
+        8.5
+      ],
+      "join": 2
+    }
+  ]
+}

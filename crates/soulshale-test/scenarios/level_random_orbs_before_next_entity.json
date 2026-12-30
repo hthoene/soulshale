@@ -1,0 +1,113 @@
+{
+  "description": "A zombie dies in lava in the tick in which the villager after it schedules its next bed search: its orbs draw the level random first.",
+  "tier": "fast",
+  "time": 18000,
+  "difficulty": "easy",
+  "region": [
+    [
+      0,
+      -62,
+      0
+    ],
+    [
+      15,
+      -36,
+      15
+    ]
+  ],
+  "ticks": 73,
+  "setup": [
+    {
+      "op": "set",
+      "pos": [
+        4,
+        -59,
+        12
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "place",
+      "pos": [
+        9,
+        -61,
+        12
+      ],
+      "block": "minecraft:lava"
+    }
+  ],
+  "entities": [
+    {
+      "name": "p",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        4.5,
+        -58.0,
+        12.5
+      ],
+      "rot": [
+        270.0,
+        0.0
+      ],
+      "inventory": [
+        [
+          32,
+          "minecraft:bow",
+          1
+        ],
+        [
+          25,
+          "minecraft:shield",
+          1
+        ],
+        [
+          29,
+          "minecraft:iron_chestplate",
+          1
+        ]
+      ]
+    },
+    {
+      "name": "m0",
+      "type": "minecraft:zombie",
+      "pos": [
+        8.5,
+        -60,
+        12.5
+      ],
+      "rot": [
+        180.0,
+        0.0
+      ],
+      "seed": 405258,
+      "finalize": false
+    },
+    {
+      "name": "m1",
+      "type": "minecraft:villager",
+      "pos": [
+        3.5,
+        -60,
+        12.5
+      ],
+      "rot": [
+        270.0,
+        0.0
+      ],
+      "seed": 901459,
+      "finalize": false
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "packet",
+      "entity": "p",
+      "packet": "attack",
+      "data": "00",
+      "what": "Attack { entity_id: 0 }",
+      "target": "m0"
+    }
+  ]
+}

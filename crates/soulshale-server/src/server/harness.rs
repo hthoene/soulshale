@@ -266,11 +266,20 @@ impl Server {
     /// Sets what the players of each world are told of its generator (`isFlat` of the world
     /// data, the level's `getSeaLevel`) for worlds whose chunks come from generators the
     /// world settings do not describe; the mobs' spawn rules read the same sea level.
-    pub fn set_generator_info(&mut self, flat: bool, sea_level: impl Fn(&str) -> i32) {
+    /// `flat` is the height of a flat overworld's layers: its spawn stands on them when the
+    /// search of the new world found no column (`FlatLevelSource.getSpawnHeight`).
+    pub fn set_generator_info(&mut self, flat: Option<i32>, sea_level: impl Fn(&str) -> i32) {
         if let Worlds::Sequential(worlds) = &mut self.worlds {
             for world in worlds.iter_mut().flatten() {
+                let min_y = world.level_mut().min_y();
                 let level = &mut world.players.level;
-                level.is_flat = flat;
+                level.is_flat = flat.is_some();
+                if let Some(height) = flat
+                    && level.dimension.as_str() == soulshale_data::names::dimension::OVERWORLD
+                    && level.spawn.0 == soulshale_base::Vec3::new(8.5, 64.0, 8.5)
+                {
+                    level.spawn.0.y = f64::from(min_y + height);
+                }
                 let sea = sea_level(level.dimension.as_str());
                 level.sea_level = sea;
                 let game = world.level_mut();

@@ -13,7 +13,7 @@ use soulshale_base::random::RandomSource;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::SetPassengers;
 use soulshale_protocol::types::VarIntList;
-use soulshale_world::entity::{EntityFlags, EntityId, Pose, Rotation, TickCursor};
+use soulshale_world::entity::{EntityFlags, EntityId, Pose, TickCursor};
 
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::mob::Kind;
@@ -354,30 +354,7 @@ pub fn start_riding(
         crate::mob::fam::mount::ghast::add_passenger(ents, env, vehicle, first);
     }
     ents.add_passenger(passenger, vehicle, first);
-    // `AbstractHorse.addPassenger`: the passenger looks where the horse looked at the start
-    // of its last tick (`absSnapRotationTo(getViewYRot(0), getViewXRot(0))`).
-    let horse_view = ents.mob(vehicle).and_then(|m| {
-        if crate::mob::fam::companion::is_horse(m.kind) {
-            Some(crate::mob::fam::companion::st(m).view_rot_o)
-        } else {
-            crate::mob::fam::mount::camel::camel(m).map(|c| c.view_rot_o)
-        }
-    });
-    if let Some([y, x]) = horse_view
-        && let Some(mut p) = ents.store.get_mut(passenger)
-    {
-        // `absSnapRotationTo` leaves a mob's head yaw (a player's head follows its yaw).
-        let y_head_rot = if is_player {
-            y % 360.0
-        } else {
-            p.as_ref().rot().y_head_rot
-        };
-        p.set_rot(Rotation {
-            y_rot: y % 360.0,
-            x_rot: x.clamp(-90.0, 90.0) % 360.0,
-            y_head_rot,
-        });
-    }
+    crate::mob::fam::mount::look_along_horse(ents, passenger, vehicle);
     if ghast {
         crate::mob::fam::mount::ghast::passenger_added(ents, vehicle);
     }
@@ -1010,10 +987,11 @@ fn position_riders(
     let y_rot = v.rot().y_rot;
     let v_width = v.dims().width;
     let count = list.len();
-    // `AbstractHorse.positionRider`: living passengers turn their body with the horse.
-    let horse_body_rot = ents
-        .mob(vehicle)
-        .and_then(|m| m.kind.is_abstract_horse().then_some(m.y_body_rot));
+    // `AbstractHorse.positionRider` and `Chicken.positionRider`: living passengers turn their
+    // body with the vehicle.
+    let vehicle_body_rot = ents.mob(vehicle).and_then(|m| {
+        (m.kind.is_abstract_horse() || m.kind == Kind::Chicken).then_some(m.y_body_rot)
+    });
     let boat = ents
         .boat(vehicle)
         .map(|b| (b.delta_rotation, b.kind.max_passengers()));
@@ -1031,7 +1009,7 @@ fn position_riders(
         if let Some((delta, max)) = boat {
             boat_turn_mob(data, ents, p, y_rot, delta, count == max);
         }
-        if let Some(rot) = horse_body_rot {
+        if let Some(rot) = vehicle_body_rot {
             if let Some(m) = ents.mob_mut(p) {
                 m.y_body_rot = rot;
             } else if let Some(pl) = ents.player_mut(p) {

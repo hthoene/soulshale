@@ -1,0 +1,192 @@
+{
+  "description": "Mobs leave the members of their own team alone (isAlliedTo in TargetingConditions.forCombat, TargetGoal.canContinueToUse, Sensor.isEntityAttackable): a zombie, a zoglin and a wolf in the player's team ignore the player and an iron golem of the team ignores the team's zombie, while a zombie without a team attacks the player until it joins the team.",
+  "tier": "fast",
+  "time": 18000,
+  "difficulty": "normal",
+  "level_rng": true,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      20,
+      -57,
+      20
+    ]
+  ],
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        20,
+        -57,
+        0
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        20
+      ],
+      "to": [
+        20,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        0,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        20,
+        -60,
+        0
+      ],
+      "to": [
+        20,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "ticks": 120,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "pos": [
+        10.5,
+        -60.0,
+        10.5
+      ],
+      "seed": 7
+    },
+    {
+      "name": "ally",
+      "type": "minecraft:zombie",
+      "pos": [
+        10.5,
+        -60.0,
+        3.5
+      ],
+      "seed": 11,
+      "finalize": false
+    },
+    {
+      "name": "other",
+      "type": "minecraft:zombie",
+      "pos": [
+        3.5,
+        -60.0,
+        10.5
+      ],
+      "seed": 12,
+      "finalize": false
+    },
+    {
+      "name": "zoglin",
+      "type": "minecraft:zoglin",
+      "pos": [
+        17.5,
+        -60.0,
+        10.5
+      ],
+      "seed": 13,
+      "finalize": false
+    },
+    {
+      "name": "golem",
+      "type": "minecraft:iron_golem",
+      "pos": [
+        6.5,
+        -60.0,
+        2.5
+      ],
+      "seed": 14,
+      "finalize": false
+    },
+    {
+      "name": "wolf",
+      "type": "minecraft:wolf",
+      "pos": [
+        10.5,
+        -60.0,
+        17.5
+      ],
+      "seed": 15,
+      "finalize": false
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team add steves"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team join steves steve"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team join steves @e[type=minecraft:zoglin]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team join steves @e[type=minecraft:iron_golem]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team join steves @e[type=minecraft:wolf]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "execute positioned 10.5 -60 3.5 run team join steves @e[type=minecraft:zombie,distance=..2]"
+    },
+    {
+      "tick": 20,
+      "op": "hurt",
+      "entity": "wolf",
+      "by": "steve",
+      "amount": 1
+    },
+    {
+      "tick": 60,
+      "op": "command",
+      "command": "team join steves @e[type=minecraft:zombie]"
+    }
+  ]
+}

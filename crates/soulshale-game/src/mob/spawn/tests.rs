@@ -618,6 +618,25 @@ fn generation_animals_are_there_in_the_load_event() {
     assert_eq!(seen, later);
 }
 
+/// The animals of a freshly generated chunk look along their yaw with head and body, as Vanilla
+/// loads them with the chunk.
+#[test]
+fn generation_animals_look_along_their_yaw() {
+    let mut level = generating_level();
+    level.chunks.add_ticket(ChunkPos::new(20, 0), 31);
+    for _ in 0..4 {
+        level.tick_chunk_runtime();
+        spawn_generation_animals(&mut level);
+    }
+    let mut turned = 0;
+    for (id, m) in level.entities.all_mobs() {
+        let rot = level.entities.store.get(id).expect("the animal").rot();
+        assert_eq!((rot.y_head_rot, m.y_body_rot), (rot.y_rot, rot.y_rot));
+        turned += usize::from(rot.y_rot != 0.0);
+    }
+    assert!(turned > 0);
+}
+
 /// A chunk whose animals left it before a save would be made again with new ones: they are its
 /// first change, whether they join before a plugin asks or after.
 #[test]
@@ -646,5 +665,49 @@ fn animals_of_generation_are_a_first_change() {
             }
         }
         assert!(animals > 0 && none > 0, "{animals} {none}");
+    }
+}
+
+/// `checkSpawnObstruction`: zombified piglins and iron golems need a place where no other mob
+/// stands, ravagers only one without liquid. The entities may be taken out of the level.
+#[test]
+fn piglins_and_golems_do_not_spawn_into_other_mobs() {
+    let mut level = flat_level();
+    let at = Vec3::new(8.5, -60.0, 8.5);
+    let env = Environment::default();
+    let free = |level: &Level, ents: &crate::state::Entities, kind| {
+        check_spawn_obstruction_among(level, ents, &env, &MobData::new(kind, 1), at)
+    };
+    let kinds = [Kind::ZombifiedPiglin, Kind::IronGolem, Kind::Ravager];
+    assert_eq!(kinds.map(|k| free(&level, &level.entities, k)), [true; 3]);
+    let cow = MobData::new(Kind::Cow, 2);
+    add_mob(&mut level, cow, at, 0.0, SpawnReason::Natural);
+    let expected = [false, false, true];
+    assert_eq!(kinds.map(|k| free(&level, &level.entities, k)), expected);
+    let ents = std::mem::take(&mut level.entities);
+    assert_eq!(kinds.map(|k| free(&level, &ents, k)), expected);
+}
+
+/// `SpawnPlacementTypes`: no place outside the world border on the ground, in water or in lava;
+/// types without restrictions do not ask for it.
+#[test]
+fn no_spawn_place_outside_the_world_border() {
+    let mut level = flat_level();
+    level.border.set_center(0.0, 0.0);
+    level.border.set_size(20.0);
+    let water = soulshale_data::block::ids::WATER.default_state();
+    let lava = soulshale_data::block::ids::LAVA.default_state();
+    for x in [9, 10] {
+        level.set_block_and_update(BlockPos::new(x, -60, 4), water);
+        level.set_block_and_update(BlockPos::new(x, -60, 8), lava);
+    }
+    for (kind, z, outside) in [
+        (e::ZOMBIE, 0, false),
+        (e::DROWNED, 4, false),
+        (e::STRIDER, 8, false),
+        (e::FOX, 0, true),
+    ] {
+        let ok = |x| spawn_position_ok(&level, kind, BlockPos::new(x, -60, z));
+        assert_eq!((ok(9), ok(10)), (true, outside), "{}", kind.name());
     }
 }

@@ -88,6 +88,33 @@ fn same_team(ents: &Entities, env: &Env<'_>, id: EntityId, other: EntityId) -> b
         .is_some_and(|t| team_of(ents, env, other).is_some_and(|o| o.name == t.name))
 }
 
+/// `isAlliedTo` of the ticking mob, for `TargetingConditions.forCombat`: without teams only
+/// illagers, pets and allays have allies.
+pub fn allied_to(t: &crate::mob::Tick<'_, '_>, other: EntityId) -> bool {
+    use crate::mob::Kind;
+    let has_allies = |kind: Kind| {
+        crate::mob::fam::illager::is_illager(kind)
+            || matches!(
+                kind,
+                Kind::Wolf
+                    | Kind::Cat
+                    | Kind::Parrot
+                    | Kind::Nautilus
+                    | Kind::ZombieNautilus
+                    | Kind::Allay
+            )
+    };
+    (t.cx.has_teams
+        || has_allies(t.mob_ref().kind)
+        || t.ents.mob(other).is_some_and(|m| has_allies(m.kind)))
+        && is_allied(t.ents, t.env, t.id, other)
+}
+
+/// `TargetGoal.canContinueToUse`: the target is in the ticking mob's team.
+pub fn in_own_team(t: &crate::mob::Tick<'_, '_>, other: EntityId) -> bool {
+    t.cx.has_teams && same_team(t.ents, t.env, t.id, other)
+}
+
 /// `Entity.isAlliedTo(other)`.
 pub fn is_allied(ents: &Entities, env: &Env<'_>, a: EntityId, b: EntityId) -> bool {
     a == b || considers_ally(ents, env, a, b) || considers_ally(ents, env, b, a)

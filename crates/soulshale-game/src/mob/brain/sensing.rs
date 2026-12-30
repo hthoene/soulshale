@@ -119,7 +119,8 @@ pub fn test(
             return false;
         }
     }
-    !line_of_sight || has_line_of_sight(t, target)
+    !(combat && crate::mob::attack::allied_to(t, target))
+        && (!line_of_sight || has_line_of_sight(t, target))
 }
 
 /// The range of `Sensor`'s targeting conditions (see [`crate::mob::MobContext::sensor_range`]).

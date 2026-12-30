@@ -33,18 +33,24 @@ pub fn register_goals(m: &mut MobData) {
 
 /// `Ravager.aiStep` after `super.aiStep()`.
 pub fn ai_step(t: &mut Tick<'_, '_>) {
+    use crate::effect::living;
     if !t.mob_ref().is_alive() {
         return;
     }
     let immobile = super::super::is_immobile(t.mob_ref());
     let targets = t.target().is_some();
-    let m = t.mob();
-    if immobile {
-        m.attrs.movement_speed = 0.0;
+    let speed = crate::effect::attribute::Attribute::MOVEMENT_SPEED;
+    let base = living::mob_attribute_base(t.mob_ref(), speed).unwrap_or(0.0);
+    let next = if immobile {
+        0.0
     } else {
         let max = if targets { 0.35 } else { 0.3 };
-        let base = m.attrs.movement_speed;
-        m.attrs.movement_speed = base + 0.1 * (max - base);
+        base + 0.1 * (max - base)
+    };
+    if next.to_bits() != base.to_bits() {
+        living::set_mob_attribute_base(t.mob(), speed, next);
+        let id = t.id;
+        living::sync_mob(&t.level.seeds, t.ents, t.env.out, id);
     }
     if t.mob_ref().horizontal_collision && t.env.rules.bool(Rule::MOB_GRIEFING) {
         let bb = t.aabb().inflate(0.2, 0.2, 0.2);
