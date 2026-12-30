@@ -216,9 +216,14 @@ source = "pumpkin"
 anchor = "const DIRS: [(i32, i32, i32); 6] = ["
 reason = "vanilla-data"
 [[clone]]
-path = "crates/soulshale-game/src/state/mob/brain.rs"
+path = "crates/soulshale-game/src/activity.rs"
 source = "pumpkin"
 anchor = "pub enum Activity {"
+reason = "vanilla-data"
+[[clone]]
+path = "crates/soulshale-game/src/activity.rs"
+source = "pumpkin"
+anchor = "pub const ACTIVITIES: [Activity; 26] = ["
 reason = "vanilla-data"
 [[clone]]
 path = "crates/soulshale-game/src/survival/combat.rs"
