@@ -920,8 +920,7 @@ fn new_global(
     let packs = parts.packs.map(Arc::as_ref);
     let clock = Clock::new();
     let max_players = usize::try_from(config.properties.max_players).unwrap_or(0);
-    let blocked = &config.server.commands.blocked;
-    let features = &parts.data_packs.features;
+    let (blocked, features) = (&config.server.commands.blocked, &parts.data_packs.features);
     let commands = command_tree(config, features, &parts.plugins.command_trees(), blocked);
     phases.lap("commands");
     let game = Arc::new(crate::packs::checked_game_data(packs, parts.opened_packs)?);

@@ -132,7 +132,11 @@ fn a_plugin_adds_at_most_16_texts_of_8_kib() {
     assert_eq!((pieces.before.len(), pieces.after.len()), (16, 1));
 }
 
-/// Whether its handler ran beside the ticks, by plugin.
+/// Counts its calls, those beside the ticks as thousands.
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "the header is the start of a whole record of the kind"
+)]
 extern "C" fn beside(user: *mut c_void, _: Ctx, header: *mut EventHeader) -> Status {
     // SAFETY: the test keeps the counter, and the host lends the whole record.
     let (calls, e) = unsafe {

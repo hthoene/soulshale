@@ -1038,8 +1038,8 @@ fn load_test_can_read_each_tick_before_the_next_one() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[path = "extra_worlds_tests/chat_beside_ticks.rs"]
-mod chat_beside_ticks;
+#[path = "extra_worlds_tests/chat_beside_ticks_tests.rs"]
+mod chat_beside_ticks_tests;
 #[path = "extra_worlds_tests/console.rs"]
 mod console;
 

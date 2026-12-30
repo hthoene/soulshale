@@ -64,10 +64,9 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
     Ok(())
 }
 
-fn lock_in_tick() -> soulshale_plugin::Result<()> {
+fn lock_in_tick() {
     *SHARED.lock().unwrap() += 1000;
     LOCKED.fetch_add(1, Ordering::SeqCst);
-    Ok(())
 }
 
 struct Chats;
@@ -77,8 +76,14 @@ impl ConcurrentPlugin for Chats {
         let on = load.on::<event::PlayerChat>().beside_ticks();
         on.handle(|_, ctx, e| chat(ctx, e))?;
         // One in the world's own tick, one with all worlds lent.
-        (load.on::<event::EntityPickupItem>()).handle(|_, _, _| lock_in_tick())?;
-        (load.on::<event::PlayerSwapHands>()).handle(|_, _, _| lock_in_tick())?;
+        (load.on::<event::EntityPickupItem>()).handle(|_, _, _| {
+            lock_in_tick();
+            Ok(())
+        })?;
+        (load.on::<event::PlayerSwapHands>()).handle(|_, _, _| {
+            lock_in_tick();
+            Ok(())
+        })?;
         Ok(Self)
     }
 }
@@ -656,7 +661,11 @@ fn a_chat_handler_gives_items_while_parallel_worlds_tick() {
 }
 
 /// Notes the message; without the flag, so it needs the server.
-unsafe extern "C" fn notes(
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "the header is the start of a whole record of the kind"
+)]
+extern "C" fn notes(
     _: *mut std::ffi::c_void,
     _: abi::Ctx,
     header: *mut abi::EventHeader,
