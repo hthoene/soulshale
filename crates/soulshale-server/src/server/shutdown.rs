@@ -155,6 +155,10 @@ impl Server {
         self.global.world.level.save();
         self.global.world.level.writer().flush();
         let saved = self.end_saves(unsaved.is_empty());
+        if saved {
+            let operator = &self.frame.operator;
+            operator.pregen.all_saved(operator.dir());
+        }
         // After the last player save: a store a plugin provides answers until here.
         self.player_store.close();
         self.io.shutdown();
