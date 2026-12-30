@@ -298,12 +298,13 @@ pub(super) fn exhaust_now(
 
 /// [`crate::durability::change`] of `stack`, an item of a ticking or hurt player, with
 /// Bukkit's `PlayerItemDamageEvent` (the world lent with it, [`event_world`]): the durability
-/// to lose. `stack` is a copy while a plugin listens, so the player's own data can go back.
+/// to lose. `stack` is a copy while a plugin listens, so the player's own data can go back. 0 when
+/// a handler put another stack into its slot `index`: the item wears in no slot then.
 pub(crate) fn item_damage(
     entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
     env: &mut Env<'_>,
-    stack: &crate::item::ItemStack,
+    (index, stack): (usize, &crate::item::ItemStack),
     amount: i32,
     infinite: bool,
 ) -> i32 {
@@ -321,24 +322,26 @@ pub(crate) fn item_damage(
         return n;
     }
     let uuid = entity.as_ref().uuid();
+    let outer = player.inventory.start_watch();
     let n = event_world(env, entity, player, |hooks, world| {
         crate::gameplay_events::player_item_damage(hooks, world, uuid, stack, (n, amount))
     });
+    let written = player.inventory.end_watch(index, outer);
     // It died in the event: the item lies on the ground as it was.
-    if player.survival.is_dead_or_dying() {
+    if written || player.survival.is_dead_or_dying() {
         return 0;
     }
     n
 }
 
-/// [`item_damage`] for an item of the player `player` whose data is in `ents`: 0 once the handlers
-/// of the event killed it. A site that holds a copy of the stack over this must not put it back
+/// [`item_damage`] for an item of the player `player` whose data is in `ents`: 0 also once the
+/// handlers of the event killed it. A site that holds a copy of the stack over this must not put it back
 /// into a dead player's slot.
 pub(crate) fn change_of_player(
     ents: &mut crate::state::Entities,
     env: &mut Env<'_>,
     player: soulshale_world::entity::EntityId,
-    stack: &crate::item::ItemStack,
+    (index, stack): (usize, &crate::item::ItemStack),
     amount: i32,
     infinite: bool,
 ) -> i32 {
@@ -352,13 +355,14 @@ pub(crate) fn change_of_player(
     let Some(uuid) = ents.store.get(player).map(|e| e.uuid()) else {
         return n;
     };
+    let watch = |p: &mut PlayerData| p.inventory.start_watch();
+    let outer = ents.player_mut(player).map_or(0, watch);
     let world = crate::hooks::DamageWorld::Split(env.hook_world.level, ents);
     let n = crate::gameplay_events::player_item_damage(env.hooks, world, uuid, stack, (n, amount));
-    let data = ents.player(player);
-    if data.is_none_or(|p| p.survival.is_dead_or_dying()) {
-        return 0;
-    }
-    n
+    let lost = ents
+        .player_mut(player)
+        .is_none_or(|p| p.inventory.end_watch(index, outer) || p.survival.is_dead_or_dying());
+    if lost { 0 } else { n }
 }
 
 /// Sets the damage of the item in slot `index` of a ticking or hurt player to `damage`

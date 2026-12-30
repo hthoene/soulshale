@@ -1416,7 +1416,9 @@ pub fn boost(
     if creative {
         return true;
     }
-    let n = crate::survival::player::change_of_player(ents, env, player, stack, cost, false);
+    let slot = (ents.player(player)).map_or(0, |p| p.inventory.hand_slot(hand));
+    let held = (slot, &*stack);
+    let n = crate::survival::player::change_of_player(ents, env, player, held, cost, false);
     if n == 0 {
         return true;
     }

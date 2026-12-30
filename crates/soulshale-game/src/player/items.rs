@@ -391,7 +391,7 @@ fn use_instrument(
     let change = if instrument.durability_damage > 0 {
         let held = p.inventory.get(i).clone();
         let amount = instrument.durability_damage;
-        crate::survival::player::change_of_player(ents, env, player, &held, amount, creative)
+        crate::survival::player::change_of_player(ents, env, player, (i, &held), amount, creative)
     } else {
         0
     };

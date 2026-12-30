@@ -43,12 +43,12 @@ impl LevelView<'_> {
     /// Hurts the player `uuid` at once in an event that lends the entities apart from their level,
     /// by what `hurt` makes, or kills it (`None`): what the plugin reads and writes after the call
     /// is the inventory after the death, as on Paper. The drops and packets reach the level at its
-    /// next apply point, in the order of the plugin's writes. `WRONG_OWNER`, with nothing done,
-    /// where the event does not lend the player's data, or while a write waits that changes its
-    /// inventory: the hurt waits behind it then, and what the player carries is out of reach
-    /// ([`soulshale_plugin_host::api::write_behind::Aspect::Carried`]). One to its cursor or its
-    /// open menu applies before the menu closes. A plugin that answers damage with damage ends at
-    /// [`soulshale_abi::limits::MAX_CALL_DEPTH`].
+    /// next apply point, in the order of the plugin's writes. The writes that wait and change its
+    /// inventory apply first ([`WriteBehind::apply_before_hurt`]), one to its cursor or its open
+    /// menu before the menu closes. `WRONG_OWNER`, with no hurt, where the event does not lend the
+    /// player's data or cannot make one of those writes. A plugin that answers damage with damage
+    /// ends at [`soulshale_abi::limits::MAX_CALL_DEPTH`]: its handler is not asked about the hurts
+    /// below, which happen at once all the same.
     pub(super) fn hurt_apart(
         &mut self,
         uuid: u128,
@@ -59,7 +59,12 @@ impl LevelView<'_> {
         let behind = behind.ok_or_else(Error::wrong_owner)?;
         let weak = self.stacks.frame.get().ok_or_else(Error::wrong_owner)?;
         let frame = weak.upgrade().ok_or_else(Error::wrong_owner)?;
-        if behind.moves_inventory(uuid) {
+        self.player_apart(uuid)?;
+        // As at an apply point: what the view cannot make stays in the queue.
+        let queue = self.behind.take();
+        let settled = behind.apply_before_hurt(self, uuid);
+        self.behind = queue;
+        if !settled {
             return Err(Error::wrong_owner());
         }
         let world = u16::try_from(self.id).map_err(|_| Error::wrong_owner())?;
@@ -118,7 +123,7 @@ impl LevelView<'_> {
     /// a write to the player waits or where the event does not let go of it.
     pub(super) fn load_player(&mut self, player: Uuid) -> Result<()> {
         let uuid = player.to_u128();
-        if self.behind.is_none_or(|b| b.waits_for(uuid)) || self.command.is_some() {
+        if self.behind.is_some_and(|b| b.waits_for(uuid)) || self.command.is_some() {
             return Err(Error::wrong_owner());
         }
         match self.standing(|w| w.load_data(player)) {

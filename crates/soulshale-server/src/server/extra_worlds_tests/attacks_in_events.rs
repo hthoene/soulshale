@@ -3,7 +3,7 @@
 //! stays there once, and who survives never looks empty.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use soulshale_abi::BlockPos;
 use soulshale_abi::entities::prop;
@@ -55,6 +55,12 @@ static PLAN: Mutex<Option<(u128, Handler, [Uuid; 2])>> = Mutex::new(None);
 /// Whose next damage event is cancelled.
 static SPARED: Mutex<Option<Uuid>> = Mutex::new(None);
 
+/// Whether the plugin listens to deaths: a death that waits hides nothing then.
+static ASKS_DEATHS: AtomicBool = AtomicBool::new(false);
+
+/// Whose next death is cancelled.
+static REVIVED: Mutex<Option<Uuid>> = Mutex::new(None);
+
 /// What a handler found otherwise than on Paper.
 static FOUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -92,6 +98,20 @@ impl ConcurrentPlugin for Killer {
                 effect_cause::EXPIRATION => run_plan(ctx, event.entity()),
                 _ => Ok(()),
             })?;
+        if ASKS_DEATHS.load(Ordering::Relaxed) {
+            load.on::<event::PlayerDeath>()
+                .nested()
+                .handle(|_, _, event| {
+                    let player = event.player();
+                    if (REVIVED.lock().unwrap())
+                        .take_if(|p| *p == player)
+                        .is_some()
+                    {
+                        event.cancel();
+                    }
+                    Ok(())
+                })?;
+        }
         // The menus of the dead close for this listener.
         load.on::<event::InventoryClose>()
             .handle(|_, _, _| Ok(()))?;
@@ -231,7 +251,7 @@ fn in_armour(level: &mut Level, [player, _]: [EntityId; 2]) {
 
 /// What hurts the entity whose event the handler answers, or which event of the first player's own
 /// tick it answers.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum How {
     /// The pig burns in its own tick.
     Burn,
@@ -369,7 +389,21 @@ fn nest(ctx: &Ctx<'_>, world: WorldHandle, [a, b]: [Uuid; 2]) -> soulshale_plugi
         ctx.entity(a).damage(0.01, &Damage::generic())?;
         return Ok(());
     }
+    DEPTH.store(1, Ordering::Relaxed);
     die_and_copy_all(ctx, world, a)
+}
+
+/// [`nest`], but a write and one more hit kill it there: no handler can be asked about that hit.
+fn nest_hit(ctx: &Ctx<'_>, world: WorldHandle, [a, b]: [Uuid; 2]) -> soulshale_plugin::Result<()> {
+    if DEPTH.fetch_add(1, Ordering::Relaxed) < soulshale_abi::limits::MAX_CALL_DEPTH {
+        *PLAN.lock().unwrap() = Some((a.to_u128(), nest_hit, [a, b]));
+        ctx.entity(a).damage(0.01, &Damage::generic())?;
+        return Ok(());
+    }
+    DEPTH.store(1, Ordering::Relaxed);
+    write_at_once_again(ctx, a)?;
+    ctx.entity(a).damage(1000.0, &Damage::generic())?;
+    copy_all_ways(ctx, world, a)
 }
 
 /// Holds the diamonds on the cursor.
@@ -382,6 +416,14 @@ fn on_cursor(level: &mut Level, [player, _]: [EntityId; 2]) {
 #[path = "attacks_in_events_cases.rs"]
 mod cases;
 use cases::CASES;
+#[path = "attacks_after_writes.rs"]
+mod after_writes;
+
+/// What the name of a case says of it: the players keep their inventories, the data of the first is
+/// saved before, a plugin writes the slot of the item that wears.
+const KEEPS: &str = "keeps its inventory";
+const LOADED: &str = "its data loaded";
+const WRITTEN: &str = "its slots written";
 
 fn send(inbound: &InboundSender, packet: ServerboundPlay) {
     assert!(inbound.try_send(Inbound { seq: 0, packet }));
@@ -661,7 +703,8 @@ fn use_held(sequence: i32) -> UseItem {
 fn count_tools(server: &mut Server, case: &Case) -> Option<String> {
     let tool = case.how.tool()?;
     // A trident that flies is no item, and nobody gets it when its thrower's death dropped one.
-    let flies = case.how == How::Throw && !case.dead[0];
+    let keeps = !case.dead[0] || case.name.starts_with(KEEPS);
+    let flies = case.how == How::Throw && keeps && !case.name.contains("Moved");
     let tools = count(server, tool);
     let free = on(server, WorldId(0), |w| {
         let missiles = w.entities().all_missiles();
@@ -671,6 +714,19 @@ fn count_tools(server: &mut Server, case: &Case) -> Option<String> {
     let right = (i32::from(!flies), usize::from(flies));
     ((tools, free) != right)
         .then(|| format!("{}: {tools} tools, {free} tridents to pick up", case.name))
+}
+
+/// How much the stack wore that a plugin put into the slot of the one that wears.
+fn new_stack_wore(server: &mut Server, case: &Case, player: u128) -> Option<String> {
+    if !case.name.contains(WRITTEN) || case.dead[0] {
+        return None;
+    }
+    let worn = on(server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(player).unwrap();
+        let items = &w.entities().player(id).unwrap().inventory.items;
+        items.iter().map(soulshale_game::item::damage).sum::<i32>()
+    });
+    (worn != 0).then(|| format!("{}: the new stack wore by {worn}", case.name))
 }
 
 fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
@@ -731,13 +787,13 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
         };
         [network(PIG), network(PIG + 1), network(ids[1])]
     });
-    if name.contains("its data loaded") {
+    if name.contains(LOADED) {
         let global = Arc::clone(&server.global);
         on(server, WorldId(0), |w| {
             assert!(w.save_player_data(&global, ids[0]).unwrap());
         });
     }
-    let (keeps, leaves) = (name == "keeps its inventory", name == "and leaves");
+    let (keeps, leaves) = (name.starts_with(KEEPS), name == "and leaves");
     server.run_console_command(&format!("gamerule keep_inventory {keeps}"));
     if leaves || name.contains("cursor of a chest") {
         take_up_at_chest(server, ids[0], &inbound[0]);
@@ -795,6 +851,7 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
         wrong.push(format!("{name}: {before:?} became {after:?}"));
     }
     wrong.extend(count_tools(server, case));
+    wrong.extend(new_stack_wore(server, case, ids[0]));
     if count(server, TOTEM_OF_UNDYING.0) != 0 {
         wrong.push(format!("{name}: the used totem is still there"));
     }

@@ -32,7 +32,7 @@ pub(super) fn hurt_armor(
         }
         let n = if listen {
             let stack = stack.clone();
-            item_damage(entity, player, env, &stack, amount, false)
+            item_damage(entity, player, env, (index, &stack), amount, false)
         } else {
             crate::durability::change(
                 env.data,

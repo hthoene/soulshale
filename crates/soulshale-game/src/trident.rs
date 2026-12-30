@@ -173,7 +173,7 @@ fn hurt_without_breaking(ents: &mut Entities, env: &mut Env<'_>, player: EntityI
     let Some(stack) = ents.player(player).map(|p| p.inventory.get(index).clone()) else {
         return;
     };
-    let points = wear_of(ents, env, player, &stack);
+    let points = wear_of(ents, env, player, (index, &stack));
     if let Some(p) = ents.player_mut(player)
         && let Some(s) = p.inventory.get_mut(index)
     {
@@ -181,17 +181,17 @@ fn hurt_without_breaking(ents: &mut Entities, env: &mut Env<'_>, player: EntityI
     }
 }
 
-/// How much `stack` of `player` wears by one use (Unbreaking and plugins may change it).
+/// How much the stack `held` in a slot of `player` wears by one use (Unbreaking and plugins may change it).
 pub(crate) fn wear_of(
     ents: &mut Entities,
     env: &mut Env<'_>,
     player: EntityId,
-    stack: &ItemStack,
+    held: (usize, &ItemStack),
 ) -> i32 {
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    crate::survival::player::change_of_player(ents, env, player, stack, 1, creative)
+    crate::survival::player::change_of_player(ents, env, player, held, 1, creative)
 }
 
 /// `stack` wears by `points`, never by the last one.
