@@ -158,8 +158,8 @@ use handler::Kept;
 #[cfg(all(test, not(loom)))]
 pub(crate) use lease::STEADY_LEASE;
 pub(crate) use lease::end_lends;
-use lease::{Steady, WHOLE_AT_MOST, WHOLE_FIRST, take_back};
-pub use lease::{as_steady, end_leases};
+use lease::{Keeps, Steady, take_back};
+pub use lease::{as_look, as_steady, end_leases};
 pub(crate) use open::Gate;
 pub use open::{Back, away, back, nested, open_inside, opens_worlds, withdraw};
 use open::{OpenWorld, Opened};
@@ -365,8 +365,8 @@ pub(crate) struct Request {
     job: u64,
     /// Whether the caller has worlds of its own or is the server's thread ([`as_server`]).
     owner: bool,
-    /// Whether the caller keeps the world longer between its calls ([`as_steady`]).
-    steady: bool,
+    /// How long the caller keeps the world between its calls ([`as_steady`], [`as_look`]).
+    keeps: Keeps,
     /// Whether the call needs the whole world, not a view of a step ([`Slot::call`]).
     pub(crate) whole: bool,
     /// The caller runs a call handed to it inside this wait ([`Covered`]).
@@ -573,6 +573,10 @@ struct Local {
     server: Cell<bool>,
     /// Whether this thread keeps the worlds it gets ([`as_steady`]).
     steady: Cell<Steady>,
+    /// Whether it does so for one read only ([`as_look`]).
+    looks: Cell<bool>,
+    /// Whether the last look of this thread got no whole world in time.
+    look_any: Cell<bool>,
     /// The chunk jobs this thread runs one of ([`as_job`]), 0 for none.
     job: Cell<u64>,
     /// Whether this thread runs a part of a parallel tick phase ([`as_part`]).
@@ -827,7 +831,7 @@ fn lend_to(frame: &Frame, request: &Arc<Request>) {
             let word = request.lease.load(Ordering::Acquire);
             // The turn of a steady caller starts with its first call: one that wakes up late would
             // lose the world right after what it read.
-            let over = if request.steady && word == lease_word(0, IDLE) {
+            let over = if request.is_steady() && word == lease_word(0, IDLE) {
                 false
             } else {
                 let at = now();
@@ -1172,7 +1176,9 @@ impl<L: Lend> Slot<L> {
             return Ok(own.run::<L, R>(f));
         }
         if let Some(lease) = self.lease() {
-            if (whole || Steady::whole_first()) && !lease.lent_whole.load(Ordering::Relaxed) {
+            if (whole || Steady::whole_first()) && !lease.lent_whole.load(Ordering::Relaxed)
+                || (lease.keeps < Keeps::now() && lease.between_calls())
+            {
                 lease.finish();
                 drop_lease(&lease);
             } else {
@@ -1189,6 +1195,7 @@ impl<L: Lend> Slot<L> {
         // A view, or an open world for this call alone, does for the call, but not for what a
         // steady caller does next.
         let mut patient = Steady::whole_first();
+        let [first, at_most] = Steady::patience();
         let mut asks = whole || patient;
         if !patient && let Some(took) = self.take_open(asks, None) {
             return Ok(took.run::<L, R>(f));
@@ -1249,13 +1256,13 @@ impl<L: Lend> Slot<L> {
                         Check::Done(KEPT)
                     }
                     None if !patient => Check::Sleep(crate::REPORT_AFTER),
-                    None if (kept.longer_than(WHOLE_FIRST, &self.core)
-                        || now().duration_since(asked) >= WHOLE_AT_MOST)
+                    None if (kept.longer_than(first, &self.core)
+                        || now().duration_since(asked) >= at_most)
                         && self.core.take_back(&request) =>
                     {
                         Check::Done(KEPT)
                     }
-                    None => Check::Sleep(WHOLE_FIRST),
+                    None => Check::Sleep(first),
                 },
                 // Take the offer; a withdrawn one means asking again.
                 LENT => Check::Done(request.resume().map_or(WAITING, |()| LENT)),
@@ -1309,7 +1316,7 @@ impl<L: Lend> Slot<L> {
             generator: local(|l| l.generator.get()).unwrap_or(false),
             job: local(|l| l.job.get()).unwrap_or(0),
             owner: local(Local::has_worlds).unwrap_or(false),
-            steady: local(|l| l.steady.get()).unwrap_or_default() != Steady::No,
+            keeps: Keeps::now(),
             whole,
             covered: AtomicBool::new(false),
             left: AtomicU32::new(0),

@@ -1,11 +1,13 @@
 //! The handover with real threads: safe points, leases, and the wait cycles that must not
 //! hang (A ↔ B, a chain, a lock wait, a generator join).
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
-    Lend, Refused, Slot, Wait, as_generator, as_part, as_steady, end_leases, owner_wait, waker,
+    Lend, Refused, Slot, Wait, as_generator, as_look, as_part, as_steady, end_leases, owner_wait,
+    waker,
 };
 
 #[path = "help_tests.rs"]
@@ -125,6 +127,39 @@ fn a_lease_serves_later_calls_without_a_new_request() {
 #[test]
 #[cfg_attr(miri, ignore = "depends on times")]
 fn a_steady_caller_keeps_the_world_between_its_calls() {
+    keeps_the_world(|slot, look, think| {
+        as_steady(|| {
+            let read = slot.call(false, look).expect("lent");
+            think();
+            (read, slot.call(true, look).expect("lent"))
+        })
+    });
+}
+
+/// So does a thread that looks at items, also when it has the world for another call already.
+#[test]
+#[cfg_attr(miri, ignore = "depends on times")]
+fn a_look_keeps_the_world_for_the_write_after_it() {
+    keeps_the_world(|slot, look, think| {
+        slot.call(false, look).expect("lent");
+        let read = as_look(|| slot.call(false, look)).expect("lent");
+        think();
+        let now = slot.call(true, look).expect("lent");
+        end_leases();
+        (read, now)
+    });
+}
+
+/// What a call finds: how much was done to the world, and whether it is whole.
+type Look = fn(&mut Vec<&'static str>, bool) -> Found;
+type Found = (usize, bool);
+
+/// A read, the pause it is given and a write; what both found.
+type Calls = fn(&Slot<Log>, Look, &dyn Fn()) -> (Found, Found);
+
+/// Runs `calls` again and again, while the owner ticks
+/// and another thread calls: nothing comes in between.
+fn keeps_the_world(calls: Calls) {
     let slot = Arc::new(Slot::<Log>::new("a"));
     let done = Arc::new(AtomicBool::new(false));
     let caller = {
@@ -132,18 +167,19 @@ fn a_steady_caller_keeps_the_world_between_its_calls() {
         spawn(move || {
             let (mut kept, mut changed) = (0, 0);
             for _ in 0..200 {
-                as_steady(|| {
-                    let look = |w: &mut Vec<&str>, whole| (w.len(), whole);
-                    let read = slot.call(false, look).expect("lent");
-                    let start = soulshale_platform::time::now();
-                    while start.elapsed() < soulshale_platform::time::Duration::from_micros(40) {}
-                    let now = slot.call(true, look).expect("lent");
-                    // Not when the system put a thread aside meanwhile.
-                    if read.1 && start.elapsed() < crate::lend::STEADY_LEASE {
-                        kept += 1;
-                        changed += usize::from(read != now);
-                    }
-                });
+                let start = Cell::new(soulshale_platform::time::now());
+                let think = || {
+                    start.set(soulshale_platform::time::now());
+                    while start.get().elapsed()
+                        < soulshale_platform::time::Duration::from_micros(40)
+                    {}
+                };
+                let (read, now) = calls(&slot, |w, whole| (w.len(), whole), &think);
+                // Not when the system put a thread aside meanwhile.
+                if read.1 && start.get().elapsed() < crate::lend::STEADY_LEASE {
+                    kept += 1;
+                    changed += usize::from(read != now);
+                }
             }
             done.store(true, Ordering::Release);
             (kept, changed)

@@ -475,7 +475,7 @@ fn read_on(
             }
         }
     }
-    read_elsewhere(ctx, subject, &mut f)
+    read_elsewhere(ctx, subject, inventory, &mut f)
 }
 
 /// What the view of the context's own world could not make (`e`), its world's owner can (a
@@ -495,7 +495,12 @@ fn read_whole(
 }
 
 /// [`read_on_owner`] once the context's own world did not answer.
-fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>) -> Result<()> {
+fn read_elsewhere(
+    ctx: &mut CallCtx<'_, '_>,
+    subject: &Subject,
+    inventory: bool,
+    f: &mut Call<'_>,
+) -> Result<()> {
     if ctx.world.is_none() && ctx.worlds.is_some() {
         // The context holds every world: it lends the subject's at once, so nothing is asked
         // of the peers or the last tick and no read waits to be timed.
@@ -556,7 +561,13 @@ fn read_elsewhere(ctx: &mut CallCtx<'_, '_>, subject: &Subject, f: &mut Call<'_>
         }
     }
     let since = now();
-    let result = handover(ctx, subject, false, |w, _| f(w));
+    let mut hand = || handover(ctx, subject, false, |w, _| f(w));
+    // The thread may write the items it found back changed: no tick comes in between.
+    let result = if inventory {
+        soulshale_handover::as_look(hand)
+    } else {
+        hand()
+    };
     waited(ctx, subject, since);
     or_published(ctx, subject, f, result)
 }

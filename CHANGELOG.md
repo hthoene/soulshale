@@ -116,6 +116,9 @@ version shows its section.
 - **Items are safer when a plugin hurts or kills a player.** In rare cases items could be doubled or lost
   that way. Now the player is hurt or dies at once in many more cases, as on Paper. We know of no plugin
   that was affected.
+- **Items are safer when a plugin changes inventories from its own threads or asynchronous tasks.** What such
+  a plugin reads from an inventory now stays true until it writes the change back, as long as it does so
+  right away. This holds for Java, native and WebAssembly plugins.
 - **Plugins that hurt or kill a player who moves, teleports, uses a portal, joins or leaves do so at once,**
   as on Paper. The same goes for the events of blocks, such as redstone, growing plants and signs. It
   also goes for the events of mobs, vehicles, projectiles and commands, and for most things a player does.
