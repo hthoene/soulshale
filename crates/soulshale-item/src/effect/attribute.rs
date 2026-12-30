@@ -30,6 +30,7 @@ impl Attribute {
     pub const MINING_EFFICIENCY: Attribute = Attribute(24);
     pub const SUBMERGED_MINING_SPEED: Attribute = Attribute(34);
     pub const MOVEMENT_EFFICIENCY: Attribute = Attribute(25);
+    pub const SPAWN_REINFORCEMENTS: Attribute = Attribute(32);
     pub const STEP_HEIGHT: Attribute = Attribute(33);
     pub const TEMPT_RANGE: Attribute = Attribute(36);
     pub const WATER_MOVEMENT_EFFICIENCY: Attribute = Attribute(37);

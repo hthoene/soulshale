@@ -134,10 +134,15 @@ pub fn is_restricted(t: &Tick<'_, '_>, restrict: bool, pos: BlockPos) -> bool {
     restrict && !t.mob_ref().is_within_restriction(pos)
 }
 
-/// `GoalUtils.hasMalus`.
+/// `GoalUtils.hasMalus`: with the values of the strider the mob steers
+/// (`shouldPassengersInheritMalus`).
 pub fn has_malus(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
     let kind = path_type_static(t.level, t.level.min_y(), pos.x, pos.y, pos.z);
-    malus_of(super::kinds::mob_malus(t.mob_ref()), kind) != 0.0
+    let mount = super::controlled_mob_vehicle(t.level.game_data(), t.ents, t.id)
+        .and_then(|v| t.ents.mob(v))
+        .filter(|v| v.kind == super::Kind::Strider);
+    let mob = mount.unwrap_or_else(|| t.mob_ref());
+    malus_of(super::kinds::mob_malus(mob), kind) != 0.0
 }
 
 /// `PathNavigation.isStableDestination` of the mob's navigation.

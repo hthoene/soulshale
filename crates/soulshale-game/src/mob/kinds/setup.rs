@@ -30,7 +30,7 @@ pub fn register_goals(m: &mut MobData) {
         Kind::Skeleton => register_skeleton_goals(m),
         Kind::Creeper => {
             g.add(1, Goal::Float);
-            g.add(2, Goal::Swell);
+            g.add(2, Goal::Swell { target: None });
             for kind in [Kind::Ocelot, Kind::Cat] {
                 let (filter, kinds): (super::super::common::TargetFilter, _) = match kind {
                     Kind::Ocelot => (
@@ -247,11 +247,10 @@ pub fn finalize_spawn_with(
 /// `Mob.finalizeSpawn`'s own part: the follow range bonus and left-handedness, drawn from
 /// the level's random.
 pub fn mob_spawn_part(m: &mut MobData, random: &mut crate::mob::fam::SpawnRandom) {
-    if m.spawn_bonus == 0.0 {
-        let bonus = random.triangle(0.0, 0.114_850_000_000_000_01);
-        m.attrs.follow_range *= 1.0 + bonus;
-        m.nav.update_max_visited_nodes(m.attrs.follow_range);
-        m.spawn_bonus = bonus;
+    use crate::mob::spawn_modifiers;
+    if !spawn_modifiers::has_follow_bonus(m) {
+        let bonus = random.triangle(0.0, spawn_modifiers::FOLLOW_RANGE_SPREAD);
+        spawn_modifiers::follow_bonus(m, bonus);
     }
     m.left_handed = random.next_float() < 0.05;
 }
@@ -393,33 +392,31 @@ fn spider_finalize(
 )]
 pub fn zombie_chicken_jockey(
     data: Option<&soulshale_gamedata::GameData>,
+    m: &MobData,
     ctx: &mut fam::SpawnContext<'_>,
     random: &mut crate::mob::fam::SpawnRandom,
 ) {
     if random.next_float() < 0.05 {
-        let p = ctx.pos;
-        let center = Vec3::new(f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5);
-        let area = soulshale_base::Aabb::new(
-            center.x - 0.3 - 5.0,
-            center.y - 3.0,
-            center.z - 0.3 - 5.0,
-            center.x + 0.3 + 5.0,
-            center.y + 1.95 + 3.0,
-            center.z + 0.3 + 5.0,
-        );
-        if let Some(level) = ctx.level {
-            let ents = &level.entities;
+        // `getEntitiesOfClass(Chicken.class, getBoundingBox().inflate(5, 3, 5),
+        // ENTITY_NOT_BEING_RIDDEN)`.
+        if let Some((ents, at)) = ctx.surroundings() {
+            let area = super::mob_dimensions(m)
+                .bounding_box(at)
+                .inflate(5.0, 3.0, 5.0);
             let mut found = None;
             ents.store.for_each_in(&area, false, |id| {
                 if found.is_none()
-                    && ents.mob(id).is_some_and(|c| c.kind == Kind::Chicken)
+                    && ents
+                        .mob(id)
+                        .is_some_and(|c| c.kind == Kind::Chicken && c.is_alive())
                     && ents.passengers_of(id).is_empty()
+                    && ents.vehicle_of(id).is_none()
                 {
                     found = Some(id);
                 }
             });
-            if let Some(chicken) = found {
-                ctx.ride = Some(chicken);
+            if found.is_some() {
+                ctx.ride = found;
             }
         }
     } else if random.next_float() < 0.05 {

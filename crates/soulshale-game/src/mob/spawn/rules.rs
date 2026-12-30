@@ -5,7 +5,7 @@ use super::super::kinds::{self, Kind};
 use super::super::physics;
 use super::super::{Environment, MobData, max_local_raw_brightness};
 use super::{Category, SpawnEntry, SpawnInput, SpawnTable, mobs_at};
-use crate::state::Level;
+use crate::state::{Entities, Level};
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_chunk::{HeightmapKind, ProtoChunk};
@@ -42,7 +42,8 @@ pub(super) fn valid_position_for_type(
     if !list.contains(entry) {
         return false;
     }
-    if !spawn_position_ok(level, entry.type_id, pos) {
+    // The chunk is inside the world border as a whole (`canSpawnEntitiesInChunk`).
+    if !spawn_blocks_ok(level, entry.type_id, pos) {
         return false;
     }
     let Some(kind) = Kind::of(entry.type_id) else {
@@ -82,13 +83,25 @@ pub fn mob_check_spawn_rules(
 
 /// `Mob.checkSpawnObstruction` with the kinds' overrides (water mobs only need room).
 pub fn check_spawn_obstruction(level: &Level, env: &Environment, mob: &MobData, pos: Vec3) -> bool {
+    check_spawn_obstruction_among(level, &level.entities, env, mob, pos)
+}
+
+/// [`check_spawn_obstruction`] with the entities `ents` around it (they may be taken out of
+/// `level`).
+pub fn check_spawn_obstruction_among(
+    level: &Level,
+    ents: &Entities,
+    env: &Environment,
+    mob: &MobData,
+    pos: Vec3,
+) -> bool {
     let aabb = kinds::mob_dimensions(mob).bounding_box(pos);
     let liquid = || physics::contains_any_liquid(level, &aabb);
     // `level.isUnobstructed(mob)`: no entity that blocks building in the box.
     let unobstructed = || {
         let mut blocked = false;
-        level.entities.store.for_each_in(&aabb, false, |id| {
-            blocked |= crate::block::dispenser::blocks_building(level, id);
+        ents.store.for_each_in(&aabb, false, |id| {
+            blocked |= crate::block::dispenser::entity_blocks_building(ents, id);
         });
         !blocked
     };
@@ -107,7 +120,7 @@ pub fn check_spawn_obstruction(level: &Level, env: &Environment, mob: &MobData, 
         | Kind::ElderGuardian
         | Kind::Strider
         | Kind::Drowned => unobstructed(),
-        Kind::Ravager | Kind::ZombifiedPiglin => !liquid(),
+        Kind::Ravager => !liquid(),
         Kind::Ocelot => {
             if !unobstructed() || liquid() {
                 return false;
@@ -139,7 +152,7 @@ pub fn check_spawn_obstruction(level: &Level, env: &Environment, mob: &MobData, 
                 !s.has(flags::COLLISION_FULL_BLOCK)
                     && !s.has(flags::SIGNAL_SOURCE)
                     && valid_empty_spawn_block_ignoring_fluid(level.game_data(), s, t)
-            }
+            } && unobstructed()
         }
         _ => !liquid() && unobstructed(),
     }
@@ -265,8 +278,16 @@ fn registered_placement(k: Kind) -> bool {
     )
 }
 
-/// `SpawnPlacements.isSpawnPositionOk` by the type's placement.
+/// `SpawnPlacements.isSpawnPositionOk` by the type's placement: inside the world border (types
+/// without restrictions anywhere) with the right blocks ([`spawn_blocks_ok`]).
 pub fn spawn_position_ok(level: &Level, type_id: EntityTypeId, pos: BlockPos) -> bool {
+    spawn_blocks_ok(level, type_id, pos)
+        && (level.border.is_block_within_bounds(pos)
+            || placement(type_id).0 == Placement::NoRestrictions)
+}
+
+/// The blocks of [`spawn_position_ok`], for positions known to be inside the world border.
+pub(super) fn spawn_blocks_ok(level: &Level, type_id: EntityTypeId, pos: BlockPos) -> bool {
     let above = BlockPos::new(pos.x, pos.y + 1, pos.z);
     match placement(type_id).0 {
         Placement::NoRestrictions => true,

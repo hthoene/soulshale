@@ -151,9 +151,11 @@ impl Navigation {
     }
 }
 
-/// `PathNavigation.isStableDestination(pos)` of the mob's navigation.
+/// `getNavigation().isStableDestination(pos)`: a rider that steers a mob asks the navigation of
+/// its mount.
 pub fn is_stable_destination(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
-    let nav = &t.mob_ref().nav;
+    let owner = t.ents.mob(t.nav_owner()).unwrap_or_else(|| t.mob_ref());
+    let nav = &owner.nav;
     let below = BlockPos::new(pos.x, pos.y - 1, pos.z);
     let solid_below = || {
         t.level
@@ -166,7 +168,7 @@ pub fn is_stable_destination(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
             .block(pos)
             .has(soulshale_data::block::flags::SOLID_RENDER),
         (NavKind::Amphibious, NavVariant::Turtle)
-            if super::fam::wildlife::turtle::travelling(t.mob_ref()) =>
+            if super::fam::wildlife::turtle::travelling(owner) =>
         {
             t.level.block(pos).block() == soulshale_data::block::ids::WATER
         }

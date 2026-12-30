@@ -50,15 +50,7 @@ pub(crate) fn finalize_loaded<R>(
     finalize: impl FnOnce(&mut crate::state::MobData) -> R,
 ) -> Option<R> {
     let mut mob = ents.mob(id)?.clone();
-    let before = mob.spawn_bonus;
-    let kept = ents.extra(id).map_or(0.0, |x| x.attributes.spawn_bonus());
-    if kept != 0.0 {
-        mob.spawn_bonus = kept;
-    }
     let result = finalize(&mut mob);
-    if kept != 0.0 {
-        mob.spawn_bonus = before;
-    }
     let dims = Game::mob_dimensions(&mob);
     if let Some(m) = ents.mob_mut(id) {
         *m = mob;

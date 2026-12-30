@@ -1,0 +1,150 @@
+{
+  "description": "Where a player gets off beside blocks that let some entities through (DismountHelper): an open trapdoor beside a minecart is empty; scaffolding beside a camel holds a rider above it, but not a sneaking one; powder snow holds only a rider with leather boots.",
+  "tier": "fast",
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -55,
+      15
+    ]
+  ],
+  "ticks": 66,
+  "setup": [
+    {
+      "op": "set",
+      "pos": [
+        3,
+        -60,
+        11
+      ],
+      "block": "minecraft:oak_trapdoor[open=true]"
+    },
+    {
+      "op": "set",
+      "pos": [
+        6,
+        -60,
+        3
+      ],
+      "block": "minecraft:scaffolding[distance=0]"
+    }
+  ],
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        10.5,
+        -60.0,
+        8.5
+      ],
+      "rot": [
+        -90,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:minecart 3.5 -60 12.5"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:camel 8.3 -60 3.2 {NoAI:1b,Tame:1b,Rotation:[0f,0f]}"
+    },
+    {
+      "tick": 3,
+      "op": "command",
+      "command": "ride steve mount @e[type=minecraft:minecart,limit=1]"
+    },
+    {
+      "tick": 6,
+      "op": "packet",
+      "entity": "steve",
+      "packet": "player_input",
+      "data": "20",
+      "what": "PlayerInput { shift }"
+    },
+    {
+      "tick": 7,
+      "op": "packet",
+      "entity": "steve",
+      "packet": "player_input",
+      "data": "00",
+      "what": "PlayerInput { }"
+    },
+    {
+      "tick": 36,
+      "op": "command",
+      "command": "ride steve mount @e[type=minecraft:camel,limit=1]"
+    },
+    {
+      "tick": 40,
+      "op": "packet",
+      "entity": "steve",
+      "packet": "player_input",
+      "data": "20",
+      "what": "PlayerInput { shift }"
+    },
+    {
+      "tick": 41,
+      "op": "packet",
+      "entity": "steve",
+      "packet": "player_input",
+      "data": "00",
+      "what": "PlayerInput { }"
+    },
+    {
+      "tick": 44,
+      "op": "command",
+      "command": "ride steve mount @e[type=minecraft:camel,limit=1]"
+    },
+    {
+      "tick": 48,
+      "op": "command",
+      "command": "ride steve dismount"
+    },
+    {
+      "tick": 51,
+      "op": "command",
+      "command": "setblock 6 -60 3 minecraft:powder_snow"
+    },
+    {
+      "tick": 51,
+      "op": "command",
+      "command": "ride steve mount @e[type=minecraft:camel,limit=1]"
+    },
+    {
+      "tick": 55,
+      "op": "command",
+      "command": "ride steve dismount"
+    },
+    {
+      "tick": 58,
+      "op": "command",
+      "command": "item replace entity steve armor.feet with minecraft:leather_boots"
+    },
+    {
+      "tick": 58,
+      "op": "command",
+      "command": "ride steve mount @e[type=minecraft:camel,limit=1]"
+    },
+    {
+      "tick": 62,
+      "op": "command",
+      "command": "ride steve dismount"
+    }
+  ]
+}

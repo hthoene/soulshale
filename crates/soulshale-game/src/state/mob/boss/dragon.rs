@@ -1,8 +1,9 @@
 use crate::state::mob::boss::dragon::phase::Phase;
 pub(crate) use crystal::{Crystal, Fireball};
 pub(crate) use fight::{DragonEvent, FightView};
+use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, Vec3};
-use soulshale_world::entity::EntityId;
+use soulshale_world::entity::{EntityId, NetworkId};
 
 /// `DragonFlightHistory`: the last 64 heights and yaws.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +35,9 @@ pub struct State {
     /// `dragonFight != null`: this dragon belongs to the world's fight.
     pub in_fight: bool,
     pub sitting_damage_received: f32,
+    /// `Sensing`: whether the perched dragon saw a player when it first looked. Its `aiStep`
+    /// never clears that, so the answer stays for as long as the dragon is loaded.
+    pub(crate) sight: FxHashMap<NetworkId, bool>,
     pub graph: Option<path::Graph>,
     /// The part the next hit lands on (`hurt(part, ...)`); the body when unset.
     pub hit_part: Option<usize>,

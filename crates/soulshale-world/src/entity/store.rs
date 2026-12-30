@@ -30,6 +30,17 @@ fn block_of(pos: Vec3) -> BlockPos {
     BlockPos::containing(pos.x, pos.y, pos.z)
 }
 
+/// Closes the holes of `order`, whose slots `slots` has per row.
+fn compact(order: &mut TickOrder, rows: &Locator, slots: &mut [u32]) {
+    order.compact(|id, slot| {
+        if let Some(loc) = rows.get(id)
+            && let Some(s) = slots.get_mut(loc.row as usize)
+        {
+            *s = slot;
+        }
+    });
+}
+
 /// The entities of one world.
 ///
 /// Positions and sections change only through [`EntityMut::set_pos`] and spawn/despawn, which
@@ -46,6 +57,8 @@ pub struct EntityStore {
     pub(super) core: CoreColumns,
     /// Slot in the tick order per row, [`tick_order::NONE`] while not ticking.
     pub(super) order_slot: Vec<u32>,
+    /// Slot in `arrivals` per row.
+    arrival_slot: Vec<u32>,
     pub(super) sections: SectionIndex,
     /// Entities added and removed since the last [`EntityStore::clear_changes`].
     pub(super) changes: Vec<LevelChange>,
@@ -62,6 +75,8 @@ pub struct EntityStore {
     pub(super) next_seq: u64,
     /// The tick order.
     pub(super) tick_order: TickOrder,
+    /// All entities in the order they came into the world (`EntityLookup.byId`).
+    arrivals: TickOrder,
     /// Grows with every entity added or removed ([`EntityStore::members_seq`]).
     members_seq: u64,
     /// Synched data items set since the last [`EntityStore::clear_forced_data`] by entity, as a
@@ -83,6 +98,8 @@ impl EntityStore {
     pub fn shrink_to_fit(&mut self) {
         self.core.shrink_to_fit();
         self.order_slot.shrink_to_fit();
+        self.arrival_slot.shrink_to_fit();
+        self.arrivals.shrink_to_fit();
         self.sections.shrink_to_fit();
         self.tick_order.shrink_to_fit();
         self.rows.shrink_to_fit();
@@ -147,6 +164,17 @@ impl EntityStore {
     /// moving the last row into its place.
     pub fn ids(&self) -> impl DoubleEndedIterator<Item = EntityId> + '_ {
         self.core.id.iter().copied()
+    }
+
+    /// The ids of all entities in the order they came into the world, by a spawn, a load or from
+    /// another world (`LevelEntityGetter.getAll`).
+    pub fn ids_by_arrival(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.arrivals.iter()
+    }
+
+    /// The place of `id` in [`Self::ids_by_arrival`]: later ones have a higher one.
+    pub fn arrival(&self, id: EntityId) -> Option<u32> {
+        self.arrival_slot.get(self.row(id)?).copied()
     }
 
     /// The entity in the last row ([`Self::ids`]).
@@ -277,6 +305,7 @@ impl EntityStore {
         core.section.push(section);
         core.tick_seq.push(seq);
         self.order_slot.push(slot);
+        self.arrival_slot.push(self.arrivals.push(id));
         let section_slot = self
             .sections
             .insert(section, class_of(new.kind), new.kind, id, aabb);
@@ -382,6 +411,7 @@ impl EntityStore {
         let slot = self.order_slot[row];
         core.swap_remove(row);
         self.order_slot.swap_remove(row);
+        let arrival = self.arrival_slot.swap_remove(row);
         if let Some(noted) = &mut self.noted_blocks {
             noted.swap_remove(row);
         }
@@ -389,6 +419,10 @@ impl EntityStore {
             self.rows.update(moved, |l| l.row = loc.row);
         }
         self.order_remove(slot);
+        self.arrivals.remove(arrival);
+        if self.arrivals.is_sparse() {
+            compact(&mut self.arrivals, &self.rows, &mut self.arrival_slot);
+        }
         if !self.forced_data.is_empty() {
             self.forced_data.remove(&id);
         }
@@ -527,15 +561,7 @@ impl EntityStore {
     /// Starts a walk over the tick order (Vanilla's `entityTickList.forEach`): entities added
     /// during the walk are not visited, removed ones are skipped. One walk at a time.
     pub fn tick_cursor(&mut self) -> TickCursor {
-        let rows = &self.rows;
-        let order_slot = &mut self.order_slot;
-        self.tick_order.compact(|id, slot| {
-            if let Some(loc) = rows.get(id)
-                && let Some(s) = order_slot.get_mut(loc.row as usize)
-            {
-                *s = slot;
-            }
-        });
+        compact(&mut self.tick_order, &self.rows, &mut self.order_slot);
         TickCursor::new(self.tick_order.len())
     }
 

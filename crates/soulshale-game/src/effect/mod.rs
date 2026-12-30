@@ -26,8 +26,8 @@ pub use living::{
     add_in_level, add_lent, add_queued, add_queued_by_plugin, add_queued_from, add_to_entity,
     mob_attribute_base, mob_attributes_update, mob_pairing_attributes, player_death_effects,
     player_equipment_modifiers, player_equipment_update, player_range_update,
-    player_speed_instance, player_sprint_update, remove_queued, set_mob_attribute_base,
-    sync_player_attributes, update_packet as living_update_packet,
+    player_speed_instance, player_sprint_update, put_mob_attribute_base, remove_queued,
+    set_mob_attribute_base, sync_player_attributes, update_packet as living_update_packet,
 };
 pub use thrown::{ThrownPotion, kind_of as thrown_kind_of};
 

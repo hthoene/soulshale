@@ -1,0 +1,341 @@
+{
+ "description": "A farmer with two stacks of bread shares it with an unemployed villager on two beds under a low ceiling; the farmer picks its own bread up again.",
+ "tier": "fast",
+ "time": 11000,
+ "feedback": true,
+ "region": [
+  [
+   0,
+   -61,
+   0
+  ],
+  [
+   15,
+   -56,
+   15
+  ]
+ ],
+ "ticks": 180,
+ "rules": {
+  "spawn_monsters": "false"
+ },
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    6
+   ],
+   "to": [
+    9,
+    -57,
+    6
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    9
+   ],
+   "to": [
+    9,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    6
+   ],
+   "to": [
+    6,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    9,
+    -60,
+    6
+   ],
+   "to": [
+    9,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -57,
+    6
+   ],
+   "to": [
+    9,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "set",
+   "pos": [
+    7,
+    -60,
+    8
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    7,
+    -60,
+    7
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    8,
+    -60,
+    8
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    8,
+    -60,
+    7
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  }
+ ],
+ "entities": [
+  {
+   "name": "farmer",
+   "type": "minecraft:villager",
+   "pos": [
+    7.5,
+    -59.4375,
+    7.5
+   ],
+   "seed": 31,
+   "finalize": false
+  },
+  {
+   "name": "other",
+   "type": "minecraft:villager",
+   "pos": [
+    8.5,
+    -59.4375,
+    7.5
+   ],
+   "seed": 32,
+   "finalize": false
+  }
+ ],
+ "actions": [
+  {
+   "tick": 1,
+   "op": "command",
+   "command": "data merge entity @e[type=villager,x=7.5,y=-59.4375,z=7.5,sort=nearest,limit=1] {VillagerData:{profession:\"minecraft:farmer\",level:2,type:\"minecraft:plains\"},Xp:10,Inventory:[{id:\"minecraft:bread\",count:64},{id:\"minecraft:bread\",count:64}]}"
+  },
+  {
+   "tick": 2,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 7,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 12,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 17,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 22,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 27,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 32,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 37,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 42,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 47,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 52,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 57,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 62,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 67,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 72,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 77,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 82,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 87,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 92,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 97,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 102,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 107,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 112,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 117,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 122,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 127,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 132,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 137,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 142,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 147,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 152,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 157,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 162,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 167,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 172,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  },
+  {
+   "tick": 177,
+   "op": "command",
+   "command": "execute as @e[type=villager] run data get entity @s Inventory"
+  }
+ ]
+}
