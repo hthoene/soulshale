@@ -13,7 +13,7 @@ use soulshale_plugin_host::api::{Caller, ServerGlobal};
 
 use super::super::{Instant, WAIT, start};
 use crate::diagnostics::{WorldMemory, WorldSnapshot};
-use crate::profiler::{Finished, Kind, Phase, WorldProfile};
+use crate::profiler::{Finished, Kind, Phase, ServerLaps, ServerPart, WorldProfile};
 
 fn sample_world() -> WorldProfile {
     let mut world = WorldProfile::new(
@@ -71,11 +71,12 @@ fn sample_finished(server: &crate::server::Server, kind: Kind) -> Finished {
         kind,
         wall: Duration::from_secs(2),
         ticks: 20,
-        server: [
-            Duration::from_millis(4),
-            Duration::ZERO,
-            Duration::from_millis(2),
-        ],
+        server: {
+            let mut laps = ServerLaps::new(0);
+            laps.lap(ServerPart::Tasks, 4_000_000);
+            laps.lap(ServerPart::After, 6_000_000);
+            laps.parts
+        },
         tick_time: Duration::from_millis(100),
         plugins: vec![PluginTime {
             name: "Example".into(),
@@ -441,12 +442,7 @@ fn a_plugin_measures_lag_and_hears_of_the_end() {
     let profiler = &server.global.diagnostics.stats.profiler;
     let source = sample_finished(&server, Kind::Lag).source;
     let lost = profiler.start(source, Kind::Lag, 0).unwrap();
-    let laps = crate::profiler::ServerLaps {
-        before: Duration::ZERO,
-        worlds: Duration::ZERO,
-        after: Duration::ZERO,
-        total: Duration::ZERO,
-    };
+    let laps = ServerLaps::new(0);
     assert!(profiler.server_tick(laps).is_some());
     assert_eq!(code(1), ErrorCode::Limit);
     let collecting = crate::server::measuring::Collecting {

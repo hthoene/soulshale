@@ -1347,11 +1347,23 @@ impl PluginHost {
     /// Runs the tasks due on the global owner (call once per tick, after the packets of the
     /// time between ticks and before the time advances, as Paper's scheduler runs).
     pub fn run_global_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
+        self.run_global_owner_tasks(tick, worlds);
+        self.find_entity_tasks(tick, worlds);
+    }
+
+    /// The first part of [`Self::run_global_tasks`]: the tasks without the search.
+    pub fn run_global_owner_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
         self.inner.tick.store(tick, Ordering::Release);
         self.inner.expire_later_calls();
         self.inner.tell_handler_changes(worlds);
         self.inner.tell_saved_payments(worlds);
-        self.inner.tasks.run_global(&self.inner, tick, worlds);
+        self.inner.tasks.run_global(&self.inner, worlds);
+    }
+
+    /// The second part of [`Self::run_global_tasks`]: finds the worlds of the due entity tasks
+    /// whose world is not known. Lends every world, but only when such tasks wait.
+    pub fn find_entity_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
+        self.inner.tasks.find_entities(&self.inner, tick, worlds);
     }
 
     /// [`Self::run_global_tasks`] in a tick of a paused server, where the game's `tick` stands:
@@ -1373,6 +1385,19 @@ impl PluginHost {
     /// Runs the tasks due on a world (call once per world tick, with the world borrowed).
     pub fn run_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
         self.inner.tasks.run_world(&self.inner, world, tick);
+    }
+
+    /// A server tick begins, before anything of it calls plugins
+    /// ([`Self::run_deferred_world_tasks`]).
+    pub fn tick_begins(&self) {
+        self.inner.tasks.tick_begins();
+    }
+
+    /// Runs only the tasks without a delay, when this tick put one on the world so far: what
+    /// handlers of the players' input deferred, when that input was handled before the worlds
+    /// tick. The world's other due tasks run in its tick ([`Self::run_world_tasks`]).
+    pub fn run_deferred_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
+        self.inner.tasks.run_deferred(&self.inner, world, tick);
     }
 
     /// Whether tasks wait for world `world`, due or not.

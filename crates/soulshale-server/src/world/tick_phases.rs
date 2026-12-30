@@ -69,12 +69,47 @@ impl ServerWorld {
         lap!(self, NetworkIn);
         let frame = Arc::clone(&self.frame);
         crate::plugins::chunks::report_saved(self, &*frame);
+        if ctx.tasks_later {
+            // The server's thread has every world now: the due tasks wait for this world's own
+            // thread. Only what the handlers of this input deferred runs before the next world.
+            let plugins = ctx.global.plugin.plugins.clone();
+            let world = &mut crate::plugins::PluginWorld(self, &*frame);
+            plugins.run_deferred_world_tasks(world, ctx.tick);
+            self.tasks_wait = true;
+            lap!(self, Plugins);
+        } else {
+            self.run_plugin_tasks(ctx);
+        }
+    }
+
+    /// The plugins' tasks due in this world.
+    fn run_plugin_tasks(&mut self, ctx: &mut TickContext<'_>) {
         let plugins = ctx.global.plugin.plugins.clone();
+        let frame = Arc::clone(&self.frame);
         plugins.run_world_tasks(&mut crate::plugins::PluginWorld(self, &*frame), ctx.tick);
         if let Some(left) = self.tick_left(ctx.global) {
             left.tasks_done(ctx.global.ticking.clock.now());
         }
         lap!(self, Plugins);
+    }
+
+    /// The plugins' tasks of a tick whose input the joint input phase handled, on the world's own
+    /// thread, and what they leave for the world, as after the input of the other ticks.
+    pub(super) fn tasks_after_joint_input(&mut self, ctx: &mut TickContext<'_>) {
+        if !std::mem::take(&mut self.tasks_wait) {
+            return;
+        }
+        let waiting = ctx.global.plugin.plugins.has_world_tasks(self.id.0.into());
+        if waiting {
+            // What handlers of the players' actions and the global tasks wrote since the packets.
+            self.apply_plugin_writes(ctx);
+            self.run_plugin_tasks(ctx);
+            self.tick_actions(ctx);
+            self.plugin_phase_end(ctx);
+            lap!(self, Players);
+        } else if let Some(left) = self.tick_left(ctx.global) {
+            left.tasks_done(ctx.global.ticking.clock.now());
+        }
     }
 
     /// Where this world publishes how far its tick is, for the time plugins have left in it.
@@ -357,8 +392,19 @@ impl ServerWorld {
     }
 
     /// [`Self::tick_input`] ahead of the tick, on the world's own thread: the data pack functions
-    /// run between them. Nothing when the joint input phase handled the input.
+    /// run between them. Only the plugins' tasks when the joint input phase handled the input.
     pub(crate) fn input_ahead(&mut self, ctx: &mut TickContext<'_>) {
+        if self.tasks_wait {
+            let started = soulshale_platform::time::now();
+            if self.profiling
+                && let Some(profile) = self.profile.as_deref_mut()
+            {
+                profile.resume();
+            }
+            self.tasks_after_joint_input(ctx);
+            self.input_time = Some(self.input_time.unwrap_or_default() + started.elapsed());
+            return;
+        }
         if self.input_time.is_some() || self.rests(ctx) {
             return;
         }
