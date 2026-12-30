@@ -4,7 +4,7 @@
 //!
 //! Players in other worlds than the command's are changed on their world between ticks where
 //! the outcome does not depend on their state (`give`, `item`); commands that count what they
-//! change (`clear`, `enchant`) see the entities of the command's world and those at hand.
+//! change (`clear`) ask there ([`crate::asked`]), `enchant` sees the worlds at hand only.
 
 use soulshale_base::random::RandomSource as _;
 use soulshale_command::error::CommandError;
@@ -102,7 +102,7 @@ pub fn on_player(
 }
 
 /// Runs `f` on the player `uuid` in `world`, or where it went when it changed worlds first.
-fn change_player(
+pub(crate) fn change_player(
     frame: &dyn crate::CommandFrame,
     world: WorldId,
     uuid: u128,

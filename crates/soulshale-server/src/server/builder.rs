@@ -997,7 +997,7 @@ fn new_global(
             answers: Arc::default(),
             blocked: blocked.clone(),
         },
-        ticking: crate::global::Ticking::new(clock, config.properties.pause_when_empty_seconds),
+        ticking: crate::global::Ticking::new(clock, config),
         diagnostics: crate::global::ServerDiagnostics {
             stats: crate::diagnostics::Diagnostics::new(phases.started),
             session: crate::session_recording::Recorder::new(

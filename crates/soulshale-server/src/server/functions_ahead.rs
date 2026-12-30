@@ -13,6 +13,17 @@ use crate::world::idle::{IdleWorlds, with_registered};
 use crate::world::{WorldId, WorldTask};
 
 impl Server {
+    /// Ends the functions and command blocks of the last tick that still wait for other worlds,
+    /// before anything else changes what their next lines find. Worlds that tick without a pause
+    /// never get to them, and those that start wait behind them.
+    pub(super) fn end_waiting_commands(&mut self) {
+        if self.global.held_commands.turns().waiting() {
+            let mut worlds = lent::LentWorlds::new(self);
+            worlds.lend();
+            worlds.run_held_commands();
+        }
+    }
+
     /// When functions are due (`#minecraft:tick`, `#minecraft:load`, `/schedule`): every world
     /// handles its players' input on its thread, as Vanilla handles the packets before the
     /// functions, then lends itself. What a command among it does in another world is done first:

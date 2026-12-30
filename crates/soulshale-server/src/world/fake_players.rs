@@ -162,9 +162,20 @@ impl ServerWorld {
     }
 
     /// Lets the player `uuid` a plugin placed quit now; not a client that logged in with its
-    /// UUID since, nor a player of another world (`NOT_FOUND`).
+    /// UUID since, nor a player of another world (`NOT_FOUND`). What commands of other worlds
+    /// told they did to it and still waits for this world is done before its save.
     pub(crate) fn remove_fake(&mut self, uuid: u128) -> Result<(), Status> {
         let global = Arc::clone(&self.frame.global);
+        if global.roster.players.fake_sink(Uuid(uuid)).is_none() || !self.holds_player(uuid) {
+            return Err(status::NOT_FOUND);
+        }
+        for _ in 0..global.held_commands.count() {
+            let Some(command) = global.held_commands.take_first_of(self.id) else {
+                break;
+            };
+            command(self);
+            self.apply_waiting_writes(&global);
+        }
         if global.roster.players.fake_sink(Uuid(uuid)).is_none() {
             return Err(status::NOT_FOUND);
         }

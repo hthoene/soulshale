@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use soulshale_command_exec::NotSaved;
+use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::text::style;
 use soulshale_storage::player_data::PlayerDataStore;
 
@@ -250,8 +251,13 @@ impl Server {
     /// ([`crate::world::ServerWorld::leave_all`]), then the requests their leaves sent to other
     /// worlds run (the ender pearls a player owns in another world go to its data from there).
     /// In parallel mode those requests are queued on the world threads ahead of their `Stop`;
-    /// in sequential mode they come through the server's channel and run here.
+    /// in sequential mode they come through the server's channel and run here. The commands that
+    /// wait for their turn in another world come first: their players are still there.
     fn players_leave_all(&mut self) {
+        let mut worlds = super::lent::LentWorlds::new(self);
+        worlds.lend();
+        worlds.run_held_commands();
+        drop(worlds);
         let (global, frame) = (Arc::clone(&self.global), Arc::clone(&self.frame));
         match &mut self.worlds {
             Worlds::Sequential(_) => self.sequential_leave_all(),

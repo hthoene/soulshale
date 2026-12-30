@@ -79,7 +79,8 @@ impl Frame {
         task: impl FnOnce(&mut ServerWorld) + Send + 'static,
     ) -> bool {
         let turn = self.global.held_commands.hold(world, Box::new(task));
-        self.run_in_world(world, move |w| turn.run(w))
+        // An unload runs the command or is refused; a turn already used does not hold it up.
+        (self.handle.get()).is_some_and(|h| h.pass_to_world(world, Box::new(move |w| turn.run(w))))
     }
 
     /// Asks the server to stop after the current tick (`/stop`).

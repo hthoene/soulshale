@@ -75,6 +75,10 @@ const MAX_COMMANDS: usize = 1000;
 /// How many commands it runs for each one that waits: a line may read in other worlds first.
 const PER_COMMAND: usize = 16;
 
+/// How many it runs while a function or command block waits for its count: what it took is paid by
+/// its next lines, so both belong to one save.
+const MAX_WAITING: usize = 200_000;
+
 /// Why no world can be saved now: an item on its way would be in none of them.
 const NO_JOINT_SAVE: &str = "the worlds cannot be saved together now: players or entities are \
                              changing worlds, or a world crashed";
@@ -110,10 +114,13 @@ impl LentWorlds<'_> {
         }
         let global = Arc::clone(&self.global);
         let waiting = global.held_commands.count();
-        for _ in 0..waiting
+        let most = waiting
             .saturating_mul(PER_COMMAND)
-            .saturating_add(MAX_COMMANDS)
-        {
+            .saturating_add(MAX_COMMANDS);
+        for ran in 0..MAX_WAITING {
+            if ran >= most && !global.held_commands.turns().waiting() {
+                return;
+            }
             let Some((world, command)) = global.held_commands.take_first() else {
                 return;
             };
@@ -364,6 +371,16 @@ impl LentWorlds<'_> {
         Err(denied(why))
     }
 
+    /// Refuses the unload of the world `id` while commands wait for it, once
+    /// [`LentWorlds::run_held_commands`] ran: the rest of a function pays for what the function
+    /// took in another world.
+    fn no_command_waits(&self, id: WorldId) -> ApiResult<()> {
+        if self.global.held_commands.waits_for(id) {
+            return Err(denied("commands wait for the world"));
+        }
+        Ok(())
+    }
+
     /// Refuses what would wait for the file writer on this thread while a world is copied: the
     /// writer first copies aside each file it changes.
     pub(super) fn writer_is_free(&self) -> ApiResult<()> {
@@ -528,8 +545,10 @@ impl LentWorlds<'_> {
     }
 
     pub(super) fn unload_checked(&mut self, handle: WorldHandle, save: bool) -> ApiResult<()> {
+        self.run_held_commands();
         let id = self.removable(handle)?;
         self.writer_is_free()?;
+        self.no_command_waits(id)?;
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;

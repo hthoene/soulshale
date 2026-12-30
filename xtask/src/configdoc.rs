@@ -63,7 +63,8 @@ The commands of the second row run while the other dimensions tick, and cannot l
 | `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
 | `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |
 | Mobs and other entities | Not found. |
-| `/item modify`, and slots from an item source, of players | Report one change for each player at once. What really changed follows as a second message. `execute store` keeps the first result. |
+| Commands that count what they change on players: `/clear`, `/effect`, `/recipe`, `/advancement`, `/damage`, `/experience set`, `/attribute`, `/item modify` and `/item` with slots from an item source | Report what they really did, as in Vanilla. The rest of the function, and the chain after a command block, waits for it until the end of the tick. Functions, command blocks and typed commands that come after it wait too, so they run in the same order as in Vanilla. Commands of plugins do not wait. |
+| `/enchant`, `/experience query`, `/attribute ... modifier remove` | Fail and change nothing. |
 | `/loot ... kill`, run as a player there | Drops as without an attacker: no Looting, for example. |
 | Lines that wait for the other dimension | Count as 0 successes for the plugin that ran them, also when they succeed later. |
 

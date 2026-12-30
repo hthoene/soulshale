@@ -46,7 +46,7 @@ pub(crate) use reload::reload_player;
 mod riders;
 pub(crate) use arrival::SpawnAt;
 pub(crate) use connection_tick::closed;
-pub(crate) use joint::JointInput;
+pub(crate) use joint::{JointInput, leaves_in_joint_phase};
 pub(crate) use memory_connection::MemoryConnection;
 pub(crate) use menus::{close_menu_of_dead, drop_menus_on_leave};
 pub(crate) use tick::{Leave, Leaving};
