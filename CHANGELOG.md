@@ -5,6 +5,8 @@ version shows its section.
 
 ## Unreleased
 
+## 0.1.0-beta.42
+
 - Bundles the Open Bukkit Layer 0.1.57 and the WebAssembly plugin layer 0.1.7.
 
 **The most important changes**
