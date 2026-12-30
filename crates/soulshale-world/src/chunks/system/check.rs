@@ -6,6 +6,7 @@ use soulshale_base::{ChunkPos, jcast};
 use soulshale_chunk::ChunkStatus;
 use soulshale_chunk::slots::{Priority, RecordKey, StoreOp};
 
+use super::reached;
 use super::{ChunkSystem, LivePort, PendingLoad, ProtoHolder};
 use crate::chunks::MAX_LEVEL;
 use crate::chunks::guard;
@@ -198,63 +199,18 @@ impl ChunkSystem {
             }
             return Check::Done;
         }
-        // Requirements by radius. A later check resumes at the neighbour the last one was
-        // blocked on and wraps around, so every neighbour is still checked once before the
-        // step runs, but a chunk woken by each of its neighbours in turn does not scan the
-        // whole square every time.
         let radius = next.requirement_radius().cast_signed();
-        let side = 2 * radius + 1;
-        let cells = jcast::index(side * side);
         let resume = if plan {
             0
         } else {
-            usize::from(holder.scan_from).min(cells)
+            usize::from(holder.scan_from)
         };
-        let mut needs = [None; 16];
-        for (distance, need) in needs.iter_mut().enumerate().take(jcast::index(radius) + 1) {
-            *need = next.direct_requirement_at(distance as u32);
-        }
-        let mut blocked = None;
-        for i in (resume..cells).chain(0..resume) {
-            let (dz, dx) = (jcast::len(i) / side - radius, jcast::len(i) % side - radius);
-            if dx == 0 && dz == 0 {
-                continue;
-            }
-            let distance = dx.unsigned_abs().max(dz.unsigned_abs());
-            let Some(needed) = needs[distance as usize] else {
-                continue;
-            };
-            let other = ChunkPos::new(pos.x + dx, pos.z + dz);
-            match self.neighbour(other, port) {
-                // A full chunk has every status.
-                Neighbour::Full => continue,
-                Neighbour::Proto(holder)
-                    if !holder.refused && holder.status().is_some_and(|s| s >= needed) =>
-                {
-                    continue;
-                }
-                Neighbour::Missing => self.add_dependency(pos, other, port),
-                // Kept only by a generation ticket that is gone: this chunk's own
-                // ticket keeps it.
-                Neighbour::Proto(other) if required_status(other.level) < Some(needed) => {
-                    port.add_generation_ticket(pos);
-                }
-                Neighbour::Proto(_) => {}
-            }
-            if !plan {
-                if let Some(holder) = self.protos.get_mut(&pos) {
-                    holder.scan_from = i as u16;
-                }
-                return Check::Blocked(other);
-            }
-            blocked.get_or_insert((i, other));
-        }
+        let missing = self.missing_neighbour(pos, next, (plan, resume), port);
         if let Some(holder) = self.protos.get_mut(&pos) {
             holder.planned = Some(next);
-            holder.scan_from = blocked.map_or(0, |(i, _)| i as u16);
+            holder.scan_from = missing.map_or(0, |(i, _)| i as u16);
         }
-        let blocked = blocked.map(|(_, other)| other);
-        if let Some(other) = blocked {
+        if let Some((_, other)) = missing {
             return Check::Blocked(other);
         }
         // The group of its area this step may join ([`super::group`]).
@@ -309,6 +265,84 @@ impl ChunkSystem {
         Check::Progress
     }
 
+    /// The first chunk around `pos` that is not as far as the step to `next` needs it, with its
+    /// index into the square around `pos` (z, then x).
+    ///
+    /// The map of statuses ([`super::reached`]) answers for most chunks at once; only those it does
+    /// not show ready are looked up. A later check resumes at the neighbour the last one was
+    /// blocked on (`resume`) and wraps around, so every neighbour is still checked once before the
+    /// step runs. With `plan` every neighbour that is not ready gets what it needs to come.
+    fn missing_neighbour(
+        &mut self,
+        pos: ChunkPos,
+        next: ChunkStatus,
+        (plan, resume): (bool, usize),
+        port: &mut impl LivePort,
+    ) -> Option<(usize, ChunkPos)> {
+        let radius = next.requirement_radius().cast_signed();
+        let side = 2 * radius + 1;
+        let width = jcast::index(side);
+        let cells = width * width;
+        let mut known = reached::NOTHING;
+        let min = ChunkPos::new(pos.x - radius, pos.z - radius);
+        self.reached.copy(min, width, width, &mut known);
+        let needs = *self.needs.of(next);
+        let at = |i: usize| {
+            let (dz, dx) = (jcast::len(i) / side - radius, jcast::len(i) % side - radius);
+            ChunkPos::new(pos.x + dx, pos.z + dz)
+        };
+        debug_assert!(
+            (0..cells).all(|i| {
+                known[i] == 0
+                    || match self.neighbour(at(i), port) {
+                        Neighbour::Full => true,
+                        Neighbour::Proto(h) => {
+                            !h.refused && h.status().is_some_and(|s| reached::shows(known[i]) <= s)
+                        }
+                        Neighbour::Missing => false,
+                    }
+            }),
+            "the map of statuses is ahead of a chunk around {pos:?}"
+        );
+        if reached::all_ready(&known[..cells], &needs[..cells]) {
+            return None;
+        }
+        let resume = resume.min(cells);
+        let mut missing = None;
+        for i in (resume..cells).chain(0..resume) {
+            if reached::is_ready(known[i], needs[i]) {
+                continue;
+            }
+            let other = at(i);
+            let Some(needed) =
+                next.direct_requirement_at(pos.chessboard_distance(other).unsigned_abs())
+            else {
+                continue;
+            };
+            match self.neighbour(other, port) {
+                // A full chunk has every status.
+                Neighbour::Full => continue,
+                Neighbour::Proto(holder)
+                    if !holder.refused && holder.status().is_some_and(|s| s >= needed) =>
+                {
+                    continue;
+                }
+                Neighbour::Missing => self.add_dependency(pos, other, port),
+                // Kept only by a generation ticket that is gone: this chunk's own
+                // ticket keeps it.
+                Neighbour::Proto(holder) if required_status(holder.level) < Some(needed) => {
+                    port.add_generation_ticket(pos);
+                }
+                Neighbour::Proto(_) => {}
+            }
+            missing.get_or_insert((i, other));
+            if !plan {
+                break;
+            }
+        }
+        missing
+    }
+
     /// Adds the holder of a chunk that a step of `of` needs but no ticket reaches.
     fn add_dependency(&mut self, of: ChunkPos, pos: ChunkPos, port: &mut impl LivePort) {
         port.add_generation_ticket(of);
@@ -347,6 +381,7 @@ impl ChunkSystem {
                     holder.light_again(Arc::make_mut(&mut encoding));
                     full = false;
                 }
+                self.reached.note(&encoding);
                 holder.chunk = Some(encoding);
                 holder.saved.entities_stored = true;
                 holder.touch(pos, port);

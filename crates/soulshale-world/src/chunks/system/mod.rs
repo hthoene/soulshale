@@ -17,6 +17,7 @@ mod group;
 mod job;
 mod light;
 mod order;
+mod reached;
 mod step;
 
 pub(super) use job::STALLED_AFTER;
@@ -346,6 +347,10 @@ pub(super) struct ChunkSystem {
     chunks_stand_alone: bool,
     /// The chunks below full.
     pub(super) protos: FxHashMap<ChunkPos, ProtoHolder>,
+    /// The statuses of these chunks and of the full chunks of the world, for the checks.
+    reached: reached::Reached,
+    /// What each step needs around its chunk.
+    needs: reached::Needs,
     /// Chunks to check, ordered by [`CheckKey`]; full chunks of the world too (their
     /// generation ticket goes, and they go live once their level asks for it).
     check: BTreeSet<CheckKey>,
@@ -461,6 +466,8 @@ impl ChunkSystem {
             chunks_stand_alone: slots.generator.chunks_stand_alone(),
             slots,
             protos: FxHashMap::default(),
+            reached: reached::Reached::default(),
+            needs: reached::Needs::default(),
             check: BTreeSet::new(),
             queued: FxHashMap::default(),
             focus: Vec::new(),
@@ -538,6 +545,7 @@ impl ChunkSystem {
         debug_assert_eq!(chunk.status, ChunkStatus::Full);
         debug_assert!(!holder.busy, "a job works on chunk {pos:?} handed over");
         self.unload_candidates.remove(&pos);
+        self.reached.note(&chunk);
         port.adopt(
             pos,
             Adopted {
@@ -817,6 +825,7 @@ impl ChunkSystem {
                 continue;
             };
             unloaded += 1;
+            self.reached.forget(pos);
             self.recent_unloads.unloaded(now, pos);
             if let Some(chunk) = holder.chunk.as_ref() {
                 self.waste.unloaded_unfinished += 1;
@@ -1088,6 +1097,7 @@ impl ChunkSystem {
         self.loads.shrink_to_fit();
         self.queued.shrink_to_fit();
         self.unload_candidates.shrink_to_fit();
+        self.reached.shrink_to_fit();
     }
 
     /// Whether the light engine can light chunks from the blocks alone.
@@ -1107,6 +1117,7 @@ impl ChunkSystem {
 
     /// A full chunk of the world unloaded at `tick`: a load of it soon counts as a reload.
     pub(super) fn note_unloaded(&mut self, tick: u64, pos: ChunkPos) {
+        self.reached.forget(pos);
         self.recent_unloads.unloaded(tick, pos);
     }
 

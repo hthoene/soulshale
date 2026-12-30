@@ -255,6 +255,7 @@ impl ChunkSystem {
             chunk.chunk.light_mut().reset_sky_sources();
         }
         let full = chunk.status == ChunkStatus::Full;
+        self.reached.note(&chunk);
         holder.chunk = Some(Arc::new(chunk));
         holder.job_done();
         holder.saved.entities_stored = entities_stored;
@@ -456,6 +457,7 @@ impl ChunkSystem {
                             current.noise_biomes.clone_from(&target.noise_biomes);
                         }
                         current.status = ChunkStatus::Light;
+                        self.reached.note(current);
                         holder.stored_light = None;
                         holder.job_done();
                         holder.touch(pos, port);
@@ -530,6 +532,7 @@ impl ChunkSystem {
     /// Puts a chunk a job wrote back into its holder.
     fn put_back(&mut self, pos: ChunkPos, chunk: Arc<ProtoChunk>, port: &mut impl LivePort) {
         if let Some(holder) = self.protos.get_mut(&pos) {
+            self.reached.note(&chunk);
             if let Some(old) = holder.chunk.replace(chunk) {
                 self.dead.chunk(old);
             }
