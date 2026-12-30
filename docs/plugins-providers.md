@@ -60,7 +60,21 @@ answers through default methods; each is made only when chosen:
   generator origin, the role of Bukkit's `getFixedSpawnLocation`), for example dry land the
   generator knows of. The server searches that chunk first, then the chunks around it, for a
   column a player can spawn on. Without it, or when `spawn` returns `None`, the search starts
-  at chunk 0, 0.
+  at chunk 0, 0. Only the chunk counts: the spawn is the first column in it a player can stand
+  on, and treetops count as ground.
+- `.exact_spawn()`: `exact_spawn` names the spawn of a new world itself, height included, and where
+  players look: `Some(ExactSpawn::at(pos).facing(yaw, pitch))` (`soulshale.slots` 1.22). It works for
+  the main world, its other dimensions and extra worlds, also those created while the server runs.
+  - The server takes the place as it is. It searches nothing, generates no chunk for it and does not
+    check the blocks, so a place in the air or in a wall is taken too.
+  - A place outside the world's height or border is logged and not used. Then, and with `None`, the
+    spawn is searched from `spawn`. Older servers always search, so offer `.spawn()` too for them.
+  - It is asked only for a new world. A world keeps the spawn it has, also one set later with
+    `/setworldspawn`. A spawn the creator of a world gives (`NewWorld::spawn`) comes first.
+  - Players still appear as in Vanilla: at a random column within the game rule `respawn_radius`
+    around the spawn, on top of that column. With 0 it is the spawn's own column, also on top of it:
+    below a tree or in a cave, players still start above. With the default game mode adventure they
+    start at the spawn's own height.
 - `.areas()`: plugins may generate chunks of its worlds
   [apart from them](plugins-worlds.md#generating-chunks-apart-from-a-world). The world's instance is
   then also called for chunks that never enter the world, on threads of other plugins, and again for

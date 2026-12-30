@@ -74,7 +74,10 @@ pub fn set(m: &mut MobData, flag: Flag, on: bool) -> bool {
             }
         }
         (Flag::PlayingDead, Kind::Axolotl) => brainy::state_mut(m).playing_dead = on,
-        (Flag::Shivering, Kind::Strider) => wildlife::st_mut(m).suffocating = on,
+        (Flag::Shivering, Kind::Strider) => {
+            wildlife::st_mut(m).suffocating = on;
+            crate::mob::state_modifiers::STRIDER_SUFFOCATING.set(m, on);
+        }
         (Flag::Charging, Kind::Vex) => {
             let s = illager::st_mut(m);
             s.vex_flags = if on {

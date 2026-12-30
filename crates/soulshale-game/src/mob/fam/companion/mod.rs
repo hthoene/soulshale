@@ -931,6 +931,8 @@ impl FamilyHooks for Hooks {
                 st_mut(m).more_carrot_ticks = int(tag, "MoreCarrotTicks").unwrap_or(0);
                 if m.variant == rabbit::EVIL {
                     rabbit::apply_evil(m);
+                } else {
+                    crate::mob::state_modifiers::RABBIT_EVIL.set(m, false);
                 }
             }
             _ => {}

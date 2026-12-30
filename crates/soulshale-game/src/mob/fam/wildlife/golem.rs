@@ -111,11 +111,13 @@ pub(super) fn register_goals(m: &mut MobData) {
     );
 }
 
-/// `EnvironmentAttributes.SNOW_GOLEM_MELTS` at `pos`: the biome's value, else the dimension's.
+/// `EnvironmentAttributes.SNOW_GOLEM_MELTS` at `pos`.
 fn snow_golem_melts(level: &crate::state::Level, pos: BlockPos) -> bool {
-    crate::mob::spawn::biome_at(level, pos)
-        .and_then(|b| b.snow_golem_melts)
-        .unwrap_or(level.settings.snow_golem_melts)
+    level.bool_attribute_or(
+        soulshale_gamedata::environment::attr::SNOW_GOLEM_MELTS,
+        crate::game_events::center(pos),
+        level.settings.snow_golem_melts,
+    )
 }
 
 /// `SnowGolem.aiStep`: one fire damage per tick where snow golems melt (hot biomes, the
@@ -746,7 +748,10 @@ fn defend_can_use(t: &mut Tick<'_, '_>, candidate: &mut Option<EntityId>) -> boo
             .mob(id)
             .is_some_and(|m| m.kind == Kind::Villager && m.is_alive());
         let player = t.ents.player(id).is_some() && crate::mob::goals::can_attack(t, id);
-        if (villager || player) && living::has_line_of_sight(t, id) {
+        if (villager || player)
+            && !crate::mob::attack::allied_to(t, id)
+            && living::has_line_of_sight(t, id)
+        {
             if villager {
                 villagers.push(id);
             } else {

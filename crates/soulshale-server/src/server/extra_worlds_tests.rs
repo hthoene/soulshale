@@ -705,7 +705,7 @@ mod large_records;
 #[path = "extra_worlds_tests/new_world_files.rs"]
 mod new_world_files;
 #[path = "extra_worlds_tests/unload_transfers.rs"]
-mod unload_transfers;
+pub(super) mod unload_transfers;
 #[path = "extra_worlds_tests/unload_writes.rs"]
 mod unload_writes;
 #[path = "extra_worlds_tests/world_uids.rs"]
@@ -720,6 +720,8 @@ mod resting_worlds;
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
 
+#[path = "extra_worlds_tests/exact_spawn_tests.rs"]
+mod exact_spawn_tests;
 #[path = "extra_worlds_tests/nether_spawn.rs"]
 mod nether_spawn;
 
@@ -1071,6 +1073,9 @@ mod shoot_bow;
 #[path = "extra_worlds_tests/riders.rs"]
 mod riders;
 
+#[path = "extra_worlds_tests/shown_passengers.rs"]
+mod shown_passengers;
+
 #[path = "extra_worlds_tests/crashes.rs"]
 mod crashes;
 
@@ -1213,6 +1218,8 @@ mod joint_saves;
 
 #[path = "extra_worlds_tests/join_input.rs"]
 mod join_input;
+#[path = "extra_worlds_tests/join_lines.rs"]
+mod join_lines;
 
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;
@@ -1234,6 +1241,9 @@ mod unsaved_chunks;
 
 #[path = "extra_worlds_tests/held_stops.rs"]
 mod held_stops;
+
+#[path = "extra_worlds_tests/moved_players.rs"]
+mod moved_players;
 
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;

@@ -84,9 +84,9 @@ impl FamilyHooks for Hooks {
 
     /// `registerBrainGoals`: the brain made in the constructor (or from the saved one) takes
     /// the scheduled activity at once.
-    fn created(m: &mut MobData, game_time: i64, day_time: i64) {
+    fn created(m: &mut MobData, game_time: i64, scheduled: crate::mob::brain::ScheduledActivities) {
         if let Some(b) = m.brain.as_deref_mut() {
-            b.update_activity_from_schedule(game_time, day_time);
+            b.update_activity_from_schedule(game_time, scheduled);
         }
     }
 
@@ -174,7 +174,7 @@ impl FamilyHooks for Hooks {
     }
 
     fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
-        if lobotomized(t) {
+        if !t.mob_ref().brain_off && lobotomized(t) {
             work_while_trapped(t);
         } else {
             brain::tick(t);

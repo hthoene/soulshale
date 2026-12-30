@@ -49,8 +49,6 @@ pub struct Enderman {
     pub stared_at: bool,
     /// `targetChangeTime`.
     pub target_change_time: i32,
-    /// `SPEED_MODIFIER_ATTACKING` (+0.15) is on.
-    pub attack_speed: bool,
 }
 
 /// The state of a classic kind that has one.

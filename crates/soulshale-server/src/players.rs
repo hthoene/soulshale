@@ -499,17 +499,38 @@ impl Arrival {
     }
 }
 
-/// "<name> joined the game" with the player's display name.
+/// The name of an arriving player at its last login, when it was another one (case aside).
+/// Asked before the login is noted in the user cache.
+pub(crate) fn old_name(global: &crate::global::Global, arrival: &Arrival) -> Option<String> {
+    let saved = arrival.saved.as_ref();
+    let old = saved
+        .and_then(soulshale_storage::player_data::last_known_name)
+        .map(str::to_owned)
+        .or_else(|| global.roster.access.cached_name(arrival.uuid))?;
+    (!old.eq_ignore_ascii_case(&arrival.profile.name)).then_some(old)
+}
+
+/// "<name> joined the game" with the player's display name, and its [`old_name`] if it has one.
 pub(crate) fn joined_message(
     global: &crate::global::Global,
     name: &str,
     uuid: u128,
-) -> soulshale_protocol::text::Component {
-    soulshale_game::player::joined_message(crate::scoreboard::display_name(
-        &global.parts(),
-        name,
-        uuid,
-    ))
+    old_name: Option<&str>,
+) -> Component {
+    let display = crate::scoreboard::display_name(&global.parts(), name, uuid);
+    match old_name {
+        Some(old) => soulshale_game::player::joined_renamed_message(display, old),
+        None => soulshale_game::player::joined_message(display),
+    }
+}
+
+/// The join message of `uuid` to the players and the console.
+pub(crate) fn announce_join(global: &crate::global::Global, uuid: u128, message: Component) {
+    log::info!("System chat: {}", global.edge.console_text(&message));
+    global
+        .roster
+        .players
+        .broadcast_join(crate::player_list::Uuid(uuid), message);
 }
 
 /// The players' side of a world.

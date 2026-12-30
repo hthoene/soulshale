@@ -543,6 +543,7 @@ fn a_generator_goes_with_its_child() {
         feature_factors: None,
         carvers: None,
         populates: None,
+        exact_spawn: None,
     };
     assert!(inner.add_generator(&child, "plots", &spec).is_ok());
     let owner = || {

@@ -128,6 +128,40 @@ without a plugin, its calls that use a world do not return any more.
 A process manager may end the server earlier: Docker after 10 seconds (`--stop-timeout`), systemd
 after 90 (`TimeoutStopSec`). Give it more time if a plugin of yours needs long.
 
+#### After the last save
+
+The players and worlds are saved after `disable`, so `disable` cannot know that they are safe.
+`server::after_last_save` runs your code once they are on disk, for example to release the players for
+another server:
+
+```rust
+use soulshale_plugin::{Result, server, warn};
+
+fn ask(release_all_players: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()> {
+    server::after_last_save(move |save| {
+        if save.saved {
+            release_all_players()?;
+        } else {
+            warn!("The players stay on this server: {}", save.missing);
+        }
+        Ok(())
+    })
+}
+```
+
+- Ask for it in `load`, `enable` or later, also in `disable`.
+- **`save.saved`** is `true` only when all players and worlds are saved. If it is `false`, treat every
+  player as not saved. `save.missing` says what is missing, as in the console.
+- Your code runs on a thread of its own and may wait for a database. The plugin is disabled by then:
+  bring what you need into the closure. Of the server's functions only the log works, all others answer
+  `Disabled`.
+- All plugins together have 10 seconds. Then the console names those that are not done, and the server
+  ends without them, also in the middle of their work.
+- With `restart.keep-players` it runs before the new program takes over.
+- **It does not always run:** not after a kill or a crash of the process, not for a plugin that crashed or
+  whose `disable` did not end, and for no plugin when the server had to end without one that hung in
+  `disable`. So do what is left at the next start.
+
 Libraries are never unloaded. With `plugins.development = true` a new build can be loaded at
 runtime; `save_state` and `restore_state` carry the plugin's state across.
 

@@ -58,9 +58,9 @@ pub use items::Instrument;
 pub(crate) use join::change_game_mode;
 pub use join::{
     InfoEntry, LevelInfo, LevelPackets, display_name, game_mode_name, in_range_of_ground,
-    joined_message, left_message, player_info_add, player_info_remove, send_abilities,
-    send_level_info, send_login, send_spawn_position, set_game_mode, spawn_block, spawn_info,
-    team_display_name,
+    joined_message, joined_renamed_message, left_message, player_info_add, player_info_remove,
+    send_abilities, send_level_info, send_login, send_spawn_position, set_game_mode, spawn_block,
+    spawn_info, team_display_name,
 };
 pub use language::install_language;
 pub use mining::{destroy_progress, progress_with};

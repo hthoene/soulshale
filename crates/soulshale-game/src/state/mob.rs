@@ -190,14 +190,14 @@ pub struct MobData {
     pub can_pick_up_loot: bool,
     /// `isLeftHanded`.
     pub left_handed: bool,
-    /// The amount of the `random_spawn_bonus` follow range modifier `Mob.finalizeSpawn` added
-    /// (folded into `attrs.follow_range`; 0 without one), for the saved `attributes`.
-    pub spawn_bonus: f64,
     /// `PathfinderMob.restrictTo`: the home position and radius (`-1` = none).
     pub restrict_center: BlockPos,
     pub restrict_radius: i32,
     /// The brain of brain AI mobs (`Brain`), `None` for goal AI mobs.
     pub brain: Option<Box<brain::Brain>>,
+    /// A plugin switched the behaviours of the brain off ([`crate::mob::fam::brain_switch`]).
+    /// Not saved, like the goals a plugin removes.
+    pub brain_off: bool,
     /// The state of a family kind.
     pub ext: fam::Ext,
     /// `Zombie.canBreakDoors` (and the other door breakers).

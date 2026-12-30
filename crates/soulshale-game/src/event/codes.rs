@@ -86,6 +86,8 @@ codes! {
         GOALS = 1,
         /// The target selector's goals.
         TARGETS = 2,
+        /// The behaviours of the brain.
+        BRAIN = 4,
     }
 
     /// What a plugin goal controls (`GoalSpec::flags`), Vanilla's `Goal.Flag`.
@@ -1017,6 +1019,8 @@ codes! {
         ANGER = 7,
         /// A plugin.
         PLUGIN = 8,
+        /// A player holds food that tempts it: it follows the player, its attack target stays.
+        TEMPT = 9,
     }
 
     /// Flags of a failed move (`gameplay_action::FAIL_MOVE`).

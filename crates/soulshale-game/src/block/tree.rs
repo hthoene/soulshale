@@ -7,6 +7,8 @@
 //! every block the level changes (`WorldGenRegion` in live mode). The level random is the
 //! feature's random.
 
+mod biome_flowers;
+
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
@@ -15,7 +17,7 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_block::StateExt;
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::names;
-use soulshale_data::registry::{HolderSetRef, is_identifier, qualify};
+use soulshale_data::registry::{is_identifier, qualify};
 use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::Tag;
 use soulshale_world::chunks::Chunks;
@@ -347,7 +349,7 @@ impl TreeFeatures {
                 names::worldgen::placed_feature::GRASS_BONEMEAL.to_owned(),
             ))
             .ok();
-        let biome_flowers = biome_flower_features(packs, biomes, &mut parser);
+        let biome_flowers = biome_flowers::features(packs, biomes, &mut parser);
         let env = FeatureEnv::new(
             ParsedFeatures::of(parser.finish()),
             WorldGenerationContext::new(min_y, height, sea_level),
@@ -378,60 +380,6 @@ impl TreeFeatures {
             biome_flowers: Arc::clone(&self.biome_flowers),
         })
     }
-}
-
-/// `BiomeGenerationSettings.getBoneMealFeatures` of every biome: in step order, the feature of
-/// each placed feature (and the features inside it) that is in `#can_spawn_from_bone_meal`.
-fn biome_flower_features(
-    packs: &LoadedPacks,
-    biomes: &BiomeRegistry,
-    parser: &mut FeatureParser<'_>,
-) -> Vec<Vec<FeatureId>> {
-    let tag: Vec<String> = packs
-        .tags(names::registry::WORLDGEN_FEATURE)
-        .and_then(|t| t.get(soulshale_data::tags::feature::CAN_SPAWN_FROM_BONE_MEAL.name()))
-        .cloned()
-        .unwrap_or_default();
-    let placed_registry = packs.registry(names::registry::WORLDGEN_PLACED_FEATURE);
-    let mut out = Vec::with_capacity(biomes.all().len());
-    for biome in biomes.all() {
-        let mut list = Vec::new();
-        for step in &biome.features(packs).unwrap_or_default() {
-            let names: Vec<String> = match step {
-                serde_json::Value::Array(a) => a
-                    .iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect(),
-                serde_json::Value::String(s) => match HolderSetRef::parse(s) {
-                    HolderSetRef::Tag(t) => packs
-                        .tags(names::registry::WORLDGEN_PLACED_FEATURE)
-                        .and_then(|tags| tags.get(&*t))
-                        .cloned()
-                        .unwrap_or_default(),
-                    HolderSetRef::Id(_) => vec![s.clone()],
-                },
-                _ => Vec::new(),
-            };
-            for name in names {
-                let Some(entry) = placed_registry.and_then(|r| r.get(&qualify(&name))) else {
-                    continue;
-                };
-                let Ok(json) = serde_json::from_str::<serde_json::Value>(entry.json.get()) else {
-                    continue;
-                };
-                if let Some(feature) = json.get("feature").and_then(serde_json::Value::as_str) {
-                    let feature = qualify(feature).into_owned();
-                    if tag.contains(&feature)
-                        && let Ok(id) = parser.feature(&serde_json::Value::String(feature))
-                    {
-                        list.push(id);
-                    }
-                }
-            }
-        }
-        out.push(list);
-    }
-    out
 }
 
 /// `Holder<Feature>.value().place(level, generator, level.random, origin)` of a bone meal

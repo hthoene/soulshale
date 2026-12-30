@@ -132,6 +132,19 @@ pub struct EntityExtra {
 /// to one target (`MoveToTargetSink`).
 pub(crate) const REMOVED_MOB_TICKS: i64 = 250;
 
+/// What is left of a removed player or mob: values only, never the entity.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RemovedMob {
+    pub(crate) kind: EntityTypeId,
+    pub(crate) pos: Vec3,
+    /// `getEyeY`.
+    pub(crate) eye_y: f64,
+    /// Neither dead nor a player that went on to another world.
+    pub(crate) alive: bool,
+    /// The game time of the removal.
+    pub(crate) at: i64,
+}
+
 /// All entities of a world. Kinds without own data yet only live in the core store.
 ///
 /// The core columns of each entity live in the store, its kind data and side state in
@@ -160,9 +173,9 @@ pub struct Entities {
     /// The level's game time now, for what a mob reads of its level when it is created
     /// (`Villager.registerBrainGoals`); the level keeps it current.
     pub game_time: i64,
-    /// The time of the overworld day now, like [`Entities::game_time`]; the world sets it with
-    /// each tick's environment.
-    pub day_time: i64,
+    /// The activities of the villagers' schedules now, like [`Entities::game_time`]; the world
+    /// sets them with each tick's environment.
+    pub scheduled: crate::activity::ScheduledActivities,
     /// The key of the level's dimension; empty for entities in no level.
     pub(crate) dimension: Box<str>,
     /// Core columns, tick order and section index.
@@ -210,9 +223,9 @@ pub struct Entities {
     /// their next player update and still reach the player through it, like Vanilla's
     /// `ServerBossEvent` holding the `ServerPlayer`.
     pub(crate) departed: FxHashMap<EntityId, (u128, i64)>,
-    /// Final type and position of players and mobs that brains may still look at or walk to
-    /// ([`Entities::look_candidate`]).
-    pub(crate) removed_mobs: FxHashMap<EntityId, (soulshale_data::entity::EntityTypeId, Vec3, i64)>,
+    /// Final state of players and mobs that brains may still look at or walk to
+    /// ([`Entities::look_candidate`]) and goals still hold ([`Entities::left_alive`]).
+    pub(crate) removed_mobs: FxHashMap<EntityId, RemovedMob>,
     /// The points of interest of the world's live chunks (`ServerLevel.getPoiManager`): here,
     /// so mob ticks can claim and release tickets while the entities are out of the level.
     pub poi: crate::poi::PoiManager,
@@ -507,11 +520,17 @@ impl Entities {
     /// the world, as Vanilla's memories hold the entity itself. Whether it is still visible is
     /// the tracker's check.
     pub(crate) fn look_candidate(&self, id: EntityId) -> Option<(EntityTypeId, Vec3)> {
-        self.store.get(id).map(|e| (e.kind(), e.pos())).or_else(|| {
-            self.removed_mobs
-                .get(&id)
-                .map(|&(kind, pos, _)| (kind, pos))
-        })
+        self.store
+            .get(id)
+            .map(|e| (e.kind(), e.pos()))
+            .or_else(|| self.removed_mobs.get(&id).map(|gone| (gone.kind, gone.pos)))
+    }
+
+    /// The final position and eye height (`getEyeY`) of a player or mob that was removed from
+    /// this world alive: a goal that only checks `isDeadOrDying` keeps its target then.
+    pub(crate) fn left_alive(&self, id: EntityId) -> Option<(Vec3, f64)> {
+        let gone = self.removed_mobs.get(&id).filter(|gone| gone.alive)?;
+        Some((gone.pos, gone.eye_y))
     }
 
     /// The UUID of a player that left this world for another one as `id` (see

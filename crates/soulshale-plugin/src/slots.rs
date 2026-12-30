@@ -5,8 +5,9 @@ use std::ffi::c_void;
 
 use soulshale_abi::slots::{
     DensityFunctionSpec, DensityInstance, GenBlockEntity, GenCarverRule, GenChunk, GenDensity,
-    GenFeatureRule, GenStepMask, GenWorld, GeneratorSpec, PlayerDataSpec, PlayerDataWorld,
-    PopulatorSpec, density_axis, density_flag, generator_flag, player_record, populator_flag,
+    GenFeatureRule, GenSpawn, GenStepMask, GenWorld, GeneratorSpec, PlayerDataSpec,
+    PlayerDataWorld, PopulatorSpec, density_axis, density_flag, generator_flag, player_record,
+    populator_flag,
 };
 use soulshale_abi::{self as abi, BlockPos, Status, Uuid, status};
 
@@ -316,6 +317,18 @@ pub trait ChunkGenerator: Send + Sync + 'static {
     fn spawn(&self) -> Option<BlockPos> {
         None
     }
+    /// The exact spawn of a new world, height included: the server takes it as it is, searches
+    /// nothing and generates no chunk for it, so a clearing or a floor below the surface stays
+    /// the spawn. It does not check the blocks: name a place where a player can stand. `None`
+    /// (the default), and a place outside the world's height or border, which is logged: the
+    /// spawn is searched from [`Self::spawn`]. Asked once, before a new world's first chunk; a
+    /// world keeps the spawn it has. Needs [`Generator::exact_spawn`].
+    ///
+    /// Players still appear within the game rule `respawn_radius` around it, each on top of its
+    /// column, as in Vanilla; with 0 on top of the spawn's own column.
+    fn exact_spawn(&self) -> Option<ExactSpawn> {
+        None
+    }
     /// Feature rules whose scale changes from chunk to chunk, applied after
     /// [`Self::feature_rules`] in order: (feature, scale, factor) with the scale multiplied in
     /// each decorated chunk by the factor at that index (below 64) of
@@ -343,6 +356,33 @@ pub trait ChunkGenerator: Send + Sync + 'static {
     fn feature_factors(&self, chunk_x: i32, chunk_z: i32, out: &mut [f32]) -> Result<()> {
         let _ = (chunk_x, chunk_z, out);
         Ok(())
+    }
+}
+
+/// The spawn a generator names for a new world ([`ChunkGenerator::exact_spawn`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExactSpawn {
+    pos: BlockPos,
+    yaw: f32,
+    pitch: f32,
+}
+
+impl ExactSpawn {
+    /// The block a player's feet are in, looking south.
+    pub fn at(pos: BlockPos) -> Self {
+        ExactSpawn {
+            pos,
+            yaw: 0.0,
+            pitch: 0.0,
+        }
+    }
+
+    /// Where players look, in degrees (a pitch of -90 is up, 90 down).
+    #[must_use]
+    pub fn facing(mut self, yaw: f32, pitch: f32) -> Self {
+        self.yaw = yaw;
+        self.pitch = pitch;
+        self
     }
 }
 
@@ -406,6 +446,7 @@ pub struct Generator<'a> {
     spawn: bool,
     carver_rules: bool,
     populates: bool,
+    exact_spawn: bool,
 }
 
 impl<'a> Generator<'a> {
@@ -422,6 +463,7 @@ impl<'a> Generator<'a> {
             spawn: false,
             carver_rules: false,
             populates: false,
+            exact_spawn: false,
         }
     }
 
@@ -498,6 +540,14 @@ impl<'a> Generator<'a> {
         self
     }
 
+    /// A new world takes the spawn [`ChunkGenerator::exact_spawn`] names, without a search
+    /// (`soulshale.slots` 1.22). Older servers search it from [`ChunkGenerator::spawn`], so offer
+    /// [`Self::spawn`] too if the plugin also runs there.
+    pub fn exact_spawn(mut self) -> Self {
+        self.exact_spawn = true;
+        self
+    }
+
     /// Lets plugins generate chunks of its worlds apart from them ([`crate::area`]).
     ///
     /// Its instances are then also called for chunks that never enter the world, on threads of
@@ -561,6 +611,9 @@ impl<'a> Generator<'a> {
             populates: self
                 .populates
                 .then_some(populates as abi::slots::GeneratorPopulatesFn),
+            exact_spawn: self
+                .exact_spawn
+                .then_some(exact_spawn as abi::slots::GeneratorExactSpawnFn),
         }
     }
 }
@@ -749,6 +802,21 @@ unsafe extern "C" fn spawn_origin(instance: *mut c_void, out: *mut BlockPos) -> 
             }
             None => status::NOT_FOUND,
         }
+    })
+}
+
+unsafe extern "C" fn exact_spawn(instance: *mut c_void, out: *mut GenSpawn) -> Status {
+    guard(|| {
+        // SAFETY: `instance` is a boxed instance; `out` is valid for the call.
+        let (i, out) = unsafe { (&*instance.cast::<Instance>(), out.as_mut()) };
+        let Some(out) = out else {
+            return status::INVALID_ARGUMENT;
+        };
+        let Some(spawn) = i.generator.exact_spawn() else {
+            return status::NOT_FOUND;
+        };
+        (out.pos, out.yaw, out.pitch) = (spawn.pos, spawn.yaw, spawn.pitch);
+        status::OK
     })
 }
 

@@ -116,6 +116,9 @@ pub struct Navigation {
     /// A `moveTo` waits for the parallel path phase (`performance.mobs.parallel-pathfinding`,
     /// [`PathQueue`]); `stop` and a newer path cancel it.
     pub(crate) move_queued: bool,
+    /// The path is one a plugin started ([`crate::mob::nav::steer_to_pos`]): the mob counts as
+    /// active while it follows it (`performance.activation-range`).
+    pub(crate) steered: bool,
 }
 
 /// The searches of `performance.mobs.parallel-pathfinding` of one world: queued during the
@@ -281,6 +284,9 @@ pub(crate) mod move_control {
         pub operation: Operation,
         /// `RabbitMoveControl`'s state; `None` for other controls.
         pub rabbit: Option<RabbitMove>,
+        /// A plugin set the wanted position: the mob's next tick is a full one
+        /// (`performance.activation-range`), which clears it.
+        pub steered: bool,
     }
 
     /// `RabbitMoveControl`: the speed of the next hop and whether the rabbit is in water.

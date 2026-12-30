@@ -192,8 +192,8 @@ impl FamilyHooks for Hooks {
     fn register_goals(m: &mut MobData) {
         by_kind!(m.kind, register_goals(m));
     }
-    fn created(m: &mut MobData, game_time: i64, day_time: i64) {
-        by_kind!(m.kind, created(m, game_time, day_time));
+    fn created(m: &mut MobData, game_time: i64, scheduled: crate::mob::brain::ScheduledActivities) {
+        by_kind!(m.kind, created(m, game_time, scheduled));
     }
     fn finalize_spawn(
         data: Option<&soulshale_gamedata::GameData>,

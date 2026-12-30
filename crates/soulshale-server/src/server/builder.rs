@@ -668,6 +668,7 @@ fn storage(
             budget.memory_plan().min_unsaved_unloaded,
             64 << 20,
         ),
+        commits_answer_for_writes: built_in_storage.is_some(),
     };
     log_slot("chunk-storage", &origin);
     let storage = StorageSlot {

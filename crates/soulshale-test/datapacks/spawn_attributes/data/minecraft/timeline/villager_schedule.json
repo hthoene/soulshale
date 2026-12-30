@@ -1,0 +1,34 @@
+{
+  "clock": "minecraft:overworld",
+  "period_ticks": 24000,
+  "tracks": {
+    "minecraft:gameplay/baby_villager_activity": {
+      "keyframes": [
+        {
+          "ticks": 10,
+          "value": "minecraft:rest"
+        },
+        {
+          "ticks": 8000,
+          "value": "minecraft:idle"
+        }
+      ]
+    },
+    "minecraft:gameplay/villager_activity": {
+      "keyframes": [
+        {
+          "ticks": 10,
+          "value": "minecraft:idle"
+        },
+        {
+          "ticks": 5000,
+          "value": "minecraft:rest"
+        },
+        {
+          "ticks": 8000,
+          "value": "minecraft:idle"
+        }
+      ]
+    }
+  }
+}

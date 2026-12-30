@@ -212,3 +212,126 @@ fn pearls_in_flight_keep_their_chunks() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Pearls in soul sand bubble columns, owned by a player that is online far away.
+#[test]
+fn pearls_in_bubble_columns_keep_their_chunks() {
+    const OWNER: u128 = 0x9ea2;
+    let dir = new_dir("loader-columns");
+    let mut server = start_far(&dir, "balanced", false);
+    let _inbound = server.join_unread("Thrower", OWNER, None, 2);
+    server.step_until_held(HOME, OWNER);
+    let ticks = |server: &mut Server, world: WorldId| {
+        let chunk = ChunkPos::new(SIDES[0].2 >> 4, 0);
+        on(server, world, |w| {
+            w.level().chunks.is_entity_ticking_loaded(chunk) && w.level().is_block_ticking(chunk)
+        })
+    };
+    for (world, name, x) in SIDES {
+        portal(&mut server, world, x);
+        assert!(step_until(&mut server, |server| ticks(server, world)));
+        for line in [
+            format!("fill {x} 209 12 {} 216 14 glass", x + 2),
+            format!("setblock {} 210 13 soul_sand", x + 1),
+            format!("setblock {} 216 13 air", x + 1),
+            // Placed as it stands: without data packs no block makes a column.
+            format!(
+                "fill {0} 211 13 {0} 215 13 bubble_column[drag=false] strict",
+                x + 1
+            ),
+        ] {
+            server.run_console_command(&format!("execute in {name} run {line}"));
+        }
+        server.run_console_command(&format!(
+            "execute in {name} run summon ender_pearl {}.5 214.0 13.5 {{Owner:[I;0,0,0,{OWNER}]}}",
+            x + 1
+        ));
+        server.step_once();
+        server.step_once();
+        server.run_console_command(&format!("execute in {name} run forceload remove all"));
+    }
+    for tick in 0..600 {
+        server.step_once();
+        for (world, ..) in SIDES {
+            let ticks = ticks(&mut server, world);
+            let pearls = found(&mut server, world, ids::ENDER_PEARL);
+            assert!(
+                ticks && pearls.len() == 1,
+                "tick {tick}, {world:?}: {ticks}"
+            );
+        }
+    }
+    for (world, _, x) in SIDES {
+        let column = on(&mut server, world, |w| {
+            w.level().block(BlockPos::new(x + 1, 211, 13)).block()
+        });
+        assert_eq!(column, soulshale_data::block::ids::BUBBLE_COLUMN);
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A minecart cools down far from every player at Vanilla's pace and goes back through the
+/// portal; another one that came meanwhile keeps the Nether's side loaded.
+#[test]
+fn minecarts_go_back_and_forth() {
+    let dir = new_dir("loader-carts");
+    let mut server = start_far(&dir, "balanced", false);
+    let x = SIDES[0].2;
+    for (world, ..) in SIDES {
+        portal(&mut server, world, x);
+    }
+    let send = |server: &mut Server, tag: &str| {
+        server.run_console_command(&format!(
+            "summon minecart {x} 200 8.5 {{NoGravity:1b,Tags:[\"{tag}\"]}}"
+        ));
+    };
+    let carts = |server: &mut Server, world| found(server, world, ids::MINECART).len();
+    let nether = |line: &str| format!("execute in {THE_NETHER} run {line}");
+    send(&mut server, "first");
+    let there = step_until(&mut server, |server| {
+        step(server);
+        carts(server, NETHER) == 1
+    });
+    assert!(there, "it arrives");
+    server.run_console_command(&nether("forceload remove all"));
+    server.run_console_command(&nether(&format!("tp @e[tag=first] {x} 200 12")));
+    let cooldown = |server: &mut Server| {
+        let first = found(server, NETHER, ids::MINECART);
+        match first
+            .first()
+            .and_then(|(data, _)| data.get("PortalCooldown"))
+        {
+            Some(Tag::Int(n)) => *n,
+            _ => panic!("the cart is gone"),
+        }
+    };
+    let from = cooldown(&mut server);
+    assert!(from > 250, "{from}");
+    for _ in 0..200 {
+        server.step_once();
+    }
+    assert_eq!(cooldown(&mut server), from - 200);
+    send(&mut server, "second");
+    let two = step_until(&mut server, |server| {
+        step(server);
+        carts(server, NETHER) == 2
+    });
+    assert!(two, "the second one arrives");
+    for _ in 0..150 {
+        server.step_once();
+    }
+    assert_eq!(
+        (carts(&mut server, HOME), carts(&mut server, NETHER)),
+        (0, 2)
+    );
+    server.run_console_command(&nether(&format!("tp @e[tag=first] {x} 200 8.5")));
+    let back = step_until(&mut server, |server| {
+        step(server);
+        carts(server, HOME) == 1
+    });
+    assert!(back, "it goes back");
+    assert_eq!(carts(&mut server, NETHER), 1);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

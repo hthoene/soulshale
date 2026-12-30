@@ -12,6 +12,7 @@
 
 use crate::actions::{
     BlockActions, BlockNbt, DecorationActions, Game, MobMissile, MobNbt, MobProjectile,
+    PluginStateActions,
 };
 use soulshale_data::names;
 use soulshale_item::effect::attribute::Attribute;
@@ -24,6 +25,7 @@ use soulshale_nbt::{Compound, List, Tag};
 use soulshale_world::entity::{EntityFlags, EntityId, Rotation};
 
 use crate::state::Entities;
+use crate::state::entities::PERSISTENT_DATA;
 use soulshale_item::effect::MobEffect;
 
 /// `NumericTag.doubleValue()`; `None` for other tags.
@@ -364,6 +366,29 @@ fn vec3_list(v: Vec3) -> Tag {
     ]))
 }
 
+/// `CraftEntity.storeBukkitValues`: the plugins' persistent data of a live entity as it is now.
+pub(crate) fn save_persistent(ents: &Entities, id: EntityId, out: &mut Compound) {
+    if let Some(data) = ents.persistent_data(id) {
+        out.insert(PERSISTENT_DATA, data.clone());
+    }
+}
+
+/// `CraftEntity.readBukkitValues` of a load onto a live entity (`/data`, `/summon`, an item's
+/// `entity_data`): the given values are put over the plugins' own; a key that is not given
+/// stays, as on Paper.
+pub fn load_persistent(ents: &mut Entities, id: EntityId, tag: &Compound) {
+    let Some(Tag::Compound(given)) = tag.get(PERSISTENT_DATA) else {
+        return;
+    };
+    let now = ents.persistent_data(id);
+    let changed = given.filtered(|key, value| now.and_then(|d| d.get(key)) != Some(value));
+    if !changed.is_empty()
+        && let Some(data) = ents.persistent_data_mut(id)
+    {
+        data.insert_all(&changed);
+    }
+}
+
 /// `Entity.saveWithoutId` (`NbtPredicate.getEntityTagToCompare`, `/data get entity`) for the data the server keeps for every entity, with the kind's own
 /// data for players and items.
 pub fn save_full(
@@ -374,6 +399,8 @@ pub fn save_full(
     let mut nbt = save_own(data, entities, id)?;
     // Paper's `Entity.saveWithoutId`.
     entities.save_spawn_info(id, &mut nbt);
+    save_persistent(entities, id, &mut nbt);
+    Game::save_live_keys(entities, id, &mut nbt);
     // `Leashable.writeLeashData`: the holder, a knot by its block.
     if let Some(h) = entities.leash_holder(id)
         && let Some(holder) = entities.store.get(h)
@@ -756,7 +783,12 @@ mod tests {
         tag.remove("active_effects");
         let fast = speed(&level);
         assert!(fast > 1.1);
-        crate::mob::apply_mob(level.entities.mob_mut(id).unwrap(), &tag, 0, 0);
+        crate::mob::apply_mob(
+            level.entities.mob_mut(id).unwrap(),
+            &tag,
+            0,
+            crate::activity::ScheduledActivities::default(),
+        );
         assert!(level.entities.mob(id).unwrap().effects.is_empty());
         assert!((speed(&level) - fast).abs() < 1.0e-9);
 

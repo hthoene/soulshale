@@ -92,6 +92,7 @@ pub mod trident;
 pub mod vehicle;
 
 mod actions;
+mod activity;
 mod bed_rules;
 mod clipping;
 mod contact_blocks;

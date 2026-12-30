@@ -11,6 +11,9 @@ use super::Entities;
 pub struct Riding {
     pub(crate) vehicle: FxHashMap<EntityId, EntityId>,
     pub(crate) passengers: FxHashMap<EntityId, Vec<EntityId>>,
+    /// The network ids of what rides an entity only for the clients
+    /// ([`Entities::set_shown_passengers`]).
+    shown: FxHashMap<EntityId, Vec<i32>>,
 }
 
 impl Riding {
@@ -56,6 +59,26 @@ impl Entities {
             return &[];
         }
         self.riding.passengers_of(id)
+    }
+
+    /// The network ids of what rides `id` only for the clients.
+    #[inline]
+    pub fn shown_passengers(&self, id: EntityId) -> &[i32] {
+        if self.riding.shown.is_empty() {
+            return &[];
+        }
+        self.riding.shown.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Entities that only clients know, as a plugin sends them, ride `id`: every
+    /// `set_passengers` of `id` names them after its own passengers. They end with the entity
+    /// (removal, respawn, another world) and are never saved.
+    pub fn set_shown_passengers(&mut self, id: EntityId, network_ids: &[i32]) {
+        if network_ids.is_empty() {
+            self.riding.shown.remove(&id);
+        } else {
+            self.riding.shown.insert(id, network_ids.to_vec());
+        }
     }
 
     /// Whether nothing rides anything.

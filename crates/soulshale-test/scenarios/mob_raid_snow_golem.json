@@ -1,0 +1,113 @@
+{
+  "description": "The first wave of a raid meets a snow golem in the village: the raiders hit by snowballs take the golem as their target and alert only their own class (HurtByTargetGoal.alertOthers); in a raid no HoldGroundAttackGoal hands it to the others. The raid is started as in mob_raid_first_wave.",
+  "tier": "bulk",
+  "dimensions": true,
+  "region": [
+    [
+      -48,
+      -61,
+      -48
+    ],
+    [
+      48,
+      -57,
+      48
+    ]
+  ],
+  "ticks": 1300,
+  "time": 6000,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "pos": [
+        1.5,
+        -60.0,
+        1.5
+      ]
+    },
+    {
+      "name": "villager",
+      "type": "minecraft:villager",
+      "pos": [
+        3.5,
+        -60.0,
+        2.5
+      ],
+      "seed": 5
+    },
+    {
+      "name": "golem",
+      "type": "minecraft:snow_golem",
+      "pos": [
+        -1.5,
+        -60.0,
+        4.5
+      ],
+      "seed": 11,
+      "finalize": false
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock 2 -60 0 minecraft:bell[attachment=floor,facing=north]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock 4 -60 4 minecraft:red_bed[facing=south,part=foot]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock 4 -60 5 minecraft:red_bed[facing=south,part=head]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock 6 -60 4 minecraft:red_bed[facing=south,part=foot]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock 6 -60 5 minecraft:red_bed[facing=south,part=head]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock -3 -60 3 minecraft:fletching_table"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "effect give steve minecraft:bad_omen 100 1"
+    },
+    {
+      "tick": 100,
+      "op": "command",
+      "command": "effect clear steve minecraft:raid_omen"
+    },
+    {
+      "tick": 100,
+      "op": "command",
+      "command": "effect give steve minecraft:raid_omen 1 1"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "attribute @e[type=minecraft:snow_golem,limit=1] minecraft:max_health base set 200"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "data merge entity @e[type=minecraft:snow_golem,limit=1] {Health:200f}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "gamemode creative steve"
+    }
+  ]
+}

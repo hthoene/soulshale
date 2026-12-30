@@ -6,6 +6,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::effect::attribute::Attribute;
+use crate::mob::state_modifiers::RABBIT_EVIL;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::property::AGE;
@@ -111,8 +113,8 @@ pub fn register_goals(m: &mut MobData) {
 
 /// `setVariant(EVIL)`: armour, a stronger bite, hostility and the name.
 pub fn apply_evil(m: &mut MobData) {
-    m.attrs.armor = 8.0;
-    m.attrs.attack_damage += 5.0;
+    crate::effect::living::set_mob_attribute_base(m, Attribute::ARMOR, 8.0);
+    RABBIT_EVIL.set(m, true);
     m.goals.add(4, G::melee(MeleeKind::Plain, 1.4, true));
     m.targets.add(1, G::hurt_by(true));
     let players: TargetFilter = crate::mob::common::any_player;

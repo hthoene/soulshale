@@ -1,0 +1,153 @@
+{
+ "description": "Two villagers standing on their beds when the evening starts claim them and lie down without a walk.",
+ "tier": "fast",
+ "time": 12000,
+ "region": [
+  [
+   0,
+   -61,
+   0
+  ],
+  [
+   15,
+   -56,
+   15
+  ]
+ ],
+ "ticks": 60,
+ "rules": {
+  "spawn_monsters": "false"
+ },
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    6
+   ],
+   "to": [
+    9,
+    -57,
+    6
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    9
+   ],
+   "to": [
+    9,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -60,
+    6
+   ],
+   "to": [
+    6,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    9,
+    -60,
+    6
+   ],
+   "to": [
+    9,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "fill",
+   "from": [
+    6,
+    -57,
+    6
+   ],
+   "to": [
+    9,
+    -57,
+    9
+   ],
+   "block": "minecraft:stone"
+  },
+  {
+   "op": "set",
+   "pos": [
+    7,
+    -60,
+    8
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    7,
+    -60,
+    7
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    8,
+    -60,
+    8
+   ],
+   "block": "minecraft:red_bed[facing=south,part=head]"
+  },
+  {
+   "op": "set",
+   "pos": [
+    8,
+    -60,
+    7
+   ],
+   "block": "minecraft:red_bed[facing=south,part=foot]"
+  }
+ ],
+ "entities": [
+  {
+   "name": "left",
+   "type": "minecraft:villager",
+   "pos": [
+    7.5,
+    -59.4375,
+    7.5
+   ],
+   "seed": 31,
+   "finalize": false
+  },
+  {
+   "name": "right",
+   "type": "minecraft:villager",
+   "pos": [
+    8.5,
+    -59.4375,
+    7.5
+   ],
+   "seed": 32,
+   "finalize": false
+  }
+ ]
+}

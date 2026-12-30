@@ -25,7 +25,8 @@ flate2.workspace = true
 log.workspace = true
 serde_json.workspace = true
 # The console line editor (prompt, history, log lines above the input line).
-rustyline = { version = "19", default-features = false }
+# `buffer-redux` keeps the input read past the end of a line for the next line.
+rustyline = { version = "19", default-features = false, features = ["buffer-redux"] }
 
 [dev-dependencies]
 microbench.workspace = true

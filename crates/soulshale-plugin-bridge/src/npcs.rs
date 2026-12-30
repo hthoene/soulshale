@@ -186,10 +186,11 @@ pub(super) fn spawn_npc(w: &mut PluginWorld<'_>, npc: &NpcSpawn<'_>) -> api::Res
             None,
         );
         if let Some(m) = entities.mob_mut(id) {
-            m.attrs.movement_speed = 0.1;
-            m.attrs.attack_damage = 1.0;
+            use soulshale_game::effect::put_mob_attribute_base;
+            put_mob_attribute_base(m, Attribute::MOVEMENT_SPEED, 0.1);
+            put_mob_attribute_base(m, Attribute::ATTACK_DAMAGE, 1.0);
             // A mannequin has no follow range; a player NPC finds paths as far as a mob does.
-            m.attrs.follow_range = PLAYER_FOLLOW_RANGE;
+            put_mob_attribute_base(m, Attribute::FOLLOW_RANGE, PLAYER_FOLLOW_RANGE);
         }
     }
     if let Some(mut e) = entities.store.get_mut(id) {
@@ -291,7 +292,7 @@ pub(super) fn move_to(w: &mut PluginWorld<'_>, mob: u128, to: [f64; 3], speed: f
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
     let m = entities.mob_mut(id).ok_or(status::NOT_FOUND)?;
-    m.move_ctl.set_wanted_position(pos, speed);
+    super::goals::step_to(m, pos, speed);
     Ok(())
 }
 

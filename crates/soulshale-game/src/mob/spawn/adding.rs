@@ -7,7 +7,7 @@ use super::super::{Environment, MobData};
 use super::SpawnTable;
 use crate::rules::Difficulty;
 use crate::spawn_data::INSTALLED;
-use crate::state::Level;
+use crate::state::{Entities, Level};
 use soulshale_base::random::LegacyRandom;
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_world::entity::{EntityId, Rotation};
@@ -97,17 +97,34 @@ pub fn finalize_in_group(
         env: *env,
         extra: Vec::new(),
         ride: None,
+        near: None,
     };
     kinds::finalize_spawn(level.game_data(), mob, &mut ctx, random);
     *group = ctx.group;
-    if let Some(vehicle) = ctx.ride {
-        ctx.extra.push(ExtraMob {
-            mob: MobData::new(Kind::Chicken, 0),
-            offset: Vec3::ZERO,
-            relation: Relation::Existing(vehicle),
-        });
-    }
-    ctx.extra
+    ctx.take_extra()
+}
+
+/// `finalizeSpawn` of a single mob standing `at`, with the entities `ents` around it (they may
+/// be taken out of `level`); returns the mobs that spawn with it.
+pub fn finalize_at(
+    level: &Level,
+    ents: &Entities,
+    mob: &mut MobData,
+    at: Vec3,
+    reason: SpawnReason,
+    random: &mut LegacyRandom,
+) -> Vec<ExtraMob> {
+    let pos = BlockPos::containing(at.x, at.y, at.z);
+    let installed = INSTALLED.get();
+    let biome = installed.as_ref().and_then(|t| t.biome(level.biome(pos)));
+    let mut ctx = SpawnContext {
+        climate: biome.map_or(FarmClimate::Temperate, |b| b.climate),
+        biome,
+        near: Some((ents, at)),
+        ..SpawnContext::at(level, pos, reason)
+    };
+    kinds::finalize_spawn(level.game_data(), mob, &mut ctx, random);
+    ctx.take_extra()
 }
 
 /// Adds a finished mob and the mobs spawned with it (`addFreshEntityWithPassengers`) for
@@ -191,6 +208,46 @@ fn add_mob_with_look(
     id
 }
 
+/// The rotation and body yaw of a mob spawned with another one of yaw `y_rot`: `snapTo` turns
+/// only its yaw, head and body keep the constructor's. A camel husk is only moved (`setPos`)
+/// and keeps the constructor's yaw too. A mob of chunk generation is saved with its chunk, and
+/// `Entity.load` turns head and body to the yaw.
+pub(crate) fn extra_rotation(mob: &MobData, y_rot: f32, generated: bool) -> (Rotation, f32) {
+    let own = mob.constructor_y_rot;
+    let (y_rot, y_head_rot, body) = if generated {
+        (y_rot, y_rot, y_rot)
+    } else if mob.kind == Kind::CamelHusk {
+        (own, own, 0.0)
+    } else {
+        (y_rot, own, 0.0)
+    };
+    let rot = Rotation {
+        y_rot,
+        x_rot: 0.0,
+        y_head_rot,
+    };
+    (rot, body)
+}
+
+/// `startRiding` of mobs that spawn together, if no plugin removed one of them.
+pub(crate) fn mount_spawned(ents: &mut Entities, passenger: EntityId, vehicle: EntityId) {
+    if !ents.store.contains(passenger) || !ents.store.contains(vehicle) {
+        return;
+    }
+    ents.add_passenger(passenger, vehicle, false);
+    super::super::fam::mount::look_along_horse(ents, passenger, vehicle);
+}
+
+/// `Zombie.finalizeSpawn` on a free chicken: `chicken.setChickenJockey(true)`, then riding it.
+pub(crate) fn mount_existing(ents: &mut Entities, id: EntityId, vehicle: EntityId) {
+    if let Some(c) = ents.mob_mut(vehicle)
+        && c.kind == Kind::Chicken
+    {
+        super::super::fam::classic::chicken_mut(c).jockey = true;
+    }
+    mount_spawned(ents, id, vehicle);
+}
+
 /// Adds the mobs spawned with the mob `id` (its riders, vehicles and companions).
 pub(crate) fn add_extra(
     level: &mut Level,
@@ -201,30 +258,33 @@ pub(crate) fn add_extra(
     reason: u32,
 ) {
     let parent = level.entities.store.get(id).map_or(0, |e| e.uuid());
+    let generated = reason == SpawnReason::ChunkGeneration.code();
     let mut spawned = Vec::with_capacity(extra.len());
     for e in extra {
         if let Relation::Existing(vehicle) = e.relation {
-            // `Zombie.finalizeSpawn`: `chicken.setChickenJockey(true)` before riding it.
-            if let Some(c) = level.entities.mob_mut(vehicle)
-                && c.kind == Kind::Chicken
-            {
-                super::super::fam::classic::chicken_mut(c).jockey = true;
-            }
-            level.entities.add_passenger(id, vehicle, false);
+            mount_existing(&mut level.entities, id, vehicle);
             spawned.push(vehicle);
             continue;
         }
         let rides = !matches!(e.relation, Relation::Beside);
-        let other = add_mob_raw(level, e.mob, pos + e.offset, y_rot);
+        let (rot, body) = extra_rotation(&e.mob, y_rot, generated);
+        let other = add_mob_raw_looking(
+            level,
+            e.mob,
+            pos + e.offset,
+            rot.y_rot,
+            rot.y_head_rot,
+            body,
+        );
         spawned.push(other);
         match e.relation {
             Relation::RidesExtra(i) => {
                 if let Some(&vehicle) = spawned.get(i) {
-                    level.entities.add_passenger(other, vehicle, false);
+                    mount_spawned(&mut level.entities, other, vehicle);
                 }
             }
-            Relation::RidesIt => level.entities.add_passenger(other, id, false),
-            Relation::CarriesIt => level.entities.add_passenger(id, other, false),
+            Relation::RidesIt => mount_spawned(&mut level.entities, other, id),
+            Relation::CarriesIt => mount_spawned(&mut level.entities, id, other),
             Relation::Beside | Relation::Existing(_) => {}
         }
         let reason = if rides {

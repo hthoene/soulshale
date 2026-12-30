@@ -8,4 +8,9 @@ impl PluginStateActions for Game {
     fn load_paper(ents: &mut Entities, id: EntityId, foreign: &Compound) {
         ents.load_paper(id, foreign);
     }
+
+    #[inline(always)]
+    fn save_live_keys(ents: &Entities, id: EntityId, out: &mut Compound) {
+        ents.save_live_keys(id, out);
+    }
 }

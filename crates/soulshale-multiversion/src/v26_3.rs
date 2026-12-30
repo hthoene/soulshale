@@ -32,11 +32,11 @@ use soulshale_protocol::components::Ref;
 
 /// Opens both halves of the step for one connection.
 ///
-/// `deep`: older steps follow, so the components whose codec changed in 26.4 keep it: the next
+/// `client`: the protocol of the client's version. When older steps follow, the components whose codec changed in 26.4 keep it: the next
 /// step reads 26.3 values with the current codecs and reshapes them. `blocks`: the block state table
 /// with the server owner's stand-ins, if any apply to the client's version.
 pub(crate) fn open(
-    deep: bool,
+    client: i32,
     blocks: Option<Arc<[u16]>>,
 ) -> (Box<dyn ClientboundStep>, Box<dyn ServerboundStep>) {
     (
@@ -44,9 +44,8 @@ pub(crate) fn open(
             blocks,
             regs: Registries::default(),
             refs: Vec::new(),
-            deep,
+            deep: client < g::PROTOCOL,
             player: None,
-            knockback: None,
         }),
         Box::new(Serverbound),
     )
@@ -223,9 +222,6 @@ struct Clientbound {
     deep: bool,
     /// The client's own entity id (from `login`).
     player: Option<i32>,
-    /// Explosion knockback of the client's player, sent by 26.4 as `add_entity_motion` before
-    /// the `explode` that carries it in 26.3.
-    knockback: Option<[f64; 3]>,
 }
 
 impl Clientbound {
@@ -255,16 +251,9 @@ impl ClientboundStep for Clientbound {
         match state {
             State::Login => return Ok(login(table, id, &mut r, out)),
             State::Play if id == npc::ADD_ENTITY_MOTION => {
-                // The impulse of the client's own player goes with the next `explode`.
                 let entity = r.varint()?;
-                let v = common::read_lp_vec3(&mut r)?;
-                if Some(entity) == self.player {
-                    let k = self.knockback.get_or_insert([0.0; 3]);
-                    for (a, b) in k.iter_mut().zip(v) {
-                        *a += b;
-                    }
-                }
-                return Ok(false);
+                let impulse = common::read_lp_vec3(&mut r)?;
+                return Ok(self.push(entity, impulse, out));
             }
             _ => {}
         }
@@ -291,7 +280,6 @@ impl ClientboundStep for Clientbound {
             || id == npc::RESPAWN
             || id == npc::UPDATE_TAGS
             || id == npc::START_CONFIGURATION
-            || id == npc::EXPLODE
             || id == npc::ADD_ENTITY_MOTION
             || id == npc::COMMANDS
             || id == npc::RECIPE_BOOK_ADD
@@ -678,19 +666,44 @@ impl Clientbound {
         Ok(())
     }
 
-    /// `explode`: 26.4 sends optional particles and sound and the knockback separately
-    /// (`add_entity_motion`); 26.3 the knockback, a particle, a sound, and whether it plays.
+    /// `add_entity_motion`: 26.3 has no such packet. Returns whether `out` holds one instead.
+    ///
+    /// The client's own player gets an `explode` nobody sees or hears: only its knockback adds
+    /// to the motion. No packet adds to the motion of a vehicle it steers: a `teleport_entity`
+    /// with a relative motion takes the rider's motion for the vehicle's and pulls the vehicle
+    /// back to where it was, so with a push each tick a rowed boat stood still. It gets nothing.
+    fn push(&self, entity: i32, impulse: [f64; 3], out: &mut Vec<u8>) -> bool {
+        if Some(entity) != self.player {
+            return false;
+        }
+        let doubles = |out: &mut Vec<u8>, v: [f64; 3]| {
+            for c in v {
+                out.extend_from_slice(&c.to_be_bytes());
+            }
+        };
+        write_varint(out, g::old_play_clientbound::EXPLODE);
+        doubles(out, common::PUSH_CENTER);
+        // Radius and block count.
+        out.extend_from_slice(&[0; 4 + 4]);
+        out.push(1);
+        doubles(out, impulse);
+        // The particle of a broken air block: none.
+        write_varint(out, g::OLD_PARTICLE_TYPE_BLOCK);
+        write_varint(out, 0);
+        write_varint(
+            out,
+            g::OLD_SOUND_EVENT_INTENTIONALLY_EMPTY.saturating_add(1),
+        );
+        // No block particles; the sound does not play.
+        out.extend_from_slice(&[0, 0]);
+        true
+    }
+
+    /// `explode`: 26.4 sends optional particles and sound, and the knockback before it
+    /// ([`Self::push`]); 26.3 the knockback, a particle, a sound, and whether it plays.
     fn explode(&mut self, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
         io::bytes(r, out, 24 + 4 + 4)?;
-        match self.knockback.take() {
-            Some(k) => {
-                out.push(1);
-                for v in k {
-                    out.extend_from_slice(&v.to_be_bytes());
-                }
-            }
-            None => out.push(0),
-        }
+        out.push(0);
         let maps = self.maps();
         let t = tables(&maps, block_table(self.blocks.as_ref()));
         let mut particle = Vec::new();

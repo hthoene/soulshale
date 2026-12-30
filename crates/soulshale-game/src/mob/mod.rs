@@ -13,6 +13,7 @@ pub(crate) mod arrow_pickup;
 pub(crate) mod attack;
 pub(crate) mod boss;
 pub(crate) mod brain;
+pub use brain::ScheduledActivities;
 pub(crate) mod combat;
 pub(crate) mod common;
 pub(crate) mod consume;
@@ -41,6 +42,8 @@ pub(crate) use crate::physics;
 pub(crate) mod projectile;
 pub(crate) mod randompos;
 pub(crate) mod spawn;
+pub(crate) mod spawn_modifiers;
+pub(crate) mod state_modifiers;
 pub(crate) mod steps;
 pub(crate) mod structures;
 pub(crate) mod supporting;
@@ -63,6 +66,7 @@ use crate::state::damage::DamageKind;
 use crate::survival::blocks::FluidContact;
 
 pub use fam::Family;
+pub use fam::brain_switch;
 pub use fam::undead::cubes::Archetypes as SulfurArchetypes;
 pub use fam::undead::zombies::{
     cure_effects, cure_time, is_zombie, loaded_cure_effects, start_curing, stop_curing,
@@ -109,7 +113,7 @@ pub use consume::start_hand;
 pub use crowds::{rest as crowd_rest, stands_free as crowd_stands_free};
 pub use entity_nbt::{
     get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid, load_base,
-    modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
+    load_persistent, modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
     save_full as nbt_save_full, vec3 as nbt_vec3,
 };
 pub use equipment::{save_equipment, tracking_update};
@@ -185,7 +189,7 @@ pub use missile::{
     tick as missile_tick,
 };
 pub use movement::{MoveGoal, RemoveSounds};
-pub use nav::{create_path_to, move_to_pos};
+pub use nav::{create_path_to, move_to_pos, steer_to_pos};
 pub use nbt::{
     apply_arrow, apply_boat, apply_minecart, apply_mob, apply_orb, component_tag, load_mob,
     tag_component, uuid_of,
@@ -208,6 +212,7 @@ pub use spawn::{
     due_categories, install_table, prepare_mob, spawn_generation_animals, tick as spawn_tick,
     tick_tiled,
 };
+pub use state_modifiers::SPRINTING;
 pub use structures::{StructureIndex, chunk_structures};
 pub use tame::{
     bind_player_mobs, drop_leash, knot_interact, leash_holder, new_knot, set_leashed_to,
@@ -465,10 +470,10 @@ impl MobData {
             equipment: equipment::Equipment::default(),
             can_pick_up_loot: false,
             left_handed: false,
-            spawn_bonus: 0.0,
             restrict_center: BlockPos::new(0, 0, 0),
             restrict_radius: -1,
             brain: None,
+            brain_off: false,
             ext: fam::classic::new_ext(kind).unwrap_or_default(),
             can_break_doors: false,
             anger_end: -1,
@@ -604,7 +609,6 @@ impl Default for Environment {
             has_sky_light: true,
             has_fixed_time: false,
             monster_block_light_limit: 0,
-            monster_light_test: (0, 7),
             ambient_light: 0.0,
             has_ceiling: false,
             surface_slime_chance: 0.0,
@@ -612,6 +616,7 @@ impl Default for Environment {
             world_seed: 0,
             sea_level: 63,
             day_time: 6000,
+            scheduled: brain::ScheduledActivities::vanilla(6000),
             bees_stay_in_hive: false,
             creaking_active: false,
             turtle_egg_hatch_chance: 0.002,
@@ -669,6 +674,15 @@ impl Environment {
             self.cat_waking_up_gift_chance = a.float_value(attr::CAT_WAKING_UP_GIFT_CHANCE, at);
             self.sun_angle = a.float_value(attr::SUN_ANGLE, at);
             self.surface_slime_chance = a.float_value(attr::SURFACE_SLIME_SPAWN_CHANCE, at);
+            let activity = |attribute, current| {
+                a.name_value(attribute, at)
+                    .and_then(brain::Activity::by_name)
+                    .unwrap_or(current)
+            };
+            self.scheduled = brain::ScheduledActivities {
+                villager: activity(attr::VILLAGER_ACTIVITY, self.scheduled.villager),
+                baby_villager: activity(attr::BABY_VILLAGER_ACTIVITY, self.scheduled.baby_villager),
+            };
             self.positional_attributes = a.positional();
             self.varying_attributes = a.positional() | a.time_based();
         });
@@ -863,7 +877,7 @@ pub fn make(
     rot: Rotation,
     mut mob: MobData,
 ) -> EntityId {
-    fam::created(&mut mob, entities.game_time, entities.day_time);
+    fam::created(&mut mob, entities.game_time, entities.scheduled);
     // The dragon's eight parts take the ids after its own.
     let network_id = if mob.kind == Kind::EnderDragon {
         network_ids.next_block(9)
@@ -898,6 +912,13 @@ impl std::fmt::Debug for Tick<'_, '_> {
     }
 }
 
+/// `getFirstPassenger() instanceof Mob`: the first passenger of `vehicle` if it is a mob (armor
+/// stands and mannequins are living entities, but no `Mob`s).
+pub fn first_mob_passenger(ents: &Entities, vehicle: EntityId) -> Option<EntityId> {
+    let &first = ents.passengers_of(vehicle).first()?;
+    (ents.mob(first)?.kind.family() != Family::Decor).then_some(first)
+}
+
 /// `Mob.getControllingPassenger` for mob riders: the first passenger of a mob with AI when it
 /// is a mob that can control vehicles (not in `#non_controlling_rider`). Player controllers
 /// (saddled horses, pigs, striders) are not mobs and never steer through the AI.
@@ -906,7 +927,7 @@ pub fn controlling_mob_passenger(
     ents: &Entities,
     vehicle: EntityId,
 ) -> Option<EntityId> {
-    let &first = ents.passengers_of(vehicle).first()?;
+    let first = first_mob_passenger(ents, vehicle)?;
     if ents.mob(vehicle)?.no_ai {
         return None;
     }

@@ -902,7 +902,7 @@ pub(crate) fn render_invisible(state: BlockState) -> bool {
 /// `getOnPos(offset)`: with a supporting block its column at `offset` below the feet (the
 /// supporting block itself under fences, walls and fence gates), else the block at `offset`
 /// below the position. Every path that clears `onGround` clears the supporting block too.
-fn on_pos(t: &Tick<'_, '_>, offset: f64) -> BlockPos {
+pub(crate) fn on_pos(t: &Tick<'_, '_>, offset: f64) -> BlockPos {
     let p = t.pos();
     let y = floor(p.y - offset);
     let Some(s) = t.mob_ref().supporting.filter(|_| t.on_ground()) else {
@@ -1205,6 +1205,8 @@ fn server_ai_step(t: &mut Tick<'_, '_>) {
     }
     // Paper's `Mob.aware`: an unaware mob thinks nothing, only its physics run.
     if !t.ents.aware(t.id) {
+        // Its path stands still: it is no reason to stay active.
+        t.mob().nav.steered = false;
         return;
     }
     let id_based = t.mob_ref().tick_count + t.core().network_id().0;
@@ -1406,9 +1408,14 @@ pub(crate) fn direct_sight(t: &Tick<'_, '_>, target: EntityId) -> bool {
     let Some(other) = t.other_or_dying(target) else {
         return false;
     };
+    sight_to(t, other.pos, other.eye_y)
+}
+
+/// [`direct_sight`] of an entity at `pos` with its eyes at `eye_y`.
+pub(crate) fn sight_to(t: &Tick<'_, '_>, pos: Vec3, eye_y: f64) -> bool {
     let p = t.pos();
     let from = Vec3::new(p.x, t.eye_y(), p.z);
-    let to = Vec3::new(other.pos.x, other.eye_y, other.pos.z);
+    let to = Vec3::new(pos.x, eye_y, pos.z);
     !super::fam::illager::ravager::sight_blocked(t.mob_ref())
         && to.distance_to_sqr(from) <= 128.0 * 128.0
         && physics::clip_as(t.level as &dyn Blocks, from, to, p.y).is_none()

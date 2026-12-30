@@ -8,6 +8,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::effect::attribute::Attribute;
+use crate::effect::living::put_mob_attribute_base;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
@@ -185,7 +187,7 @@ pub fn finalize_spawn(
 
 /// `ageBoundaryReached` / `Zoglin.setBaby`: babies hit for 0.5.
 fn age_boundary(m: &mut MobData) {
-    m.attrs.attack_damage = if m.baby { 0.5 } else { 6.0 };
+    put_mob_attribute_base(m, Attribute::ATTACK_DAMAGE, if m.baby { 0.5 } else { 6.0 });
 }
 
 /// `HoglinAi.findNearestValidAttackTarget`.

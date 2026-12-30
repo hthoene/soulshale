@@ -186,6 +186,58 @@ fn console_completion_suggests_from_the_tree() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Boss bars and the tags and modifiers of selected entities.
+#[test]
+fn completion_suggests_what_exists_on_the_server() {
+    use soulshale_command_exec::LevelPorts;
+    let (dir, mut server) = start("complete-names", "profile = \"vanilla\"\n");
+    step(&mut server);
+    for line in [
+        "bossbar add test:one \"One\"",
+        "bossbar add test:two \"Two\"",
+        "summon pig 1 70 1 {Tags:[\"first\",\"other\"]}",
+        "summon marker 1 70 1 {Tags:[\"first\"]}",
+        "attribute @e[type=pig,limit=1] minecraft:max_health modifier add test:more 2 add_value",
+    ] {
+        let answer = run(&mut server, line, "success");
+        assert!(answer.contains("success"), "{line}: {answer}");
+    }
+    let global = Arc::clone(&server.global);
+    let world = match &mut server.worlds {
+        Worlds::Sequential(worlds) => worlds[0].as_mut().unwrap(),
+        Worlds::Parallel(_) => panic!("sequential worlds"),
+    };
+    let parts = global.parts();
+    let (level, frame) = LevelPorts::level_and_frame(world);
+    let env = soulshale_command_exec::Env {
+        frame,
+        level,
+        global: &parts,
+        world: crate::world::WorldId(0),
+        others: soulshale_command_exec::OtherLevels::none(),
+    };
+    let ask = |line: &str| {
+        let mut source =
+            soulshale_command_exec::functions::game_loop_sender(&parts, frame).unwrap();
+        source.targets =
+            soulshale_command_exec::suggest::targets(&env, &source, line).map(Arc::new);
+        let found = parts.systems.commands().suggest(line, &source);
+        found.list.into_iter().map(|s| s.text).collect::<Vec<_>>()
+    };
+    assert_eq!(ask("/bossbar get "), ["test:one", "test:two"]);
+    assert_eq!(ask("/bossbar set tw"), ["test:two"]);
+    assert_eq!(ask("/tag @e remove "), ["first", "other"]);
+    assert_eq!(ask("/tag @e[type=marker] remove "), ["first"]);
+    assert_eq!(
+        ask("/attribute @e[type=pig,limit=1] minecraft:max_health modifier remove "),
+        ["test:more"]
+    );
+    assert_eq!(ask("/tag @e list "), [""; 0]);
+    server.stop();
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// The control socket's `suggest`: character offsets, spaces at the end count, blocked commands
 /// only for the `admin` source; `run` with `colors` keeps the colours as `§` codes.
 #[test]

@@ -240,7 +240,7 @@ macro_rules! seen {
         )])
     };
     ($args:ident, EntitiesWrite set_data ($entity:ident, $key:ident, $value:ident)) => {
-        $crate::api::write_behind::keep::Keep::keep($value, &$args).map(|v| {
+        $crate::api::write_behind::overlay::kept_data($value, &$args).map(|v| {
             vec![(
                 $crate::api::write_behind::Aspect::Data($entity.to_u128(), $key.to_owned()),
                 $crate::api::write_behind::Seen::Data(Some(v)),
@@ -254,7 +254,7 @@ macro_rules! seen {
         )])
     };
     ($args:ident, BlocksWrite set_data ($world:ident, $pos:ident, $key:ident, $value:ident)) => {
-        $crate::api::write_behind::keep::Keep::keep($value, &$args).map(|v| {
+        $crate::api::write_behind::overlay::kept_data($value, &$args).map(|v| {
             vec![(
                 $crate::api::write_behind::Aspect::BlockData(
                     ($pos.x, $pos.y, $pos.z),
@@ -263,6 +263,10 @@ macro_rules! seen {
                 $crate::api::write_behind::Seen::Data(Some(v)),
             )]
         })
+    };
+    ($args:ident, BlocksWrite merge_entity_nbt ($world:ident, $pos:ident, $nbt:ident)) => {
+        $crate::api::persistent::check_queued($crate::abi::data_type::COMPOUND, $nbt.as_bytes())
+            .map(|()| Vec::new())
     };
     ($args:ident, BlocksWrite remove_data ($world:ident, $pos:ident, $key:ident)) => {
         Ok::<_, $crate::api::Error>(vec![(
@@ -361,6 +365,15 @@ macro_rules! seen {
 }
 
 pub(crate) use seen;
+
+/// The copy of a persistent data value a queued write keeps; refuses a text that cannot be saved.
+pub fn kept_data(value: &abi::DataValue, args: &CallArgs) -> Result<KeptData> {
+    let kept = value.keep(args)?;
+    let value = abi::DataValue::lend(&kept);
+    // SAFETY: the bytes are those of `kept`.
+    api::persistent::check_queued(value.kind, unsafe { value.bytes.as_slice() })?;
+    Ok(kept)
+}
 
 /// What `set_slots` changes.
 pub fn seen_of_slots(

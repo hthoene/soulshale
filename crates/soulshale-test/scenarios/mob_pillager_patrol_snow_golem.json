@@ -1,0 +1,179 @@
+{
+  "description": "A pillager patrol and a snow golem: the pillager hit by a snowball patrols, so after HurtByTargetGoal.alertOthers its HoldGroundAttackGoal also hands the golem to every raider within 8 blocks, the vindicator included.",
+  "tier": "fast",
+  "time": 18000,
+  "difficulty": "normal",
+  "level_rng": true,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      20,
+      -57,
+      20
+    ]
+  ],
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        20,
+        -57,
+        0
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        20
+      ],
+      "to": [
+        20,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        0,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        20,
+        -60,
+        0
+      ],
+      "to": [
+        20,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        14,
+        -60,
+        1
+      ],
+      "to": [
+        14,
+        -57,
+        8
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        14,
+        -60,
+        8
+      ],
+      "to": [
+        19,
+        -57,
+        8
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "ticks": 160,
+  "entities": [
+    {
+      "name": "golem",
+      "type": "minecraft:snow_golem",
+      "pos": [
+        6.5,
+        -60.0,
+        14.5
+      ],
+      "seed": 11,
+      "finalize": false
+    },
+    {
+      "name": "hit",
+      "type": "minecraft:pillager",
+      "pos": [
+        6.5,
+        -60.0,
+        7.5
+      ],
+      "seed": 12
+    },
+    {
+      "name": "near",
+      "type": "minecraft:pillager",
+      "pos": [
+        3.5,
+        -60.0,
+        3.5
+      ],
+      "seed": 13
+    },
+    {
+      "name": "far",
+      "type": "minecraft:pillager",
+      "pos": [
+        11.5,
+        -60.0,
+        2.5
+      ],
+      "seed": 14
+    },
+    {
+      "name": "vindicator",
+      "type": "minecraft:vindicator",
+      "pos": [
+        9.5,
+        -60.0,
+        4.5
+      ],
+      "seed": 15
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "attribute @e[type=minecraft:snow_golem,limit=1] minecraft:max_health base set 200"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "data merge entity @e[type=minecraft:snow_golem,limit=1] {Health:200f}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "execute as @e[type=#minecraft:raiders] run data merge entity @s {Patrolling:1b}"
+    }
+  ]
+}

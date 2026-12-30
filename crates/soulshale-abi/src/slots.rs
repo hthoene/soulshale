@@ -60,6 +60,17 @@ decl! {
         /// search of a new world, on the thread that creates it.
         pub type GeneratorSpawnFn =
             unsafe extern "C" fn(instance: *mut c_void, out: *mut BlockPos) -> Status;
+        /// Since 1.22. Writes the exact spawn of a new world to `out` (its `size` set, the rest
+        /// zero): the host takes it as it is, height included, and searches nothing
+        /// (Bukkit's `getFixedSpawnLocation`). It generates no chunk for it and does not look at
+        /// the blocks there: a place in the air or in a wall is taken too. A place outside the
+        /// world's height or border, an angle that is not finite and a failure are logged and the
+        /// spawn is searched. [`status::NOT_FOUND`]: the spawn is searched, as without this
+        /// function ([`GeneratorSpec::spawn`]). Asked once, before the first chunk of a new
+        /// world, on the thread that creates it; never for a world that has a spawn, nor for one
+        /// whose creator gives it ([`crate::worlds::world_create_flag::SPAWN`]).
+        pub type GeneratorExactSpawnFn =
+            unsafe extern "C" fn(instance: *mut c_void, out: *mut GenSpawn) -> Status;
         /// Populates a batch of generated chunks: their blocks are filled in, changes are kept.
         pub type PopulateFn = unsafe extern "C" fn(
             user: *mut c_void,
@@ -432,6 +443,21 @@ decl! {
             /// Since 1.16. Which chunks the populate step of an instance has something to do
             /// for; null: all. Records that end before this field have none.
             pub populates: Option<GeneratorPopulatesFn>,
+            /// Since 1.22. The exact spawn of a new world, asked before `spawn`; null: the spawn
+            /// is searched. Records that end before this field have none, and older servers
+            /// search from `spawn`.
+            pub exact_spawn: Option<GeneratorExactSpawnFn>,
+        }
+        /// Since 1.22. The spawn of a new world as its generator names it.
+        pub struct GenSpawn {
+            /// Size of this record in bytes (set by the host).
+            pub size: u32,
+            /// The block a player's feet are in.
+            pub pos: BlockPos,
+            /// Yaw in degrees.
+            pub yaw: f32,
+            /// Pitch in degrees: -90 looks up, 90 down (clamped to that).
+            pub pitch: f32,
         }
         /// Since 1.13. How often the built-in carvers step starts the carvers a rule names: a
         /// carver starts in a chunk with its probability times the scale. Rules apply in order:
@@ -609,7 +635,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 21), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 22), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

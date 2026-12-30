@@ -44,6 +44,7 @@ impl Inner {
             tasks,
             areas,
             join_gates,
+            last_save: _, // `drop_last_save`
             // The server's part; it ends the grants too (`PluginHost::drop_plugin_grants`).
             server: _,
             grants: _,
@@ -85,6 +86,7 @@ impl Inner {
         } = self;
         self.remove_children(local);
         self.drop_interop(local);
+        self.drop_last_save(local);
         if let Some(plugin) = self.plugin(local) {
             // Before the server drops its part: a queued write that applies meanwhile either sees
             // it or registers what the server drops then.

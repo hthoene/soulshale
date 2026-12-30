@@ -4,7 +4,8 @@
 //! only ages ([`age`]) and, with the goal selector throttle, chooses goals now and then ([`super::think`]).
 //!
 //! Immunities keep mobs active that are busy with something a player may care about: fresh
-//! mobs, leashed, burning or just hurt ones and travellers through portals at once; mobs in water, falling, riding or ridden,
+//! mobs, leashed, burning or just hurt ones, travellers through portals and those on a plugin's path at once;
+//! mobs in water, falling, riding or ridden,
 //! with a target, recently attacked, in love, and panicking or working villagers from the
 //! check every 20 ticks of inactivity. The wake-up plan lets a capped number of long inactive
 //! mobs per group and tick run fully for a while, so breeders and villages still progress.
@@ -210,6 +211,8 @@ impl Activation {
         let Some(group) = Group::of(m.kind) else {
             return Decision::Active;
         };
+        // A plugin's path or step (native and WebAssembly plugins; Paper has no such immunity).
+        let steered = std::mem::take(&mut m.move_ctl.steered) || m.nav.is_steered();
         let range = self.settings.ranges[group as usize].min(MAX_RANGE);
         let fresh = m.tick_count < FRESH_TICKS;
         let busy = !m.is_alive()
@@ -217,6 +220,7 @@ impl Activation {
             || m.fire_ticks > 0
             || leashed
             || travels
+            || steered && !m.no_ai
             // Path timeouts count world ticks. Pollination pauses navigation and steers
             // directly, even after the bee has stopped its path at the flower.
             || m.kind == Kind::Bee
@@ -635,6 +639,80 @@ mod tests {
         assert_eq!(hive.flower_pos, Some(flower));
         assert_eq!(hive.stored.len(), 1);
         assert!(hive.stored[0].entity_data.get_bool_or("HasNectar", false));
+    }
+
+    /// Ticks a cow 47 blocks from the player, whose goals a plugin removed, over `ticks` after
+    /// `go`; its way along X and the full ticks among the last 40.
+    fn far_cow(ticks: u64, go: impl Fn(&mut crate::mob::Tick<'_, '_>)) -> (f64, usize) {
+        use crate::mob::{self, fam::SpawnReason, plugin_goals};
+
+        let mut level = crate::level::tests::flat_level();
+        let at = Vec3::new(1.5, -60.0, 2.5);
+        let mut cow = MobData::new(Kind::Cow, 11);
+        cow.tick_count = FRESH_TICKS;
+        let id = mob::spawn::add_mob(&mut level, cow, at, 0.0, SpawnReason::Command);
+        plugin_goals::clear_vanilla(&mut level.entities, id, 3);
+        level
+            .entities
+            .store
+            .get_mut(id)
+            .unwrap()
+            .set_flags(EntityFlags::ON_GROUND, true);
+        let player = [(id, at + Vec3::new(0.0, 0.0, 47.0))];
+        let mut activation = Activation::default();
+        let mut full = 0;
+        crate::level::mob_env::with_mob_env(&mut level, |level, ents, env, cx| {
+            cx.path_budget = u64::MAX;
+            go(&mut mob::Tick {
+                level,
+                ents,
+                env,
+                cx,
+                id,
+            });
+            for now in 1..=ticks {
+                env.game_time += 1;
+                activation.begin_tick(settings(), now, &player);
+                if activation.check(ents, id) == Decision::Active {
+                    full += usize::from(now + 40 > ticks);
+                    mob::tick(level, ents, env, cx, id);
+                } else {
+                    age(ents.mob_mut(id).unwrap());
+                }
+            }
+        });
+        (level.entities.store.get(id).unwrap().pos().x - at.x, full)
+    }
+
+    /// A plugin's path takes a mob beyond the range as fast as one near a player, and ends its
+    /// activity with it; one the Java layer starts does not count, as on Paper.
+    #[test]
+    fn a_plugins_path_keeps_a_far_mob_active_until_it_ends() {
+        use crate::mob::{move_to_pos, steer_to_pos};
+
+        let to = Vec3::new(13.5, -60.0, 2.5);
+        let (way, full) = far_cow(300, |t| assert!(steer_to_pos(t, to, 1.0)));
+        assert!(way > 10.0, "it walked {way} blocks");
+        assert_eq!(full, 2, "it rests after the path");
+        let (way, _) = far_cow(300, |t| assert!(move_to_pos(t, to, 1.0)));
+        assert!(way < 6.0, "it walked {way} blocks");
+        // Stopped, or in the air where nothing notices that it is stuck.
+        let (_, full) = far_cow(200, |t| {
+            assert!(steer_to_pos(t, to, 1.0));
+            t.mob().nav.stop();
+        });
+        assert_eq!(full, 2);
+        let (_, full) = far_cow(400, |t| {
+            assert!(steer_to_pos(t, to, 1.0));
+            t.core_mut().set_pos(Vec3::new(1.5, -40.0, 2.5));
+            t.core_mut().set_flags(EntityFlags::NO_GRAVITY, true);
+        });
+        assert_eq!(full, 2, "a path that never ends does not keep it awake");
+        // One step of `move_to` is one full tick.
+        let (_, full) = far_cow(10, |t| t.mob().move_ctl.steer_to(to, 1.0));
+        assert_eq!(full, 1);
+        let (_, full) = far_cow(10, |t| t.mob().move_ctl.set_wanted_position(to, 1.0));
+        assert_eq!(full, 0);
     }
 
     /// A throttled mob thinks only in ticks where Vanilla's goal selectors run fully

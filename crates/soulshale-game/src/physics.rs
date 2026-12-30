@@ -22,8 +22,10 @@ use crate::state::level::fluid_shapes::FluidShapes;
 use crate::state::level::border::WorldBorder;
 
 mod far;
+mod room;
 pub(crate) use far::is_far;
 pub use far::plugin_motion;
+pub use room::{no_collision, no_collision_descending, no_collision_in_context};
 mod standing;
 
 /// `Shapes.EPSILON`.
@@ -194,6 +196,12 @@ pub fn block_boxes(blocks: &dyn Blocks, area: &Aabb, out: &mut Vec<Aabb>) {
 /// holds such an entity only on its top (`SHAPE_STABLE`) or, for an unstable bottom piece, on
 /// its bottom plate (`ScaffoldingBlock.getCollisionShape`).
 pub fn context_shape(state: BlockState, oy: f64, bottom: Option<f64>) -> Shape {
+    shape_in_context(state, oy, bottom, false)
+}
+
+/// [`context_shape`] for an entity that may be `descending` (`isDescending`: the sneak key):
+/// the top of scaffolding does not hold it then.
+fn shape_in_context(state: BlockState, oy: f64, bottom: Option<f64>, descending: bool) -> Shape {
     let Some(bottom) = bottom else {
         return state.collision_shape();
     };
@@ -201,7 +209,7 @@ pub fn context_shape(state: BlockState, oy: f64, bottom: Option<f64>) -> Shape {
         return state.collision_shape();
     }
     let eps = f64::from(1.0e-5_f32);
-    if bottom > oy + 1.0 - eps {
+    if bottom > oy + 1.0 - eps && !descending {
         state.collision_shape()
     } else if state.get(DISTANCE) != Some(0) && state.flag(BOTTOM) && bottom > oy - eps {
         &[[0.0, 0.0, 0.0, 1.0, 0.125, 1.0]]
@@ -297,9 +305,15 @@ pub fn block_boxes_for(
     snow: SnowCollision,
     entity_bottom: Option<f64>,
 ) {
-    block_boxes_each(blocks, area, lava_bottom, snow, entity_bottom, |_, b, _| {
-        out.push(b);
-    });
+    block_boxes_each(
+        blocks,
+        area,
+        lava_bottom,
+        snow,
+        entity_bottom,
+        false,
+        |_, b, _| out.push(b),
+    );
 }
 
 /// `findSupportingBlock(entity, box)`: of the blocks whose collision boxes (for an entity with
@@ -337,6 +351,7 @@ fn nearest_block(
         lava_bottom,
         snow,
         Some(bottom),
+        false,
         |pos, _, _| {
             let (dx, dy, dz) = (
                 f64::from(pos.x) + 0.5 - at.x,
@@ -360,6 +375,7 @@ fn block_boxes_each(
     lava_bottom: Option<f64>,
     snow: SnowCollision,
     entity_bottom: Option<f64>,
+    descending: bool,
     mut each: impl FnMut(BlockPos, Aabb, Option<GridAt>),
 ) {
     let min_x = floor(area.min_x - EPSILON) - 1;
@@ -390,6 +406,7 @@ fn block_boxes_each(
         lava_bottom,
         snow,
         entity_bottom,
+        descending,
         min: [min_x, min_y, min_z],
         max: [max_x, max_y, max_z],
     };
@@ -419,6 +436,7 @@ struct Scan<'a> {
     lava_bottom: Option<f64>,
     snow: SnowCollision,
     entity_bottom: Option<f64>,
+    descending: bool,
     min: [i32; 3],
     max: [i32; 3],
 }
@@ -500,6 +518,7 @@ fn scan_box(
         lava_bottom,
         snow,
         entity_bottom,
+        descending,
         min: [min_x, min_y, min_z],
         max: [max_x, max_y, max_z],
     } = *scan;
@@ -614,7 +633,7 @@ fn scan_box(
                     continue;
                 }
                 let (dx, dz) = collision_offset(state, x, z);
-                let shape = context_shape(state, oy, entity_bottom);
+                let shape = shape_in_context(state, oy, entity_bottom, descending);
                 let grid = if std::ptr::eq(shape, state.collision_shape()) {
                     state.collision_grid().map(|grid| GridAt {
                         grid,
@@ -820,6 +839,7 @@ pub fn colliders_for(
         lava_bottom,
         snow,
         entity_bottom,
+        false,
         |pos, b, grid| {
             match grid {
                 // The whole shape once when one of its boxes meets the area.
@@ -1102,47 +1122,6 @@ pub fn collides_with_anything_new(blocks: &dyn Blocks, old: &Aabb, new: &Aabb) -
         }
     }
     false
-}
-
-/// `noCollision(entity, box)` against blocks only, in the empty collision context.
-pub fn no_collision(blocks: &dyn Blocks, aabb: &Aabb, scratch: &mut Vec<Aabb>) -> bool {
-    scratch.clear();
-    block_boxes(blocks, aabb, scratch);
-    no_box_overlaps(aabb, scratch)
-}
-
-/// [`no_collision`] in the collision context of an entity with its feet at `bottom`
-/// (`CollisionContext.of(entity)`, [`context_shape`]): scaffolding the entity is not above
-/// does not collide.
-pub fn no_collision_in_context(
-    blocks: &dyn Blocks,
-    aabb: &Aabb,
-    bottom: f64,
-    snow: SnowCollision,
-    scratch: &mut Vec<Aabb>,
-) -> bool {
-    scratch.clear();
-    block_boxes_for(blocks, aabb, scratch, None, snow, Some(bottom));
-    no_box_overlaps(aabb, scratch)
-}
-
-fn no_box_overlaps(aabb: &Aabb, scratch: &[Aabb]) -> bool {
-    // `BlockCollisions` tests a full block (`Shapes.block()`) with the exact `AABB.intersects`
-    // and any other shape with `joinIsNotEmpty`, which ignores less than its epsilon.
-    let full = |min: f64, max: f64| max - min == 1.0 && min.floor() == min;
-    !scratch.iter().any(|b| {
-        let inside = b.max_x - EPSILON > aabb.min_x
-            && b.min_x + EPSILON < aabb.max_x
-            && b.max_y - EPSILON > aabb.min_y
-            && b.min_y + EPSILON < aabb.max_y
-            && b.max_z - EPSILON > aabb.min_z
-            && b.min_z + EPSILON < aabb.max_z;
-        inside
-            || (b.intersects(aabb)
-                && full(b.min_x, b.max_x)
-                && full(b.min_y, b.max_y)
-                && full(b.min_z, b.max_z))
-    })
 }
 
 /// `containsAnyLiquid(box)`: `findBlocksIn(box)`, the blocks from the minimum to the maximum

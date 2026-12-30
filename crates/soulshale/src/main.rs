@@ -1,6 +1,7 @@
 //! The Soulshale server binary: a thin CLI over `soulshale-server`.
 
 mod alloc;
+mod console;
 #[cfg(unix)]
 mod control;
 mod cpu;
@@ -269,6 +270,7 @@ fn run(
     };
     let dir = folder.dir.clone();
     logger::init();
+    logger::start_console();
     let config = start_logging(&dir);
     #[cfg(not(unix))]
     let _ = config;
@@ -283,6 +285,7 @@ fn run(
     runtime.log();
     folder.log();
     if runtime.fails() {
+        log::logger().flush();
         return ExitCode::FAILURE;
     }
     update::log_note(update_note);

@@ -29,8 +29,9 @@ pub use sensor::{SensorKind, SensorState};
 
 use super::Tick;
 
+pub use crate::activity::{ACTIVITIES, Activity, Schedule, ScheduledActivities};
 use crate::state::mob::brain::ActivityData;
-pub use crate::state::mob::brain::{Activity, Brain, Child, Node, Schedule};
+pub use crate::state::mob::brain::{Brain, Child, Node};
 
 impl Tracker {
     /// `EntityTracker.currentPosition` for an item that left the world.
@@ -43,38 +44,6 @@ impl Tracker {
 impl Activity {
     fn bit(self) -> u32 {
         1 << (self as u32)
-    }
-
-    /// Vanilla's name of the activity (its registry key and `hashCode`).
-    fn name(self) -> &'static str {
-        match self {
-            Activity::Core => "core",
-            Activity::Idle => "idle",
-            Activity::Work => "work",
-            Activity::Play => "play",
-            Activity::Rest => "rest",
-            Activity::Meet => "meet",
-            Activity::Panic => "panic",
-            Activity::Raid => "raid",
-            Activity::PreRaid => "pre_raid",
-            Activity::Hide => "hide",
-            Activity::Fight => "fight",
-            Activity::Celebrate => "celebrate",
-            Activity::AdmireItem => "admire_item",
-            Activity::Avoid => "avoid",
-            Activity::Ride => "ride",
-            Activity::PlayDead => "play_dead",
-            Activity::LongJump => "long_jump",
-            Activity::Ram => "ram",
-            Activity::Tongue => "tongue",
-            Activity::Swim => "swim",
-            Activity::LaySpawn => "lay_spawn",
-            Activity::Sniff => "sniff",
-            Activity::Investigate => "investigate",
-            Activity::Roar => "roar",
-            Activity::Emerge => "emerge",
-            Activity::Dig => "dig",
-        }
     }
 
     /// The bucket of the activity in a `HashMap` of up to 12 activities.
@@ -100,47 +69,6 @@ fn sort_by_priority(entries: &mut [(i32, Activity, u16)]) {
         (a.bucket(), std::cmp::Reverse(at))
     };
     entries.sort_by_cached_key(|&(priority, activity, _)| (priority, rank(activity)));
-}
-
-impl Schedule {
-    /// The adult villager schedule.
-    pub fn villager() -> Schedule {
-        Schedule {
-            keyframes: vec![
-                (10, Activity::Idle),
-                (2000, Activity::Work),
-                (9000, Activity::Meet),
-                (11000, Activity::Idle),
-                (12000, Activity::Rest),
-            ],
-        }
-    }
-
-    /// The baby villager schedule.
-    pub fn baby_villager() -> Schedule {
-        Schedule {
-            keyframes: vec![
-                (10, Activity::Idle),
-                (3000, Activity::Play),
-                (6000, Activity::Idle),
-                (10000, Activity::Play),
-                (12000, Activity::Rest),
-            ],
-        }
-    }
-
-    /// The activity at a day time: the last keyframe at or before it (the last of the day
-    /// before the first).
-    pub fn activity_at(&self, day_time: i64) -> Activity {
-        let t = day_time.rem_euclid(24000);
-        let mut current = self.keyframes.last().map_or(Activity::Idle, |k| k.1);
-        for &(at, a) in &self.keyframes {
-            if i64::from(at) <= t {
-                current = a;
-            }
-        }
-        current
-    }
 }
 
 /// The most children a gate or sequence has (`getFullLookBehavior` has ten).
@@ -681,50 +609,29 @@ impl Brain {
         self.active = self.core | a.bit();
     }
 
+    /// Whether `updateActivityFromSchedule` looks at the schedule again.
+    pub(crate) fn schedule_due(&self, game_time: i64) -> bool {
+        game_time - self.last_schedule_update > 20
+    }
+
     /// `updateActivityFromSchedule`: at most every 20 ticks.
-    pub fn update_activity_from_schedule(&mut self, game_time: i64, day_time: i64) {
-        if game_time - self.last_schedule_update > 20 {
+    pub fn update_activity_from_schedule(
+        &mut self,
+        game_time: i64,
+        activities: ScheduledActivities,
+    ) {
+        if self.schedule_due(game_time) {
             self.last_schedule_update = game_time;
             let scheduled = self
                 .schedule
                 .as_ref()
-                .map_or(Activity::Idle, |s| s.activity_at(day_time));
+                .map_or(Activity::Idle, |&s| activities.of(s));
             if !self.is_active(scheduled) {
                 self.set_active_activity_if_possible(scheduled);
             }
         }
     }
 }
-
-/// All activities by discriminant.
-pub const ACTIVITIES: [Activity; 26] = [
-    Activity::Core,
-    Activity::Idle,
-    Activity::Work,
-    Activity::Play,
-    Activity::Rest,
-    Activity::Meet,
-    Activity::Panic,
-    Activity::Raid,
-    Activity::PreRaid,
-    Activity::Hide,
-    Activity::Fight,
-    Activity::Celebrate,
-    Activity::AdmireItem,
-    Activity::Avoid,
-    Activity::Ride,
-    Activity::PlayDead,
-    Activity::LongJump,
-    Activity::Ram,
-    Activity::Tongue,
-    Activity::Swim,
-    Activity::LaySpawn,
-    Activity::Sniff,
-    Activity::Investigate,
-    Activity::Roar,
-    Activity::Emerge,
-    Activity::Dig,
-];
 
 /// `getTargetFromBrain`: the ticking mob's target is about to follow `ATTACK_TARGET` to
 /// `target`. A plugin may cancel the change (`crate::hooks::EventKind::EntityTarget`): the
@@ -805,6 +712,10 @@ pub fn tick(t: &mut Tick<'_, '_>) {
                 return;
             }
         }
+    }
+    // A plugin switched the behaviours off: only the memories and sensors go on.
+    if t.mob_ref().brain_off {
+        return;
     }
     let now = t.game_time();
     let count = brain_ref(t).by_priority.len();

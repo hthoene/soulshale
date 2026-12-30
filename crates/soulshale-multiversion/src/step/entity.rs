@@ -378,7 +378,10 @@ impl Cx<'_, '_> {
         }
         // Until 1.21.1: power, affected blocks, knockback (floats), block interaction, small and
         // large particle, sound. Power 4 (TNT) only selects the particle; blocks come as updates.
-        out.extend_from_slice(&4.0f32.to_be_bytes());
+        // A push without an explosion has none: before 1.20.3 the client picks the particle
+        // itself, and one far away is cheaper than the emitter of many.
+        let power = if common::is_push(center) { 0.0f32 } else { 4.0 };
+        out.extend_from_slice(&power.to_be_bytes());
         out.push(0);
         let mut k = [0.0f32; 3];
         if let Some(bytes) = knockback {

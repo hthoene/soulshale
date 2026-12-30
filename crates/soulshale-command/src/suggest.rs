@@ -21,6 +21,24 @@ impl<C: Copy> Dispatcher<C> {
         s
     }
 
+    /// The custom provider [`Self::suggest`] asks for `input` with the arguments it gets, for
+    /// callers that find its suggestions beforehand.
+    pub fn asked_provider(&self, input: &str, source: &dyn Source) -> Option<(&'static str, Args)> {
+        if input.len() > self.limits.max_suggestion_input {
+            return None;
+        }
+        let parse = self.parse_from(input, usize::from(input.starts_with('/')), source);
+        let (parent, _, args) = find_context(&parse, parse.input.len());
+        let provider = self
+            .node(parent)?
+            .children
+            .iter()
+            .filter_map(|&child| self.node(child))
+            .filter(|c| source.meets(&c.requirement))
+            .find_map(|c| c.suggests)?;
+        Some((provider, args.clone()))
+    }
+
     /// Suggestions at the end of the parsed input.
     pub fn completion_suggestions(
         &self,

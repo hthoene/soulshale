@@ -223,6 +223,8 @@ fn stack_of(spec: &ActionSpec) -> Result<soulshale_game::item::ItemStack> {
     let c = soulshale_nbt::snbt::parse_compound(text)
         .map(super::items::own_commands)
         .map_err(|_| status::INVALID_ARGUMENT)?;
+    soulshale_plugin_host::api::persistent::check_saved(&c)
+        .map_err(|_| status::INVALID_ARGUMENT)?;
     Ok(soulshale_item::item_nbt::stack_from_nbt(&c))
 }
 

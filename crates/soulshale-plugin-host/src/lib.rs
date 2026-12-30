@@ -48,6 +48,7 @@ mod hosted_lock;
 pub mod http;
 mod interop;
 mod join_gates;
+mod last_save;
 mod list;
 pub mod loader;
 pub mod lockcheck;
@@ -272,6 +273,8 @@ pub(crate) struct Plugin {
     pub(crate) enabled: AtomicBool,
     /// Its `disable` runs or ran since it was enabled ([`Self::call_for_area`]).
     pub(crate) disabling: AtomicBool,
+    /// Its `disable` ran to its end as the server stopped.
+    pub(crate) ended: AtomicBool,
     /// Why it does not run, when the host knows; for a crashed child whose handlers still run
     /// also while it is enabled.
     stopped: CheckedMutex<Option<String>>,
@@ -346,6 +349,7 @@ impl Plugin {
             serialized: info.serialized(&manifest).then(|| SerialLock::of(tag)),
             enabled: AtomicBool::new(true),
             disabling: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
             stopped: CheckedMutex::new("host.stopped", None),
             panics: CheckedMutex::new("host.panics", Vec::new()),
             config: CheckedMutex::new("host.config", None),
@@ -628,6 +632,8 @@ pub(crate) struct Inner {
     managed: manager::Managed,
     /// What the running server does while a plugin's `disable` keeps its thread.
     stuck_disable: OnceLock<Box<dyn StuckDisable>>,
+    /// What plugins do after the last save of a stop.
+    last_save: CheckedMutex<last_save::Calls>,
     /// The plugins that asked for a service of another one (`find_service`): the calls into its
     /// table do not pass the host.
     service_users: CheckedMutex<Vec<switch::ServiceUser>>,
@@ -838,6 +844,7 @@ impl PluginHost {
             switches: switch::Switches::default(),
             managed: manager::Managed::default(),
             stuck_disable: OnceLock::new(),
+            last_save: CheckedMutex::new("host.last_save", last_save::Calls::default()),
             service_users: CheckedMutex::new("host.service_users", Vec::new()),
             required,
             channels: CheckedRwLock::new("host.channels", Vec::new()),
@@ -1096,6 +1103,7 @@ impl PluginHost {
             plugins.push(Arc::new(Plugin {
                 enabled: AtomicBool::new(!late),
                 disabling: AtomicBool::new(false),
+                ended: AtomicBool::new(false),
                 loading: AtomicBool::new(late),
                 ..Plugin::new(manifest.clone(), (local, abi_id), data_dir, sha256, info)
             }));
@@ -1347,11 +1355,23 @@ impl PluginHost {
     /// Runs the tasks due on the global owner (call once per tick, after the packets of the
     /// time between ticks and before the time advances, as Paper's scheduler runs).
     pub fn run_global_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
+        self.run_global_owner_tasks(tick, worlds);
+        self.find_entity_tasks(tick, worlds);
+    }
+
+    /// The first part of [`Self::run_global_tasks`]: the tasks without the search.
+    pub fn run_global_owner_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
         self.inner.tick.store(tick, Ordering::Release);
         self.inner.expire_later_calls();
         self.inner.tell_handler_changes(worlds);
         self.inner.tell_saved_payments(worlds);
-        self.inner.tasks.run_global(&self.inner, tick, worlds);
+        self.inner.tasks.run_global(&self.inner, worlds);
+    }
+
+    /// The second part of [`Self::run_global_tasks`]: finds the worlds of the due entity tasks
+    /// whose world is not known. Lends every world, but only when such tasks wait.
+    pub fn find_entity_tasks(&self, tick: u64, worlds: &mut dyn GlobalWorlds) {
+        self.inner.tasks.find_entities(&self.inner, tick, worlds);
     }
 
     /// [`Self::run_global_tasks`] in a tick of a paused server, where the game's `tick` stands:
@@ -1373,6 +1393,19 @@ impl PluginHost {
     /// Runs the tasks due on a world (call once per world tick, with the world borrowed).
     pub fn run_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
         self.inner.tasks.run_world(&self.inner, world, tick);
+    }
+
+    /// A server tick begins, before anything of it calls plugins
+    /// ([`Self::run_deferred_world_tasks`]).
+    pub fn tick_begins(&self) {
+        self.inner.tasks.tick_begins();
+    }
+
+    /// Runs only the tasks without a delay, when this tick put one on the world so far: what
+    /// handlers of the players' input deferred, when that input was handled before the worlds
+    /// tick. The world's other due tasks run in its tick ([`Self::run_world_tasks`]).
+    pub fn run_deferred_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
+        self.inner.tasks.run_deferred(&self.inner, world, tick);
     }
 
     /// Whether tasks wait for world `world`, due or not.

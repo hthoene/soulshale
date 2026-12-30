@@ -151,6 +151,33 @@ fn emeralds(server: &mut Server) -> Vec<String> {
     found
 }
 
+/// `@e` finds the entity that is in the world longest first, also after an older one left.
+fn oldest_first(server: &mut Server) {
+    for i in 1..=4 {
+        let marker = format!("summon marker 0 120 0 {{Tags:[\"m{i}\"]}}");
+        console(
+            server,
+            &format!("execute in minecraft:the_nether run {marker}"),
+        );
+    }
+    console(server, "kill @e[tag=m1]");
+    let there = "execute in minecraft:the_nether positioned 0 120 0 run";
+    console(server, "tag @e[type=marker,limit=1] add other");
+    console(
+        server,
+        &format!("{there} tag @e[type=marker,limit=1] add own"),
+    );
+    console(
+        server,
+        &format!("{there} tag @e[type=marker,distance=..5,limit=1] add near"),
+    );
+    let first =
+        "execute as @e[tag=m2,tag=other,tag=own,tag=near] run scoreboard players add first t 1";
+    console(server, first);
+    assert_eq!(score(server, "first", "t"), Some(1));
+    console(server, "kill @e[type=marker]");
+}
+
 fn selectors(name: &str, parallel: bool) {
     let (dir, mut server, _inbound) = start_across(name, parallel, &FILES);
     load_loot(&dir, &mut server, "t:all");
@@ -220,6 +247,7 @@ fn selectors(name: &str, parallel: bool) {
     });
     console(&mut server, "function t:pay");
     assert_eq!(emeralds(&mut server), once, "{name}, paid");
+    oldest_first(&mut server);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

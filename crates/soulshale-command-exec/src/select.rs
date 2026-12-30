@@ -922,13 +922,17 @@ pub fn select_unnamed(
     };
     let mut found: Vec<Target> = Vec::new();
     if only_players {
-        for p in players() {
+        let mut players = players();
+        if selector.world_limited {
+            // `ServerLevel.players`: in the order they came into the world.
+            players.retain(|p| p.world == here);
+            players.sort_by_key(|p| p.entity.and_then(|id| entities.store.arrival(id)));
+        }
+        for p in players {
             if found.len() >= limit {
                 break;
             }
-            if (!selector.world_limited || p.world == here)
-                && player_matches(selector, env, &p, &ctx)
-            {
+            if player_matches(selector, env, &p, &ctx) {
                 found.push(p);
             }
         }
@@ -1093,22 +1097,41 @@ fn select_entities(
         }
         return;
     }
-    for id in entities.store.ids() {
+    // `getAllLevels`: the worlds in their order, the command's one at its place among them.
+    let own = env.world.index();
+    let mut online = Online::default();
+    let worlds = if selector.world_limited {
+        own..own + 1
+    } else {
+        if type_id.is_none_or(|t| t == ids::PLAYER) {
+            online = Online::new(online_players(entities, global, here));
+        }
+        0..online.worlds.max(env.others.world_count()).max(own + 1)
+    };
+    for index in worlds {
         if found.len() >= limit {
-            break;
+            return;
         }
-        if type_id.is_none_or(|t| entities.store.loc(id).is_some_and(|l| l.kind == t))
-            && let Some(t) = matching_local(selector, ctx, here, id)
-        {
-            found.push(|| t);
+        if index == own {
+            for id in entities.store.ids_by_arrival() {
+                if found.len() >= limit {
+                    return;
+                }
+                if type_id.is_none_or(|t| entities.store.loc(id).is_some_and(|l| l.kind == t))
+                    && let Some(t) = matching_local(selector, ctx, here, id)
+                {
+                    found.push(|| t);
+                }
+            }
+            continue;
         }
-    }
-    if !selector.world_limited {
-        for (world, level) in env.other_levels() {
-            let level = &*level;
+        let Ok(world) = u16::try_from(index).map(WorldId) else {
+            return;
+        };
+        if let Some(level) = env.level_ref(world) {
             let ctx = Ctx {
                 entities: &level.entities,
-                level,
+                level: &level,
                 global,
                 loot: ctx.loot,
                 origin,
@@ -1116,36 +1139,85 @@ fn select_entities(
                 filter_name: ctx.filter_name,
                 checks: Checks::default(),
             };
-            for id in level.entities.store.ids() {
-                let kind = level.entities.store.loc(id).map(|l| l.kind);
+            select_of_other(selector, &ctx, world, type_id, limit, &online, found);
+        } else if world != here {
+            for p in online.players.iter().filter(|p| p.world == world) {
                 if found.len() >= limit {
-                    break;
+                    return;
                 }
-                if type_id.is_some_and(|t| kind != Some(t)) {
-                    continue;
-                }
-                if kind != Some(ids::PLAYER)
-                    && let Some(t) = matching_local(selector, &ctx, world, id)
-                {
-                    found.push(|| {
-                        let mut t = named(t, &ctx, id);
-                        t.entity = None;
-                        t.place = None;
-                        t
-                    });
+                if player_matches(selector, env, p, ctx) {
+                    found.push(|| p.clone());
                 }
             }
         }
     }
-    if !selector.world_limited && type_id.is_none_or(|t| t == ids::PLAYER) {
-        for p in online_players(entities, global, here) {
-            if found.len() >= limit {
-                break;
-            }
-            if p.world != here && player_matches(selector, env, &p, ctx) {
-                found.push(|| p);
-            }
+}
+
+/// The players of the player list, for the worlds that are not the command's.
+#[derive(Default)]
+struct Online {
+    players: Vec<Target>,
+    by_uuid: soulshale_base::hash::FxHashMap<u128, usize>,
+    /// The number of world indices they are in.
+    worlds: usize,
+}
+
+impl Online {
+    fn new(players: Vec<Target>) -> Online {
+        let last = players.iter().map(|p| p.world.index() + 1).max();
+        Online {
+            by_uuid: players
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (p.uuid, i))
+                .collect(),
+            worlds: last.unwrap_or(0),
+            players,
         }
+    }
+
+    /// The player with `uuid`, if the list has it in `world`.
+    fn player(&self, uuid: u128, world: WorldId) -> Option<&Target> {
+        let found = self.players.get(*self.by_uuid.get(&uuid)?)?;
+        (found.world == world).then_some(found)
+    }
+}
+
+/// The part of [`select_entities`] for a level at hand that is not the command's: its players are
+/// those of the player list (`online`), the others are known without entity and place.
+fn select_of_other(
+    selector: &EntitySelector,
+    ctx: &Ctx<'_>,
+    world: WorldId,
+    type_id: Option<EntityTypeId>,
+    limit: usize,
+    online: &Online,
+    found: &mut Hits<'_>,
+) {
+    let store = &ctx.entities.store;
+    for id in store.ids_by_arrival() {
+        if found.len() >= limit {
+            return;
+        }
+        let kind = store.loc(id).map(|l| l.kind);
+        if type_id.is_some_and(|t| kind != Some(t)) {
+            continue;
+        }
+        let Some(t) = matching_local(selector, ctx, world, id) else {
+            continue;
+        };
+        if kind == Some(ids::PLAYER) {
+            if let Some(p) = online.player(t.uuid, world) {
+                found.push(|| p.clone());
+            }
+            continue;
+        }
+        found.push(|| {
+            let mut t = named(t, ctx, id);
+            t.entity = None;
+            t.place = None;
+            t
+        });
     }
 }
 

@@ -813,7 +813,7 @@ pub fn filter_hurt(
 /// `Warden.hurtServer` after `super.hurtServer` (also when it took no damage): anger at the
 /// attacker, which becomes the attack target when it hit directly or stands within 5 blocks.
 pub fn after_hurt(ents: &mut Entities, env: &mut Env<'_>, target: EntityId, source: &DamageSource) {
-    let no_ai = ents.mob(target).is_none_or(|m| m.no_ai);
+    let no_ai = ents.mob(target).is_none_or(|m| m.no_ai || m.brain_off);
     if no_ai || is_digging_or_emerging(ents, target) {
         return;
     }
@@ -966,9 +966,9 @@ fn spawn_emerging(level: &mut Level, pos: BlockPos) -> bool {
         5.0,
         1.0,
     );
-    let bonus = level.random().triangle(0.0, 0.114_850_000_000_000_01);
-    m.attrs.follow_range *= 1.0 + bonus;
-    m.nav.update_max_visited_nodes(m.attrs.follow_range);
+    let spread = crate::mob::spawn_modifiers::FOLLOW_RANGE_SPREAD;
+    let bonus = level.random().triangle(0.0, spread);
+    crate::mob::spawn_modifiers::follow_bonus(&mut m, bonus);
     m.left_handed = level.random().next_float() < 0.05;
     let dims = crate::mob::kinds::dimensions(entity_ids::WARDEN, false);
     let half = f64::from(dims.width) / 2.0;

@@ -619,3 +619,53 @@ fn section_updates_bench() {
         }
     }
 }
+
+/// `WATER_EVAPORATES` counts at the position: here only the biome sets it, not the dimension.
+#[test]
+fn water_evaporates_by_the_biome() {
+    use soulshale_gamedata::environment::EnvironmentAttributes;
+    let wet = ids::WET_SPONGE.default_state();
+    let mut level = level_with(&[(WEST, ids::ICE.default_state()), (EAST, wet)]);
+    let biomes = soulshale_worldgen::biome::BiomeRegistry::load(&vanilla_packs()).unwrap();
+    let name = biomes.get(level.biome(WEST)).name.clone();
+    level.set_climate(Arc::new(crate::block::Climate {
+        biomes: Arc::new(biomes),
+        manager: soulshale_worldgen::biome::BiomeManager::for_world_seed(0),
+        sea_level: 63,
+    }));
+    let json = |s: &str| -> serde_json::Value { serde_json::from_str(s).unwrap() };
+    let set = |level: &mut Level, evaporates: bool| {
+        let biome = json(&format!(
+            r#"{{"attributes":{{"gameplay/water_evaporates":{evaporates}}}}}"#
+        ));
+        let environment = EnvironmentAttributes::load(
+            [("test:kind", &json("{}"))],
+            [(name.as_str(), &biome)],
+            [],
+            &|_| Vec::new(),
+        );
+        let data = (*game_data()).clone();
+        level.set_game_data(Some(Arc::new(GameData {
+            environment: environment.into(),
+            ..data
+        })));
+        level.attribute_inputs.dimension_type = "test:kind".to_owned();
+        let mut env = level.spawner_env.env;
+        env.set_attributes(level.game_data(), &level.attribute_inputs);
+        level.spawner_env.env = env;
+    };
+    let air = soulshale_data::block::BlockState::AIR;
+    set(&mut level, false);
+    crate::block::fluid::wet_sponge_on_place(&mut level, wet, EAST, air, false);
+    assert_eq!(level.block(EAST), wet);
+    set(&mut level, true);
+    crate::block::fluid::wet_sponge_on_place(&mut level, wet, EAST, air, false);
+    assert_eq!(level.block(EAST), ids::SPONGE.default_state());
+    crate::block::break_hooks::ice_player_destroy(
+        &mut level,
+        ids::ICE.default_state(),
+        WEST,
+        &soulshale_item::ItemStack::EMPTY,
+    );
+    assert_eq!(level.block(WEST), air);
+}

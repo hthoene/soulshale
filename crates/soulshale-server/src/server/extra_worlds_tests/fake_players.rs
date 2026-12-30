@@ -208,8 +208,16 @@ fn worlds_place_their_own_players_once_and_hand_saved_ones_on() {
         let other = worlds.world(1).unwrap();
         assert_eq!(other.remove_fake(first), Err(status::NOT_FOUND));
         worlds.world(0).unwrap().remove_fake(first).unwrap();
-        // A new player stays where the plugin puts it and is saved there.
+        // A new player stays where the plugin puts it and is saved there. The tick waits once
+        // for its chunks, which nobody loaded yet, not for one after another.
+        lobby.pos.x += 4000.0;
+        let waits = |worlds: &mut lent::LentWorlds| {
+            let level = worlds.world(1).unwrap().level_mut();
+            level.chunks.sync_loads().count
+        };
+        let before = waits(&mut worlds);
         worlds.place_fake(&fake(second, lobby)).unwrap();
+        assert_eq!(waits(&mut worlds) - before, 1);
         assert_eq!(worlds.entity_world(second), Some(1));
         worlds.remove_fake(second).unwrap();
     }

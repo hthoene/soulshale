@@ -183,6 +183,10 @@ impl LifecycleHost for HostCall<'_> {
         self.inner
             .change_plugin(self.plugin, Change::Load(file), spec)
     }
+
+    fn after_last_save(&self, spec: &LastSaveSpec) -> Result<()> {
+        self.inner.after_last_save(self.plugin, spec)
+    }
 }
 
 #[cfg(test)]

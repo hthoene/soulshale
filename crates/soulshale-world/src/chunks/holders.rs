@@ -248,6 +248,21 @@ impl Holders {
         }
     }
 
+    /// [`Holders::add_inhabited`] if the chunk is loaded to block ticking and its neighbours
+    /// are full, with its stored entities live if `with_entities`; whether it is.
+    pub(super) fn add_inhabited_ticking(&mut self, chunk: ChunkPos, with_entities: bool) -> bool {
+        let Some(holder) = self.map.get_mut(&chunk) else {
+            return false;
+        };
+        let ticking = holder.level <= super::BLOCK_TICKING_LEVEL
+            && holder.neighbours == 8
+            && (holder.entities_loaded || !with_entities);
+        if ticking {
+            holder.inhabited = holder.inhabited.saturating_add(1);
+        }
+        ticking
+    }
+
     /// `TicketStorage.purgeStaleTickets` ran: reads from now on stamp their chunks again.
     pub(super) fn next_purge(&mut self) {
         self.purge = self.purge.wrapping_add(1);

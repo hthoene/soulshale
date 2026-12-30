@@ -78,6 +78,7 @@ const NOT_REGISTRY_NAMES: &[(&str, &str)] = &[
     // Commands.
     ("minecraft:stop", "a command with its namespace"),
     // Attribute modifier ids.
+    ("minecraft:attacking", "attribute modifier"),
     ("minecraft:baby", "attribute modifier"),
     ("minecraft:covered", "attribute modifier"),
     ("minecraft:creative_mode_block_range", "attribute modifier"),
@@ -98,6 +99,7 @@ const NOT_REGISTRY_NAMES: &[(&str, &str)] = &[
         "attribute modifier",
     ),
     ("minecraft:effect.weakness", "attribute modifier"),
+    ("minecraft:evil", "attribute modifier"),
     ("minecraft:leader_zombie_bonus", "attribute modifier"),
     ("minecraft:random_spawn_bonus", "attribute modifier"),
     (
@@ -109,6 +111,7 @@ const NOT_REGISTRY_NAMES: &[(&str, &str)] = &[
         "attribute modifier",
     ),
     ("minecraft:sprinting", "attribute modifier"),
+    ("minecraft:suffocating", "attribute modifier"),
     ("minecraft:zombie_random_spawn_bonus", "attribute modifier"),
     // Random sequences and noise seeds (`RandomState`, `PositionalRandomFactory.fromHashOf`).
     ("minecraft:aquifer", "random sequence"),
