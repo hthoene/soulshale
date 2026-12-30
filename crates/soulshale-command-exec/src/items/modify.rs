@@ -1,18 +1,17 @@
 //! `/item` and `/enchant`.
 
 use super::super::Env;
+use super::super::asked;
 use super::super::loot_cmd;
 use super::super::select;
 use super::super::source::CommandSource;
 use super::super::tracker::Tracker;
 use super::{
     EntitySlot, Known, Provider, SlotsArg, block_container, count_int, entity_slot, error,
-    hover_name, is_block, item_block, item_entities, item_with_source, missing, moved_on,
-    on_player, player_slot, player_slot_set, settle_awards, slot_get, slot_range, slot_set,
-    slots_arg, source_items, sync_inventory,
+    hover_name, is_block, item_block, item_entities, item_with_source, missing, on_player,
+    player_slot, player_slot_set, settle_awards, slot_get, slot_range, slot_set, slots_arg,
+    source_items, sync_inventory,
 };
-use crate::engine::handle_error;
-use crate::handover::in_world;
 use crate::syntax::ItemOp;
 use select::Target;
 use soulshale_command::error::CommandError;
@@ -42,11 +41,13 @@ pub fn item(
     }
     let put = match op {
         ItemOp::Modify => None,
+        // What it copied may be gone by now.
+        _ if asked::reports(source) && !args.has("item") => None,
         _ => Some(source_items(args, source, env)?),
     };
     if !block_target {
-        let targets = item_entities(args, "target", source, env)?;
-        return item_entity(op, put, targets, args, source, env);
+        let targets = asked::targets(source, || item_entities(args, "target", source, env))?;
+        return item_entity(op, put, &targets, args, source, env);
     }
     if let SlotsArg::Source(name, src) = slots_arg(args, "slots", env)? {
         return item_with_source(op, put, &[], (name.as_deref(), &src), args, source, env);
@@ -69,60 +70,97 @@ pub fn item(
 type Put = (Vec<ItemStack>, Option<Known>);
 
 /// `/item ... entity`. The players of a world not at hand are changed there without waiting. What
-/// `modify` and a slot source find in their slots is only known there: that part answers from
-/// there, and counts one change per player here.
+/// `modify` and a slot source find in their slots is only known there ([`asked`]).
 fn item_entity(
     op: ItemOp,
     put: Option<Put>,
-    mut targets: Vec<Target>,
+    targets: &[Target],
     args: &Args,
     source: &CommandSource,
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
-    let slots = slots_arg(args, "slots", env)?;
-    let mut sent = 0i32;
-    if op == ItemOp::Modify || matches!(slots, SlotsArg::Source(..)) {
-        let (here, mut away): (Vec<_>, Vec<_>) = targets
-            .into_iter()
-            .partition(|t| t.entity.is_some() || env.level_ref(t.world).is_some());
-        targets = here;
-        while let Some(world) = away.first().map(|t| t.world) {
-            let (there, rest): (Vec<_>, Vec<_>) = away.into_iter().partition(|t| t.world == world);
-            away = rest;
-            sent = sent.saturating_add(count_int(there.len()));
-            let (put, args, source) = (put.clone(), args.clone(), source.clone());
-            in_world(env.frame, world, move |env| {
-                let there = there
-                    .into_iter()
-                    .filter_map(|mut t| {
-                        t.entity = select::find_uuid(&env.level.entities, t.uuid);
-                        if t.entity.is_none() {
-                            t.world = moved_on(env.global, env.world, t.uuid)?;
-                        }
-                        Some(t)
-                    })
-                    .collect();
-                if let Err(e) = item_entity(op, put, there, &args, &source, env) {
-                    handle_error(&source, env, &e, false);
-                }
-            });
+    if asked::reports(source) {
+        return item_told(op, put.and_then(|(_, known)| known), targets, source, env);
+    }
+    let Some(reply) = asked::reply(source) else {
+        return item_here(op, put, targets, args, source, env);
+    };
+    for target in targets {
+        let uuid = target.uuid;
+        if target.entity.is_some() || env.level_ref(target.world).is_some() {
+            let one = std::slice::from_ref(target);
+            reply.tell(uuid, item_here(op, put.clone(), one, args, source, env));
+            continue;
         }
-        if targets.is_empty() && sent > 0 {
-            return Ok(sent);
+        let (put, args, source) = (put.clone(), args.clone(), source.clone());
+        let (reply, mut target) = (reply.clone(), target.clone());
+        env.frame.change_in_world(target.world, uuid, move |w| {
+            target.world = w.id();
+            target.entity = select::find_uuid(w.entities(), uuid);
+            if target.entity.is_none() {
+                return;
+            }
+            let (level, frame) = w.level_and_frame();
+            let mut env = Env {
+                frame,
+                level,
+                global: &frame.parts(),
+                world: target.world,
+                others: crate::OtherLevels::none(),
+            };
+            let changed = item_here(op, put, &[target], &args, &source, &mut env);
+            reply.tell(uuid, changed);
+        });
+    }
+    Ok(0)
+}
+
+/// The report of `/item ... entity` on targets that answered.
+fn item_told(
+    op: ItemOp,
+    known: Option<Known>,
+    targets: &[Target],
+    source: &CommandSource,
+    env: &Env<'_>,
+) -> Result<i32, CommandError> {
+    let mut tracker = Tracker::<Component>::default();
+    let mut failed = None;
+    for target in targets {
+        match asked::told(source, target.uuid) {
+            Some(Err(e)) => failed = failed.or(Some(e)),
+            told => {
+                let changed = told.and_then(Result::ok).unwrap_or(0);
+                tracker.track_with(|| target.display(env.global), changed);
+            }
         }
     }
-    let changed = match (slots, put) {
+    match failed {
+        Some(e) if tracker.total() == 0 => Err(e),
+        _ if op == ItemOp::Modify => modify_feedback(&tracker, source, env),
+        _ => replace_feedback(&tracker, known, source, env),
+    }
+}
+
+/// `/item ... entity` on the targets of the worlds at hand.
+fn item_here(
+    op: ItemOp,
+    put: Option<Put>,
+    targets: &[Target],
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<i32, CommandError> {
+    match (slots_arg(args, "slots", env)?, put) {
         (SlotsArg::Source(name, src), put) => {
             let name = name.as_deref();
-            item_with_source(op, put, &targets, (name, &src), args, source, env)
+            item_with_source(op, put, targets, (name, &src), args, source, env)
         }
-        (SlotsArg::Range, Some(put)) => replace_items(op, put, &targets, args, source, env),
+        (SlotsArg::Range, Some(put)) => replace_items(op, put, targets, args, source, env),
         (SlotsArg::Range, None) => {
             let (slots_name, slots) = slot_range(args, "slots")?;
-            modify_items(&targets, &slots_name, &slots, args, source, env)
+            modify_items(targets, &slots_name, &slots, args, source, env)
         }
-    };
-    changed.map(|n| n.saturating_add(sent))
+    }
 }
 
 /// `ItemCommands.setItems` on a slot range of entities.

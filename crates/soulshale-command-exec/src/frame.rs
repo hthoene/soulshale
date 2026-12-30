@@ -97,6 +97,9 @@ pub trait CommandFrame: Send + Sync + 'static {
     /// Queues `task` on the owner of `world`; false when the server or the world is gone.
     fn queue_in_world(&self, world: WorldId, task: WorldTask) -> bool;
 
+    /// Whose turn it is while an execution waits for other worlds.
+    fn turns(&self) -> &crate::turns::Turns;
+
     /// Saves every world (`/save-all`) over the next ticks, with `flush` also the light of the
     /// blocks changed so far, then passes the result to `then`. Returns false when the request
     /// could not be queued.

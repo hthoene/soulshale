@@ -276,7 +276,13 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    worlds tick in parallel. Each world's input runs in two parts, chat and commands ahead of the other
    packets as in Vanilla; after each part the server runs what the world queued for it: joins,
    chat, commands, plugin messages and leaves of players whose events have listeners
-   (`players/joint.rs`). Their events see every world (`EventWorlds::All`), so a handler reads
+   (`players/joint.rs`). With the worlds side by side, or while a command waits for its turn in
+   another world, every leave waits for this phase: no command runs beside it, so the server
+   first runs those that wait (`run_held_commands`) and saves the player with what they told
+   they did to it. A command that counts what it changes there (`/clear`) sends the change, and
+   its execution goes on with the answer (`asked.rs` in `soulshale-command-exec`); the ones
+   that would start meanwhile follow it (`turns.rs`).
+   Their events see every world (`EventWorlds::All`), so a handler reads
    and changes other worlds and moves the player to another world at once, as on Paper; the
    request then finishes in the world the player is in. The phase runs only while such
    input waits (`world/joint_input.rs`, `decide_shared_input`): before the worlds tick, the

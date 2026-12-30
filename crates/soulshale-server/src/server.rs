@@ -609,6 +609,7 @@ impl Server {
             }
         };
         self.heartbeat.phase(ServerPhase::Commands);
+        self.end_waiting_commands();
         self.global_pre_phase();
         lap(&mut laps, ServerPart::Waiting);
         let outboxes = self.input_and_plugin_tasks(true, laps.as_mut());

@@ -100,6 +100,51 @@ fn placed_players_are_online_at_once_and_never_doubled() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A plugin removes its player while changes of other worlds' commands wait for the player's
+/// world: they are in its save, also when the world itself removes it inside its tick.
+#[test]
+fn a_removed_player_is_saved_with_the_changes_that_wait() {
+    let (dir, mut server) = start("fake-player-changes", "");
+    let services = server.services();
+    let mut at = to(&services, WorldId(0));
+    at.pos.y = 95.0;
+    let global = Arc::clone(&server.global);
+    for (uuid, by_world) in [(0xfa_70, true), (0xfa_71, false)] {
+        let mut worlds = lent::LentWorlds::new(&mut server);
+        worlds.lend();
+        let name = format!("Bot{by_world}");
+        let bot = FakePlayer {
+            id: uuid,
+            name: name.clone(),
+            properties: String::new(),
+            at,
+            view_distance: 2,
+        };
+        worlds.place_fake(&bot).unwrap();
+        crate::commands::run_console_command_at(
+            worlds.world(1).unwrap(),
+            &soulshale_command_exec::NoOtherLevels,
+            &global.parts(),
+            &format!("give {name} minecraft:emerald 3"),
+            soulshale_base::Vec3::ZERO,
+            Arc::default(),
+        );
+        assert!(global.held_commands.waiting(), "{name}");
+        if by_world {
+            worlds.world(0).unwrap().remove_fake(uuid).unwrap();
+        } else {
+            worlds.remove_fake(uuid).unwrap();
+        }
+        drop(worlds);
+        server.step_once();
+        global.world.level.writer().flush();
+        let saved = format!("{:?}", server.player_store.load(uuid).unwrap().unwrap());
+        assert!(saved.contains("minecraft:emerald"), "{name}: {saved}");
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A placed player's knockback reaches the plugin that holds it (`take_packet`), as on Paper
 /// its connection gets the `set_entity_motion` of its own entity; other packets stay dropped.
 #[test]

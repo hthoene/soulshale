@@ -1,5 +1,5 @@
 //! `/advancement (grant|revoke)` (Vanilla's `AdvancementCommands`). Players in other worlds
-//! are changed there and count as changed for every advancement.
+//! are changed there ([`asked`]).
 
 use std::sync::Arc;
 
@@ -12,6 +12,7 @@ use soulshale_protocol::text::{Arg, Component};
 use soulshale_world::entity::EntityId;
 
 use super::Env;
+use super::asked;
 use super::select;
 use super::source::CommandSource;
 use super::tracker::Tracker;
@@ -250,7 +251,7 @@ pub fn advancement(
 ) -> Result<i32, CommandError> {
     let set = env.global.systems.game.advancements();
     let selector = args.selector("targets").ok_or_else(|| missing("targets"))?;
-    let players = select::many(env, source, selector)?;
+    let players = asked::targets(source, || select::many(env, source, selector))?;
     let action = if grant { Grant::Grant } else { Grant::Revoke };
     let (list, criterion) = if mode == AdvancementMode::Everything {
         (set.iter().map(|(i, _)| i).collect(), None)
@@ -288,14 +289,22 @@ pub fn advancement(
     let criterion_index = criterion.as_ref().map(|(c, _)| *c);
     let mut tracker = Tracker::<Component>::default();
     for player in &players {
-        let here = env.at_target(player, |env, player| {
-            let id = player.entity?;
-            Some(perform_on(env, id, action, &list, criterion_index, show))
-        });
-        let count = if let Some(count) = here {
+        let (uuid, reply) = (player.uuid, asked::reply(source));
+        let mut here = || {
+            env.at_target(player, |env, player| {
+                let id = player.entity?;
+                Some(perform_on(env, id, action, &list, criterion_index, show))
+            })
+        };
+        let count = if let Some(told) = asked::told(source, uuid) {
+            told?
+        } else if let Some(count) = here() {
+            if let Some(reply) = reply {
+                reply.tell(uuid, Ok(count));
+            }
             count
         } else {
-            let (uuid, targets) = (player.uuid, list.clone());
+            let targets = list.clone();
             env.frame.change_in_world(player.world, uuid, move |w| {
                 let world = w.id();
                 let (level, frame) = w.level_and_frame();
@@ -310,13 +319,12 @@ pub fn advancement(
                     world,
                     others: crate::OtherLevels::none(),
                 };
-                perform_on(&mut env, id, action, &targets, criterion_index, show);
+                let count = perform_on(&mut env, id, action, &targets, criterion_index, show);
+                if let Some(reply) = reply {
+                    reply.tell(uuid, Ok(count));
+                }
             });
-            if criterion_index.is_some() {
-                1
-            } else {
-                i32::try_from(list.len()).unwrap_or(i32::MAX)
-            }
+            0
         };
         tracker.track_with(|| player.display(env.global), count);
     }

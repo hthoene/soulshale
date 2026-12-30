@@ -585,17 +585,10 @@ pub fn kill(source: &CommandSource, env: &mut Env<'_>, victims: &[Target]) -> i3
                 super::entities_cmd::kill_any(env.level, global, env.frame, dimension, id);
             }
             _ => {
-                let (uuid, world) = (victim.uuid, victim.world);
-                super::entities_cmd::on_level(
-                    env,
-                    victim.world,
-                    move |level, global, frame, dimension| {
-                        if let Some(id) = super::select::find_uuid(&level.entities, uuid) {
-                            super::entities_cmd::kill_any(level, global, frame, dimension, id);
-                            frame.player_changed(level, world, Some(uuid));
-                        }
-                    },
-                );
+                let at = (victim.world, victim.uuid);
+                super::entities_cmd::on_level_of(env, at, |level, id, frame, dimension| {
+                    super::entities_cmd::kill_any(level, &frame.parts(), frame, dimension, id);
+                });
             }
         }
     }

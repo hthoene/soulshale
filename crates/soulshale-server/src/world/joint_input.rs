@@ -100,7 +100,7 @@ impl ServerWorld {
 
 /// Decides, once per tick before the worlds tick, how many worlds handle their players' input in
 /// the joint input phase (`server/input.rs`): all up to the last one where a packet waits that
-/// can fire an event plugins listen to, or a player leaves whose quit they hear. So the worlds'
+/// can fire an event plugins listen to, or a player leaves that has to leave there. So the worlds'
 /// input keeps its order, and the worlds after it handle theirs (moves nobody listens to) in
 /// parallel as they tick. Every world does while input waits that an earlier tick left for this
 /// phase ([`wait_for_joint_input`]).
@@ -117,7 +117,7 @@ pub(crate) fn decide_shared_input(global: &Global) -> usize {
     {
         return global.world.dimensions.len();
     }
-    let leaves = plugins.wants(event::PLAYER_LEAVE) || classes & input_class::ACT != 0;
+    let leaves = crate::players::leaves_in_joint_phase(global) || classes & input_class::ACT != 0;
     if classes == 0 && !leaves {
         return 0;
     }

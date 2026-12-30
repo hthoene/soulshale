@@ -266,21 +266,31 @@ fn minecart_source(level: &Level, id: EntityId) -> (Vec3, (f32, f32), Option<Ent
         })
 }
 
-/// `BaseCommandBlock.performCommand`: runs the command once per game tick; `false` if it
-/// already ran this tick.
-pub fn perform_command(level: &mut Level, owner: Owner) -> bool {
-    let game_time = level.game_time();
+/// What [`perform_command`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Performed {
+    /// Nothing: it already ran this tick.
+    Not,
+    /// The command ran.
+    Ran,
+    /// The command waits for another world, the chain after it with it ([`ended_later`]).
+    Waits,
+}
+
+/// `BaseCommandBlock.performCommand`: runs the command once per game tick, `game_time`.
+pub fn perform_command(level: &mut Level, owner: Owner, game_time: i64) -> Performed {
     let Some(base) = base_mut(level, owner) else {
-        return false;
+        return Performed::Not;
     };
     if base.last_execution == game_time {
-        return false;
+        return Performed::Not;
     }
     if base.command.eq_ignore_ascii_case("Searge") {
         base.last_output = Some(Component::text("#itzlipofutzli"));
         base.success_count = 1;
-        return true;
+        return Performed::Ran;
     }
+    let mut performed = Performed::Ran;
     base.success_count = 0;
     let command = base.command.clone();
     let track_output = base.track_output;
@@ -308,14 +318,11 @@ pub fn perform_command(level: &mut Level, owner: Owner) -> bool {
                 },
             )
         });
-        if let Some(outcome) = outcome
-            && let Some(base) = base_mut(level, owner)
-        {
-            base.success_count = base.success_count.wrapping_add(outcome.successes);
-            if let Some(message) = outcome.last_message {
-                base.last_output = Some(timestamped(message));
-                on_updated(level, owner);
+        if let Some(outcome) = outcome {
+            if outcome.waits {
+                performed = Performed::Waits;
             }
+            take_outcome(level, owner, outcome);
         }
     }
     if let Some(base) = base_mut(level, owner) {
@@ -325,7 +332,40 @@ pub fn perform_command(level: &mut Level, owner: Owner) -> bool {
             -1
         };
     }
-    true
+    performed
+}
+
+fn take_outcome(level: &mut Level, owner: Owner, outcome: CommandOutcome) {
+    let Some(base) = base_mut(level, owner) else {
+        return;
+    };
+    base.success_count = outcome.successes;
+    if let Some(message) = outcome.last_message {
+        base.last_output = Some(timestamped(message));
+        on_updated(level, owner);
+    }
+}
+
+/// The command `owner` ran at `game_time` ended after it waited for another world: its results,
+/// then the chain after a block that faced `facing`, also when the block is gone by now: it
+/// belongs to the tick the command ran in.
+pub fn ended_later(
+    level: &mut Level,
+    owner: Owner,
+    (game_time, facing): (i64, Direction),
+    outcome: CommandOutcome,
+) {
+    take_outcome(level, owner, outcome);
+    if let Owner::Block(pos) = owner {
+        let state = level.block(pos);
+        level.update_neighbour_for_output_signal(pos, state.block());
+        execute_chain(level, pos, facing, game_time);
+    }
+}
+
+/// The direction the chain of the block at `pos` goes on in.
+pub fn facing(level: &Level, pos: BlockPos) -> Direction {
+    level.block(pos).get(FACING).unwrap_or(Direction::North)
 }
 
 fn command_block(level: &Level, pos: BlockPos) -> Option<&CommandBlock> {
@@ -487,18 +527,21 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
 
 /// `CommandBlock.execute`.
 fn execute(level: &mut Level, state: BlockState, pos: BlockPos, command_set: bool) {
+    let game_time = level.game_time();
     if command_set {
-        perform_command(level, Owner::Block(pos));
+        if perform_command(level, Owner::Block(pos), game_time) == Performed::Waits {
+            return;
+        }
     } else if let Some(c) = command_block_mut(level, pos) {
         c.base.success_count = 0;
     }
     let facing = state.get(FACING).unwrap_or(Direction::North);
-    execute_chain(level, pos, facing);
+    execute_chain(level, pos, facing, game_time);
 }
 
 /// `CommandBlock.executeChain`: the chain command blocks in front, up to
 /// `max_command_sequence_length` of them.
-fn execute_chain(level: &mut Level, start: BlockPos, mut direction: Direction) {
+fn execute_chain(level: &mut Level, start: BlockPos, mut direction: Direction, game_time: i64) {
     let mut pos = start;
     let max = level.settings.max_command_sequence_length;
     let mut iterations = max;
@@ -514,8 +557,10 @@ fn execute_chain(level: &mut Level, start: BlockPos, mut direction: Direction) {
         };
         if c.powered || c.auto {
             if mark_condition_met(level, pos) {
-                if !perform_command(level, Owner::Block(pos)) {
-                    break;
+                match perform_command(level, Owner::Block(pos), game_time) {
+                    Performed::Not => break,
+                    Performed::Waits => return,
+                    Performed::Ran => {}
                 }
                 level.update_neighbour_for_output_signal(pos, state.block());
             } else if is_conditional(level, pos)

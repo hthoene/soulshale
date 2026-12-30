@@ -66,6 +66,9 @@ pub(crate) mod command_block {
         pub successes: i32,
         /// The last message the source took, if any.
         pub last_message: Option<Component>,
+        /// It waits for another world: [`ended_later`](crate::block::command_ended_later) gets
+        /// its results.
+        pub waits: bool,
     }
 
     /// The server's command dispatcher, for command blocks and command block minecarts

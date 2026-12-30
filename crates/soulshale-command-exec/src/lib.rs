@@ -6,6 +6,7 @@
 
 pub mod advancement_cmd;
 pub mod answers;
+pub mod asked;
 pub mod bans;
 pub mod block_runner;
 pub mod blocked;
@@ -53,6 +54,7 @@ pub mod system_cmd;
 pub mod teams;
 pub mod text;
 pub mod tracker;
+pub mod turns;
 pub mod world_cmd;
 
 pub mod bossbars;
@@ -178,6 +180,11 @@ impl Env<'_> {
     /// Whether `world` is this execution's world or one at hand.
     pub fn has(&self, world: WorldId) -> bool {
         world == self.world || self.others.has(world.index())
+    }
+
+    /// Whether every world is at hand.
+    pub(crate) fn has_all(&self) -> bool {
+        (self.global.world.dimensions.worlds()).all(|w| self.has(w))
     }
 
     /// Runs `f` on the level of `world`, when it is this one or at hand and not in use. The
@@ -471,16 +478,45 @@ pub fn tick_scheduled<'a>(
 
 /// Runs a parsed line for a source in a new execution (`Commands.executeCommandInContext`).
 fn run_line(env: &mut Env<'_>, line: engine::Line, source: CommandSource) {
+    run_line_now(env, line, source, false, |_| {});
+}
+
+/// [`run_line`] when it is its turn ([`turns`]); false when it waits for that or for another world
+/// ([`asked`]): `later` runs once it ended.
+fn run_line_then(
+    env: &mut Env<'_>,
+    line: engine::Line,
+    source: CommandSource,
+    later: impl FnOnce(&mut Env<'_>) + Send + 'static,
+) -> bool {
+    turns::in_turn(env, |env, waited| {
+        run_line_now(env, line, source, waited, later)
+    })
+}
+
+fn run_line_now(
+    env: &mut Env<'_>,
+    line: engine::Line,
+    source: CommandSource,
+    waited: bool,
+    later: impl FnOnce(&mut Env<'_>) + Send + 'static,
+) -> bool {
     let changing = Changing::of(&line, &source, env);
     let mut engine = functions::new_engine(env.global, source.world);
     engine.queue_command(line, source, engine::Callback::Empty);
-    engine.run(env);
-    if let Some(changing) = changing {
-        changing.publish(env);
-    }
+    let ended = engine.run_then(env, waited, move |env, waited| {
+        if let Some(changing) = changing {
+            changing.publish(env);
+        }
+        if waited {
+            crate::scoreboard::flush(env.global);
+            later(env);
+        }
+    });
     // `ServerScoreboard.onScoreChanged` and its kin send at once: the changes go out before
     // what the tick does next.
     crate::scoreboard::flush(env.global);
+    ended
 }
 
 /// Installs the structure search of exploration maps.
@@ -944,7 +980,7 @@ pub fn finish_player_command(
                 signed: Some(Arc::new(signed_arguments)),
                 prepared: None,
             };
-            run_line(&mut env, line, source);
+            run_line_then(&mut env, line, source, |_| {});
         }
         Err(e) => {
             let at = Some((&*env.level, world));

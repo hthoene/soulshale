@@ -5,12 +5,14 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use soulshale_command_exec::turns::Turns;
+
 use crate::world::{ServerWorld, WorldId, WorldTask};
 
 /// The waiting commands in the order they came. A save point waits for them or runs them itself
 /// ([`crate::server`]), else each runs with its [`Turn`].
 #[derive(Clone, Default)]
-pub(crate) struct HeldCommands(Arc<Mutex<Waiting>>);
+pub(crate) struct HeldCommands(Arc<Mutex<Waiting>>, Arc<Turns>);
 
 #[derive(Default)]
 struct Waiting {
@@ -38,6 +40,11 @@ impl HeldCommands {
         Turn { held, id }
     }
 
+    /// The executions that start once those that wait for what a held command does ended.
+    pub(crate) fn turns(&self) -> &Turns {
+        &self.1
+    }
+
     /// How many commands wait.
     pub(crate) fn count(&self) -> usize {
         self.lock().commands.len()
@@ -46,6 +53,19 @@ impl HeldCommands {
     /// Whether a command waits.
     pub(crate) fn waiting(&self) -> bool {
         !self.lock().commands.is_empty()
+    }
+
+    /// Whether a command waits for `world`.
+    pub(crate) fn waits_for(&self, world: WorldId) -> bool {
+        self.lock().commands.values().any(|(w, _)| *w == world)
+    }
+
+    /// The oldest command that waits for `world`, to run it ahead of its turn.
+    pub(crate) fn take_first_of(&self, world: WorldId) -> Option<WorldTask> {
+        let commands = &mut self.lock().commands;
+        let id = commands.iter().find(|(_, (w, _))| *w == world);
+        let id = id.map(|(&id, _)| id)?;
+        commands.remove(&id).map(|(_, command)| command)
     }
 
     /// The oldest waiting command, to run it ahead of its turn.
