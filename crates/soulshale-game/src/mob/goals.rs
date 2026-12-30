@@ -75,7 +75,10 @@ impl Goal {
         use flag::{JUMP, LOOK, MOVE, TARGET};
         match self {
             Goal::Float => JUMP,
-            Goal::Panic { .. } | Goal::Stroll { .. } | Goal::FleeSun { .. } | Goal::Swell => MOVE,
+            Goal::Panic { .. }
+            | Goal::Stroll { .. }
+            | Goal::FleeSun { .. }
+            | Goal::Swell { .. } => MOVE,
             Goal::LookAtPlayer { .. } => LOOK,
             Goal::RandomLook { .. } | Goal::Melee { .. } | Goal::Bow { .. } => MOVE | LOOK,
             Goal::Leap { .. } => JUMP | MOVE,
@@ -106,7 +109,7 @@ impl Goal {
                 Goal::Float
                     | Goal::RandomLook { .. }
                     | Goal::Melee { .. }
-                    | Goal::Swell
+                    | Goal::Swell { .. }
                     | Goal::Bow { .. }
             ),
         }
@@ -754,7 +757,8 @@ pub(crate) fn test_player(
             return false;
         }
     }
-    !line_of_sight || has_line_of_sight(t, target)
+    !(combat && crate::mob::attack::allied_to(t, target))
+        && (!line_of_sight || has_line_of_sight(t, target))
 }
 
 /// `getNearestPlayer(conditions, mob, x, eyeY, z)` over the players within `range`.
@@ -830,7 +834,7 @@ pub(crate) fn nearest_player_to(
 }
 
 /// `TemptGoal.canUse`: the nearest player (not a spectator) within the tempt range holding a
-/// tempting item in either hand.
+/// tempting item in either hand, if plugins let the mob follow it.
 pub(crate) fn tempting_player(t: &mut Tick<'_, '_>, items: TemptItems) -> Option<EntityId> {
     let range = super::mob_tempt_range(t.mob_ref());
     let p = t.pos();
@@ -897,7 +901,7 @@ pub(crate) fn tempting_player(t: &mut Tick<'_, '_>, items: TemptItems) -> Option
         }
     }
     t.cx.ids = candidates;
-    best.map(|(id, _)| id)
+    ask_tempting(t, best.map(|(id, _)| id))
 }
 
 fn other_pos(t: &Tick<'_, '_>, id: EntityId) -> Option<Vec3> {
@@ -1011,20 +1015,14 @@ pub(crate) fn set_target_why(t: &mut Tick<'_, '_>, target: Option<EntityId>, rea
     true
 }
 
-/// `EnderMan.setTarget`: a target makes it creepy and faster (+0.15) and remembers the time;
+/// `EnderMan.setTarget`: a target makes it creepy and faster and remembers the time;
 /// none takes both back and clears `DATA_STARED_AT`.
 pub(crate) fn enderman_set_target(t: &mut Tick<'_, '_>, target: Option<EntityId>) {
     let tick = t.mob_ref().tick_count;
     let m = t.mob();
-    let had = super::fam::classic::enderman(m).attack_speed;
     let e = super::fam::classic::enderman_mut(m);
     e.target_change_time = if target.is_some() { tick } else { 0 };
-    e.attack_speed = target.is_some();
-    match (target.is_some(), had) {
-        (true, false) => m.attrs.movement_speed += 0.15,
-        (false, true) => m.attrs.movement_speed -= 0.15,
-        _ => {}
-    }
+    super::state_modifiers::ENDERMAN_ATTACKING.set_now(t, target.is_some());
     kinds::set_creepy(t, target.is_some());
     if target.is_none() {
         kinds::set_stared_at(t, false);
@@ -1066,6 +1064,14 @@ pub(crate) fn target_event<'a>(
     };
     hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
     !ev.cancelled
+}
+
+/// Asks the plugins ([`target_event`], reason `TEMPT`) whether the ticking mob may follow `found`,
+/// who holds what tempts it: `None` when one cancels it. As in Paper on each search that finds a
+/// player, so also while the mob follows; its attack target is not involved.
+pub(crate) fn ask_tempting(t: &Tick<'_, '_>, found: Option<EntityId>) -> Option<EntityId> {
+    let reason = crate::hooks::codes::target_reason::TEMPT;
+    found.filter(|&player| target_event(t.level, t.ents, t.id, None, Some(player), reason))
 }
 
 /// `NearestAttackableTargetGoal`'s reason: the closest player or the closest other entity.

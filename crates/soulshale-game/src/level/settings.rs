@@ -138,6 +138,10 @@ impl Default for LevelSettings {
             infiniburn: crate::block::fire::Infiniburn::Overworld,
             fast_lava: false,
             piglins_zombify: true,
+            monster_light_test: soulshale_worldgen::carver::providers::IntProvider::Uniform {
+                min_inclusive: 0,
+                max_inclusive: 7,
+            },
             increased_fire_burnout: false,
             tnt_explodes: true,
             tnt_explosion_drop_decay: false,

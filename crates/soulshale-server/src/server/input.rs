@@ -176,6 +176,7 @@ impl LentWorlds<'_> {
         let deadline = self.server.next_tick;
         let packet_time = global.world.level.game_time();
         let running = global.ticking.tick_rate().runs_normally();
+        let threads = matches!(self.server.worlds, Worlds::Parallel(_));
         self.visit_world(index, |world| {
             let mut ctx = TickContext::new(
                 world.id(),
@@ -187,7 +188,8 @@ impl LentWorlds<'_> {
                 &global,
                 &frame,
                 outbox,
-            );
+            )
+            .with_tasks_later(threads);
             part(world, &mut ctx);
         });
     }

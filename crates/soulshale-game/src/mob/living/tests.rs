@@ -128,3 +128,60 @@ fn a_mob_climbs_a_removed_block_until_its_next_tick() {
     w.tick_mob(climber);
     assert!(pushed(&mut w), "looked at the block again");
 }
+
+/// `SwellGoal` asks its target only whether it is dead, how far it is and whether it is in sight:
+/// a player that left the game keeps the fuse burning, one that died or went to another world
+/// does not.
+#[test]
+fn a_creeper_explodes_after_its_target_left_the_game() {
+    use crate::mob::{Kind, MobData};
+    let explodes = |leave: fn(&mut crate::state::Entities, soulshale_world::entity::EntityId)| {
+        let mut w = crate::mob::boss::dragon::sim_tests::World::new();
+        let network_ids = std::sync::Arc::clone(w.level.network_ids_arc());
+        let creeper = crate::mob::spawn(
+            None,
+            &mut w.level.entities,
+            &network_ids,
+            1,
+            Vec3::new(0.5, -60.0, 0.5),
+            soulshale_world::entity::Rotation::default(),
+            MobData::new(Kind::Creeper, 7),
+        );
+        let player = crate::block::spawner_tests::add_player(
+            &mut w.level,
+            Vec3::new(2.5, -60.0, 0.5),
+            soulshale_config::GameMode::Survival,
+        );
+        w.level.entities.mob_mut(creeper).unwrap().target = Some(player);
+        let swell = |w: &crate::mob::boss::dragon::sim_tests::World| {
+            let mob = w.level.entities.mob(creeper).filter(|m| !m.removed);
+            mob.map(|m| crate::mob::fam::classic::creeper(m).swell)
+        };
+        for _ in 0..20 {
+            w.tick_mob(creeper);
+            if swell(&w) == Some(5) {
+                break;
+            }
+        }
+        assert_eq!(swell(&w), Some(5), "swells at the player");
+        leave(&mut w.level.entities, player);
+        assert!(w.level.entities.player(player).is_none());
+        for _ in 0..40 {
+            w.tick_mob(creeper);
+            if swell(&w).is_none() {
+                return true;
+            }
+        }
+        false
+    };
+    assert!(explodes(|ents, player| {
+        ents.despawn(player);
+    }));
+    assert!(!explodes(|ents, player| {
+        ents.player_mut(player).unwrap().survival.health = 0.0;
+        ents.despawn(player);
+    }));
+    assert!(!explodes(|ents, player| {
+        ents.despawn_player(player);
+    }));
+}

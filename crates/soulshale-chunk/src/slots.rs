@@ -781,6 +781,27 @@ pub enum LayoutError {
     Failed,
 }
 
+/// The spawn of a new world: the block of a player's feet and where they look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InitialSpawn {
+    /// The block.
+    pub pos: BlockPos,
+    /// Yaw in degrees.
+    pub yaw: f32,
+    /// Pitch in degrees, -90 to 90.
+    pub pitch: f32,
+}
+
+impl From<BlockPos> for InitialSpawn {
+    fn from(pos: BlockPos) -> Self {
+        Self {
+            pos,
+            yaw: 0.0,
+            pitch: 0.0,
+        }
+    }
+}
+
 /// The `chunk-generator` slot: produces the generation statuses up to `Features`. A wrapper around
 /// another generator denies `clippy::missing_trait_methods` on its `impl`, so a method it does not
 /// pass on fails the lints instead of answering with its default.
@@ -843,6 +864,13 @@ pub trait ChunkGenerator: Send + Sync {
     /// (`ChunkGenerator.getOrigin`): its chunk is searched first, then the chunks around it.
     /// `None` leaves the origin to the server. Asked once, before the search.
     fn spawn_origin(&self) -> Option<BlockPos> {
+        None
+    }
+
+    /// The spawn of a new world when the generator names it exactly (Bukkit's
+    /// `getFixedSpawnLocation`): taken without a search. Asked once, before
+    /// [`Self::spawn_origin`].
+    fn exact_spawn(&self) -> Option<InitialSpawn> {
         None
     }
 

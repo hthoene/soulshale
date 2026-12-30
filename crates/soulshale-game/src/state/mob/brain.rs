@@ -1,47 +1,8 @@
+use crate::activity::{Activity, Schedule};
 use crate::state::mob::brain::behavior::{Behavior, Status};
 use crate::state::mob::brain::memory::{MEMORY_COUNT, MemoryStatus, MemoryType, Slot};
 use crate::state::mob::brain::sensor::SensorState;
 use soulshale_base::random::LegacyRandom;
-
-/// `Activity`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum Activity {
-    Core,
-    Idle,
-    Work,
-    Play,
-    Rest,
-    Meet,
-    Panic,
-    Raid,
-    PreRaid,
-    Hide,
-    Fight,
-    Celebrate,
-    AdmireItem,
-    Avoid,
-    Ride,
-    PlayDead,
-    LongJump,
-    Ram,
-    Tongue,
-    Swim,
-    LaySpawn,
-    Sniff,
-    Investigate,
-    Roar,
-    Emerge,
-    Dig,
-}
-
-/// A schedule: the activity of each part of the day (`Timeline` keyframes of the
-/// `villager_activity` attribute).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Schedule {
-    /// `(day time, activity)` sorted by time.
-    pub keyframes: Vec<(i32, Activity)>,
-}
 
 /// One behaviour in the brain's arena.
 #[derive(Clone, Debug)]

@@ -295,20 +295,25 @@ pub fn spawn_extras(
     reason: super::SpawnReason,
 ) {
     use super::Relation;
+    use crate::mob::spawn::{extra_rotation, mount_existing, mount_spawned};
     if extra.is_empty() {
         return;
     }
-    let parent = ents.store.get(id).map_or(0, |e| e.uuid());
+    let (parent, y_rot) = ents
+        .store
+        .get(id)
+        .map_or((0, 0.0), |e| (e.uuid(), e.rot().y_rot));
     let mut spawned = Vec::with_capacity(extra.len());
     for e in extra {
         if let Relation::Existing(vehicle) = e.relation {
-            ents.add_passenger(id, vehicle, false);
+            mount_existing(ents, id, vehicle);
             spawned.push(vehicle);
             continue;
         }
-        let mob = e.mob;
+        let mut mob = e.mob;
         let uuid = crate::seeds::new_uuid(&level.seeds);
-        let rot = rotation(mob.y_body_rot);
+        let (rot, body) = extra_rotation(&mob, y_rot, false);
+        mob.y_body_rot = body;
         let other = crate::mob::spawn(
             level,
             ents,
@@ -320,11 +325,11 @@ pub fn spawn_extras(
         );
         spawned.push(other);
         match e.relation {
-            Relation::RidesIt => ents.add_passenger(other, id, false),
-            Relation::CarriesIt => ents.add_passenger(id, other, false),
+            Relation::RidesIt => mount_spawned(ents, other, id),
+            Relation::CarriesIt => mount_spawned(ents, id, other),
             Relation::RidesExtra(i) => {
                 if let Some(&v) = spawned.get(i) {
-                    ents.add_passenger(other, v, false);
+                    mount_spawned(ents, other, v);
                 }
             }
             Relation::Beside | Relation::Existing(_) => {}
@@ -361,8 +366,9 @@ pub fn drop_item(
     });
 }
 
-/// `setBaby` with the size and the baby speed bonus of the zombies.
+/// `setBaby` with the size and the baby speed of zombies and piglins.
 pub fn set_baby(m: &mut MobData, baby: bool) {
+    use crate::mob::state_modifiers;
     if zombies::is_zombie(m.kind) {
         zombies::zs_mut(m).speed_instance = true;
     }
@@ -371,7 +377,9 @@ pub fn set_baby(m: &mut MobData, baby: bool) {
     }
     m.baby = baby;
     if zombies::is_zombie(m.kind) {
-        zombies::baby_speed(m, baby);
+        state_modifiers::ZOMBIE_BABY.set(m, baby);
+    } else if m.kind == Kind::Piglin {
+        state_modifiers::PIGLIN_BABY.set(m, baby);
     }
 }
 
@@ -756,15 +764,6 @@ pub fn add_effect(
         source,
         crate::effect::active::effect_cause::ATTACK,
     );
-}
-
-/// The rotation of a freshly spawned mob looking along `y_rot`.
-pub fn rotation(y_rot: f32) -> Rotation {
-    Rotation {
-        y_rot,
-        x_rot: 0.0,
-        y_head_rot: y_rot,
-    }
 }
 
 /// `noCollision` and no liquid in the box of a type at `pos` (reinforcement and split

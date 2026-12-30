@@ -1,4 +1,5 @@
-//! The tick order: an insertion-ordered set with Vanilla's linked-map semantics.
+//! Insertion-ordered sets with Vanilla's linked-map semantics: the tick order and the order the
+//! entities came into the world in.
 
 use super::EntityId;
 
@@ -37,6 +38,17 @@ impl TickOrder {
         {
             self.holes += 1;
         }
+    }
+
+    /// Whether more than half of the slots are holes: closing them then costs no more than the
+    /// removals that made them.
+    pub(super) fn is_sparse(&self) -> bool {
+        self.holes > 32 && self.holes > self.list.len() / 2
+    }
+
+    /// The ids in insertion order.
+    pub(super) fn iter(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.list.iter().filter_map(|&id| id)
     }
 
     /// Number of slots, holes included.

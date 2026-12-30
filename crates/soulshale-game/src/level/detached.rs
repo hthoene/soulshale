@@ -18,12 +18,8 @@ pub(super) fn save_common(ents: &Entities, id: EntityId, nbt: &mut Compound) {
             nbt.remove("Tags");
         }
     }
-    match ents.persistent_data(id) {
-        Some(data) => nbt.insert(PERSISTENT_DATA, data.clone()),
-        None => {
-            nbt.remove(PERSISTENT_DATA);
-        }
-    }
+    nbt.remove(PERSISTENT_DATA);
+    crate::entity_nbt::save_persistent(ents, id, nbt);
     if let Some(foreign) = ents.foreign_data(id) {
         nbt.insert_all(foreign);
     }
@@ -50,15 +46,7 @@ pub(crate) fn finalize_loaded<R>(
     finalize: impl FnOnce(&mut crate::state::MobData) -> R,
 ) -> Option<R> {
     let mut mob = ents.mob(id)?.clone();
-    let before = mob.spawn_bonus;
-    let kept = ents.extra(id).map_or(0.0, |x| x.attributes.spawn_bonus());
-    if kept != 0.0 {
-        mob.spawn_bonus = kept;
-    }
     let result = finalize(&mut mob);
-    if kept != 0.0 {
-        mob.spawn_bonus = before;
-    }
     let dims = Game::mob_dimensions(&mob);
     if let Some(m) = ents.mob_mut(id) {
         *m = mob;

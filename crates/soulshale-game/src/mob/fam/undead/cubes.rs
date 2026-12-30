@@ -865,7 +865,7 @@ fn tempting_player(t: &mut Tick<'_, '_>) -> Option<EntityId> {
         }
     }
     t.cx.ids = found;
-    best.map(|(id, _)| id)
+    goals::ask_tempting(t, best.map(|(id, _)| id))
 }
 
 /// Paper's `canWander`: whether the cube wanders and jumps on its own (true without a

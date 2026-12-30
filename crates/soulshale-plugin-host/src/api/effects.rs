@@ -49,7 +49,10 @@ pub(crate) const CHANGES: &[(&str, &[&str])] = &[
         ],
     ),
     ("MenuTargets", &["open_remote", "close_remote"]),
-    ("Players", &["move_to", "move_now", "save_data"]),
+    (
+        "Players",
+        &["move_to", "move_now", "save_data", "replace_record"],
+    ),
     ("Recipes", &["add", "remove", "clear"]),
     (
         "Scoreboard",
@@ -455,6 +458,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "all_plugins",
             "set_plugin_enabled",
             "load_plugin",
+            "after_last_save",
         ],
     ),
     ("Maps", &["info", "holders"]),
@@ -501,6 +505,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "kick",
             "transfer",
             "saved_data",
+            "saved_record",
             "send_block_changes",
             "send_sign",
             "send_equipment",

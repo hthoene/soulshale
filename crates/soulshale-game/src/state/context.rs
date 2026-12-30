@@ -144,6 +144,8 @@ pub struct MobContext {
     pub lend_spares: Option<lend::LendSpares>,
     /// This tick's team collision rules (`pushEntities`); `None` while no team has one.
     pub team_push: Option<crate::scoreboard::TeamPush>,
+    /// Whether any entity is in a team this tick (targeting asks for teams only then).
+    pub has_teams: bool,
     pub finder: path::PathFinder,
     /// The path searches queued for the parallel path phase.
     pub paths: nav::PathQueue,
@@ -205,6 +207,7 @@ impl MobContext {
         let MobContext {
             lend_spares: _,
             team_push,
+            has_teams,
             finder,
             paths,
             boxes,
@@ -230,6 +233,7 @@ impl MobContext {
             sensor_range,
         } = self;
         *team_push = None;
+        *has_teams = false;
         finder.reset();
         paths.reset();
         emptied(boxes);

@@ -38,6 +38,8 @@ typedef struct SoulServiceInfo SoulServiceInfo;
 typedef struct SoulPluginStatus SoulPluginStatus;
 typedef struct SoulPluginChange SoulPluginChange;
 typedef struct SoulChangeSpec SoulChangeSpec;
+typedef struct SoulLastSave SoulLastSave;
+typedef struct SoulLastSaveSpec SoulLastSaveSpec;
 typedef struct SoulRegistryModifierSpec SoulRegistryModifierSpec;
 typedef struct SoulEntityTypeInfo SoulEntityTypeInfo;
 typedef struct SoulAttributeInfo SoulAttributeInfo;
@@ -394,6 +396,7 @@ typedef struct SoulGenStepMask SoulGenStepMask;
 typedef struct SoulGenChunk SoulGenChunk;
 typedef struct SoulGenBlockEntity SoulGenBlockEntity;
 typedef struct SoulGeneratorSpec SoulGeneratorSpec;
+typedef struct SoulGenSpawn SoulGenSpawn;
 typedef struct SoulGenCarverRule SoulGenCarverRule;
 typedef struct SoulGenFeatureRule SoulGenFeatureRule;
 typedef struct SoulDensityFunctionSpec SoulDensityFunctionSpec;
@@ -934,6 +937,11 @@ typedef void (*SoulItemsSetFn)(void *state, SoulItems_ItemStack items);
 typedef SoulStatus (*SoulChangeFn)(void *user, SoulContext *ctx, const SoulPluginChange *end);
 
 /**
+ * Since 1.4. Takes how the last save of a stop ended (`LastSaveSpec::done`).
+ */
+typedef SoulStatus (*SoulLastSaveFn)(void *user, const SoulLastSave *save);
+
+/**
  * Since 1.7. Changes an entry of a data-driven registry while the server loads its data
  * packs (`modify_registry`): `json` is the entry as merged from every pack; a handler
  * writes its replacement to `out` (an empty text: unchanged). An error status keeps
@@ -1139,6 +1147,19 @@ typedef SoulStatus (*SoulGeneratorBiomesFn)(void *instance, SoulItems_BlockPos p
  * search of a new world, on the thread that creates it.
  */
 typedef SoulStatus (*SoulGeneratorSpawnFn)(void *instance, SoulBlockPos *out);
+
+/**
+ * Since 1.22. Writes the exact spawn of a new world to `out` (its `size` set, the rest
+ * zero): the host takes it as it is, height included, and searches nothing
+ * (Bukkit's `getFixedSpawnLocation`). It generates no chunk for it and does not look at
+ * the blocks there: a place in the air or in a wall is taken too. A place outside the
+ * world's height or border, an angle that is not finite and a failure are logged and the
+ * spawn is searched. `status::NOT_FOUND`: the spawn is searched, as without this
+ * function (`GeneratorSpec::spawn`). Asked once, before the first chunk of a new
+ * world, on the thread that creates it; never for a world that has a spawn, nor for one
+ * whose creator gives it (`crate::worlds::world_create_flag::SPAWN`).
+ */
+typedef SoulStatus (*SoulGeneratorExactSpawnFn)(void *instance, SoulGenSpawn *out);
 
 /**
  * Populates a batch of generated chunks: their blocks are filled in, changes are kept.
@@ -1994,6 +2015,50 @@ struct SoulChangeSpec {
     SoulChangeFn done;
     /**
      * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
+};
+
+/**
+ * Since 1.4. How the last save of a stop ended (`LastSaveFn`).
+ */
+struct SoulLastSave {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Whether everything is saved: all players with their statistics and advancements,
+     * and all worlds, as they were at the end, are where they survive the end of the
+     * process. With 0 take every player as not saved: the next start may have an older
+     * state of it.
+     */
+    SoulBool saved;
+    /**
+     * What is not saved, as the console says it; empty when everything is.
+     */
+    SoulStr missing;
+};
+
+/**
+ * Since 1.4. What runs after the last save of a stop (`after_last_save`).
+ */
+struct SoulLastSaveSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once, after the save; not at all when the plugin is turned off or replaced
+     * before.
+     */
+    SoulLastSaveFn done;
+    /**
+     * Frees `user` after `done`, or without it. Not called when the process ends first.
      */
     SoulDropFn drop;
     /**
@@ -4400,7 +4465,7 @@ struct SoulEntityDropsEvent {
  */
 struct SoulEntityTargetEvent {
     /**
-     * Header; cancellable: it keeps its target.
+     * Header; cancellable: it keeps its target, or does not follow the player (`TEMPT`).
      */
     SoulEventHeader header;
     /**
@@ -13526,6 +13591,34 @@ struct SoulGeneratorSpec {
      * for; null: all. Records that end before this field have none.
      */
     SoulGeneratorPopulatesFn populates;
+    /**
+     * Since 1.22. The exact spawn of a new world, asked before `spawn`; null: the spawn
+     * is searched. Records that end before this field have none, and older servers
+     * search from `spawn`.
+     */
+    SoulGeneratorExactSpawnFn exact_spawn;
+};
+
+/**
+ * Since 1.22. The spawn of a new world as its generator names it.
+ */
+struct SoulGenSpawn {
+    /**
+     * Size of this record in bytes (set by the host).
+     */
+    uint32_t size;
+    /**
+     * The block a player's feet are in.
+     */
+    SoulBlockPos pos;
+    /**
+     * Yaw in degrees.
+     */
+    float yaw;
+    /**
+     * Pitch in degrees: -90 looks up, 90 down (clamped to that).
+     */
+    float pitch;
 };
 
 /**
@@ -16069,7 +16162,7 @@ struct SoulApiInfo {
 /* Tier: core. */
 #define SOUL_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SOUL_LIFECYCLE_MAJOR 1
-#define SOUL_LIFECYCLE_MINOR 3
+#define SOUL_LIFECYCLE_MINOR 4
 struct SoulLifecycle {
     uint32_t size;
     uint16_t major;
@@ -16137,6 +16230,31 @@ struct SoulLifecycle {
      */
     /* Tier: extension. */
     SoulStatus (*load_plugin)(SoulPluginId plugin, SoulStr file, const SoulChangeSpec *spec);
+    /**
+     * Since 1.4. Has `done` of `spec` called when the server stops, after the last save of
+     * the players and worlds and with its result, for work that needs the final state on
+     * disk, such as releasing the players for another server. With
+     * `restart.keep-players` it runs before the new program takes over. Ask in `load`,
+     * `enable` or any later call, also in `disable`; a plugin's calls run in the order it
+     * asked for them.
+     *
+     * The plugin is disabled by then. `done` runs on a thread of its own, without the lock of
+     * a `serialized` plugin, beside those of the other plugins. It may block, for a database
+     * for example. All plugins together have 10 seconds: after that the console names those
+     * that are not done, and the server ends without them, also in the middle of their work.
+     * Of the host's functions only the log answers it, every other is
+     * `status::DISABLED`.
+     *
+     * There is no call when the process crashes or is killed, for a plugin whose `disable`
+     * did not run to its end, and for no plugin when the server had to end without one that
+     * did not return from `disable`. So it can speed up a release, but the next start has to
+     * do what is left. After a crash of a world the server still stops in order: `done` runs
+     * with `saved` 0.
+     *
+     * `status::LIMIT` beyond 16 calls of one plugin, `status::WRONG_PHASE` once the last
+     * save is over.
+     */
+    SoulStatus (*after_last_save)(SoulPluginId plugin, const SoulLastSaveSpec *spec);
 };
 
 /**
@@ -16463,7 +16581,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 108
+#define SOUL_EVENTS_MINOR 109
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -16823,7 +16941,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 38
+#define SOUL_PLAYERS_MINOR 39
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -16906,7 +17024,8 @@ struct SoulPlayers {
     /**
      * Changes the saved data of an offline player: the top-level keys of `nbt`
      * (uncompressed, a named root compound in this version's format) replace those of the
-     * file. `status::WRONG_PHASE` while the player is online or joining.
+     * file, the others stay: `replace_record` (since 1.39) replaces all of it.
+     * `status::WRONG_PHASE` while the player is online or joining.
      */
     SoulStatus (*save_data)(SoulPluginId plugin, SoulUuid player, SoulBytes nbt);
     /**
@@ -17403,6 +17522,39 @@ struct SoulPlayers {
      * `status::LIMIT` of the requests of all plugins.
      */
     SoulStatus (*begin_lookup_profile)(SoulPluginId plugin, SoulStr name, SoulUuid id, uint32_t flags, const SoulProfileLookupSpec *spec);
+    /**
+     * Since 1.39. A record of a player as it is saved: `record` is one of
+     * `player_record`. The data is what `saved_data` gives. The
+     * statistics and the advancements are files of their own (`players/stats/<uuid>.json`,
+     * `players/advancements/<uuid>.json`) and not part of the data: UTF-8 JSON as Vanilla
+     * writes it, with its `DataVersion`. For an online player it is the last save; `records`
+     * has the live state.
+     *
+     * `status::NOT_FOUND` when the player has no such record, `status::ERROR` when it is
+     * there and cannot be read, `status::INVALID_ARGUMENT` for an unknown `record`. Reads
+     * the file on the calling thread, after the server's queued writes of the player.
+     */
+    SoulStatus (*saved_record)(SoulPluginId plugin, SoulUuid player, uint32_t record, const SoulByteSink *out);
+    /**
+     * Since 1.39. Replaces a whole record of an offline player (`record` as in
+     * `saved_record`), for a plugin that moves players between servers. Unlike `save_data`
+     * nothing of the old record stays, also no key the plugin does not know. Each record is
+     * replaced on its own: a player that moves has three.
+     *
+     * `data` is what `saved_record` gave on the other server. It needs its `DataVersion`: a
+     * record of an older version is upgraded as at a join, one of a newer version is refused,
+     * as this server cannot read it. The data also needs `Pos` and `Inventory`, so that a
+     * part of a record does not take the place of all of it. What only this server's own
+     * files can say is not taken over from `data` and stays as it is here (whether items of
+     * a menu were given back after a crash).
+     *
+     * `status::WRONG_PHASE` while the player is online or joining, and once the server
+     * saves for the last time at a stop; `status::INVALID_ARGUMENT` for a record the next
+     * join could not read. Nothing changes then. The write is queued behind those the server
+     * made before, such as the save of a player that just left, and every join and read after
+     * the call has it. `data_on_disk` tells when the data is on disk.
+     */
+    SoulStatus (*replace_record)(SoulPluginId plugin, SoulUuid player, uint32_t record, SoulBytes data);
 };
 
 /**
@@ -17886,7 +18038,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 39
+#define SOUL_ENTITIES_MINOR 40
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -18307,6 +18459,20 @@ struct SoulEntities {
      * for a dead entity.
      */
     SoulStatus (*move_to)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to, uint32_t flags);
+    /**
+     * Since 1.40. Shows entities that only clients know, by the network ids of the packets
+     * a plugin sends, as passengers of the entity: every `set_passengers` of it, also to
+     * players that see it later and to the player itself, names them after its own
+     * passengers. Replaces the ones shown before; none ends it. At most
+     * `entity_limits::MAX_SHOWN_PASSENGERS`. Only a view: `passengers` does not list them,
+     * no event is fired and nothing is saved. It ends when the entity is removed, a player
+     * respawns or it changes worlds.
+     */
+    SoulStatus (*set_shown_passengers)(SoulContext *ctx, SoulUuid entity, SoulItems_i32 network_ids);
+    /**
+     * Since 1.40. How many passengers of `set_shown_passengers` the entity still has.
+     */
+    SoulStatus (*shown_passengers)(SoulContext *ctx, SoulUuid entity, uint32_t *out);
 };
 
 /**
@@ -18315,7 +18481,7 @@ struct SoulEntities {
 /* Tier: common. */
 #define SOUL_AI_NAME "soulshale.ai"
 #define SOUL_AI_MAJOR 1
-#define SOUL_AI_MINOR 3
+#define SOUL_AI_MINOR 4
 struct SoulAi {
     uint32_t size;
     uint16_t major;
@@ -18331,11 +18497,15 @@ struct SoulAi {
     /**
      * Lets the mob walk to a position with a speed modifier (1 normal) by its own path
      * finding; a speed of 0 or less stops it. `status::NOT_FOUND` when no path is found.
+     * Since 1.4 the mob ticks fully beyond the activation range too
+     * (`performance.activation-range`) until the path ends, the mob is stuck, or it starts
+     * another path itself; not for the paths of Java plugins, as on Paper.
      */
     SoulStatus (*navigate)(SoulContext *ctx, SoulUuid mob, SoulVec3 to, double speed);
     /**
      * Makes the mob walk straight towards a point at a speed modifier, for one AI tick,
-     * without path finding; a plugin that finds its own paths calls it every tick.
+     * without path finding; a plugin that finds its own paths calls it every tick. Since 1.4
+     * that tick is a full one beyond the activation range too, as with `navigate`.
      */
     SoulStatus (*move_to)(SoulContext *ctx, SoulUuid mob, SoulVec3 to, double speed);
     /**
@@ -18356,7 +18526,13 @@ struct SoulAi {
     SoulStatus (*remove_goal)(SoulContext *ctx, SoulUuid mob, uint64_t goal);
     /**
      * Removes the mob's Vanilla goals (`goal_clear` bits); a running one stops with its
-     * next AI tick, `goals` leaves them out from now on.
+     * next AI tick, `goals` leaves them out from now on. `GOALS` and `TARGETS` do not reach the
+     * brain of a brain mob (villagers, piglins, sniffers, goats, ...), which goes on beside the
+     * plugin: since 1.4 `BRAIN` switches its behaviours off. They stop at once (a path they
+     * walk ends, a sleeping or sitting mob stands up, its target is forgotten), so call it
+     * before `navigate` and `set_target`; memories, sensors, navigation, physics and saving go
+     * on. All of this lasts until the mob is unloaded, changes worlds or turns into
+     * another one: a loaded mob has its Vanilla goals and brain again.
      */
     SoulStatus (*clear_goals)(SoulContext *ctx, SoulUuid mob, uint32_t which);
     /**
@@ -18442,6 +18618,11 @@ struct SoulAi {
      * its priority. `status::NOT_FOUND` when the mob does not know the number.
      */
     SoulStatus (*add_vanilla_goal)(SoulContext *ctx, SoulUuid mob, uint32_t number, int32_t priority);
+    /**
+     * Since 1.4. Switches the behaviours of the mob's brain on again after `clear_goals` with
+     * `goal_clear::BRAIN`; nothing happens when they are on or the mob has no brain.
+     */
+    SoulStatus (*restore_brain)(SoulContext *ctx, SoulUuid mob);
 };
 
 /**
@@ -20496,7 +20677,7 @@ struct SoulNetwork {
 /* Tier: common. */
 #define SOUL_SLOTS_NAME "soulshale.slots"
 #define SOUL_SLOTS_MAJOR 1
-#define SOUL_SLOTS_MINOR 21
+#define SOUL_SLOTS_MINOR 22
 struct SoulSlots {
     uint32_t size;
     uint16_t major;
@@ -22904,6 +23085,7 @@ struct SoulInterop {
 #define SOUL_TARGET_REASON_FORGET 6u
 #define SOUL_TARGET_REASON_ANGER 7u
 #define SOUL_TARGET_REASON_PLUGIN 8u
+#define SOUL_TARGET_REASON_TEMPT 9u
 
 /**
  * Portals (`PortalEvent::portal`).
@@ -24095,6 +24277,7 @@ struct SoulInterop {
 #define SOUL_ENTITY_LIMITS_MAX_LIST_ENTITIES 4096u
 #define SOUL_ENTITY_LIMITS_MAX_LIST_BYTES 16777216u
 #define SOUL_ENTITY_LIMITS_MAX_LIST_MEMORY 268435456u
+#define SOUL_ENTITY_LIMITS_MAX_SHOWN_PASSENGERS 1024u
 
 /**
  * Flags of `spawn_list`. Since 1.30.
@@ -24137,6 +24320,7 @@ struct SoulInterop {
  */
 #define SOUL_GOAL_CLEAR_GOALS 1u
 #define SOUL_GOAL_CLEAR_TARGETS 2u
+#define SOUL_GOAL_CLEAR_BRAIN 4u
 
 /**
  * Since 1.1. How a mob's navigation finds its paths (`nav_flags`), as Paper's

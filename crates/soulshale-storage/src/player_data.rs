@@ -20,6 +20,7 @@
 use soulshale_data::names;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
@@ -31,11 +32,13 @@ mod bounded;
 mod files;
 #[cfg(test)]
 mod kill_tests;
+mod offline;
 mod waiting;
 
 pub use bounded::Bounded;
 pub(crate) use files::waiting_path;
 pub use files::{PlayerFiles, PlayerFilesProvider};
+pub use offline::{WholeRecord, check_json};
 use waiting::{Aside, Change, Covers, Merger};
 
 /// The persisted state of one player.
@@ -230,7 +233,7 @@ pub struct PlayerDataStore {
     /// Queued writes per player.
     pending: Arc<Mutex<FxHashMap<u128, u32>>>,
     /// Players whose join has read or is about to read their data ([`joining`](Self::joining)):
-    /// [`merge_offline`](Self::merge_offline) refuses them.
+    /// changes of offline players are refused for them ([`change_offline`](Self::change_offline)).
     joining: Arc<Mutex<FxHashSet<u128>>>,
     /// The play times and names of the online players ([`joined`](Self::joined)), written
     /// with each change of their files.
@@ -241,6 +244,9 @@ pub struct PlayerDataStore {
     /// nothing is written for them until a join reads them or they leave, so what the store
     /// still holds is never replaced by the state of a player that started without it.
     unreadable: Arc<Mutex<FxHashSet<u128>>>,
+    /// The last save of a stop began: changes of offline players are refused, they would reach no
+    /// file any more ([`end_offline_changes`](Self::end_offline_changes)). Changed under `joining`.
+    ended: Arc<AtomicBool>,
     /// Players whose data could not be read and the log says so
     /// ([`log_unreadable`](Self::log_unreadable)), until a read succeeds.
     logged: Arc<Mutex<FxHashSet<u128>>>,
@@ -367,6 +373,7 @@ impl PlayerDataStore {
             online: Arc::default(),
             keys: PlayTimeKeys::default(),
             unreadable: Arc::default(),
+            ended: Arc::default(),
             logged: Arc::default(),
         }
     }
@@ -725,7 +732,6 @@ impl PlayerDataStore {
         change: Option<impl FnOnce(&mut PlayerData) + Send + 'static>,
         live: Option<Compound>,
     ) -> io::Result<MenuReturn> {
-        const KEY: &str = "soulshale:menu_return";
         let journal = self
             .merger
             .writer
@@ -751,7 +757,7 @@ impl PlayerDataStore {
                 .map(PlayerData::from_nbt)
                 .unwrap_or_default();
             if let Some(receipt) = receipt
-                && let Some(tag) = data.other.get(KEY)
+                && let Some(tag) = data.other.get(MENU_RETURN)
             {
                 let last = tag
                     .as_uuid()
@@ -768,7 +774,7 @@ impl PlayerDataStore {
                 data.write_play_times(keys, &times, &name, now_millis());
             }
             if let Some(receipt) = receipt {
-                data.other.insert(KEY, Tag::uuid(receipt));
+                data.other.insert(MENU_RETURN, Tag::uuid(receipt));
             }
             let saved = data.to_nbt();
             if let Some(j) = journal {
@@ -858,8 +864,8 @@ impl PlayerDataStore {
     }
 
     /// Marks a player as joining while the guard lives: from before its data is read until it
-    /// is online, so [`merge_offline`](Self::merge_offline) cannot write data the join no
-    /// longer reads.
+    /// is online, so [`change_offline`](Self::change_offline) cannot write data the join
+    /// no longer reads.
     pub fn joining(&self, uuid: u128) -> Joining {
         self.joining
             .lock()
@@ -869,41 +875,6 @@ impl PlayerDataStore {
             set: Arc::clone(&self.joining),
             uuid,
         }
-    }
-
-    /// Changes the data of an offline player (an editor of offline inventories): the
-    /// top-level keys of `root` (in the current format) replace those of the file, the
-    /// others stay. Queued like [`update`](Self::update). Refused (`false`) while the player
-    /// joins or `online()` says it is online: then its live state is the truth.
-    pub fn merge_offline(
-        &self,
-        uuid: u128,
-        mut root: Compound,
-        online: impl FnOnce() -> bool,
-    ) -> bool {
-        let joining = self.joining.lock().unwrap_or_else(PoisonError::into_inner);
-        if joining.contains(&uuid) || online() {
-            return false;
-        }
-        // What is written is in the current format whatever the caller says.
-        root.remove("DataVersion");
-        root.remove("soulshale:menu_return");
-        let covers = if root.get("Pos").is_some() && root.get("Inventory").is_some() {
-            Covers::Record
-        } else {
-            Covers::Part
-        };
-        let change = move |data: &mut PlayerData| {
-            let mut merged = data.to_nbt();
-            for (key, tag) in root.iter() {
-                merged.insert(key, tag.clone());
-            }
-            *data = PlayerData::from_nbt(merged);
-        };
-        self.queue_data(uuid, change, covers, false);
-        self.request_commit();
-        drop(joining);
-        true
     }
 
     /// Reads a player's JSON record, after its queued writes; `Ok(None)` if it has none.
@@ -965,6 +936,9 @@ impl PlayerDataStore {
         self.merger.records.close();
     }
 }
+
+/// The key of a player's data with the receipt of the last menu deposit that was returned to it.
+const MENU_RETURN: &str = "soulshale:menu_return";
 
 /// A retained write supersedes the version in the store.
 fn read_previous(
@@ -1124,6 +1098,25 @@ const BUKKIT: &str = "bukkit";
 const PAPER: &str = "Paper";
 /// Soulshale's own compound in a player's file.
 const OWN: &str = "soulshale";
+
+/// The name the player had when `data` was saved (Bukkit's `lastKnownName` or our own, the
+/// later one).
+pub fn last_known_name(data: &PlayerData) -> Option<&str> {
+    let root = &data.other;
+    let name = |compound: &str, key: &str| {
+        root.get(compound)
+            .and_then(Tag::as_compound)
+            .and_then(|c| c.get(key))
+            .and_then(Tag::as_str)
+    };
+    let own = name(OWN, "last_known_name");
+    let bukkit = name(BUKKIT, "lastKnownName");
+    if long_in(root, OWN, "last_played") > long_in(root, BUKKIT, "lastPlayed") {
+        own.or(bukkit)
+    } else {
+        bukkit.or(own)
+    }
+}
 
 fn long_in(root: &Compound, compound: &str, key: &str) -> i64 {
     root.get(compound)
@@ -1304,6 +1297,7 @@ mod tests {
         let times = PlayTimes::at_join(Some(&data), 500);
         data.write_play_times(PlayTimeKeys::Own, &times, "Steve", 900);
         let data = PlayerData::from_nbt(data.to_nbt());
+        assert_eq!(last_known_name(&data), Some("Steve"));
         let saved = PlayTimes::saved(&data);
         assert_eq!(
             (

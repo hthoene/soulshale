@@ -4,9 +4,9 @@
 //!
 //! Send texts with the plugin's keys (`Component::translatable("myplugin.greeting")`,
 //! `<lang:myplugin.greeting:'<name>'>`); the server renders each in the language of the player
-//! who gets it: chat, action bar, titles, boss bars, scoreboards, the tab list, kicks and
-//! entity names. Item names and lore are not translated, as on Paper; render those with
-//! [`pattern`] yourself.
+//! who gets it: chat, action bar, titles, boss bars, scoreboards, the tab list, menu
+//! titles, dialogs, kicks and entity names. Item names and lore are not translated, as on Paper;
+//! render those with [`pattern`] yourself.
 //!
 //! The patterns come from the package's `lang/<locale>.json` files (read before `load`) or
 //! from [`register`], in Minecraft's language file format: a JSON object of keys and patterns,

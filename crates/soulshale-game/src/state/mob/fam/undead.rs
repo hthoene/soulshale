@@ -223,20 +223,6 @@ pub(crate) mod zombies {
     /// The state of a zombie (any `Zombie` subclass, the classic one included).
     #[derive(Clone, Debug, Default, soulshale_macros::CutTracked)]
     pub struct ZombieState {
-        /// `SPAWN_REINFORCEMENTS_CHANCE` with its modifiers.
-        pub reinforcement: f64,
-        /// Its base and its permanent modifiers: the leader bonus (0 = none) and the
-        /// `reinforcement_caller_charge` / `reinforcement_callee_charge` of reinforcements.
-        pub reinforcement_base: f64,
-        pub leader_reinforcement: f64,
-        pub caller_charge: bool,
-        pub callee_charge: bool,
-        /// The `handleAttributes` bonuses folded into `attrs` (0 = none), for the saved
-        /// `attributes`: knockback resistance `random_spawn_bonus`, follow range
-        /// `zombie_random_spawn_bonus` and max health `leader_zombie_bonus`.
-        pub knockback_bonus: f64,
-        pub follow_bonus: f64,
-        pub leader_health: f64,
         /// The drowning conversion (`ConversionTracker`, `DATA_DROWNED_CONVERSION_ID`).
         pub drowning: Conversion,
         /// The freezing conversion (`DATA_FROSTBITE_CONVERSION_ID`).
@@ -254,11 +240,9 @@ pub(crate) mod zombies {
         /// `ZombieVillager.gossips` and `tradeOffers` of the villager it was.
         pub gossips: Option<crate::state::mob::fam::village::gossip::Gossips>,
         pub offers: crate::state::cut::Tracked<Option<soulshale_gamedata::trading::MerchantOffers>>,
-        /// `ZombifiedPiglin`: the first anger sound, the alert interval and whether the
-        /// attacking speed bonus is on.
+        /// `ZombifiedPiglin`: the first anger sound and the alert interval.
         pub first_anger_sound_in: i32,
         pub next_alert: i32,
-        pub speed_bonus: bool,
         /// `RangedZombie.isRanged`: its ranged attack goal runs.
         pub ranged: bool,
         /// `Drowned.searchingForLand`.

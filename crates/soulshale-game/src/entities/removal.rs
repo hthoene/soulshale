@@ -8,6 +8,7 @@ use crate::actions::{
     EffectActions, FishingActions, Game, MinecartActions, MobActions, RidingActions,
 };
 use crate::mob_kind::is_mob_kind;
+use crate::state::entities::RemovedMob;
 use crate::state::survival::player::Survival;
 use crate::state::{Entities, PlayerData};
 
@@ -121,14 +122,31 @@ impl Entities {
         self.take_out(id)
     }
 
-    /// Keeps where a player or mob was for the brains that remember it.
-    fn remember_removed(&mut self, id: EntityId) {
-        if let Some(e) = self.store.get(id)
-            && (e.kind() == ids::PLAYER || is_mob_kind(e.kind()))
-        {
-            self.removed_mobs
-                .insert(id, (e.kind(), e.pos(), self.game_time));
+    /// Keeps where a player or mob was for the brains and goals that remember it. A player that
+    /// goes on in another world (`elsewhere`) is no longer in this one, as `Entity.level` tells.
+    fn remember_removed(&mut self, id: EntityId, elsewhere: bool) {
+        let Some(e) = self.store.get(id) else {
+            return;
+        };
+        let (kind, pos) = (e.kind(), e.pos());
+        if kind != ids::PLAYER && !is_mob_kind(kind) {
+            return;
         }
+        let (dead, eye) = match self.mob(id) {
+            Some(m) => (m.health <= 0.0 || m.killed, Game::eye_height(m)),
+            None => (
+                self.player(id).is_none_or(|p| p.survival.health <= 0.0),
+                crate::player_size::player_eye_height(self, id),
+            ),
+        };
+        let gone = RemovedMob {
+            kind,
+            pos,
+            eye_y: pos.y + eye,
+            alive: !dead && !elsewhere,
+            at: self.game_time,
+        };
+        self.removed_mobs.insert(id, gone);
     }
 
     fn take_out(&mut self, id: EntityId) -> Option<Removed> {
@@ -141,7 +159,7 @@ impl Entities {
         }
         self.unlink(id);
         self.wanted_item_leaves(id);
-        self.remember_removed(id);
+        self.remember_removed(id, false);
         let removed = self.store.despawn(id)?;
         self.leaving(id, true);
         self.kinds.forget(id);
@@ -175,7 +193,7 @@ impl Entities {
         // A quick return can resolve the old hook's owner by UUID before its next tick.
         Game::drop_player_bobber(self, id);
         self.unlink(id);
-        self.remember_removed(id);
+        self.remember_removed(id, true);
         let removed = self.store.despawn(id)?;
         self.leaving(id, true);
         self.kinds.forget_player(id);
@@ -200,6 +218,7 @@ impl Entities {
     /// Drops the riding and leash links of a removed entity (`ejectPassengers`,
     /// `removeVehicle`, `dropLeash`); clients learn it from the removal itself.
     fn unlink(&mut self, id: EntityId) {
+        self.set_shown_passengers(id, &[]);
         if self.riding_is_empty() && !self.any_leashes() {
             return;
         }

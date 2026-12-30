@@ -88,6 +88,9 @@ decl! {
             ANGER = 7,
             /// A plugin.
             PLUGIN = 8,
+            /// Since 1.109. A player holds food that tempts it: it follows the player, its attack
+            /// target stays. Asked on every search that finds a player, also while it follows.
+            TEMPT = 9,
         }
         /// Portals ([`PortalEvent::portal`]).
         pub mod portal_kind: u32 {
@@ -364,7 +367,7 @@ decl! {
         }
         /// `ENTITY_TARGET`.
         pub struct EntityTargetEvent {
-            /// Header; cancellable: it keeps its target.
+            /// Header; cancellable: it keeps its target, or does not follow the player (`TEMPT`).
             pub header: EventHeader,
             /// The mob.
             pub entity: Uuid,

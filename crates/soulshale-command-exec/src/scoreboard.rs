@@ -350,6 +350,11 @@ pub fn team_push(global: &Parts<'_>) -> Option<soulshale_game::scoreboard::TeamP
     global.systems.game.scoreboard().team_push()
 }
 
+/// Whether any entity is in a team (one scoreboard lock per world tick).
+pub fn has_teams(global: &Parts<'_>) -> bool {
+    global.systems.game.scoreboard().has_team_members()
+}
+
 /// Swaps the server's scoreboard with `board`: a headless caller (the parity harness) keeps
 /// one scoreboard per level and lends it to the server while its commands run.
 pub fn swap_scoreboard(

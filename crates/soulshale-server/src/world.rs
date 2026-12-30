@@ -217,6 +217,8 @@ pub struct ServerWorld {
     travel_areas: Vec<travel::TravelArea>,
     /// Entities besides players arriving through portals, waiting for their destination.
     entity_arrivals: Vec<travel::EntityWaiting>,
+    /// The chunks entities left from that still are on their way to another place.
+    left: Vec<(ChunkPos, std::sync::Weak<()>)>,
     /// Players in End gateways waiting for the exit's chunks.
     gateway_waits: Vec<travel::GatewayWait>,
     /// Portal tickets with the tick they expire.
@@ -238,6 +240,9 @@ pub struct ServerWorld {
     pub(crate) phase: Arc<crate::watchdog::WorldPhase>,
     /// Time spent on input already handled while all worlds were idle.
     input_time: Option<Duration>,
+    /// The joint input phase handled the input and left the plugins' tasks to this world's thread
+    /// ([`ServerWorld::tasks_after_joint_input`]).
+    tasks_wait: bool,
     /// The overworld already ran this tick's functions ([`ServerWorld::functions_ahead`]).
     functions_ran: bool,
     /// When the joint input phase started the world's input, between its two parts.
@@ -424,6 +429,7 @@ impl ServerWorld {
             departures: Vec::new(),
             travel_areas: Vec::new(),
             entity_arrivals: Vec::new(),
+            left: Vec::new(),
             gateway_waits: Vec::new(),
             portal_tickets: Vec::new(),
             pearl_tickets: FxHashMap::default(),
@@ -433,6 +439,7 @@ impl ServerWorld {
             pregen: None,
             phase: Arc::default(),
             input_time: None,
+            tasks_wait: false,
             functions_ran: false,
             rested_ticks: 0,
             input_started: None,
@@ -819,7 +826,8 @@ impl ServerWorld {
         }
         let (global, clock) = (ctx.global, ctx.global.ticking.clock);
         if let Some(left) = self.tick_left(global) {
-            left.began(ctx.tick, self.input_time.is_some(), clock.now());
+            let tasks_done = self.input_time.is_some() && !self.tasks_wait;
+            left.began(ctx.tick, tasks_done, clock.now());
         }
         let (started, input) = if let Some(elapsed) = self.input_time.take() {
             if self.profiling
@@ -827,7 +835,9 @@ impl ServerWorld {
             {
                 profile.resume();
             }
-            (soulshale_platform::time::now(), elapsed)
+            let started = soulshale_platform::time::now();
+            self.tasks_after_joint_input(ctx);
+            (started, elapsed)
         } else {
             (self.tick_input(ctx), Duration::ZERO)
         };
@@ -1338,6 +1348,8 @@ pub struct TickContext<'a> {
     others: Option<&'a idle::IdleWorlds<'a>>,
     /// Cross-world work that runs after the world phase.
     outbox: &'a mut Vec<(WorldId, WorldTask)>,
+    /// In the joint input phase: the world's own thread runs the plugins' due tasks later.
+    tasks_later: bool,
 }
 
 impl fmt::Debug for TickContext<'_> {
@@ -1377,7 +1389,17 @@ impl<'a> TickContext<'a> {
             frame,
             others: None,
             outbox,
+            tasks_later: false,
         }
+    }
+
+    /// The joint input phase of worlds that have threads of their own: only what the input's
+    /// handlers deferred runs in it, the plugins' other due tasks on the world's thread
+    /// ([`ServerWorld::tasks_after_joint_input`]). Worlds that tick one after another gain
+    /// nothing by that and keep Paper's order: the tasks right after the input.
+    pub(crate) fn with_tasks_later(mut self, later: bool) -> Self {
+        self.tasks_later = later;
+        self
     }
 
     /// The game time the worlds run on once the overworld advanced it this tick (`tickTime`

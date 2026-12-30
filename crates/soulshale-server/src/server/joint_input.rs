@@ -22,7 +22,16 @@ impl LentWorlds<'_> {
             .flatten()
         {
             match input {
-                JointInput::Join { uuid, name, back } => self.joint_join(index, uuid, &name, back),
+                JointInput::Join {
+                    uuid,
+                    name,
+                    old_name,
+                    address,
+                    resumed,
+                } => {
+                    let names = (&*name, old_name.as_deref());
+                    self.joint_join(index, uuid, names, &address, resumed);
+                }
                 JointInput::Requests(uuid) => self.joint_requests(uuid),
                 JointInput::Idle(uuid) => {
                     self.joint_kick(uuid, crate::players::idling(), kick_cause::IDLING);
@@ -52,11 +61,18 @@ impl LentWorlds<'_> {
     /// The join event of a player world `index` placed, then the join message and the
     /// player's first chunks there. A player kicked in its join event leaves at once, before
     /// any of its input and without a join message (`PlayerList.placeNewPlayer` on Paper).
-    fn joint_join(&mut self, index: usize, uuid: u128, name: &str, back: bool) {
+    fn joint_join(
+        &mut self,
+        index: usize,
+        uuid: u128,
+        (name, old_name): (&str, Option<&str>),
+        address: &str,
+        resumed: Option<std::time::Duration>,
+    ) {
         let global = Arc::clone(&self.global);
         let frame = Arc::clone(&self.server.frame);
         let plugins = global.plugin.plugins.clone();
-        let message = crate::players::joined_message(&global, name, uuid);
+        let message = crate::players::joined_message(&global, name, uuid, old_name);
         let world = u32::try_from(index).unwrap_or_default();
         // A client that is gone already still has the input it sent before handled.
         let open = self
@@ -77,14 +93,12 @@ impl LentWorlds<'_> {
             self.joint_leave(uuid, Leave::Disconnected);
             return;
         }
-        if let Some(message) = message.filter(|_| !back) {
-            global
-                .roster
-                .players
-                .broadcast_join(crate::player_list::Uuid(uuid), message);
+        if let Some(message) = message.filter(|_| resumed.is_none()) {
+            crate::players::announce_join(&global, uuid, message);
         }
         crate::players::send_player_list(&global, &frame, uuid);
         self.visit_world(index, |w| w.send_joined_chunks(uuid));
+        self.on_player(uuid, |w| w.log_joined(uuid, address, resumed));
     }
 
     /// The chat requests of the player `uuid` in order, each where the player is then.

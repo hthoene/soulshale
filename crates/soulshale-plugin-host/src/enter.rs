@@ -34,6 +34,12 @@ impl Plugin {
         self.enter_if(|_| true, what, event, true, held, f)
     }
 
+    /// A call after the last save of a stop, without the plugin's lock: a call that never returned
+    /// may still have it.
+    pub(crate) fn call_after_end(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
+        self.enter_if(|_| true, what, None, false, (), |()| f())
+    }
+
     /// A call that runs only while the plugin takes calls.
     pub(crate) fn enter<H: context::Held>(
         &self,

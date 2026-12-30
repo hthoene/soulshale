@@ -776,6 +776,12 @@ fn set_flag(entities: &mut Entities, id: EntityId, bit: EntityFlags, on: bool) -
         e.set_flags(bit, on);
         e.mark_data_dirty();
     }
+    // `LivingEntity.setSprinting`: the speed follows.
+    if bit == EntityFlags::SPRINTING
+        && let Some(m) = entities.mob_mut(id)
+    {
+        soulshale_game::mob::SPRINTING.set(m, on);
+    }
     Ok(())
 }
 
@@ -1091,6 +1097,12 @@ pub(super) fn passengers(w: &impl ReadWorld, entity: u128) -> Result<Vec<u128>> 
         .iter()
         .filter_map(|&p| entities.store.get(p).map(|e| e.uuid()))
         .collect())
+}
+
+pub(super) fn shown_passengers(w: &impl ReadWorld, entity: u128) -> Result<u32> {
+    let entities = w.entities()?;
+    let shown = entities.shown_passengers(any_entity(entities, entity)?);
+    Ok(u32::try_from(shown.len()).unwrap_or(u32::MAX))
 }
 
 pub(super) fn vehicle(w: &impl ReadWorld, entity: u128) -> Result<Option<u128>> {

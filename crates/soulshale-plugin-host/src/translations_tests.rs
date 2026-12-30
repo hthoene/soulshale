@@ -212,6 +212,46 @@ fn item_stacks_keep_their_texts() {
     assert_eq!(value.get("item"), Some(&Tag::Compound(stack)));
 }
 
+#[test]
+fn dialogs_render_in_every_text_place() {
+    let t = Translations::new(&["minecraft:show_dialog"]);
+    t.register(1, "de", br#"{"k": "Hallo"}"#).unwrap();
+    t.set_locale(1, "de_de");
+    // `T` a text, `D` data and item names, which stay.
+    let dialog = r#"{
+        type: "minecraft:multi_action", title: T, external_title: T,
+        body: [
+            {type: "minecraft:plain_message", contents: T},
+            {type: "minecraft:item", description: {contents: T}, item: {
+                id: "minecraft:stone", count: 1, components: {"minecraft:custom_name": D}
+            }}
+        ],
+        inputs: [
+            {type: "minecraft:text", key: "a", label: T},
+            {type: "minecraft:single_option", key: "b", label: T,
+                options: [{id: "x", display: T}, {id: "y", display: T}]}
+        ],
+        actions: [
+            {label: T, tooltip: T, action: {type: "minecraft:show_dialog",
+                dialog: {type: "minecraft:notice", title: T, action: {label: T}}}},
+            {label: {text: "", extra: [T], hover_event: {action: "show_text", value: T},
+                click_event: {action: "show_dialog", dialog: {title: T}}},
+                action: {type: "minecraft:custom", id: "my:id", payload: D}},
+            {label: T, action: {type: "minecraft:dynamic/custom", id: "my:id", additions: D}}
+        ],
+        exit_action: {label: T}
+    }"#;
+    let of = |text: &str| {
+        let snbt = dialog
+            .replace(": T", &format!(": {text}"))
+            .replace("[T]", &format!("[{text}]"))
+            .replace(": D", r#": {translate: "k"}"#);
+        body(0, &soulshale_nbt::snbt::parse(&snbt).unwrap())
+    };
+    let shown = t.apply(&Chat, 1, 0, &of(r#"{translate: "k"}"#));
+    assert_eq!(shown, Some(of(r#"{text: "Hallo"}"#)));
+}
+
 /// A protocol whose bodies are an id byte and a network NBT text.
 struct Chat;
 

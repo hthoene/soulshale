@@ -45,6 +45,10 @@ pub use crate::state::mob::nav::{
 };
 use crate::state::mob::nav::{PendingAnswer, PendingMove};
 
+/// Ticks without a stuck check (one runs about every 100 ticks of a moving mob) after which a
+/// plugin's path no longer keeps its mob active.
+const STEERED_WITHOUT_CHECK: i32 = 200;
+
 impl Navigation {
     /// The navigation of a mob with the base follow range `follow_range`.
     pub fn new(follow_range: f64) -> Navigation {
@@ -79,6 +83,7 @@ impl Navigation {
             can_path_below_surface: false,
             paused: false,
             move_queued: false,
+            steered: false,
         }
     }
 
@@ -111,6 +116,17 @@ impl Navigation {
     pub fn stop(&mut self) {
         self.path = None;
         self.move_queued = false;
+        self.steered = false;
+    }
+
+    /// Whether the mob is on its way along a path a plugin started. A path that never ends (the
+    /// mob floats, so nothing notices that it is stuck) does not count for long.
+    pub(super) fn is_steered(&self) -> bool {
+        self.steered
+            && self.kind != NavKind::None
+            && !self.paused
+            && (self.is_in_progress() || self.move_queued)
+            && self.tick - self.last_stuck_check <= STEERED_WITHOUT_CHECK
     }
 
     /// The path of a found search becomes the navigation's (`createPath` keeps its target).
@@ -151,9 +167,11 @@ impl Navigation {
     }
 }
 
-/// `PathNavigation.isStableDestination(pos)` of the mob's navigation.
+/// `getNavigation().isStableDestination(pos)`: a rider that steers a mob asks the navigation of
+/// its mount.
 pub fn is_stable_destination(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
-    let nav = &t.mob_ref().nav;
+    let owner = t.ents.mob(t.nav_owner()).unwrap_or_else(|| t.mob_ref());
+    let nav = &owner.nav;
     let below = BlockPos::new(pos.x, pos.y - 1, pos.z);
     let solid_below = || {
         t.level
@@ -166,7 +184,7 @@ pub fn is_stable_destination(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
             .block(pos)
             .has(soulshale_data::block::flags::SOLID_RENDER),
         (NavKind::Amphibious, NavVariant::Turtle)
-            if super::fam::wildlife::turtle::travelling(t.mob_ref()) =>
+            if super::fam::wildlife::turtle::travelling(owner) =>
         {
             t.level.block(pos).block() == soulshale_data::block::ids::WATER
         }
@@ -469,7 +487,9 @@ fn queue(
         }
     }
     if matches!(want, Want::Move { .. }) {
-        t.mob().nav.move_queued = true;
+        let nav = &mut t.mob().nav;
+        nav.move_queued = true;
+        nav.steered = false;
     }
 }
 
@@ -719,7 +739,9 @@ pub fn move_to_path(t: &mut Tick<'_, '_>, path: Option<Path>, speed: f64) -> boo
 
 /// `moveTo(path, speedModifier)` of the mob's own navigation: replaces a queued `moveTo`.
 fn move_to_path_here(t: &mut Tick<'_, '_>, path: Option<Path>, speed: f64) -> bool {
-    t.mob().nav.move_queued = false;
+    let nav = &mut t.mob().nav;
+    nav.move_queued = false;
+    nav.steered = false;
     set_moved_path(t, path, speed)
 }
 
@@ -765,6 +787,15 @@ pub fn move_to_pos(t: &mut Tick<'_, '_>, pos: Vec3, speed: f64) -> bool {
             Found::Path(path) => move_to_path_here(t, path, speed),
             Found::Queued => true,
         }
+    })
+}
+
+/// [`move_to_pos`] for a plugin: the mob counts as active until the path ends.
+pub fn steer_to_pos(t: &mut Tick<'_, '_>, pos: Vec3, speed: f64) -> bool {
+    t.as_nav_owner(|t| {
+        let found = move_to_pos(t, pos, speed);
+        t.mob().nav.steered = found;
+        found
     })
 }
 

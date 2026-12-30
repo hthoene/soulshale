@@ -395,6 +395,15 @@ pub fn joined_message(display: Component) -> Component {
     yellow_message("multiplayer.player.joined", display)
 }
 
+/// `multiplayer.player.joined.renamed`: the player was called `old_name` at its last login.
+pub fn joined_renamed_message(display: Component, old_name: &str) -> Component {
+    Component::translatable(
+        "multiplayer.player.joined.renamed",
+        vec![display, Component::text(old_name)],
+    )
+    .color(Color::Named(NamedColor::Yellow))
+}
+
 /// `multiplayer.player.left`.
 pub fn left_message(display: Component) -> Component {
     yellow_message("multiplayer.player.left", display)

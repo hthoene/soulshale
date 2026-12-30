@@ -60,6 +60,7 @@ impl Chunks {
     /// [`Chunks::autosave_step`] from the remaining time of the next ticks. A round that is
     /// still running takes the new changes over. `then` runs with the round's result.
     pub fn start_save_round(&mut self, then: Option<SavedCallback>) {
+        self.retry_failed_writes();
         let retry = self.save.start_round(self.changed.drain(..), then);
         self.retry_unloaded(retry);
     }
@@ -163,6 +164,9 @@ impl Chunks {
     /// but at least the minimum per tick; seals and commits the round once every chunk is
     /// captured and submitted. Saves of unloaded chunks are committed every commit interval.
     pub fn autosave_step(&mut self, budget: Duration) {
+        if self.save.retry_due(self.tick) {
+            self.start_save_round(None);
+        }
         self.with_system(|system, world| world.autosave_step_with(budget, system));
     }
 
@@ -462,6 +466,7 @@ impl Chunks {
     }
 
     fn write_outstanding(&mut self, round: bool) {
+        self.retry_failed_writes();
         let pending = self.save.take_round();
         if round {
             let mut captured = Vec::with_capacity(pending.len());

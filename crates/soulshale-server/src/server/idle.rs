@@ -3,6 +3,7 @@
 
 use super::Server;
 use crate::global::Global;
+use crate::profiler::{ServerLaps, ServerPart};
 use crate::world::{ServerWorld, WorldId};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -49,7 +50,7 @@ impl Server {
     pub(super) fn held_tick(&mut self, started: u64, joins: bool) {
         self.global_pre_phase();
         self.run_console_lines();
-        self.input_and_plugin_tasks(false);
+        self.input_and_plugin_tasks(false, None);
         // Scheduled tasks run while paused too (a nightly backup of an empty server).
         crate::operator::schedule::tick(self);
         self.tick_updates();
@@ -72,13 +73,9 @@ impl Server {
         self.commit_transfers(false);
         if self.global.diagnostics.stats.profiler.is_active() {
             // A profile ends while paused too; the held ticks run no world.
-            let spent = Duration::from_nanos(clock.now().saturating_sub(started));
-            self.profile_tick(crate::profiler::ServerLaps {
-                before: spent,
-                worlds: Duration::ZERO,
-                after: Duration::ZERO,
-                total: spent,
-            });
+            let mut laps = ServerLaps::new(started);
+            laps.lap(ServerPart::Held, clock.now());
+            self.profile_tick(laps);
         }
         self.heartbeat.leave();
         self.budget.leave_tick(clock.now().saturating_sub(started));

@@ -137,13 +137,13 @@ pub fn living_cause(t: &Tick<'_, '_>, source: &DamageSource) -> Option<EntityId>
         .filter(|&c| t.ents.player(c).is_some() || t.ents.mob(c).is_some())
 }
 
-/// `getValue(PIGLINS_ZOMBIFY, position())`: the `gameplay/piglins_zombify` attribute of the
-/// biome at the mob, else the dimension type's.
+/// `getValue(PIGLINS_ZOMBIFY, position())`.
 pub fn zombifies(t: &Tick<'_, '_>) -> bool {
-    let p = t.pos();
-    crate::mob::spawn::biome_at(t.level, soulshale_base::BlockPos::containing(p.x, p.y, p.z))
-        .and_then(|b| b.piglins_zombify)
-        .unwrap_or(t.level.settings.piglins_zombify)
+    t.level.bool_attribute_or(
+        soulshale_gamedata::environment::attr::PIGLINS_ZOMBIFY,
+        t.pos(),
+        t.level.settings.piglins_zombify,
+    )
 }
 
 /// `Mob.convertTo(type, ConversionParams.single(this, keepEquipment, preserveLoot))`: the new
@@ -775,7 +775,7 @@ impl FamilyHooks for Hooks {
     fn actually_hurt(h: &mut Hurt<'_, '_>) {
         if h.ents
             .mob(h.target)
-            .is_some_and(|m| m.kind == Kind::Armadillo)
+            .is_some_and(|m| m.kind == Kind::Armadillo && !m.brain_off)
         {
             let source = h.source;
             let mut t = hurt_tick(h);
@@ -785,7 +785,11 @@ impl FamilyHooks for Hooks {
     }
 
     fn after_hurt(h: &mut Hurt<'_, '_>, amount: f32) {
-        let Some(kind) = h.ents.mob(h.target).map(|m| m.kind) else {
+        // The reactions belong to the brain's behaviours.
+        let Some(kind) = (h.ents.mob(h.target))
+            .filter(|m| !m.brain_off)
+            .map(|m| m.kind)
+        else {
             return;
         };
         let source = h.source;

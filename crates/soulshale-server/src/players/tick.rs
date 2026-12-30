@@ -498,10 +498,17 @@ impl WorldPlayers {
                 }
             }
         }
+        // Bedrock players are not taken along, they connect again.
+        let handed_over = frame.operator.restart.keeps_players()
+            && (level.entities.player(id)).is_some_and(|p| !p.connection.is_bedrock());
         level.despawn(id);
         // Vanilla's order: the message, the entity removal (sent by the tracker this tick),
         // then the tab list entry.
         if let Some(message) = message {
+            // A restart takes it along: it joins again without a join message.
+            if !handed_over {
+                log::info!("System chat: {}", global.edge.console_text(&message));
+            }
             global
                 .roster
                 .players

@@ -15,6 +15,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use std::sync::Arc;
+
 use soulshale_data::names;
 
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
@@ -170,6 +172,8 @@ enum Route {
 /// (`teleportCrossDimension` without passengers).
 pub(crate) struct EntityTraveller {
     _transit: Option<soulshale_storage::journal::Transit>,
+    /// Its world knows by it that it is still on its way ([`ServerWorld::waiting_places`]).
+    _left: Arc<()>,
     /// The world it goes back to when it finds no landing; none when its landing is known, or
     /// when it is gone in its world all the same ([`portal::TravelRequest::Portal`]).
     home: Option<WorldId>,

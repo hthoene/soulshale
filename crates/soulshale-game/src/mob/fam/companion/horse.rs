@@ -3,6 +3,8 @@
 //! body armour, chests, taming by riding) are used by the llamas too.
 
 use crate::actions::{Game, LightningActions, MenuActions, RidingActions};
+use crate::effect::attribute::Attribute;
+use crate::effect::living::put_mob_attribute_base;
 use soulshale_data::names;
 
 use soulshale_base::jcast;
@@ -84,11 +86,7 @@ pub fn is_saddled(m: &MobData) -> bool {
 
 /// `isMobControlled` (a zombie horse with a mob rider): no player taming.
 fn mob_controlled(t: &Tick<'_, '_>) -> bool {
-    t.mob_ref().kind == Kind::ZombieHorse
-        && t.ents
-            .passengers_of(t.id)
-            .first()
-            .is_some_and(|&p| t.ents.mob(p).is_some())
+    t.mob_ref().kind == Kind::ZombieHorse && crate::mob::first_mob_passenger(t.ents, t.id).is_some()
 }
 
 fn set_flag(m: &mut MobData, bit: u8, on: bool) {
@@ -246,7 +244,7 @@ fn rand_jump(r: &mut impl RandomSource) -> f64 {
 /// Sets the max health base; the health keeps its value until the next tick caps it
 /// (`refreshDirtyAttributes`).
 fn set_max_health(m: &mut MobData, v: f64) {
-    m.attrs.max_health = v;
+    put_mob_attribute_base(m, Attribute::MAX_HEALTH, v);
 }
 
 /// `randomizeAttributes` of the kind.
@@ -255,23 +253,32 @@ pub fn randomize_attributes(m: &mut MobData, random: &mut crate::mob::fam::Spawn
         Kind::Horse => {
             let h = gen_health(random);
             set_max_health(m, h);
-            m.attrs.movement_speed = rand_speed(random);
-            m.attrs.jump_strength = rand_jump(random);
+            put_mob_attribute_base(m, Attribute::MOVEMENT_SPEED, rand_speed(random));
+            put_mob_attribute_base(m, Attribute::JUMP_STRENGTH, rand_jump(random));
         }
         Kind::Donkey | Kind::Mule | Kind::Llama | Kind::TraderLlama => {
             let h = gen_health(random);
             set_max_health(m, h);
         }
-        Kind::SkeletonHorse => m.attrs.jump_strength = rand_jump(random),
+        Kind::SkeletonHorse => {
+            put_mob_attribute_base(m, Attribute::JUMP_STRENGTH, rand_jump(random));
+        }
         Kind::ZombieHorse => {
             let r = random;
             let (a, b, c) = (r.next_double(), r.next_double(), r.next_double());
-            m.attrs.jump_strength = 0.5
-                + a * 0.066_666_666_666_666_67
-                + b * 0.066_666_666_666_666_67
-                + c * 0.066_666_666_666_666_67;
+            put_mob_attribute_base(
+                m,
+                Attribute::JUMP_STRENGTH,
+                0.5 + a * 0.066_666_666_666_666_67
+                    + b * 0.066_666_666_666_666_67
+                    + c * 0.066_666_666_666_666_67,
+            );
             let (a, b, c) = (r.next_double(), r.next_double(), r.next_double());
-            m.attrs.movement_speed = (9.0 + a + b + c) / f64::from(42.16_f32);
+            put_mob_attribute_base(
+                m,
+                Attribute::MOVEMENT_SPEED,
+                (9.0 + a + b + c) / f64::from(42.16_f32),
+            );
         }
         _ => {}
     }
@@ -1024,8 +1031,8 @@ pub fn offspring_attributes(
         r,
     );
     set_max_health(child, h);
-    child.attrs.jump_strength = j;
-    child.attrs.movement_speed = s;
+    put_mob_attribute_base(child, Attribute::JUMP_STRENGTH, j);
+    put_mob_attribute_base(child, Attribute::MOVEMENT_SPEED, s);
 }
 
 /// `getBreedOffspring` of the horses: markings and variants of a foal.
@@ -1196,14 +1203,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             *next_stand += 1;
             if *next_stand > 0 && t.mob().random.next_int_bounded(1000) < *next_stand {
                 *next_stand = -400;
-                let immobile = {
-                    let m = t.mob_ref();
-                    m.is_dead_or_dying()
-                        || has_flag(m, EATING)
-                        || has_flag(m, STANDING)
-                        || (super::is_vehicle(t) && is_saddled(m))
-                };
-                !immobile && t.mob().random.next_int_bounded(10) == 0
+                !is_immobile(t.mob_ref()) && t.mob().random.next_int_bounded(10) == 0
             } else {
                 false
             }
@@ -1255,9 +1255,9 @@ pub fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
         Goal::RandomStand { .. } => {
             stand_if_possible(t.mob());
             t.core_mut().mark_data_dirty();
+            // `playStandSound`: `playSound(sound)`, which draws no voice pitch.
             if let Some(s) = ambient_sound(t.mob_ref()) {
-                let id = t.id;
-                crate::mob::combat::mob_sound(t.ents, t.env, id, s);
+                crate::mob::kinds::play_sound(t, s, 1.0, 1.0);
             }
         }
         Goal::SkeletonTrap => {}

@@ -56,6 +56,9 @@ decl! {
             GOALS = 1,
             /// The target selector's goals.
             TARGETS = 2,
+            /// Since 1.4. The behaviours of the mob's brain (villagers, piglins, sniffers, goats,
+            /// ...); nothing for a mob without one. `restore_brain` switches them on again.
+            BRAIN = 4,
         }
         /// Since 1.1. How a mob's navigation finds its paths (`nav_flags`), as Paper's
         /// `Pathfinder` sets them.
@@ -245,16 +248,20 @@ decl! {
 
 interface! {
     /// Mobs' AI and NPCs.
-    pub interface Ai = "soulshale.ai" (1, 3), export soulshale_ai {
+    pub interface Ai = "soulshale.ai" (1, 4), export soulshale_ai {
         /// The mob's target; [`status::NOT_FOUND`] for none.
         fn target(ctx: Ctx, mob: Uuid) -> Uuid [read(mob)];
         /// Sets the mob's target ([`Uuid::NIL`] forgets it), with the target event.
         fn set_target(ctx: Ctx, mob: Uuid, target: Uuid) [write(mob)];
         /// Lets the mob walk to a position with a speed modifier (1 normal) by its own path
         /// finding; a speed of 0 or less stops it. [`status::NOT_FOUND`] when no path is found.
+        /// Since 1.4 the mob ticks fully beyond the activation range too
+        /// (`performance.activation-range`) until the path ends, the mob is stuck, or it starts
+        /// another path itself; not for the paths of Java plugins, as on Paper.
         fn navigate(ctx: Ctx, mob: Uuid, to: Vec3, speed: f64) [write(mob)];
         /// Makes the mob walk straight towards a point at a speed modifier, for one AI tick,
-        /// without path finding; a plugin that finds its own paths calls it every tick.
+        /// without path finding; a plugin that finds its own paths calls it every tick. Since 1.4
+        /// that tick is a full one beyond the activation range too, as with `navigate`.
         fn move_to(ctx: Ctx, mob: Uuid, to: Vec3, speed: f64) [write(mob)];
         /// The mob's melee attack on an entity (`Mob.doHurtTarget`: its attack damage with its
         /// weapon, knockback and enchantments, the attack event), with the swing of its arm;
@@ -267,7 +274,13 @@ interface! {
         /// own plugin removes it, which knows.
         fn remove_goal(ctx: Ctx, mob: Uuid, goal: u64) [write(mob)];
         /// Removes the mob's Vanilla goals ([`goal_clear`] bits); a running one stops with its
-        /// next AI tick, `goals` leaves them out from now on.
+        /// next AI tick, `goals` leaves them out from now on. `GOALS` and `TARGETS` do not reach the
+        /// brain of a brain mob (villagers, piglins, sniffers, goats, ...), which goes on beside the
+        /// plugin: since 1.4 `BRAIN` switches its behaviours off. They stop at once (a path they
+        /// walk ends, a sleeping or sitting mob stands up, its target is forgotten), so call it
+        /// before `navigate` and `set_target`; memories, sensors, navigation, physics and saving go
+        /// on. All of this lasts until the mob is unloaded, changes worlds or turns into
+        /// another one: a loaded mob has its Vanilla goals and brain again.
         fn clear_goals(ctx: Ctx, mob: Uuid, which: u32) [write(mob)];
         /// Spawns an NPC and writes its UUID: a mob, or a player NPC that clients see as a
         /// player with the spec's profile and tab list entry. It moves with the server's
@@ -324,6 +337,9 @@ interface! {
         /// Vanilla goals of that priority, also once the plugin is gone. A goal the mob has keeps
         /// its priority. [`status::NOT_FOUND`] when the mob does not know the number.
         fn add_vanilla_goal(ctx: Ctx, mob: Uuid, number: u32, priority: i32) [write(mob)];
+        /// Since 1.4. Switches the behaviours of the mob's brain on again after `clear_goals` with
+        /// [`goal_clear::BRAIN`]; nothing happens when they are on or the mob has no brain.
+        fn restore_brain(ctx: Ctx, mob: Uuid) [write(mob)];
     }
 }
 

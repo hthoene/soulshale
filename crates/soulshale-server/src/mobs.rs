@@ -78,6 +78,8 @@ pub(crate) struct WorldMobs {
     cx: MobContext,
     spawner: Spawner,
     table: Option<Arc<SpawnTable>>,
+    /// What sets [`Self::table`] each tick where timelines change it.
+    pub(crate) timed_spawns: Option<crate::world_setup::TimedSpawns>,
     seed: i64,
     /// The start values of the mobs that generation places with structures.
     pub(crate) structure_mobs: Option<Arc<mob::GeneratedMobs>>,
@@ -158,6 +160,7 @@ impl WorldMobs {
             cx: MobContext::default(),
             spawner: Spawner::default(),
             table,
+            timed_spawns: None,
             seed,
             structure_mobs: None,
             settings: settings(rules),
@@ -478,7 +481,13 @@ impl WorldMobs {
         let memo = Some((&mut self.env_memo, self.ticks + 1));
         let env = environment_with(global, dimension, survival, self.seed, level, memo);
         level.spawner_env.env = env;
-        level.entities.day_time = env.day_time;
+        level.entities.scheduled = env.scheduled;
+        if let Some(spawns) = &mut self.timed_spawns {
+            let table = level
+                .attribute_inputs
+                .with_sample(None, |now| Arc::clone(spawns.at(now.clock_ticks)));
+            self.table = Some(table);
+        }
     }
 
     /// Natural spawning (`NaturalSpawner` via `ServerChunkCache.tickChunks`) and the animals of
@@ -736,6 +745,7 @@ impl WorldMobs {
         self.cx.paths.enabled = self.settings.parallel_pathfinding;
         self.cx.begin_tick(env, self.settings, has_players);
         self.cx.team_push = crate::scoreboard::team_push(&global.parts());
+        self.cx.has_teams = crate::scoreboard::has_teams(&global.parts());
         self.anger_piglins(level, survival, global, dimension, &values, &hooks);
         // What spawner blocks read when the block entities tick after the entities.
         level.spawner_env = soulshale_game::block::SpawnerEnv {

@@ -300,6 +300,92 @@ fn a_moved_player_that_leaves_is_saved_where_it_went() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Records a plugin writes for a player whose join waits would come on top of the state the server
+/// has loaded and saves again: items twice, or gone. They are refused, as for an online player.
+#[test]
+fn records_of_a_player_are_not_replaced_before_its_world_has_it() {
+    use soulshale_abi::slots::player_record;
+    use soulshale_data::item::ids as items;
+    use soulshale_nbt::{Compound, List, Tag};
+
+    const PLAYER: u128 = 0x2903;
+    if !own_process::is_own(
+        module_path!(),
+        "records_of_a_player_are_not_replaced_before_its_world_has_it",
+    ) {
+        return;
+    }
+    let (dir, mut server) = start_layer("records-while-joining");
+    let comes = |server: &mut Server| {
+        let saved = server.player_store.load(PLAYER).unwrap();
+        let inbound = server.join_saved("Waiter", PLAYER, None, 2, saved, None);
+        server.step_until_held(WorldId(0), PLAYER);
+        inbound
+    };
+    // What it owns, from an earlier visit.
+    let inbound = comes(&mut server);
+    server.run_console_command("give Waiter stone 5");
+    steps(&mut server, 1);
+    let own = (vec![(items::STONE.0, 5)], 0);
+    assert_eq!(holds(&server, PLAYER), own);
+    drop(inbound);
+    steps(&mut server, 3);
+    assert_eq!(events(), ["join", "leave"]);
+
+    let diamonds = Compound::new()
+        .with("Slot", 1i8)
+        .with("id", "minecraft:diamond")
+        .with("count", 64);
+    let root = Compound::new()
+        .with("DataVersion", soulshale_data::version::DATA_VERSION)
+        .with("Pos", List([1.0, 70.0, 2.0].map(Tag::Double).to_vec()))
+        .with("Inventory", List(vec![Tag::Compound(diamonds)]))
+        .with("XpLevel", 9);
+    let mut other = Vec::new();
+    soulshale_nbt::write::write_named("", &root, &mut other).unwrap();
+    let stats = "{\"stats\":{},\"DataVersion\":4000}";
+
+    let inbound = joins_busy(&mut server, PLAYER);
+    let services = server.services();
+    let (caller, id) = (Caller::server(), Uuid::from_u128(PLAYER));
+    let before = services.saved_data(&caller, id).unwrap();
+    let refused = [
+        services.save_data(&caller, id, &other),
+        services.replace_record(&caller, id, player_record::DATA, &other),
+        services.replace_record(&caller, id, player_record::STATS, stats.as_bytes()),
+        services.replace_record(
+            &caller,
+            id,
+            player_record::ADVANCEMENTS,
+            b"{\"DataVersion\":4000}",
+        ),
+    ];
+    assert_eq!(
+        refused.map(|r| r.err().map(|e| e.code)),
+        [Some(status::WRONG_PHASE); 4]
+    );
+    assert_eq!(services.saved_data(&caller, id).unwrap(), before);
+
+    // Neither its live state nor what is saved of it has any of that.
+    BUSY.store(false, Ordering::Relaxed);
+    steps(&mut server, 2);
+    assert_eq!(holds(&server, PLAYER), own);
+    drop(inbound);
+    steps(&mut server, 3);
+    let inbound = comes(&mut server);
+    assert_eq!(holds(&server, PLAYER), own);
+    drop(inbound);
+    steps(&mut server, 3);
+
+    // Once it is gone, the same record is taken.
+    (services.replace_record(&caller, id, player_record::DATA, &other)).unwrap();
+    let _inbound = comes(&mut server);
+    let theirs = (vec![(items::DIAMOND.0, 64)], 9);
+    assert_eq!(holds(&server, PLAYER), theirs);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A change a command sends to the world a player was in reaches it in the world it went to.
 #[test]
 fn a_change_follows_a_player_to_its_next_world() {

@@ -27,6 +27,9 @@ version shows its section.
   into lava, loot in open chests, and redstone in worlds with the "Redstone Experiments" pack.
 - **Ravagers with riders move and attack in raids.** Before, they stood still in the later waves on normal
   and hard difficulty.
+- **Players on older Minecraft versions stay connected.** Before, explosions, brewing stands and sculk
+  sensors cut off players on some versions. Signs, horse inventories and teams show up correctly again, too.
+- **Mobs that died just before a crash stay dead.** Before, they could be alive again after the restart.
 - **A new world starts with the difficulty the main world has at that moment** when each world has its own
   settings, as with Java plugins. Before, it took the one in `server.properties`. Worlds you already have
   keep theirs.
@@ -112,6 +115,11 @@ The complete list follows.
   not know the free space there.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
+- **Mobs that died just before a crash stay dead.** Before, a mob that died in the last second before
+  a save could be alive again after a crash. In rare cases its drops were there too, for example those of
+  a mob that sat in a boat on a chunk border.
+- **Who rides a dying mob is saved, too.** Before, a stop or crash within the second in which the mob
+  died could remove its riders.
 - **The server also starts after a crash when a player's file became unreadable just while it was being
   saved.** The player has the last saved state, and the unreadable file is kept.
 - **Backups and copies of a running world keep very large containers and items whole.** These have files
@@ -222,6 +230,9 @@ The complete list follows.
   enchantment there.
 - **Players on Minecraft 1.20 and 1.20.1 see teams again:** the colours, prefixes and suffixes of names.
   Before, the server left the teams out for them.
+- **Players on Minecraft 1.20 and 1.20.1 see the names and entries that plugins set in the player list.**
+- **Player NPCs of plugins appear as players right away.** Before, players who stood nearby saw a mannequin
+  without a name, or an armor stand on versions before 1.21.9.
 - **Sculk sensors no longer cut off players on Minecraft 1.20.3 and 1.20.4.** These players lost the
   connection when a sensor near them noticed something.
 - **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the

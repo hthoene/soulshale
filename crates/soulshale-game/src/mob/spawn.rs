@@ -169,7 +169,7 @@ pub fn install_table(table: std::sync::Arc<SpawnTable>) {
 }
 
 /// `WeightedList.getRandom`.
-fn pick(list: &[SpawnEntry], random: &mut LegacyRandom) -> Option<SpawnEntry> {
+fn pick<'t>(list: &'t [SpawnEntry], random: &mut LegacyRandom) -> Option<&'t SpawnEntry> {
     let total: i32 = list.iter().map(|e| e.weight).sum();
     if total <= 0 {
         return None;
@@ -178,7 +178,7 @@ fn pick(list: &[SpawnEntry], random: &mut LegacyRandom) -> Option<SpawnEntry> {
     for e in list {
         roll -= e.weight;
         if roll < 0 {
-            return Some(*e);
+            return Some(e);
         }
     }
     None
@@ -785,6 +785,7 @@ fn spawn_animals(
     if mobs.is_empty() {
         return;
     }
+    // The region's attributes have no timelines (`addStaticLayers`).
     let probability = b.creature_probability;
     // `WorldgenRandom.setDecorationSeed(seed, minX, minZ)` on a fresh random.
     let mut random = LegacyRandom::new(seed);
@@ -865,7 +866,8 @@ fn spawn_animals(
                             level,
                             mob,
                             at,
-                            (y_rot, natural_look(seed)),
+                            // Saved with the chunk: `Entity.load` turns head and body to the yaw.
+                            (y_rot, (y_rot, y_rot)),
                             extra,
                             SpawnReason::ChunkGeneration,
                         );

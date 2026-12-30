@@ -721,6 +721,40 @@ impl GeneratorInstance {
         }
     }
 
+    /// The exact spawn the plugin names for a new world ([`slots::GeneratorExactSpawnFn`]);
+    /// `None` when it names none, fails or failed before.
+    pub fn exact_spawn(&self) -> Option<slots::GenSpawn> {
+        let exact_spawn = self.spec.exact_spawn?;
+        if self.failed() {
+            return None;
+        }
+        let mut out = slots::GenSpawn {
+            size: abi::size_of::<slots::GenSpawn>(),
+            pos: abi::BlockPos { x: 0, y: 0, z: 0 },
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        let s = generating(&self.plugin, || {
+            // SAFETY: the instance comes from `create`; `out` is valid for the call.
+            unsafe { exact_spawn(self.instance.0, &raw mut out) }
+        });
+        match s {
+            status::OK if out.yaw.is_finite() && out.pitch.is_finite() => Some(out),
+            status::NOT_FOUND => None,
+            _ => {
+                log::warn!(
+                    "Plugin {} could not name the exact spawn of {} (status {s}, yaw {}, pitch {}); \
+                     it is searched",
+                    self.plugin.id(),
+                    self.dimension,
+                    out.yaw,
+                    out.pitch
+                );
+                None
+            }
+        }
+    }
+
     /// Whether the plugin answers biomes at single cells ([`Self::biomes_at`]).
     pub fn has_biomes_at(&self) -> bool {
         self.spec.biomes.is_some()

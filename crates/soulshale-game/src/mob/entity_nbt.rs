@@ -102,16 +102,29 @@ fn read_all_attributes(kind: EntityTypeId, tag: Option<&Tag>) -> Vec<NbtAttribut
                 return None;
             };
             let attribute = attribute_of(kind, c.get("id").and_then(Tag::as_str)?)?;
-            let modifiers = match c.get("modifiers") {
+            let modifiers: Vec<Modifier> = match c.get("modifiers") {
                 Some(Tag::List(List(l))) => l
                     .iter()
                     .filter_map(|t| read_modifier(attribute, t))
                     .collect(),
                 _ => Vec::new(),
             };
+            let mut base = get_double(c, "base").unwrap_or(0.0);
+            // What older versions kept in the base.
+            if let Some(kind) = Kind::of(kind) {
+                base = match attribute {
+                    Attribute::MOVEMENT_SPEED => {
+                        super::state_modifiers::loaded_speed_base(kind, base)
+                    }
+                    Attribute::FOLLOW_RANGE => {
+                        super::spawn_modifiers::loaded_follow_base(kind, base, &modifiers)
+                    }
+                    _ => base,
+                };
+            }
             Some(NbtAttribute {
                 attribute,
-                base: get_double(c, "base").unwrap_or(0.0),
+                base,
                 modifiers,
             })
         })
@@ -119,9 +132,9 @@ fn read_all_attributes(kind: EntityTypeId, tag: Option<&Tag>) -> Vec<NbtAttribut
 }
 
 /// Whether the mob sets this modifier itself when it loads, so that a saved one is dropped:
-/// `Zombie.setBaby` replaces the speed bonus old releases (1.12) saved.
+/// `Zombie.setBaby` and `Piglin.setBaby` replace the speed bonus old releases (1.12) saved.
 fn set_on_load(kind: Kind, id: &str) -> bool {
-    super::fam::undead::zombies::is_zombie(kind) && id == "minecraft:baby"
+    (super::fam::undead::zombies::is_zombie(kind) || kind == Kind::Piglin) && id == "minecraft:baby"
 }
 
 /// `AttributeMap.apply` of the `attributes` list: base values replace, modifiers are added.
@@ -186,16 +199,6 @@ impl NbtAttributes {
         }
     }
 
-    /// The amount of the follow range's `random_spawn_bonus` (`Mob.finalizeSpawn`), 0 without.
-    pub fn spawn_bonus(&self) -> f64 {
-        self.0
-            .iter()
-            .filter(|a| a.attribute == Attribute::FOLLOW_RANGE)
-            .flat_map(|a| &a.modifiers)
-            .find(|x| &*x.id == "minecraft:random_spawn_bonus")
-            .map_or(0.0, |x| x.amount)
-    }
-
     /// [`Self::read`] for an entity type (players).
     pub fn read_type(&mut self, kind: EntityTypeId, tag: Option<&Tag>) {
         for a in read_attributes(kind, tag) {
@@ -244,6 +247,8 @@ impl NbtAttributes {
                 for x in &a.modifiers {
                     let same = |t: &Tag| matches!(t, Tag::Compound(m) if m.get("id").and_then(Tag::as_str) == Some(&*x.id));
                     match modifiers.iter().position(same) {
+                        // The mob's own is the current one (a zombie's caller charge grows).
+                        Some(_) if super::spawn_modifiers::is_spawn_modifier(x) => {}
                         Some(j) => modifiers[j] = modifier_tag(x),
                         None => modifiers.push(modifier_tag(x)),
                     }

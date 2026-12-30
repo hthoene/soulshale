@@ -82,6 +82,9 @@ impl DataType for bool {
     }
 }
 
+/// Of at most 65,535 bytes in Java's modified UTF-8, which the world format sets: there a NUL
+/// takes 2 bytes, a character beyond U+FFFF (most emojis) 6 and every other one as many as in
+/// UTF-8. Store longer or growing texts as `Vec<u8>`, which has no such limit.
 impl DataType for String {
     const KIND: u32 = t::STRING;
     fn to_bytes(&self) -> Vec<u8> {
@@ -108,7 +111,8 @@ pub trait DataHolder {
     /// A value: its kind ([`abi::data_type`]) and bytes; `None` without one.
     fn data(&self, key: &str) -> Result<Option<(u32, Vec<u8>)>>;
 
-    /// Sets a value of a kind ([`abi::data_type`]) from its bytes.
+    /// Sets a value of a kind ([`abi::data_type`]) from its bytes; texts are limited as in
+    /// [`put_data`](Self::put_data).
     fn set_data(&self, key: &str, kind: u32, bytes: &[u8]) -> Result<()>;
 
     /// Removes a value; OK without one.
@@ -129,7 +133,8 @@ pub trait DataHolder {
         }
     }
 
-    /// Sets a typed value.
+    /// Sets a typed value. `InvalidArgument` for a text of more than 65,535 bytes, which could
+    /// not be saved; the old value stays. Store long texts as `Vec<u8>` (`text.into_bytes()`).
     fn put_data<T: DataType>(&self, key: &str, value: T) -> Result<()> {
         self.set_data(key, T::KIND, &value.to_bytes())
     }

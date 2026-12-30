@@ -1,6 +1,7 @@
 //! The step from the start to the first tick: the chunks of the saved tickets
 //! (`prepareLevels`) and what came in meanwhile.
 
+use soulshale_chunk::slots::InitialSpawn;
 use soulshale_data::names;
 use soulshale_platform::fs::{self, File};
 use soulshale_platform::time::Duration;
@@ -48,18 +49,18 @@ pub(super) fn prepare_dimensions(worlds: &mut [ServerWorld], global: &crate::glo
             let keys = global.world.extra_data;
             searches.push(scope.spawn(move || {
                 let _owned = crate::plugins::own_worlds(global, std::iter::once(&*world));
-                let pos = world.search_dimension_spawn(has_ceiling, None, false);
+                let found = world.search_dimension_spawn(has_ceiling, None, false);
                 let spawn = crate::plugins::block_spawn::init_own_spawn(
                     &world.data,
                     keys,
                     dimension.clone(),
-                    pos,
+                    found,
                 );
                 world
                     .level()
                     .own_spawn
                     .set(Some(soulshale_server_state::level::spawn_place(&spawn)));
-                (dimension, pos)
+                (dimension, found.pos)
             }));
         }
         // Logged by the server thread, in the order of the worlds.
@@ -139,7 +140,11 @@ pub(super) fn initial_spawn(
     };
     // Nobody else can lend the world yet: its generator threads' calls on it are declined.
     let _owned = crate::plugins::own_worlds(global, std::iter::once(&*world));
-    let spawn = world.search_initial_spawn(flat_height, plugin_generator);
+    let InitialSpawn {
+        pos: spawn,
+        yaw,
+        pitch,
+    } = world.search_initial_spawn(flat_height, plugin_generator);
     world.place_bonus_chest(global, spawn);
     log::info!(
         "Spawn of the new world: {}, {}, {}",
@@ -153,8 +158,8 @@ pub(super) fn initial_spawn(
         .set_spawn(soulshale_storage::level_dat::Spawn {
             dimension: names::dimension::OVERWORLD.to_owned(),
             pos: [spawn.x, spawn.y, spawn.z],
-            yaw: 0.0,
-            pitch: 0.0,
+            yaw,
+            pitch,
         });
     let at = soulshale_base::Vec3::new(
         f64::from(spawn.x) + 0.5,
@@ -163,7 +168,7 @@ pub(super) fn initial_spawn(
     );
     global.systems.game.set_spawn(at);
     for world in worlds.iter_mut() {
-        world.players.level.spawn = (at, 0.0);
+        world.players.level.spawn = (at, yaw);
     }
 }
 

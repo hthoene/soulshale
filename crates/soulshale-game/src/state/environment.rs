@@ -15,8 +15,6 @@ pub struct Environment {
     pub has_fixed_time: bool,
     /// `monster_spawn_block_light_limit` of the dimension type.
     pub monster_block_light_limit: i32,
-    /// `monster_spawn_light_level` of the dimension type as an inclusive range.
-    pub monster_light_test: (i32, i32),
     /// `DimensionType.ambientLight`.
     pub ambient_light: f32,
     /// `DimensionType.hasCeiling`.
@@ -30,9 +28,10 @@ pub struct Environment {
     pub day_count: i64,
     /// `getSeaLevel`.
     pub sea_level: i32,
-    /// The time of the overworld day (ticks into the `minecraft:overworld` clock's day): the
-    /// universal timelines (the villager schedules) follow it in every dimension.
+    /// The time of the overworld day (ticks into the `minecraft:overworld` clock's day).
     pub day_time: i64,
+    /// `EnvironmentAttributes.VILLAGER_ACTIVITY` and `BABY_VILLAGER_ACTIVITY`.
+    pub scheduled: crate::activity::ScheduledActivities,
     /// `EnvironmentAttributes.BEES_STAY_IN_HIVE`.
     pub bees_stay_in_hive: bool,
     /// `EnvironmentAttributes.CREAKING_ACTIVE`.

@@ -242,7 +242,7 @@ impl LentWorlds<'_> {
         let drained = Arc::clone(&fence);
         let writer = self.global.world.level.writer();
         let health = writer.health().clone();
-        let taken = Taken::now(&self.global, begun);
+        let taken = Taken::now(&self.global, &self.server.frame, begun);
         writer.publish_when(
             move || drained.drained(),
             move || fence.release(),
@@ -489,7 +489,7 @@ impl LentWorlds<'_> {
         if flush && !unloading {
             self.check_joint()?;
         }
-        let taken = Taken::now(&global, &[id]);
+        let taken = Taken::now(&global, &self.server.frame, &[id]);
         let world = self.world(id.index()).ok_or_else(not_loaded)?;
         let data_errors = world.data.writes.failures();
         let level_errors = level.level_writes.failures();

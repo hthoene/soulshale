@@ -20,11 +20,18 @@ impl MoveControl {
                 r.next_jump_speed = speed;
             }
         }
+        self.steered = false;
         self.wanted = pos;
         self.speed_modifier = speed;
         if self.operation != Operation::Jumping {
             self.operation = Operation::MoveTo;
         }
+    }
+
+    /// [`Self::set_wanted_position`] for a plugin: the mob's next tick is a full one.
+    pub fn steer_to(&mut self, pos: Vec3, speed: f64) {
+        self.set_wanted_position(pos, speed);
+        self.steered = true;
     }
 
     /// `strafe`.
@@ -59,18 +66,9 @@ pub fn clamp_x_rot(x_rot: f32) -> f32 {
     (x_rot % 360.0).clamp(-90.0, 90.0)
 }
 
-/// `getAttributeValue(MOVEMENT_SPEED)`: sprinting mobs (cats and ocelots after their prey or
-/// fleeing) move 30% faster (`SPEED_MODIFIER_SPRINTING`).
+/// `getAttributeValue(MOVEMENT_SPEED)`.
 pub fn movement_speed(t: &Tick<'_, '_>) -> f64 {
-    let base = t.mob_ref().attrs.movement_speed;
-    if t.core()
-        .flags()
-        .contains(soulshale_world::entity::EntityFlags::SPRINTING)
-    {
-        base * (1.0 + f64::from(0.3_f32))
-    } else {
-        base
-    }
+    t.mob_ref().attrs.movement_speed
 }
 
 /// `MoveControl.tick`.

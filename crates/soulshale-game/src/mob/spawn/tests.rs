@@ -17,6 +17,7 @@ fn table() -> SpawnTable {
         min,
         max,
         constant: min == max,
+        provider: None,
     };
     plains.by_category[Category::Monster.index()] =
         vec![entry(e::ZOMBIE, 100, 4, 4), entry(e::SPIDER, 100, 4, 4)];
@@ -108,6 +109,90 @@ fn the_world_round_keeps_its_spawns() {
 /// empty, so farm animals draw no variant; #355: spawning only in entity ticking chunks,
 /// starts up to the first free y, constant counts and spawn rules on the level random.)
 const EXPECTED_WORLD_ROUND: (usize, u64, i32) = (82, 3_054_607_125_613_649_423, 412_310_588);
+
+/// Rounds with `spawn_mobs` on, off, on with nothing due, off in a thunderstorm and on again:
+/// the inhabited time of all chunks, the number of mobs and of lightning bolts with a digest of
+/// their types and positions, and the next value of the level's random.
+fn mixed_rounds(run: Option<&TileRun<'_>>) -> (i64, [usize; 2], u64, i32) {
+    let mut level = flat_level();
+    let mut ids: soulshale_base::SlotMap<EntityId, ()> = soulshale_base::SlotMap::default();
+    let players = [
+        (ids.insert(()), Vec3::new(8.5, -60.0, 8.5)),
+        (ids.insert(()), Vec3::new(-70.5, -60.0, 40.5)),
+    ];
+    let table = table();
+    let mut spawner = Spawner::default();
+    level.set_entity_seed(7);
+    for (ticks, spawn_mobs, due, storm) in [
+        (3, true, true, false),
+        (20, false, true, false),
+        (20, true, false, false),
+        (4000, false, true, true),
+        (5, true, true, false),
+    ] {
+        level.set_weather(crate::state::survival::weather::LevelWeather {
+            rain_level: f32::from(u8::from(storm)),
+            thunder_level: f32::from(u8::from(storm)),
+            ..level.weather()
+        });
+        let input = SpawnInput {
+            players: &players,
+            spawn_point: None,
+            spawn_enemies: true,
+            difficulty: Difficulty::Normal,
+            env: Environment {
+                sky_darken: 11,
+                ..Environment::default()
+            },
+            limits: SpawnLimits {
+                skip_out_of_reach: true,
+                ..SpawnLimits::default()
+            },
+            thunder: crate::lightning::StrikeInput {
+                spawn_mobs,
+                clock_time: 0,
+            },
+            due: [due; 7],
+        };
+        for _ in 0..ticks {
+            level.tick_time();
+            let phases = &Phases::INLINE;
+            match run {
+                Some(run) => tick_tiled(&mut level, &table, &mut spawner, &input, run, phases),
+                None => tick(&mut level, &table, &mut spawner, &input, phases),
+            }
+        }
+    }
+    let inhabited = (-20..20)
+        .flat_map(|x| (-20..20).map(move |z| ChunkPos::new(x, z)))
+        .filter_map(|c| level.chunks.inhabited_time(c))
+        .sum();
+    let (mut n, mut digest) = ([0; 2], 0u64);
+    let store = &level.entities.store;
+    for entity in store.ids().filter_map(|id| store.get(id)) {
+        let p = entity.pos();
+        n[usize::from(entity.kind() == e::LIGHTNING_BOLT)] += 1;
+        for v in [f64::from(entity.kind().0), p.x, p.y, p.z] {
+            digest = digest.wrapping_mul(0x100_0000_01B3) ^ v.to_bits();
+        }
+    }
+    (inhabited, n, digest, level.random().next_int())
+}
+
+/// A round without spawn attempts leaves out only work nobody asks for: the values are those
+/// of the code that prepared every round alike.
+#[test]
+fn rounds_without_spawn_attempts_keep_age_thunder_and_random() {
+    let fork: &Fork<'_> = &inline_fork;
+    assert_eq!(
+        mixed_rounds(None),
+        (327_888, [91, 2], 9_608_711_279_971_663_872, 2_016_859_359)
+    );
+    assert_eq!(
+        mixed_rounds(Some(&tiles(fork))),
+        (327_888, [89, 1], 5_943_449_686_361_767_936, -1_401_299_947)
+    );
+}
 
 /// Packs wander up to 20 blocks from their start, across the 32-block tiles of this test:
 /// the mobs land in several tiles, only in ticking chunks, and the tiles together respect
@@ -276,6 +361,7 @@ fn spawn_lists_skip_structures_only_where_no_override_can_matter() {
         min: 1,
         max: 1,
         constant: true,
+        provider: None,
     };
     let empty = |piece| StructureOverride {
         piece,
@@ -534,6 +620,25 @@ fn generation_animals_are_there_in_the_load_event() {
     assert_eq!(seen, later);
 }
 
+/// The animals of a freshly generated chunk look along their yaw with head and body, as Vanilla
+/// loads them with the chunk.
+#[test]
+fn generation_animals_look_along_their_yaw() {
+    let mut level = generating_level();
+    level.chunks.add_ticket(ChunkPos::new(20, 0), 31);
+    for _ in 0..4 {
+        level.tick_chunk_runtime();
+        spawn_generation_animals(&mut level);
+    }
+    let mut turned = 0;
+    for (id, m) in level.entities.all_mobs() {
+        let rot = level.entities.store.get(id).expect("the animal").rot();
+        assert_eq!((rot.y_head_rot, m.y_body_rot), (rot.y_rot, rot.y_rot));
+        turned += usize::from(rot.y_rot != 0.0);
+    }
+    assert!(turned > 0);
+}
+
 /// A chunk whose animals left it before a save would be made again with new ones: they are its
 /// first change, whether they join before a plugin asks or after.
 #[test]
@@ -562,5 +667,49 @@ fn animals_of_generation_are_a_first_change() {
             }
         }
         assert!(animals > 0 && none > 0, "{animals} {none}");
+    }
+}
+
+/// `checkSpawnObstruction`: zombified piglins and iron golems need a place where no other mob
+/// stands, ravagers only one without liquid. The entities may be taken out of the level.
+#[test]
+fn piglins_and_golems_do_not_spawn_into_other_mobs() {
+    let mut level = flat_level();
+    let at = Vec3::new(8.5, -60.0, 8.5);
+    let env = Environment::default();
+    let free = |level: &Level, ents: &crate::state::Entities, kind| {
+        check_spawn_obstruction_among(level, ents, &env, &MobData::new(kind, 1), at)
+    };
+    let kinds = [Kind::ZombifiedPiglin, Kind::IronGolem, Kind::Ravager];
+    assert_eq!(kinds.map(|k| free(&level, &level.entities, k)), [true; 3]);
+    let cow = MobData::new(Kind::Cow, 2);
+    add_mob(&mut level, cow, at, 0.0, SpawnReason::Natural);
+    let expected = [false, false, true];
+    assert_eq!(kinds.map(|k| free(&level, &level.entities, k)), expected);
+    let ents = std::mem::take(&mut level.entities);
+    assert_eq!(kinds.map(|k| free(&level, &ents, k)), expected);
+}
+
+/// `SpawnPlacementTypes`: no place outside the world border on the ground, in water or in lava;
+/// types without restrictions do not ask for it.
+#[test]
+fn no_spawn_place_outside_the_world_border() {
+    let mut level = flat_level();
+    level.border.set_center(0.0, 0.0);
+    level.border.set_size(20.0);
+    let water = soulshale_data::block::ids::WATER.default_state();
+    let lava = soulshale_data::block::ids::LAVA.default_state();
+    for x in [9, 10] {
+        level.set_block_and_update(BlockPos::new(x, -60, 4), water);
+        level.set_block_and_update(BlockPos::new(x, -60, 8), lava);
+    }
+    for (kind, z, outside) in [
+        (e::ZOMBIE, 0, false),
+        (e::DROWNED, 4, false),
+        (e::STRIDER, 8, false),
+        (e::FOX, 0, true),
+    ] {
+        let ok = |x| spawn_position_ok(&level, kind, BlockPos::new(x, -60, z));
+        assert_eq!((ok(9), ok(10)), (true, outside), "{}", kind.name());
     }
 }

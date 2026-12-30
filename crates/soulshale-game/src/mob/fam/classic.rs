@@ -53,7 +53,6 @@ impl Enderman {
         creepy: false,
         stared_at: false,
         target_change_time: 0,
-        attack_speed: false,
     };
 }
 

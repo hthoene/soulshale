@@ -1,0 +1,58 @@
+{
+  "description": "Mobs that spawn naturally together with a mount in a desert at night: a husk on a camel husk with a parched behind it, and a baby husk on a chicken. Head and body keep the yaw of the constructor when a mob is placed (the camel its whole rotation), the camel turns its riders to the yaw it looked at before its first tick (0), and camel and chicken turn the bodies of their riders with their own. The level random is compared call by call.",
+  "tier": "fast",
+  "dimensions": true,
+  "level_rng": true,
+  "difficulty": "normal",
+  "time": 18001,
+  "world": {
+    "layers": [
+      [
+        "minecraft:bedrock",
+        1
+      ],
+      [
+        "minecraft:sandstone",
+        2
+      ],
+      [
+        "minecraft:sand",
+        1
+      ]
+    ],
+    "biome": "minecraft:desert",
+    "seed": 5
+  },
+  "rules": {
+    "spawn_mobs": "true",
+    "spawn_phantoms": "false",
+    "spawn_patrols": "false"
+  },
+  "region": [
+    [
+      -40,
+      -61,
+      -40
+    ],
+    [
+      55,
+      -50,
+      55
+    ]
+  ],
+  "ticks": 20,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "client": true,
+      "game_mode": "creative",
+      "pos": [
+        8.5,
+        -60.0,
+        8.5
+      ],
+      "join": 2
+    }
+  ]
+}

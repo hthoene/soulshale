@@ -1,5 +1,7 @@
 //! The spawn search of a new world (`MinecraftServer.setInitialSpawn`).
 
+use soulshale_chunk::slots::InitialSpawn;
+
 use super::ServerWorld;
 
 /// `MiscOverworldFeatures.BONUS_CHEST`.
@@ -12,16 +14,42 @@ impl ServerWorld {
     /// generates are decorated in Vanilla's order in every profile, so the spawn and the
     /// terrain around it are Vanilla's (#554). A world of a plugin generator searches from the
     /// column the plugin chooses, else from chunk 0, 0, as Bukkit's `CustomChunkGenerator`
-    /// keeps `ChunkGenerator.getOrigin`.
+    /// keeps `ChunkGenerator.getOrigin`. An exact spawn the generator names is taken without a
+    /// search and without a chunk, whatever the blocks there.
     pub(crate) fn search_initial_spawn(
         &mut self,
         flat_height: Option<i32>,
         plugin_generator: bool,
-    ) -> soulshale_base::BlockPos {
+    ) -> InitialSpawn {
+        if let Some(spawn) = self.exact_spawn() {
+            return spawn;
+        }
         let ordered = self.level.chunks.set_vanilla_feature_order(true);
         let spawn = self.spiral_spawn_search(flat_height, plugin_generator);
         self.level.chunks.set_vanilla_feature_order(ordered);
-        spawn
+        spawn.into()
+    }
+
+    /// The spawn the generator names exactly, if it lies in the world.
+    fn exact_spawn(&self) -> Option<InitialSpawn> {
+        let level = &self.level;
+        let spawn = level.chunks.generator_exact_spawn()?;
+        let pos = spawn.pos;
+        if (level.min_y()..=level.max_y()).contains(&pos.y)
+            && level.border.is_block_within_bounds(pos)
+        {
+            return Some(spawn);
+        }
+        log::warn!(
+            "The chunk generator of a new world names the spawn {}, {}, {}, which is outside the \
+             world's height ({} to {}) or border: the spawn is searched",
+            pos.x,
+            pos.y,
+            pos.z,
+            level.min_y(),
+            level.max_y()
+        );
+        None
     }
 
     /// [`ServerWorld::search_initial_spawn`] of a world before its first tick (the Nether, the
@@ -32,7 +60,7 @@ impl ServerWorld {
         has_ceiling: bool,
         flat_height: Option<i32>,
         plugin_generator: bool,
-    ) -> soulshale_base::BlockPos {
+    ) -> InitialSpawn {
         self.level.spawner_env.env.has_ceiling = has_ceiling;
         self.search_initial_spawn(flat_height, plugin_generator)
     }

@@ -233,7 +233,7 @@ pub fn ice_player_destroy(level: &mut Level, state: BlockState, pos: BlockPos, t
     {
         return;
     }
-    if level.settings.water_evaporates {
+    if level.water_evaporates(pos) {
         level.remove_block(pos, false);
         return;
     }

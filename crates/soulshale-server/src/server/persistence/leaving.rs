@@ -318,7 +318,9 @@ impl Server {
 
     /// Drops what the server keeps of the unloaded world `id` beside its lock.
     pub(in crate::server) fn forget_world(&mut self, id: WorldId, key: &str) {
-        self.frame.operator.trim.close(id);
+        let operator = &self.frame.operator;
+        operator.trim.close(id);
+        operator.pregen.forget(id, operator.dir());
         let (gens, terrains) = (&self.factory.extra_gens, &self.factory.terrains);
         gens.lock()
             .unwrap_or_else(PoisonError::into_inner)

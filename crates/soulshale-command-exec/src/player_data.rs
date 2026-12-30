@@ -481,13 +481,18 @@ fn known_attribute(
     name: &str,
     kind: soulshale_data::entity::EntityTypeId,
 ) -> Option<soulshale_game::effect::attribute::Attribute> {
-    use soulshale_game::effect::attribute::Attribute;
     use soulshale_game::effect::attribute_map as map;
+    attribute_by_name(name).filter(|&a| map::has_attribute(kind, a))
+}
+
+/// The attribute with the id `name`.
+pub(crate) fn attribute_by_name(
+    name: &str,
+) -> Option<soulshale_game::effect::attribute::Attribute> {
     ATTRIBUTE
         .id(name)
         .and_then(|i| u8::try_from(i).ok())
-        .map(Attribute)
-        .filter(|&a| map::has_attribute(kind, a))
+        .map(soulshale_game::effect::attribute::Attribute)
 }
 
 /// The value (`Get`) or base value (`BaseGet`) read by `/attribute`; a target in another world

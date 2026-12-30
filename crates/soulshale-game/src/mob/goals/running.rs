@@ -71,8 +71,9 @@ pub(crate) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
             *attack_in = 0;
             *raise_arm = 0;
         }
-        Goal::Swell => {
+        Goal::Swell { target } => {
             t.nav().stop();
+            *target = t.target();
         }
         Goal::Leap { target, .. } => {
             let Some(pos) = target.and_then(|id| other_pos(t, id)) else {
@@ -200,7 +201,7 @@ pub(crate) fn stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
             set_aggressive(t, false);
             t.nav().stop();
         }
-        Goal::Swell => {}
+        Goal::Swell { target } => *target = None,
         Goal::RestrictSun => t.mob().nav.avoid_sun = false,
         Goal::Bow {
             see_time,
@@ -275,19 +276,16 @@ pub(crate) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
             nav::look_at(t, at);
         }
         Goal::Melee { .. } => melee_tick(t, g),
-        Goal::Swell => {
-            let target = t.target();
-            let dir = match target.and_then(|id| t.other(id).map(|o| (id, o))) {
-                Some((id, o)) => {
-                    if distance_sqr(t, o.pos) > 49.0 || !has_line_of_sight(t, id) {
-                        -1
-                    } else {
-                        1
-                    }
-                }
-                None => -1,
-            };
-            kinds::set_swell_dir(t, dir);
+        Goal::Swell { target } => {
+            // Only `isDeadOrDying` ends it: a target that left the game keeps the fuse burning
+            // from where it was last.
+            let burns = target.is_some_and(|id| match t.other(id) {
+                Some(o) => distance_sqr(t, o.pos) <= 49.0 && has_line_of_sight(t, id),
+                None => t.ents.left_alive(id).is_some_and(|(pos, eye_y)| {
+                    distance_sqr(t, pos) <= 49.0 && living::sight_to(t, pos, eye_y)
+                }),
+            });
+            kinds::set_swell_dir(t, if burns { 1 } else { -1 });
         }
         Goal::Bow { .. } => bow_tick(t, g),
         Goal::EatBlock { tick } => {

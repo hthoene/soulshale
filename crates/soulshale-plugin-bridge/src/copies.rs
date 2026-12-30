@@ -35,6 +35,8 @@ pub(super) fn carried<W: ReadWorld + ?Sized>(w: &W, entity: Uuid) -> Option<Vec<
     let data = crate::game_data_of(w);
     let mut nbt = soulshale_command_exec::entity_nbt(data.as_deref(), entities, id)?;
     nbt.remove("id");
+    // What plugins keep on it is data, no items.
+    nbt.remove(soulshale_game::entities::PERSISTENT_DATA);
     let mut carried = Vec::new();
     // An item entity and a falling block are only what they carry, and so is a projectile that is
     // its item.

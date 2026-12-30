@@ -963,12 +963,12 @@ fn environment_facts(
     kind: &str,
     json: Option<&Value>,
 ) -> DimensionFacts {
+    use soulshale_gamedata::environment::{Discrete, attr, constant_discrete, constant_float};
     let mut facts = vanilla_environment(kind);
     let Some(json) = json else {
         return facts;
     };
     let field = |key: &str| json.get(key);
-    let attribute = |name: &str| field("attributes").and_then(|a| a.get(name));
     let int = |v: &Value| v.as_i64().and_then(|v| i32::try_from(v).ok());
     // Without them: the values of Vanilla's type of this key.
     facts.min_y = field("min_y").and_then(int).unwrap_or(facts.min_y);
@@ -986,35 +986,15 @@ fn environment_facts(
         facts.ambient_light = field("ambient_light")
             .and_then(Value::as_f64)
             .unwrap_or(0.0) as f32;
-        facts.sky_light_level = attribute(names::environment_attribute::GAMEPLAY_SKY_LIGHT_LEVEL)
-            .and_then(Value::as_f64)
-            .map_or(15.0, |v| v.clamp(0.0, 15.0) as f32);
+        facts.sky_light_level = constant_float(attr::SKY_LIGHT_LEVEL, &[field("attributes")]);
     }
     facts.monster_block_light_limit = field("monster_spawn_block_light_limit")
         .and_then(int)
         .unwrap_or(0);
-    facts.monster_light_test = match field("monster_spawn_light_level") {
-        Some(Value::Number(n)) => {
-            let v = int(&Value::Number(n.clone())).unwrap_or(0);
-            (v, v)
-        }
-        Some(p) => {
-            let p = p.get("value").unwrap_or(p);
-            (
-                p.get("min_inclusive").and_then(int).unwrap_or(0),
-                p.get("max_inclusive").and_then(int).unwrap_or(0),
-            )
-        }
-        None => (0, 0),
-    };
-    let flag =
-        |name: &str, default: bool| attribute(name).and_then(Value::as_bool).unwrap_or(default);
-    facts.nether_portal_spawns_piglins = flag(
-        names::environment_attribute::GAMEPLAY_NETHER_PORTAL_SPAWNS_PIGLIN,
-        false,
-    );
-    facts.can_start_raid = flag(names::environment_attribute::GAMEPLAY_CAN_START_RAID, true);
-    facts.piglins_zombify = flag(names::environment_attribute::GAMEPLAY_PIGLINS_ZOMBIFY, true);
+    let flag = |index| constant_discrete(index, &[field("attributes")]) == Discrete::Bool(true);
+    facts.nether_portal_spawns_piglins = flag(attr::NETHER_PORTAL_SPAWNS_PIGLIN);
+    facts.can_start_raid = flag(attr::CAN_START_RAID);
+    facts.piglins_zombify = flag(attr::PIGLINS_ZOMBIFY);
     let mut timelines = DimensionTimelines::default();
     let mut add = |id: &str| match &*qualify(id) {
         names::timeline::DAY => timelines.day = true,
@@ -1053,7 +1033,6 @@ fn vanilla_environment(kind: &str) -> DimensionFacts {
         has_fixed_time: false,
         ambient_light: 0.0,
         monster_block_light_limit: 0,
-        monster_light_test: (0, 7),
         sky_light_level: 15.0,
         nether_portal_spawns_piglins: true,
         can_start_raid: true,
@@ -1072,7 +1051,6 @@ fn vanilla_environment(kind: &str) -> DimensionFacts {
             has_fixed_time: true,
             ambient_light: 0.1,
             monster_block_light_limit: 15,
-            monster_light_test: (7, 7),
             sky_light_level: 4.0,
             nether_portal_spawns_piglins: false,
             can_start_raid: false,
@@ -1085,7 +1063,6 @@ fn vanilla_environment(kind: &str) -> DimensionFacts {
             height: 256,
             has_fixed_time: true,
             ambient_light: 0.25,
-            monster_light_test: (15, 15),
             nether_portal_spawns_piglins: false,
             timelines: DimensionTimelines::default(),
             ..overworld
@@ -1183,7 +1160,6 @@ mod tests {
             "ambient_light": 0.5,
             "has_skylight": true,
             "monster_spawn_block_light_limit": 3,
-            "monster_spawn_light_level": {"type": "minecraft:uniform", "min_inclusive": 2, "max_inclusive": 9},
             "attributes": {
                 "minecraft:gameplay/sky_light_level": 10.0,
                 "minecraft:gameplay/can_start_raid": false,
@@ -1194,16 +1170,12 @@ mod tests {
         let f = environment_facts(None, "example:lobby", Some(&json));
         assert_eq!(f.ambient_light, 0.5);
         assert_eq!(f.monster_block_light_limit, 3);
-        assert_eq!(f.monster_light_test, (2, 9));
         assert_eq!(f.sky_light_level, 10.0);
         assert!(!f.can_start_raid && f.nether_portal_spawns_piglins && f.piglins_zombify);
         assert!(f.timelines.day && !f.timelines.moon);
         let end = facts_of(None, "minecraft:the_end");
         assert!(end.has_sky_light && !end.timelines.day);
-        assert_eq!(
-            (end.ambient_light, end.monster_light_test),
-            (0.25, (15, 15))
-        );
+        assert_eq!(end.ambient_light, 0.25);
     }
 
     /// Timeline `#tag`s and ids without a namespace are `minecraft` ones.

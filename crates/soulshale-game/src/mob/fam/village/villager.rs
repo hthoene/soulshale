@@ -458,7 +458,7 @@ fn pick_up(t: &mut Tick<'_, '_>, item: EntityId) -> bool {
 
 /// Builds the brain for the profession and age (`BRAIN_PROVIDER.makeBrain(body, packed)` and
 /// `registerBrainGoals`), keeping the serializable memories of the old one (`pack`).
-pub fn rebuild_brain(m: &mut MobData, time: Option<(i64, i64)>) {
+pub fn rebuild_brain(m: &mut MobData, now: Option<(i64, brain::ScheduledActivities)>) {
     let mut packed = Compound::new();
     if let Some(b) = m.brain.as_deref() {
         brain::save(b, &mut packed);
@@ -468,12 +468,12 @@ pub fn rebuild_brain(m: &mut MobData, time: Option<(i64, i64)>) {
     let mut b = Brain::new(ai::brain_spec(profession, baby), &mut m.random);
     brain::load(&mut b, &packed);
     b.schedule = Some(if baby {
-        brain::Schedule::baby_villager()
+        brain::Schedule::BabyVillager
     } else {
-        brain::Schedule::villager()
+        brain::Schedule::Villager
     });
-    if let Some((game_time, day_time)) = time {
-        b.update_activity_from_schedule(game_time, day_time);
+    if let Some((game_time, scheduled)) = now {
+        b.update_activity_from_schedule(game_time, scheduled);
     }
     m.brain = Some(Box::new(b));
     vs_mut(m).brain_baby = baby;
@@ -485,14 +485,22 @@ pub fn refresh_brain(t: &mut Tick<'_, '_>) {
     if !t.exists() {
         return;
     }
-    let time = (t.game_time(), t.cx.env.day_time);
-    rebuild_brain(t.mob(), Some(time));
+    let now = (t.game_time(), scheduled_activities(t));
+    rebuild_brain(t.mob(), Some(now));
 }
 
-/// `Brain.updateActivityFromSchedule` with the world's day.
+/// The activities of the schedules at the villager.
+fn scheduled_activities(t: &Tick<'_, '_>) -> brain::ScheduledActivities {
+    t.level.scheduled_activities_at(t.pos(), t.cx.env.scheduled)
+}
+
+/// `Brain.updateActivityFromSchedule` at the villager's position.
 pub fn update_activity_from_schedule(t: &mut Tick<'_, '_>) {
-    let (game, day) = (t.game_time(), t.cx.env.day_time);
-    brain::brain(t).update_activity_from_schedule(game, day);
+    let game = t.game_time();
+    if brain_ref(t).schedule_due(game) {
+        let scheduled = scheduled_activities(t);
+        brain::brain(t).update_activity_from_schedule(game, scheduled);
+    }
 }
 
 /// `setVillagerData` with a profession change: the offers start over.
@@ -582,11 +590,10 @@ fn work_while_trapped(t: &mut Tick<'_, '_>) {
     if now - vs(t.mob_ref()).lobotomy.last_work < 300 {
         return;
     }
-    let day_time = t.cx.env.day_time;
+    let scheduled = scheduled_activities(t);
     let working = brain_ref(t)
         .schedule
-        .as_ref()
-        .is_some_and(|s| s.activity_at(day_time) == Activity::Work);
+        .is_some_and(|s| scheduled.of(s) == Activity::Work);
     if !working || !ai::near_job_site(t) {
         return;
     }
@@ -843,7 +850,9 @@ fn try_spawn_golem(t: &mut Tick<'_, '_>) -> bool {
             t.env.random,
             SpawnReason::MobSummoned,
         );
-        if !rules_ok || !crate::mob::spawn::check_spawn_obstruction(t.level, &env, &mob, at) {
+        let free =
+            crate::mob::spawn::check_spawn_obstruction_among(t.level, t.ents, &env, &mob, at);
+        if !rules_ok || !free {
             // The rejected golem was created all the same: its entity id is taken.
             let _ = t.level.network_ids().next();
             continue;
@@ -1099,7 +1108,8 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
     }
     child.age = crate::mob::age_lock::baby_start_age(child.kind);
     child.baby = true;
-    rebuild_brain(&mut child, Some((t.game_time(), t.cx.env.day_time)));
+    let now = (t.game_time(), scheduled_activities(t));
+    rebuild_brain(&mut child, Some(now));
     let pos = t.pos();
     let uuid = crate::seeds::new_uuid(&t.level.seeds);
     if let Some(hooks) = t.ents.hooks_for(crate::hooks::EventKind::EntityBreed)
@@ -1134,30 +1144,18 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
     Some(id)
 }
 
-/// `BehaviorUtils.throwItem(villager, stack, target)`.
+/// `BehaviorUtils.throwItem(villager, stack, target)`: at the target's feet, so that it flies flat.
 pub fn throw_item(t: &mut Tick<'_, '_>, stack: ItemStack, target: Vec3) {
-    if stack.is_empty() {
-        return;
-    }
-    crate::mob::brain::behavior::swing(t, false);
-    let p = t.pos();
-    let start = Vec3::new(p.x, t.eye_y() - f64::from(0.3_f32), p.z);
-    let aim = Vec3::new(target.x, target.y + 1.0, target.z);
-    let d = Vec3::new(aim.x - p.x, aim.y - p.y, aim.z - p.z).normalize();
-    let v = f64::from(0.3_f32);
-    let velocity = Vec3::new(d.x * v, d.y * v, d.z * v);
-    let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(&t.level.seeds);
-    let dropper = Some((t.core().uuid(), t.core().kind()));
-    t.env.out.push(crate::output::Effect::DropItem {
-        dropper,
-        random: item_random,
-        uuid,
-        pos: start,
-        velocity,
-        y_rot,
-        pickup_delay: 10,
+    let speed = f64::from(0.3_f32);
+    crate::mob::fam::mount::allay::throw_item(
+        t.ents,
+        t.env,
+        t.id,
         stack,
-    });
+        target,
+        Vec3::new(speed, speed, speed),
+        0.3,
+    );
 }
 
 /// The villager after a cure (`ZombieVillager.finishConversion`'s set up of the villager):

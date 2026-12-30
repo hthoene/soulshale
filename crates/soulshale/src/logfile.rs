@@ -84,7 +84,10 @@ pub fn start(dir: &Path, keep_days: u32) -> io::Result<LogFile> {
     let taken = Arc::clone(&queued);
     soulshale_platform::thread::named(WRITER_THREAD.to_owned()).spawn(move || {
         if let Err(e) = write(&logs, &rx, &taken, keep_days) {
-            eprintln!("Cannot write {}: {e}", logs.join("latest.log").display());
+            complain(format_args!(
+                "Cannot write {}: {e}",
+                logs.join("latest.log").display()
+            ));
         }
     })?;
     Ok(LogFile {
@@ -92,6 +95,11 @@ pub fn start(dir: &Path, keep_days: u32) -> io::Result<LogFile> {
         queued,
         dropped: AtomicUsize::new(0),
     })
+}
+
+/// Says on the console what went wrong with the file, never waiting for one nobody reads.
+fn complain(what: std::fmt::Arguments<'_>) {
+    crate::console::line(format!("{what}\n"));
 }
 
 /// Creates a log file only its owner and group can read (the log holds addresses and chat).
@@ -124,7 +132,7 @@ fn write(
     fs::create_dir_all(logs)?;
     let latest = logs.join("latest.log");
     if let Err(e) = rotate(logs, &latest) {
-        eprintln!("Cannot archive {}: {e}", latest.display());
+        complain(format_args!("Cannot archive {}: {e}", latest.display()));
     }
     delete_old(logs, keep_days);
     let mut out = BufWriter::with_capacity(64 * 1024, create(&latest, false)?);
@@ -140,7 +148,7 @@ fn write(
                     if size > 0 && (size.saturating_add(len) > MAX_FILE_BYTES || today() != day) {
                         out.flush()?;
                         if let Err(e) = rotate(logs, &latest) {
-                            eprintln!("Cannot archive {}: {e}", latest.display());
+                            complain(format_args!("Cannot archive {}: {e}", latest.display()));
                         }
                         delete_old(logs, keep_days);
                         out = BufWriter::with_capacity(64 * 1024, create(&latest, false)?);
@@ -202,7 +210,10 @@ fn delete_old(logs: &Path, keep_days: u32) {
             && entry.file_type().is_ok_and(|t| t.is_file())
             && let Err(e) = fs::remove_file(entry.path())
         {
-            eprintln!("Cannot delete {}: {e}", entry.path().display());
+            complain(format_args!(
+                "Cannot delete {}: {e}",
+                entry.path().display()
+            ));
         }
     }
 }

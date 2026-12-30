@@ -105,6 +105,7 @@ pub fn seen_of_name(entity: Uuid, name: &crate::Text<'_>) -> Vec<(Aspect, Seen)>
 pub fn seen_of_merge(entity: Uuid, snbt: &str) -> Result<Vec<(Aspect, Seen)>> {
     let nbt = soulshale_nbt::snbt::parse_compound(snbt)
         .map_err(|e| Error::invalid(format!("SNBT: {e}")))?;
+    persistent::check_saved(&nbt)?;
     Ok(seen_of_edit(entity, EntityEdit::Merge(nbt)))
 }
 

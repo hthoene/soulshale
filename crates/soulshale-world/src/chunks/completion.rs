@@ -43,6 +43,8 @@ impl Chunks {
             } => {
                 if system.owns(token) {
                     system.apply_load_result(token, index, result, self);
+                } else if self.save.tracks_writes() {
+                    self.save.answered(token, index, result);
                 } else if let StoreResult::Failed(e) = result {
                     // A save: the store keeps the record and retries it; the storage
                     // health logs the failure once for all of them.
@@ -62,6 +64,7 @@ impl Chunks {
             }
             Done::Step(done, _) => system.apply_done(done, self),
             Done::Encoded {
+                token,
                 round,
                 bytes,
                 chunks,
@@ -76,7 +79,7 @@ impl Chunks {
                     }
                 };
                 self.save
-                    .encoded((round, bytes), chunks, errors, &mut self.dead, whole);
+                    .encoded((token, round, bytes), chunks, errors, &mut self.dead, whole);
                 self.keep_failed(failed, system);
             }
             Done::Packed { chunk, packing } => self.apply_packed(chunk, packing),

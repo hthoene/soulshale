@@ -252,6 +252,12 @@ impl Caller<'_> {
         self.plugin
     }
 
+    /// Whether the caller is the Java layer, whose plugins get the answers Paper gives.
+    pub fn is_java_layer(&self) -> bool {
+        self.plugin
+            .is_some_and(|p| p.id() == crate::commands::names::PAPER_LAYER)
+    }
+
     /// Whether the caller is a child plugin: one another plugin runs in a sandbox.
     pub fn sandboxed(&self) -> bool {
         self.plugin.is_some_and(|p| p.parent.is_some())
@@ -578,6 +584,14 @@ pub fn calling_plugin_number() -> Option<u32> {
     crate::context::calling_plugin()
 }
 
+/// Whether the caller of [`calling_plugin_id`] is the Java layer or a plugin it runs, for what
+/// must be as on Paper.
+pub fn calling_java_layer() -> bool {
+    calling_plugin_number()
+        .and_then(crate::Inner::resolve_stopped)
+        .is_some_and(|(_, plugin)| plugin.native_id() == crate::commands::names::PAPER_LAYER)
+}
+
 /// Whether the plugin `caller` may use a handle that `owner` holds: its own ones, and between a
 /// hosting plugin and its child also each other's, as a child's lifecycle runs in the context of its
 /// hosting plugin, which keeps the handles of its children apart. `None` is the server.
@@ -670,6 +684,9 @@ pub(crate) fn world_handle(server: &dyn Server, index: u32) -> WorldHandle {
 }
 
 fn resolve(id: PluginId) -> Result<(Arc<Inner>, Arc<Plugin>)> {
+    if crate::last_save::refused_here() {
+        return Err(Error::code(status::DISABLED));
+    }
     Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))
 }
 
@@ -709,6 +726,15 @@ pub(crate) fn host(
 ) -> Result<()> {
     let (inner, plugin) = resolve(id)?;
     note_change(&plugin, changes);
+    f(&HostCall {
+        inner: &inner,
+        plugin: &plugin,
+    })
+}
+
+/// [`host`] for the log, which also answers a plugin after the last save.
+pub(crate) fn log_call(id: PluginId, f: impl FnOnce(&HostCall<'_>) -> Result<()>) -> Result<()> {
+    let (inner, plugin) = Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))?;
     f(&HostCall {
         inner: &inner,
         plugin: &plugin,

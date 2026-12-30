@@ -291,6 +291,7 @@ pub fn save_mob(
     if out.get("attributes").is_none() {
         out.insert("attributes", soulshale_nbt::List(created_attributes(m)));
     }
+    super::spawn_modifiers::save(m, &mut out);
     m.effects.save_modifiers(&mut out, |a| {
         let kind = m.kind.type_id();
         let own = || {
@@ -341,17 +342,14 @@ fn load_steering(m: &mut MobData, tag: &Compound) {
 /// The attribute instances `AttributeMap.pack` has of a mob that nothing else touched: the
 /// follow range `Mob.finalizeSpawn` gave its `random_spawn_bonus` and the movement speed
 /// `LivingEntity.aiStep`'s `removeFrost` looks up from the first tick on.
-fn created_attributes(m: &MobData) -> Vec<Tag> {
+pub(super) fn created_attributes(m: &MobData) -> Vec<Tag> {
     let mut list = Vec::new();
-    if m.spawn_bonus != 0.0 {
-        let mut bonus = Compound::new();
-        bonus.insert("id", "minecraft:random_spawn_bonus");
-        bonus.insert("amount", m.spawn_bonus);
-        bonus.insert("operation", "add_multiplied_base");
+    if super::spawn_modifiers::has_follow_bonus(m) {
+        // [`super::spawn_modifiers::save`] adds the bonus.
+        let attribute = crate::effect::attribute::Attribute::FOLLOW_RANGE;
         let mut c = Compound::new();
         c.insert("id", names::attribute::FOLLOW_RANGE);
-        c.insert("base", super::Attrs::of(m.kind.type_id()).follow_range);
-        c.insert("modifiers", soulshale_nbt::List(vec![Tag::Compound(bonus)]));
+        c.insert("base", super::spawn_modifiers::current_base(m, attribute));
         list.push(Tag::Compound(c));
     }
     // `Shulker.COVERED_ARMOR_MODIFIER` of a closed shulker.
@@ -429,14 +427,19 @@ pub fn load_mob(tag: &Compound, seed: i64, limits: &AttributeLimits) -> Option<L
 
 /// `Entity.load` on a living mob (`/data merge entity`, `/data modify entity`): the saved
 /// state is read again from `tag`; what is not saved (its random, running goals, path) stays.
-pub fn apply_mob(m: &mut MobData, tag: &Compound, game_time: i64, day_time: i64) {
+pub fn apply_mob(
+    m: &mut MobData,
+    tag: &Compound,
+    game_time: i64,
+    scheduled: crate::mob::brain::ScheduledActivities,
+) {
     read_mob(m, tag);
     // `Villager.registerBrainGoals` of the brain the load made: the scheduled activity.
     if m.kind == Kind::Villager
         && tag.get("Brain").is_some()
         && let Some(b) = m.brain.as_deref_mut()
     {
-        b.update_activity_from_schedule(game_time, day_time);
+        b.update_activity_from_schedule(game_time, scheduled);
     }
     // `Entity.load` ends with `reapplyPosition`: the known speed starts over.
     m.last_known_pos = None;
@@ -447,11 +450,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     let kind = m.kind;
     // `LivingEntity.readAdditionalSaveData`: the attributes and effects first, their values
     // and modifiers (Health Boost) set the maximum health.
-    if super::fam::undead::zombies::is_zombie(kind) {
-        super::fam::undead::zombies::load_attributes(m, tag);
-    } else {
-        entity_nbt::load_attributes(m, tag.get("attributes"));
-    }
+    entity_nbt::load_attributes(m, tag.get("attributes"));
     let effects = entity_nbt::load_effects(m, tag);
     load_steering(m, tag);
     if effects {

@@ -811,7 +811,7 @@ pub fn wet_sponge_on_place(
     _old: BlockState,
     _moved: bool,
 ) {
-    if !level.settings.water_evaporates {
+    if !level.water_evaporates(pos) {
         return;
     }
     level.set_block_and_update(pos, ids::SPONGE.default_state());

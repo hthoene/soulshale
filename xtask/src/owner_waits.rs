@@ -105,6 +105,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "refused inside callbacks: only threads without a world wait here",
     ),
     (
+        "crates/soulshale-plugin-host/src/last_save.rs",
+        "told.recv_timeout(until.saturating_duration_since(now()))",
+        "the worlds are saved and gone; the plugins it waits for get no answer from the host, and it \
+         waits at most for the limit",
+    ),
+    (
         "crates/soulshale-plugin-host/src/hang_report.rs",
         "finished.recv_timeout(timeout)",
         "the hang report of a stuck plugin, bounded by its timeout",
