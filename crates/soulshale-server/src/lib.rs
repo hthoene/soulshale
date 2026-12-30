@@ -71,7 +71,7 @@ pub use dimensions::Dimensions;
 pub use events::{EventSink, ServerEvent, ServerStats, TunnelStatus};
 pub use frame::Frame;
 pub use global::Global;
-pub use host::Host;
+pub use host::{Build, Host};
 pub use level::{load_block_facts, load_damage_types};
 pub use mobs::{Steering, player_entity_action, player_vehicle_input};
 pub use net::VanillaPack;
