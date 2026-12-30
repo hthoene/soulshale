@@ -316,7 +316,10 @@ pub fn owner_hurt_by_can_use(
     }
     // `canAttack(target, TargetingConditions.DEFAULT)` (never the owner).
     let owner = owner_of(t.ents, t.mob_ref());
-    if !crate::mob::goals::can_attack(t, target) || owner == Some(target) {
+    if !crate::mob::goals::can_attack(t, target)
+        || owner == Some(target)
+        || crate::mob::attack::allied_to(t, target)
+    {
         return false;
     }
     // `Wolf.wantsToAttack`: no creepers, ghasts, armour stands, tamed horses or tamed pets

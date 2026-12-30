@@ -17,8 +17,8 @@ use super::super::super::living::has_line_of_sight;
 use super::super::super::{MobData, Tick, equipment, nav, randompos, spawn};
 use super::super::{SpawnContext, SpawnReason};
 use super::{
-    Gate, Goal, avoid_creaking, dirty, fam, is_illager, is_raider, look_at_player, st, st_mut,
-    target_mobs, target_players,
+    Gate, Goal, avoid_creaking, dirty, fam, is_raider, look_at_player, st, st_mut, target_mobs,
+    target_players,
 };
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::rules::{Difficulty, Rule};
@@ -460,22 +460,8 @@ pub fn hurt_by_can_use(t: &mut Tick<'_, '_>, h: &HurtBy) -> bool {
     if t.ents.player(by).is_some() {
         goals::test_player(t, by, true, -1.0, false)
     } else {
-        goals::can_attack(t, by) && !allied(t, by)
+        goals::can_attack(t, by) && !crate::mob::attack::allied_to(t, by)
     }
-}
-
-/// `isAlliedTo` without teams: illagers stand together.
-pub fn allied(t: &Tick<'_, '_>, other: EntityId) -> bool {
-    let own = t.mob_ref().kind;
-    t.ents.mob(other).is_some_and(|m| {
-        is_illager(own)
-            && crate::tags::entity_known(
-                t.level.game_data(),
-                m.kind.type_id(),
-                soulshale_data::tags::entity_type::ILLAGER_FRIENDS,
-            )
-            .unwrap_or_else(|| is_illager(m.kind))
-    })
 }
 
 pub fn hurt_by_start(t: &mut Tick<'_, '_>, h: &mut HurtBy) {
@@ -499,7 +485,6 @@ fn alert_others(t: &mut Tick<'_, '_>, by: EntityId) {
     let area =
         Aabb::new(p.x, p.y, p.z, p.x + 1.0, p.y + 1.0, p.z + 1.0).inflate(range, 10.0, range);
     let kind = t.mob_ref().kind;
-    let by_illager = t.ents.mob(by).is_some_and(|m| is_illager(m.kind));
     let mut ids = std::mem::take(&mut t.cx.ids);
     ids.clear();
     t.ents.store.for_each_in(&area, false, |id| ids.push(id));
@@ -509,7 +494,7 @@ fn alert_others(t: &mut Tick<'_, '_>, by: EntityId) {
         }
         let alerted = t.ents.mob(id).is_some_and(|m| m.kind == kind)
             && !goals::has_target(t.ents, t.env.difficulty, id)
-            && !(is_illager(kind) && by_illager);
+            && !crate::mob::attack::is_allied(t.ents, t.env, id, by);
         if alerted {
             crate::mob::goals::alert_other(t, id, by);
         }

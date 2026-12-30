@@ -43,7 +43,7 @@ pub(super) fn clamped(attrs: &Attrs, limits: &Modifiers) -> Attrs {
 /// where they are below what it started with, its values and its health follow.
 pub(crate) fn enter_world(m: &mut crate::state::MobData, limits: &AttributeLimits) {
     m.effects.modifiers.set_limits(limits);
-    if m.base_attrs.is_none() && clamped(&m.attrs, &m.effects.modifiers) != m.attrs {
+    if clamped(&m.attrs, &m.effects.modifiers) != m.attrs {
         apply_mob_modifiers(m, &FIELDS);
     }
 }

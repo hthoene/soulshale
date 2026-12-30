@@ -754,7 +754,8 @@ pub(crate) fn test_player(
             return false;
         }
     }
-    !line_of_sight || has_line_of_sight(t, target)
+    !(combat && crate::mob::attack::allied_to(t, target))
+        && (!line_of_sight || has_line_of_sight(t, target))
 }
 
 /// `getNearestPlayer(conditions, mob, x, eyeY, z)` over the players within `range`.
@@ -1011,20 +1012,14 @@ pub(crate) fn set_target_why(t: &mut Tick<'_, '_>, target: Option<EntityId>, rea
     true
 }
 
-/// `EnderMan.setTarget`: a target makes it creepy and faster (+0.15) and remembers the time;
+/// `EnderMan.setTarget`: a target makes it creepy and faster and remembers the time;
 /// none takes both back and clears `DATA_STARED_AT`.
 pub(crate) fn enderman_set_target(t: &mut Tick<'_, '_>, target: Option<EntityId>) {
     let tick = t.mob_ref().tick_count;
     let m = t.mob();
-    let had = super::fam::classic::enderman(m).attack_speed;
     let e = super::fam::classic::enderman_mut(m);
     e.target_change_time = if target.is_some() { tick } else { 0 };
-    e.attack_speed = target.is_some();
-    match (target.is_some(), had) {
-        (true, false) => m.attrs.movement_speed += 0.15,
-        (false, true) => m.attrs.movement_speed -= 0.15,
-        _ => {}
-    }
+    super::state_modifiers::ENDERMAN_ATTACKING.set_now(t, target.is_some());
     kinds::set_creepy(t, target.is_some());
     if target.is_none() {
         kinds::set_stared_at(t, false);

@@ -362,6 +362,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
     }
     e.set_flags(EntityFlags::CROUCHING, pose == Pose::Crouching);
     e.set_flags(EntityFlags::SPRINTING, sprint);
+    crate::mob::state_modifiers::SPRINTING.set_now(t, sprint);
 }
 
 /// `Cat.mobInteract`.

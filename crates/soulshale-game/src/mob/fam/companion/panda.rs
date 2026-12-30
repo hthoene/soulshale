@@ -7,6 +7,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::effect::attribute::Attribute;
+use crate::effect::living::put_mob_attribute_base;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
@@ -249,11 +251,11 @@ pub fn register_goals(m: &mut MobData) {
 fn set_attributes(m: &mut MobData) {
     let g = kind_gene(m);
     if g == gene::WEAK {
-        m.attrs.max_health = 10.0;
+        put_mob_attribute_base(m, Attribute::MAX_HEALTH, 10.0);
         m.health = m.health.min(10.0);
     }
     if g == gene::LAZY {
-        m.attrs.movement_speed = f64::from(0.07_f32);
+        put_mob_attribute_base(m, Attribute::MOVEMENT_SPEED, f64::from(0.07_f32));
     }
 }
 

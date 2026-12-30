@@ -24,6 +24,7 @@ use crate::mob::equipment::{self, PickupRules};
 use crate::mob::fam::{Hurt, Interact, SpawnReason};
 use crate::mob::goals::{self, MeleeKind};
 use crate::mob::nav::{self, MoveKind, NavKind};
+use crate::mob::spawn_modifiers;
 use crate::mob::{Environment, Kind, MobData, Tick, randompos};
 use crate::rules::{Difficulty, Rule};
 use crate::state::{Entities, Level};
@@ -40,21 +41,6 @@ pub use persist::*;
 pub use spear::*;
 
 pub use crate::state::mob::fam::undead::zombies::{VillageWalk, ZombieState};
-
-impl ZombieState {
-    /// `SPAWN_REINFORCEMENTS_CHANCE`'s value from its base and modifiers (`-0.05F` per charge).
-    pub fn refresh_reinforcement(&mut self) {
-        let charge = f64::from(0.05_f32);
-        let mut v = self.reinforcement_base + self.leader_reinforcement;
-        if self.caller_charge {
-            v -= charge;
-        }
-        if self.callee_charge {
-            v -= charge;
-        }
-        self.reinforcement = v.clamp(0.0, 1.0);
-    }
-}
 
 fn village_mut(m: &mut MobData) -> &mut VillageWalk {
     zs_mut(m).village.get_or_insert_with(Box::default)
@@ -90,16 +76,6 @@ pub fn zs(m: &MobData) -> Option<&ZombieState> {
     match state(m) {
         State::Zombie(z) => Some(z),
         _ => None,
-    }
-}
-
-/// `SPEED_MODIFIER_BABY`: +50 % of the base speed.
-pub fn baby_speed(m: &mut MobData, baby: bool) {
-    let base = crate::mob::Attrs::of(m.kind.type_id()).movement_speed * 0.5;
-    if baby {
-        m.attrs.movement_speed += base;
-    } else {
-        m.attrs.movement_speed -= base;
     }
 }
 
@@ -683,12 +659,11 @@ pub(crate) fn piglin_first_target(m: &mut MobData) {
 }
 
 fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
+    use crate::mob::state_modifiers::ZOMBIFIED_PIGLIN_ATTACKING;
     let game_time = t.env.game_time;
     if common::is_angry(t.mob_ref(), game_time) {
-        let m = t.mob();
-        if !m.baby && !zs(m).is_some_and(|z| z.speed_bonus) {
-            m.attrs.movement_speed += 0.05;
-            zs_mut(m).speed_bonus = true;
+        if !t.mob_ref().baby {
+            ZOMBIFIED_PIGLIN_ATTACKING.set_now(t, true);
         }
         let z = zs_mut(t.mob());
         if z.first_anger_sound_in > 0 {
@@ -704,10 +679,8 @@ fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
                 );
             }
         }
-    } else if zs(t.mob_ref()).is_some_and(|z| z.speed_bonus) {
-        let m = t.mob();
-        m.attrs.movement_speed -= 0.05;
-        zs_mut(m).speed_bonus = false;
+    } else {
+        ZOMBIFIED_PIGLIN_ATTACKING.set_now(t, false);
     }
     let range = crate::mob::fam::anger_range(Kind::ZombifiedPiglin);
     common::update_persistent_anger(t, true, range);
@@ -819,7 +792,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
     else {
         return;
     };
-    let chance = zs(m).map_or(0.0, |z| z.reinforcement);
+    let chance = spawn_modifiers::reinforcement_chance(m);
     let Some(pos) = h.ents.store.get(h.target).map(|e| e.pos()) else {
         return;
     };
@@ -882,9 +855,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         let reason = SpawnReason::Reinforcement;
         let extra =
             crate::mob::spawn::finalize_at(h.level, h.ents, &mut new, at, reason, h.env.random);
-        let z = zs_mut(&mut new);
-        z.callee_charge = true;
-        z.refresh_reinforcement();
+        spawn_modifiers::charge_callee(&mut new);
         let uuid = crate::seeds::new_uuid(&h.level.seeds);
         // `setPos` only: `LivingEntity`'s constructor yaw, the head facing it, the body at 0.
         let y_rot = crate::mob::constructor_y_rot(seed);
@@ -908,9 +879,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         }
         super::spawn_extras(h.ents, h.level, id, at, extra, SpawnReason::Reinforcement);
         if let Some(m) = h.ents.mob_mut(h.target) {
-            let z = zs_mut(m);
-            z.caller_charge = true;
-            z.refresh_reinforcement();
+            spawn_modifiers::charge_caller(m);
         }
         return;
     }

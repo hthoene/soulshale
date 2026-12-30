@@ -28,6 +28,13 @@ impl GameWorld {
         } else {
             self.scoreboard.team_push()
         };
+        self.mobs.has_teams = if self.board_lent {
+            COMMAND_SERVER
+                .get()
+                .is_some_and(|g| soulshale_server::has_teams(&g.0.parts()))
+        } else {
+            self.scoreboard.has_team_members()
+        };
         // `PiglinAi.angerNearbyPiglins` of the block uses and breaks before.
         let anger = std::mem::take(&mut self.level.output().piglin_anger);
         if !anger.is_empty() {

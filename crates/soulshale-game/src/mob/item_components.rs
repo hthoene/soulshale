@@ -192,6 +192,8 @@ fn set(m: &mut MobData, name: &str, cid: u16, wire: &[u8]) {
             m.variant = companion::rabbit::clamp_type(id);
             if m.variant == companion::rabbit::EVIL {
                 companion::rabbit::apply_evil(m);
+            } else {
+                crate::mob::state_modifiers::RABBIT_EVIL.set(m, false);
             }
         }
         "fox/variant" => m.variant = i32::from(id == 1),

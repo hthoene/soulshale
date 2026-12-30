@@ -1134,30 +1134,18 @@ pub fn breed(t: &mut Tick<'_, '_>, partner: EntityId) -> Option<EntityId> {
     Some(id)
 }
 
-/// `BehaviorUtils.throwItem(villager, stack, target)`.
+/// `BehaviorUtils.throwItem(villager, stack, target)`: at the target's feet, so that it flies flat.
 pub fn throw_item(t: &mut Tick<'_, '_>, stack: ItemStack, target: Vec3) {
-    if stack.is_empty() {
-        return;
-    }
-    crate::mob::brain::behavior::swing(t, false);
-    let p = t.pos();
-    let start = Vec3::new(p.x, t.eye_y() - f64::from(0.3_f32), p.z);
-    let aim = Vec3::new(target.x, target.y + 1.0, target.z);
-    let d = Vec3::new(aim.x - p.x, aim.y - p.y, aim.z - p.z).normalize();
-    let v = f64::from(0.3_f32);
-    let velocity = Vec3::new(d.x * v, d.y * v, d.z * v);
-    let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(&t.level.seeds);
-    let dropper = Some((t.core().uuid(), t.core().kind()));
-    t.env.out.push(crate::output::Effect::DropItem {
-        dropper,
-        random: item_random,
-        uuid,
-        pos: start,
-        velocity,
-        y_rot,
-        pickup_delay: 10,
+    let speed = f64::from(0.3_f32);
+    crate::mob::fam::mount::allay::throw_item(
+        t.ents,
+        t.env,
+        t.id,
         stack,
-    });
+        target,
+        Vec3::new(speed, speed, speed),
+        0.3,
+    );
 }
 
 /// The villager after a cure (`ZombieVillager.finishConversion`'s set up of the villager):

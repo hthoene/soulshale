@@ -13,10 +13,9 @@ use super::super::super::{MobData, Tick, living, missile, projectile};
 use super::potion::{self, Potion};
 use super::raider::{self, Ignore};
 use super::{Gate, Goal, dirty, fam, is_raider, look_at_player, sound, st, st_mut};
-use crate::effect::Operation;
-use crate::effect::attribute::Attribute;
 use crate::item::EquipmentSlot;
 use crate::mob::Kind;
+use crate::mob::state_modifiers::WITCH_DRINKING;
 use crate::state::damage::{DamageSource, DamageTypes, tag};
 use soulshale_item::effect::MobEffect;
 
@@ -92,7 +91,7 @@ pub fn ai_step_start(t: &mut Tick<'_, '_>) {
             let at = t.pos();
             let drink = crate::game_events::events().drink;
             crate::mob::living::post_game_event(t, drink, at, None);
-            set_drinking_speed(t, false);
+            WITCH_DRINKING.set_now(t, false);
         }
     } else {
         let (in_water, on_fire, fire_damage, hurt, target) = {
@@ -152,20 +151,7 @@ fn start_drinking(t: &mut Tick<'_, '_>, stack: crate::item::ItemStack, duration:
         let pitch = 0.8 + t.mob().random.next_float() * 0.4;
         sound(t, names::sound_event::ENTITY_WITCH_DRINK, 1.0, pitch);
     }
-    set_drinking_speed(t, true);
-}
-
-/// Adds or removes `SPEED_MODIFIER_DRINKING`: a drinking witch stands still, also with Speed.
-fn set_drinking_speed(t: &mut Tick<'_, '_>, drinking: bool) {
-    const ID: &str = "minecraft:drinking";
-    let modifiers = &mut t.mob().effects.modifiers;
-    if drinking {
-        modifiers.set(Attribute::MOVEMENT_SPEED, ID, -0.25, Operation::AddValue);
-    } else if !modifiers.remove(Attribute::MOVEMENT_SPEED, ID) {
-        return;
-    }
-    let id = t.id;
-    crate::effect::living::sync_mob(&t.level.seeds, t.ents, t.env.out, id);
+    WITCH_DRINKING.set_now(t, true);
 }
 
 /// A witch drinks `stack` as when it starts drinking (`usingTime` the stack's use duration);
@@ -183,7 +169,7 @@ pub fn drink(t: &mut Tick<'_, '_>, stack: crate::item::ItemStack) -> bool {
     let s = st_mut(t.mob());
     s.drinking = false;
     s.using_time = 0;
-    set_drinking_speed(t, false);
+    WITCH_DRINKING.set_now(t, false);
     crate::equip::tick_set_item_slot(
         t,
         EquipmentSlot::MainHand,
