@@ -73,6 +73,10 @@ version shows its section.
 
 ### Performance
 
+- **New chunks take about 19 % less processor time.** That was our result with `/pregen` on a small PC with a
+  Ryzen 5 5560U, where the server generated about 23 % more chunks per second and needed less memory at the
+  peak. Terrain, surface, ores, biomes and the place of villages are worked out with less effort. The worlds
+  stay the same, block for block.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **Repeating plugin tasks of worlds and mobs no longer hold up other worlds** while plugins listen to
