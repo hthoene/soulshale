@@ -90,6 +90,11 @@ version shows its section.
   The worlds stay the same.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
+- **The published servers are built to fit what a running server really does.** Each release now first
+  measures how often its code runs, with new chunks, players, mobs and flight, and is then compiled with
+  that. In our test with 100 players on the small PC with a Ryzen 5 5560U, a tick took about 7 % less time
+  and the server needed about 3 % less memory. `/pregen` took about 1 % less processor time per chunk. This
+  is for 64-bit Linux and Windows, the Docker image and Macs with Apple chips.
 - **`/pregen` spends less time on managing chunks.** The server now checks the chunks around a new one all
   at once instead of one by one. Together with the light that is computed only once, `/pregen` took 5 % less
   processor time per chunk in our test on the small PC with a Ryzen 5 5560U.
