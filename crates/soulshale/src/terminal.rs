@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use soulshale_server::ServerHandle;
 
+use crate::console;
+
 /// Whether the console thread waits in the line editor.
 static EDITING: AtomicBool = AtomicBool::new(false);
 /// The terminal settings before the line editor, restored on exit.
@@ -92,18 +94,15 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
             if interactive {
                 // The editor is not `Send`: it lives on this thread, its printer goes back.
                 let saved = Mode::save();
-                let config = rustyline::Config::builder()
-                    .auto_add_history(true)
-                    .max_history_size(1000)
-                    .map(|b| b.completion_type(rustyline::CompletionType::List).build());
-                let editor = config.and_then(Editor::with_config);
+                let editor = editor_config().and_then(Editor::with_config);
                 match editor.and_then(|mut rl| Ok((rl.create_external_printer()?, rl))) {
                     Ok((printer, mut rl)) => {
                         rl.set_helper(Some(Completion(handle.clone())));
                         *SAVED.lock().unwrap_or_else(PoisonError::into_inner) = saved;
-                        crate::logger::set_printer(Box::new(printer));
+                        console::set_printer(Box::new(printer));
                         let _ = ready.send(None);
-                        return edit(rl, &handle);
+                        let stop = || handle.stop();
+                        return edit(rl, |line| handle.console(line), stop);
                     }
                     Err(e) => {
                         let _ = ready.send(Some(e));
@@ -126,9 +125,25 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
     }
 }
 
-/// The line editor loop. Ctrl+C and Ctrl+D stop the server like `stop`; the prompt stays until
-/// the process ends.
-fn edit(mut rl: Editor, handle: &ServerHandle) {
+/// The settings of the line editor. Without bracketed paste a pasted text counts as typed: each
+/// of its lines runs, what follows the last line break stays in the input line. With it the
+/// whole text would become one line that waits for Enter.
+fn editor_config() -> rustyline::Result<rustyline::Config> {
+    Ok(rustyline::Config::builder()
+        .auto_add_history(true)
+        .max_history_size(1000)?
+        .completion_type(rustyline::CompletionType::List)
+        .bracketed_paste(false)
+        .build())
+}
+
+/// The line editor loop: each line goes to `run`. Ctrl+C and Ctrl+D call `stop`, like the
+/// command; the prompt stays until the process ends.
+fn edit<H: rustyline::Helper>(
+    mut rl: rustyline::Editor<H, rustyline::history::DefaultHistory>,
+    run: impl Fn(String),
+    stop: impl Fn(),
+) {
     use rustyline::error::ReadlineError;
     EDITING.store(true, Ordering::SeqCst);
     // The editor gives up at the first bad byte: what follows up to Enter is the rest of a
@@ -137,14 +152,14 @@ fn edit(mut rl: Editor, handle: &ServerHandle) {
     loop {
         match rl.readline("> ") {
             Ok(_) if garbled => garbled = false,
-            Ok(line) => handle.console(line),
+            Ok(line) => run(line),
             Err(ReadlineError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData => {
                 if !garbled {
                     log::warn!("Console input is not valid UTF-8, ignored up to the next Enter");
                 }
                 garbled = true;
             }
-            Err(ReadlineError::Interrupted | ReadlineError::Eof) => handle.stop(),
+            Err(ReadlineError::Interrupted | ReadlineError::Eof) => stop(),
             Err(e) => {
                 EDITING.store(false, Ordering::SeqCst);
                 log::warn!("The console stopped reading: {e}");
@@ -210,11 +225,19 @@ fn complete(
 }
 
 /// Before the process ends: prints what the line editor still holds, restores the terminal and
-/// removes the prompt.
+/// removes the prompt. A terminal nobody reads only gets its settings back.
 pub fn finish() {
-    let Some(mut printer) = crate::logger::take_printer() else {
-        return;
-    };
+    console::after_the_lines(|| {
+        if let Some(printer) = console::take_printer() {
+            leave_editor(printer);
+        }
+    });
+    if !console::flush(console::AT_THE_END) {
+        restore_mode();
+    }
+}
+
+fn leave_editor(mut printer: console::Printer) {
     let vt = cfg!(not(windows)) || std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
     if EDITING.load(Ordering::SeqCst) {
         // The editor takes one line at a time: once the second empty print is taken, the last
@@ -223,12 +246,17 @@ pub fn finish() {
         let _ = printer.print(up.to_owned());
         let _ = printer.print(up.to_owned());
     }
-    if let Some(mode) = SAVED.lock().unwrap_or_else(PoisonError::into_inner).take() {
-        mode.restore();
-    }
+    restore_mode();
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(if vt { b"\r\x1b[2K" } else { b"\r\n" });
     let _ = out.flush();
+}
+
+/// Gives the terminal the settings it had before the line editor.
+fn restore_mode() {
+    if let Some(mode) = SAVED.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        mode.restore();
+    }
 }
 
 /// Asks at the console whether the user accepts the Minecraft EULA. Only when a person sits at
@@ -238,6 +266,8 @@ pub fn accept_eula(dir: &Path) -> bool {
     if !interactive() {
         return false;
     }
+    // The question comes after the lines that explain it.
+    console::flush(console::AT_THE_END);
     print!(
         "Do you accept the Minecraft EULA (https://aka.ms/MinecraftEULA)? Type 'yes' to accept: "
     );
@@ -434,5 +464,84 @@ mod tests {
     #[test]
     fn no_answer_in_time_completes_nothing() {
         assert_eq!(complete("/sto", 4, |_| None), (4, Vec::new()));
+    }
+
+    /// The line editor on a pseudo-terminal, in a process of its own: it reads the process's
+    /// stdin.
+    #[cfg(unix)]
+    mod pasted {
+        use std::fs::File;
+        use std::io::{Read as _, Write as _};
+        use std::process::{Command, Stdio};
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        const CHILD: &str = "SOULSHALE_TEST_PASTED";
+
+        /// The child: names each line it would run, ends at Ctrl+D.
+        fn edit_lines() -> ! {
+            let config = crate::terminal::editor_config().unwrap();
+            let rl = rustyline::Editor::<(), _>::with_config(config).unwrap();
+            let run = |line| eprintln!("ran {line:?}");
+            crate::terminal::edit(rl, run, || std::process::exit(0));
+            std::process::exit(1);
+        }
+
+        #[test]
+        fn every_line_of_one_read_runs_once_in_order() {
+            if std::env::var_os(CHILD).is_some() {
+                edit_lines();
+            }
+            let pty = nix::pty::openpty(None, None).unwrap();
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("terminal::tests::pasted::every_line_of_one_read_runs_once_in_order")
+                .env(CHILD, "1")
+                .env("TERM", "xterm")
+                .stdin(Stdio::from(pty.slave.try_clone().unwrap()))
+                .stdout(Stdio::from(pty.slave))
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut keys = File::from(pty.master);
+            let mut screen = keys.try_clone().unwrap();
+            let (prompt, prompted) = mpsc::channel();
+            std::thread::spawn(move || {
+                let (mut seen, mut buf) = (Vec::new(), [0; 1024]);
+                while let Ok(n @ 1..) = screen.read(&mut buf) {
+                    seen.extend_from_slice(&buf[..n]);
+                    if seen.windows(2).any(|w| w == b"> ") {
+                        let _ = prompt.send(());
+                    }
+                }
+            });
+            let mut stderr = child.stderr.take().unwrap();
+            let (all, ended) = mpsc::channel();
+            std::thread::spawn(move || {
+                let mut text = String::new();
+                let _ = stderr.read_to_string(&mut text);
+                let _ = all.send(text);
+            });
+
+            let wait = Duration::from_secs(30);
+            let shown = prompted.recv_timeout(wait);
+            // The rest stays in the input line until its Enter; Ctrl+D on an empty line ends.
+            keys.write_all(b"one\rtwo\nthree\r\nfour\rfive\rre")
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            keys.write_all(b"st\r\x04").unwrap();
+            let text = ended.recv_timeout(wait);
+            let _ = child.kill();
+            let _ = child.wait();
+            shown.unwrap();
+            let text = text.unwrap();
+            let ran: Vec<&str> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("ran "))
+                .filter(|l| *l != "\"\"")
+                .collect();
+            let want = ["one", "two", "three", "four", "five", "rest"].map(|l| format!("{l:?}"));
+            assert_eq!(ran, want);
+        }
     }
 }

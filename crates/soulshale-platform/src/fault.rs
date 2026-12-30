@@ -42,6 +42,7 @@ pub type Report = fn(what: &[u8], secs: u64);
 pub const HANDLERS: bool = <Current as Faults>::HANDLERS;
 
 static REPORT: OnceLock<Report> = OnceLock::new();
+static BEFORE: OnceLock<fn()> = OnceLock::new();
 #[cfg(any(unix, windows))]
 static REPORTED: AtomicBool = AtomicBool::new(false);
 
@@ -52,11 +53,20 @@ pub fn on_fatal(report: Report) {
     <Current as Faults>::install();
 }
 
+/// Registers what runs before the report (the first registration counts), such as a short wait for
+/// a thread that writes the log. The same rules as for the report.
+pub fn before_report(wait: fn()) {
+    let _ = BEFORE.set(wait);
+}
+
 /// Runs the registered report, once per process: the handlers call it.
 #[cfg(any(unix, windows))]
 pub(crate) fn report(what: &[u8]) {
     if REPORTED.swap(true, Ordering::AcqRel) {
         return;
+    }
+    if let Some(wait) = BEFORE.get() {
+        wait();
     }
     if let Some(report) = REPORT.get() {
         report(what, <Current as Faults>::now());
