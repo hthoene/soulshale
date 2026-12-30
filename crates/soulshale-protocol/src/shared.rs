@@ -548,7 +548,8 @@ mod tests {
         assert_eq!(frame(two, 2), Some(&[2][..]));
         let again = packet.translated(1, |_| unreachable!()).unwrap().unwrap();
         assert_eq!(frame(again, 9), Some(&[1][..]));
-        assert_eq!(frame(&one.to_vec(), 9), None);
+        let copy = one.to_vec();
+        assert_eq!(frame(&copy, 9), None);
         assert_eq!(packet.translated_frame(one, None, |_| vec![9]), None);
     }
 
