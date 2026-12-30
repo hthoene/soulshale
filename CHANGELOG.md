@@ -3,6 +3,31 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.43
+
+- Bundles the Open Bukkit Layer 0.1.58 and the WebAssembly plugin layer 0.1.7.
+
+This is a small update. It is 0.1.0-beta.42 with a fix for Java plugins and nothing else.
+
+**We recommend this update if you use InvSee++** or another Java plugin that opens the inventories of
+players who are offline.
+
+- **Items that such a plugin takes from an offline player are now always gone from that player.** Before,
+  the last piece of armor or the item in the off hand stayed with the player when nothing else was worn,
+  although the plugin had taken it. The fix works from now on; it does not change items that players
+  already have.
+- **Effects, parrots on the shoulder and tags** that a plugin removes from an offline player stay removed, too.
+
+**Before you update**
+
+- Make a backup of your server first.
+- Did you skip 0.1.0-beta.42? Then please read its section "Before you update" below, too.
+
+**What we tested**
+
+- InvSee++ 0.31.25 with offline players: armor, off hand, inventory and ender chest, also after a restart.
+- We did not repeat the tests for speed, Bedrock and older Minecraft versions, because nothing changed there.
+
 ## 0.1.0-beta.42
 
 - Bundles the Open Bukkit Layer 0.1.57 and the WebAssembly plugin layer 0.1.7.
