@@ -410,6 +410,7 @@ rules! {
         /// Limits against abuse.
         security: SecurityRules = "security" {
             /// Logins accepted into the game per tick. Protects the tick from join floods.
+            /// Fewer when plugins need long for the joining players; at least one always gets in.
             max_joins_per_tick: u32 = "max-joins-per-tick", Security, range = [1, 1000],
                 vanilla = 5;
             /// Packets per second a client may send of each kind (movement, interaction,
