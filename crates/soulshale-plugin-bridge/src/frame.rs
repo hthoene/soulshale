@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use soulshale_command_exec::{CommandFrame, LevelPorts, WorldPorts};
+use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;
+use soulshale_game::survival::{DamageSource, Effect};
 use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime};
 use soulshale_protocol::text::Component;
 use soulshale_server_state::WorldId;
@@ -127,6 +129,27 @@ pub type PluginTask = Box<dyn FnOnce(&mut dyn PluginPorts) + Send + 'static>;
 
 /// Work for the server thread between ticks (the global phase).
 pub type GlobalTask = Box<dyn FnOnce(&dyn PluginFrame) + Send + 'static>;
+
+/// What [`PluginFrame::hurt_apart`] leaves for the whole level.
+#[derive(Debug, Default)]
+pub struct HurtRest {
+    /// The drops, packets and the kill.
+    pub effects: Vec<Effect>,
+    /// The menu the player died with: shut for every reader since then, as on Paper, it closes
+    /// with its event once the level is whole.
+    pub menu: Option<DeadMenu>,
+}
+
+/// The open menu of a dead player ([`HurtRest::menu`]).
+#[derive(Debug)]
+pub struct DeadMenu {
+    /// The dead player.
+    pub player: u128,
+    /// Where it died.
+    pub pos: soulshale_base::Vec3,
+    /// The menu with the stack on its cursor.
+    pub menu: Box<soulshale_game::menu::ContainerMenu>,
+}
 
 /// The server as the plugin bridge sees it, implemented by the server: command execution's
 /// frame ([`CommandFrame`]) plus what only plugins need, grouped by purpose. It hands out no
@@ -287,6 +310,34 @@ pub trait PluginFrame: CommandFrame {
     /// A player's `die(generic)` at once without a hurt (a plugin's `setHealth(0)`); false
     /// when it was dead already.
     fn player_die(&self, level: &mut Level, dimension: &str, id: EntityId) -> bool;
+
+    /// Hurts a player of `entities`, which an event lends apart from `level`, or kills it as
+    /// [`Self::player_die`] without a `hurt`: whether it was hurt or died, and what
+    /// [`Self::deliver_apart`] has to do once the level is whole again.
+    fn hurt_apart(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        dimension: &str,
+        id: EntityId,
+        hurt: Option<(DamageSource, f32)>,
+    ) -> (bool, HurtRest);
+
+    /// Reads the saved data of the player `id` again over it (Paper's `Player.loadData`), also where
+    /// an event lends the entities apart from `level`. Logs why it cannot be read.
+    fn reload_player(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        id: EntityId,
+    ) -> std::io::Result<()>;
+
+    /// The drops, packets and the kill [`Self::hurt_apart`] left, after [`Self::give_menu_back`].
+    fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>);
+
+    /// Gives a dead player the menu back it died with, before the first write that waits applies
+    /// and the rest of the death closes it.
+    fn give_menu_back(&self, level: &mut Level, menu: DeadMenu);
 
     /// The time packet `uuid` gets in `world` (its own time or the world's).
     fn time_for(&self, uuid: u128, world: WorldId) -> SetTime;
@@ -538,10 +589,6 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     /// Sends `player` its world again (`respawn`: as after a respawn); false when it is not
     /// in this world.
     fn refresh_player(&mut self, player: u128, respawn: bool) -> bool;
-
-    /// Loads `player`'s saved data into the online player; false when it is not in this
-    /// world.
-    fn reload_player(&mut self, player: u128) -> std::io::Result<bool>;
 
     /// Saves `player`'s data now; false when it is not in this world.
     fn save_player_data(&mut self, player: u128) -> std::io::Result<bool>;

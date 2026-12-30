@@ -104,9 +104,17 @@ pub(crate) fn act_or_queue(raw: Ctx, entity: Uuid, spec: &ActionSpec) -> super::
 pub(crate) fn set_property(raw: Ctx, entity: Uuid, prop: u32, value: &Value) -> super::Result<()> {
     let subject = super::Subject::Entity(entity);
     let queue = |args: &write_behind::keep::CallArgs,
-                 _: &dyn super::World|
+                 world: &dyn super::World|
      -> super::Result<((), write_behind::Queued)> {
-        let seen = write_behind::overlay::seen_of_set(entity, prop, value);
+        let mut seen = write_behind::overlay::seen_of_set(entity, prop, value);
+        let zero = match value.tag {
+            soulshale_abi::value_tag::FLOAT => value.f == 0.0,
+            soulshale_abi::value_tag::INT => value.i == 0,
+            _ => false,
+        };
+        if prop == prop::HEALTH && zero {
+            seen.extend(write_behind::overlay::dropped(args, world, entity)?);
+        }
         let kept = write_behind::keep::Keep::keep(value, args)?;
         let write: write_behind::QueuedWrite = Box::new(move |world: &mut dyn super::World| {
             EntitiesWrite::set(world, entity, prop, &write_behind::keep::Keep::lend(&kept))

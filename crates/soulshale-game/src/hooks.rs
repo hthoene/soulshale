@@ -49,7 +49,24 @@ impl std::fmt::Debug for DamageWorld<'_> {
     }
 }
 
+impl<'a> From<HookWorld<'a>> for DamageWorld<'a> {
+    fn from(world: HookWorld<'a>) -> Self {
+        DamageWorld::Read(world)
+    }
+}
+
 impl DamageWorld<'_> {
+    /// Fires `event`, whose handlers read this world and may hurt and kill its players at once
+    /// ([`GameHooks::event_hurting`]). `worn`: the item an item damage event is about.
+    pub fn fire(
+        self,
+        hooks: &dyn GameHooks,
+        event: &mut Event,
+        worn: Option<&crate::item::ItemStack>,
+    ) {
+        hooks.event_hurting(self, event, worn);
+    }
+
     /// The live world for handlers that only read.
     pub fn read(&self) -> HookWorld<'_> {
         match self {

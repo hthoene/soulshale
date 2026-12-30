@@ -3,15 +3,138 @@
 
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
-use soulshale_game::hooks::{DamageWorld, LentWrites};
+use soulshale_game::hooks::{DamageWorld, HookWorld, LentWrites};
 use soulshale_game::level::Level;
+use soulshale_game::survival::DamageSource;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_plugin_host::api::{Error, Result};
+use soulshale_plugin_host::api::write_behind::WriteBehind;
+use soulshale_plugin_host::api::{Error, Owned, Result, World};
+use soulshale_server_state::WorldId;
 use soulshale_world::entity::EntityId;
 
-use super::{LevelView, ReadWorld, entity_ops, player_props};
+use super::{LevelView, PluginFrame, ReadWorld, entity_ops, player_props};
+
+impl crate::Hooks<'_> {
+    /// The view of an event whose handlers may hurt the players of `world` at once
+    /// ([`soulshale_game::hooks::GameHooks::event_hurting`]).
+    pub(super) fn hurting_view<'v>(&'v self, world: DamageWorld<'v>) -> LevelView<'v> {
+        match world {
+            DamageWorld::Read(world) => self.view(world),
+            world => {
+                let mut view = self.view(HookWorld::default());
+                view.damage = Some(world);
+                view.hurts_only = true;
+                view
+            }
+        }
+    }
+}
 
 impl LevelView<'_> {
+    /// Whether the event reaches the player `uuid`: it acts, or its entity is here.
+    pub(super) fn has_player(&mut self, uuid: u128) -> bool {
+        self.lent_play(uuid).is_some()
+            || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
+            || self.player_apart(uuid).is_ok()
+            || matches!(&self.damage, Some(DamageWorld::Level(level))
+                if level.entities.player_by_uuid(uuid).is_some())
+    }
+
+    /// Hurts the player `uuid` at once in an event that lends the entities apart from their level,
+    /// by what `hurt` makes, or kills it (`None`): what the plugin reads and writes after the call
+    /// is the inventory after the death, as on Paper. The drops and packets reach the level at its
+    /// next apply point, in the order of the plugin's writes. `WRONG_OWNER`, with nothing done,
+    /// where the event does not lend the player's data, or while a write waits that changes its
+    /// inventory: the hurt waits behind it then, and what the player carries is out of reach
+    /// ([`soulshale_plugin_host::api::write_behind::Aspect::Carried`]). One to its cursor or its
+    /// open menu applies before the menu closes. A plugin that answers damage with damage ends at
+    /// [`soulshale_abi::limits::MAX_CALL_DEPTH`].
+    pub(super) fn hurt_apart(
+        &mut self,
+        uuid: u128,
+        hurt: impl FnOnce(&Entities, &dyn PluginFrame) -> Result<Option<(DamageSource, f32)>>,
+    ) -> Result<bool> {
+        let handle = Owned::handle(self);
+        let behind = self.behind.filter(|_| self.command.is_none());
+        let behind = behind.ok_or_else(Error::wrong_owner)?;
+        let weak = self.stacks.frame.get().ok_or_else(Error::wrong_owner)?;
+        let frame = weak.upgrade().ok_or_else(Error::wrong_owner)?;
+        if behind.moves_inventory(uuid) {
+            return Err(Error::wrong_owner());
+        }
+        let world = u16::try_from(self.id).map_err(|_| Error::wrong_owner())?;
+        let (level, entities, id) = self.player_apart(uuid)?;
+        let hurt = hurt(entities, &*frame)?;
+        let dimensions = &frame.parts().world.dimensions;
+        let dimension = dimensions.name_or_overworld(WorldId(world)).to_owned();
+        let (done, mut rest) = frame.hurt_apart(level, entities, &dimension, id, hurt);
+        let player = Uuid::from_u128(uuid);
+        let mut menu = rest.menu.take();
+        let shut = menu.is_some().then_some(player);
+        if shut.is_some() {
+            let weak = weak.clone();
+            let put_back = move |world: &mut dyn World| {
+                let level = level_with_data_of(world, uuid)?;
+                if let (Some(frame), Some(menu)) = (weak.upgrade(), menu.take()) {
+                    frame.give_menu_back(level, menu);
+                }
+                Ok(())
+            };
+            behind.push_first(player, Box::new(put_back));
+        }
+        if shut.is_some() || !rest.effects.is_empty() {
+            let weak = weak.clone();
+            behind.push_own(
+                handle,
+                shut,
+                Box::new(move |world| {
+                    let level = level_with_data_of(world, uuid)?;
+                    if let Some(frame) = weak.upgrade() {
+                        let effects = std::mem::take(&mut rest.effects);
+                        frame.deliver_apart(level, &dimension, effects);
+                    }
+                    Ok(())
+                }),
+            );
+        }
+        Ok(done)
+    }
+
+    /// The player `uuid` with its data among the entities the event lends apart from their level.
+    pub(super) fn player_apart(&mut self, uuid: u128) -> Result<(&Level, &mut Entities, EntityId)> {
+        let (level, entities) = match (&mut self.damage, &mut self.lent_entities) {
+            (Some(DamageWorld::Split(level, entities)), _) => (*level, &mut **entities),
+            (None, Some(entities)) if self.peers.is_none() => (self.world.level, &mut **entities),
+            _ => return Err(Error::wrong_owner()),
+        };
+        let level = level.ok_or_else(Error::wrong_owner)?;
+        let id = entities.player_by_uuid(uuid);
+        let id = id.filter(|&id| entities.player(id).is_some());
+        Ok((level, entities, id.ok_or_else(Error::wrong_owner)?))
+    }
+
+    /// `Player.loadData` inside the event, so what the plugin does next finds the loaded player
+    /// (a hit its armour, a death its items), as on Paper. `WRONG_OWNER`, with nothing done, while
+    /// a write to the player waits or where the event does not let go of it.
+    pub(super) fn load_player(&mut self, player: Uuid) -> Result<()> {
+        let uuid = player.to_u128();
+        if self.behind.is_none_or(|b| b.waits_for(uuid)) || self.command.is_some() {
+            return Err(Error::wrong_owner());
+        }
+        match self.standing(|w| w.load_data(player)) {
+            Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
+            done => return done,
+        }
+        // The slot of an item that takes damage changes with its event.
+        if self.behind.is_some_and(WriteBehind::wears) {
+            return Err(Error::wrong_owner());
+        }
+        let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
+        let frame = frame.ok_or_else(Error::wrong_owner)?;
+        let (level, entities, id) = self.player_apart(uuid)?;
+        super::players::loaded(frame.reload_player(level, entities, id))
+    }
+
     /// The item entity `entity` a block drop event announces: nothing else holds it before it
     /// joins the world, so its handlers change all of it at once. Not in a spawn event, which
     /// has the entity's plugin data out.
@@ -35,6 +158,9 @@ impl LevelView<'_> {
         if let Some((entities, id)) = self.waiting_item(entity) {
             entities.despawn_unspawned(id);
             return Some(Ok(()));
+        }
+        if self.hurts_only {
+            return None;
         }
         let Some(DamageWorld::Split(level, entities)) = &mut self.damage else {
             return None;
@@ -98,10 +224,11 @@ impl LevelView<'_> {
         entity_ops::set_tags(entities, id, tags).map_err(Error::code)
     }
 
+    /// The whole level the event lends for writes.
     pub(super) fn event_level(&mut self) -> Result<&mut soulshale_game::level::Level> {
         let level = match (&mut self.peers, &mut self.damage) {
             (Some(level), _) => Some(&mut **level),
-            (None, Some(DamageWorld::Level(level))) => Some(&mut **level),
+            (None, Some(DamageWorld::Level(level))) if !self.hurts_only => Some(&mut **level),
             _ => match (&mut self.play, &mut self.lent) {
                 (Some(play), _) => play.level_mut(),
                 (None, Some((_, lent))) => lent.play_mut().and_then(|play| play.level_mut()),
@@ -129,6 +256,7 @@ impl LevelView<'_> {
     /// Whether the event lends its entities next to the level, not the whole level.
     fn lends_entities(&self) -> bool {
         self.peers.is_none()
+            && !self.hurts_only
             && (self.lent_entities.is_some() || matches!(self.damage, Some(DamageWorld::Split(..))))
     }
 
@@ -155,4 +283,18 @@ impl LevelView<'_> {
         let level = self.event_level()?;
         Ok(level.with_lent_entities(|level, entities| f(Some(level), entities)))
     }
+}
+
+/// The level of `world`; `WRONG_OWNER` where only a part of it is lent, or while the data of
+/// `player` is out of it (its packets are handled).
+fn level_with_data_of(world: &mut dyn World, player: u128) -> Result<&mut Level> {
+    let level = world
+        .level_mut()
+        .and_then(|l| l.downcast_mut::<Level>())
+        .ok_or_else(Error::wrong_owner)?;
+    let id = level.entities.player_by_uuid(player);
+    if id.is_some_and(|id| level.entities.player(id).is_none()) {
+        return Err(Error::wrong_owner());
+    }
+    Ok(level)
 }

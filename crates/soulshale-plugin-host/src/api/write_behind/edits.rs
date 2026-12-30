@@ -256,6 +256,11 @@ fn set_value(data: &mut Compound, aspect: &Aspect, seen: &Seen) {
             set_property(data, *p, &super::keep::Keep::lend(kept));
         }
         (Aspect::Slot(slot), Seen::Stack(stack)) => set_equipment(data, slot, stack),
+        (Aspect::Carried(_), _) => {
+            for items in ["Inventory", "equipment", "SelectedItem"] {
+                data.remove(items);
+            }
+        }
         (Aspect::Velocity(_), Seen::Vec3(v)) => data.insert("Motion", doubles(*v)),
         (Aspect::Location(_), Seen::Location(l)) => {
             data.insert("Pos", doubles(l.pos));

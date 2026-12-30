@@ -517,6 +517,34 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
         self.event(world, event);
     }
 
+    /// Fires an event in the middle of a player's step: its handlers read `world`, and what they
+    /// hurt or kill of its players is hurt or dies inside the call where its entities are lent
+    /// ([`DamageWorld::Split`]). All their other writes wait, as in [`Self::event`]. `worn`: the
+    /// item of an item damage event ([`Self::item_damage`]).
+    fn event_hurting(
+        &self,
+        world: DamageWorld<'_, C>,
+        event: &mut Event,
+        worn: Option<&crate::item::ItemStack>,
+    ) {
+        let world = match &world {
+            DamageWorld::Level(level) => HookWorld {
+                level: Some(&**level),
+                ..HookWorld::default()
+            },
+            DamageWorld::Split(level, entities) => HookWorld {
+                level: *level,
+                entities: Some(&**entities),
+                ..HookWorld::default()
+            },
+            DamageWorld::Read(world) => *world,
+        };
+        match worn {
+            Some(stack) => self.item_damage(world, event, stack),
+            None => self.event(world, event),
+        }
+    }
+
     /// Fires an event with exclusive access to the world's live entities.
     fn event_entities(
         &self,

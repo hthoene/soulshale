@@ -183,7 +183,7 @@ fn hurt_without_breaking(ents: &mut Entities, env: &mut Env<'_>, player: EntityI
 
 /// How much `stack` of `player` wears by one use (Unbreaking and plugins may change it).
 pub(crate) fn wear_of(
-    ents: &Entities,
+    ents: &mut Entities,
     env: &mut Env<'_>,
     player: EntityId,
     stack: &ItemStack,
@@ -191,16 +191,7 @@ pub(crate) fn wear_of(
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-    crate::durability::change_by(
-        env.data,
-        stack,
-        1,
-        creative,
-        &crate::loot::EffectLevel::item(env.level),
-        env.random,
-        owner,
-    )
+    crate::survival::player::change_of_player(ents, env, player, stack, 1, creative)
 }
 
 /// `stack` wears by `points`, never by the last one.

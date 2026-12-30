@@ -87,6 +87,8 @@ struct Write {
     used: Vec<used::Used>,
     /// Further stamps of slots it changes that are no game change ([`worn`]).
     worn: Vec<(Aspect, u64)>,
+    /// The server's own ([`WriteBehind::push_own`]): never dropped.
+    own: bool,
     apply: QueuedWrite,
 }
 
@@ -103,7 +105,7 @@ impl Write {
 
     /// Whose slots it changes; `None` when it changes none.
     fn slots_of(&self) -> Option<SlotsOf> {
-        let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(_));
+        let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(_) | Aspect::Carried(_));
         SlotsOf::of(&self.subject).filter(|_| self.guard.iter().any(slot))
     }
 }
@@ -115,6 +117,9 @@ struct PluginWrites {
     overlay: overlay::Overlay,
     /// Entities a queued spawn adds: writes to them wait for the spawn.
     drafts: rustc_hash::FxHashSet<u128>,
+    /// What has to be put back into the world before the first of the writes applies, with the
+    /// player it is of ([`WriteBehind::push_first`]).
+    first: Vec<(u128, QueuedWrite)>,
     /// What holds the slots the writes that wait change ([`WriteBehind::slots_wait`]).
     slots: rustc_hash::FxHashSet<SlotsOf>,
     /// The callbacks whose take came too late, while writes wait.
@@ -217,11 +222,35 @@ impl WriteBehind {
         let Subject::Entity(player) = subject else {
             return false;
         };
+        self.item_movers().contains(&player.to_u128())
+    }
+
+    /// The entities whose carried items a write that waits moves ([`Self::moves_items`]).
+    pub fn item_movers(&self) -> Vec<u128> {
+        if !self.is_pending() {
+            return Vec::new();
+        }
+        let moves = |w: &Write| match w.subject {
+            Subject::Entity(e)
+                if call_name(w.call) == "players::load_data"
+                    || call_name(w.call).starts_with("inventories::") =>
+            {
+                Some(e.to_u128())
+            }
+            _ => None,
+        };
+        self.lock().writes.iter().filter_map(moves).collect()
+    }
+
+    /// Whether a write waits that changes the inventory of `player` (its cursor, its crafting grid,
+    /// its ender chest and the slots of its open menu are none of it): made after the player's
+    /// death, it would find the inventory dropped.
+    pub fn moves_inventory(&self, player: u128) -> bool {
         self.is_pending()
             && self.lock().writes.iter().any(|w| {
-                matches!(w.subject, Subject::Entity(e) if e.to_u128() == player.to_u128())
-                    && (call_name(w.call) == "players::load_data"
-                        || call_name(w.call).starts_with("inventories::"))
+                w.guard.iter().any(|(a, _)| a.in_inventory_of(player))
+                    || matches!(w.subject, Subject::Entity(e) if e.to_u128() == player)
+                        && call_name(w.call) == "players::load_data"
             })
     }
 
@@ -282,6 +311,57 @@ impl WriteBehind {
         self.push_guarded("", subject, take, (Vec::new(), Vec::new()), seen, apply);
     }
 
+    /// Queues what the server itself has to do in `world` after a call it made at once: no
+    /// plugin's failed write drops it, nor do writes that keep answering each other.
+    /// With `shut`, the open menu of that player is gone for every reader until then: its cursor
+    /// reads empty, whatever writes that wait put there.
+    pub fn push_own(&self, world: WorldHandle, shut: Option<Uuid>, apply: QueuedWrite) {
+        let server = || {
+            let (inner, _) = crate::Inner::resolve(crate::context::calling_plugin()?)?;
+            inner.server().cloned()
+        };
+        let seen = shut.and_then(|player| {
+            let empty = CallArgs::new(server()?)
+                .stack(abi::item_stack::EMPTY)
+                .ok()?;
+            let cursor = Aspect::named(player.to_u128(), CURSOR);
+            Some((cursor, Seen::Stack(empty)))
+        });
+        let write = Write {
+            seq: 0,
+            subject: Subject::World(world),
+            caller: None,
+            sandboxed: false,
+            call: "",
+            take: None,
+            guard: Vec::new(),
+            used: Vec::new(),
+            worn: Vec::new(),
+            own: true,
+            apply,
+        };
+        self.add(write, seen.into_iter().collect());
+    }
+
+    /// Has `put_back` run before the first write that waits applies: what the server took of
+    /// `player` out of the world, which those writes were made for. Until `put_back` succeeds the
+    /// writes to that player's slots, and all after them, wait. A write of the server's own has to
+    /// wait too ([`Self::push_own`]).
+    pub fn push_first(&self, player: Uuid, put_back: QueuedWrite) {
+        self.lock().first.push((player.to_u128(), put_back));
+    }
+
+    /// Runs what [`Self::push_first`] left; the players for whom `world` cannot do it yet.
+    fn put_back(&self, world: &mut dyn World) -> Vec<u128> {
+        let mut first = std::mem::take(&mut self.lock().first);
+        first.retain_mut(|(_, put_back)| put_back(world).is_err());
+        let out = first.iter().map(|(player, _)| *player).collect();
+        let mut queue = self.lock();
+        first.append(&mut queue.first);
+        queue.first = first;
+        out
+    }
+
     fn push_guarded(
         &self,
         call: &'static str,
@@ -305,6 +385,7 @@ impl WriteBehind {
                 guard,
                 used,
                 worn: Vec::new(),
+                own: false,
                 apply,
             },
             seen,
@@ -341,16 +422,31 @@ impl WriteBehind {
         {
             (take, seen) = (None, Vec::new());
         }
+        // One death drops what is there; a second one while it waits changes nothing.
+        seen.retain(|(aspect, _)| !matches!(aspect, Aspect::Carried(_)) || !self.changed(aspect));
+        let dies = |(aspect, _): &(Aspect, Seen)| matches!(aspect, Aspect::Carried(_));
+        let dies = seen.iter().any(dies);
         let mut unchanged = !seen.is_empty();
         let mut guard = Vec::with_capacity(seen.len());
         for (aspect, value) in &seen {
+            // Whatever the game does to the player meanwhile, it dies.
+            if dies {
+                unchanged = false;
+                if matches!(aspect, Aspect::Carried(_)) {
+                    guard.push((aspect.clone(), None));
+                }
+                continue;
+            }
             let target = overlay::seen_stamp(world, value);
             // An aspect a queued write changed has that write's value, and no stamp of the
             // world's: that write's guard covers it.
             let (now, base) = if let Some(queued) =
                 self.seen(aspect, |queued| overlay::seen_stamp(world, queued))
             {
-                (queued, None)
+                // Should the player live on, or keep its items, the slot is not empty then: the
+                // write is refused, not made over what it holds.
+                let dropped = self.overlay(|overlay| overlay.drops(aspect));
+                (queued, queued.filter(|_| dropped))
             } else {
                 let now = overlay::aspect_stamp(world, aspect);
                 (now, now)
@@ -495,8 +591,9 @@ impl WriteBehind {
             if !self.is_pending() {
                 return;
             }
+            let out = self.put_back(world);
             // Reads during the writes (in the events they fire) read the world they change.
-            let (writes, mut too_late) = {
+            let (mut writes, mut too_late) = {
                 let mut queue = self.lock();
                 self.pending.store(false, Ordering::Relaxed);
                 (
@@ -504,7 +601,20 @@ impl WriteBehind {
                     std::mem::take(&mut queue.too_late),
                 )
             };
-            let rest = self.apply_writes(writes, &mut too_late, world, whole, held, player);
+            let waits = |w: &Write| {
+                let slots = w.slots_of();
+                w.own || out.iter().any(|&o| slots == Some(SlotsOf::Entity(o)))
+            };
+            let first = writes.iter().position(waits).filter(|_| !out.is_empty());
+            let later = first.map(|i| writes.split_off(i));
+            // What the writes applied so far changed: their own changes are no game change.
+            let mut written = rustc_hash::FxHashSet::default();
+            let by = (whole, held, player);
+            let mut rest = self.apply_writes(writes, &mut too_late, world, by, &mut written);
+            if let Some(later) = later {
+                let later = restamped(later, &*world, &written);
+                rest.get_or_insert_default().extend(later);
+            }
             let stop = rest.is_some();
             let mut queue = self.lock();
             queue.too_late = too_late;
@@ -529,9 +639,15 @@ impl WriteBehind {
             }
         }
         let mut queue = self.lock();
-        let dropped = std::mem::take(&mut queue.writes).len();
+        let writes = std::mem::take(&mut queue.writes);
+        let all = writes.len();
+        let own: Vec<Write> = writes.into_iter().filter(|w| w.own).collect();
+        let dropped = all - own.len();
         queue.settled();
-        self.pending.store(false, Ordering::Relaxed);
+        // What the server itself still has to do (a death's drops) comes at the next apply point.
+        self.pending.store(!own.is_empty(), Ordering::Relaxed);
+        self.due.fetch_or(!own.is_empty(), Ordering::Relaxed);
+        queue.writes = own;
         log::error!(
             "Plugins kept answering their own writes in events; {dropped} writes were dropped"
         );
@@ -544,14 +660,11 @@ impl WriteBehind {
         mut writes: Vec<Write>,
         too_late: &mut TooLate,
         world: &mut dyn World,
-        whole: bool,
-        held: Option<u128>,
-        player: Option<u128>,
+        (whole, held, player): (bool, Option<u128>, Option<u128>),
+        written: &mut rustc_hash::FxHashSet<Aspect>,
     ) -> Option<Vec<Write>> {
         let player = player.map(SlotsOf::Entity);
         let mut waiting: Vec<Write> = Vec::new();
-        // What the writes applied so far changed: their own changes are no game change.
-        let mut written = rustc_hash::FxHashSet::default();
         for taken in writes.iter_mut().filter_map(|w| w.take.as_mut()) {
             taken.settle(&*world, true);
         }
@@ -571,7 +684,7 @@ impl WriteBehind {
                 continue;
             }
             if matches!(write.subject, Subject::Entity(e) if Some(e.to_u128()) == held) {
-                return Some(kept(waiting, write, writes, &*world, &written));
+                return Some(kept(waiting, write, writes, &*world, written));
             }
             if let Some(taken) = write
                 .take
@@ -580,7 +693,7 @@ impl WriteBehind {
                 too_late.add(&*world, write.plugin(), write.callback(), taken);
                 continue;
             }
-            if let Some(aspect) = game_changed(&write, &*world, &written, &too_late.lost) {
+            if let Some(aspect) = game_changed(&write, &*world, written, &too_late.lost) {
                 if write.moves_slots() {
                     too_late.refuse(&write, Some(aspect));
                     continue;
@@ -618,10 +731,10 @@ impl WriteBehind {
                     written.extend(write.guard.iter().map(|(a, _)| a.clone()));
                 }
                 Ok(()) => {}
-                Err(e) if e.code == abi::status::WRONG_OWNER && !whole => {
+                Err(e) if e.code == abi::status::WRONG_OWNER && (!whole || write.own) => {
                     // Only a world with its ports makes it: it and every later write wait.
                     if player.is_none() || write.slots_of() == player {
-                        return Some(kept(waiting, write, writes, &*world, &written));
+                        return Some(kept(waiting, write, writes, &*world, written));
                     }
                     waiting.push(write);
                 }
@@ -653,7 +766,7 @@ impl WriteBehind {
                 ),
             }
         }
-        (!waiting.is_empty()).then(|| restamped(waiting, &*world, &written))
+        (!waiting.is_empty()).then(|| restamped(waiting, &*world, written))
     }
 
     /// Moves `write`, whose entity left for world `index` or was never here (a player whose menu

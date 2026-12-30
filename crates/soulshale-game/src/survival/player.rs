@@ -78,7 +78,9 @@ pub use lend::{
     LendSpares, PlayerLend, event_world, forget_last_hurt_by_mob, lend_player, regain, with_player,
 };
 use lend::{apply_item_damage, exhaust_now, fire_stats, lend_world};
-pub(crate) use lend::{event_world_if, item_damage, lend_world as lend_event_world};
+pub(crate) use lend::{
+    change_of_player, event_world_if, item_damage, lend_world as lend_event_world,
+};
 mod body;
 use body::exhaustion_events;
 use body::hurt_armor;
@@ -576,13 +578,17 @@ impl Survival {
     /// Reads the survival fields of a player data file over this live state (`Entity.load` of
     /// an online player, Paper's `Player.loadData`): what [`Survival::load`] reads replaces
     /// the live value, the rest (cooldowns, the item in use, what clients were last sent, ...)
-    /// stays. The equipment's attribute modifiers count as not applied, as after a join.
+    /// stays.
     pub fn reload(&mut self, data: &Compound, limits: &AttributeLimits) {
         let l = Survival::load(data, limits);
         self.food = l.food;
-        self.effects = l.effects;
+        let old = std::mem::replace(&mut self.effects, l.effects);
+        // A tick that goes over them notices.
+        self.effects.mods = old.mods;
+        self.effects.mods.bump();
         self.attributes = l.attributes;
-        self.equipment_modifiers = l.equipment_modifiers;
+        // `AttributeMap.apply` leaves the equipment's modifiers: the armour protects until the next
+        // `detectEquipmentUpdates` compares it.
         self.equipment_dirty = true;
         self.health = l.health;
         self.absorption = l.absorption;

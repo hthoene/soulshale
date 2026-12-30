@@ -8,7 +8,6 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use soulshale_data::names;
 use std::sync::{Arc, Weak};
 
 use soulshale_base::BlockPos;
@@ -31,8 +30,8 @@ use soulshale_server_state::{WorldId, access, dimensions, player_list};
 
 pub use bounds::valid_position;
 pub use frame::{
-    GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
-    PluginPorts, PluginTask, RestartPlan,
+    DeadMenu, GlobalTask, HurtRest, MobPorts, PackProblems, PackSelection, PluginFrame,
+    PluginLevel, PluginParts, PluginPorts, PluginTask, RestartPlan,
 };
 
 mod advancements;
@@ -174,6 +173,7 @@ mod worlds;
 #[cfg(test)]
 mod write_behind_tests;
 
+pub use advancements::grant_gate;
 pub use backups::{BackupPorts, ChunkPart, StoredBackup};
 pub use bedrock_forms::BedrockForms;
 pub use chunk_requests::{between_ticks, tick_chunk_runtime};
@@ -288,31 +288,6 @@ pub struct NetHooks {
     pub tap: Arc<soulshale_protocol::tap::PacketTap>,
     /// The plugins' HTTP handlers of the game port.
     pub http: Arc<soulshale_net::http::HttpPlugins>,
-}
-
-/// Paper's `PlayerAdvancementCriterionGrantEvent` for a player's advancements: asks the
-/// plugins (`PLAYER_ADVANCEMENT_CRITERION`) before a criterion is granted, when one listens.
-pub fn grant_gate(plugin: &PluginParts, player: u128) -> soulshale_game::advancements::GrantGate {
-    let host = plugin.plugins.clone();
-    soulshale_game::advancements::GrantGate(Arc::new(move |events, advancement, criterion| {
-        let kind = soulshale_abi::events::event::PLAYER_ADVANCEMENT_CRITERION;
-        if !host.wants(kind) {
-            return true;
-        }
-        if let Some(events) = events {
-            return events.criterion_grant(player, advancement, criterion);
-        }
-        let mut event = soulshale_plugin_host::GameEvent {
-            kind,
-            entity: player,
-            entity_type: names::entity_type::PLAYER,
-            key: advancement,
-            text: criterion,
-            ..soulshale_plugin_host::GameEvent::default()
-        };
-        host.game_event(None, &mut event);
-        !event.cancelled
-    }))
 }
 
 // --- Fields of records a plugin passes ---------------------------------------------------------
@@ -614,6 +589,10 @@ pub struct LevelView<'a> {
     stacks: &'a Stacks,
     /// The live entities lent separately or with the whole level.
     damage: Option<soulshale_game::hooks::DamageWorld<'a>>,
+    /// The entities of `damage` are lent only for hurting, killing and loading players at once and
+    /// for their slots, health and damage pause ([`GameHooks::event_hurting`]): the site holds the player in the middle of its step,
+    /// all other writes wait.
+    hurts_only: bool,
     peers: Option<&'a mut Level>,
     /// The entity's plugin data lent exclusively for its spawn or quit event.
     entity_data: Option<(u128, &'a mut soulshale_nbt::Compound)>,
@@ -664,6 +643,7 @@ impl<'a> LevelView<'a> {
             generation,
             stacks,
             damage: None,
+            hurts_only: false,
             peers: None,
             entity_data: None,
             lent_entities: None,
@@ -930,6 +910,12 @@ impl Hooks<'_> {
         self.event_in(None, event);
     }
 
+    /// Whether a plugin listens to `event`.
+    fn hears(&self, event: &soulshale_game::hooks::Event) -> bool {
+        let kind = game_codes::abi_kind(event.kind);
+        self.host.wants_game_event(kind, event.entity, event.flags)
+    }
+
     /// Fires an event of the generic kinds; `world` is the event's world when the
     /// caller owns it whole (handlers may then touch it).
     pub fn event_in(
@@ -1025,12 +1011,9 @@ impl GameHooks for Hooks<'_> {
     }
 
     fn event(&self, world: HookWorld<'_>, event: &mut soulshale_game::hooks::Event) {
-        let kind = game_codes::abi_kind(event.kind);
-        if !self.host.wants_game_event(kind, event.entity, event.flags) {
-            return;
+        if self.hears(event) {
+            self.event_in(Some(&mut self.view(world)), event);
         }
-        let mut view = self.view(world);
-        self.event_in(Some(&mut view), event);
     }
 
     fn item_damage(
@@ -1039,7 +1022,25 @@ impl GameHooks for Hooks<'_> {
         event: &mut soulshale_game::hooks::Event,
         stack: &soulshale_game::item::ItemStack,
     ) {
-        owners::wear(self, world, event, stack);
+        if self.hears(event) {
+            owners::wear(self, self.view(world), event, stack);
+        }
+    }
+
+    fn event_hurting(
+        &self,
+        world: soulshale_game::hooks::DamageWorld<'_>,
+        event: &mut soulshale_game::hooks::Event,
+        worn: Option<&soulshale_game::item::ItemStack>,
+    ) {
+        if !self.hears(event) {
+            return;
+        }
+        let mut view = self.hurting_view(world);
+        match worn {
+            Some(stack) => owners::wear(self, view, event, stack),
+            None => self.event_in(Some(&mut view), event),
+        }
     }
 
     fn advancement_done(

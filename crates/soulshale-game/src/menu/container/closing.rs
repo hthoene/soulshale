@@ -97,6 +97,24 @@ pub(crate) fn close_opened(
     }
 }
 
+/// Closes `menu`, whose player is in no reach of `level` any more: its viewer counts and what it
+/// held, which is returned to drop. No event: nobody has it open.
+pub fn close_orphan(level: &mut Level, menu: ContainerMenu) -> Vec<Drop> {
+    let mut drops = Vec::new();
+    let who = Opener {
+        spectator: false,
+        infinite: false,
+        disconnected: true,
+        dead: true,
+        drops_all: true,
+        enchantment_seed: 0,
+        luck: 0.0,
+    };
+    let mut inv = PlayerInventory::default();
+    close_quietly(&mut inv, level, menu, who, &mut drops, None);
+    drops
+}
+
 /// The rest of [`close_as`] after its event, for `menu` out of `inv`.
 fn close_quietly(
     inv: &mut PlayerInventory,

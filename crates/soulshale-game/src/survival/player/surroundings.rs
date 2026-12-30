@@ -184,7 +184,7 @@ pub(super) fn enter_portals(
             each(portals.gateway, PortalKind::Gateway),
         ];
         event_world(env, entity, player, |hooks, world| {
-            Game::entered(hooks, world, uuid, at, &mut portals, &each);
+            Game::entered(hooks, world.read(), uuid, at, &mut portals, &each);
         });
     }
     let portal = &mut player.survival.portal;
@@ -600,7 +600,7 @@ pub(super) fn apply_block_effects(
         let uuid = entity.as_ref().uuid();
         event_world(env, entity, player, |hooks, world| {
             let player_type = names::entity_type::PLAYER;
-            let veto = crate::gameplay_actions::inside_veto(hooks, world, uuid, player_type);
+            let veto = crate::gameplay_actions::inside_veto(hooks, world.read(), uuid, player_type);
             blocks::inside_walk(access, facts, way, &path, ahead, veto, each)
         })
     } else {

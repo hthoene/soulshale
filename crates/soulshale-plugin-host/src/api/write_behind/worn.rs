@@ -36,6 +36,11 @@ impl WriteBehind {
         self.lock().wearing.replace(wearing)
     }
 
+    /// Whether the damage event of an item runs.
+    pub fn wears(&self) -> bool {
+        self.lock().wearing.is_some()
+    }
+
     /// The damage event ended: the slot of its item will hold a stack of one of the stamps `after`
     /// in `world` (`None`: it stays as it is), which the waiting writes to the slot replace.
     /// `outer` is what [`WriteBehind::begin_wear`] answered.

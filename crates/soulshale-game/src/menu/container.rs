@@ -34,7 +34,7 @@ pub mod data;
 mod detached;
 pub(crate) use closing::close_opened;
 use closing::give_back;
-pub use closing::{close, close_as};
+pub use closing::{close, close_as, close_orphan};
 mod leave;
 pub(crate) use leave::drop_inventory_menu;
 pub use leave::{close_dead, close_leaving, close_on_leave};

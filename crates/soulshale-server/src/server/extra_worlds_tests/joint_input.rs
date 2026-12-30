@@ -177,7 +177,7 @@ fn accept(server: &mut Server, world: WorldId, uuid: u128, inbound: &InboundSend
 
 /// A connection nobody reads, which a kick closes.
 #[derive(Default)]
-struct Client(AtomicBool);
+pub(super) struct Client(AtomicBool);
 
 impl soulshale_game::player::PacketSink for Client {
     fn send_body(&self, _: Vec<u8>) -> bool {

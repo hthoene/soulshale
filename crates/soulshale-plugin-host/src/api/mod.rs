@@ -505,6 +505,12 @@ pub trait Owned {
     fn lends_player(&self, _player: Uuid) -> bool {
         false
     }
+    /// Whether it is certain that the player `player`, alive now, drops what it carries once a
+    /// `setHealth(0)` that waits in this world's queue reaches it: no event can spare it or leave
+    /// it its items.
+    fn drops_items(&self, _player: Uuid) -> bool {
+        false
+    }
     /// `value` in the range of `attribute` (`Attribute.sanitizeValue`), for the value queued
     /// writes will give it.
     fn attribute_value(&self, _attribute: abi::Key, value: f64) -> f64 {

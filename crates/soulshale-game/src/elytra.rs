@@ -195,7 +195,8 @@ pub(crate) fn hurt_slot(
     if change == 0 {
         return;
     }
-    let Some(s) = player.inventory.get_mut(index) else {
+    let stack = player.inventory.get_mut(index);
+    let Some(s) = stack.filter(|s| !s.is_empty()) else {
         return;
     };
     let d = item::damage(s).saturating_add(change);
@@ -209,8 +210,8 @@ pub(crate) fn hurt_slot(
     if broke && let Some(before) = before {
         let uuid = entity.as_ref().uuid();
         crate::survival::player::event_world(env, entity, player, |hooks, world| {
-            let owner = crate::gameplay_events::ItemOwner::player(hooks, world, uuid);
-            crate::gameplay_events::item_break(owner, &before);
+            let owner = (uuid, names::entity_type::PLAYER);
+            crate::gameplay_events::broke(hooks, world, owner, &before);
         });
     }
     if broke {
