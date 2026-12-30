@@ -127,25 +127,29 @@ jobs:
   # which the baseline binary starts on CPUs that have it (crates/soulshale/src/cpu.rs); plus
   # soulshale-gnu (glibc 2.28), which loads plugins (crates/soulshale/src/runtime.rs). Every binary
   # of a platform embeds the third-party licences of all of that platform's targets (`licences`).
+  # Entries with `profile` first record a run profile of their own server on the runner and are
+  # optimised with it (scripts/release/run-profile.py; docs/development.md, "Run profile"). Not
+  # the 32-bit ones and the x86_64 macOS one (built on aarch64), the proxy and the library.
   # i686 uses one glibc binary on Linux and one MSVC executable on Windows, both without plugin bundles.
   build:
     name: Build ${{ matrix.os }}-${{ matrix.arch }} ${{ matrix.file }}
     needs: [meta, vanilla-data]
     runs-on: ${{ matrix.runner }}
-    # A healthy cold build takes up to about 20 minutes; a stuck runner fails instead of
-    # running into the 6-hour default (the failed job can then be re-run alone).
-    timeout-minutes: 45
+    # A healthy cold build takes up to about 25 minutes, with a run profile about twice that; a
+    # stuck runner fails instead of running into the 6-hour default (the failed job can then be
+    # re-run alone).
+    timeout-minutes: ${{ matrix.profile && 100 || 45 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: linux, arch: i686, file: soulshale, runner: ubuntu-latest, target: i686-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: i686-unknown-linux-gnu }
           - { os: windows, arch: i686, file: soulshale.exe, runner: windows-latest, target: i686-pc-windows-msvc, smoke: true, licences: i686-pc-windows-msvc }
-          - { os: linux, arch: x86_64, file: soulshale, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
-          - { os: linux, arch: x86_64, file: soulshale-x86-64-v3, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, rustflags: -C target-cpu=x86-64-v3, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
-          - { os: linux, arch: x86_64, file: soulshale-gnu, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
-          - { os: linux, arch: aarch64, file: soulshale, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, zig: true, smoke: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
-          - { os: linux, arch: aarch64, file: soulshale-gnu, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
+          - { os: linux, arch: x86_64, file: soulshale, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, profile: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
+          - { os: linux, arch: x86_64, file: soulshale-x86-64-v3, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, rustflags: -C target-cpu=x86-64-v3, profile: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
+          - { os: linux, arch: x86_64, file: soulshale-gnu, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, profile: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
+          - { os: linux, arch: aarch64, file: soulshale, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, zig: true, smoke: true, profile: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
+          - { os: linux, arch: aarch64, file: soulshale-gnu, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, profile: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
           # The static proxy binaries, only for the proxy image (artifacts proxy-linux-<arch>).
           - { os: linux, arch: x86_64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, licences: x86_64-unknown-linux-musl }
           - { os: linux, arch: aarch64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, zig: true, smoke: true, licences: aarch64-unknown-linux-musl }
@@ -154,8 +158,8 @@ jobs:
           - { os: windows, arch: x86_64, file: soulshale.dll, package: soulshale-embed, runner: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, licences: x86_64-pc-windows-msvc }
           - { os: macos, arch: aarch64, file: libsoulshale.dylib, package: soulshale-embed, runner: macos-latest, target: aarch64-apple-darwin, smoke: true, licences: aarch64-apple-darwin x86_64-apple-darwin }
           - { os: macos, arch: x86_64, file: libsoulshale.dylib, package: soulshale-embed, runner: macos-latest, target: x86_64-apple-darwin, licences: aarch64-apple-darwin x86_64-apple-darwin }
-          - { os: windows, arch: x86_64, file: soulshale.exe, runner: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, licences: x86_64-pc-windows-msvc }
-          - { os: macos, arch: aarch64, file: soulshale, runner: macos-latest, target: aarch64-apple-darwin, smoke: true, licences: aarch64-apple-darwin }
+          - { os: windows, arch: x86_64, file: soulshale.exe, runner: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, profile: true, licences: x86_64-pc-windows-msvc }
+          - { os: macos, arch: aarch64, file: soulshale, runner: macos-latest, target: aarch64-apple-darwin, smoke: true, profile: true, licences: aarch64-apple-darwin }
           - { os: macos, arch: x86_64, file: soulshale, runner: macos-latest, target: x86_64-apple-darwin, licences: x86_64-apple-darwin }
     defaults:
       run:
@@ -255,20 +259,68 @@ jobs:
           "$python" scripts/release/third-party-licenses.py --crate "${{ matrix.package || 'soulshale' }}" \
               "${targets[@]}" --output "$file"
           echo "SOULSHALE_THIRD_PARTY_LICENSES=$file" >> "$GITHUB_ENV"
+      # Made from the very source and compiler of this run: names in a profile hold the crate version
+      # and the target, so an older one or another target's would match next to nothing. A failure
+      # never stops the release: the binary is then built without a profile.
+      - name: Run profile
+        id: profile
+        if: matrix.profile
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          SOULSHALE_DATA_DIR: ${{ runner.temp }}/vanilla-data
+          EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
+        run: |
+          rustup component add llvm-tools
+          python=python3
+          [[ "${{ runner.os }}" == Windows ]] && python=python
+          # The same flags as the build below: x86-64-v3 compiles other code paths in.
+          if [[ -n "$EXTRA_RUSTFLAGS" ]]; then
+            flags="$(tr a-z- A-Z_ <<< "CARGO_TARGET_${{ matrix.target }}_RUSTFLAGS")"
+            export "$flags=${!flags:-} $EXTRA_RUSTFLAGS"
+          fi
+          "$python" scripts/release/run-profile.py target/run.profdata \
+              --target "${{ matrix.target }}${{ matrix.glibc }}" ${{ matrix.zig && '--zig' || '' }} \
+              ${{ matrix.features && format('--features {0}', matrix.features) || '' }}
+          # Room on the runner's disk and in the cache of the dry runs.
+          rm -rf target/run-profile
+      # Kept with the run: the same source with this profile gives the same binary again.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.profile.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: run-profile-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.file }}
+          path: target/run.profdata
       - name: Build
         env:
           SOULSHALE_DATA_DIR: ${{ runner.temp }}/vanilla-data
           EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
+          if [[ "${{ steps.profile.outcome }}" == success ]]; then
+            profile="$PWD/target/run.profdata"
+            [[ "${{ runner.os }}" == Windows ]] && profile="$(cygpath -m "$profile")"
+            EXTRA_RUSTFLAGS="$EXTRA_RUSTFLAGS -Cprofile-use=$profile"
+          elif [[ "${{ matrix.profile }}" == true ]]; then
+            echo "::warning::No run profile for ${{ matrix.target }}: ${{ matrix.file }} is built without one."
+          fi
           build=build
           [[ "${{ matrix.zig }}" == true ]] && build=zigbuild
           features=()
           [[ -n "${{ matrix.features }}" ]] && features=(--features "${{ matrix.features }}")
-          # Only when set: an empty RUSTFLAGS would still replace the target's rustflags.
-          [[ -n "$EXTRA_RUSTFLAGS" ]] && export RUSTFLAGS="$EXTRA_RUSTFLAGS"
+          # Added to the target's own flags (Windows: the static C runtime); RUSTFLAGS would
+          # replace them.
+          if [[ -n "$EXTRA_RUSTFLAGS" ]]; then
+            flags="$(tr a-z- A-Z_ <<< "CARGO_TARGET_${{ matrix.target }}_RUSTFLAGS")"
+            export "$flags=${!flags:-} $EXTRA_RUSTFLAGS"
+          fi
           exe="${{ matrix.package || 'soulshale' }}"
           cargo "$build" --release --locked -p "$exe" ${features[@]+"${features[@]}"} \
-              --target "${{ matrix.target }}${{ matrix.glibc }}"
+              --target "${{ matrix.target }}${{ matrix.glibc }}" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          # Functions the profile counted in another shape: recorded with other flags or sources.
+          misfits=$(grep -c 'hash mismatch' "$RUNNER_TEMP/build.log" || true)
+          if [[ "$misfits" != 0 ]]; then
+            echo "::warning::The run profile does not fit $misfits functions of ${{ matrix.file }} (${{ matrix.target }})."
+          fi
           [[ "${{ matrix.os }}" == windows ]] && exe=soulshale.exe
           mkdir -p bin
           if [[ "${{ matrix.package }}" == soulshale-embed ]]; then
