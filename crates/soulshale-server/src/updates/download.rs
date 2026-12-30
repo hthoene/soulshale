@@ -2,9 +2,9 @@
 //! for this platform, verifies it against the release's signed `SHA256SUMS`
 //! ([`soulshale_release`]) before anything of it runs, and puts it next to the server program
 //! as `<name>.new`, where the next start or restart picks it up (`soulshale` swaps it in,
-//! keeping `<name>.old`). A single program gets the release's bare binary (on
-//! Linux with the bare `soulshale-gnu` when one lies next to it; a development build has only
-//! archives, from which the same programs are taken); a Linux archive install (`soulshale`,
+//! keeping `<name>.old`). A single program gets the release's bare binary of
+//! its kind (`-gnu` stays `-gnu`; on Linux with the bare `soulshale-gnu` when one lies next to
+//! it; the x86-64-v3 build and those of a development build are taken from the archive); a Linux archive install (`soulshale`,
 //! `soulshale-gnu`, `soulshale-x86-64-v3`) gets every build of the release archive.
 //!
 //! Also fetches the plugin build of this program's own release for the static Linux build
@@ -18,6 +18,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use soulshale_net::handover;
 use soulshale_release::{SIGNATURE, SUMS, Sums};
+use soulshale_server_state::host::Build;
 
 use super::Source;
 use super::version::Release;
@@ -28,8 +29,10 @@ const MAX_FILE: u64 = 1 << 30;
 const BASE: &str = "soulshale";
 /// The glibc build that loads plugins next to a static Linux build.
 const GNU: &str = "soulshale-gnu";
+/// The build for CPUs with AVX2.
+const V3: &str = "soulshale-x86-64-v3";
 /// The builds a Linux release archive holds next to `soulshale`.
-const SIBLINGS: [&str; 2] = [GNU, "soulshale-x86-64-v3"];
+const SIBLINGS: [&str; 2] = [GNU, V3];
 
 /// `updates.auto-update`: downloads `release` unless it already waits as `<program>.new` (the
 /// program of `host`, see [`crate::Host::program`]) and logs how it went.
@@ -87,7 +90,7 @@ pub(crate) fn prepare(
             dir.display()
         ));
     }
-    fetch(release, program, host.launcher.as_deref(), source)?;
+    fetch(release, program, host, source)?;
     let checked = handover::check(&new)
         .and_then(|checked| {
             if is(&checked, release) {
@@ -204,11 +207,12 @@ fn dev_archive() -> String {
     )
 }
 
-/// Downloads `release` for `program` (started by `launcher`, see [`crate::Host::launcher`]).
+/// Downloads `release` for `program` of `host`, each file as the published program it is
+/// ([`Build`]).
 fn fetch(
     release: &Release,
     program: &Path,
-    launcher: Option<&Path>,
+    host: &crate::Host,
     source: &Source,
 ) -> Result<(), String> {
     let dir = program
@@ -219,18 +223,22 @@ fn fetch(
         .into_iter()
         .filter(|name| dir.join(name).is_file())
         .collect();
-    // The program the server is started with: a release archive's carries one of its names,
-    // the release's bare binary any other.
-    let started = launcher.unwrap_or(program);
-    let bare = !started
+    // The program the server is started with: a release archive's carries its name there, a
+    // single one any other.
+    let (started, build) = match &host.launcher {
+        Some(launcher) => (launcher.as_path(), host.launcher_build),
+        None => (program, host.build),
+    };
+    let own = name(build);
+    let in_archive = started
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n == BASE || SIBLINGS.contains(&n));
+        .is_some_and(|n| own.map_or(n == BASE || SIBLINGS.contains(&n), |own| n == own));
     let archive = match release.dev {
         Some(_) => dev_archive(),
         None => format!("{stem}.tar.xz"),
     };
-    if cfg!(target_os = "linux") && !siblings.is_empty() && !bare {
+    if cfg!(target_os = "linux") && !siblings.is_empty() && in_archive {
         let mut names = siblings.clone();
         if dir.join(BASE).is_file() {
             names.push(BASE);
@@ -248,33 +256,46 @@ fn fetch(
         let files: Vec<_> = names.iter().map(|n| (*n, dir.join(n))).collect();
         return fetch_archive(release, &archive, dir, &files, source);
     }
-    let exe = if cfg!(windows) {
-        format!("{stem}.exe")
-    } else {
-        stem.clone()
-    };
-    if !release_build() && launcher.is_none() {
+    let Some(own) = own else {
         return Err(format!(
-            "this server program is built from source, not the release's {exe}: it is not \
-             replaced. Build the new version yourself, or download it from {} and replace the \
-             program",
+            "this server program is built from source, it is none of the release's programs: it \
+             is not replaced. Build the new version yourself, or download it from {} and \
+             replace the program",
             release.url
         ));
-    }
-    let gnu = cfg!(target_os = "linux") && siblings.contains(&GNU);
-    if release.dev.is_some() {
-        let name = if cfg!(windows) { "soulshale.exe" } else { BASE };
-        let mut files = vec![(name, started.to_path_buf())];
+    };
+    let gnu = cfg!(target_os = "linux") && build != Build::Gnu && siblings.contains(&GNU);
+    // Only archives hold the programs of a development build and the x86-64-v3 one.
+    if release.dev.is_some() || build == Build::V3 {
+        let own = if cfg!(windows) { "soulshale.exe" } else { own };
+        let mut files = vec![(own, started.to_path_buf())];
         if gnu {
             files.push((GNU, dir.join(GNU)));
         }
         return fetch_archive(release, &archive, dir, &files, source);
     }
-    let mut files = vec![(exe, started.to_path_buf())];
+    let asset = if cfg!(windows) {
+        format!("{stem}.exe")
+    } else if build == Build::Gnu {
+        format!("{stem}-gnu")
+    } else {
+        stem.clone()
+    };
+    let mut files = vec![(asset, started.to_path_buf())];
     if gnu {
         files.push((format!("{stem}-gnu"), dir.join(GNU)));
     }
     fetch_files(release, &files, source)
+}
+
+/// The name of the published program `build` in the release archives.
+fn name(build: Build) -> Option<&'static str> {
+    match build {
+        Build::Source => None,
+        Build::Main => Some(BASE),
+        Build::Gnu => Some(GNU),
+        Build::V3 => Some(V3),
+    }
 }
 
 /// Downloads each `(asset, program)` of `files` as `<program>.new`: all or none.
@@ -387,16 +408,6 @@ fn fetch_archive(
         }
     }
     Ok(())
-}
-
-/// This program is the bare binary of its platform's release: on Linux the static baseline
-/// build on 64-bit systems and the glibc build on i686.
-fn release_build() -> bool {
-    !cfg!(target_os = "linux")
-        || (cfg!(any(
-            all(target_arch = "x86", target_env = "gnu"),
-            all(not(target_arch = "x86"), target_env = "musl")
-        )) && !cfg!(target_feature = "avx2"))
 }
 
 /// Downloads `url` to `to`; returns its SHA-256 (hex).

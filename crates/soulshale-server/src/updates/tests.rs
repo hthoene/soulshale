@@ -19,6 +19,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 use soulshale_config::UpdateChannel;
 use soulshale_release::test_support::Signer;
+use soulshale_server_state::host::Build;
 
 use super::{Manual, Outcome, Source, update_now};
 
@@ -150,9 +151,8 @@ fn release_list(tag: &str, notes: &str, assets: &[(&str, Vec<u8>)], flaw: Flaw) 
     }
 }
 
-/// A server program in a fresh folder; `release`: started like the release's own binary (a
-/// launcher is known, so the build check passes).
-fn host(dir: &Path, release: bool) -> (Manual, PathBuf) {
+/// A server program in a fresh folder, which is the published program `build`.
+fn host(dir: &Path, build: Build) -> (Manual, PathBuf) {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
     let path = dir.join("server-program");
@@ -162,7 +162,8 @@ fn host(dir: &Path, release: bool) -> (Manual, PathBuf) {
     let manual = Manual {
         host: Arc::new(crate::Host {
             program: Some(path.clone()),
-            launcher: release.then(|| path.clone()),
+            build,
+            ..crate::Host::default()
         }),
         downloading: Arc::default(),
     };
@@ -191,7 +192,7 @@ fn release_tag(version: &str) -> String {
 fn newest_when_nothing_is_newer() {
     let old = "0.0.1";
     let source = release_list(&release_tag(old), "", &[], Flaw::None);
-    let (manual, _) = host(&scratch("newest"), true);
+    let (manual, _) = host(&scratch("newest"), Build::Main);
     let (outcome, other) = update_now(&manual, UpdateChannel::Beta, &source);
     assert!(matches!(outcome, Outcome::Newest), "{outcome:?}");
     assert!(other.is_none());
@@ -203,7 +204,7 @@ fn a_newer_release_is_downloaded_verified_and_checked() {
     let assets = [(name.as_str(), program(NEWER, ""))];
     let source = release_list(&release_tag(NEWER), "", &assets, Flaw::None);
     let dir = scratch("newer");
-    let (manual, path) = host(&dir, true);
+    let (manual, path) = host(&dir, Build::Main);
     let (outcome, _) = update_now(&manual, UpdateChannel::Beta, &source);
     let Outcome::Ready {
         found,
@@ -227,18 +228,74 @@ fn a_newer_release_is_downloaded_verified_and_checked() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `-gnu` stays `-gnu` and x86-64-v3 stays x86-64-v3, whatever the file is called and whether
+/// `soulshale-gnu` lies next to it.
+#[test]
+fn an_update_keeps_the_kind_of_program() {
+    let body = |kind: &str| program(NEWER, &format!(", {kind}"));
+    let name = bare(NEWER);
+    let (gnu, xz) = (format!("{name}-gnu"), format!("{name}.tar.xz"));
+    let assets = [
+        (name.as_str(), body("main")),
+        (gnu.as_str(), body("gnu")),
+        (
+            xz.as_str(),
+            archive(&[
+                ("soulshale", body("main")),
+                ("soulshale-x86-64-v3", body("v3")),
+                ("soulshale-gnu", body("gnu")),
+            ]),
+        ),
+    ];
+    let source = release_list(&release_tag(NEWER), "", &assets, Flaw::None);
+    let dir = scratch("kinds");
+    for (build, kind) in [
+        (Build::Main, "main"),
+        (Build::Gnu, "gnu"),
+        (Build::V3, "v3"),
+    ] {
+        for file in ["server-program", "soulshale"] {
+            for beside in [false, true] {
+                let (mut manual, path) = host(&dir, build);
+                let path = {
+                    let renamed = dir.join(file);
+                    std::fs::rename(path, &renamed).unwrap_or_else(|e| panic!("{e}"));
+                    renamed
+                };
+                if beside {
+                    std::fs::copy(&path, dir.join("soulshale-gnu"))
+                        .unwrap_or_else(|e| panic!("{e}"));
+                }
+                manual.host = Arc::new(crate::Host {
+                    program: Some(path),
+                    ..(*manual.host).clone()
+                });
+                let (outcome, _) = update_now(&manual, UpdateChannel::Beta, &source);
+                let Outcome::Ready { new, checked, .. } = outcome else {
+                    panic!("{build:?} as {file}: {outcome:?}");
+                };
+                assert_eq!(new, dir.join(format!("{file}.new")));
+                assert!(checked.version.contains(kind), "{build:?} as {file}");
+                let other = std::fs::read(dir.join("soulshale-gnu.new")).ok();
+                let updated = beside && build != Build::Gnu;
+                assert_eq!(other, updated.then(|| body("gnu")), "{build:?} as {file}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_program_built_from_source_is_not_replaced() {
     let name = bare(NEWER);
     let assets = [(name.as_str(), program(NEWER, ""))];
     let source = release_list(&release_tag(NEWER), "", &assets, Flaw::None);
     let dir = scratch("self-built");
-    let (manual, _) = host(&dir, false);
+    let (manual, _) = host(&dir, Build::Source);
     let (outcome, _) = update_now(&manual, UpdateChannel::Beta, &source);
     let Outcome::Failed { found, why } = outcome else {
         panic!("{outcome:?}");
     };
-    // Test binaries are glibc builds, which no release ships as its single program.
     assert!(why.contains("built from source"), "{why}");
     assert_eq!(found.map(|f| f.name), Some(NEWER.to_owned()));
     assert!(!dir.join("server-program.new").exists());
@@ -260,7 +317,7 @@ fn a_release_that_is_not_the_published_one_leaves_nothing_behind() {
         (Flaw::OtherTag, "signed by"),
     ] {
         let source = release_list(&release_tag(NEWER), "", &assets, flaw);
-        let (manual, _) = host(&dir, true);
+        let (manual, _) = host(&dir, Build::Main);
         let (outcome, _) = update_now(&manual, UpdateChannel::Beta, &source);
         let Outcome::Failed { why, .. } = outcome else {
             panic!("{outcome:?}");
@@ -274,15 +331,17 @@ fn a_release_that_is_not_the_published_one_leaves_nothing_behind() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A development build's archive (`soulshale-<os>-<arch>.tar.xz`) with `soulshale` in a folder.
-fn dev_archive(body: &[u8]) -> Vec<u8> {
+/// An archive (`.tar.xz`) with `programs` (name → body) in a folder.
+fn archive(programs: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
-    let mut header = tar::Header::new_gnu();
-    header.set_size(body.len() as u64);
-    header.set_mode(0o755);
-    header.set_cksum();
-    tar.append_data(&mut header, "soulshale-dev/soulshale", body)
-        .unwrap_or_else(|e| panic!("{e}"));
+    for (name, body) in programs {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        tar.append_data(&mut header, format!("soulshale/{name}"), body.as_slice())
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
     let tar = tar.into_inner().unwrap_or_else(|e| panic!("{e}"));
     let mut xz = Vec::new();
     lzma_rs::xz_compress(&mut tar.as_slice(), &mut xz).unwrap_or_else(|e| panic!("{e}"));
@@ -296,18 +355,18 @@ fn development_builds_only_on_the_dev_channel() {
         "Server: 0000000\nVersion: {NEWER}+mc{}\n",
         soulshale_data::version::VERSION_ID
     );
-    let archive = format!(
+    let name = format!(
         "soulshale-{}-{}.tar.xz",
         std::env::consts::OS,
         std::env::consts::ARCH
     );
     let assets = [(
-        archive.as_str(),
-        dev_archive(&program(NEWER, ", dev-29991231-2359")),
+        name.as_str(),
+        archive(&[("soulshale", program(NEWER, ", dev-29991231-2359"))]),
     )];
     let source = release_list(tag, &notes, &assets, Flaw::None);
     let dir = scratch("dev");
-    let (manual, _) = host(&dir, true);
+    let (manual, _) = host(&dir, Build::Main);
     // The beta channel (and the release channel) pass the dev tag over.
     for channel in [UpdateChannel::Release, UpdateChannel::Beta] {
         let (outcome, _) = update_now(&manual, channel, &source);
