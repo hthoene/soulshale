@@ -3392,6 +3392,19 @@ static SoulStatus conf_call_Players_replace_record(ConfCall *c, const void *tabl
     return conf_done(c, t->replace_record(c->plugin, a1, a2, a3));
 }
 
+static SoulStatus conf_call_Players_play_entity_sound(ConfCall *c, const void *table) {
+    const SoulPlayers *t = (const SoulPlayers *)table;
+    SoulUuid a1;
+    a1 = conf_uuid(c);
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    const SoulSoundSpec *a3;
+    { SoulSoundSpec *p5 = (SoulSoundSpec *)conf_alloc(c, sizeof *p5);
+    conf_fill_SoundSpec(c, &(*p5));
+    a3 = p5; }
+    return conf_done(c, t->play_entity_sound(c->plugin, a1, a2, a3));
+}
+
 static SoulStatus conf_call_Scoreboard_objective_add(ConfCall *c, const void *table) {
     const SoulScoreboard *t = (const SoulScoreboard *)table;
     SoulStr a1;
@@ -5934,6 +5947,23 @@ static SoulStatus conf_call_Worlds_set_spawn_silently(ConfCall *c, const void *t
     conf_fill_Location(c, &(*p3));
     a2 = p3; }
     return conf_done(c, t->set_spawn_silently(conf_ctx(c), a1, a2));
+}
+
+static SoulStatus conf_call_Worlds_play_entity_sound(ConfCall *c, const void *table) {
+    const SoulWorlds *t = (const SoulWorlds *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    const SoulSoundSpec *a3;
+    { SoulSoundSpec *p5 = (SoulSoundSpec *)conf_alloc(c, sizeof *p5);
+    conf_fill_SoundSpec(c, &(*p5));
+    a3 = p5; }
+    const SoulBroadcast *a4;
+    { SoulBroadcast *p9 = (SoulBroadcast *)conf_alloc(c, sizeof *p9);
+    conf_fill_Broadcast(c, &(*p9));
+    a4 = p9; }
+    return conf_done(c, t->play_entity_sound(c->plugin, a1, a2, a3, a4));
 }
 
 static SoulStatus conf_call_Blocks_parse_state(ConfCall *c, const void *table) {
@@ -10605,6 +10635,7 @@ static const ConfFunction conf_functions[] = {
     {4, "begin_lookup_profile", offsetof(SoulPlayers, begin_lookup_profile), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Players_begin_lookup_profile},
     {4, "saved_record", offsetof(SoulPlayers, saved_record), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_BYTES_OUT, conf_call_Players_saved_record},
     {4, "replace_record", offsetof(SoulPlayers, replace_record), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_replace_record},
+    {4, "play_entity_sound", offsetof(SoulPlayers, play_entity_sound), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Players_play_entity_sound},
     {5, "objective_add", offsetof(SoulScoreboard, objective_add), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_add},
     {5, "objective_remove", offsetof(SoulScoreboard, objective_remove), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_remove},
     {5, "objective_display", offsetof(SoulScoreboard, objective_display), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Scoreboard_objective_display},
@@ -10849,6 +10880,7 @@ static const ConfFunction conf_functions[] = {
     {10, "snapshot_progress", offsetof(SoulWorlds, snapshot_progress), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Worlds_snapshot_progress},
     {10, "states_at", offsetof(SoulWorlds, states_at), CONF_TIER_CORE, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Worlds_states_at},
     {10, "set_spawn_silently", offsetof(SoulWorlds, set_spawn_silently), CONF_TIER_CORE, CONF_OWNER_WRITE, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_SUBJECT_WORLD, conf_call_Worlds_set_spawn_silently},
+    {10, "play_entity_sound", offsetof(SoulWorlds, play_entity_sound), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN, conf_call_Worlds_play_entity_sound},
     {11, "parse_state", offsetof(SoulBlocks, parse_state), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Blocks_parse_state},
     {11, "state_text", offsetof(SoulBlocks, state_text), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Blocks_state_text},
     {11, "state_type", offsetof(SoulBlocks, state_type), CONF_TIER_COMMON, CONF_OWNER_GLOBAL, 0, conf_call_Blocks_state_type},

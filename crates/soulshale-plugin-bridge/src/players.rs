@@ -23,7 +23,7 @@ use soulshale_plugin_host::Text;
 use soulshale_plugin_host::api::{Caller, Error, PlayersGlobal, PlayersRead, PlayersWrite, Result};
 use soulshale_protocol::packets::play::clientbound::{
     DeleteChat, DisguisedChat, LevelParticles, SetActionBarText, SetSubtitleText, SetTitleText,
-    SetTitlesAnimation, SoundDirect, StopSound, SystemChat, TabList, Transfer,
+    SetTitlesAnimation, SoundDirect, SoundEntityDirect, StopSound, SystemChat, TabList, Transfer,
 };
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::Identifier;
@@ -112,6 +112,20 @@ pub(super) fn sound_packet(sound: &SoundSpec) -> Result<SoundDirect> {
         volume: sound.volume,
         pitch: sound.pitch,
         seed: sound.seed,
+    })
+}
+
+/// The packet of a plugin's sound that follows the entity with the network id `entity_id`.
+pub(super) fn entity_sound_packet(entity_id: i32, sound: &SoundSpec) -> Result<SoundEntityDirect> {
+    let s = sound_packet(sound)?;
+    Ok(SoundEntityDirect {
+        sound: s.sound,
+        fixed_range: s.fixed_range,
+        source: s.source,
+        entity_id,
+        volume: s.volume,
+        pitch: s.pitch,
+        seed: s.seed,
     })
 }
 
@@ -533,6 +547,18 @@ impl PlayersGlobal for Services {
 
     fn play_sound(&self, _caller: &Caller<'_>, player: AbiUuid, sound: &SoundSpec) -> Result<()> {
         let packet = sound_packet(sound)?;
+        self.sink(player)?.send(&packet);
+        Ok(())
+    }
+
+    fn play_entity_sound(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        entity: i32,
+        sound: &SoundSpec,
+    ) -> Result<()> {
+        let packet = entity_sound_packet(entity, sound)?;
         self.sink(player)?.send(&packet);
         Ok(())
     }

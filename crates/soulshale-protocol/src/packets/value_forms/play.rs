@@ -11,8 +11,8 @@ use crate::packets::play::clientbound::{
     BossBarOverlay, BossEvent, BossEventOperation, ChunkBiomeData, ChunksBiomes, ClockUpdate,
     DamageEvent, DialogRef, GameRuleValues, LevelParticles, LookAtEntity, MinecartStep,
     MoveEntityPos, MoveEntityPosRot, Particle, PositionPath, Respawn, SetTime, SoundDirect,
-    SpawnInfo, StatValue, StopSound, TagQuery, UpdateAttributes, VecDelta, Waypoint,
-    WaypointOperation, WaypointTarget,
+    SoundEntityDirect, SpawnInfo, StatValue, StopSound, TagQuery, UpdateAttributes, VecDelta,
+    Waypoint, WaypointOperation, WaypointTarget,
 };
 use crate::packets::play::serverbound::{
     GameRuleEntry, Input, SeenAdvancements, SetGameRule, SpectatorAction,
@@ -88,6 +88,15 @@ crate::value_packet!(SoundDirect {
     x,
     y,
     z,
+    volume,
+    pitch,
+    seed
+});
+crate::value_packet!(SoundEntityDirect {
+    sound,
+    fixed_range,
+    source,
+    entity_id,
     volume,
     pitch,
     seed
