@@ -64,6 +64,7 @@ const AT_ONCE: &[u32] = &[
     event::CAMPFIRE_COOK,
     event::CAMPFIRE_START,
     event::CAULDRON_LEVEL_CHANGE,
+    event::CHUNKS_SAVED,
     event::CHUNK_LOAD,
     event::CHUNK_UNLOAD,
     event::CLIENT_TICK_END,
@@ -77,6 +78,9 @@ const AT_ONCE: &[u32] = &[
     event::ENCHANT_ITEM,
     event::ENCHANT_PREPARE,
     event::ENDERMAN_ATTACK_PLAYER,
+    event::ENTITIES_LOAD,
+    event::ENTITIES_MOVED,
+    event::ENTITIES_UNLOAD,
     event::ENTITY_AIR_CHANGE,
     event::ENTITY_ATTRIBUTE_CHANGE,
     event::ENTITY_BLOCK_FORM,
@@ -86,6 +90,7 @@ const AT_ONCE: &[u32] = &[
     event::ENTITY_COMBUST,
     event::ENTITY_DAMAGE,
     event::ENTITY_DEATH,
+    event::ENTITY_DROPS,
     event::ENTITY_DROP_ITEM,
     event::ENTITY_DYING,
     event::ENTITY_EFFECT_TICK,
@@ -97,10 +102,12 @@ const AT_ONCE: &[u32] = &[
     event::ENTITY_MERGE,
     event::ENTITY_MOVE,
     event::ENTITY_PATHFIND,
+    event::ENTITY_PICKUP_ITEM,
     event::ENTITY_PORTAL,
     event::ENTITY_PORTAL_ENTER,
     event::ENTITY_PORTAL_EXIT,
     event::ENTITY_PORTAL_READY,
+    event::ENTITY_POTION_EFFECT,
     event::ENTITY_REGAIN_HEALTH,
     event::ENTITY_RESURRECT,
     event::ENTITY_SHOOT_BOW,
@@ -109,6 +116,7 @@ const AT_ONCE: &[u32] = &[
     event::ENTITY_TARGET,
     event::ENTITY_TOGGLE,
     event::ENTITY_TRANSFORM,
+    event::ENTITY_WORLD_CHANGE,
     event::EQUIPMENT_CHANGE,
     event::EXPLOSION_BLOCKS,
     event::FLUID_LEVEL_CHANGE,
@@ -116,6 +124,7 @@ const AT_ONCE: &[u32] = &[
     event::FURNACE_EXTRACT,
     event::FURNACE_SMELT,
     event::FURNACE_START_SMELT,
+    event::GAMEPLAY_ACTION,
     event::GAME_RULE_CHANGE,
     event::GENERIC_GAME_EVENT,
     event::GROWTH_BLOCKS,
@@ -124,8 +133,10 @@ const AT_ONCE: &[u32] = &[
     event::INVENTORY_CLOSE,
     event::INVENTORY_CREATIVE,
     event::INVENTORY_DRAG,
+    event::INVENTORY_MOVE_ITEM,
     event::INVENTORY_OPEN,
     event::INVENTORY_PICKUP_ITEM,
+    event::INVENTORY_SLOT_CHANGE,
     event::ITEM_BREAK,
     event::ITEM_CRAFTED,
     event::ITEM_DAMAGE,
@@ -140,6 +151,8 @@ const AT_ONCE: &[u32] = &[
     event::MENU_SELECT,
     event::MOISTURE_CHANGE,
     event::NOTE_PLAY,
+    event::PLAYERS_CARRIED,
+    event::PLAYERS_MOVED,
     event::PLAYER_ADVANCEMENT_CRITERION_REVOKE,
     event::PLAYER_ADVANCEMENT_REVOKE,
     event::PLAYER_ARM_SWING,
@@ -147,9 +160,12 @@ const AT_ONCE: &[u32] = &[
     event::PLAYER_BED_ENTER,
     event::PLAYER_BED_LEAVE,
     event::PLAYER_BUCKET,
+    event::PLAYER_CHANGE_WORLD,
+    event::PLAYER_CHUNK_SEND,
     event::PLAYER_CLIENT_LOADED,
     event::PLAYER_COMMAND,
     event::PLAYER_CUSTOM_CLICK,
+    event::PLAYER_DEATH,
     event::PLAYER_DROP_ITEM,
     event::PLAYER_EDIT_BOOK,
     event::PLAYER_EGG_THROW,
@@ -164,9 +180,12 @@ const AT_ONCE: &[u32] = &[
     event::PLAYER_ITEM_CONSUME,
     event::PLAYER_ITEM_FRAME_CHANGE,
     event::PLAYER_ITEM_HELD,
+    event::PLAYER_ITEM_MEND,
+    event::PLAYER_JOIN,
     event::PLAYER_LAUNCH_PROJECTILE,
     event::PLAYER_LEAVE,
     event::PLAYER_LEVEL_CHANGE,
+    event::PLAYER_LOCALE_CHANGE,
     event::PLAYER_MOVE,
     event::PLAYER_NATURAL_SPAWN,
     event::PLAYER_PICKUP_ARROW,
@@ -176,8 +195,12 @@ const AT_ONCE: &[u32] = &[
     event::PLAYER_PLUGIN_MESSAGE,
     event::PLAYER_RECIPE_BOOK_CLICK,
     event::PLAYER_RECIPE_BOOK_SETTINGS,
+    event::PLAYER_RESOURCE_PACK,
+    event::PLAYER_RESPAWN,
+    event::PLAYER_RESPAWN_LOCATION,
     event::PLAYER_SHEAR_BLOCK,
     event::PLAYER_SPAWN_CHANGE,
+    event::PLAYER_STATISTIC,
     event::PLAYER_SWAP_HANDS,
     event::PLAYER_TELEPORT,
     event::PLAYER_TOGGLE_FLIGHT,
@@ -225,54 +248,39 @@ const AT_ONCE: &[u32] = &[
     event::VILLAGER_ACQUIRE_TRADE,
     event::VILLAGER_REPLENISH_TRADE,
     event::WEATHER_CHANGE,
+    event::WORLD_OVERLOAD,
     event::WORLD_SAVE,
 ];
 
-/// At one of its places at least the hit waits, or nobody has shown that it does not. In most of
-/// them the place only lends its world to read. `PRE_CREATURE_SPAWN` shares the world with the other
-/// spawn rounds, `TAB_COMPLETE` and a chat message beside the ticks have none.
-///
-/// This list only gets shorter, and its length with it: lend the world at each place, then move the
-/// kind to [`AT_ONCE`].
+/// At one of its places at least the hit waits, for the reason next to it, and takes effect after the
+/// event. The items of a player that dies still drop once then; only a plugin that copies them after
+/// the hit has them twice. No new event belongs here without such a reason.
 #[cfg(test)]
-const WAITS: [u32; 37] = [
-    event::PLAYER_JOIN,
+const WAITS: [u32; 13] = [
+    // Beside the ticks a message has no world. In a tick the hit is at once.
     event::PLAYER_CHAT,
-    event::PLAYERS_MOVED,
-    event::PLAYERS_CARRIED,
-    event::PLAYER_STATISTIC,
-    event::PLAYER_RESOURCE_PACK,
-    event::PLAYER_DEATH,
-    event::PLAYER_RESPAWN,
-    event::PLAYER_CHANGE_WORLD,
-    event::PLAYER_RESPAWN_LOCATION,
-    event::PLAYER_ADVANCEMENT_DONE,
-    event::PLAYER_LOCALE_CHANGE,
-    event::PLAYER_ADVANCEMENT_CRITERION,
+    // On the connection's thread, without a world.
+    event::TAB_COMPLETE,
+    // On the voice server's threads, without a world.
     event::VOICE_CONNECTED,
     event::VOICE_DISCONNECTED,
     event::VOICE_SPEAK,
-    event::ENTITY_DROPS,
-    event::ENTITY_PICKUP_ITEM,
-    event::PLAYER_ITEM_MEND,
+    // The check of the criteria holds the player's progress and reads the player and its level.
+    event::PLAYER_ADVANCEMENT_CRITERION,
+    event::PLAYER_ADVANCEMENT_DONE,
+    // The spawn rounds of one tick share the level.
     event::PRE_CREATURE_SPAWN,
-    event::ENTITY_POTION_EFFECT,
-    event::GAMEPLAY_ACTION,
-    event::ENTITY_WORLD_CHANGE,
-    event::ENTITIES_MOVED,
-    event::PLAYER_CHUNK_SEND,
-    event::BLOCK_PHYSICS_BATCH,
-    event::BLOCKS_EDITED,
-    event::INVENTORY_MOVE_ITEM,
-    event::INVENTORY_SLOT_CHANGE,
-    event::WORLD_OVERLOAD,
-    event::CHUNKS_SAVED,
+    // The search runs inside a tick or a loot roll that reads the level.
     event::STRUCTURES_LOCATE,
-    event::SERVER_MAINTENANCE,
-    event::TAB_COMPLETE,
+    // It tells of an edit from inside the plugin call that makes it, which holds the level.
+    event::BLOCKS_EDITED,
+    // The level is only read while a hopper's items move and for handlers that do not end the batch at
+    // their own changes. `BLOCK_PHYSICS` itself is at once.
+    event::BLOCK_PHYSICS_BATCH,
+    // The entity is being shown to its viewers, whose lists the place reads.
     event::PLAYER_TRACK_ENTITY,
-    event::ENTITIES_LOAD,
-    event::ENTITIES_UNLOAD,
+    // Nothing fires it.
+    event::SERVER_MAINTENANCE,
 ];
 
 /// Panics when a place that fires an event of [`AT_ONCE`] would let a hit wait.

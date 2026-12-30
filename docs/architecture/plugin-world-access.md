@@ -181,7 +181,10 @@ flowchart TD
   the player's tick (`Entities::menu_in_use`). What the action still puts into the inventory of the
   dead player drops there too (`PlayerData::take_late_items`); the respawn would delete it.
   Hit and death wait only where the event does not lend the player. The items still drop once.
-  `events/hits.rs` of the plugin host lists every kind of event as one or the other.
+  `events/hits.rs` of the plugin host lists every kind of event as one or the other, with the reason
+  for each that waits (no world, a level that others read, a check that holds the player).
+  An eye of ender flies on when its player dies in an event of the throw: the death drops the rest of
+  the stack (`PlayerInventory::flying`), so the eye is there once.
 - **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a
   totem or a plugin may still save the player, and a plugin that saved an empty inventory then would
   lose its items. The same goes for a `setHealth(0)` that waits while a plugin listens to the death

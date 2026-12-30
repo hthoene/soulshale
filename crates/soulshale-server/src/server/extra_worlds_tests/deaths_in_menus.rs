@@ -1,4 +1,4 @@
-//! A plugin kills or hurts a player in an event of its own menu, its drops or its blocks, while
+//! A plugin kills or hurts a player in an event of its own menu, its drops, its items or its blocks, while
 //! the server holds a stack of it: each item exists once afterwards, the plugin finds nothing on
 //! the dead player, and one that lives on keeps all it has.
 
@@ -21,7 +21,8 @@ use soulshale_protocol::types::LpVec3;
 use ContainerInput::{Pickup, QuickMove, Swap, Throw};
 use Place::{Block, Own, Villager};
 use Step::{
-    Break, Bundle, Button, Click, Close, Creative, Cursor, Drag, Drop, InHand, Open, Trade, Unlucky,
+    Break, Bundle, Button, Click, Close, Command, Creative, Cursor, Drag, Drop, InHand, Open,
+    Throws, Trade, Unlucky, Wait,
 };
 
 /// What the plugin does in the event.
@@ -141,11 +142,37 @@ impl ConcurrentPlugin for Striker {
             InventoryOpen, InventoryClick, InventoryDrag, CraftItem, EnchantItem, EnchantPrepare,
             InventoryCreative, TradeSelect, PlayerTrade, RecipeDiscover, MenuSelect, LecternTake,
             LecternPage, LecternInsert, PlayerDropItem, BlockDrop, LootGenerate, PlayerStatistic,
-            AnvilDamage
+            AnvilDamage, EntityPickupItem, PlayerItemMend, ProjectileLaunch,
+            PlayerLaunchProjectile, EntityDrops,
+            EntityPotionEffect
         );
         if HEARS_CLOSE.load(Ordering::Relaxed) {
             hears!(load: InventoryClose; cancels:);
         }
+        let (eye, stronghold) = (
+            load.key("minecraft:eye_of_ender")?.raw(),
+            load.key("minecraft:stronghold")?.raw(),
+        );
+        load.on::<event::EntityWorldChange>()
+            .handle(move |_, ctx, e| {
+                if e.kind() == eye
+                    && e.action() == soulshale_abi::events::gameplay_action::ADD_TO_WORLD
+                {
+                    strike("EntityWorldChange", ctx)?;
+                }
+                Ok(())
+            })?;
+        load.on::<event::StructuresLocate>()
+            .handle(move |_, _, e| {
+                e.set_result_structure(stronghold);
+                e.set_result(soulshale_abi::BlockPos {
+                    x: 900,
+                    y: 30,
+                    z: 900,
+                });
+                e.set_found(true);
+                Ok(())
+            })?;
         load.on::<event::PlayerDeath>()
             .nested()
             .handle(|_, _, event| {
@@ -203,6 +230,12 @@ enum Step {
     Break,
     /// The anvil is about to wear.
     Unlucky,
+    /// The console runs it.
+    Command(&'static str),
+    /// Ten ticks pass.
+    Wait,
+    /// It throws the item in its hand.
+    Throws,
 }
 
 struct Case {
@@ -279,7 +312,7 @@ const PAID: &[Step] = &[Open, Cursor(ids::EMERALD, 2), Click(0, 0, Pickup)];
 const HELD: &[Step] = &[Open, Cursor(ids::EMERALD, 6)];
 
 fn cases() -> Vec<Case> {
-    [clicks(), crafts(), stations(), other()]
+    [clicks(), crafts(), stations(), other(), items()]
         .into_iter()
         .flatten()
         .collect()
@@ -531,12 +564,70 @@ fn other() -> Vec<Case> {
     ]
 }
 
+const DROPPED: &[Step] = &[Command(
+    "summon item 8.5 100 8.5 {Item:{id:emerald,count:3},PickupDelay:6s}",
+)];
+const WORN: &[Step] = &[Command(
+    "item replace entity @a weapon.mainhand with diamond_sword[damage=100,enchantments={mending:1}]",
+)];
+const ORB: Step = Command("summon experience_orb 8.5 100 8.5 {Value:5s}");
+
+/// What it picks up, mends and throws, and what happens near it.
+fn items() -> Vec<Case> {
+    let own = |event, before, step| case(event, Own, 0..0, before, step);
+    vec![
+        own("EntityPickupItem", DROPPED, Wait),
+        own("PlayerStatistic", DROPPED, Wait),
+        own("InventorySlotChange", DROPPED, Wait),
+        own("PlayerItemMend", WORN, ORB),
+        own(
+            "PlayerLaunchProjectile",
+            &[InHand(ids::ENDER_EYE, 6)],
+            Throws,
+        ),
+        own(
+            "PlayerLaunchProjectile",
+            &[InHand(ids::ENDER_EYE, 1)],
+            Throws,
+        ),
+        own("EntityWorldChange", &[InHand(ids::ENDER_EYE, 6)], Throws),
+        own("EntityWorldChange", &[InHand(ids::ENDER_EYE, 1)], Throws),
+        own("ProjectileLaunch", &[InHand(ids::TRIDENT, 1)], Throws),
+        own("PlayerLaunchProjectile", &[InHand(ids::TRIDENT, 1)], Throws),
+        own(
+            "EntityDrops",
+            &[Command("summon bat 6.5 100 6.5 {NoAI:1b}")],
+            Command("kill @e[type=bat]"),
+        ),
+        own(
+            "EntityPotionEffect",
+            &[],
+            Command("effect give @a speed 10"),
+        ),
+    ]
+}
+
 fn with_inventory<R>(server: &mut Server, f: impl FnOnce(&mut PlayerInventory) -> R) -> R {
     on(server, WorldId(0), |w| {
         let entities = w.entities_mut();
         let id = entities.player_by_uuid(victim()).unwrap();
         f(&mut entities.player_mut(id).unwrap().inventory)
     })
+}
+
+/// The player uses the item in its hand and lets go after a while.
+fn throw(server: &mut Server, line: &InboundSender) {
+    send(line, ServerboundPlay::UseItem(use_held(1)));
+    for _ in 0..12 {
+        server.step_once();
+    }
+    let packet = PlayerActionPacket {
+        action: DigAction::ReleaseUseItem,
+        pos: AT,
+        direction: 0,
+        sequence: 0,
+    };
+    send(line, ServerboundPlay::PlayerAction(packet));
 }
 
 /// The player does `step`, which the server handles in its next tick.
@@ -674,8 +765,14 @@ fn act(server: &mut Server, line: &InboundSender, place: Place, step: Step) {
             let seed = seeds.find(wears).unwrap();
             survival.random = LegacyRandom::new(seed);
         }),
+        Step::Command(command) => server.run_console_command(command),
+        Step::Wait => (0..10).for_each(|_| server.step_once()),
+        Step::Throws => throw(server, line),
     }
-    if !matches!(step, Step::Cursor(..) | Step::InHand(..) | Step::Unlucky) {
+    if !matches!(
+        step,
+        Step::Cursor(..) | Step::InHand(..) | Step::Unlucky | Step::Command(_)
+    ) {
         server.step_once();
     }
 }
@@ -692,6 +789,10 @@ fn all_items(server: &mut Server) -> BTreeMap<&'static str, i32> {
             }
         };
         level.entities.all_items().for_each(|(_, i)| add(&i.stack));
+        // An eye is an item again later, a trident unless nobody can pick it up.
+        let eye = soulshale_game::mob::MissileKind::EyeOfEnder;
+        let flying = level.entities.all_missiles();
+        (flying.filter(|(_, m)| m.kind == eye || m.pickup != 0)).for_each(|(_, m)| add(&m.item));
         for (_, p) in level.entities.all_players() {
             assert!(p.inventory.container.is_none(), "no menu is open");
             // What a dead player has is gone when it respawns.

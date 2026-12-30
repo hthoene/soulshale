@@ -27,7 +27,8 @@ pub(super) struct BareHost<'a> {
 /// gone.
 pub(super) enum Holder<'a, T> {
     Data(&'a mut T),
-    Lent(&'a mut T, &'a Entities),
+    /// The acting player's own, apart from the level.
+    Lent(&'a mut T, &'a mut crate::state::Level),
     Level {
         level: &'a mut crate::state::Level,
         id: EntityId,
@@ -149,8 +150,8 @@ impl<'a, T: Lookup> Holder<'a, T> {
                 );
             }
             Holder::Data(_) => crate::hooks::HookWorld::NONE.into(),
-            // The acting player's own effect inside another event: a hit waits for its end.
-            Holder::Lent(_, ents) => crate::hooks::HookWorld::split(level, ents).into(),
+            // Inside another event of the acting player: only a hit on it waits for its end.
+            Holder::Lent(_, level) => (&mut **level).into(),
             Holder::Entities { ents, .. } => (level, &mut **ents).into(),
         };
         gate.map_or(EffectVerdict::Go { replace: true }, |g| {

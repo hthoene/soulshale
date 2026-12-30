@@ -62,6 +62,13 @@ pub(crate) fn take_drops(
     let vanishing =
         |stack: &crate::item::ItemStack| data.is_some_and(|d| d.prevents_equipment_drop(stack));
     let inv = inventory;
+    if let Some(i) = inv.flying
+        && !inv.is_another(i)
+        && let Some(stack) = inv.get_mut(i).filter(|s| !s.is_empty())
+    {
+        stack.shrink(1);
+        inv.flying = None;
+    }
     // The main inventory, then the equipment in `EquipmentSlot` order.
     let slots = inv
         .items

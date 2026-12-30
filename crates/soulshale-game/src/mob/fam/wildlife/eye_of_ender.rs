@@ -13,6 +13,7 @@ use soulshale_base::{BlockPos, Vec3};
 use soulshale_block::StateExt;
 use soulshale_config::GameMode;
 use soulshale_protocol::packets::play::clientbound::SoundSource;
+use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::{EntityId, NetworkIds, Rotation};
 
 use crate::item::ItemStack;
@@ -27,14 +28,17 @@ use crate::state::using::Used;
 
 /// `EnderEyeItem.use`: nothing when the player looks at an end portal frame (the frame is
 /// filled by `useOn`), else the eye flies toward the nearest stronghold, if there is one.
+/// `dropped`: the player died before and dropped its stack without this eye ([`flying`]).
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn use_item(
     level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,
     network_ids: &NetworkIds,
     player: EntityId,
-    hand: soulshale_protocol::packets::play::serverbound::Hand,
+    hand: Hand,
     stack: &mut ItemStack,
+    dropped: bool,
 ) -> Used {
     let Some(e) = ents.store.get(player) else {
         return Used::Pass;
@@ -85,16 +89,37 @@ pub fn use_item(
     data.random_state = own.state();
     // `gameEvent(PROJECTILE_SHOOT, eye.position(), Context.of(player))` before it is added.
     missile::shoot_event(env.out, start, Some(player));
-    missile::spawn(
-        level,
-        ents,
-        network_ids,
-        uuid,
-        start,
-        Vec3::ZERO,
-        Rotation::default(),
-        data,
-    );
+    let spawn = |ents: &mut Entities| {
+        missile::spawn(
+            level,
+            ents,
+            network_ids,
+            uuid,
+            start,
+            Vec3::ZERO,
+            Rotation::default(),
+            data,
+        )
+    };
+    if dropped {
+        spawn(ents);
+    } else {
+        let slot = match hand {
+            Hand::MainHand => ents.player(player).map_or(0, |p| p.inventory.selected),
+            Hand::OffHand => crate::inventory::OFFHAND,
+        };
+        let (eye, dropped) = flying(ents, player, slot, spawn);
+        let elsewhere = |p: &crate::state::PlayerData| {
+            p.game_mode != GameMode::Creative && p.inventory.is_another(slot)
+        };
+        // A handler took the stack out of the slot, and nothing is taken of it.
+        if !dropped
+            && ents.player(player).is_some_and(elsewhere)
+            && let Some(d) = ents.missile_mut(eye)
+        {
+            d.ints[1] = 0;
+        }
+    }
     let pitch = 0.33 + env.random.next_float() * (0.5 - 0.33);
     play_sound(
         env.out,
@@ -134,6 +159,27 @@ pub fn use_item(
         );
     }
     Used::SuccessServer
+}
+
+/// Runs `f`, which fires events of the eye that flies off from `slot`: also whether `player` died in
+/// one and dropped its stack without the eye. On Paper the use takes the eye out of the dropped stack.
+pub fn flying<R>(
+    ents: &mut Entities,
+    player: EntityId,
+    slot: usize,
+    f: impl FnOnce(&mut Entities) -> R,
+) -> (R, bool) {
+    let pays = |p: &crate::state::PlayerData| p.game_mode != GameMode::Creative;
+    let marked = match ents.player_mut(player).filter(|p| pays(p)) {
+        Some(p) => {
+            p.inventory.flying = Some(slot);
+            true
+        }
+        None => false,
+    };
+    let result = f(ents);
+    let left = (ents.player_mut(player)).is_some_and(|p| p.inventory.flying.take().is_some());
+    (result, marked && !left)
 }
 
 /// `signalTo(target)` of an eye at `start`: at most 12 blocks on and 8 up, its life starts

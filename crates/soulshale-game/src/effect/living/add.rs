@@ -158,17 +158,16 @@ pub fn add_in_level(
 /// Apply an effect to the live survival state while the player handles a packet.
 /// The regular effect sync sends the update with the player's tick.
 pub fn add_lent(
-    level: Option<&crate::state::Level>,
-    ents: &Entities,
+    level: &mut Level,
     id: EntityId,
     survival: &mut crate::survival::Survival,
     new: EffectInstance,
 ) -> bool {
-    let gate = bare::Gate::of(level, ents, id, None);
+    let gate = bare::Gate::of(None, &level.entities, id, None);
     if gate.is_some() {
         survival.effects.set_cause(active::effect_cause::PLUGIN);
     }
-    let player = bare::Holder::Lent(survival, ents);
+    let player = bare::Holder::Lent(survival, level);
     active::add_from(&mut BareHost { player, gate }, new, None)
 }
 

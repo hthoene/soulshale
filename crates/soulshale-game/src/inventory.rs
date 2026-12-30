@@ -96,6 +96,7 @@ impl Default for PlayerInventory {
             replaced: 0,
             changed: 0,
             emptied: 0,
+            flying: None,
             written: 0,
             crafted: Vec::new(),
             remove_count: 0,

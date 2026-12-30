@@ -632,7 +632,7 @@ fn clear(server: &mut Server) {
             let level = w.level_mut();
             let ids: Vec<_> = level.entities.store.ids().collect();
             for id in ids {
-                level.entities.remove_by_plugin(id);
+                level.remove_by_plugin(id);
             }
         });
     }

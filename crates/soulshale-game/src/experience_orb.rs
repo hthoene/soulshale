@@ -1205,10 +1205,10 @@ pub fn repair_player_items(
 }
 
 /// What decides a Mending repair (Bukkit's `PlayerItemMendEvent`): it gets the inventory, the
-/// item in it, its slot, the repair and the experience used for it and answers the repair, `None` when
-/// cancelled (the experience then goes to the player).
+/// index of the item in it, its slot, the repair and the experience used for it and answers the
+/// repair, `None` when cancelled (the experience then goes to the player).
 pub type MendFn<'a> =
-    dyn FnMut(&PlayerInventory, &ItemStack, EquipmentSlot, i32, i32) -> Option<i32> + 'a;
+    dyn FnMut(&mut PlayerInventory, usize, EquipmentSlot, i32, i32) -> Option<i32> + 'a;
 
 /// [`repair_player_items`] where `mend` decides each repair.
 pub fn repair_player_items_with(
@@ -1259,12 +1259,14 @@ pub fn repair_player_items_with(
         } else {
             0
         };
-        let Some(repair) = mend(inv, stack, slot, repair, used) else {
+        let item = stack.item;
+        let Some(repair) = mend(inv, index, slot, repair, used) else {
             return amount;
         };
         let repair = repair.clamp(0, damage);
-        if let Some(stack) = inv.get_mut(index) {
-            item::set_damage(stack, damage - repair);
+        // A handler may have changed the item, or killed the player: then nothing is there.
+        if let Some(stack) = inv.get_mut(index).filter(|s| s.item == item) {
+            item::set_damage(stack, (item::damage(stack) - repair).max(0));
         }
         if repair <= 0 || to_repair <= 0 {
             return 0;
