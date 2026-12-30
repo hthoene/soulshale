@@ -1,9 +1,9 @@
 //! Loading dynamic registries and tags from data pack directories.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -73,6 +73,8 @@ pub struct LoadedPacks {
     roots: Vec<PathBuf>,
     /// The packs in load order.
     packs: Vec<OpenedPack>,
+    /// What [`LoadedPacks::first_to_report`] was asked for.
+    reported: Mutex<BTreeSet<String>>,
 }
 
 /// Which data packs something was made from: the registries and tags of a [`LoadedPacks`], which
@@ -103,6 +105,16 @@ impl LoadedPacks {
     /// The dynamic registry `name` (e.g. `minecraft:worldgen/biome`).
     pub fn registry(&self, name: &str) -> Option<&DynamicRegistry> {
         self.registries.iter().find(|r| r.name == name)
+    }
+
+    /// Whether the caller is the first to read `part` of these packs, and so the one to log what
+    /// is broken in it: several generators read the same entries, also at the same time. Packs
+    /// loaded again start anew.
+    pub fn first_to_report(&self, part: String) -> bool {
+        self.reported
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(part)
     }
 
     /// All loaded dynamic registries, in Vanilla's load order.
@@ -473,6 +485,7 @@ fn with_tags(
             .flat_map(|p| p.layers.iter().cloned())
             .collect(),
         packs: packs.to_vec(),
+        reported: Mutex::default(),
     };
     let tagged: Vec<&'static str> = soulshale_data::registry::ALL
         .iter()
