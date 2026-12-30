@@ -1002,10 +1002,17 @@ impl ServerWorld {
                     && !self.area_refused(pos, around.min(2))
             })
             .collect();
+        // Nor does it pass for a portal ticket while something at it waits for other chunks.
+        let waiting = self.waiting_places();
+        let waits = |t: &super::PortalTicket| {
+            let around = i32::from(FULL_LEVEL) - i32::from(t.level);
+            (waiting.iter())
+                .any(|&(pos, radius)| pos.chessboard_distance(t.pos) <= radius.max(around))
+        };
         let chunks = &mut self.level.chunks;
         let before = self.portal_tickets.len();
         self.portal_tickets.retain_mut(|t| {
-            t.until += u64::from(loads.contains(&(t.pos, t.level)));
+            t.until += u64::from(loads.contains(&(t.pos, t.level)) || waits(t));
             let keep = now < t.until;
             if !keep {
                 chunks.remove_ticket(t.load);

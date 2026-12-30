@@ -23,6 +23,8 @@ use soulshale_data::names;
 pub use source::{BiomeResolver, BiomeSource, fill_biomes_from_noise};
 pub use temperature::biome_info_noise;
 
+use std::cell::LazyCell;
+
 use serde_json::Value;
 use soulshale_chunk::BiomeId;
 use soulshale_data::ident::split_identifier;
@@ -145,6 +147,12 @@ pub(crate) fn is_id(name: &str) -> bool {
 /// of carvers, each an id or written in place. Vanilla reports the broken entries of a list and
 /// goes on without them (`promotePartial`).
 fn carver_list(name: &str, json: &Value, packs: &LoadedPacks) -> Result<Vec<CarverRef>, Error> {
+    let first = LazyCell::new(|| packs.first_to_report(format!("biome {name}: carvers")));
+    let report = |e: &Error, v: &Value| {
+        if *first {
+            log::error!("biome {name}: carvers: {e}, left out: {v}");
+        }
+    };
     let inline = |json: &Value| {
         WorldCarver::from_json(json).map(|carver| CarverRef::Inline(Box::new(carver)))
     };
@@ -164,9 +172,7 @@ fn carver_list(name: &str, json: &Value, packs: &LoadedPacks) -> Result<Vec<Carv
             .iter()
             .filter_map(|v| match v.as_str() {
                 Some(id) if is_id(id) => Some(CarverRef::Id(id.to_owned())),
-                _ => inline(v)
-                    .map_err(|e| log::error!("biome {name}: carvers: {e}, left out: {v}"))
-                    .ok(),
+                _ => inline(v).map_err(|e| report(&e, v)).ok(),
             })
             .collect()),
         _ => Err(Error::new(format!("carvers: invalid {json}"))),

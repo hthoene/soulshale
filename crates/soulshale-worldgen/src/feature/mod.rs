@@ -415,8 +415,13 @@ impl<'a> FeatureParser<'a> {
         name: &str,
         steps: &[Value],
     ) -> Result<Vec<Vec<PlacedFeatureId>>, Error> {
+        let packs = self.packs;
+        let first =
+            std::cell::LazyCell::new(|| packs.first_to_report(format!("biome {name}: features")));
         let report = |e: &dyn std::fmt::Display, v: &Value| {
-            log::error!("biome {name}: features: {e}, left out: {v}");
+            if *first {
+                log::error!("biome {name}: features: {e}, left out: {v}");
+            }
         };
         let mut out = Vec::with_capacity(steps.len());
         for step in steps {
