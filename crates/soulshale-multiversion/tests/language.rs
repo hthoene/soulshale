@@ -29,13 +29,12 @@ fn seen(protocol: i32, key: &str) -> (String, Option<String>) {
     let mut r = Reader::new(&out);
     r.varint().unwrap();
     let read = read_network(&mut r.rest(), &mut Budget::network());
-    let Some(Tag::Compound(c)) = read.unwrap() else {
-        panic!("no compound");
+    let read = read.unwrap().unwrap();
+    let extra = read.as_compound().unwrap().get("extra");
+    let Some(Tag::List(extra)) = extra else {
+        unreachable!("the texts inside stay a list");
     };
-    let Some(Tag::List(extra)) = c.get("extra") else {
-        panic!("no extra");
-    };
-    let inner = extra.0[0].as_compound().unwrap();
+    let inner = extra.0.first().and_then(Tag::as_compound).unwrap();
     assert!(inner.get("with").is_some());
     let field = |name: &str| inner.get(name).and_then(Tag::as_str).map(str::to_owned);
     (field("translate").unwrap(), field("fallback"))
@@ -45,7 +44,7 @@ fn seen(protocol: i32, key: &str) -> (String, Option<String>) {
 fn an_unknown_key_becomes_readable() {
     let protocol = |name: &str| {
         let accepted = Accepted::parse(name).unwrap();
-        accepted.versions()[0].protocol
+        accepted.versions().first().unwrap().protocol
     };
     // No older key: the English text.
     let replaced = "commands.item.entity.replace.success.single.known_item";
