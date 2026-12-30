@@ -1075,7 +1075,7 @@
     },
     {
       "name": "Performance: Chunks › Packet Recompression",
-      "description": "Compresses a chunk packet again at this libdeflate level (1 to 12) once a second player loads the chunk, in the background and only while no other background work waits for the CPU: the first players get it at the fast network level, later ones fewer bytes: at 9 about 7 % fewer, at 11 about 15 % fewer for eight times the CPU time of 9 (generated terrain). 0 = off. Applies to every world. Range: 0 to 12. Empty: soulshale.toml decides, else the profile (balanced profile: 9). soulshale.toml: performance.chunks.packet-recompression.",
+      "description": "Compresses a chunk packet again at this libdeflate level (1 to 12) once a second player loads the chunk, in the background and only while no other background work waits for the CPU: later players then get fewer bytes. Worth it when `network.compression-level` is low: compared with its level 6, 9 saves about 2 % for several times the CPU time. On weak hardware (`performance.hardware`) 9, as packets start from level 2 there. 0 = off. Applies to every world. Range: 0 to 12. Empty: soulshale.toml decides, else the profile (balanced profile: 0). soulshale.toml: performance.chunks.packet-recompression.",
       "env_variable": "SOULSHALE_PERFORMANCE__CHUNKS__PACKET_RECOMPRESSION",
       "default_value": "",
       "user_viewable": true,
@@ -3295,7 +3295,7 @@
     },
     {
       "name": "Network: Compression Level",
-      "description": "zlib level of compressed packets: 1 (fastest) to 9 (smallest) as in zlib, 10 to 12 smaller still but many times slower (a chunk packet takes about 15 times as long at 10 as at 4). \"auto\": level 4; while a player's connection is slower than what is sent (a slow upload), its chunk packets get the smallest of the levels 6, 9 and 10 that still compresses at least four times as fast as the connection carries the data, measured per connection: 4 to 10 % fewer bytes, and the CPU never holds the connection up. On weak hardware (`performance.hardware`) level 2 instead of 4. With a single network thread always that level. At most half of the network threads use a slower level at the same time. A chunk packet compressed at a slower level is kept and serves every player. Range: 1 to 12. Also accepts auto. Empty: soulshale.toml decides, else the profile (balanced profile: auto). soulshale.toml: network.compression-level.",
+      "description": "zlib level of compressed packets: 1 (fastest) to 9 (smallest) as in zlib, 10 to 12 smaller still but many times slower (a chunk packet takes about 15 times as long at 10 as at 4). \"auto\": level 6; while a player's connection is slower than what is sent (a slow upload), chunk packets nobody got before are compressed at level 9 or 10 if that is still at least four times as fast as the connection carries the data, measured per connection: 2 to 6 % fewer bytes, and the CPU never holds the connection up. On weak hardware (`performance.hardware`) level 2 instead of 6. With a single network thread always that level. At most half of the network threads use a slower level at the same time. A chunk packet is compressed once and kept for every player of the same version. Range: 1 to 12. Also accepts auto. Empty: soulshale.toml decides, else the profile (balanced profile: auto). soulshale.toml: network.compression-level.",
       "env_variable": "SOULSHALE_NETWORK__COMPRESSION_LEVEL",
       "default_value": "",
       "user_viewable": true,

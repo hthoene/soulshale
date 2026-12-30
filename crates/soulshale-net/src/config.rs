@@ -68,7 +68,7 @@ pub struct NetConfig {
     pub prevent_proxy_connections: bool,
     /// Compression threshold in bytes; negative turns compression off. Default 256.
     pub compression_threshold: i32,
-    /// libdeflate level for outbound packets (1..=12). Default 4.
+    /// libdeflate level for outbound packets (1..=12). Default 6.
     pub compression_level: i32,
     /// `network.compression-level = "auto"`: large shared packets (chunk packets) of a
     /// connection whose link is the bottleneck get a slower, smaller level that keeps up with
@@ -327,7 +327,7 @@ impl Default for NetConfig {
             online_mode: true,
             prevent_proxy_connections: false,
             compression_threshold: 256,
-            compression_level: 4,
+            compression_level: 6,
             auto_compression: true,
             accepts_transfers: false,
             max_connections: 1024,

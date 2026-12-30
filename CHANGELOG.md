@@ -88,6 +88,10 @@ version shows its section.
 - **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
   chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
   The worlds stay the same.
+- **Many players joining at once cost much less processor time.** The server now compresses each chunk once,
+  a little more thoroughly, instead of quickly for the first player and slowly again for the next ones. The
+  amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
+  their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **The published servers are built to fit what a running server really does.** Each release now first
