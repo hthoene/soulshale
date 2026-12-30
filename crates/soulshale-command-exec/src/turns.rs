@@ -69,16 +69,17 @@ impl Drop for Turn {
     fn drop(&mut self) {
         let turns = self.0.turns();
         let mut later = turns.later.lock().unwrap_or_else(PoisonError::into_inner);
-        if turns.waiting.fetch_sub(1, Ordering::Relaxed) > 1 || std::thread::panicking() {
-            return;
-        }
-        let Some(&(world, _)) = later.front() else {
+        let next = later.front().map(|&(world, _)| world);
+        let last = turns.waiting.load(Ordering::Relaxed) == 1 && !std::thread::panicking();
+        let Some(world) = next.filter(|_| last) else {
+            turns.waiting.fetch_sub(1, Ordering::Relaxed);
             return;
         };
+        // They take this turn over: none may start before them.
         let (starts, others) = later.drain(..).partition(|(w, _)| *w == world);
         *later = others;
         drop(later);
-        let turn = Self::hold(&*self.0);
+        let turn = Self(Arc::clone(&self.0));
         handover::in_world(&*self.0, world, move |env| turn.start(starts, env));
     }
 }

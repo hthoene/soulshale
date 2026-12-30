@@ -208,3 +208,61 @@ fn the_blocks_after_a_command_block_follow_its_count() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A world unloads while its function waits, at once or in the next global phase: what it took is
+/// paid.
+#[test]
+fn a_function_of_a_world_that_unloads_pays_first() {
+    let (dir, mut server, _inbound) = start_counts("counts-world-unloads");
+    let global = Arc::clone(&server.global);
+    for (name, save) in [("at-once", false), ("at-once-saved", true), ("later", true)] {
+        reset(&mut server);
+        let gone = open(&server.services(), name, 0).unwrap();
+        let id = WorldId(u16::try_from(gone.index).unwrap());
+        server.step_until_loaded(id);
+        for _ in 0..20 {
+            server.step_once();
+        }
+        let run = |worlds: &mut lent::LentWorlds<'_>| {
+            crate::commands::run_console_command_at(
+                worlds.world(id.index()).unwrap(),
+                &NoOtherLevels,
+                &global.parts(),
+                "function t:pays",
+                soulshale_base::Vec3::new(0.0, 101.0, 0.0),
+                Feedback::default(),
+            );
+            assert!(global.held_commands.waiting(), "{name}");
+        };
+        if name == "later" {
+            server.unload_later(id, save);
+            let deadline = Instant::now() + WAIT;
+            while global.world.dimensions.is_loaded(id) {
+                assert!(Instant::now() < deadline, "{name}: the world unloads");
+                {
+                    let mut worlds = lent::LentWorlds::new(&mut server);
+                    worlds.lend();
+                    run(&mut worlds);
+                }
+                server.unload_waiting();
+            }
+        } else {
+            let mut worlds = lent::LentWorlds::new(&mut server);
+            worlds.lend();
+            run(&mut worlds);
+            worlds.unload_now(gone, save).unwrap();
+        }
+        settle(&mut server);
+        let has = player(&mut server);
+        assert!(
+            has.contains(&"far player: 1 emerald".to_owned()),
+            "{name}: {has:?}"
+        );
+        assert!(
+            !has.iter().any(|s| s.ends_with("diamond")),
+            "{name}: {has:?}"
+        );
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -371,6 +371,16 @@ impl LentWorlds<'_> {
         Err(denied(why))
     }
 
+    /// Refuses the unload of the world `id` while commands wait for it, once
+    /// [`LentWorlds::run_held_commands`] ran: the rest of a function pays for what the function
+    /// took in another world.
+    fn no_command_waits(&self, id: WorldId) -> ApiResult<()> {
+        if self.global.held_commands.waits_for(id) {
+            return Err(denied("commands wait for the world"));
+        }
+        Ok(())
+    }
+
     /// Refuses what would wait for the file writer on this thread while a world is copied: the
     /// writer first copies aside each file it changes.
     pub(super) fn writer_is_free(&self) -> ApiResult<()> {
@@ -535,8 +545,10 @@ impl LentWorlds<'_> {
     }
 
     pub(super) fn unload_checked(&mut self, handle: WorldHandle, save: bool) -> ApiResult<()> {
+        self.run_held_commands();
         let id = self.removable(handle)?;
         self.writer_is_free()?;
+        self.no_command_waits(id)?;
         let queue = self.global.plugin.plugins.close_world_queue(handle.index);
         let _queue = queue.map_err(|_| denied("tasks of plugins wait for the world"))?;
         let mut closing = Closing::begin(&self.server.routes, id)?;

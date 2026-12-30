@@ -136,11 +136,15 @@ pub(crate) fn ask(
     {
         return None;
     }
+    // Only players are found in a world not at hand.
+    let players = &env.global.roster.players;
+    players.last_world(|p| !env.has(p.world))?;
     // A random choice is made once, by the command: here all it may choose from count.
     let mut all = std::borrow::Cow::Borrowed(selector);
-    if selector.order == Order::Random {
+    if selector.order == Order::Random || selector.includes_entities {
         let all = all.to_mut();
         (all.order, all.max_results) = (Order::Arbitrary, i32::MAX);
+        all.includes_entities = false;
     }
     let found = env.at(source.world, |env| {
         select::optional_unnamed(env, source, &all)
