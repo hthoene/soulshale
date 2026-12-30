@@ -1,7 +1,8 @@
 //! Joining players: their spawn chunk, prepared spawns and placing them in the world.
 
-#[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+#[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
+use soulshale_protocol::text::{java_double, style};
 
 /// How long after its arrival a join waits for a busy plugin at most (`hosting.set_join_gate`).
 /// No keepalive goes out before the first play packet, and the client gives up after 30 seconds.
@@ -391,7 +392,8 @@ impl ServerWorld {
         }
         let weather = self.survival.join_weather();
         let (uuid, name) = (arrival.uuid, arrival.profile.name.clone());
-        let back = arrival.resumed().is_some();
+        let resumed = arrival.resumed();
+        let address = arrival.address.clone();
         let old_name = crate::players::old_name(global, &arrival);
         let vehicle = arrival
             .saved
@@ -460,7 +462,8 @@ impl ServerWorld {
                     uuid,
                     name,
                     old_name,
-                    back,
+                    address,
+                    resumed,
                 });
                 return;
             }
@@ -475,12 +478,44 @@ impl ServerWorld {
                     json,
                 )
             });
-            if let Some(message) = message.filter(|_| !back) {
+            if let Some(message) = message.filter(|_| resumed.is_none()) {
                 crate::players::announce_join(global, uuid, message);
             }
             crate::players::send_player_list(global, frame, uuid);
         }
         self.send_joined_chunks(uuid);
+        self.log_joined(uuid, &address, resumed);
+    }
+
+    /// The end of `placeNewPlayer` as Paper has it: the log line of the login, with the place
+    /// the join listeners left the player at. `None` for no such player here.
+    pub(crate) fn log_joined(
+        &self,
+        uuid: u128,
+        address: &str,
+        resumed: Option<std::time::Duration>,
+    ) -> Option<()> {
+        let entities = &self.level.entities;
+        let id = entities.player_by_uuid(uuid)?;
+        let name = &entities.player(id)?.profile.name;
+        let entity = entities.store.get(id)?;
+        let pos = entity.pos();
+        log::info!(
+            "{}[{address}] logged in with entity id {} at ([{}]{}, {}, {})",
+            style::console(style::NAME, name),
+            entity.network_id().0,
+            self.dimension(),
+            java_double(pos.x),
+            java_double(pos.y),
+            java_double(pos.z)
+        );
+        if let Some(pause) = resumed {
+            log::info!(
+                "{name} is back after the restart ({:.1}s)",
+                pause.as_secs_f64()
+            );
+        }
+        Some(())
     }
 
     /// The first chunks of a joined player still in this world, after the join listeners

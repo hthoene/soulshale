@@ -26,8 +26,12 @@ impl LentWorlds<'_> {
                     uuid,
                     name,
                     old_name,
-                    back,
-                } => self.joint_join(index, uuid, (&name, old_name.as_deref()), back),
+                    address,
+                    resumed,
+                } => {
+                    let names = (&*name, old_name.as_deref());
+                    self.joint_join(index, uuid, names, &address, resumed);
+                }
                 JointInput::Requests(uuid) => self.joint_requests(uuid),
                 JointInput::Idle(uuid) => {
                     self.joint_kick(uuid, crate::players::idling(), kick_cause::IDLING);
@@ -62,7 +66,8 @@ impl LentWorlds<'_> {
         index: usize,
         uuid: u128,
         (name, old_name): (&str, Option<&str>),
-        back: bool,
+        address: &str,
+        resumed: Option<std::time::Duration>,
     ) {
         let global = Arc::clone(&self.global);
         let frame = Arc::clone(&self.server.frame);
@@ -88,11 +93,12 @@ impl LentWorlds<'_> {
             self.joint_leave(uuid, Leave::Disconnected);
             return;
         }
-        if let Some(message) = message.filter(|_| !back) {
+        if let Some(message) = message.filter(|_| resumed.is_none()) {
             crate::players::announce_join(&global, uuid, message);
         }
         crate::players::send_player_list(&global, &frame, uuid);
         self.visit_world(index, |w| w.send_joined_chunks(uuid));
+        self.on_player(uuid, |w| w.log_joined(uuid, address, resumed));
     }
 
     /// The chat requests of the player `uuid` in order, each where the player is then.

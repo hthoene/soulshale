@@ -23,8 +23,9 @@ pub(crate) enum JointInput {
         name: String,
         /// Its [`old_name`](super::old_name).
         old_name: Option<String>,
-        /// It came back from configuration (no join message).
-        back: bool,
+        address: String,
+        /// How long the restart took that it was kept through (no join message).
+        resumed: Option<std::time::Duration>,
     },
     /// A player's chat requests (chat messages, commands, plugin messages) in order.
     Requests(u128),

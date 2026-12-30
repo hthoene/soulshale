@@ -4,7 +4,7 @@ use soulshale_plugin::{Load, Plugin, event};
 
 use super::*;
 
-/// The lines `System chat: …`, without their colours.
+/// The lines `System chat: …` (without that) and those of logins, without their colours.
 static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 struct Greeter;
@@ -44,7 +44,8 @@ impl log::Log for Tap {
 
     fn log(&self, record: &log::Record<'_>) {
         let line = record.args().to_string();
-        if let Some(said) = line.strip_prefix("System chat: ") {
+        let said = line.strip_prefix("System chat: ");
+        if let Some(said) = said.or(line.contains(" logged in with ").then_some(&*line)) {
             let mut plain = String::new();
             let mut chars = said.chars();
             while let Some(c) = chars.next() {
@@ -61,7 +62,8 @@ impl log::Log for Tap {
     fn flush(&self) {}
 }
 
-/// `name` joins and leaves; what the console said.
+/// `name` joins and leaves; what the console said, less the line of the login: the second one,
+/// or the only one without messages.
 fn visit(server: &mut Server, name: &str, uuid: u128) -> Vec<String> {
     SAID.lock().unwrap().clear();
     let (connection, _) = crate::players::MemoryConnection::new(8, false);
@@ -76,7 +78,16 @@ fn visit(server: &mut Server, name: &str, uuid: u128) -> Vec<String> {
         assert!(start.elapsed().as_secs() < 60, "{name} stays");
         server.step_once();
     }
-    std::mem::take(&mut *SAID.lock().unwrap())
+    let mut said = std::mem::take(&mut *SAID.lock().unwrap());
+    let login = said.remove(usize::from(said.len() > 1));
+    let (who, place) = login
+        .split_once(" at ([minecraft:overworld]")
+        .expect(&login);
+    assert!(who.starts_with(&format!("{name}[")), "{login}");
+    let place: Vec<&str> = place.strip_suffix(')').unwrap().split(", ").collect();
+    assert_eq!(place.len(), 3, "{login}");
+    assert!(place.iter().all(|c| c.contains('.')), "{login}");
+    said
 }
 
 #[test]
