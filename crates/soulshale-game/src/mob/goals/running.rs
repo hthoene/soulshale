@@ -277,17 +277,15 @@ pub(crate) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
         }
         Goal::Melee { .. } => melee_tick(t, g),
         Goal::Swell { target } => {
-            let dir = match target.and_then(|id| t.other(id).map(|o| (id, o))) {
-                Some((id, o)) => {
-                    if distance_sqr(t, o.pos) > 49.0 || !has_line_of_sight(t, id) {
-                        -1
-                    } else {
-                        1
-                    }
-                }
-                None => -1,
-            };
-            kinds::set_swell_dir(t, dir);
+            // Only `isDeadOrDying` ends it: a target that left the game keeps the fuse burning
+            // from where it was last.
+            let burns = target.is_some_and(|id| match t.other(id) {
+                Some(o) => distance_sqr(t, o.pos) <= 49.0 && has_line_of_sight(t, id),
+                None => t.ents.left_alive(id).is_some_and(|(pos, eye_y)| {
+                    distance_sqr(t, pos) <= 49.0 && living::sight_to(t, pos, eye_y)
+                }),
+            });
+            kinds::set_swell_dir(t, if burns { 1 } else { -1 });
         }
         Goal::Bow { .. } => bow_tick(t, g),
         Goal::EatBlock { tick } => {
