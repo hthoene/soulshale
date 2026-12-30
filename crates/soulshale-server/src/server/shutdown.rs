@@ -49,6 +49,9 @@ impl Server {
         self.announce_waiting_backup();
         self.frame.operator.pregen.save(self.frame.operator.dir());
         crate::operator::trim::stop(&self.frame);
+        // Before the plugins are disabled: a message goes through all of them, or none.
+        let chats = std::sync::Arc::clone(&self.global);
+        self.holding_worlds(|| chats.chats.stop(soulshale_plugin_host::beside::WAIT));
         // As at `enable`: the worlds are lent to the plugins' `disable` (between ticks), and
         // go back to their threads before they stop.
         let global = std::sync::Arc::clone(&self.global);

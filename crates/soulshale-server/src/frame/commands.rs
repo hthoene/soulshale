@@ -118,7 +118,21 @@ impl CommandFrame for Frame {
         chat_type: &soulshale_protocol::chat::ChatTypeBound,
         log_key: &str,
     ) {
-        crate::chat::broadcast_chat(&self.global, message, chat_type, log_key);
+        let (message, chat_type, log_key) =
+            (message.clone(), chat_type.clone(), log_key.to_owned());
+        let global = &self.global;
+        (global.chats).in_turn(global, message.sender, move |global| {
+            crate::chat::broadcast_chat(global, &message, &chat_type, &log_key);
+        });
+    }
+
+    fn send_in_turn(
+        &self,
+        sender: u128,
+        send: Box<dyn FnOnce(&soulshale_server_state::parts::Roster) + Send>,
+    ) {
+        let global = &self.global;
+        (global.chats).in_turn(global, sender, move |global| send(&global.roster));
     }
 
     fn broadcast_border(&self, entities: &Entities, packet: &Arc<SharedPacket>) {

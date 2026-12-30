@@ -48,6 +48,8 @@ pub(crate) struct Subscriber {
     /// Whether the event goes on when the handler fails, though its kind is cancelled then
     /// (only in the lists of [`super::exit_portal::hearing`]).
     pub(crate) spares: bool,
+    /// Whether the handler may run beside the ticks ([`ev::subscribe_flag::BESIDE_TICKS`]).
+    pub(crate) beside: bool,
     /// The handler's id for `events.unsubscribe`.
     pub(crate) id: u64,
     /// Whether the handler makes its kind wanted (`events.set_armed`); shared by the snapshots.
@@ -337,6 +339,8 @@ impl Events {
                 )),
                 knows: plugin.events_minor.load(Ordering::Acquire),
                 spares: false,
+                beside: spec.flags & ev::subscribe_flag::BESIDE_TICKS != 0
+                    && plugin.runs_beside(spec.flags),
                 id,
                 armed: Arc::new(AtomicBool::new(
                     spec.flags & ev::subscribe_flag::RESTED == 0,
@@ -498,12 +502,13 @@ impl Table {
 
 fn valid_flags(flags: u32) -> bool {
     use ev::subscribe_flag::{
-        BATCH, BATCH_ONCE, BATCH_OWN, BATCH_STOPS, CONCURRENT, GENUINE, IGNORE_CANCELLED, NESTED,
-        NOT_SOLE, RESTED, SKIP_OWN, SOLE,
+        BATCH, BATCH_ONCE, BATCH_OWN, BATCH_STOPS, BESIDE_TICKS, CONCURRENT, GENUINE,
+        IGNORE_CANCELLED, NESTED, NOT_SOLE, RESTED, SKIP_OWN, SOLE,
     };
     let batch = BATCH | BATCH_ONCE | BATCH_STOPS | BATCH_OWN;
     let calls = NESTED | SKIP_OWN;
-    let known = IGNORE_CANCELLED | calls | CONCURRENT | batch | SOLE | NOT_SOLE | GENUINE | RESTED;
+    let threads = CONCURRENT | BESIDE_TICKS;
+    let known = IGNORE_CANCELLED | calls | threads | batch | SOLE | NOT_SOLE | GENUINE | RESTED;
     let sole_conflicts = IGNORE_CANCELLED | NOT_SOLE | BATCH;
     flags & !known == 0
         && (flags & SOLE == 0 || flags & sole_conflicts == 0)
@@ -627,6 +632,9 @@ pub(crate) unsafe fn settle<T>(now: *mut T, before: *mut T, refresh: impl FnOnce
 pub(crate) enum Scope<'a> {
     Local(Option<&'a mut dyn crate::api::World>),
     Global(&'a mut dyn crate::GlobalWorlds),
+    /// None: the handlers run on a thread beside the ticks and reach every world through its
+    /// owner. Only for handlers that are [`Subscriber::beside`].
+    Beside,
 }
 
 impl Scope<'_> {
@@ -634,7 +642,7 @@ impl Scope<'_> {
     pub(crate) fn with_world(&mut self, index: u32, f: &mut dyn FnMut(&mut dyn crate::api::World)) {
         match self {
             Scope::Local(Some(world)) if world.handle().index == index => f(&mut **world),
-            Scope::Local(_) => {}
+            Scope::Local(_) | Scope::Beside => {}
             Scope::Global(worlds) => {
                 worlds.with_world(index, &mut |world| {
                     f(world);
@@ -698,7 +706,7 @@ impl Inner {
         };
         let here = match &mut scope {
             Scope::Local(world) => world.as_deref_mut().map(|w| w.handle()),
-            Scope::Global(_) => None,
+            Scope::Global(_) | Scope::Beside => None,
         };
         #[cfg(debug_assertions)]
         assert_readable(self, kind, &scope);
@@ -775,8 +783,14 @@ fn call_handler(
     if subscriber.flags & ev::subscribe_flag::SKIP_OWN != 0 && plugin.runs_here() {
         return false;
     }
+    let beside = matches!(scope, Scope::Beside);
+    let call = beside.then(|| crate::beside::Call::begin(plugin));
+    if matches!(call, Some(None)) {
+        return false;
+    }
     let mut ctx = match scope {
         Scope::Local(world) => CallCtx::new(crate::context::reborrow(world), plugin),
+        Scope::Beside => CallCtx::new(None, plugin),
         Scope::Global(worlds) => {
             let mut ctx = CallCtx::event(*worlds, plugin);
             // Every world is lent and no player is borrowed: handlers may move players
@@ -813,7 +827,7 @@ fn call_handler(
             | event::VOICE_DISCONNECTED
             | event::VOICE_SPEAK
             | event::SERVER_LOG
-    );
+    ) || beside;
     let locked = !ownerless || subscriber.flags & ev::subscribe_flag::CONCURRENT == 0;
     // The handler may wait for a lock of its plugin whose holder waits for this world.
     let result = plugin.call_event(kind, nested, locked, &mut ctx, |ctx| {
@@ -839,6 +853,7 @@ fn call_handler(
         // SAFETY: as above.
         unsafe { (*header).cancelled = cancelled };
     }
+    drop(call);
     TAKE.replace(Take::Closed) == Take::Taken
 }
 
@@ -1129,7 +1144,7 @@ fn assert_readable(inner: &crate::Inner, kind: u32, scope: &Scope<'_>) {
     let what = match scope {
         Scope::Local(Some(world)) => world.unreadable(),
         Scope::Local(None) if !worldless && has_worlds() => Some("its world"),
-        Scope::Local(None) | Scope::Global(_) => None,
+        Scope::Local(None) | Scope::Global(_) | Scope::Beside => None,
     };
     assert!(
         what.is_none(),
@@ -1200,6 +1215,7 @@ mod tests {
                     user: std::sync::Arc::new(crate::user::UserData::none()),
                     knows: 0,
                     spares: false,
+                    beside: false,
                     id,
                     armed: std::sync::Arc::new(armed.into()),
                 },

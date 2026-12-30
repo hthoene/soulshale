@@ -8,16 +8,20 @@ use soulshale_abi::events as ev;
 use soulshale_abi::{self as abi, Status, status};
 
 use super::{NewText, TextSlot};
+use crate::beside::Keeps;
 use crate::context::CallCtx;
 use crate::held::Held;
 use crate::{PluginHost, Shared};
 
 /// The renderer of a chat message: a function of the plugin whose handler set it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ChatRenderer {
     plugin: u32,
     render: ev::ChatRenderFn,
     user: Shared<*mut c_void>,
+    /// Of a message handled beside the ticks: the plugin is not disabled before its lines are
+    /// rendered, so `user` stays valid.
+    _keeps: Option<Keeps>,
 }
 
 impl PartialEq for ChatRenderer {
@@ -59,20 +63,30 @@ pub struct ChatSignature<'a> {
 /// The renderer set during one dispatch.
 pub(super) struct RendererSlot {
     record: ev::ChatRendererOut,
-    renderer: Held<Option<ChatRenderer>>,
+    set: Held<SetRenderer>,
+}
+
+/// What [`set_renderer`] writes.
+struct SetRenderer {
+    renderer: Option<ChatRenderer>,
+    /// The handlers run beside the ticks.
+    beside: bool,
 }
 
 impl RendererSlot {
-    pub(super) fn new() -> Self {
-        let renderer = Held::new(None);
-        let state = renderer.as_ptr().cast();
+    pub(super) fn new(beside: bool) -> Self {
+        let set = Held::new(SetRenderer {
+            renderer: None,
+            beside,
+        });
+        let state = set.as_ptr().cast();
         RendererSlot {
             record: ev::ChatRendererOut {
                 size: abi::size_of::<ev::ChatRendererOut>(),
                 state,
                 set: set_renderer,
             },
-            renderer,
+            set,
         }
     }
 
@@ -82,7 +96,7 @@ impl RendererSlot {
     }
 
     pub(super) fn take(self) -> Option<ChatRenderer> {
-        self.renderer.into_inner()
+        self.set.into_inner().renderer
     }
 }
 
@@ -95,7 +109,7 @@ unsafe extern "C" fn set_renderer(
 ) {
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the host passes its own slot as state for the dispatch.
-        let Some(slot) = (unsafe { state.cast::<Option<ChatRenderer>>().as_mut() }) else {
+        let Some(slot) = (unsafe { state.cast::<SetRenderer>().as_mut() }) else {
             return;
         };
         // SAFETY: a handler passes its own context, live during its call; anything else is
@@ -103,10 +117,12 @@ unsafe extern "C" fn set_renderer(
         let Some(ctx) = (unsafe { crate::context::ctx(ctx) }) else {
             return;
         };
-        *slot = render.map(|render| ChatRenderer {
+        let beside = slot.beside;
+        slot.renderer = render.map(|render| ChatRenderer {
             plugin: ctx.plugin.local,
             render,
             user: Shared(user),
+            _keeps: beside.then(|| Keeps::of(&ctx.plugin)).flatten(),
         });
     }));
 }

@@ -228,14 +228,17 @@ fn team_msg(
         let incoming = bound(global.roster.chat_types.team_msg_incoming);
         let outgoing = bound(global.roster.chat_types.team_msg_outgoing);
         let max = global.roster.chat.max_pending_messages;
-        for receiver in &receivers {
-            let chat_type = if receiver.uuid.0 == entity.uuid {
-                &outgoing
-            } else {
-                &incoming
-            };
-            (global.roster.players).send_chat(receiver.uuid, &message, chat_type, max);
-        }
+        let (sender, own) = (message.sender, entity.uuid);
+        let to: Vec<Uuid> = receivers.iter().map(|p| p.uuid).collect();
+        source.frame.send_in_turn(
+            sender,
+            Box::new(move |roster| {
+                for uuid in to {
+                    let chat_type = if uuid.0 == own { &outgoing } else { &incoming };
+                    roster.players.send_chat(uuid, &message, chat_type, max);
+                }
+            }),
+        );
     }
     Ok(count(receivers.len()))
 }

@@ -124,6 +124,7 @@ impl PluginHost {
         inner.plugin_state(&plugin, false, worlds);
         log::info!("Disabling plugin {id} for a reload");
         inner.begin_disable(&plugin);
+        plugin.end_beside(worlds);
         plugin.call_disable(worlds);
         plugin.stop("it is being reloaded");
         inner.drop_registrations(plugin.local);

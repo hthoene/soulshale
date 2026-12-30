@@ -444,6 +444,10 @@ decl! {
             /// Since 1.105. `PLAYER_CHAT` (null for commands): adds texts in front of and behind
             /// the line, which several plugins can do for one message.
             pub pieces_out: *const ChatPiecesOut,
+            /// Since 1.110. `PLAYER_CHAT`: non-zero when the handlers run on a chat thread beside
+            /// the ticks ([`subscribe_flag::BESIDE_TICKS`](crate::events::subscribe_flag::BESIDE_TICKS)),
+            /// without a world; 0 when the server waits for them.
+            pub beside: Bool,
         }
         /// Since 1.105. Where a `PLAYER_CHAT` handler adds to the chat line. The additions stand
         /// around the finished line, whoever wrote it (the server, `text_out`, a renderer), and

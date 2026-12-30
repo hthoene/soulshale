@@ -38,6 +38,8 @@ pub struct Global {
     /// The commands that wait for their turn in another world. Owner: command execution; a save
     /// point empties it.
     pub(crate) held_commands: crate::held_commands::HeldCommands,
+    /// The chat messages whose plugin handlers run beside the ticks. Owner: the player handling.
+    pub(crate) chats: crate::chat::beside::ChatChains,
     /// The respawns whose menus in other worlds still show the player that died. Owner: the
     /// server's common phase ([`crate::server`]), which empties it.
     pub(crate) respawns: crate::world::travel::Respawns,

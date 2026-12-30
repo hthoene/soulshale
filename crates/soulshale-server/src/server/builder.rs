@@ -1042,6 +1042,7 @@ fn new_global(
         departures: crate::world::travel::Departures::default(),
         returning: crate::world::travel::Returning::default(),
         held_commands: crate::held_commands::HeldCommands::default(),
+        chats: crate::chat::beside::ChatChains::default(),
         respawns: crate::world::travel::Respawns::default(),
         server_tick: std::sync::atomic::AtomicU64::new(0),
         this: this.clone(),

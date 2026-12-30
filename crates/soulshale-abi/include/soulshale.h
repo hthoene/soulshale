@@ -2770,6 +2770,12 @@ struct SoulPlayerTextEvent {
      * the line, which several plugins can do for one message.
      */
     const SoulChatPiecesOut *pieces_out;
+    /**
+     * Since 1.110. `PLAYER_CHAT`: non-zero when the handlers run on a chat thread beside
+     * the ticks (`subscribe_flag::BESIDE_TICKS`),
+     * without a world; 0 when the server waits for them.
+     */
+    SoulBool beside;
 };
 
 /**
@@ -16581,7 +16587,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 109
+#define SOUL_EVENTS_MINOR 110
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -22876,6 +22882,7 @@ struct SoulInterop {
 #define SOUL_SUBSCRIBE_FLAG_RESTED 512u
 #define SOUL_SUBSCRIBE_FLAG_BATCH_OWN 1024u
 #define SOUL_SUBSCRIBE_FLAG_SKIP_OWN 2048u
+#define SOUL_SUBSCRIBE_FLAG_BESIDE_TICKS 4096u
 
 /**
  * Since 1.74. Why a player is kicked (`KickEvent::cause`).

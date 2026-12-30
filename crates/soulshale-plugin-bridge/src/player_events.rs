@@ -76,6 +76,7 @@ pub fn player_kick(
     };
     match worlds {
         soulshale_plugin_host::EventWorlds::Own(view) => host.game_event(view, &mut event),
+        soulshale_plugin_host::EventWorlds::Beside => host.game_event(None, &mut event),
         soulshale_plugin_host::EventWorlds::All { worlds, .. } => {
             host.menu_event(worlds, &mut event)
         }
