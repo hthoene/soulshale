@@ -1164,9 +1164,9 @@ decl! {
             /// effect on other kinds), while every handler of the kind has this flag, the message
             /// is handled on a chat thread that holds no world, and a handler that waits holds up
             /// only the messages of its player. The handler then runs at the same time as the
-            /// plugin's other calls, and the worlds tick between two of its calls to the server:
-            /// what it read may have changed by the time it writes. Taking an item in two steps
-            /// (read the slot, then set it) can lose or double items. For a plugin that is
+            /// plugin's other calls, and the worlds tick on once it pauses between two of its calls
+            /// to the server: what it read may have changed by the time it writes. Taking an item
+            /// in two steps (read the slot, wait, then set it) can lose or double items. For a plugin that is
             /// `concurrent` or hosted by another one; in a `serialized` one it counts only
             /// together with [`CONCURRENT`], and the handler then runs without the plugin's lock.
             /// [`PlayerTextEvent::beside`](crate::events::PlayerTextEvent::beside) tells the

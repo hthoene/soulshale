@@ -378,7 +378,10 @@ impl PluginHost {
             return None;
         }
         let (worlds, texts) = (EventWorlds::Beside, (name, message));
-        Some(self.player_text(kind, &list, worlds, player, texts, signature, recipients))
+        // As on the server's thread, what a handler read is true still when it writes.
+        Some(soulshale_handover::as_steady(|| {
+            self.player_text(kind, &list, worlds, player, texts, signature, recipients)
+        }))
     }
 
     /// The handlers of `kind` while one of them is armed.

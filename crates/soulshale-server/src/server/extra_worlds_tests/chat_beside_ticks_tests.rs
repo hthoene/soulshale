@@ -35,6 +35,10 @@ static HANDLED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static SHARED: Mutex<u32> = Mutex::new(0);
 /// How often a handler of the tick got that lock.
 static LOCKED: AtomicU32 = AtomicU32::new(0);
+/// The diamonds a chat handler took by reading a slot and setting it.
+static TAKEN: AtomicU32 = AtomicU32::new(0);
+/// The thread that ran the task a chat handler waited for.
+static TASK_RAN: AtomicBool = AtomicBool::new(false);
 
 fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Result<()> {
     let (text, player) = (e.text().to_owned(), ctx.player(e.player()));
@@ -51,6 +55,33 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
             player.give(&ItemStack::of("minecraft:diamond", 1)?)?;
         }
     }
+    if text.starts_with("take") {
+        for _ in 0..20 {
+            for slot in ["weapon.mainhand", "weapon.offhand"] {
+                let stack = player.slot(slot)?;
+                let count = stack.count()?;
+                // What a plugin does between the two calls.
+                let start = Instant::now();
+                while start.elapsed() < Duration::from_micros(40) {}
+                if count > 0 {
+                    stack.set_count(count - 1)?;
+                    player.set_slot(slot, &stack)?;
+                    TAKEN.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_micros(300));
+        }
+    }
+    if text.starts_with("sync") {
+        WAITING.fetch_add(1, Ordering::SeqCst);
+        while !GO.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        between_ticks()?;
+        while !TASK_RAN.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
     if text.starts_with("lock") {
         let mut shared = SHARED.lock().unwrap();
         // With the lock that a world's thread may wait for.
@@ -62,6 +93,33 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
     let thread = std::thread::current().name().unwrap_or("").to_owned();
     HANDLED.lock().unwrap().push((text, thread));
     Ok(())
+}
+
+/// A task for the server's thread as soon as it is between ticks, as Bukkit's synchronous chat
+/// events use it.
+fn between_ticks() -> soulshale_plugin::Result<()> {
+    extern "C" fn run(_: *mut std::ffi::c_void, _: abi::Ctx) -> abi::Status {
+        TASK_RAN.store(true, Ordering::SeqCst);
+        abi::status::OK
+    }
+    let spec = abi::scheduler::TaskSpec {
+        size: abi::size_of::<abi::scheduler::TaskSpec>(),
+        owner: abi::Owner {
+            kind: abi::owner::GLOBAL,
+            world: abi::WorldHandle::NONE,
+            entity: abi::Uuid::from_u128(0),
+            pos: abi::BlockPos { x: 0, y: 0, z: 0 },
+        },
+        delay_ticks: 0,
+        period_ticks: 0,
+        run,
+        drop: None,
+        user: std::ptr::null_mut(),
+        retired: None,
+        flags: abi::scheduler::task_flag::BETWEEN_TICKS,
+    };
+    // SAFETY: the function uses no user data.
+    unsafe { soulshale_plugin::raw::scheduler::schedule(&spec) }.map(drop)
 }
 
 fn lock_in_tick() {
@@ -453,8 +511,9 @@ fn a_player_leaves_while_its_chat_handler_waits() {
     step_until(&mut server, "the player leaves", || {
         !global.roster.players.uuids().iter().any(|u| u.0 == ALEX)
     });
+    assert!(!global.chats.has(ALEX), "back again, its messages go on");
     GO.store(true, Ordering::SeqCst);
-    step_until(&mut server, "the chain ends", || !global.chats.has(ALEX));
+    step_until(&mut server, "the message ends", || global.chats.is_over());
     let bea = &clients[1];
     assert_eq!(bea.disguised(), 1);
     assert_eq!(bea.texts(), [""; 0]);
@@ -537,6 +596,26 @@ fn the_server_stops_while_a_chat_handler_waits() {
     assert_eq!(bea.texts(), ["wait"]);
 }
 
+/// A handler waits for a task on the server's thread, as Paper's synchronous chat events do: the
+/// stop runs it, so the message is still sent and the stop does not wait for its limit.
+#[test]
+fn the_server_stops_while_a_chat_handler_waits_for_its_thread() {
+    if !own_process::is_own(
+        module_path!(),
+        "the_server_stops_while_a_chat_handler_waits_for_its_thread",
+    ) {
+        return;
+    }
+    let mut s = setup("stop-task", true);
+    say(&s.alex, "sync");
+    step_until(&mut s.server, "the handler runs", || waits(1));
+    let (go, bea, start) = (go_later(), Arc::clone(&s.clients[1]), Instant::now());
+    s.end();
+    assert!(start.elapsed() < Duration::from_secs(5), "within the limit");
+    go.join().unwrap();
+    assert_eq!(bea.texts(), ["sync"]);
+}
+
 /// A handler that never ends costs the stop its limits and nothing else.
 #[test]
 fn the_server_stops_without_a_chat_handler_that_hangs() {
@@ -603,11 +682,13 @@ fn a_chat_handler_and_a_parallel_tick_share_a_lock() {
     }
 }
 
-/// Items a chat handler gives while the player drops and picks up others: each exists once.
+/// Items a chat handler gives, or takes by setting the slot it read, while the player drops and
+/// picks up others: each exists once.
 fn items(name: &str, parallel: bool) {
     let mut s = setup(name, parallel);
     for i in 0..9 {
-        say(&s.alex, &format!("give {i}"));
+        let what = if i % 3 == 0 { "give" } else { "take" };
+        say(&s.alex, &format!("{what} {i}"));
     }
     step_until(&mut s.server, "every handler ends", || {
         act(&s.alex, DigAction::DropItem);
@@ -635,7 +716,13 @@ fn items(name: &str, parallel: bool) {
         let held: i32 = held.map(count).sum();
         (held, lying.map(|i| count(&i.stack)).sum::<i32>())
     });
-    assert_eq!(held + lying, 180, "{held} held, {lying} lying");
+    let taken = i32::try_from(TAKEN.load(Ordering::SeqCst)).unwrap();
+    assert_eq!(
+        held + lying + taken,
+        60,
+        "{held} held, {lying} lying, {taken} taken"
+    );
+    assert!(taken > 0, "the handlers took some");
     assert!(lying > 0, "the player dropped some meanwhile");
     s.end();
 }

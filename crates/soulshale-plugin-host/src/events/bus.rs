@@ -836,13 +836,20 @@ fn call_handler(
     ) || beside;
     let locked = !ownerless || subscriber.flags & ev::subscribe_flag::CONCURRENT == 0;
     // The handler may wait for a lock of its plugin whose holder waits for this world.
-    let result = plugin.call_event(kind, nested, locked, &mut ctx, |ctx| {
-        crate::context::open_event(inner, ctx, |raw| {
-            // SAFETY: the plugin's handler and user data live as long as its library (the
-            // data as long as this snapshot); the record and context are valid for the call.
-            unsafe { (subscriber.callback)(subscriber.user.ptr(), raw, header) }
+    let mut run = || {
+        plugin.call_event(kind, nested, locked, &mut ctx, |ctx| {
+            crate::context::open_event(inner, ctx, |raw| {
+                // SAFETY: the plugin's handler and user data live as long as its library (the
+                // data as long as this snapshot); the record and context are valid for the call.
+                unsafe { (subscriber.callback)(subscriber.user.ptr(), raw, header) }
+            })
         })
-    });
+    };
+    let result = if beside {
+        crate::timing::beside(run)
+    } else {
+        run()
+    };
     if generates
         && (result == crate::events::failure::UNDECIDED
             || result == abi::status::WRONG_PHASE && plugin.runs_here())

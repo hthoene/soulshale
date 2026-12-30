@@ -1229,7 +1229,7 @@ impl Server {
 
     /// Runs the plugin tasks waiting to run between ticks, with every world lent to the
     /// exclusive ones; nothing when none wait.
-    fn run_plugin_tasks_between_ticks(&mut self) {
+    pub(super) fn run_plugin_tasks_between_ticks(&mut self) {
         if !self.global.plugin.plugins.between_ticks_pending() {
             return;
         }

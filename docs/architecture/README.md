@@ -309,7 +309,10 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    while it exists, since the clients check that order. A chain whose listeners changed meanwhile goes
    back to the joint input phase and runs there to its end. A chat thread holds neither a world nor a
    lock of the server around a handler, so nothing waits for it but a plugin's `disable` and the stop
-   (at most 5 seconds, with the worlds lent, `beside.rs` of the plugin host).
+   (at most 5 seconds, with the worlds lent, `beside.rs` of the plugin host; the stop also runs the
+   tasks between ticks meanwhile, which a handler may wait for). What a handler reads of a world stays
+   true while its calls follow each other: it is a steady caller of the hand-over (`as_steady`, which
+   keeps a lent world through pauses of up to 0.2 ms).
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket

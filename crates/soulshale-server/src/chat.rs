@@ -338,8 +338,13 @@ pub(crate) fn deliver(
 }
 
 /// [`deliver`] on a chat thread. The message again, and nothing happened, when one of its handlers
-/// needs the server to wait for it.
-fn deliver_beside(global: &Global, uuid: u128, mut said: beside::Said) -> Option<beside::Said> {
+/// needs the server to wait for it. `open`: whether the player did not leave meanwhile.
+fn deliver_beside(
+    global: &Global,
+    uuid: u128,
+    mut said: beside::Said,
+    open: impl FnOnce() -> bool,
+) -> Option<beside::Said> {
     let (text, signature) = (
         said.message.decorated_content().plain(),
         signature(&said.message),
@@ -353,8 +358,7 @@ fn deliver_beside(global: &Global, uuid: u128, mut said: beside::Said) -> Option
     }
     // The clients check a message against the session of its sender. When that is over, they
     // would show an error in its place, so it goes as a message without a sender.
-    let connection = global.roster.players.connection(Uuid(uuid));
-    if !connection.is_some_and(|(sink, _)| std::sync::Arc::ptr_eq(&sink, &said.sink)) {
+    if !open() {
         said.message.sender = 0;
     }
     show(global, &said.name, uuid, said.message, decision);

@@ -224,10 +224,29 @@ impl Server {
         }
     }
 
-    /// Before the plugins are disabled: a message goes through all of them, or none.
+    /// Before the plugins are disabled: a message goes through all of them, or none. Those that
+    /// run have a while to end. One may wait for a task of its plugin on this thread (Bukkit's
+    /// synchronous chat events), so those tasks run meanwhile.
     fn end_chat(&mut self) {
+        use soulshale_plugin_host::beside::{WAIT, wait_until};
         let global = Arc::clone(&self.global);
-        self.holding_worlds(|| global.chats.stop(soulshale_plugin_host::beside::WAIT));
+        let (chats, plugins) = (&global.chats, &global.plugin.plugins);
+        chats.end();
+        let until = soulshale_platform::time::now() + WAIT;
+        while !chats.is_over() {
+            self.run_plugin_tasks_between_ticks();
+            let left = until.saturating_duration_since(soulshale_platform::time::now());
+            if left.is_zero() {
+                log::warn!(
+                    "A plugin still handles a chat message after {} s: the server stops without it",
+                    WAIT.as_secs()
+                );
+                return;
+            }
+            self.holding_worlds(|| {
+                wait_until(left, || chats.is_over() || plugins.between_ticks_pending());
+            });
+        }
     }
 
     /// Tells everyone that the server stops.

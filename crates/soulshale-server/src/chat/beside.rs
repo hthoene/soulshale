@@ -12,7 +12,7 @@
 //!
 //! A chat thread holds no world and no lock around a handler, so nothing of the server waits for
 //! it, but for a plugin's `disable` ([`soulshale_plugin_host::beside`]) and the stop
-//! ([`ChatChains::stop`]). Both lend their worlds and give up after a while. A message that finds
+//! (`Server::end_chat`). Both lend their worlds and give up after a while. A message that finds
 //! a handler that needs the server goes back to it: the chain rests until the next joint input
 //! phase, which runs all of it ([`ChatChains::next_for_server`]).
 
@@ -70,6 +70,8 @@ enum Stage {
 }
 
 struct Chain {
+    /// Tells it from an earlier chain of its player.
+    number: u64,
     waiting: VecDeque<Link>,
     stage: Stage,
     /// A kick waits: what the player says after it is dropped.
@@ -83,6 +85,10 @@ struct State {
     /// The chains a thread may take, the oldest first. One that ended meanwhile may still be here.
     ready: VecDeque<u128>,
     threads: usize,
+    /// How many chains there were.
+    chains_made: u64,
+    /// Messages that still run though their player left ([`ChatChains::close`]).
+    left: usize,
     /// Threads that wait for work.
     idle: usize,
     /// How many threads were started, for their names.
@@ -94,7 +100,8 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     work: Condvar,
-    /// How many chains there are, to ask without the lock.
+    /// How many chains and messages without one ([`State::left`]) there are, to ask without the
+    /// lock.
     chains: AtomicUsize,
 }
 
@@ -104,7 +111,8 @@ impl Shared {
     }
 
     fn count(&self, state: &State) {
-        self.chains.store(state.chains.len(), Ordering::Release);
+        let all = state.chains.len() + state.left;
+        self.chains.store(all, Ordering::Release);
     }
 }
 
@@ -198,7 +206,9 @@ impl ChatChains {
             }
             return room;
         }
+        state.chains_made += 1;
         let chain = Chain {
+            number: state.chains_made,
             waiting: VecDeque::from([link]),
             stage: Stage::Ready,
             kick: false,
@@ -235,23 +245,28 @@ impl ChatChains {
         }
     }
 
-    /// The player leaves: what waits is dropped, what runs is still sent, as on Paper.
+    /// The player leaves: what waits is dropped, what runs is still sent, as on Paper. When the
+    /// player comes back, its messages do not wait for that one.
     pub(crate) fn close(&self, player: u128) {
         if !self.has(player) {
             return;
         }
         let mut state = self.0.lock();
-        let dropped = match state.chains.get_mut(&player) {
-            Some(chain) if chain.stage == Stage::Runs => {
-                chain.kick = false;
-                std::mem::take(&mut chain.waiting)
-            }
-            Some(_) => (state.chains.remove(&player)).map_or_else(VecDeque::new, |c| c.waiting),
-            None => return,
+        let Some(dropped) = state.chains.remove(&player) else {
+            return;
         };
+        if dropped.stage == Stage::Runs {
+            state.left += 1;
+        }
         self.0.count(&state);
         drop(state);
         drop(dropped);
+    }
+
+    /// Whether the player is still the one whose chain `number` was.
+    fn is_open(&self, player: u128, number: u64) -> bool {
+        let state = self.0.lock();
+        (state.chains.get(&player)).is_some_and(|chain| chain.number == number)
     }
 
     /// The players whose chains wait for the server.
@@ -279,20 +294,13 @@ impl ChatChains {
         next
     }
 
-    /// The server stops: nothing new is taken, what waits is dropped, and what runs has `limit` to
-    /// end. The worlds this thread holds are lent meanwhile.
-    pub(crate) fn stop(&self, limit: Duration) {
-        self.end();
-        let over = || self.0.chains.load(Ordering::Acquire) == 0;
-        if !soulshale_plugin_host::beside::wait_until(limit, over) {
-            log::warn!(
-                "A plugin still handles a chat message after {} s: the server stops without it",
-                limit.as_secs()
-            );
-        }
+    /// Whether no message runs or waits.
+    pub(crate) fn is_over(&self) -> bool {
+        self.0.chains.load(Ordering::Acquire) == 0
     }
 
-    fn end(&self) {
+    /// The server stops: nothing new is taken, and what waits is dropped.
+    pub(crate) fn end(&self) {
         let mut state = self.0.lock();
         state.stopped = true;
         state.ready.clear();
@@ -333,15 +341,24 @@ fn run(shared: &Shared, global: &Weak<Global>) {
             continue;
         };
         chain.stage = Stage::Runs;
-        let kick = matches!(link, Link::Kick(_));
+        let (kick, number) = (matches!(link, Link::Kick(_)), chain.number);
         drop(state);
-        let back = global.upgrade().and_then(|global| {
+        // Kept until the lock is free again: the last one to drop it ends the chains.
+        let server = global.upgrade();
+        let back = server.as_ref().and_then(|global| {
             // A panic of ours costs the message, not the thread.
-            panic::catch_unwind(AssertUnwindSafe(|| run_link(&global, player, link))).ok()?
+            let run = || run_link(global, (player, number), link);
+            panic::catch_unwind(AssertUnwindSafe(run)).ok()?
         });
         state = shared.lock();
         let stopped = state.stopped;
-        let Some(chain) = state.chains.get_mut(&player) else {
+        let chain = state.chains.get_mut(&player);
+        let Some(chain) = chain.filter(|chain| chain.number == number) else {
+            state.left -= 1;
+            shared.count(&state);
+            drop(state);
+            drop(server);
+            state = shared.lock();
             continue;
         };
         if kick {
@@ -351,8 +368,8 @@ fn run(shared: &Shared, global: &Weak<Global>) {
             Some(link) => {
                 chain.waiting.push_front(link);
                 chain.stage = Stage::ForServer;
-                if let Some(global) = global.upgrade() {
-                    crate::world::wait_for_joint_input(&global);
+                if let Some(global) = &server {
+                    crate::world::wait_for_joint_input(global);
                 }
             }
             None if chain.waiting.is_empty() => {
@@ -364,14 +381,20 @@ fn run(shared: &Shared, global: &Weak<Global>) {
                 state.ready.push_back(player);
             }
         }
+        drop(state);
+        drop(server);
+        state = shared.lock();
     }
     state.threads -= 1;
 }
 
 /// Runs a link on a chat thread; the message again when one of its handlers needs the server.
-fn run_link(global: &Global, player: u128, link: Link) -> Option<Link> {
+fn run_link(global: &Global, (player, number): (u128, u64), link: Link) -> Option<Link> {
     match link {
-        Link::Chat(said) => super::deliver_beside(global, player, said).map(Link::Chat),
+        Link::Chat(said) => {
+            let open = || global.chats.is_open(player, number);
+            super::deliver_beside(global, player, said, open).map(Link::Chat)
+        }
         Link::Send(send) => {
             send(global);
             None

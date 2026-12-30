@@ -144,7 +144,8 @@ ranking:
 - **Worlds**: each world's tick time, with its busiest tick phases on hover.
 - **Plugins**: each plugin's own time in calls from the server (event handlers, scheduled
   tasks, commands) on every thread; the time of a plugin called from another plugin counts for
-  the called one. The Open Bukkit Layer counts as one plugin with the plugins it hosts.
+  the called one. The Open Bukkit Layer counts as one plugin with the plugins it hosts. Chat handlers
+  that run beside the ticks do not count, however long they wait: no tick waits for them.
 
 Each line shows the milliseconds per tick and the share of the server's tick time. Worlds tick
 in parallel, so the shares of several worlds can add up to more than 100%. Every ranking stays

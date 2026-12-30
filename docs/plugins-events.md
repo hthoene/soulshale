@@ -413,9 +413,10 @@ load.on::<event::PlayerChat>().beside_ticks().handle(|_, _, e| {
   the message is handled beside the ticks.
 - **Order:** the messages of one player stay in order, and its signed messages of commands
   (`/msg`, `/say`) wait behind them. Different players do not wait for each other.
-- **Items and other values:** the worlds go on between two of your calls. **Do not read an item, change
-  it and set it again**: a player who drops the item in between keeps it twice, or loses what was picked
-  up. One call that does it all, such as `give`, is safe. For anything else run a task on the player
+- **Items and other values:** the server keeps the world for you while your calls follow each other
+  within 0.2 ms, 10 ms in all. After a longer pause it goes on. **So do not read an item, wait for
+  something and set it then**: a player who drops the item in between keeps it twice, or loses what was
+  picked up. One call that does it all, such as `give`, is always safe. For anything else run a task on the player
   (`scheduler::run_on(Owner::of_entity(player), 0, ..)`).
 - **Locks:** the handler runs at the same time as your other handlers, tasks and commands. Do not keep a
   lock while it waits for the outside: a handler of the tick that needs the lock waits too.

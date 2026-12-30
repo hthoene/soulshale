@@ -303,7 +303,8 @@
 # 26: + the allocator setting jemalloc reads by symbol name, in the chunk benchmark.
 # 28: + a test subscribes a chat handler while the server runs (`chat_beside_ticks_tests.rs`), which
 # the safe SDK does only as a plugin loads: the raw `events.subscribe` and its C function.
-"crates/soulshale-server" = 28
+# 29: + a chat handler of the tests schedules a task between ticks, which the safe SDK has not.
+"crates/soulshale-server" = 29
 # 2: reading a section a holder keeps alive through its raw pointer (`chunks/holders.rs`).
 "crates/soulshale-world" = 2
 # 2: the AVX2 noise kernel and its gather instruction (`noise/perlin.rs`).

@@ -1,0 +1,182 @@
+//! Leases: how long a lent world stays with its caller between calls, and how a lend ends.
+//!
+//! **Steady callers** ([`as_steady`]) are event handlers on a thread that holds no world. Between
+//! ticks or with the worlds lent, what such a handler read stayed true until it wrote. Here the
+//! world could tick in between, and a slot that was read, changed and set again would double or
+//! lose an item. So a steady caller asks for the whole world also for a read (a view would have to
+//! go back before the write), and keeps it while it goes on calling: others who wait do not end its
+//! lease, a pause of [`STEADY_LEASE`] or [`STEADY_TURN`] does. A handler that waits for something
+//! else holds the world up no longer than that pause.
+
+use super::{
+    Duration, Frame, IDLE, IN_CALL, Ordering, REVOKED, Request, Served, lease_state, lease_word,
+    local, registered, withdraws,
+};
+use crate::IDLE_LEASE;
+use crate::bell;
+
+/// How long the world of a steady caller may sit idle: longer than a plugin takes to look at a
+/// stack it read, also in code that runs for the first time.
+pub(crate) const STEADY_LEASE: Duration = Duration::from_micros(200);
+
+/// How long a lease of a steady caller lasts at most: longer than a search through a whole
+/// inventory slot by slot takes.
+const STEADY_TURN: Duration = Duration::from_millis(10);
+
+/// How long a steady caller waits for the whole world where a view would do: a tick, as a long
+/// phase of one has no point where the world is whole. The one who has the world may run code that
+/// waits for the caller, which nobody sees, so after that a view must do.
+pub(super) const WHOLE_FIRST: Duration = Duration::from_millis(50);
+
+/// Whether a thread is a steady caller.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Steady {
+    #[default]
+    No,
+    /// It asks for the whole world.
+    Whole,
+    /// It did not get that once: it takes what does for each call.
+    Any,
+}
+
+impl Steady {
+    /// Whether this thread asks for the whole world, whatever its call needs.
+    pub(super) fn whole_first() -> bool {
+        local(|l| l.steady.get()) == Some(Steady::Whole)
+    }
+
+    pub(super) fn take_any() {
+        local(|l| l.steady.set(Steady::Any));
+    }
+}
+
+/// Runs `f`, an event handler on a thread that holds no world, as a steady caller (module docs of
+/// `lease`), and hands its leases back.
+pub fn as_steady<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Steady>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            local(|l| l.steady.set(self.0.unwrap_or_default()));
+            end_leases();
+        }
+    }
+    let _restore = Restore(local(|l| l.steady.replace(Steady::Whole)));
+    f()
+}
+
+impl Request {
+    /// How long the lender lends the world for it at most.
+    pub(super) fn turn(&self) -> Duration {
+        if self.steady {
+            STEADY_TURN
+        } else {
+            super::turn::TURN
+        }
+    }
+
+    /// For how much longer the lender (this thread) leaves the world to its caller, which is
+    /// between calls: the lease is `word`. `None`: it takes the world back.
+    pub(super) fn stays(&self, word: u64) -> Option<Duration> {
+        let limit = if self.steady {
+            STEADY_LEASE
+        } else if self.core.pending.load(Ordering::Relaxed) {
+            return None;
+        } else {
+            IDLE_LEASE
+        };
+        let (epoch, clock) = (word >> 2, self.core.clock());
+        if self.idle[0].swap(epoch, Ordering::Relaxed) != epoch {
+            self.idle[1].store(clock, Ordering::Relaxed);
+        }
+        let since = self.idle[1].load(Ordering::Relaxed);
+        let idle = Duration::from_nanos(clock.saturating_sub(since));
+        (idle < limit).then(|| limit.saturating_sub(idle))
+    }
+}
+
+/// Hands back every lease of this thread that is between calls: its callback ended, so the
+/// owners need not wait for the idle timeout ([`IDLE_LEASE`]).
+pub fn end_leases() {
+    let leases = local(|l| std::mem::take(&mut *l.leases.borrow_mut())).unwrap_or_default();
+    let mut kept = Vec::new();
+    for lease in leases {
+        lease.finish();
+        if lease_state(lease.lease.load(Ordering::Relaxed)) == IN_CALL {
+            kept.push(lease);
+        }
+    }
+    if !kept.is_empty() {
+        local(|l| l.leases.borrow_mut().extend(kept));
+    }
+}
+
+/// Ends the lends of this thread that are over or that their own waits would end now
+/// ([`lend_to`]): a call handed to this thread runs inside such a wait, which looks again only
+/// after that call, while the call may wait for a thread that waits for the lent world. The
+/// frames are free then. [`Served::Answered`] when it ended any.
+pub(crate) fn end_lends() -> Served {
+    let me = bell::bell();
+    let mut ended = Served::Nothing;
+    let holds = local(|l| l.holds.borrow().clone()).unwrap_or_default();
+    for frame in holds.into_iter().map(registered) {
+        let Some(request) = frame.lent.borrow().clone() else {
+            continue;
+        };
+        let word = request.lease.load(Ordering::Acquire);
+        let revoke = match lease_state(word) {
+            IN_CALL => continue,
+            IDLE if word >> 2 == 0 => {
+                let withdraws = withdraws(&me, &request);
+                if withdraws.is_none() && ended == Served::Nothing {
+                    ended = Served::Unsure;
+                }
+                withdraws == Some(true)
+            }
+            IDLE if request.steady => {
+                let stays = request.stays(word).is_some();
+                if stays && ended == Served::Nothing {
+                    ended = Served::Unsure;
+                }
+                !stays
+            }
+            IDLE => frame.core.pending.load(Ordering::Relaxed),
+            _ => false,
+        };
+        if end_lend(frame, &request, word, revoke) {
+            ended = Served::Answered;
+        }
+    }
+    ended
+}
+
+/// Ends the lend of `frame` to `request`, whose lease was `word` and not in a call, when it is
+/// over or, with `revoke`, idle still; whether the frame is free now.
+fn end_lend(frame: &Frame, request: &Request, word: u64, revoke: bool) -> bool {
+    let over = lease_state(word) != IDLE
+        || revoke
+            && request
+                .lease
+                .compare_exchange(
+                    word,
+                    lease_word(word >> 2, REVOKED),
+                    Ordering::Acquire,
+                    Ordering::Relaxed,
+                )
+                .is_ok();
+    if over {
+        frame.lent.borrow_mut().take();
+        frame.busy.set(false);
+    }
+    over
+}
+
+/// Takes the world of `frame` back for a call of this thread on it, which runs inside the wait of
+/// the lend (a call handed to this thread); whether the frame is free now. Not from a caller that
+/// uses the world: that call may itself wait for the end of the one handed over.
+pub(super) fn take_back(frame: &Frame) -> bool {
+    let Some(request) = frame.lent.borrow().clone() else {
+        return false;
+    };
+    let word = request.lease.load(Ordering::Acquire);
+    lease_state(word) != IN_CALL && end_lend(frame, &request, word, true)
+}
