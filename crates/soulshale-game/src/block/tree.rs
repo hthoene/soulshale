@@ -882,7 +882,7 @@ mod biome_flower_tests {
         let by_id = flowers(&[&vanilla]);
         let in_place = flowers(&[&vanilla, &custom]);
         fs::remove_dir_all(&custom).ok();
-        assert!(!by_id.is_empty());
+        assert_ne!(by_id, Vec::<String>::new());
         assert_eq!(in_place, by_id);
     }
 }
