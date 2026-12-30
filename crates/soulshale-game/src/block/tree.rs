@@ -397,28 +397,29 @@ fn biome_flower_features(
     for biome in biomes.all() {
         let mut list = Vec::new();
         for step in &biome.features(packs).unwrap_or_default() {
-            let names: Vec<String> = match step {
-                serde_json::Value::Array(a) => a
-                    .iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect(),
+            let placed: Vec<serde_json::Value> = match step {
+                serde_json::Value::Array(a) => a.clone(),
                 serde_json::Value::String(s) => match HolderSetRef::parse(s) {
                     HolderSetRef::Tag(t) => packs
                         .tags(names::registry::WORLDGEN_PLACED_FEATURE)
                         .and_then(|tags| tags.get(&*t))
-                        .cloned()
+                        .map(|ids| ids.iter().cloned().map(Into::into).collect())
                         .unwrap_or_default(),
                     // No list: left out like in `FeatureParser::biome_steps`.
                     HolderSetRef::Id(_) => Vec::new(),
                 },
                 _ => Vec::new(),
             };
-            for name in names {
-                let Some(entry) = placed_registry.and_then(|r| r.get(&qualify(&name))) else {
-                    continue;
-                };
-                let Ok(json) = serde_json::from_str::<serde_json::Value>(entry.json.get()) else {
-                    continue;
+            for placed in placed {
+                let json = match placed.as_str() {
+                    None => placed,
+                    Some(name) => {
+                        let entry = placed_registry.and_then(|r| r.get(&qualify(name)));
+                        match entry.map(|e| serde_json::from_str(e.json.get())) {
+                            Some(Ok(json)) => json,
+                            _ => continue,
+                        }
+                    }
                 };
                 if let Some(feature) = json.get("feature").and_then(serde_json::Value::as_str) {
                     let feature = qualify(feature).into_owned();
@@ -838,5 +839,50 @@ impl LiveLevel for LiveWorld<'_> {
         let changes = chunks.block_changes_since(self.mark);
         out.extend(changes.map(|p| (p, self.level.block(p))));
         self.mark = chunks.block_change_mark();
+    }
+}
+
+#[cfg(test)]
+mod biome_flower_tests {
+    use super::*;
+    use crate::mob::variants::tests::vanilla_pack;
+    use serde_json::Value;
+    use soulshale_platform::fs;
+
+    /// A placed feature written directly into a biome gives bone meal the flowers its id does.
+    #[test]
+    fn placed_features_in_place_count() {
+        let vanilla = vanilla_pack();
+        let worldgen = vanilla.join("data/minecraft/worldgen");
+        let read = |file: String| -> Value {
+            serde_json::from_slice(&fs::read(worldgen.join(file)).unwrap()).unwrap()
+        };
+        let mut plains = read("biome/plains.json".to_owned());
+        for step in plains["features"].as_array_mut().unwrap() {
+            for placed in step.as_array_mut().unwrap() {
+                let id = placed.as_str().unwrap().replace("minecraft:", "");
+                *placed = read(format!("placed_feature/{id}.json"));
+            }
+        }
+        let custom = std::env::temp_dir().join(format!("ss-inline-flowers-{}", std::process::id()));
+        let dir = custom.join("data/minecraft/worldgen/biome");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("plains.json"), plains.to_string()).unwrap();
+        let flowers = |folders: &[&std::path::Path]| {
+            let packs = soulshale_datapack::load(folders).unwrap();
+            let biomes = BiomeRegistry::load(&packs).unwrap();
+            let mut parser = FeatureParser::new(&packs, &biomes);
+            let lists = biome_flower_features(&packs, &biomes, &mut parser);
+            let features = parser.finish();
+            lists[usize::from(biomes.id_of("minecraft:plains").unwrap())]
+                .iter()
+                .map(|&id| features.feature_name(id).unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let by_id = flowers(&[&vanilla]);
+        let in_place = flowers(&[&vanilla, &custom]);
+        fs::remove_dir_all(&custom).ok();
+        assert!(!by_id.is_empty());
+        assert_eq!(in_place, by_id);
     }
 }
