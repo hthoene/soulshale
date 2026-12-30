@@ -178,6 +178,11 @@ pub fn run(
     }
     // The multi-version layer compares the newest step's tags with these.
     write(&out.join("tags.json"), &crate::keep::tags(inner_jar)?)?;
+    // And its texts with these.
+    write(
+        &out.join("language.json"),
+        &crate::keep::language(inner_jar)?,
+    )?;
     worldgen_pack(inner_jar, &out.join(WORLDGEN_PACK))
 }
 
