@@ -181,6 +181,7 @@ impl LevelView<'_> {
         // The acting player's own menu, which its event lends or its inventory has, or that of a
         // player whose data the event lends.
         let menu = self.picker.is_none() && self.player_inventory(player).is_some()
+            || self.settles == Some(player)
             || self.player_apart(player).is_ok();
         let cursor_out = self
             .entities()

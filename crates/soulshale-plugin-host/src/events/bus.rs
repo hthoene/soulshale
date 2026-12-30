@@ -702,6 +702,10 @@ impl Inner {
         };
         #[cfg(debug_assertions)]
         assert_readable(self, kind, &scope);
+        #[cfg(debug_assertions)]
+        if let Scope::Local(Some(world)) = &mut scope {
+            super::hits::check(kind, &mut **world);
+        }
         let mut conv = Conv::new(self, first.plugin, here);
         let mut handlers = |header: *mut abi::EventHeader, mut later: Option<Later<'_>>| {
             // A handler of a nested dispatch must not see or end the outer one's take.
@@ -1063,7 +1067,7 @@ impl crate::PluginHost {
 /// The events of no world, or of one that is not there yet or no more: the handlers reach every
 /// world through its owner.
 #[cfg(debug_assertions)]
-const WORLDLESS: &[u32] = &[
+pub(super) const WORLDLESS: &[u32] = &[
     ev::event::PLAYER_PRE_LOGIN,
     ev::event::PLAYER_LOGIN,
     ev::event::PLAYER_CONFIGURE,

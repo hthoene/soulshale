@@ -22,6 +22,8 @@ pub(crate) mod edits;
 mod exit_portal;
 pub(crate) mod failure;
 mod game;
+#[cfg(debug_assertions)]
+mod hits;
 #[cfg(test)]
 mod listeners_tests;
 mod packs;

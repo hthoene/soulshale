@@ -433,6 +433,10 @@ impl Owned for LevelView<'_> {
         None
     }
 
+    fn hits_at_once(&mut self) -> bool {
+        self.lends_players()
+    }
+
     fn may_lack(&self, subject: &Subject) -> bool {
         matches!(subject, Subject::Entity(_)) && self.entities().map_or(true, Entities::stand_in)
     }

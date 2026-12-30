@@ -1246,10 +1246,8 @@ impl EntitiesWrite for LevelView<'_> {
                 Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
                 done => return done,
             }
-            match self.hurt_apart(uuid, |_, _| Ok(None)) {
-                Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
-                done => return done.map(|_| ()),
-            }
+            // Where it cannot die now the death waits: no health of 0 without one.
+            return self.hurt_apart(uuid, |_, _| Ok(None)).map(|_| ());
         }
         // What a hit after it finds, in an event of the player's own tick too.
         if self.hurts_only && matches!(p, prop::HEALTH | prop::NO_DAMAGE_TICKS) {
