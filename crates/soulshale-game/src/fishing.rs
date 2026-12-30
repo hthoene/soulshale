@@ -236,7 +236,8 @@ fn hurt_rod(
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    let points = crate::durability::change_of_player(ents, env, player, rod, damage, creative);
+    let points =
+        crate::survival::player::change_of_player(ents, env, player, rod, damage, creative);
     if points == 0 {
         return;
     }

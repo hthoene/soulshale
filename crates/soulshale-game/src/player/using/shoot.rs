@@ -150,7 +150,8 @@ fn hurt_held(
         .player(player)
         .is_none_or(|p| p.inventory.is_another(i));
     let mut stack = used_stack(ents, player, i, used);
-    let points = crate::durability::change_of_player(ents, env, player, &stack, amount, false);
+    let points =
+        crate::survival::player::change_of_player(ents, env, player, &stack, amount, false);
     if points == 0 {
         return false;
     }

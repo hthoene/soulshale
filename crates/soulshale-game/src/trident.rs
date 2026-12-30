@@ -191,7 +191,7 @@ pub(crate) fn wear_of(
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    crate::durability::change_of_player(ents, env, player, stack, 1, creative)
+    crate::survival::player::change_of_player(ents, env, player, stack, 1, creative)
 }
 
 /// `stack` wears by `points`, never by the last one.

@@ -235,8 +235,10 @@ impl LevelView<'_> {
             };
             let mut world = PluginWorld(&mut level, &*frame);
             world.apply_waiting();
-            let entities = &world.0.level().entities;
-            let here = |uuid| entities.player_by_uuid(uuid).is_some();
+            let here = |uuid| {
+                let entities = crate::ReadWorld::entities(&world);
+                entities.is_ok_and(|e| e.player_by_uuid(uuid).is_some())
+            };
             if !behind.item_movers().into_iter().any(here) {
                 f(&mut world);
                 done = true;

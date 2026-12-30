@@ -14,7 +14,7 @@ pub fn hurt_held(
 ) {
     let stack = held(ents, player, hand).clone();
     let infinite = infinite(ents, player);
-    let n = crate::durability::change_of_player(ents, env, player, &stack, amount, infinite);
+    let n = crate::survival::player::change_of_player(ents, env, player, &stack, amount, infinite);
     if n == 0 {
         return;
     }

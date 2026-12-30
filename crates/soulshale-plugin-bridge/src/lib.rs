@@ -1036,15 +1036,7 @@ impl GameHooks for Hooks<'_> {
         if !self.hears(event) {
             return;
         }
-        let mut view = match world {
-            soulshale_game::hooks::DamageWorld::Read(world) => self.view(world),
-            world => {
-                let mut view = self.view(HookWorld::default());
-                view.damage = Some(world);
-                view.hurts_only = true;
-                view
-            }
-        };
+        let mut view = self.hurting_view(world);
         match worn {
             Some(stack) => owners::wear(self, view, event, stack),
             None => self.event_in(Some(&mut view), event),

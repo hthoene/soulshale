@@ -1416,7 +1416,7 @@ pub fn boost(
     if creative {
         return true;
     }
-    let n = crate::durability::change_of_player(ents, env, player, stack, cost, false);
+    let n = crate::survival::player::change_of_player(ents, env, player, stack, cost, false);
     if n == 0 {
         return true;
     }

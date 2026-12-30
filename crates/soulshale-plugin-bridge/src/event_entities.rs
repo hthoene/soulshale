@@ -3,7 +3,7 @@
 
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
-use soulshale_game::hooks::{DamageWorld, LentWrites};
+use soulshale_game::hooks::{DamageWorld, HookWorld, LentWrites};
 use soulshale_game::level::Level;
 use soulshale_game::survival::DamageSource;
 use soulshale_nbt::{Compound, Tag};
@@ -13,6 +13,22 @@ use soulshale_server_state::WorldId;
 use soulshale_world::entity::EntityId;
 
 use super::{LevelView, PluginFrame, ReadWorld, entity_ops, player_props};
+
+impl crate::Hooks<'_> {
+    /// The view of an event whose handlers may hurt the players of `world` at once
+    /// ([`soulshale_game::hooks::GameHooks::event_hurting`]).
+    pub(super) fn hurting_view<'v>(&'v self, world: DamageWorld<'v>) -> LevelView<'v> {
+        match world {
+            DamageWorld::Read(world) => self.view(world),
+            world => {
+                let mut view = self.view(HookWorld::default());
+                view.damage = Some(world);
+                view.hurts_only = true;
+                view
+            }
+        }
+    }
+}
 
 impl LevelView<'_> {
     /// Whether the event reaches the player `uuid`: it acts, or its entity is here.

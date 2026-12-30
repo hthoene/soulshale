@@ -58,36 +58,6 @@ pub fn change_by(
     crate::gameplay_events::item_damage(owner, stack, n, amount)
 }
 
-/// [`change_by`] for an item in the inventory of the player `player` in `ents`, whose handlers may
-/// hurt or kill it at once: 0 then once it is dead. A site that holds a copy of the stack over this
-/// must not put it back into a dead player's slot.
-pub(crate) fn change_of_player(
-    ents: &mut crate::state::Entities,
-    env: &mut crate::survival::Env<'_>,
-    player: soulshale_world::entity::EntityId,
-    stack: &ItemStack,
-    amount: i32,
-    infinite: bool,
-) -> i32 {
-    let world = crate::loot::EffectLevel::item(env.level);
-    let n = change(env.data, stack, amount, infinite, &world, env.random);
-    if !fires_damage_event(stack, amount, infinite)
-        || !env.hooks.wants(crate::hooks::EventKind::ItemDamage)
-    {
-        return n;
-    }
-    let Some(uuid) = ents.store.get(player).map(|e| e.uuid()) else {
-        return n;
-    };
-    let world = crate::hooks::DamageWorld::Split(env.hook_world.level, ents);
-    let n = crate::gameplay_events::player_item_damage(env.hooks, world, uuid, stack, (n, amount));
-    let data = ents.player(player);
-    if data.is_none_or(|p| p.survival.is_dead_or_dying()) {
-        return 0;
-    }
-    n
-}
-
 /// Whether a durability change of `amount` of `stack` ([`change`]) goes to the plugins' item
 /// damage event.
 pub fn fires_damage_event(stack: &ItemStack, amount: i32, infinite: bool) -> bool {

@@ -78,7 +78,9 @@ pub use lend::{
     LendSpares, PlayerLend, event_world, forget_last_hurt_by_mob, lend_player, regain, with_player,
 };
 use lend::{apply_item_damage, exhaust_now, fire_stats, lend_world};
-pub(crate) use lend::{event_world_if, item_damage, lend_world as lend_event_world};
+pub(crate) use lend::{
+    change_of_player, event_world_if, item_damage, lend_world as lend_event_world,
+};
 mod body;
 use body::exhaustion_events;
 use body::hurt_armor;
