@@ -3,7 +3,7 @@ use crate::item::ItemStack;
 use crate::mob_kind::Kind;
 use crate::physics::Blocks;
 use crate::state::context::{Env, MobContext};
-use crate::state::hooks::{GameHooks, HookWorld};
+use crate::state::hooks::{DamageWorld, GameHooks};
 use crate::state::inventory::{Drop, PlayerInventory};
 use crate::state::{Entities, Level};
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -39,7 +39,7 @@ pub(crate) trait PlayerActions {
     fn translate(key: &str) -> Option<String>;
     fn teleport_event(
         hooks: Option<&dyn GameHooks>,
-        world: HookWorld<'_>,
+        world: DamageWorld<'_>,
         id: EntityId,
         cause: u32,
         to: Place,

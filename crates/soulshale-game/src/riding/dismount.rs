@@ -49,12 +49,7 @@ pub(super) fn dismount_to(
         && hooks.wants(crate::hooks::EventKind::PlayerTeleport)
     {
         let to = crate::hooks::Place::looking(target, rot.y_rot, rot.x_rot);
-        let world = crate::hooks::HookWorld {
-            level,
-            entities: Some(ents),
-            player: None,
-            attributes: None,
-        };
+        let world = crate::hooks::DamageWorld::Split(level, ents);
         let cause = crate::hooks::codes::teleport_cause::DISMOUNT;
         let place = Game::teleport_event(Some(hooks), world, passenger, cause, to);
         if place != Some(to) {

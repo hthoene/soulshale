@@ -69,7 +69,9 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         kind,
         super::super::Kind::Spider | super::super::Kind::CaveSpider
     );
-    let veto = crate::gameplay_actions::inside_veto_of(level, t.ents, id);
+    // Asked by the walk and by its handler in turn.
+    let ents = std::cell::RefCell::new(&mut *t.ents);
+    let veto = crate::gameplay_actions::inside_veto_shared(level, &ents, id);
     let way = (dims, fast_fall);
     let walk = if alive { path.as_slice() } else { &[] };
     let inside = inside_walk(t.env.blocks, t.env.facts, way, walk, None, veto, |cell| {
@@ -116,7 +118,13 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
                 soulshale_block::class_of_block(block),
                 soulshale_block::Class::Crop | soulshale_block::Class::PitcherCrop
             )
-            && crate::hook_events::change_block_of(level, t.ents, id, pos, BlockState::AIR)
+            && crate::hook_events::change_block_of(
+                level,
+                &mut ents.borrow_mut(),
+                id,
+                pos,
+                BlockState::AIR,
+            )
         {
             // `CropBlock.entityInside` / `PitcherCropBlock.entityInside`.
             actions.push(super::super::WorldAction::DestroyBlockBy(pos, true, id));

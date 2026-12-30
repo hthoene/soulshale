@@ -144,7 +144,7 @@ impl ServerWorld {
         mut relatives: i32,
     ) -> Result<(), soulshale_abi::Status> {
         use soulshale_abi::status;
-        use soulshale_game::hooks::{EventKind, HookWorld, Place};
+        use soulshale_game::hooks::{EventKind, Place};
 
         let entities = &self.level.entities;
         let id = entities.player_by_uuid(uuid).ok_or(status::NOT_FOUND)?;
@@ -170,7 +170,7 @@ impl ServerWorld {
             place = crate::plugins::holding(global, target, || {
                 player::teleport_event(
                     Some(&*hooks),
-                    HookWorld::of(&self.level),
+                    (&mut self.level).into(),
                     id,
                     soulshale_abi::events::teleport_cause::PLUGIN,
                     place,
@@ -1052,7 +1052,6 @@ impl ServerWorld {
                 logical_height,
                 search.creation_radius,
                 entity,
-                None,
             );
             let Some(created) = created else {
                 log::error!("Unable to create a portal, likely target out of worldborder");

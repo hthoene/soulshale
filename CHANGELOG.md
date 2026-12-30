@@ -100,6 +100,8 @@ version shows its section.
 - **Items are safer when a plugin hurts or kills a player.** In rare cases items could be doubled or lost
   that way. Now the player is hurt or dies at once in many more cases, as on Paper. We know of no plugin
   that was affected.
+- **Plugins that hurt or kill a player who moves, teleports, uses a portal, joins or leaves do so at once,**
+  as on Paper.
 
 ### Worlds and chunks for plugins
 

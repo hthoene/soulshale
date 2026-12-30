@@ -171,7 +171,7 @@ fn fire_on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: Block
 
 /// Whether plugins let fire light the portal `shape` (`PORTAL_CREATE` without an entity,
 /// Bukkit's `PortalCreateEvent` of `FIRE`); a cancelled portal leaves the fire.
-fn portal_may_form(level: &Level, shape: &PortalShape) -> bool {
+fn portal_may_form(level: &mut Level, shape: &PortalShape) -> bool {
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::PortalCreate) else {
         return true;
     };
@@ -193,7 +193,7 @@ fn portal_may_form(level: &Level, shape: &PortalShape) -> bool {
             .collect(),
         ..crate::hooks::Event::new(crate::hooks::EventKind::PortalCreate)
     };
-    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    crate::hooks::DamageWorld::from(level).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 
@@ -569,17 +569,17 @@ pub fn place_podium(level: &mut Level, origin: BlockPos, active: bool) {
 /// `cleared` names the frames that go to end stone first ([`clear_frame`]); it is only asked
 /// for when a plugin listens.
 pub fn podium_may_form(
-    level: &Level,
+    level: &mut Level,
     origin: BlockPos,
     active: bool,
     dragon: u128,
-    cleared: impl FnOnce() -> Vec<BlockPos>,
+    cleared: impl FnOnce(&Level) -> Vec<BlockPos>,
 ) -> bool {
     let Some(hooks) = level.hooks_for(crate::hooks::EventKind::PortalCreate) else {
         return true;
     };
     let mut blocks: Vec<(BlockPos, BlockState)> = Vec::new();
-    for frame in cleared() {
+    for frame in cleared(level) {
         let gone = portal_box(frame).filter(|p| is_frame_block(level, *p));
         blocks.extend(gone.map(|p| (p, ids::END_STONE.default_state())));
     }
@@ -596,7 +596,7 @@ pub fn podium_may_form(
             .collect(),
         ..crate::hooks::Event::new(crate::hooks::EventKind::PortalCreate)
     };
-    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    crate::hooks::DamageWorld::from(level).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 

@@ -86,7 +86,7 @@ impl Landing {
 impl ServerWorld {
     /// `ENTITY_PORTAL_EXIT` (Bukkit's `EntityPortalExitEvent`) of the entity saved as `nbt`
     /// coming out of a portal: plugins may move the landing within this world.
-    pub(super) fn portal_exit(&self, nbt: &Compound, landing: &mut Landing) {
+    pub(super) fn portal_exit(&mut self, nbt: &Compound, landing: &mut Landing) {
         let slot = soulshale_game::hooks::EventKind::EntityPortalExit;
         let Some(hooks) = self.level.hooks_for(slot) else {
             return;
@@ -96,7 +96,7 @@ impl ServerWorld {
             to: soulshale_game::hooks::Place::looking(landing.pos, landing.y_rot, landing.x_rot),
             ..soulshale_game::hooks::Event::new(slot)
         };
-        hooks.event(soulshale_game::hooks::HookWorld::of(&self.level), &mut ev);
+        soulshale_game::hooks::DamageWorld::from(&mut self.level).fire(&*hooks, &mut ev, None);
         if ev.to.world.is_none() && ev.to.vec() != landing.pos {
             landing.pos = ev.to.vec();
             landing.ticket = Some(containing(landing.pos));
@@ -113,7 +113,7 @@ impl ServerWorld {
     /// (`withChangedLocation`, `withVelocity(ZERO)`, no relatives). Without listeners one
     /// branch.
     pub(super) fn portal_teleport(
-        &self,
+        &mut self,
         route: &super::Route,
         leaver: &super::step::Leaver,
         target: WorldId,
@@ -143,13 +143,13 @@ impl ServerWorld {
     /// `landing` in `target`: where it goes and what the handlers answer (`None`: cancelled).
     /// Without listeners `None`, one branch.
     pub(super) fn ask_teleport(
-        &self,
+        &mut self,
         cause: u32,
         leaver: &super::step::Leaver,
         target: WorldId,
         landing: &Landing,
     ) -> Option<(Place, Option<Place>)> {
-        use soulshale_game::hooks::{Event, EventKind, HookWorld};
+        use soulshale_game::hooks::{DamageWorld, Event, EventKind};
         let hooks = self.level.hooks_for(EventKind::PlayerTeleport)?;
         let to = self.destination(target, landing, (leaver.y_rot, leaver.x_rot));
         let mut ev = Event {
@@ -163,7 +163,7 @@ impl ServerWorld {
             to,
             ..Event::new(EventKind::PlayerTeleport)
         };
-        hooks.event(HookWorld::of(&self.level), &mut ev);
+        DamageWorld::from(&mut self.level).fire(&*hooks, &mut ev, None);
         Some((to, (!ev.cancelled).then_some(ev.to)))
     }
 
@@ -190,7 +190,7 @@ impl ServerWorld {
 
     /// Fires Bukkit's `EntityTeleportEvent` of the entity `id` (not a player) of this world
     /// about to go to `landing` in `target`.
-    pub(super) fn ask_entity(&self, id: EntityId, target: WorldId, landing: &Landing) -> Asked {
+    pub(super) fn ask_entity(&mut self, id: EntityId, target: WorldId, landing: &Landing) -> Asked {
         if self.level.hooks_for(EventKind::GameplayAction).is_none() {
             return Asked::Nobody;
         }
@@ -198,13 +198,13 @@ impl ServerWorld {
             return Asked::Stays;
         };
         let to = self.destination(target, landing, (rot.y_rot, rot.x_rot));
-        let answer = soulshale_game::gameplay_actions::teleport_to(&self.level, id, to);
+        let answer = soulshale_game::gameplay_actions::teleport_to(&mut self.level, id, to);
         self.answered(target, landing, &to, answer)
     }
 
     /// Fires the teleport event of the player `id` like [`Self::ask_entity`].
     pub(super) fn ask_player(
-        &self,
+        &mut self,
         id: EntityId,
         cause: u32,
         target: WorldId,

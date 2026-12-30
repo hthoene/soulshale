@@ -281,19 +281,19 @@ pub fn teleport_local(
 }
 
 fn teleport_destination(
-    level: &Level,
+    level: &mut Level,
     id: soulshale_world::entity::EntityId,
     pos: Vec3,
     yaw: f32,
     pitch: f32,
     cause: u32,
 ) -> Option<soulshale_game::hooks::Place> {
-    use soulshale_game::hooks::{EventKind, HookWorld, Place};
+    use soulshale_game::hooks::{EventKind, Place};
     let to = Place::looking(pos, yaw, pitch);
     if level.entities.player(id).is_some()
         && let Some(hooks) = level.hooks_for(EventKind::PlayerTeleport)
     {
-        return player::teleport_event(Some(&*hooks), HookWorld::of(level), id, cause, to);
+        return player::teleport_event(Some(&*hooks), level.into(), id, cause, to);
     }
     Some(to)
 }

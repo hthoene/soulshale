@@ -158,7 +158,7 @@ pub fn spectate(
             let to = crate::hooks::Place::looking(pos, rot.y_rot, rot.x_rot);
             if crate::player::movement::teleport_event(
                 Some(hooks),
-                crate::hooks::HookWorld::split(level, entities),
+                (level, &mut *entities).into(),
                 player,
                 crate::hooks::codes::teleport_cause::SPECTATE,
                 to,

@@ -899,7 +899,7 @@ fn in_rain(level: &Level, pos: Vec3) -> bool {
 /// behind Paper's `EntityInsideBlockEvent`. A burning arrow melts the powder snow and lowers
 /// the cauldron it goes out in where it may (`Projectile.mayInteract`).
 fn fire_effects(
-    (level, ents): (&Level, &Entities),
+    (level, ents): (&Level, &mut Entities),
     id: EntityId,
     a: &mut ArrowData,
     random: &mut LegacyRandom,

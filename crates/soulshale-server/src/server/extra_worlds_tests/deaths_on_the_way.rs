@@ -250,8 +250,6 @@ fn expected(when: When, blow: Blow) -> (bool, i32, i32, bool) {
     match when {
         // Nothing hurts a player whose client loads the world, only `set_health` kills it.
         When::Join | When::ChangeWorld if blow != Blow::Zero => (true, 0, 10, true),
-        // The hit waits for the end of the event: it lends the world to read only.
-        When::Teleport | When::TeleportAway | When::Portal => (true, 10, 10, true),
         // The player keeps its items, or lives. A totem does not save it from `set_health(0)`.
         When::HopperKeep | When::HopperCancel => (true, 0, 10, true),
         When::HopperTotem if blow != Blow::Zero => (true, 0, 10, true),

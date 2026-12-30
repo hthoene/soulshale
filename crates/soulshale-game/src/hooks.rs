@@ -55,6 +55,19 @@ impl<'a> From<HookWorld<'a>> for DamageWorld<'a> {
     }
 }
 
+impl<'a> From<&'a mut Level> for DamageWorld<'a> {
+    fn from(level: &'a mut Level) -> Self {
+        DamageWorld::Level(level)
+    }
+}
+
+/// The entities, lent out of their level.
+impl<'a, L: Into<Option<&'a Level>>> From<(L, &'a mut Entities)> for DamageWorld<'a> {
+    fn from((level, entities): (L, &'a mut Entities)) -> Self {
+        DamageWorld::Split(level.into(), entities)
+    }
+}
+
 impl DamageWorld<'_> {
     /// Fires `event`, whose handlers read this world and may hurt and kill its players at once
     /// ([`GameHooks::event_hurting`]). `worn`: the item an item damage event is about.

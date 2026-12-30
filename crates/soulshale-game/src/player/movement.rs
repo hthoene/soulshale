@@ -1395,10 +1395,11 @@ pub fn checked_place(place: &crate::hooks::Place) -> Option<(Vec3, f32, f32)> {
 /// cancelled it, else the destination: a handler's checked and clamped ([`checked_place`];
 /// `world` set for another world, which only callers that can move players between worlds
 /// honour). Without hooks or a listener `to` comes back at once. Handlers read `world` (the
-/// player's world: its blocks too where the site lends its level, as Paper's handlers may).
+/// player's world: its blocks too where the site lends its level, as Paper's handlers may) and
+/// hurt or kill its players at once: the caller goes on with a player that may be dead.
 pub fn teleport_event(
     hooks: Option<&dyn crate::hooks::GameHooks>,
-    world: crate::hooks::HookWorld<'_>,
+    world: crate::hooks::DamageWorld<'_>,
     id: soulshale_world::entity::EntityId,
     cause: u32,
     to: crate::hooks::Place,
@@ -1407,23 +1408,58 @@ pub fn teleport_event(
     let Some(hooks) = hooks.filter(|h| h.wants(kind)) else {
         return Some(to);
     };
-    let Some(entity) = world
-        .entities
-        .or(world.level.map(|l| &*l.entities))
-        .and_then(|ents| ents.store.get(id))
-    else {
+    let Some(mut ev) = teleport_of(&world.read(), id, cause, to) else {
         return Some(to);
     };
+    world.fire(hooks, &mut ev, None);
+    teleport_answer(&ev, to)
+}
+
+/// [`teleport_event`] of the acting player `id`, which a plugin moves in an event of its action.
+pub(crate) fn acting_teleport_event(
+    hooks: Option<&dyn crate::hooks::GameHooks>,
+    play: &mut dyn crate::hooks::LentPlay,
+    id: soulshale_world::entity::EntityId,
+    to: crate::hooks::Place,
+) -> Option<crate::hooks::Place> {
+    let cause = crate::hooks::codes::teleport_cause::PLUGIN;
+    let Some(hooks) = hooks.filter(|h| h.wants(crate::hooks::EventKind::PlayerTeleport)) else {
+        return Some(to);
+    };
+    let Some(mut ev) = teleport_of(&play.world(), id, cause, to) else {
+        return Some(to);
+    };
+    hooks.event_play(play, &mut ev);
+    teleport_answer(&ev, to)
+}
+
+/// The teleport event of the player `id` of `world`; `None` when it is not there.
+fn teleport_of(
+    world: &crate::hooks::HookWorld<'_>,
+    id: soulshale_world::entity::EntityId,
+    cause: u32,
+    to: crate::hooks::Place,
+) -> Option<crate::hooks::Event> {
+    let entity = world
+        .entities
+        .or(world.level.map(|l| &*l.entities))
+        .and_then(|ents| ents.store.get(id))?;
     let rot = entity.rot();
-    let mut ev = crate::hooks::Event {
+    Some(crate::hooks::Event {
         entity: entity.uuid(),
         entity_type: names::entity_type::PLAYER.to_owned(),
         cause,
         from: crate::hooks::Place::looking(entity.pos(), rot.y_rot, rot.x_rot),
         to,
-        ..crate::hooks::Event::new(kind)
-    };
-    hooks.event(world, &mut ev);
+        ..crate::hooks::Event::new(crate::hooks::EventKind::PlayerTeleport)
+    })
+}
+
+/// Where the handlers of `ev` send a player that goes to `to` ([`teleport_event`]).
+fn teleport_answer(
+    ev: &crate::hooks::Event,
+    to: crate::hooks::Place,
+) -> Option<crate::hooks::Place> {
     if ev.cancelled {
         return None;
     }

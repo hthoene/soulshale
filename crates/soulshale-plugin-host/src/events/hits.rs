@@ -27,6 +27,10 @@ const AT_ONCE: &[u32] = &[
     event::CHUNK_UNLOAD,
     event::CRAFTER_CRAFT,
     event::ENTITY_EXPLODE,
+    event::ENTITY_PORTAL,
+    event::ENTITY_PORTAL_ENTER,
+    event::ENTITY_PORTAL_EXIT,
+    event::ENTITY_PORTAL_READY,
     event::EXPLOSION_BLOCKS,
     event::FURNACE_BURN,
     event::FURNACE_SMELT,
@@ -37,6 +41,8 @@ const AT_ONCE: &[u32] = &[
     event::LIGHTNING_STRIKE,
     event::PLAYER_LEAVE,
     event::PLAYER_MOVE,
+    event::PLAYER_TELEPORT,
+    event::PORTAL_CREATE,
 ];
 
 /// At one of its places at least the hit waits, or nobody has shown that it does not. In most of
@@ -47,13 +53,12 @@ const AT_ONCE: &[u32] = &[
 ///
 /// This list only gets shorter, and its length with it: lend the world at each place, then move the kind to [`AT_ONCE`].
 #[cfg(test)]
-const WAITS: [u32; 226] = [
+const WAITS: [u32; 220] = [
     event::PLAYER_JOIN,
     event::PLAYER_CHAT,
     event::PLAYER_COMMAND,
     event::PLAYERS_MOVED,
     event::PLAYERS_CARRIED,
-    event::PLAYER_TELEPORT,
     event::PLAYER_INTERACT,
     event::PLAYER_INTERACT_ENTITY,
     event::PLAYER_ATTACK_ENTITY,
@@ -109,15 +114,11 @@ const WAITS: [u32; 226] = [
     event::ENTITY_PICKUP_ITEM,
     event::ENTITY_TAME,
     event::ENTITY_BREED,
-    event::ENTITY_PORTAL,
     event::ENTITY_TRANSFORM,
     event::ENTITY_RESURRECT,
     event::SHEEP_DYE_WOOL,
     event::ENTITY_DROP_ITEM,
     event::ENTITY_ATTRIBUTE_CHANGE,
-    event::ENTITY_PORTAL_ENTER,
-    event::ENTITY_PORTAL_READY,
-    event::ENTITY_PORTAL_EXIT,
     event::EQUIPMENT_CHANGE,
     event::ENTITY_REGAIN_HEALTH,
     event::ENTITY_COMBUST,
@@ -246,7 +247,6 @@ const WAITS: [u32; 226] = [
     event::WORLD_SAVE,
     event::WEATHER_CHANGE,
     event::TIME_SKIP,
-    event::PORTAL_CREATE,
     event::WORLD_OVERLOAD,
     event::GENERIC_GAME_EVENT,
     event::LOOT_GENERATE,
