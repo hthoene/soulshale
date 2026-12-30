@@ -110,6 +110,15 @@ impl NearbyPlayers {
     /// Takes the tick's players (unique ids) and their positions: players that changed
     /// chunk move in the index, new ones are added and missing ones removed.
     pub fn update(&mut self, players: &[(EntityId, Vec3)]) {
+        self.update_chunks(players);
+        if self.crowd_grid {
+            self.grid.build(&self.players);
+        }
+    }
+
+    /// [`Self::update`] without the crowd grid, for a tick that asks for no distances.
+    pub fn update_chunks(&mut self, players: &[(EntityId, Vec3)]) {
+        self.grid.clear();
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         for &(id, pos) in players {
@@ -156,9 +165,6 @@ impl NearbyPlayers {
                 self.free.push(slot);
                 self.move_square(slot, Some(chunk), None);
             }
-        }
-        if self.crowd_grid {
-            self.grid.build(&self.players);
         }
     }
 
@@ -216,6 +222,68 @@ impl NearbyPlayers {
     /// The chunks within [`RADIUS`] of a player's chunk, in no particular order.
     pub fn chunks(&self) -> impl Iterator<Item = ChunkPos> + '_ {
         self.chunks.keys().copied()
+    }
+
+    /// Calls `visit` once for every chunk with a player close enough for spawning
+    /// ([`Self::any_close_for_spawning`]), in no particular order, and tells it whether the chunk
+    /// is within `reach` chunks (of the player's chunk) of such a player. Unless more than
+    /// [`FEW`] players stand near each other, it works the chunks out from the players and looks
+    /// nothing up.
+    pub fn for_each_close<C>(
+        &self,
+        cx: &mut C,
+        reach: impl Fn(&C, ChunkPos) -> i32,
+        mut visit: impl FnMut(&mut C, ChunkPos, bool),
+    ) {
+        let r = self.radius;
+        let mut players: Vec<(ChunkPos, u32)> = self
+            .players()
+            .map(|(slot, _, chunk)| (chunk, slot))
+            .collect();
+        players.sort_unstable_by_key(|(c, slot)| (c.x, c.z, *slot));
+        // Per player the ones before it whose squares overlap its own.
+        let mut before: Vec<[u32; FEW]> = Vec::with_capacity(players.len());
+        let mut counts: Vec<usize> = Vec::with_capacity(players.len());
+        for (i, &(chunk, _)) in players.iter().enumerate() {
+            let (mut near, mut n) = ([0; FEW], 0);
+            for &(other, slot) in players[..i].iter().rev() {
+                if chunk.x - other.x > 2 * r {
+                    break;
+                }
+                if (chunk.z - other.z).abs() > 2 * r {
+                    continue;
+                }
+                let Some(place) = near.get_mut(n) else {
+                    // A crowd: its chunks are few, each with many players.
+                    for (&chunk, slots) in &self.chunks {
+                        if slots.iter().any(|&s| self.is_close_for_spawning(s, chunk)) {
+                            visit(cx, chunk, false);
+                        }
+                    }
+                    return;
+                };
+                *place = slot;
+                n += 1;
+            }
+            before.push(near);
+            counts.push(n);
+        }
+        for ((&(own, slot), near), &n) in players.iter().zip(&before).zip(&counts) {
+            let sure = reach(cx, own);
+            for x in own.x - r..=own.x + r {
+                for z in own.z - r..=own.z + r {
+                    let chunk = ChunkPos::new(x, z);
+                    if self.is_close_for_spawning(slot, chunk)
+                        && !near[..n].iter().any(|&s| {
+                            within(chunk, self.players[s as usize].chunk, r)
+                                && self.is_close_for_spawning(s, chunk)
+                        })
+                    {
+                        visit(cx, chunk, within(chunk, own, sure));
+                    }
+                }
+            }
+        }
     }
 
     /// One more than the highest slot in use: the length of per-slot arrays.
@@ -338,6 +406,10 @@ impl NearbyPlayers {
 /// chunk instead of trying all of them.
 const CROWD: usize = 64;
 
+/// Players with overlapping squares up to which [`NearbyPlayers::for_each_close`] compares each
+/// player with those before it.
+const FEW: usize = 8;
+
 /// Largest area in chunks of the players' bounding box that gets a [`Grid`].
 const GRID_AREA: i64 = 1 << 16;
 
@@ -360,9 +432,13 @@ impl Grid {
         !self.starts.is_empty()
     }
 
-    fn build(&mut self, players: &[Player]) {
+    fn clear(&mut self) {
         self.starts.clear();
         self.slots.clear();
+    }
+
+    fn build(&mut self, players: &[Player]) {
+        self.clear();
         let live = || players.iter().filter(|p| p.live);
         if live().count() <= CROWD {
             return;
@@ -481,5 +557,47 @@ impl CloseForSpawning {
             (start, u32::try_from(self.slots.len()).unwrap_or(u32::MAX))
         });
         &self.slots[start as usize..end as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soulshale_base::random::{LegacyRandom, RandomSource};
+
+    /// The chunks worked out from the players, spread out or in a crowd, are those with a player
+    /// close enough, each once; `sure` holds within the reach only.
+    #[test]
+    fn close_chunks_of_the_players_are_those_of_the_index() {
+        let mut random = LegacyRandom::new(11);
+        for (count, area) in [(1, 10), (12, 2000), (12, 400), (40, 1500), (40, 60)] {
+            let mut ids: soulshale_base::SlotMap<EntityId, ()> = soulshale_base::SlotMap::default();
+            let players: Vec<(EntityId, Vec3)> = (0..count)
+                .map(|_| {
+                    let mut at = || f64::from(random.next_int_between(-area, area)) + 0.3;
+                    (ids.insert(()), Vec3::new(at(), 64.0, at()))
+                })
+                .collect();
+            let mut nearby = NearbyPlayers::default();
+            nearby.update_chunks(&players);
+            nearby.set_spawn_range(players[0].0, Some(4));
+            let mut got = Vec::new();
+            nearby.for_each_close(
+                &mut got,
+                |_, _| 5,
+                |got, chunk, sure| {
+                    let near = nearby.players().any(|(_, _, c)| within(chunk, c, 5));
+                    assert!(near || !sure, "{chunk:?}");
+                    got.push(chunk);
+                },
+            );
+            let mut want: Vec<ChunkPos> = nearby
+                .chunks()
+                .filter(|&c| nearby.any_close_for_spawning(c))
+                .collect();
+            got.sort_unstable_by_key(|c| (c.x, c.z));
+            want.sort_unstable_by_key(|c| (c.x, c.z));
+            assert_eq!(got, want, "{count} players within {area} blocks");
+        }
     }
 }

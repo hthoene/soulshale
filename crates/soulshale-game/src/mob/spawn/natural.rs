@@ -22,6 +22,7 @@ use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_chunk::{HeightmapKind, ProtoChunk};
 use soulshale_data::block::{BlockState, flags, ids};
 use soulshale_platform::time::{Duration, Instant};
+use soulshale_world::chunks::Chunks;
 use std::sync::Arc;
 
 /// `ServerChunkCache.tickChunks`' spawning chunks: counts, caps, and per shuffled chunk near
@@ -36,10 +37,31 @@ pub fn tick(
     if input.players.is_empty() {
         return;
     }
-    spawner.nearby.update(input.players);
+    take_players(level, table, spawner, input);
+    tick_world(level, table, spawner, input, phases);
+}
+
+/// Whether mobs may spawn this tick: the game rule `spawn_mobs` and a category that is due.
+/// Otherwise the spawning chunks only age and thunder.
+fn may_spawn(input: &SpawnInput<'_>) -> bool {
+    input.thunder.spawn_mobs && input.due.contains(&true)
+}
+
+/// Whether `tickThunder` draws from the level's random, in the order of the shuffled chunks.
+fn thunders(level: &Level) -> bool {
+    level.is_thundering() && level.is_raining()
+}
+
+/// The players of the tick. What only spawn attempts ask for (the crowd grid, the reach
+/// index) stays empty in a tick without them.
+fn take_players(level: &Level, table: &SpawnTable, spawner: &mut Spawner, input: &SpawnInput<'_>) {
+    if may_spawn(input) {
+        spawner.nearby.update(input.players);
+    } else {
+        spawner.nearby.update_chunks(input.players);
+    }
     player_spawn_ranges(level, &mut spawner.nearby, input);
     update_reach(spawner, table, input);
-    tick_world(level, table, spawner, input, phases);
 }
 
 /// Paper's `PlayerNaturallySpawnCreaturesEvent` of every player while mobs spawn: the chunk
@@ -73,11 +95,12 @@ fn player_spawn_ranges(level: &Level, nearby: &mut NearbyPlayers, input: &SpawnI
 fn update_reach(spawner: &mut Spawner, table: &SpawnTable, input: &SpawnInput<'_>) {
     let players = spawner.nearby.players().map(|(_, pos, _)| pos);
     let limits = &input.limits;
-    spawner
-        .reach
-        .update(limits.skip_out_of_reach, players, table, |c| {
-            limits.despawn_distance(c)
-        });
+    spawner.reach.update(
+        limits.skip_out_of_reach && may_spawn(input),
+        players,
+        table,
+        |c| limits.despawn_distance(c),
+    );
 }
 
 /// [`tick`] after the players were taken over: the round on the world itself.
@@ -89,8 +112,12 @@ fn tick_world(
     phases: &Phases<'_>,
 ) {
     spawner.close.clear();
-    if !input.thunder.spawn_mobs || !input.due.contains(&true) {
+    if !may_spawn(input) {
         // No categories: only the shuffled chunks and their thunder.
+        if !thunders(level) {
+            age_spawning_chunks(level, &spawner.nearby);
+            return;
+        }
         collect_spawning_chunks(level, spawner, phases, &input.limits);
         let chunks = std::mem::take(&mut spawner.chunks);
         for &chunk in &chunks {
@@ -212,7 +239,7 @@ impl CategoryTimes {
 /// draws while it thunders).
 fn tick_spawning_chunk(level: &mut Level, chunk: ChunkPos, input: &SpawnInput<'_>) {
     level.chunks.increment_inhabited_time(chunk);
-    if level.is_thundering() && level.is_raining() && level.chunks.in_entity_ticking_range(chunk) {
+    if thunders(level) && level.chunks.in_entity_ticking_range(chunk) {
         Game::tick_thunder(level, chunk, input.thunder);
     }
 }
@@ -345,9 +372,7 @@ pub fn tick_tiled(
     if input.players.is_empty() {
         return;
     }
-    spawner.nearby.update(input.players);
-    player_spawn_ranges(level, &mut spawner.nearby, input);
-    update_reach(spawner, table, input);
+    take_players(level, table, spawner, input);
     // Too few players for the chunks a tiled round needs: the world round, without
     // collecting the chunks around them first.
     if input.players.len().saturating_mul(NEARBY_CHUNKS) < run.min_chunks {
@@ -365,8 +390,22 @@ pub fn tick_tiled(
         tick_world(level, table, spawner, input, phases);
         return;
     }
+    let may_spawn = may_spawn(input);
+    if !input.thunder.spawn_mobs {
+        spawner.tiles.clear();
+    }
+    if !may_spawn && !thunders(level) {
+        // Nothing draws from the tiles' randoms or follows their chunks' order.
+        spawner.nearby.for_each_close(
+            &mut level.chunks,
+            Chunks::block_ticking_reach,
+            Chunks::inhabit_block_ticking,
+        );
+        spawner.chunks = chunks;
+        return;
+    }
     // Without categories only the chunks tick (their thunder).
-    let (state, categories) = if input.thunder.spawn_mobs && input.due.contains(&true) {
+    let (state, categories) = if may_spawn {
         let state = create_state(level, table, spawner, input, phases);
         let categories = spawn_categories(&state, input);
         (state, categories)
@@ -710,6 +749,29 @@ fn shuffle<T>(chunks: &mut [T], random: &mut LegacyRandom) {
         let j = usize::try_from(random.next_int_bounded(i32::try_from(i + 1).unwrap_or(i32::MAX)))
             .unwrap_or(0);
         chunks.swap(i, j);
+    }
+}
+
+/// [`collect_spawning_chunks`] and [`tick_spawning_chunk`] in a tick without spawn attempts and
+/// thunder: the inhabited time of the spawning chunks, and the shuffle's draws from the level
+/// random. The order of the chunks shows nowhere.
+fn age_spawning_chunks(level: &mut Level, nearby: &NearbyPlayers) {
+    // A level without the counter (tests) takes the chunks around the players.
+    let counted = level.chunks.has_spawn_candidates();
+    let mut round = (&mut level.chunks, 0);
+    nearby.for_each_close(
+        &mut round,
+        |(chunks, _), pos| chunks.spawn_candidate_reach(pos),
+        |(chunks, n), pos, sure| {
+            if sure || !counted || chunks.is_spawn_candidate(pos) {
+                *n += usize::from(chunks.inhabit_ticking_chunk(pos));
+            }
+        },
+    );
+    let n = round.1;
+    let random = level.random();
+    for i in (1..n).rev() {
+        random.next_int_bounded(i32::try_from(i + 1).unwrap_or(i32::MAX));
     }
 }
 

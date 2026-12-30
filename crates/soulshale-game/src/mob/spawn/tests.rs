@@ -109,6 +109,90 @@ fn the_world_round_keeps_its_spawns() {
 /// starts up to the first free y, constant counts and spawn rules on the level random.)
 const EXPECTED_WORLD_ROUND: (usize, u64, i32) = (82, 3_054_607_125_613_649_423, 412_310_588);
 
+/// Rounds with `spawn_mobs` on, off, on with nothing due, off in a thunderstorm and on again:
+/// the inhabited time of all chunks, the number of mobs and of lightning bolts with a digest of
+/// their types and positions, and the next value of the level's random.
+fn mixed_rounds(run: Option<&TileRun<'_>>) -> (i64, [usize; 2], u64, i32) {
+    let mut level = flat_level();
+    let mut ids: soulshale_base::SlotMap<EntityId, ()> = soulshale_base::SlotMap::default();
+    let players = [
+        (ids.insert(()), Vec3::new(8.5, -60.0, 8.5)),
+        (ids.insert(()), Vec3::new(-70.5, -60.0, 40.5)),
+    ];
+    let table = table();
+    let mut spawner = Spawner::default();
+    level.set_entity_seed(7);
+    for (ticks, spawn_mobs, due, storm) in [
+        (3, true, true, false),
+        (20, false, true, false),
+        (20, true, false, false),
+        (4000, false, true, true),
+        (5, true, true, false),
+    ] {
+        level.set_weather(crate::state::survival::weather::LevelWeather {
+            rain_level: f32::from(u8::from(storm)),
+            thunder_level: f32::from(u8::from(storm)),
+            ..level.weather()
+        });
+        let input = SpawnInput {
+            players: &players,
+            spawn_point: None,
+            spawn_enemies: true,
+            difficulty: Difficulty::Normal,
+            env: Environment {
+                sky_darken: 11,
+                ..Environment::default()
+            },
+            limits: SpawnLimits {
+                skip_out_of_reach: true,
+                ..SpawnLimits::default()
+            },
+            thunder: crate::lightning::StrikeInput {
+                spawn_mobs,
+                clock_time: 0,
+            },
+            due: [due; 7],
+        };
+        for _ in 0..ticks {
+            level.tick_time();
+            let phases = &Phases::INLINE;
+            match run {
+                Some(run) => tick_tiled(&mut level, &table, &mut spawner, &input, run, phases),
+                None => tick(&mut level, &table, &mut spawner, &input, phases),
+            }
+        }
+    }
+    let inhabited = (-20..20)
+        .flat_map(|x| (-20..20).map(move |z| ChunkPos::new(x, z)))
+        .filter_map(|c| level.chunks.inhabited_time(c))
+        .sum();
+    let (mut n, mut digest) = ([0; 2], 0u64);
+    let store = &level.entities.store;
+    for entity in store.ids().filter_map(|id| store.get(id)) {
+        let p = entity.pos();
+        n[usize::from(entity.kind() == e::LIGHTNING_BOLT)] += 1;
+        for v in [f64::from(entity.kind().0), p.x, p.y, p.z] {
+            digest = digest.wrapping_mul(0x100_0000_01B3) ^ v.to_bits();
+        }
+    }
+    (inhabited, n, digest, level.random().next_int())
+}
+
+/// A round without spawn attempts leaves out only work nobody asks for: the values are those
+/// of the code that prepared every round alike.
+#[test]
+fn rounds_without_spawn_attempts_keep_age_thunder_and_random() {
+    let fork: &Fork<'_> = &inline_fork;
+    assert_eq!(
+        mixed_rounds(None),
+        (327_888, [91, 2], 9_608_711_279_971_663_872, 2_016_859_359)
+    );
+    assert_eq!(
+        mixed_rounds(Some(&tiles(fork))),
+        (327_888, [89, 1], 5_943_449_686_361_767_936, -1_401_299_947)
+    );
+}
+
 /// Packs wander up to 20 blocks from their start, across the 32-block tiles of this test:
 /// the mobs land in several tiles, only in ticking chunks, and the tiles together respect
 /// the mob cap up to one pack per tile.
