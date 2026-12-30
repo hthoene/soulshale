@@ -331,3 +331,53 @@ fn a_save_round_somebody_waits_for_needs_no_idle_core() {
     chunks.when_saved(Box::new(move |ok| told.store(ok, Ordering::Relaxed)));
     tick_until(&mut chunks, || saved.load(Ordering::Relaxed));
 }
+
+/// A chunk that unloaded before a save has its records encoded behind the save's own chunks: the
+/// save is not done before the store has them. One that unloads later does not hold it up.
+#[test]
+fn a_save_round_is_done_once_the_unloaded_chunks_before_it_are_stored() {
+    let (mut chunks, workers, store, [chosen, other]) = starved_world();
+    workers.starved.store(false, Ordering::Relaxed);
+    chunks.save_all(true);
+    chunks.set_block(BlockPos::new(OTHER.x << 4, 4, 0), 1);
+    for _ in 0..5 {
+        chunks.tick();
+    }
+    workers.starved.store(true, Ordering::Relaxed);
+    unload(&mut chunks, OTHER, other, false);
+    // Those around it unload too: the save has no chunk of its own to wait for.
+    for _ in 0..200 {
+        chunks.purge_stale_tickets();
+        chunks.tick();
+    }
+    store.written.lock().expect("written").clear();
+
+    let saved = Arc::new(Mutex::new(None));
+    let told = Arc::clone(&saved);
+    chunks.start_save_round(None);
+    chunks.when_saved(Box::new(move |ok| *told.lock().expect("told") = Some(ok)));
+    let step = |chunks: &mut Chunks| {
+        chunks.autosave_step(Duration::from_secs(1));
+        chunks.tick();
+        *saved.lock().expect("told")
+    };
+    for _ in 0..3 {
+        assert_eq!(
+            step(&mut chunks),
+            None,
+            "the store lacks the unloaded chunk"
+        );
+    }
+    let jobs = workers.take();
+    chunks.set_stored_entities(CHOSEN, Vec::new());
+    unload(&mut chunks, CHOSEN, chosen, false);
+    assert!(store.written.lock().expect("written").is_empty());
+    for job in jobs {
+        job();
+    }
+    chunks.tick();
+    assert_eq!(step(&mut chunks), Some(true));
+    let written = store.written.lock().expect("written").clone();
+    assert!(written.iter().any(|key| key.pos == OTHER));
+    assert!(!workers.take().is_empty(), "the later one still waits");
+}

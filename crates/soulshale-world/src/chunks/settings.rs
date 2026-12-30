@@ -98,6 +98,10 @@ pub struct SaveSettings {
     /// (explorers on one core) starves them, and every chunk unloaded meanwhile stays in memory
     /// whole (#324).
     pub max_unsaved_unloaded: usize,
+    /// A commit of the store answers for every write submitted before it, also for one that failed:
+    /// the store keeps it and tries again (the built-in stores). Else a save waits for the answer
+    /// to each of its writes, and what failed is submitted again.
+    pub commits_answer_for_writes: bool,
 }
 
 impl Default for SaveSettings {
@@ -109,6 +113,7 @@ impl Default for SaveSettings {
             commit_interval: 30 * 20,
             max_backlog: 64 << 20,
             max_unsaved_unloaded: 32 << 20,
+            commits_answer_for_writes: false,
         }
     }
 }

@@ -173,7 +173,9 @@ pub enum StoreResult {
     Done,
     /// The op was dropped by [`ChunkStore::cancel`] before it started.
     Cancelled,
-    /// The op failed.
+    /// The op failed. The core submits a failed write again with a later save, unless a newer one
+    /// of the key followed; until then a save does not count as done, and a `Get` should still
+    /// find the new bytes.
     Failed(io::Error),
 }
 
@@ -282,7 +284,7 @@ pub trait ChunkStore: Send + Sync {
 
     /// Makes every `Put` submitted before the call durable as round `round`. Default: reports
     /// success at once; durability is then the provider's own (a database's transactions, an
-    /// in-memory store).
+    /// in-memory store). A save is done once its commit and every write before it are answered.
     fn commit(&self, round: u64, to: CompletionTarget) {
         to.post_commit(round, Ok(()));
     }

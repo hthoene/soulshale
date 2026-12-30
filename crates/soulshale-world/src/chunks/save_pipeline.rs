@@ -15,14 +15,19 @@ use soulshale_base::hash::FxHashMap;
 use soulshale_chunk::ProtoChunk;
 use soulshale_chunk::slots::{
     ChunkCodec, ChunkStatus, ChunkStore, CompletionTarget, DimensionId, Priority, RecordKey,
-    StoreOp, Token,
+    StoreOp, StoreResult, Token,
 };
 use soulshale_platform::time::{Duration, Instant, now};
 
 use super::{
     ChunkSlots, Dead, Done, DoneSender, MAX_LEVEL, NOT_URGENT, SaveSettings, SavedCallback,
-    Snapshot, job_priority,
+    Snapshot, job_priority, owed::Owed,
 };
+
+/// Never held while the store is called.
+fn lock(owed: &Mutex<Owed>) -> std::sync::MutexGuard<'_, Owed> {
+    owed.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The priority of encode jobs that run before generation.
 const FIRST: u32 = super::order::SOON;
@@ -242,6 +247,11 @@ struct SaveRound {
     /// Somebody waits for the round, which takes no more of the ticks for it
     /// ([`super::Chunks::await_save_round`]).
     awaited: bool,
+    /// Set once every chunk is captured: the last batch until then, and how many encode jobs of
+    /// unloaded chunks up to it have not submitted their records. A chunk changed before the round
+    /// may have unloaded ahead of its capture, so the round's commit waits for them. Later unloads
+    /// do not hold it up.
+    unloads: Option<(Token, usize)>,
 }
 
 /// Encoding, submitting and committing the saves of one world.
@@ -302,6 +312,10 @@ pub(super) struct SavePipeline {
     last_commit: u64,
     /// See [`SaveFence`].
     fence: Arc<SaveFence>,
+    /// The writes the store has not answered; `None`: its commits answer for them.
+    owed: Option<Arc<Mutex<Owed>>>,
+    /// Commits the store answered that still wait for writes before them.
+    settling: Vec<(u64, io::Result<()>)>,
     /// Encode jobs kept back by the fence, in the order they were queued.
     held: Vec<(u32, EncodeJob)>,
 }
@@ -343,6 +357,8 @@ impl SavePipeline {
             uncommitted: false,
             last_commit: 0,
             fence: Arc::default(),
+            owed: (!settings.commits_answer_for_writes).then(Arc::default),
+            settling: Vec::new(),
             held: Vec::new(),
         }
     }
@@ -522,7 +538,67 @@ impl SavePipeline {
 
     /// Whether every chunk handed over was stored.
     pub(super) fn has_all(&self) -> bool {
-        self.left_out.is_empty() && self.unsaved_unloaded.is_empty()
+        self.left_out.is_empty() && self.unsaved_unloaded.is_empty() && !self.has_failed_writes()
+    }
+
+    /// Whether the answers to writes go to [`SavePipeline::answered`].
+    pub(super) fn tracks_writes(&self) -> bool {
+        self.owed.is_some()
+    }
+
+    /// Whether the store failed writes that were not submitted again.
+    pub(super) fn has_failed_writes(&self) -> bool {
+        self.owed.as_ref().is_some_and(|o| lock(o).has_failed())
+    }
+
+    /// Whether failed writes are to be tried again now, without a save that does it.
+    pub(super) fn retry_due(&self, tick: u64) -> bool {
+        self.commit_due(tick) && self.has_failed_writes()
+    }
+
+    /// Takes the failed writes to submit again, but not those of chunks being encoded: their
+    /// jobs may submit newer records at the same time.
+    pub(super) fn take_failed_writes(&mut self) -> Vec<StoreOp> {
+        let encoding = &self.encoding;
+        self.owed.as_ref().map_or_else(Vec::new, |owed| {
+            lock(owed).take_failed(|key| !encoding.contains_key(&key.pos))
+        })
+    }
+
+    /// Submits writes that failed again.
+    pub(super) fn submit_again(&mut self, ops: Vec<StoreOp>) {
+        let Some(owed) = self.owed.as_ref().filter(|_| !ops.is_empty()) else {
+            return;
+        };
+        let token = Token(self.tokens.fetch_add(1, Ordering::Relaxed) + 1);
+        lock(owed).submitted(token, &ops);
+        let to = self.inbox_tx.clone();
+        (self.slots.store).submit(token, ops, Priority::Background, to);
+        self.uncommitted = true;
+    }
+
+    /// The store answered a write.
+    pub(super) fn answered(&mut self, token: Token, index: usize, result: StoreResult) {
+        let Some(owed) = self.owed.clone() else {
+            return;
+        };
+        let mut owed = lock(&owed);
+        if owed.answered(token, index, result) {
+            log::error!(
+                "Couldn't write a chunk of {}, it is written again with the next save: {}",
+                self.name,
+                owed.reason()
+            );
+        }
+        self.uncommitted |= owed.has_failed();
+        let settled: Vec<_> = (self.settling)
+            .extract_if(.., |(round, _)| owed.settled(*round))
+            .map(|(round, result)| (round, result.and_then(|()| owed.result(round))))
+            .collect();
+        drop(owed);
+        for (round, result) in settled {
+            self.finish_commit(round, result);
+        }
     }
 
     /// Whether a save is under way or was not confirmed: unlike a chunk that is left out, it
@@ -577,6 +653,7 @@ impl SavePipeline {
         let round = self.round.get_or_insert_with(SaveRound::default);
         round.pending.extend(changed);
         round.waiters.extend(then);
+        round.unloads = None;
         std::mem::take(&mut self.unsaved_unloaded)
     }
 
@@ -592,6 +669,7 @@ impl SavePipeline {
             round.pending.push_front(pos);
         }
         round.pending.extend(rest);
+        round.unloads = None;
         std::mem::take(&mut self.unsaved_unloaded)
     }
 
@@ -623,6 +701,7 @@ impl SavePipeline {
     pub(super) fn await_light(&mut self, wait: bool) {
         if let Some(round) = &mut self.round {
             round.light = wait;
+            round.unloads = None;
         }
     }
 
@@ -654,10 +733,13 @@ impl SavePipeline {
         self.awaited.retain(|_, until| *until > tick);
         self.release_held();
         self.take_over(LATE, false);
+        let unload_jobs = self.encode_jobs - self.round_jobs;
+        let last = Token(self.tokens.load(Ordering::Relaxed));
         let sealed = self
             .round
-            .as_ref()
-            .is_some_and(|r| r.pending.is_empty() && !r.light)
+            .as_mut()
+            .filter(|r| r.pending.is_empty() && !r.light)
+            .is_some_and(|r| r.unloads.get_or_insert((last, unload_jobs)).1 == 0)
             && self.round_jobs == 0;
         // Ahead of generation the encode jobs would hold up the light the round waits for, and
         // the generation steps that light waits for.
@@ -666,13 +748,16 @@ impl SavePipeline {
         }
         if sealed {
             self.finish_round(tick);
-        } else if self.round.is_none()
+        } else if self.commit_due(tick) {
+            self.commit(Vec::new(), tick);
+        }
+    }
+
+    fn commit_due(&self, tick: u64) -> bool {
+        self.round.is_none()
             && self.uncommitted
             && !self.committing
             && tick.saturating_sub(self.last_commit) >= self.settings.commit_interval
-        {
-            self.commit(Vec::new(), tick);
-        }
     }
 
     /// Ends the round and commits everything submitted so far; returns the commit's number.
@@ -701,11 +786,30 @@ impl SavePipeline {
         self.last_commit = tick;
         self.commit_waiters
             .extend(waiters.into_iter().map(|then| (round, then)));
+        if let Some(owed) = &self.owed {
+            lock(owed).commit(round);
+        }
         self.slots.store.commit(round, self.inbox_tx.clone());
     }
 
-    /// A commit is done: runs its waiters.
+    /// The store answered a commit.
     pub(super) fn committed(&mut self, round: u64, result: io::Result<()>) {
+        let Some(owed) = &self.owed else {
+            return self.finish_commit(round, result);
+        };
+        let owed = lock(owed);
+        if !owed.settled(round) {
+            drop(owed);
+            self.settling.push((round, result));
+            return;
+        }
+        let result = result.and_then(|()| owed.result(round));
+        drop(owed);
+        self.finish_commit(round, result);
+    }
+
+    /// A commit is done: runs its waiters.
+    fn finish_commit(&mut self, round: u64, result: io::Result<()>) {
         self.finished = self.finished.max(round);
         self.committing = self.finished < self.commits;
         let stored = result.is_ok();
@@ -733,7 +837,7 @@ impl SavePipeline {
     /// gets the chunks of which everything captured with a [`Snapshot::moment`] is submitted now.
     pub(super) fn encoded(
         &mut self,
-        (round, bytes): (bool, usize),
+        (token, round, bytes): (Token, bool, usize),
         chunks: Vec<Snapshot>,
         errors: Vec<(ChunkPos, io::Error)>,
         dead: &mut Dead,
@@ -742,6 +846,12 @@ impl SavePipeline {
         self.encode_jobs -= 1;
         self.waiting_bytes = self.waiting_bytes.saturating_sub(bytes);
         self.round_jobs -= usize::from(round);
+        if !round
+            && let Some((last, jobs)) = self.round.as_mut().and_then(|r| r.unloads.as_mut())
+            && token <= *last
+        {
+            *jobs = jobs.saturating_sub(1);
+        }
         self.uncommitted = true;
         let failed: Vec<ChunkPos> = errors.iter().map(|(pos, _)| *pos).collect();
         let before = self.left_out.len();
@@ -908,6 +1018,7 @@ impl SavePipeline {
                 order: Arc::clone(&self.submit_order),
                 codec: Arc::clone(&self.slots.codec),
                 store: Arc::clone(&self.slots.store),
+                owed: self.owed.clone(),
                 dimension: self.settings.dimension,
                 tx: self.done_tx.clone(),
                 inbox: self.inbox_tx.clone(),
@@ -934,6 +1045,7 @@ struct EncodeJob {
     order: Arc<Mutex<()>>,
     codec: Arc<dyn ChunkCodec>,
     store: Arc<dyn ChunkStore>,
+    owed: Option<Arc<Mutex<Owed>>>,
     dimension: DimensionId,
     tx: DoneSender,
     inbox: CompletionTarget,
@@ -1063,12 +1175,16 @@ impl EncodeJob {
                 })
                 .collect();
             if !ops.is_empty() {
+                if let Some(owed) = &self.owed {
+                    lock(owed).submitted(self.token, &ops);
+                }
                 let to = self.inbox.clone();
                 (self.store).submit(self.token, ops, Priority::Background, to);
             }
         }
         let whole = errors.is_empty();
         self.tx.send(Done::Encoded {
+            token: self.token,
             round: self.round,
             bytes: self.bytes,
             chunks: self.batch.clone(),
