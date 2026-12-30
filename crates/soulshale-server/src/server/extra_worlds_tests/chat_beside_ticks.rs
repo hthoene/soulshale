@@ -13,7 +13,9 @@ use soulshale_protocol::chat::{
     ArgumentSignature, ChatSessionData, LastSeenUpdate, MessageSignature,
 };
 use soulshale_protocol::packets::play::clientbound::PlayerChat;
-use soulshale_protocol::packets::play::serverbound::{Chat, ChatCommand, ChatCommandSigned};
+use soulshale_protocol::packets::play::serverbound::{
+    Chat, ChatCommand, ChatCommandSigned, DigAction, PlayerActionPacket, PlayerLoaded,
+};
 use soulshale_protocol::sets::{ClientboundPlay, ServerboundPlay};
 use soulshale_protocol::{Inbound, InboundSender};
 
@@ -21,16 +23,18 @@ use super::*;
 
 const ALEX: u128 = 0x2909;
 const BEA: u128 = 0x290A;
+/// How long a test waits for what takes no work: a hang ends in a message of its own.
+const LIMIT: Duration = Duration::from_secs(60);
 
 /// Handlers of "wait ..." messages return once this is set.
 static GO: AtomicBool = AtomicBool::new(false);
 static WAITING: AtomicU32 = AtomicU32::new(0);
 /// The messages whose handler ended, with the name of its thread.
 static HANDLED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-/// A lock the chat handler and a task of the tick share.
+/// A lock the chat handler shares with a task and the handlers of the tick.
 static SHARED: Mutex<u32> = Mutex::new(0);
-/// Diamonds the task of the tick took from the player.
-static TAKEN: AtomicU32 = AtomicU32::new(0);
+/// How often a handler of the tick got that lock.
+static LOCKED: AtomicU32 = AtomicU32::new(0);
 
 fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Result<()> {
     let (text, player) = (e.text().to_owned(), ctx.player(e.player()));
@@ -60,12 +64,21 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
     Ok(())
 }
 
+fn lock_in_tick() -> soulshale_plugin::Result<()> {
+    *SHARED.lock().unwrap() += 1000;
+    LOCKED.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+}
+
 struct Chats;
 
 impl ConcurrentPlugin for Chats {
     fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
         let on = load.on::<event::PlayerChat>().beside_ticks();
         on.handle(|_, ctx, e| chat(ctx, e))?;
+        // One in the world's own tick, one with all worlds lent.
+        (load.on::<event::EntityPickupItem>()).handle(|_, _, _| lock_in_tick())?;
+        (load.on::<event::PlayerSwapHands>()).handle(|_, _, _| lock_in_tick())?;
         Ok(Self)
     }
 }
@@ -159,6 +172,10 @@ fn setup(name: &str, parallel: bool) -> Setup {
         assert!(Instant::now() < deadline, "the players join");
         server.step_once();
     }
+    // Before that the server ignores what they do with their hands.
+    for inbound in [&alex, &bea] {
+        send(inbound, ServerboundPlay::PlayerLoaded(PlayerLoaded));
+    }
     Setup {
         dir,
         server,
@@ -201,9 +218,21 @@ fn command(inbound: &InboundSender, command: &str) {
     );
 }
 
+fn act(inbound: &InboundSender, action: DigAction) {
+    send(
+        inbound,
+        ServerboundPlay::PlayerAction(PlayerActionPacket {
+            action,
+            pos: soulshale_base::BlockPos::new(0, 0, 0),
+            direction: 0,
+            sequence: 0,
+        }),
+    );
+}
+
 /// Ticks until `done`.
 fn step_until(server: &mut Server, what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + WAIT;
+    let deadline = Instant::now() + LIMIT;
     while !done() {
         assert!(Instant::now() < deadline, "{what}");
         server.step_once();
@@ -236,8 +265,9 @@ fn worlds_tick_on(name: &str, parallel: bool) {
         [WorldId(0), WorldId(1)].map(|w| travel::on(server, w, |w| w.level_mut().game_time()))
     };
     let before = ages(&mut s.server);
-    command(&s.alex, "msg Bea third");
-    say(&s.alex, "fourth");
+    // Unsigned, so without a sender for the clients: nothing to keep in order.
+    command(&s.alex, "msg Bea whisper");
+    say(&s.alex, "third");
     say(&s.bea, "hello");
     for _ in 0..20 {
         s.server.step_once();
@@ -249,10 +279,11 @@ fn worlds_tick_on(name: &str, parallel: bool) {
         alex.texts() == ["hello"]
     });
     assert_eq!(bea.texts(), ["hello"]);
+    assert_eq!(bea.disguised(), 1);
     GO.store(true, Ordering::SeqCst);
-    let all = ["hello", "wait", "second", "third", "fourth"];
+    let all = ["hello", "wait", "second", "third"];
     step_until(&mut s.server, "all arrives", || {
-        alex.texts().len() == 5 && bea.texts().len() == 5
+        alex.texts().len() == 4 && bea.texts().len() == 4
     });
     assert_eq!(alex.texts(), all);
     assert_eq!(bea.texts(), all);
@@ -529,17 +560,24 @@ fn shared_lock(name: &str, parallel: bool) {
         Ok(())
     })
     .unwrap();
-    for i in 0..20 {
+    // Fewer than the spam limit kicks for.
+    for i in 0..8 {
         say(&s.alex, &format!("lock {i}"));
         say(&s.bea, &format!("lock {i}"));
-        s.server.step_once();
+        for _ in 0..5 {
+            act(&s.alex, DigAction::SwapItemWithOffhand);
+            s.server.run_console_command(
+                "execute at Alex run summon item ~ ~ ~ {Item:{id:dirt,count:1},PickupDelay:0s}",
+            );
+            s.server.step_once();
+        }
     }
     step_until(&mut s.server, "every handler ends", || {
-        handled().len() == 40
+        handled().len() == 16
     });
-    let shared = *SHARED.lock().unwrap();
-    assert_eq!(shared % 1000, 40);
-    assert!(shared >= 20_000, "{shared}");
+    assert_eq!(*SHARED.lock().unwrap() % 1000, 16);
+    let locked = LOCKED.load(Ordering::SeqCst);
+    assert!(locked >= 60, "both events ran: {locked}");
     s.end();
 }
 
@@ -560,32 +598,40 @@ fn a_chat_handler_and_a_parallel_tick_share_a_lock() {
     }
 }
 
-/// Items a chat handler gives while the tick takes them away: each exists once.
+/// Items a chat handler gives while the player drops and picks up others: each exists once.
 fn items(name: &str, parallel: bool) {
     let mut s = setup(name, parallel);
-    let alex = abi::Uuid::from_u128(ALEX);
-    scheduler::every(Owner::of_entity(alex), 1, 1, move |ctx| {
-        let player = ctx.player(alex);
-        for slot in (0..36).map(|i| format!("container.{i}")) {
-            let count = player.slot(&slot)?.count()?;
-            if count > 0 {
-                player.set_slot(&slot, &ItemStack::from_handle(abi::item_stack::EMPTY))?;
-                TAKEN.fetch_add(count, Ordering::SeqCst);
-            }
-        }
-        Ok(())
-    })
-    .unwrap();
-    for i in 0..10 {
+    for i in 0..9 {
         say(&s.alex, &format!("give {i}"));
     }
     step_until(&mut s.server, "every handler ends", || {
-        handled().len() == 10
+        act(&s.alex, DigAction::DropItem);
+        act(&s.alex, DigAction::SwapItemWithOffhand);
+        handled().len() == 9
     });
-    for _ in 0..3 {
+    act(&s.alex, DigAction::DropAllItems);
+    for _ in 0..60 {
         s.server.step_once();
     }
-    assert_eq!(TAKEN.load(Ordering::SeqCst), 200);
+    let diamond = soulshale_data::item::ids::DIAMOND.0;
+    let (held, lying) = travel::on(&mut s.server, WorldId(0), |w| {
+        let entities = &w.level_mut().entities;
+        let id = entities.player_by_uuid(ALEX).unwrap();
+        let inventory = &entities.player(id).unwrap().inventory;
+        let held = inventory.items.iter().chain([&inventory.offhand]);
+        let lying = entities.store.ids().filter_map(|id| entities.item(id));
+        let count = |stack: &soulshale_game::item::ItemStack| {
+            if stack.item == diamond {
+                stack.count
+            } else {
+                0
+            }
+        };
+        let held: i32 = held.map(count).sum();
+        (held, lying.map(|i| count(&i.stack)).sum::<i32>())
+    });
+    assert_eq!(held + lying, 180, "{held} held, {lying} lying");
+    assert!(lying > 0, "the player dropped some meanwhile");
     s.end();
 }
 
@@ -607,4 +653,84 @@ fn a_chat_handler_gives_items_while_parallel_worlds_tick() {
     ) {
         items("items-parallel", true);
     }
+}
+
+/// Notes the message; without the flag, so it needs the server.
+unsafe extern "C" fn notes(
+    _: *mut std::ffi::c_void,
+    _: abi::Ctx,
+    header: *mut abi::EventHeader,
+) -> abi::Status {
+    // SAFETY: the host lends the whole record of the kind it was subscribed for.
+    let text = unsafe {
+        (*header.cast::<abi::events::PlayerTextEvent>())
+            .text
+            .to_str()
+    };
+    let thread = std::thread::current().name().unwrap_or("").to_owned();
+    let text = format!("noted {}", text.unwrap());
+    HANDLED.lock().unwrap().push((text, thread));
+    abi::status::OK
+}
+
+/// A handler that needs the server comes while messages wait: the server handles them, in order,
+/// and the chat threads take over again once it is gone.
+#[test]
+fn waiting_messages_go_back_to_the_server() {
+    if !own_process::is_own(module_path!(), "waiting_messages_go_back_to_the_server") {
+        return;
+    }
+    let mut s = setup("back", true);
+    say(&s.alex, "wait");
+    say(&s.alex, "second");
+    say(&s.alex, "third");
+    step_until(&mut s.server, "the handler runs", || waits(1));
+    let spec = abi::events::SubscribeSpec {
+        size: abi::size_of::<abi::events::SubscribeSpec>(),
+        kind: abi::events::event::PLAYER_CHAT,
+        priority: abi::priority::MONITOR,
+        flags: 0,
+        run: notes,
+        drop: None,
+        user: std::ptr::null_mut(),
+    };
+    // SAFETY: the function matches its (unused) user data.
+    let id = unsafe { soulshale_plugin::raw::events::subscribe(&spec) }.unwrap();
+    say(&s.alex, "fourth");
+    for _ in 0..5 {
+        s.server.step_once();
+    }
+    GO.store(true, Ordering::SeqCst);
+    let bea = Arc::clone(&s.clients[1]);
+    step_until(&mut s.server, "all arrives", || bea.texts().len() == 4);
+    assert_eq!(bea.texts(), ["wait", "second", "third", "fourth"]);
+    say(&s.alex, "fifth");
+    step_until(&mut s.server, "the server handles it", || {
+        bea.texts().len() == 5
+    });
+    soulshale_plugin::raw::events::unsubscribe(id).unwrap();
+    say(&s.alex, "sixth");
+    step_until(&mut s.server, "a chat thread handles it", || {
+        bea.texts().len() == 6
+    });
+    let on_chat_thread =
+        |(text, thread): &(String, String)| (text.clone(), thread.starts_with("soulshale-chat-"));
+    let handled: Vec<_> = HANDLED.lock().unwrap().iter().map(on_chat_thread).collect();
+    let expected = [
+        ("wait", true),
+        ("second", false),
+        ("noted second", false),
+        ("third", false),
+        ("noted third", false),
+        ("fourth", false),
+        ("noted fourth", false),
+        ("fifth", false),
+        ("noted fifth", false),
+        ("sixth", true),
+    ];
+    assert_eq!(
+        handled,
+        expected.map(|(text, chat)| (text.to_owned(), chat))
+    );
+    s.end();
 }

@@ -393,6 +393,36 @@ load.on::<event::PlayerChat>().handle(|_, ctx, e| {
 })?;
 ```
 
+### Handlers that wait
+
+A chat handler that asks a database or a web service holds up every world while it waits. Let it run
+beside the ticks instead (`soulshale.events` 1.110):
+
+```rust
+load.on::<event::PlayerChat>().beside_ticks().handle(|_, _, e| {
+    if is_blocked(e.text()) { // a slow web request
+        e.cancel();
+    }
+    Ok(())
+})?;
+```
+
+- **When it counts:** in a plugin with `threading = "concurrent"` and in a WebAssembly plugin, and only
+  while **every** plugin that listens to chat asks for it. One handler without it brings chat back into
+  the tick for all. The Open Bukkit Layer asks for it for all Java plugins. `e.beside()` tells whether
+  the message is handled beside the ticks.
+- **Order:** the messages of one player stay in order, and its signed messages of commands
+  (`/msg`, `/say`) wait behind them. Different players do not wait for each other.
+- **Items and other values:** the worlds go on between two of your calls. **Do not read an item, change
+  it and set it again**: a player who drops the item in between keeps it twice, or loses what was picked
+  up. One call that does it all, such as `give`, is safe. For anything else run a task on the player
+  (`scheduler::run_on(Owner::of_entity(player), 0, ..)`).
+- **Locks:** the handler runs at the same time as your other handlers, tasks and commands. Do not keep a
+  lock while it waits for the outside: a handler of the tick that needs the lock waits too.
+- **Limits:** up to 64 messages are handled at once and up to 100 of one player wait; who sends more is
+  kicked for spamming. A player who leaves takes the messages that still wait along. When your plugin is
+  turned off or the server stops, the server waits up to 5 seconds for a handler that runs.
+
 ### Several plugins in one chat line
 
 `e.add_before(ctx, &text)` and `e.add_after(ctx, &text)` (events 1.105) add a text in front of or

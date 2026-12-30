@@ -300,6 +300,16 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    damage of its entity phase, and other worlds are reached as from there. The same goes for the
    chunk and entity load and unload events of a step that enters another chunk: they are those of
    the chunk source.
+   **Chat beside the ticks** (`chat/beside.rs`): while every handler of the chat event has the flag
+   `BESIDE_TICKS`, a message needs no such phase. The player's world unpacks it, counts it as spam
+   and puts it into the player's chain (`ChatChains`, owned by the player handling); a chat thread
+   (`soulshale-chat-N`, started when needed, at most 64) runs the event without a world
+   (`EventWorlds::Beside`) and sends the message. One chain runs one link at a time, so a player's
+   messages keep their order; signed messages of its commands and a new chat session join the chain
+   while it exists, since the clients check that order. A chain whose listeners changed meanwhile goes
+   back to the joint input phase and runs there to its end. A chat thread holds neither a world nor a
+   lock of the server around a handler, so nothing waits for it but a plugin's `disable` and the stop
+   (at most 5 seconds, with the worlds lent, `beside.rs` of the plugin host).
 6. **Global post-phase**: console commands first (Vanilla's `handleConsoleInputs` after the
    levels ticked: a command's effects show from the next tick on), then player list and server
    list data, autosave countdown, backups, scheduled operator tasks. RCON and the control socket

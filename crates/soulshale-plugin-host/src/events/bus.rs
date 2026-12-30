@@ -323,6 +323,13 @@ impl Events {
         if !valid_flags(spec.flags) {
             return Err(crate::api::Error::invalid("unknown subscribe flags"));
         }
+        let beside =
+            spec.flags & ev::subscribe_flag::BESIDE_TICKS != 0 && plugin.runs_beside(spec.flags);
+        if beside {
+            // The chat threads run its code as threads of its own would: they may ask for a world
+            // with a lock that another handler of it waits for.
+            plugin.threads.store(true, Ordering::Relaxed);
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.insert(
             slot,
@@ -339,8 +346,7 @@ impl Events {
                 )),
                 knows: plugin.events_minor.load(Ordering::Acquire),
                 spares: false,
-                beside: spec.flags & ev::subscribe_flag::BESIDE_TICKS != 0
-                    && plugin.runs_beside(spec.flags),
+                beside,
                 id,
                 armed: Arc::new(AtomicBool::new(
                     spec.flags & ev::subscribe_flag::RESTED == 0,
