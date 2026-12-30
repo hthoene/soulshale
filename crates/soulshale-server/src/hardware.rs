@@ -153,7 +153,7 @@ impl Hardware {
             changes = apply(config, weak_changes(&self.plan));
             if self.cheap_compression(config) {
                 changes.push(
-                    "network.compression-level \"auto\" from level 2 instead of 4".to_owned(),
+                    "network.compression-level \"auto\" from level 2 instead of 6".to_owned(),
                 );
             }
         }
@@ -272,8 +272,8 @@ type Change = Box<dyn Fn(&toml::Value) -> Option<toml::Value>>;
 /// cheaper packet compression ([`Hardware::cheap_compression`]) keeps measuring per
 /// connection, the rest turns on the load-based regulator
 /// (`performance.overload`), which sheds work only while ticks are slow or memory is short and
-/// gives it back once they are not. A memory tier without packet recompression
-/// ([`MemoryPlan::packet_recompression`]) turns it off.
+/// gives it back once they are not. Packets first compressed that cheaply are compressed again
+/// for later players, except in a memory tier without [`MemoryPlan::packet_recompression`].
 fn weak_changes(plan: &MemoryPlan) -> Vec<(&'static str, Change)> {
     let mut changes: Vec<(&'static str, Change)> = vec![
         ("performance.overload.tick-millis", or_set(45)),
@@ -285,10 +285,10 @@ fn weak_changes(plan: &MemoryPlan) -> Vec<(&'static str, Change)> {
             or_cap(i64::MAX, i64::from(plan.min_view_distance)),
         ),
     ];
-    if !plan.packet_recompression {
+    if plan.packet_recompression {
         changes.push((
             "performance.chunks.packet-recompression",
-            Box::new(|v| set_int(v, 0)),
+            Box::new(|v| set_int(v, 9)),
         ));
     }
     changes

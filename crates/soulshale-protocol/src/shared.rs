@@ -43,7 +43,14 @@ pub struct SharedPacket {
 /// How many client versions one shared packet caches translations for.
 pub const TRANSLATIONS: usize = 12;
 
-type Translation = OnceLock<(i32, Option<Box<[u8]>>)>;
+type Translation = OnceLock<(i32, Option<Box<Translated>>)>;
+
+/// The body for clients of one version, and its frame once a writer built it.
+#[derive(Debug)]
+struct Translated {
+    body: Box<[u8]>,
+    frame: OnceLock<(Option<usize>, Vec<u8>)>,
+}
 
 impl SharedPacket {
     /// Wraps an encoded body (`id` + fields).
@@ -96,7 +103,7 @@ impl SharedPacket {
         let translated = self.translated.get().map_or(0, |t| {
             t.iter()
                 .filter_map(|t| t.get().and_then(|(_, b)| b.as_ref()))
-                .map(|b| b.len())
+                .map(|t| t.body.len().saturating_add(frame(&t.frame)))
                 .fold(
                     size_of::<[Translation; TRANSLATIONS]>(),
                     usize::saturating_add,
@@ -240,8 +247,18 @@ impl SharedPacket {
         (*t == threshold).then_some(frame.as_slice())
     }
 
+    /// The frame a writer built for `threshold` already, if any: the smaller one first.
+    pub fn frame_built(&self, threshold: Option<usize>) -> Option<&[u8]> {
+        self.small_frame_built(threshold).or_else(|| {
+            self.frame
+                .get()
+                .filter(|(t, frame)| *t == threshold && !frame.is_empty())
+                .map(|(_, frame)| frame.as_slice())
+        })
+    }
+
     /// The frame [`SharedPacket::small_frame`] built for `threshold`, if any.
-    pub fn small_frame_built(&self, threshold: Option<usize>) -> Option<&[u8]> {
+    fn small_frame_built(&self, threshold: Option<usize>) -> Option<&[u8]> {
         self.small
             .get()
             .filter(|(t, frame)| *t == threshold && !frame.is_empty())
@@ -265,13 +282,38 @@ impl SharedPacket {
             // leaves `build` for the next one.
             let (v, body) = slot.get_or_init(|| {
                 let body = build.take().and_then(|b| b(self.body()));
-                (version, body.map(Vec::into_boxed_slice))
+                let translated = body.map(|body| {
+                    Box::new(Translated {
+                        body: body.into_boxed_slice(),
+                        frame: OnceLock::new(),
+                    })
+                });
+                (version, translated)
             });
             if *v == version {
-                return Some(body.as_deref());
+                return Some(body.as_deref().map(|t| &*t.body));
             }
         }
         None
+    }
+
+    /// The frame of `body`, a translation [`SharedPacket::translated`] keeps, built with
+    /// `build` by the first writer that needs it. Returns `None` when `body` is not one of
+    /// them (translated for one connection only) or its frame has another threshold.
+    pub fn translated_frame(
+        &self,
+        body: &[u8],
+        threshold: Option<usize>,
+        build: impl FnOnce(&[u8]) -> Vec<u8>,
+    ) -> Option<&[u8]> {
+        let kept = self
+            .translated
+            .get()?
+            .iter()
+            .filter_map(|slot| slot.get()?.1.as_deref())
+            .find(|t| std::ptr::eq(&raw const *t.body, body))?;
+        let (t, frame) = kept.frame.get_or_init(|| (threshold, build(body)));
+        (*t == threshold).then_some(frame.as_slice())
     }
 }
 
@@ -490,6 +532,24 @@ mod tests {
             );
             assert_eq!(compacted.body(), &body[..]);
         }
+    }
+
+    /// The clients of a version share the compressed translation; another version, a body
+    /// translated for one connection and another threshold get none of it.
+    #[test]
+    fn a_translation_is_compressed_once_per_version() {
+        let packet = SharedPacket::new(vec![1; 600]);
+        let one = packet.translated(1, |_| Some(vec![2; 500])).unwrap();
+        let two = packet.translated(2, |_| Some(vec![3; 500])).unwrap();
+        let (one, two) = (one.unwrap(), two.unwrap());
+        let threshold = Some(256);
+        let frame = |body, name: u8| packet.translated_frame(body, threshold, |_| vec![name]);
+        assert_eq!(frame(one, 1), Some(&[1][..]));
+        assert_eq!(frame(two, 2), Some(&[2][..]));
+        let again = packet.translated(1, |_| unreachable!()).unwrap().unwrap();
+        assert_eq!(frame(again, 9), Some(&[1][..]));
+        assert_eq!(frame(&one.to_vec(), 9), None);
+        assert_eq!(packet.translated_frame(one, None, |_| vec![9]), None);
     }
 
     fn packet(seq: u64) -> Inbound {

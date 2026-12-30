@@ -375,7 +375,7 @@ impl Budget {
     }
 
     /// Weak hardware with `network.compression-level = "auto"`: packets get the cheaper
-    /// level 2 instead of 4; a slow link still gets its slower levels, as far as this CPU
+    /// level 2 instead of 6; a slow link still gets its slower levels, as far as this CPU
     /// compresses well ahead of the link.
     pub fn use_cheap_compression(&self) {
         self.cheap_compression.store(true, Ordering::Relaxed);
