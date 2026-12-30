@@ -825,7 +825,7 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         };
         let (xt, yt, zt) = (x + off(), y + off(), z + off());
         let spawn = BlockPos::new(xt, yt, zt);
-        if !placement_ok(h.level, kind, spawn) {
+        if !crate::mob::spawn::spawn_position_ok(h.level, kind.type_id(), spawn) {
             continue;
         }
         // `checkSpawnRules(..., level.getRandom())`.
@@ -885,19 +885,6 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
     }
     // No place was free: the created zombie took its entity id all the same.
     let _ = h.level.network_ids().next();
-}
-
-/// `SpawnPlacements.isSpawnPositionOk` of a zombie kind (in water for drowned).
-fn placement_ok(level: &Level, kind: Kind, pos: BlockPos) -> bool {
-    if kind == Kind::Drowned {
-        let above = BlockPos::new(pos.x, pos.y + 1, pos.z);
-        crate::mob::is_water(level.block(pos))
-            && !level
-                .block(above)
-                .has(soulshale_data::block::flags::REDSTONE_CONDUCTOR)
-    } else {
-        crate::mob::spawn::spawn_position_ok(level, kind.type_id(), pos)
-    }
 }
 
 /// `level.isUnobstructed(reinforcement)`: no entity that blocks building in its box.

@@ -603,3 +603,27 @@ fn piglins_and_golems_do_not_spawn_into_other_mobs() {
     let ents = std::mem::take(&mut level.entities);
     assert_eq!(kinds.map(|k| free(&level, &ents, k)), expected);
 }
+
+/// `SpawnPlacementTypes`: no place outside the world border on the ground, in water or in lava;
+/// types without restrictions do not ask for it.
+#[test]
+fn no_spawn_place_outside_the_world_border() {
+    let mut level = flat_level();
+    level.border.set_center(0.0, 0.0);
+    level.border.set_size(20.0);
+    let water = soulshale_data::block::ids::WATER.default_state();
+    let lava = soulshale_data::block::ids::LAVA.default_state();
+    for x in [9, 10] {
+        level.set_block_and_update(BlockPos::new(x, -60, 4), water);
+        level.set_block_and_update(BlockPos::new(x, -60, 8), lava);
+    }
+    for (kind, z, outside) in [
+        (e::ZOMBIE, 0, false),
+        (e::DROWNED, 4, false),
+        (e::STRIDER, 8, false),
+        (e::FOX, 0, true),
+    ] {
+        let ok = |x| spawn_position_ok(&level, kind, BlockPos::new(x, -60, z));
+        assert_eq!((ok(9), ok(10)), (true, outside), "{}", kind.name());
+    }
+}

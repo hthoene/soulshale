@@ -1,0 +1,311 @@
+{
+  "description": "An ordinary iron farm: three villagers above a pit panic from a zombie and call iron golems, water carries the golems into the pit, a lava blade kills them and the iron stays on its floor. A golem finds no place where another mob stands (IronGolem.checkSpawnObstruction). The level random is compared call by call.",
+  "tier": "fast",
+  "time": 6000,
+  "difficulty": "normal",
+  "level_rng": true,
+  "dimensions": true,
+  "world": {
+    "layers": [
+      [
+        "minecraft:bedrock",
+        1
+      ],
+      [
+        "minecraft:stone",
+        20
+      ]
+    ],
+    "biome": "minecraft:plains",
+    "seed": 11
+  },
+  "region": [
+    [
+      -1,
+      -51,
+      -1
+    ],
+    [
+      18,
+      -30,
+      18
+    ]
+  ],
+  "ticks": 2400,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -50,
+        0
+      ],
+      "to": [
+        9,
+        -44,
+        17
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -50,
+        0
+      ],
+      "to": [
+        9,
+        -50,
+        17
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -48,
+        0
+      ],
+      "to": [
+        8,
+        -48,
+        17
+      ],
+      "block": "minecraft:oak_wall_sign[facing=east]"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -44,
+        0
+      ],
+      "to": [
+        8,
+        -44,
+        17
+      ],
+      "block": "minecraft:oak_wall_sign[facing=east]"
+    },
+    {
+      "op": "fill",
+      "from": [
+        9,
+        -48,
+        0
+      ],
+      "to": [
+        9,
+        -48,
+        17
+      ],
+      "block": "minecraft:oak_wall_sign[facing=west]"
+    },
+    {
+      "op": "fill",
+      "from": [
+        9,
+        -44,
+        0
+      ],
+      "to": [
+        9,
+        -44,
+        17
+      ],
+      "block": "minecraft:oak_wall_sign[facing=west]"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -47,
+        0
+      ],
+      "to": [
+        9,
+        -47,
+        17
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        -1,
+        -43,
+        -1
+      ],
+      "to": [
+        18,
+        -43,
+        -1
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        -1,
+        -43,
+        18
+      ],
+      "to": [
+        18,
+        -43,
+        18
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        -1,
+        -43,
+        -1
+      ],
+      "to": [
+        -1,
+        -43,
+        18
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        18,
+        -43,
+        -1
+      ],
+      "to": [
+        18,
+        -43,
+        18
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        7,
+        -40,
+        3
+      ],
+      "to": [
+        9,
+        -40,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        7,
+        -39,
+        3
+      ],
+      "to": [
+        9,
+        -39,
+        9
+      ],
+      "block": "minecraft:oak_fence"
+    },
+    {
+      "op": "fill",
+      "from": [
+        7,
+        -37,
+        3
+      ],
+      "to": [
+        9,
+        -31,
+        9
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -39,
+        4
+      ],
+      "to": [
+        8,
+        -39,
+        4
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -39,
+        8
+      ],
+      "to": [
+        8,
+        -39,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -43,
+        0
+      ],
+      "to": [
+        0,
+        -43,
+        17
+      ],
+      "block": "minecraft:water"
+    },
+    {
+      "op": "fill",
+      "from": [
+        17,
+        -43,
+        0
+      ],
+      "to": [
+        17,
+        -43,
+        17
+      ],
+      "block": "minecraft:water"
+    }
+  ],
+  "actions": [
+    {
+      "tick": 40,
+      "op": "command",
+      "command": "summon minecraft:villager 8.5 -39 8.5 {UUID:[I;1,2,3,1],PersistenceRequired:1b,Brain:{memories:{\"minecraft:last_slept\":{value:0L}}}}"
+    },
+    {
+      "tick": 40,
+      "op": "command",
+      "command": "summon minecraft:villager 8.5 -39 8.5 {UUID:[I;1,2,3,2],PersistenceRequired:1b,Brain:{memories:{\"minecraft:last_slept\":{value:0L}}}}"
+    },
+    {
+      "tick": 40,
+      "op": "command",
+      "command": "summon minecraft:villager 8.5 -39 8.5 {UUID:[I;1,2,3,3],PersistenceRequired:1b,Brain:{memories:{\"minecraft:last_slept\":{value:0L}}}}"
+    },
+    {
+      "tick": 40,
+      "op": "command",
+      "command": "summon minecraft:zombie 8.5 -39 4.5 {UUID:[I;1,2,3,9],PersistenceRequired:1b,CanPickUpLoot:0b}"
+    }
+  ]
+}

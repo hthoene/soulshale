@@ -42,7 +42,8 @@ pub(super) fn valid_position_for_type(
     if !list.contains(&entry) {
         return false;
     }
-    if !spawn_position_ok(level, entry.type_id, pos) {
+    // The chunk is inside the world border as a whole (`canSpawnEntitiesInChunk`).
+    if !spawn_blocks_ok(level, entry.type_id, pos) {
         return false;
     }
     let Some(kind) = Kind::of(entry.type_id) else {
@@ -277,8 +278,16 @@ fn registered_placement(k: Kind) -> bool {
     )
 }
 
-/// `SpawnPlacements.isSpawnPositionOk` by the type's placement.
+/// `SpawnPlacements.isSpawnPositionOk` by the type's placement: inside the world border (types
+/// without restrictions anywhere) with the right blocks ([`spawn_blocks_ok`]).
 pub fn spawn_position_ok(level: &Level, type_id: EntityTypeId, pos: BlockPos) -> bool {
+    spawn_blocks_ok(level, type_id, pos)
+        && (level.border.is_block_within_bounds(pos)
+            || placement(type_id).0 == Placement::NoRestrictions)
+}
+
+/// The blocks of [`spawn_position_ok`], for positions known to be inside the world border.
+pub(super) fn spawn_blocks_ok(level: &Level, type_id: EntityTypeId, pos: BlockPos) -> bool {
     let above = BlockPos::new(pos.x, pos.y + 1, pos.z);
     match placement(type_id).0 {
         Placement::NoRestrictions => true,
