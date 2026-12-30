@@ -369,6 +369,7 @@ impl MobData {
             random: LegacyRandom::new(seed),
             attrs,
             health,
+            recorded: false,
             tick_count: 0,
             hurt_time: 0,
             damage_cooldown: 0,
@@ -498,9 +499,7 @@ impl MobData {
                 let egg_time = mob.random.next_int_bounded(6000) + 6000;
                 fam::classic::chicken_mut(&mut mob).egg_time = egg_time;
             }
-            Kind::Rabbit => {
-                let _ = mob.random.next_int_bounded(40);
-            }
+            Kind::Rabbit => _ = mob.random.next_int_bounded(40),
             // `Guardian`: `clientSideTailAnimation = random.nextFloat()`.
             Kind::Guardian | Kind::ElderGuardian => {
                 let _ = mob.random.next_float();
@@ -570,6 +569,17 @@ impl MobData {
     /// `isAlive`.
     pub fn is_alive(&self) -> bool {
         !self.removed && self.health > 0.0
+    }
+
+    /// Whether the mob died or lives again since its chunk's record was last written
+    /// (`#[cut(presence)]`).
+    pub(crate) fn cut_presence_changed(&self) -> bool {
+        self.recorded != self.is_alive()
+    }
+
+    /// The record is written: with the mob while it lives, without it once it is dying.
+    pub(crate) fn cut_presence_written(&mut self) {
+        self.recorded = self.is_alive();
     }
 
     /// `isOnFire` on the server: burning ticks left.
