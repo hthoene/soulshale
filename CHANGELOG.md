@@ -351,9 +351,6 @@ The complete list follows.
 
 ### Java plugins
 
-- **A plugin that hurts a player while they heal, pick something up or wear out a tool sees the result at
-  once,** as on Paper. Before, a player who survived could look as if their inventory was empty, and after
-  `Player.loadData` a deadly hit during an attack could double their items.
 - **Java plugins that run commands with `Bukkit.createCommandSender` can use the server's commands.**
   Before, only commands of Java plugins ran for such a sender. `/time`, `/give`, `/soulshale status` and
   all others of the server did nothing and gave no answer. Needs the Open Bukkit Layer
