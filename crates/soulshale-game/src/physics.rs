@@ -194,6 +194,12 @@ pub fn block_boxes(blocks: &dyn Blocks, area: &Aabb, out: &mut Vec<Aabb>) {
 /// holds such an entity only on its top (`SHAPE_STABLE`) or, for an unstable bottom piece, on
 /// its bottom plate (`ScaffoldingBlock.getCollisionShape`).
 pub fn context_shape(state: BlockState, oy: f64, bottom: Option<f64>) -> Shape {
+    shape_in_context(state, oy, bottom, false)
+}
+
+/// [`context_shape`] for an entity that may be `descending` (`isDescending`: the sneak key):
+/// the top of scaffolding does not hold it then.
+fn shape_in_context(state: BlockState, oy: f64, bottom: Option<f64>, descending: bool) -> Shape {
     let Some(bottom) = bottom else {
         return state.collision_shape();
     };
@@ -201,7 +207,7 @@ pub fn context_shape(state: BlockState, oy: f64, bottom: Option<f64>) -> Shape {
         return state.collision_shape();
     }
     let eps = f64::from(1.0e-5_f32);
-    if bottom > oy + 1.0 - eps {
+    if bottom > oy + 1.0 - eps && !descending {
         state.collision_shape()
     } else if state.get(DISTANCE) != Some(0) && state.flag(BOTTOM) && bottom > oy - eps {
         &[[0.0, 0.0, 0.0, 1.0, 0.125, 1.0]]
@@ -297,9 +303,15 @@ pub fn block_boxes_for(
     snow: SnowCollision,
     entity_bottom: Option<f64>,
 ) {
-    block_boxes_each(blocks, area, lava_bottom, snow, entity_bottom, |_, b, _| {
-        out.push(b);
-    });
+    block_boxes_each(
+        blocks,
+        area,
+        lava_bottom,
+        snow,
+        entity_bottom,
+        false,
+        |_, b, _| out.push(b),
+    );
 }
 
 /// `findSupportingBlock(entity, box)`: of the blocks whose collision boxes (for an entity with
@@ -337,6 +349,7 @@ fn nearest_block(
         lava_bottom,
         snow,
         Some(bottom),
+        false,
         |pos, _, _| {
             let (dx, dy, dz) = (
                 f64::from(pos.x) + 0.5 - at.x,
@@ -360,6 +373,7 @@ fn block_boxes_each(
     lava_bottom: Option<f64>,
     snow: SnowCollision,
     entity_bottom: Option<f64>,
+    descending: bool,
     mut each: impl FnMut(BlockPos, Aabb, Option<GridAt>),
 ) {
     let min_x = floor(area.min_x - EPSILON) - 1;
@@ -390,6 +404,7 @@ fn block_boxes_each(
         lava_bottom,
         snow,
         entity_bottom,
+        descending,
         min: [min_x, min_y, min_z],
         max: [max_x, max_y, max_z],
     };
@@ -419,6 +434,7 @@ struct Scan<'a> {
     lava_bottom: Option<f64>,
     snow: SnowCollision,
     entity_bottom: Option<f64>,
+    descending: bool,
     min: [i32; 3],
     max: [i32; 3],
 }
@@ -500,6 +516,7 @@ fn scan_box(
         lava_bottom,
         snow,
         entity_bottom,
+        descending,
         min: [min_x, min_y, min_z],
         max: [max_x, max_y, max_z],
     } = *scan;
@@ -614,7 +631,7 @@ fn scan_box(
                     continue;
                 }
                 let (dx, dz) = collision_offset(state, x, z);
-                let shape = context_shape(state, oy, entity_bottom);
+                let shape = shape_in_context(state, oy, entity_bottom, descending);
                 let grid = if std::ptr::eq(shape, state.collision_shape()) {
                     state.collision_grid().map(|grid| GridAt {
                         grid,
@@ -820,6 +837,7 @@ pub fn colliders_for(
         lava_bottom,
         snow,
         entity_bottom,
+        false,
         |pos, b, grid| {
             match grid {
                 // The whole shape once when one of its boxes meets the area.
@@ -1123,6 +1141,21 @@ pub fn no_collision_in_context(
 ) -> bool {
     scratch.clear();
     block_boxes_for(blocks, aabb, scratch, None, snow, Some(bottom));
+    no_box_overlaps(aabb, scratch)
+}
+
+/// [`no_collision_in_context`] for an entity with the sneak key down (`isDescending`).
+pub fn no_collision_descending(
+    blocks: &dyn Blocks,
+    aabb: &Aabb,
+    bottom: f64,
+    snow: SnowCollision,
+    scratch: &mut Vec<Aabb>,
+) -> bool {
+    scratch.clear();
+    block_boxes_each(blocks, aabb, None, snow, Some(bottom), true, |_, b, _| {
+        scratch.push(b);
+    });
     no_box_overlaps(aabb, scratch)
 }
 
