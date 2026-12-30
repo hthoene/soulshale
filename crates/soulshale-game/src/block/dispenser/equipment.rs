@@ -79,7 +79,7 @@ pub(super) fn dispense_equipment(
     let asked = crate::block::hook_events::fire(
         level,
         crate::hooks::EventKind::BlockDispenseArmor,
-        |base| crate::hooks::Event {
+        |level, base| crate::hooks::Event {
             pos: dispenser,
             state: Some(level.block(dispenser)),
             other_item: crate::hooks::event_item(&stack.with_count(1)),

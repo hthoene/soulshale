@@ -80,6 +80,15 @@ impl DamageWorld<'_> {
         hooks.event_hurting(self, event, worn);
     }
 
+    /// The level the handlers read.
+    pub fn level(&self) -> Option<&Level> {
+        match self {
+            Self::Level(level) => Some(level),
+            Self::Split(level, _) => *level,
+            Self::Read(world) => world.level,
+        }
+    }
+
     /// The live world for handlers that only read.
     pub fn read(&self) -> HookWorld<'_> {
         match self {

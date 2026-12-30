@@ -17,8 +17,8 @@ use crate::state::Level;
 
 /// `BLOCK_FAILED_DISPENSE` (Paper's `BlockFailedDispenseEvent`): the dispenser is empty. Whether
 /// its click and game event play.
-pub(super) fn failed(level: &Level, pos: BlockPos, state: BlockState) -> bool {
-    hook_events::passes(level, EventKind::BlockFailedDispense, |base| {
+pub(super) fn failed(level: &mut Level, pos: BlockPos, state: BlockState) -> bool {
+    hook_events::passes(level, EventKind::BlockFailedDispense, |_, base| {
         crate::hooks::Event {
             pos,
             state: Some(state),
@@ -293,7 +293,7 @@ pub(super) fn acts_in_front(
 }
 
 /// `TNT_PRIME` of TNT at `target` lit by the dispenser at `dispenser`: whether it primes.
-pub(super) fn may_prime(level: &Level, target: BlockPos, dispenser: BlockPos) -> bool {
+pub(super) fn may_prime(level: &mut Level, target: BlockPos, dispenser: BlockPos) -> bool {
     let cause = crate::hooks::codes::tnt_cause::DISPENSER;
     let primer = crate::block::tnt::Primer::of(cause).block(dispenser);
     crate::block::tnt::may_prime(level, target, primer)
@@ -301,19 +301,16 @@ pub(super) fn may_prime(level: &Level, target: BlockPos, dispenser: BlockPos) ->
 
 /// `ENTITY_CHANGE_BLOCK` without an entity of the block at `target` a dispenser changes to `new`:
 /// whether it may.
-pub(super) fn may_change(level: &Level, target: BlockPos, new: BlockState) -> bool {
+pub(super) fn may_change(level: &mut Level, target: BlockPos, new: BlockState) -> bool {
     level
         .hooks_for(EventKind::EntityChangeBlock)
-        .is_none_or(|hooks| {
-            let world = crate::hooks::HookWorld::of(level);
-            crate::hook_events::change_block(&*hooks, world, (0, ""), target, new)
-        })
+        .is_none_or(|hooks| crate::hook_events::change_block(&*hooks, level, (0, ""), target, new))
 }
 
 /// `BLOCK_SHEAR_ENTITY` (Bukkit's `BlockShearEntityEvent`) for the first of `candidates` that is
 /// ready to be sheared: whether it goes on. The drops are not known before: the list is empty.
 pub(super) fn may_shear(
-    level: &Level,
+    level: &mut Level,
     dispenser: BlockPos,
     candidates: &[EntityId],
     tool: &ItemStack,
@@ -329,7 +326,7 @@ pub(super) fn may_shear(
     }) else {
         return true;
     };
-    hook_events::passes(level, EventKind::BlockShearEntity, |base| {
+    hook_events::passes(level, EventKind::BlockShearEntity, |level, base| {
         crate::hooks::Event {
             pos: dispenser,
             state: Some(level.block(dispenser)),

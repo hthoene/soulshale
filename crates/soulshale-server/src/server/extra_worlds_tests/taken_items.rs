@@ -385,7 +385,7 @@ fn an_item_a_waiting_write_takes_is_gone_at_once() {
         on(&mut test.server, WorldId(0), |w| {
             let (level, _) = w.level_and_frame();
             let kind = soulshale_game::hooks::EventKind::BlockFertilize;
-            soulshale_game::block::hook_events_fire(level, kind, |event| event)
+            soulshale_game::block::hook_events_fire(level, kind, |_, event| event)
                 .expect("the plugin listens");
         });
         test.took(&format!("{how:?}"));

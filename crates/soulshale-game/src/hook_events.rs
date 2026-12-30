@@ -292,7 +292,7 @@ pub fn change_block<'w>(
 /// plugins).
 pub fn change_block_of(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     pos: BlockPos,
     state: BlockState,
@@ -303,18 +303,12 @@ pub fn change_block_of(
     let Some((uuid, kind)) = entities.store.get(id).map(|e| (e.uuid(), e.kind().name())) else {
         return true;
     };
-    change_block(
-        &*hooks,
-        HookWorld::split(level, entities),
-        (uuid, kind),
-        pos,
-        state,
-    )
+    change_block(&*hooks, (level, entities), (uuid, kind), pos, state)
 }
 
 /// [`change_block`] of the entity `id` of a whole `level`.
 pub fn change_block_in(
-    level: &crate::state::Level,
+    level: &mut crate::state::Level,
     id: soulshale_world::entity::EntityId,
     pos: BlockPos,
     state: BlockState,
@@ -330,16 +324,17 @@ pub fn change_block_in(
     else {
         return true;
     };
-    change_block(&*hooks, HookWorld::of(level), (uuid, kind), pos, state)
+    change_block(&*hooks, level, (uuid, kind), pos, state)
 }
 
 /// [`change_block_in`] of the entity `id` breaking the block at `pos`: its fluid stays.
 pub fn break_block_in(
-    level: &crate::state::Level,
+    level: &mut crate::state::Level,
     id: soulshale_world::entity::EntityId,
     pos: BlockPos,
 ) -> bool {
-    change_block_in(level, id, pos, level.block(pos).fluid_state().block_state())
+    let state = level.block(pos).fluid_state().block_state();
+    change_block_in(level, id, pos, state)
 }
 
 /// What breaks or works in a splash event: a potion or an area effect cloud and what it hit.

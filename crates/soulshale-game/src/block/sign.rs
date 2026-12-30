@@ -399,7 +399,7 @@ fn use_without_item(
 /// Paper's `PlayerOpenSignEvent` (`OPEN_SIGN`) before the editor of the sign at `pos` opens for
 /// `player` (`placed`: the sign was just placed): whether it may.
 pub(crate) fn open_allowed(
-    level: &Level,
+    level: &mut Level,
     player: EntityId,
     pos: BlockPos,
     front: bool,
@@ -416,7 +416,7 @@ pub(crate) fn open_allowed(
     !a.pos(pos)
         .value(i64::from(front))
         .cause(u32::from(placed))
-        .fire(&*hooks, crate::hooks::HookWorld::of(level))
+        .fire(&*hooks, level)
         .cancelled
 }
 
@@ -563,7 +563,7 @@ fn write_text(level: &mut Level, pos: BlockPos, player: u128, front: bool, lines
             text: serde_json::Value::Array(styled).to_string(),
             ..crate::hooks::Event::new(crate::hooks::EventKind::SignChange)
         };
-        hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+        crate::hooks::DamageWorld::from(&mut *level).fire(&*hooks, &mut ev, None);
         if ev.cancelled {
             // Bukkit's cancelled `SignChangeEvent`: the text stays; the client is corrected.
             if let Some(BlockEntity::Sign(sign)) = level.block_entity_mut(pos) {

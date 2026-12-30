@@ -119,7 +119,7 @@ fn set_size(
     if let Some(ev) = soulshale_game::block::hook_events_fire(
         env.level,
         soulshale_game::hooks::EventKind::BorderSizeChange,
-        |base| soulshale_game::hooks::Event {
+        |_, base| soulshale_game::hooks::Event {
             from: soulshale_game::hooks::Place {
                 pos: [cx, current, cz],
                 ..soulshale_game::hooks::Place::default()
@@ -324,7 +324,7 @@ pub fn run(
 
 /// `BORDER_CENTER_CHANGE` (Paper's `WorldBorderCenterChangeEvent`) of a move to `x`, `z`: the
 /// center to take (plugins may change it), `None` when cancelled.
-fn center_event(level: &soulshale_game::level::Level, x: f64, z: f64) -> Option<(f64, f64)> {
+fn center_event(level: &mut soulshale_game::level::Level, x: f64, z: f64) -> Option<(f64, f64)> {
     let border = &level.border;
     let (old_x, old_z, size) = (border.center_x(), border.center_z(), border.size());
     let place = |x, z| soulshale_game::hooks::Place {
@@ -332,13 +332,13 @@ fn center_event(level: &soulshale_game::level::Level, x: f64, z: f64) -> Option<
         ..soulshale_game::hooks::Place::default()
     };
     let kind = soulshale_game::hooks::EventKind::BorderCenterChange;
-    let Some(ev) =
-        soulshale_game::block::hook_events_fire(level, kind, |base| soulshale_game::hooks::Event {
+    let Some(ev) = soulshale_game::block::hook_events_fire(level, kind, |_, base| {
+        soulshale_game::hooks::Event {
             from: place(old_x, old_z),
             to: place(x, z),
             ..base
-        })
-    else {
+        }
+    }) else {
         return Some((x, z));
     };
     let clamp = |v: f64| v.clamp(-MAX_CENTER_COORDINATE, MAX_CENTER_COORDINATE);

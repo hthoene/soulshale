@@ -101,7 +101,7 @@ version shows its section.
   that way. Now the player is hurt or dies at once in many more cases, as on Paper. We know of no plugin
   that was affected.
 - **Plugins that hurt or kill a player who moves, teleports, uses a portal, joins or leaves do so at once,**
-  as on Paper.
+  as on Paper. The same goes for the events of blocks, such as redstone, growing plants and signs.
 
 ### Worlds and chunks for plugins
 

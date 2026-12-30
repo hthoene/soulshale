@@ -211,7 +211,7 @@ pub fn on_mob_death(level: &mut Level, position: Vec3, experience: i32) -> bool 
     let start = containing(Vec3::new(position.x, position.y + 0.5, position.z));
     if experience > 0
         && let Some(ev) =
-            super::hook_events::fire(level, crate::hooks::EventKind::SculkBloom, |base| {
+            super::hook_events::fire(level, crate::hooks::EventKind::SculkBloom, |_, base| {
                 crate::hooks::Event {
                     pos,
                     to: crate::hooks::Place::at(crate::game_events::center(start)),

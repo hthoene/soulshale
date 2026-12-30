@@ -145,9 +145,9 @@ fn on_fire(level: &Level, projectile: EntityId) -> bool {
 }
 
 /// Whether plugins let the burning projectile light the block at `pos`.
-fn may_light(level: &Level, projectile: EntityId, pos: BlockPos) -> bool {
+fn may_light(level: &mut Level, projectile: EntityId, pos: BlockPos) -> bool {
     let shooter = owner(level, projectile);
-    super::hook_events::may_projectile_ignite(level, &level.entities, pos, projectile, shooter)
+    super::hook_events::may_projectile_ignite(level.into(), pos, projectile, shooter)
 }
 
 fn is_player(level: &Level, id: EntityId) -> bool {

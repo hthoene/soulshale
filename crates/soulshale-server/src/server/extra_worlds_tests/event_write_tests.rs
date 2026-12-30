@@ -340,7 +340,7 @@ fn a_slot_the_game_changes_drops_only_what_moves_its_items() {
             let (level, _) = w.level_and_frame();
             let pos = soulshale_base::BlockPos::new(CROP.x, CROP.y, CROP.z);
             let kind = soulshale_game::hooks::EventKind::BlockFertilize;
-            soulshale_game::block::hook_events_fire(level, kind, |event| {
+            soulshale_game::block::hook_events_fire(level, kind, |_, event| {
                 soulshale_game::hooks::Event { pos, ..event }
             })
             .expect("the plugin listens");
@@ -686,7 +686,7 @@ fn an_item_moved_by_two_names_of_its_slot_is_there_once() {
             player.inventory.items = [const { Item::EMPTY }; 36];
             set(&mut player.inventory, gold);
             let kind = soulshale_game::hooks::EventKind::BlockFertilize;
-            soulshale_game::block::hook_events_fire(level, kind, |event| event)
+            soulshale_game::block::hook_events_fire(level, kind, |_, event| event)
                 .expect("the plugin listens");
             let player = level.entities.player_mut(id).unwrap();
             if meanwhile == Meanwhile::Taken {

@@ -228,7 +228,7 @@ pub fn tick(level: &mut Level, pos: BlockPos, _state: BlockState) {
             } else {
                 crate::hooks::EventKind::BeaconDeactivate
             };
-            super::hook_events::fire(level, kind, |base| crate::hooks::Event {
+            super::hook_events::fire(level, kind, |level, base| crate::hooks::Event {
                 pos,
                 state: Some(level.block(pos)),
                 ..base
@@ -296,7 +296,7 @@ fn update_base(level: &Level, x: i32, y: i32, z: i32) -> i32 {
 /// `BEACON_APPLY_EFFECT` (Paper's `BeaconApplyEvent`) for one player: the amplifier and duration
 /// to give, `None` when a plugin cancelled it.
 fn effect_event(
-    level: &Level,
+    level: &mut Level,
     pos: BlockPos,
     player: EntityId,
     effect: MobEffect,
@@ -304,19 +304,19 @@ fn effect_event(
     duration: i32,
     primary: bool,
 ) -> Option<(i32, i32)> {
-    let Some(ev) =
-        super::hook_events::fire(level, crate::hooks::EventKind::BeaconApplyEffect, |base| {
-            crate::hooks::Event {
-                pos,
-                player: super::hook_events::uuid(level, Some(player)),
-                key: effect.key(),
-                value: i64::from(amplifier),
-                extra: i64::from(duration),
-                flags: u32::from(primary),
-                ..base
-            }
-        })
-    else {
+    let Some(ev) = super::hook_events::fire(
+        level,
+        crate::hooks::EventKind::BeaconApplyEffect,
+        |level, base| crate::hooks::Event {
+            pos,
+            player: super::hook_events::uuid(level, Some(player)),
+            key: effect.key(),
+            value: i64::from(amplifier),
+            extra: i64::from(duration),
+            flags: u32::from(primary),
+            ..base
+        },
+    ) else {
         return Some((amplifier, duration));
     };
     if ev.cancelled {
@@ -457,13 +457,15 @@ pub fn removed(level: &mut Level, pos: BlockPos) {
         // The handlers may read the new block's data, which comes later otherwise.
         level.block_entity_placed(level.block(pos), pos);
     }
-    super::hook_events::fire(level, crate::hooks::EventKind::BeaconDeactivate, |base| {
-        crate::hooks::Event {
+    super::hook_events::fire(
+        level,
+        crate::hooks::EventKind::BeaconDeactivate,
+        |level, base| crate::hooks::Event {
             pos,
             state: Some(level.block(pos)),
             ..base
-        }
-    });
+        },
+    );
     play(level, pos, names::sound_event::BLOCK_BEACON_DEACTIVATE);
 }
 

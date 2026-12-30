@@ -564,7 +564,7 @@ pub(crate) fn drop_experience(level: &mut Level, pos: BlockPos) {
     };
     for reward in pop_experience(level, pos) {
         let mut ev = block_exp_event(0, pos, reward);
-        hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+        crate::hooks::DamageWorld::from(&mut *level).fire(&*hooks, &mut ev, None);
         level.award_experience(at, event_experience(&ev));
     }
 }
