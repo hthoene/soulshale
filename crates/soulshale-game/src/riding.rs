@@ -1339,6 +1339,11 @@ pub fn controls(ents: &Entities, player: EntityId, vehicle: EntityId) -> bool {
     if ents.boat(vehicle).is_some() {
         return true;
     }
+    // Only a player steers through the saddle or a stick; mob riders:
+    // `mob::controlling_mob_passenger`.
+    if ents.player(player).is_none() {
+        return false;
+    }
     if crate::mob::fam::rider_controls(ents, player, vehicle) {
         return true;
     }
