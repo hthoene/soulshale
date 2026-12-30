@@ -956,6 +956,12 @@ impl ChunkSystem {
         })
     }
 
+    /// Whether the chunk's generation goes on: its level asks for more than it has.
+    pub(super) fn goes_on(&self, pos: ChunkPos) -> bool {
+        (self.protos.get(&pos))
+            .is_some_and(|holder| holder.status() < required_status(holder.level))
+    }
+
     /// Marks a loaded chunk, here or in the world, for another save with its light.
     pub(super) fn note_unsaved(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
         match self.protos.get_mut(&pos) {

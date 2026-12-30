@@ -18,6 +18,9 @@ version shows its section.
 - **`/save-all flush` after generating many chunks is faster.** While nobody is online, the server now saves
   a running `/pregen` every 2,048 chunks and a large `/forceload` as soon as it is done, not only every
   30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
+- **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
+  chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
+  area. Saving a chunk also needs a little less processor time.
 - **Plugin calls on a world that is just being made are no longer refused by mistake.** In rare cases a
   plugin's change there failed with `reason=cycle` in the log, although the world was about to be free.
 
