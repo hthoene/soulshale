@@ -10,6 +10,7 @@ use soulshale_chunk::slots::{
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::job::{self, Holds, StepJob};
+use super::reached::without_starts;
 use super::{ChunkSystem, LivePort, SystemDone};
 use crate::chunks::order::{WANTED, job_priority, urgency};
 use crate::chunks::{finished, guard};
@@ -47,7 +48,7 @@ impl ChunkSystem {
             .biome_retrogen
             .then(|| soulshale_chunk::biome_zoom::obfuscate_seed(self.info.seed));
         let (neighbours, written, finished) =
-            self.step_neighbours::<false>(&[pos], radius, write, port);
+            self.step_neighbours::<false>(&[pos], next, radius, write, port);
         let tx = self.done_tx.clone();
         let urgency = if self.is_wanted(pos, next.reach()) {
             WANTED
@@ -101,6 +102,7 @@ impl ChunkSystem {
                             status: next,
                             targets,
                             written: Vec::new(),
+                            unread: Vec::new(),
                             relight: Vec::new(),
                             patches: Vec::new(),
                             starts: Vec::new(),
@@ -153,6 +155,7 @@ impl ChunkSystem {
                     next,
                     targets: vec![target],
                     neighbours,
+                    unread: self.unread_by_light(&written),
                     written,
                     finished,
                     zoom_seed,
@@ -164,6 +167,13 @@ impl ChunkSystem {
             ),
         };
         self.set_job(&queued);
+    }
+
+    /// Those of `chunks` whose blocks no light was computed from yet
+    /// ([`super::ProtoHolder::light_read`]).
+    pub(super) fn unread_by_light(&self, chunks: &[ChunkPos]) -> Vec<ChunkPos> {
+        let unread = |pos: &ChunkPos| self.protos.get(pos).is_some_and(|h| !h.light_read);
+        chunks.iter().copied().filter(unread).collect()
     }
 
     /// Queues the job of a generation step (single chunk or group, [`super::group`]).
@@ -288,13 +298,14 @@ impl ChunkSystem {
         }
     }
 
-    /// The neighbours a step of `targets` reads (copies), the positions it writes and the
+    /// The neighbours the step of `targets` to `next` reads (copies), the positions it writes and the
     /// finished neighbours in its write radius: every chunk within `radius` of a target, those
     /// within `write` of one written. A group writing only its targets reads their original
     /// versions too. Other steps omit the targets.
     pub(super) fn step_neighbours<const GROUP: bool>(
         &mut self,
         targets: &[ChunkPos],
+        next: ChunkStatus,
         radius: i32,
         write: i32,
         port: &impl LivePort,
@@ -302,9 +313,42 @@ impl ChunkSystem {
         let Some(area) = Area::around(targets, radius) else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
-        let mut neighbours = Vec::with_capacity(area.len().saturating_sub(targets.len()));
+        // Beyond the chunks next to the targets these steps read structure starts (and old
+        // terrain to blend into) alone; the features step reads blocks too.
+        let starts_alone = matches!(
+            next,
+            ChunkStatus::StructureReferences | ChunkStatus::Biomes | ChunkStatus::Terrain
+        );
+        let (width, depth) = (area.side_x(), area.side_z());
+        let mut known = Vec::new();
+        if starts_alone {
+            known.resize(width * depth, 0);
+            self.reached.copy(area.min, width, depth, &mut known);
+        }
+        let mut neighbours = Vec::with_capacity(if starts_alone {
+            4 * targets.len() + 16
+        } else {
+            area.len().saturating_sub(targets.len())
+        });
         let (mut written, mut finished) = (Vec::new(), Vec::new());
-        for other in area.positions() {
+        for (i, other) in area.positions().enumerate() {
+            // The positions go along z first, the bytes along x.
+            if starts_alone
+                && known
+                    .get(i % depth * width + i / depth)
+                    .is_some_and(|&cell| without_starts(cell))
+                && !within(targets, other, 1)
+            {
+                debug_assert!(
+                    match self.protos.get(&other) {
+                        Some(holder) => holder.chunk.clone(),
+                        None => port.snapshot(other),
+                    }
+                    .is_some_and(|chunk| chunk.without_starts),
+                    "{other:?} may have structure starts"
+                );
+                continue;
+            }
             let (is_target, in_write) = if GROUP {
                 // Beyond the reach of every target (a corner of a group's area).
                 if !within(targets, other, radius) {
@@ -388,9 +432,16 @@ impl Area {
         })
     }
 
+    fn side_x(&self) -> usize {
+        usize::try_from(self.max.x - self.min.x + 1).unwrap_or(0)
+    }
+
+    fn side_z(&self) -> usize {
+        usize::try_from(self.max.z - self.min.z + 1).unwrap_or(0)
+    }
+
     fn len(&self) -> usize {
-        let side = |a: i32, b: i32| usize::try_from(b - a + 1).unwrap_or(0);
-        side(self.min.x, self.max.x) * side(self.min.z, self.max.z)
+        self.side_x() * self.side_z()
     }
 
     /// The positions in their order (x, then z).
@@ -409,6 +460,9 @@ pub(super) struct GenerationJob {
     pub(super) neighbours: Vec<Arc<ProtoChunk>>,
     /// The neighbours the step writes (busy until it is applied).
     pub(super) written: Vec<ChunkPos>,
+    /// Those of [`Self::written`] whose blocks no light was computed from yet: the light steps to
+    /// come take the blocks as they are, so nobody looks for changes of light in them.
+    pub(super) unread: Vec<ChunkPos>,
     /// The finished neighbours in the write radius.
     pub(super) finished: Vec<Arc<ProtoChunk>>,
     /// Set when a target needs its biomes zoomed ([`retrogen_biomes`]).
@@ -431,6 +485,7 @@ impl GenerationJob {
             mut targets,
             mut neighbours,
             mut written,
+            unread,
             finished,
             zoom_seed,
             unneeded,
@@ -458,7 +513,7 @@ impl GenerationJob {
         let before: Vec<(usize, Arc<ProtoChunk>)> = written_at
             .iter()
             .map(|&i| (i, &neighbours[i]))
-            .filter(|(_, n)| n.status >= ChunkStatus::InitializeLight)
+            .filter(|(_, n)| n.status >= ChunkStatus::InitializeLight && !unread.contains(&n.pos))
             .map(|(i, n)| (i, Arc::clone(n)))
             .collect();
         // `generate` catches a panic of the step.
@@ -497,6 +552,7 @@ impl GenerationJob {
             status: next,
             targets,
             written,
+            unread,
             relight,
             patches,
             starts,

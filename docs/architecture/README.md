@@ -366,6 +366,10 @@ On a machine with fewer than two cores, background work and disk writers run bet
    storage slot for the chunk and generates it with the generator slot when it does not exist.
    Records of older versions go through `soulshale-datafix` first.
 2. Generation and light run on the compute pool. Live play schedules one chunk per step.
+   Whether the chunks around a chunk are far enough for its next step is read from a map with one
+   byte per loaded chunk (`chunks/system/reached.rs`); it may lag behind the chunks, never run
+   ahead. Chunks known to have no structure starts are handed to the steps before the features only
+   where they are next to the chunk being made.
    Only single-worker pregeneration uses groups. With multiple workers the driver uses
    ordinary deferred tickets to preserve parallel throughput. The world's `Chunks` owns the
    ticket index, including the reach of each pregeneration ticket and the number of player
@@ -374,6 +378,9 @@ On a machine with fewer than two cores, background work and disk writers run bet
    and applies features in order. When a player arrives or pregeneration ends, the scheduler
    releases pending reservations for individual checks. Submitted jobs retain exclusive
    write access until the world thread applies their results. Light stays per chunk.
+   While no player is in the world, a chunk is lit once the features that write into the chunks
+   around it ran, so its light is not computed again; at the border of the loaded area, where they
+   never run, it does not wait. With a player it is lit at once, so that it is shown early.
 3. The chunk packet is encoded once and sent to every player who sees the chunk; clients of
    older versions and Bedrock clients get it through their translation layer.
 4. Changed chunks are saved in save rounds after the world tick and on unload, and written by

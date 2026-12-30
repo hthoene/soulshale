@@ -1097,6 +1097,10 @@ impl ChunkGenerator for VanillaChunkGenerator {
                             self.starts.keep(target.pos, starts);
                         }
                     }
+                    target.without_starts = proto.structure_starts().is_empty()
+                        && target.extra.is_none()
+                        && target.blending.is_none()
+                        && target.retrogen.is_none();
                     self.put(target, proto);
                 }
             }

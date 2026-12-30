@@ -83,8 +83,14 @@ version shows its section.
   Ryzen 5 5560U, where the server generated about 23 % more chunks per second and needed less memory at the
   peak. Terrain, surface, ores, biomes and the place of villages are worked out with less effort. The worlds
   stay the same, block for block.
+- **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
+  chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
+  The worlds stay the same.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
+- **`/pregen` spends less time on managing chunks.** The server now checks the chunks around a new one all
+  at once instead of one by one. Together with the light that is computed only once, `/pregen` took 5 % less
+  processor time per chunk in our test on the small PC with a Ryzen 5 5560U.
 - **Repeating plugin tasks of worlds and mobs no longer hold up other worlds** while plugins listen to
   player input. `/soulshale profile` now also shows what the server does before the worlds, such as player
   input and global plugin tasks. More in

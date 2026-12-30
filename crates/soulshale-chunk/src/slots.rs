@@ -347,6 +347,10 @@ pub struct ProtoChunk {
     /// states depend on their neighbours. The world works them out once the chunk ticks and
     /// then drops the tag; until then it is stored as it was.
     pub upgrade_pending: bool,
+    /// The generator found no structure start for the chunk, and it has no old generation to blend
+    /// into: steps of chunks further away than the next do without it. Not stored; `false` where
+    /// nobody knows.
+    pub without_starts: bool,
 }
 
 /// Vanilla's `RetroGen` of a chunk of a version whose overworld ended at Y 0: it is stored at an
@@ -507,6 +511,7 @@ impl ProtoChunk {
             block_entities_pending: false,
             blending: None,
             upgrade_pending: false,
+            without_starts: false,
         }
     }
 }

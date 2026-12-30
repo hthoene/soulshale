@@ -406,6 +406,7 @@ impl OwnCodec {
             block_entities_pending: status < ChunkStatus::Full || biome_retrogen,
             blending,
             upgrade_pending,
+            without_starts: false,
         };
         if version < 3 && status > ChunkStatus::Biomes {
             // Until the world zooms them with the noise biomes around, the chunk's own.

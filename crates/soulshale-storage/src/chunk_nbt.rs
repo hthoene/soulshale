@@ -472,6 +472,7 @@ impl Codec {
             block_entities_pending,
             blending,
             upgrade_pending,
+            without_starts: false,
         };
         provisional_biomes(&mut chunk, info);
         Ok(chunk)
