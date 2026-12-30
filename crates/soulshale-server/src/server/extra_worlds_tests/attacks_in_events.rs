@@ -716,6 +716,19 @@ fn count_tools(server: &mut Server, case: &Case) -> Option<String> {
         .then(|| format!("{}: {tools} tools, {free} tridents to pick up", case.name))
 }
 
+/// How much the stack wore that a plugin put into the slot of the one that wears.
+fn new_stack_wore(server: &mut Server, case: &Case, player: u128) -> Option<String> {
+    if !case.name.contains(WRITTEN) || case.dead[0] {
+        return None;
+    }
+    let worn = on(server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(player).unwrap();
+        let items = &w.entities().player(id).unwrap().inventory.items;
+        items.iter().map(soulshale_game::item::damage).sum::<i32>()
+    });
+    (worn != 0).then(|| format!("{}: the new stack wore by {worn}", case.name))
+}
+
 fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     let name = case.name;
     let mut wrong = Vec::new();
@@ -838,16 +851,7 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
         wrong.push(format!("{name}: {before:?} became {after:?}"));
     }
     wrong.extend(count_tools(server, case));
-    if name.contains(WRITTEN) && !case.dead[0] {
-        let worn = on(server, WorldId(0), |w| {
-            let id = w.entities().player_by_uuid(ids[0]).unwrap();
-            let items = &w.entities().player(id).unwrap().inventory.items;
-            items.iter().map(soulshale_game::item::damage).sum::<i32>()
-        });
-        if worn != 0 {
-            wrong.push(format!("{name}: the new stack wore by {worn}"));
-        }
-    }
+    wrong.extend(new_stack_wore(server, case, ids[0]));
     if count(server, TOTEM_OF_UNDYING.0) != 0 {
         wrong.push(format!("{name}: the used totem is still there"));
     }

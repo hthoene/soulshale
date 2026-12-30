@@ -82,10 +82,7 @@ pub(super) fn item_damage_event(
         return damage;
     }
     let (hooks, uuid) = (ctx.hooks, ctx.actor.uuid);
-    let index = match hand {
-        Hand::MainHand => ctx.inventory.selected,
-        Hand::OffHand => crate::inventory::OFFHAND,
-    };
+    let index = ctx.inventory.hand_slot(hand);
     let outer = ctx.inventory.start_watch();
     let damage = ctx.lend_level(|level| {
         let world = match level.level_mut() {

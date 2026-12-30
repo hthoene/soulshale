@@ -8,7 +8,7 @@
 pub(crate) mod crafting;
 
 use soulshale_protocol::packets::play::clientbound::{ContainerSetSlot, SetPlayerInventory};
-use soulshale_protocol::packets::play::serverbound::{ContainerInput, HashedStack};
+use soulshale_protocol::packets::play::serverbound::{ContainerInput, Hand, HashedStack};
 
 use crate::item::{self, EquipmentSlot, ItemStack, ToolTable};
 use crate::sink::PacketSink;
@@ -286,6 +286,14 @@ impl PlayerInventory {
         match self.container.as_deref_mut() {
             Some(menu) => &mut menu.state.carried,
             None => &mut self.menu.carried,
+        }
+    }
+
+    /// The inventory index of the stack in `hand`.
+    pub fn hand_slot(&self, hand: Hand) -> usize {
+        match hand {
+            Hand::MainHand => self.selected,
+            Hand::OffHand => OFFHAND,
         }
     }
 

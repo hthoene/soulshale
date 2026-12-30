@@ -236,10 +236,8 @@ fn hurt_rod(
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    let held = (
-        crate::player::item_use::hand_index(ents, player, hand),
-        &*rod,
-    );
+    let slot = (ents.player(player)).map_or(0, |p| p.inventory.hand_slot(hand));
+    let held = (slot, &*rod);
     let points =
         crate::survival::player::change_of_player(ents, env, player, held, damage, creative);
     if points == 0 {
