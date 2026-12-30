@@ -506,3 +506,92 @@ fn platforms_keep_the_light_filled_below_the_world() {
     reference(&engine, &mut theirs);
     compare(0, 0, &ours, &theirs);
 }
+
+/// A bottom slab right above an empty section ends its column's sky light sources once a change
+/// beside it or above it was seen (`ChunkSkyLightSources.update`), also when the section empties
+/// later. Sources taken from the blocks at once go on below it (`fillFrom`): in a chunk just
+/// lit, and in a loaded one from the next change in the column on.
+#[test]
+fn a_slab_above_an_empty_section_closes_its_column_once_changed() {
+    common::install();
+    let info = WorldInfo {
+        min_y: 0,
+        height: HEIGHT as u32,
+        ..common::world_info(Path::new(""))
+    };
+    let (stone, slab) = (palette()[2], state("minecraft:oak_slab", &[]));
+    let engine = BfsLightEngine::new(&info);
+    let mut chunks = Vec::new();
+    for cz in -RADIUS..=RADIUS {
+        for cx in -RADIUS..=RADIUS {
+            let mut chunk = ProtoChunk::empty(ChunkPos::new(cx, cz), &info);
+            chunk.status = ChunkStatus::Full;
+            chunk.light_on = true;
+            for cell in 0..256 {
+                chunk.chunk.set_block(cell & 15, 0, cell >> 4, stone);
+            }
+            if (cx, cz) == (0, 0) {
+                // Lit with the chunk; in the column at 12 above blocks in the section below.
+                chunk.chunk.set_block(4, 32, 4, slab);
+                chunk.chunk.set_block(12, 48, 12, slab);
+                chunk.chunk.set_block(12, 40, 12, stone);
+            }
+            chunks.push(Arc::new(chunk));
+        }
+    }
+    reference(&engine, &mut chunks);
+    let center = chunks.len() / 2;
+    let change = |chunks: &mut Vec<Arc<ProtoChunk>>, blocks: &[(i32, i32, i32, u16)]| {
+        let mut changes = Vec::new();
+        for &(x, y, z, block) in blocks {
+            let chunk = &mut Arc::make_mut(&mut chunks[center]).chunk;
+            chunk.set_block(x as u32, y, z as u32, block);
+            changes.push(BlockPos::new(x, y, z));
+        }
+        for (pos, light) in engine.relight(&changes, &Neighbours::new(chunks)) {
+            let chunk = chunks.iter_mut().find(|chunk| chunk.pos == pos);
+            *Arc::make_mut(chunk.expect("chunk")).chunk.light_mut() = light;
+        }
+    };
+    let below = |chunks: &[Arc<ProtoChunk>], x: usize, y: usize, z: usize| {
+        chunks[center].chunk.light().sky()[y / 16 + 1].get(x as u32, (y & 15) as u32, z as u32)
+    };
+    let air = BlockState::AIR.0;
+
+    // Lit from the blocks: open, also once the section below holds blocks.
+    assert_eq!(below(&chunks, 4, 31, 4), 15);
+    change(&mut chunks, &[(9, 20, 9, stone), (4, 10, 4, slab)]);
+    assert_eq!(below(&chunks, 4, 31, 4), 15);
+    change(&mut chunks, &[(9, 20, 9, air), (4, 10, 4, air)]);
+    assert_eq!(below(&chunks, 4, 31, 4), 15);
+    change(&mut chunks, &[(4, 60, 4, slab)]);
+    change(&mut chunks, &[(4, 60, 4, air)]);
+    // Covered in between: opened again, the sources stop at the slab.
+    assert_eq!(below(&chunks, 4, 31, 4), 14);
+
+    // A slab placed above an empty section, at the bottom of a section and of the world.
+    change(&mut chunks, &[(7, 32, 7, slab), (7, 0, 7, slab)]);
+    assert_eq!(below(&chunks, 7, 31, 7), 14);
+
+    // The section below a slab empties without a change beside the slab.
+    assert_eq!(below(&chunks, 12, 47, 12), 14);
+    change(&mut chunks, &[(12, 40, 12, air)]);
+    assert_eq!(below(&chunks, 12, 47, 12), 14);
+    assert_eq!(below(&chunks, 12, 1, 12), 14);
+
+    // Loaded: the sources come from the blocks again, a change in the column shows them.
+    Arc::make_mut(&mut chunks[center])
+        .chunk
+        .light_mut()
+        .reset_sky_sources();
+    change(&mut chunks, &[(7, 1, 7, slab), (12, 1, 12, slab)]);
+    assert_eq!(below(&chunks, 7, 31, 7), 15);
+    // No change in the column; blocks in the section below.
+    assert_eq!(below(&chunks, 4, 31, 4), 14);
+    assert_eq!(below(&chunks, 12, 47, 12), 14);
+    // It stays open until the edge itself changes.
+    change(&mut chunks, &[(7, 20, 7, slab)]);
+    assert_eq!(below(&chunks, 7, 31, 7), 15);
+    change(&mut chunks, &[(7, 31, 7, slab)]);
+    assert_eq!(below(&chunks, 7, 30, 7), 14);
+}
