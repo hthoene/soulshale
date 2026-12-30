@@ -1199,6 +1199,18 @@ impl LevelView<'_> {
                 .and_then(|level| level.entities.acting_inventory_mut(player))
                 .ok_or_else(Error::wrong_owner);
         }
+        // What waited because the event lends no player's items, before a hit that does not wait.
+        if self.settles == Some(player) && self.level_mut.is_some() {
+            let level = self
+                .level_mut
+                .as_deref_mut()
+                .ok_or_else(Error::wrong_owner)?;
+            let id = level.entities.player_by_uuid(player);
+            let data = id.and_then(|id| level.entities.player_mut(id));
+            return data
+                .map(|p| &mut p.inventory)
+                .ok_or_else(Error::wrong_owner);
+        }
         // Its items too, so a hit after them need not wait. The slot of an item that takes damage
         // changes with its event.
         if self.hurts_only && !self.behind.is_some_and(WriteBehind::wears) {

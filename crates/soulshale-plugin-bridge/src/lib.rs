@@ -593,6 +593,8 @@ pub struct LevelView<'a> {
     /// for their slots, health and damage pause ([`GameHooks::event_hurting`]): the site holds the player in the middle of its step,
     /// all other writes wait.
     hurts_only: bool,
+    /// The player whose waiting inventory writes apply now, before [`Self::hurt_apart`] hurts it.
+    settles: Option<u128>,
     peers: Option<&'a mut Level>,
     /// The entity's plugin data lent exclusively for its spawn or quit event.
     entity_data: Option<(u128, &'a mut soulshale_nbt::Compound)>,
@@ -644,6 +646,7 @@ impl<'a> LevelView<'a> {
             stacks,
             damage: None,
             hurts_only: false,
+            settles: None,
             peers: None,
             entity_data: None,
             lent_entities: None,

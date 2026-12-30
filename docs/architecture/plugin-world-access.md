@@ -167,7 +167,12 @@ flowchart TD
   applies first (`WriteBehind::apply_before_hurt`), so armour, totem and drops are what the plugin
   left; the other writes stay in the queue. A plugin that hurts in each damage event ends at the
   depth limit of calls: its handler is not asked about the hurts below, which happen at once too.
-  Hit and death wait only where the event does not lend the player.
+  Events that lend their whole level (hoppers, pistons, furnaces, explosions, a player that leaves)
+  do the same with each player in it (`LevelView::on_player_apart`). The player whose packet is
+  being handled is out of the level there, and its hit waits: the place holds the stack it uses and
+  would drop it twice.
+  Hit and death wait only where the event does not lend the player. The items still drop once.
+  `events/hits.rs` of the plugin host lists every kind of event as one or the other.
 - **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a
   totem or a plugin may still save the player, and a plugin that saved an empty inventory then would
   lose its items. The same goes for a `setHealth(0)` that waits while a plugin listens to the death

@@ -384,6 +384,11 @@ pub trait Owned {
     fn unreadable(&self) -> Option<&'static str> {
         None
     }
+    /// Whether a handler of an event with this view hurts and kills the players of its world inside
+    /// the call. Elsewhere the hit waits, and the plugin still finds the items of the player.
+    fn hits_at_once(&mut self) -> bool {
+        true
+    }
     /// Saves the whole world and its players as they are now, for a stop that a plugin holds up
     /// ([`crate::HeldUp`]); fires no event. `last`: nothing ticks or changes it after this, so
     /// what waits for its chunks is placed first. Whether everything of it is in the save.

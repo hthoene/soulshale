@@ -439,6 +439,8 @@ mod cases;
 use cases::CASES;
 #[path = "attacks_after_writes.rs"]
 mod after_writes;
+#[path = "deaths_on_the_way.rs"]
+mod on_the_way;
 
 /// What the name of a case says of it: the players keep their inventories, the data of the first is
 /// saved before, a plugin writes the slot of the item that wears.
@@ -502,6 +504,14 @@ fn count(server: &mut Server, item: u16) -> i32 {
 }
 
 fn start_server(name: &str) -> (PathBuf, Server) {
+    start_server_with(name, entry)
+}
+
+/// A server of two worlds with the plugin of `entry`.
+fn start_server_with(
+    name: &str,
+    entry: extern "C" fn() -> *const soulshale_plugin::abi::PluginInfo,
+) -> (PathBuf, Server) {
     let dir = new_dir(name);
     let mut server = plugin_data_packs_tests::start_vanilla(&dir);
     let host = server.global.plugin.plugins.clone();
