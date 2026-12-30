@@ -33,7 +33,7 @@ impl Plugin for Layer {
             LOG.lock().unwrap().push("join");
             JOINED.lock().unwrap().push(e.player().to_u128());
             if SLOW.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(30));
+                soulshale_platform::thread::sleep(std::time::Duration::from_millis(30));
             }
             Ok(())
         })?;

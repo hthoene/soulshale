@@ -2185,7 +2185,7 @@
     },
     {
       "name": "Security: Max Joins Per Tick",
-      "description": "Logins accepted into the game per tick. Protects the tick from join floods. Range: 1 to 1000. Empty: soulshale.toml decides, else the profile (balanced profile: 5). soulshale.toml: security.max-joins-per-tick.",
+      "description": "Logins accepted into the game per tick. Protects the tick from join floods. Fewer when plugins need long for the joining players; at least one always gets in. Range: 1 to 1000. Empty: soulshale.toml decides, else the profile (balanced profile: 5). soulshale.toml: security.max-joins-per-tick.",
       "env_variable": "SOULSHALE_SECURITY__MAX_JOINS_PER_TICK",
       "default_value": "",
       "user_viewable": true,
