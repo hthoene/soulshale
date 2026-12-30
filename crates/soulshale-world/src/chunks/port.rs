@@ -215,6 +215,7 @@ impl LivePort for Chunks {
 
     fn generated_full(&mut self, pos: ChunkPos) {
         self.generated_full.push(pos);
+        self.save.note_generated();
     }
 
     fn encoding(&self, pos: ChunkPos) -> Option<Arc<ProtoChunk>> {

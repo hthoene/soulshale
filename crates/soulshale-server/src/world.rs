@@ -691,6 +691,7 @@ impl ServerWorld {
         let started =
             (self.profiling && self.profile.is_some()).then(soulshale_platform::time::now);
         self.pump_and_send();
+        self.save_between_ticks();
         if let Some(started) = started
             && let Some(profile) = self.profile.as_deref_mut()
         {

@@ -535,6 +535,11 @@ impl Jobs {
         lock(&self.list).clone()
     }
 
+    /// Whether one runs.
+    pub(crate) fn any(&self) -> bool {
+        !lock(&self.list).is_empty()
+    }
+
     /// The pregeneration of a world.
     pub(crate) fn of(&self, world: WorldId) -> Option<Arc<Job>> {
         lock(&self.list).iter().find(|j| j.world == world).cloned()

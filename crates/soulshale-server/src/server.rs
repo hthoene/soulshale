@@ -59,6 +59,8 @@ pub type GlobalTask = Box<dyn FnOnce(&mut Server) + Send + 'static>;
 enum ServerMsg {
     Console(console::ConsoleLine),
     Global(GlobalTask),
+    /// Like [`ServerMsg::Global`], but between ticks where possible: somebody waits for it.
+    Soon(GlobalTask),
     Stop,
     /// A task for a world owned by the server thread (sequential mode). It pins the world's
     /// route, so the world stays loaded until it ran.
@@ -183,6 +185,12 @@ impl ServerHandle {
         let _ = self.sender.send(ServerMsg::Global(Box::new(task)));
     }
 
+    /// [`ServerHandle::run_global`] that does not wait for the next tick while the server waits for
+    /// it, too: for the steps of a save somebody waits for.
+    pub(crate) fn run_soon(&self, task: impl FnOnce(&mut Server) + Send + 'static) {
+        let _ = self.sender.send(ServerMsg::Soon(Box::new(task)));
+    }
+
     /// Runs work on a world between its ticks; `false` for an unknown world or a stopped server.
     pub fn run_in_world(
         &self,
@@ -238,6 +246,7 @@ pub struct Server {
     console_lines: VecDeque<console::ConsoleLine>,
     remote_menus: Vec<lent::RemoteMenu>,
     menu_clicks: Receiver<(u32, u128)>,
+    bulk: save::Bulk,
     tick_count: u64,
     next_tick: u64,
     empty_ticks: u64,
@@ -1124,6 +1133,7 @@ impl Server {
     fn wait_until_next_tick(&mut self, this_tick: u64, sprinting: bool) -> u64 {
         // Woken during the world phase, whose wake message waits for the next global phase.
         self.run_plugin_tasks_between_ticks();
+        self.run_soon_tasks();
         let clock = self.global.ticking.clock;
         let mut idle = 0u64;
         if sprinting {
@@ -1205,6 +1215,7 @@ impl Server {
         match msg {
             ServerMsg::Stop => self.running = false,
             ServerMsg::Console(_) | ServerMsg::Global(_) => self.global_queue.push_back(msg),
+            ServerMsg::Soon(task) => task(self),
             ServerMsg::WorldTask(id, task) => self.run_in_world(id, task),
             ServerMsg::WorldWake(id, task) => self.wake_world(id, task),
             ServerMsg::WorldCrashed(id) => self.world_crashed(id),
@@ -1225,6 +1236,16 @@ impl Server {
         let global = Arc::clone(&self.global);
         let mut worlds = lent::LentWorlds::new(self);
         global.plugin.plugins.run_between_ticks(&mut worlds);
+    }
+
+    /// Runs the [`ServerMsg::Soon`] tasks that came in during the world phase.
+    fn run_soon_tasks(&mut self) {
+        for msg in std::mem::take(&mut self.global_queue) {
+            match msg {
+                ServerMsg::Soon(task) => task(self),
+                other => self.global_queue.push_back(other),
+            }
+        }
     }
 
     /// Runs a wake-up ([`ServerMsg::WorldWake`]); nothing when the world is unloaded.

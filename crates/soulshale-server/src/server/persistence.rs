@@ -305,9 +305,15 @@ impl LentWorlds<'_> {
 
     /// Commits the rounds of [`LentWorlds::begin_group`] (behind the cut's publication).
     pub(crate) fn finish_group(&mut self, begun: &[WorldId]) {
+        let early = self.server.bulk.cutting;
         for id in begun {
             if let Some(world) = self.world(id.index()) {
-                world.level_mut().chunks.finish_group();
+                let chunks = &mut world.level_mut().chunks;
+                if early {
+                    chunks.end_group();
+                } else {
+                    chunks.finish_group();
+                }
             }
         }
     }

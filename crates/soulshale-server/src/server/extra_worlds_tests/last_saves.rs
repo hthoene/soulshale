@@ -103,3 +103,31 @@ fn only_whole_saves_count_with_sequential_worlds() {
 fn only_whole_saves_count_with_parallel_worlds() {
     counts_whole_saves("last-save-parallel", true);
 }
+
+/// Nobody asks for a save and the commit interval is far off: many chunks generated while nobody
+/// is online are on the disk once the generation rests.
+#[test]
+fn a_large_generation_is_saved_without_waiting_for_the_interval() {
+    for parallel in [false, true] {
+        let toml = format!(
+            "[storage]\ncommit-interval = 300\n\n\
+             [performance.tick]\nparallel-dimensions = {parallel}\n"
+        );
+        let (dir, mut server) = start(&format!("bulk-save-{parallel}"), &toml);
+        server.set_pause_when_empty(0);
+        server.step_once();
+        let home = server.services().current_handle(0).expect("the overworld");
+        server.run_console_command("forceload add 4000 4000");
+        for _ in 0..60 {
+            server.step_once();
+        }
+        assert_eq!(last_save(&server, home), Ok(0), "too few chunks");
+
+        server.bulk.due = 1;
+        step_until(&mut server, "the generated chunks are saved", |server| {
+            last_save(server, home).unwrap() > 0
+        });
+        server.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

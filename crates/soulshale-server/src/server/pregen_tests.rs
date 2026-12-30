@@ -213,33 +213,75 @@ fn a_kill_before_the_last_chunks_are_saved_resumes_the_pregeneration() {
     let _ = fs::remove_dir_all(&image);
 }
 
+/// A kill during a pregeneration that is saved early, before the commit interval is over: every
+/// chunk its state counts as saved is in the files, and the next start generates the rest.
+#[test]
+fn a_kill_after_an_early_save_point_leaves_no_chunk_out() {
+    const TOML: &str = "[storage]\nworld-format = \"anvil\"\ncommit-interval = 300\n\n\
+                        [pregen]\nmax-chunks-in-flight = 8\n";
+    let area = Area {
+        center: (-30, 20),
+        radius: 6,
+        shape: Shape::Square,
+    };
+    let resume_at = |dir: &Path| {
+        let state = fs::read_to_string(dir.join(pregen::STATE_FILE)).expect("it is unfinished");
+        let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+        state[0]["resume_at"].as_u64().unwrap()
+    };
+    let (dir, mut server) = test_server("early", TOML);
+    server.bulk.due = 1;
+    pregen::start(&mut server, Spec::new(WorldId(0), area), None).expect("starts");
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while resume_at(&dir) < 30 {
+        assert!(Instant::now() < deadline, "an early save point comes");
+        server.pregen_test_step();
+        server.frame.operator.pregen.save(&dir);
+    }
+    let image = killed(&dir, "image");
+    let saved = resume_at(&image);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+
+    // The start puts what the journal has into the files.
+    let mut server = restart_test_server(&image);
+    let order = pregen::Order::new(area, area.radius);
+    for pos in (0..saved).filter_map(|i| order.chunk(i)) {
+        assert_eq!(saved_status(&image, pos), "minecraft:full", "{pos:?}");
+    }
+    server.pregen_test_finish();
+    server.shutdown();
+    let full = saved_statuses(&image, area).get("minecraft:full").copied();
+    assert_eq!(full, Some(area.total()));
+    assert!(!image.join(pregen::STATE_FILE).exists());
+    let _ = fs::remove_dir_all(&image);
+}
+
 /// How many chunks of the overworld's Anvil files are saved at each status.
 fn saved_statuses(dir: &Path, area: Area) -> std::collections::BTreeMap<String, u64> {
-    use soulshale_storage::region::RegionFile;
-    let region = dir.join("world/dimensions/minecraft/overworld/region");
     let mut statuses = std::collections::BTreeMap::new();
     let (r, (cx, cz)) = (area.radius, area.center);
     for pos in (-r..=r).flat_map(|dx| (-r..=r).map(move |dz| ChunkPos::new(cx + dx, cz + dz))) {
-        let (x, z) = pos.region();
-        let file = RegionFile::open_read_only(&region.join(format!("r.{x}.{z}.mca"))).unwrap();
-        let status = file
-            .and_then(|mut file| file.read(pos).unwrap())
-            .map_or_else(
-                || "missing".to_owned(),
-                |(compression, data)| {
-                    let nbt = compression.decompress(&data).unwrap();
-                    let root = soulshale_nbt::read::read_named(
-                        &mut nbt.as_slice(),
-                        &mut soulshale_nbt::Budget::file(),
-                    )
-                    .unwrap();
-                    let status = root.get("status").and_then(soulshale_nbt::Tag::as_str);
-                    status.unwrap_or("none").to_owned()
-                },
-            );
-        *statuses.entry(status).or_default() += 1;
+        *statuses.entry(saved_status(dir, pos)).or_default() += 1;
     }
     statuses
+}
+
+/// The status a chunk of the overworld's Anvil files is saved at.
+fn saved_status(dir: &Path, pos: ChunkPos) -> String {
+    use soulshale_storage::region::RegionFile;
+    let (x, z) = pos.region();
+    let region = dir.join("world/dimensions/minecraft/overworld/region");
+    let file = RegionFile::open_read_only(&region.join(format!("r.{x}.{z}.mca"))).unwrap();
+    let Some((compression, data)) = file.and_then(|mut file| file.read(pos).unwrap()) else {
+        return "missing".to_owned();
+    };
+    let nbt = compression.decompress(&data).unwrap();
+    let root =
+        soulshale_nbt::read::read_named(&mut nbt.as_slice(), &mut soulshale_nbt::Budget::file())
+            .unwrap();
+    let status = root.get("status").and_then(soulshale_nbt::Tag::as_str);
+    status.unwrap_or("none").to_owned()
 }
 
 /// Anvil files keep the status of a chunk only inside its record: a pregeneration finishes the
