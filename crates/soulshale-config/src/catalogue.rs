@@ -89,10 +89,10 @@ rules! {
         /// Weak hardware: a startup calibration of one core (cached in `cache/hardware.toml`),
         /// the cores, CPU quota, steal time and memory give the class. On weak hardware unset
         /// defaults change without capping anything: `network.compression-level` `"auto"`
-        /// starts from level 2 instead of 4 (slow links still get the slower levels) and the
+        /// starts from level 2 instead of 6 (slow links still get the slower levels) with
+        /// `performance.chunks.packet-recompression` 9 (0 below 384 MiB of memory), and the
         /// overload regulator on (`tick-millis` 45, `memory-percent` 85, `min-view-distance` 4,
-        /// 2 below 192 MiB of memory), below 384 MiB of memory also
-        /// `performance.chunks.packet-recompression` 0; without a memory limit the free
+        /// 2 below 192 MiB of memory); without a memory limit the free
         /// physical memory less an eighth is the limit.
         hardware: HardwareRules = "performance.hardware" {
             /// Adapts the defaults to weak hardware. `false` (the `vanilla` profile)
@@ -657,14 +657,14 @@ rules! {
         network: NetworkRules = "network" {
             /// zlib level of compressed packets: 1 (fastest) to 9 (smallest) as in zlib, 10 to
             /// 12 smaller still but many times slower (a chunk packet takes about 15 times as
-            /// long at 10 as at 4). "auto": level 4; while a player's connection is slower than
-            /// what is sent (a slow upload), its chunk packets get the smallest of the levels 6,
-            /// 9 and 10 that still compresses at least four times as fast as the connection
-            /// carries the data, measured per connection: 4 to 10 % fewer bytes, and the CPU
+            /// long at 10 as at 4). "auto": level 6; while a player's connection is slower than
+            /// what is sent (a slow upload), chunk packets nobody got before are compressed at
+            /// level 9 or 10 if that is still at least four times as fast as the connection
+            /// carries the data, measured per connection: 2 to 6 % fewer bytes, and the CPU
             /// never holds the connection up. On weak hardware (`performance.hardware`) level 2
-            /// instead of 4. With a single network thread always that level. At most half of the
-            /// network threads use a slower level at the same time. A chunk packet compressed at
-            /// a slower level is kept and serves every player.
+            /// instead of 6. With a single network thread always that level. At most half of the
+            /// network threads use a slower level at the same time. A chunk packet is
+            /// compressed once and kept for every player of the same version.
             compression_level: AutoOr<u8> = "compression-level", Performance, range = [1, 12],
                 restart = true, vanilla = AutoOr::Auto;
             /// PEM file with the certificate chain (certbot's `fullchain.pem`) for HTTPS on the game

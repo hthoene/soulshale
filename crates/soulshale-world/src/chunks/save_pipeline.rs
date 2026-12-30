@@ -754,9 +754,9 @@ impl SavePipeline {
             .filter(|r| r.pending.is_empty() && !r.light)
             .is_some_and(|r| r.unloads.get_or_insert((last, unload_jobs)).1 == 0)
             && self.round_jobs == 0;
-        // Ahead of generation the encode jobs would hold up the light the round waits for, and
-        // the generation steps that light waits for.
-        if !sealed && self.prompt() && !self.awaits_light() {
+        // Also while the round waits for light: behind generation they would start only once it is
+        // done, and the light has workers of its own ([`super::Executor::spawn_awaited`]).
+        if !sealed && self.prompt() {
             self.bring_forward();
         }
         if sealed {

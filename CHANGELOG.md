@@ -18,6 +18,9 @@ version shows its section.
 - **`/save-all flush` after generating many chunks is faster.** While nobody is online, the server now saves
   a running `/pregen` every 2,048 chunks and a large `/forceload` as soon as it is done, not only every
   30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
+- **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
+  chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
+  area. Saving a chunk also needs a little less processor time.
 - **Plugin calls on a world that is just being made are no longer refused by mistake.** In rare cases a
   plugin's change there failed with `reason=cycle` in the log, although the world was about to be free.
 
@@ -88,6 +91,10 @@ version shows its section.
 - **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
   chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
   The worlds stay the same.
+- **Many players joining at once cost much less processor time.** The server now compresses each chunk once,
+  a little more thoroughly, instead of quickly for the first player and slowly again for the next ones. The
+  amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
+  their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900

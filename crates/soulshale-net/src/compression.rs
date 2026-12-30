@@ -5,7 +5,7 @@
 //! the link up. Measured per connection: the rate the link drains while the writer waits, and
 //! the writer's own compression speed. Busy network threads look like a slow link too (the writer
 //! runs late after its wait), and slower levels would keep them busy: these run on at most half
-//! of the threads at once ([`slow_permits`]).
+//! of the threads at once ([`slow_permits`]), and only for packets no connection compressed yet.
 
 use soulshale_platform::time::{Duration, Instant};
 use std::sync::Arc;

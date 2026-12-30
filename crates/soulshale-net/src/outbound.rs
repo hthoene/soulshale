@@ -926,10 +926,25 @@ impl Wire {
             },
             Out::Shared(p) => {
                 if let Some(a) = adapter.as_mut() {
+                    let threshold = encoder.threshold();
                     let mut open = match a.translate_shared(&p) {
                         Some(t) => {
-                            encoder.body(t, buf).is_ok()
-                                || translated_oversized(p.body(), play, degrade, warnings)
+                            // Compressed once for every client of the version.
+                            let frame = threshold.filter(|&at| t.len() >= at).and_then(|_| {
+                                p.translated_frame(t, threshold, |body| {
+                                    frame_of(body, threshold, codec)
+                                })
+                            });
+                            match frame {
+                                Some(frame) if !frame.is_empty() => {
+                                    encoder.frame(frame, buf);
+                                    true
+                                }
+                                _ => {
+                                    encoder.body(t, buf).is_ok()
+                                        || translated_oversized(p.body(), play, degrade, warnings)
+                                }
+                            }
                         }
                         None => true,
                     };
@@ -939,15 +954,12 @@ impl Wire {
                     open
                 } else {
                     let threshold = encoder.threshold();
-                    // A recompressed copy is small already.
-                    let large = p.len() >= compression::MIN_BYTES && !p.is_recompressed();
+                    let large = p.len() >= compression::MIN_BYTES;
                     let auto = auto.as_mut().filter(|_| large);
                     // An unencodable body yields an empty frame that is skipped below.
                     let cached = match auto {
-                        // A smaller copy built for a slow connection serves every one.
-                        _ if p.small_frame_built(threshold).is_some() => {
-                            p.small_frame_built(threshold)
-                        }
+                        // Compressed once: the first connection's frame serves every one.
+                        _ if p.frame_built(threshold).is_some() => p.frame_built(threshold),
                         Some(auto) => {
                             if let Some((level, _permit)) = auto.level() {
                                 p.small_frame(threshold, |body| {
@@ -966,11 +978,7 @@ impl Wire {
                                 })
                             }
                         }
-                        None => p.frame(threshold, |body| {
-                            let mut f = Vec::new();
-                            let _ = encode_frame(body, threshold, codec, &mut f);
-                            f
-                        }),
+                        None => p.frame(threshold, |body| frame_of(body, threshold, codec)),
                     };
                     match cached {
                         Some(frame) if !frame.is_empty() => {
@@ -1022,6 +1030,15 @@ impl Wire {
     }
 }
 
+/// The frame of `body`, empty when it cannot be framed.
+fn frame_of(body: &[u8], threshold: Option<usize>, codec: &mut Codec) -> Vec<u8> {
+    let mut f = Vec::new();
+    if encode_frame(body, threshold, codec, &mut f).is_err() {
+        f.clear();
+    }
+    f
+}
+
 /// A large shared packet's frame at `level`, its compression measured for `auto`.
 fn timed_frame(
     body: &[u8],
@@ -1031,8 +1048,7 @@ fn timed_frame(
     level: i32,
 ) -> Vec<u8> {
     let started = soulshale_platform::time::now();
-    let mut f = Vec::new();
-    let _ = encode_frame(body, threshold, codec, &mut f);
+    let f = frame_of(body, threshold, codec);
     auto.compressed(level, body.len(), f.len(), started.elapsed());
     f
 }

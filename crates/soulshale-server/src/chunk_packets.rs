@@ -28,10 +28,10 @@ mod preencode;
 /// player that receives it. Entries are dropped when a chunk's blocks or light change, and at
 /// the next sweep ([`COMPACT_INTERVAL`]) once it unloaded. Once a writer built an entry's
 /// compressed frame, the entry keeps only that ([`SharedPacket::compacted`]): at the next
-/// request for it, or at the latest at the next sweep. An entry another player asks for is compressed again at
-/// `performance.chunks.packet-recompression` by a background job and replaced by the smaller
-/// copy if the chunk did not change meanwhile ([`ChunkPackets::recompress`]): the writers keep
-/// their fast level, the players that load the chunk later get fewer bytes.
+/// request for it, or at the latest at the next sweep. With
+/// `performance.chunks.packet-recompression`, an entry another player asks for is compressed
+/// again by a background job and replaced by the smaller copy if the chunk did not change
+/// meanwhile ([`ChunkPackets::recompress`]).
 #[derive(Debug, Default)]
 pub(crate) struct ChunkPackets {
     cache: RefCell<FxHashMap<ChunkPos, Arc<SharedPacket>>>,
