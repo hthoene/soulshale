@@ -74,7 +74,7 @@ pub fn switch_on(m: &mut MobData) {
 
 #[cfg(test)]
 mod tests {
-    use soulshale_base::Vec3;
+    use soulshale_base::{BlockPos, Vec3};
 
     use super::*;
     use crate::hooks::codes::goal_clear;
@@ -123,8 +123,14 @@ mod tests {
             run(&mut level, id, 1500..1560);
             let way = run(&mut level, id, 1560..2500);
             assert!(way < 0.1, "{kind:?} went {way} blocks without its brain");
-            let to =
-                level.entities.store.get(id).expect("the mob").pos() + Vec3::new(8.0, 0.0, 0.0);
+            let from = level.entities.store.get(id).expect("the mob").pos();
+            let to = from + Vec3::new(8.0, 0.0, 0.0);
+            // No grass on the way: a camel stops now and then to eat it, with or without a brain.
+            let at = BlockPos::containing(from.x, from.y - 1.0, from.z);
+            for (dx, dz) in (-1..=9).flat_map(|dx| (-2..=2).map(move |dz| (dx, dz))) {
+                let stone = soulshale_data::block::ids::STONE.default_state();
+                level.set_block_and_update(BlockPos::new(at.x + dx, at.y, at.z + dz), stone);
+            }
             with_tick(&mut level, id, 2500, |t| {
                 assert!(steer_to_pos(t, to, 1.0), "{kind:?}");
             });
