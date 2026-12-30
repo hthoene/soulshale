@@ -51,7 +51,8 @@ impl Level {
         let mut stack = Vec::new();
         if let Some(vehicle) = self.entities.vehicle_of(player) {
             let root = self.root_vehicle(vehicle);
-            if self.player_passengers(root) == 1 {
+            // Not saved with the player, a dying one stays with who else rides it.
+            if !self.dying(root) && self.player_passengers(root) == 1 {
                 self.stack_without(player, root, &mut stack);
             }
         }
