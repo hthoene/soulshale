@@ -15,6 +15,9 @@ version shows its section.
   come too soon on servers where a plugin stores the players or the chunks. After a crash right then, such
   chunks could be missing or older than the rest. A chunk that a plugin's storage could not write is now
   tried again with the next save.
+- **`/save-all flush` after generating many chunks is faster.** While nobody is online, the server now saves
+  a running `/pregen` every 2,048 chunks and a large `/forceload` as soon as it is done, not only every
+  30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
 
 ### Worlds, mobs and players
 
@@ -42,6 +45,9 @@ version shows its section.
 - **Villagers throw food and gifts at the other one's feet, as in Vanilla,** instead of in a high arc.
 - **Players who leave a minecart or another vehicle next to scaffolding, a ladder or an open trapdoor get
   off on the same side as in Vanilla.**
+- **Bottom slabs and stairs keep out sky light at every height.** Before, light could shine through
+  them at full strength at every 16th height (such as y 64) when the 16 blocks below held no blocks in
+  the whole chunk.
 
 ### Commands and data packs
 
@@ -142,6 +148,10 @@ version shows its section.
 
 - **Plugins that open the inventories of offline players always get the latest data,** also right after a
   player leaves. What they change is saved more reliably.
+- **An inventory that a plugin like OpenInv shows stays correct when its player leaves.** This also holds for
+  the ender chest, armor and off hand. Each item is saved exactly once, and changes made afterwards count.
+- **Editing the inventory of an offline player with OpenInv keeps the data that other plugins stored for that
+  player.** Before, this data was removed.
 - **Statistics of offline players are up to date.** Plugins read and change them through the server, also
   when another plugin stores the player data. Changes to a player who is just leaving are kept, and the
   plugin sees them at once.

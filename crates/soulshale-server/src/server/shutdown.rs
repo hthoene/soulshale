@@ -217,7 +217,7 @@ impl Server {
             return;
         }
         for msg in std::mem::take(&mut self.global_queue) {
-            if let ServerMsg::Global(task) = msg {
+            if let ServerMsg::Global(task) | ServerMsg::Soon(task) = msg {
                 task(self);
             }
         }

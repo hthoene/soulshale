@@ -170,6 +170,15 @@ impl Chunks {
         self.with_system(|system, world| world.autosave_step_with(budget, system));
     }
 
+    /// [`Chunks::autosave_step`] between ticks for a save round somebody waits for
+    /// ([`Chunks::save_with_light`]): it does not wait for the next tick once its chunks are
+    /// encoded. `left`: the time until the next tick; one step takes at most [`PROMPT_TIME`] of it.
+    pub fn save_between_ticks(&mut self, left: Duration) {
+        if self.save.prompt() && left > PROMPT_TIME {
+            self.autosave_step(PROMPT_TIME);
+        }
+    }
+
     fn autosave_step_with(&mut self, budget: Duration, system: &mut system::ChunkSystem) {
         if self.save.round_chunks().is_some()
             && self.slots.store.backlog() <= self.settings.save.max_backlog
@@ -396,10 +405,15 @@ impl Chunks {
     /// Commits the round of [`Chunks::begin_group`] once the fence is held, then starts a
     /// save round over the chunks it left changed.
     pub fn finish_group(&mut self) {
-        self.save.finish_cut(self.tick);
+        self.end_group();
         if !self.changed.is_empty() {
             self.start_save_round(None);
         }
+    }
+
+    /// [`Chunks::finish_group`] that leaves the chunks still changed to the next save.
+    pub fn end_group(&mut self) {
+        self.save.finish_cut(self.tick);
     }
 
     /// Waits until a held [`SaveFence`] is released and starts the jobs it kept back. Applies what

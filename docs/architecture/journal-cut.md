@@ -85,6 +85,18 @@ form, items a loot table replaces, a duplicate UUID, an entity lying in another 
 record as loaded is not yet what the journal must hold. The record round or the cut writes it
 once. A chunk whose entities unload is written and cleared.
 
+## Early cuts
+
+While no player is online, a cut comes before the commit interval is over once 2,048 chunks were
+generated since the last one (`Server::bulk_due`, counted by `SaveFence::generated`): during a
+pregeneration at once, else when no chunk was generated for 40 ticks. A save after a large generation
+then finds most of it in the region files. It is a cut like every other one, except that the
+chunks still being generated stay changed for the next save instead of getting a save round after it
+(`Chunks::end_group`): with a cut every few seconds each of them would be written many times.
+
+`save-all flush` goes from one step to the next between the ticks (`ServerMsg::Soon`,
+`Chunks::save_between_ticks`). The cut of an autosave stays in a tick.
+
 ## Record rounds
 
 The save rounds before a cut (`start_pre_rounds`, every 100 ticks in the second half of the

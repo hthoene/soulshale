@@ -7,6 +7,21 @@ use std::path::PathBuf;
 /// `SOULSHALE_DEV_BUILD` by the dev build workflow); `None` for releases and own builds.
 pub const DEV_BUILD: Option<&str> = option_env!("SOULSHALE_DEV_BUILD");
 
+/// Which of the programs a release or development build publishes for its platform a program is:
+/// an update replaces it with the same one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Build {
+    /// None of them: built from source.
+    #[default]
+    Source,
+    /// The platform's `soulshale`.
+    Main,
+    /// `soulshale-gnu`: Linux, glibc, loads plugins.
+    Gnu,
+    /// `soulshale-x86-64-v3`: Linux, for CPUs with AVX2.
+    V3,
+}
+
 /// What the program around the server lets it do with the process (`ServerBuilder::host` of `soulshale-server`).
 /// The default is an embedding application: the server replaces no program and keeps no
 /// players across a restart.
@@ -16,9 +31,13 @@ pub struct Host {
     /// (`<program>.new`) and restart into with the players kept. `None`: updates are only
     /// announced and a restart disconnects the players.
     pub program: Option<PathBuf>,
+    /// Which published program `program` is.
+    pub build: Build,
     /// The static Linux build that started this program (`soulshale-gnu`) in its place to load
     /// the plugins: the program the server is started with, updated together with this one.
     pub launcher: Option<PathBuf>,
+    /// Which published program `launcher` is.
+    pub launcher_build: Build,
 }
 
 impl Host {
@@ -27,7 +46,7 @@ impl Host {
     pub fn this_program() -> Self {
         Self {
             program: soulshale_platform::process::program(),
-            launcher: None,
+            ..Self::default()
         }
     }
 

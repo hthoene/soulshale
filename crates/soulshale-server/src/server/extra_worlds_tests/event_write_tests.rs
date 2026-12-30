@@ -1,6 +1,7 @@
 //! What a plugin writes in an event that runs inside one of its tasks: it is in the world before
 //! the task goes on and before another thread gets the world, as on Paper.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, mpsc};
 
 use soulshale_abi::BlockPos;

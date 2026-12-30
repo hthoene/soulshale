@@ -322,9 +322,10 @@ impl BfsLightEngine {
     }
 
     /// [`Self::relight_area`] for columns whose blocks changed after their light was initialised:
-    /// a block with a full bottom face (a bottom slab) at the bottom of the world then ends the
-    /// column's sky light sources (`ChunkSkyLightSources.update`), while sources taken from the
-    /// blocks at once go on below it (`ChunkSkyLightSources.fillFrom`).
+    /// a block with a full bottom face (a bottom slab) at the bottom of the world or right above
+    /// an empty section then ends the column's sky light sources (`ChunkSkyLightSources.update`),
+    /// while sources taken from the blocks at once go on below it
+    /// (`ChunkSkyLightSources.fillFrom`).
     pub fn relight_changed_area(&self, center: ChunkPos, area: &mut Neighbours<'_>) {
         self.relight_within(center, 1, true, area);
     }
@@ -448,30 +449,47 @@ pub(crate) fn highest_filled_section(chunk: &Chunk) -> Option<usize> {
     (0..chunk.section_count()).rposition(|index| !chunk.section_blocks(index).is_empty())
 }
 
-/// `ChunkSkyLightSources.findLowestSourceY` of column x/z of a chunk, in cells above the bottom
-/// of the world: cells at and above it are sky sources. 0 means the whole column.
-pub(crate) fn lowest_source(facts: &LightFacts, chunk: &Chunk, lx: u32, lz: u32) -> usize {
-    let Some(top) = highest_filled_section(chunk) else {
-        return 0;
-    };
+/// The lowest sky source of column x/z of a chunk, in cells above the bottom of the world: cells
+/// at and above it are sky sources. `None`: they go on below the world.
+///
+/// Every edge between two blocks is tested, as `ChunkSkyLightSources.update` does. Where
+/// `ChunkSkyLightSources.findLowestSourceY` leaves an edge out (above an empty section and at
+/// the bottom of the world), `goes_on` tells whether the sources go on below it though it is
+/// closed.
+#[inline]
+pub(crate) fn lowest_source(
+    facts: &LightFacts,
+    chunk: &Chunk,
+    lx: u32,
+    lz: u32,
+    mut goes_on: impl FnMut(usize) -> bool,
+) -> Option<usize> {
     let air = 0u16;
-    let mut top_state = air;
-    let mut top_y = (top + 1) * 16;
-    for index in (0..=top).rev() {
+    let is_air =
+        |state| soulshale_chunk::facts::block_flags(state) & soulshale_chunk::facts::AIR != 0;
+    let mut above = air;
+    for index in (0..=highest_filled_section(chunk)?).rev() {
         let section = chunk.section_blocks(index);
+        let edge = (index + 1) * 16;
         if section.is_empty() {
-            top_state = air;
-            top_y = index * 16;
+            if above != air && facts.edge_occluded(above, air) && !goes_on(edge) {
+                return Some(edge);
+            }
+            above = air;
             continue;
         }
         for local in (0..16u32).rev() {
-            let bottom = section.block(lx, local, lz);
-            if facts.edge_occluded(top_state, bottom) {
-                return top_y;
+            let below = section.block(lx, local, lz);
+            // Air into air always passes.
+            if (above | below) == air {
+                continue;
             }
-            top_state = bottom;
-            top_y = index * 16 + local as usize;
+            if facts.edge_occluded(above, below) && !(local == 15 && is_air(below) && goes_on(edge))
+            {
+                return Some(index * 16 + local as usize + 1);
+            }
+            above = below;
         }
     }
-    0
+    (facts.edge_occluded(above, air) && !goes_on(0)).then_some(0)
 }

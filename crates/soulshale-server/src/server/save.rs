@@ -157,11 +157,18 @@ impl SaveDone {
         }
         // Also when a chunk could not be saved: the others are published without it.
         if let Some(handle) = self.group.clone() {
-            handle.run_global(move |server| {
+            let flush = self.flush;
+            let publish = move |server: &mut Server| {
                 // The rounds of large worlds took many ticks.
                 let data = Box::new(|worlds: &mut LentWorlds<'_>| worlds.save_all_data());
                 server.publish_soon(Some(data), Box::new(move |saved| self.finish(saved)));
-            });
+            };
+            if flush {
+                handle.run_soon(publish);
+            } else {
+                // An autosave's cut stays in a tick.
+                handle.run_global(publish);
+            }
             return;
         }
         // Without the chunks (`/save-off`) the players alone are written, as in Vanilla.
@@ -435,6 +442,7 @@ impl Server {
         }
         self.unload_waiting();
         self.retry_waiting_saves();
+        let bulk = advanced && self.bulk_due();
         let level = &self.global.world.level;
         let Some(j) = level.writer().journal() else {
             self.save_asked_apart();
@@ -468,9 +476,28 @@ impl Server {
         if j.take_request() || (advanced && self.tick_count.is_multiple_of(interval) && j.pending())
         {
             self.publish_worlds(None);
+        } else if bulk && !j.paused() {
+            self.bulk.cutting = true;
+            self.publish_worlds(None);
+            self.bulk.cutting = false;
         } else if advanced && pre_round_due(self.tick_count, interval) {
             self.start_pre_rounds();
         }
+    }
+
+    /// Whether so many chunks were generated since the last cut that the next one comes early
+    /// ([`BULK_CHUNKS`]): during a pregeneration at once, else when the generation rests. Never
+    /// while a player is online or joins.
+    fn bulk_due(&mut self) -> bool {
+        let generated = self.factory.save_fence.generated();
+        if generated != self.bulk.generated {
+            self.bulk.generated = generated;
+            self.bulk.since = self.tick_count;
+        }
+        generated >= self.bulk.due
+            && self.global.roster.players.taken() == 0
+            && (self.frame.operator.pregen.any()
+                || self.tick_count.saturating_sub(self.bulk.since) >= BULK_REST)
     }
 
     /// Whether a save point plugins asked for begins now.
@@ -534,6 +561,37 @@ impl Server {
                     level.start_record_round();
                 }),
             );
+        }
+    }
+}
+
+/// Chunks generated since the last cut from which on the next one comes early: a large generation
+/// is on the disk soon, and a save after it has little left to do. Fewer would write more of the
+/// chunks twice that change once more while their neighbours are generated.
+const BULK_CHUNKS: usize = 2048;
+
+/// Ticks without a new chunk after which generation rests.
+const BULK_REST: u64 = 40;
+
+/// The chunks generated since the last cut, as [`Server::bulk_due`] saw them.
+pub(super) struct Bulk {
+    /// [`BULK_CHUNKS`], fewer in tests.
+    pub(super) due: usize,
+    generated: usize,
+    /// The tick their number changed.
+    since: u64,
+    /// The cut under way is such an early one: the chunks still being generated wait for a later
+    /// save, or each of these cuts would write all of them again.
+    pub(super) cutting: bool,
+}
+
+impl Default for Bulk {
+    fn default() -> Self {
+        Bulk {
+            due: BULK_CHUNKS,
+            generated: 0,
+            since: 0,
+            cutting: false,
         }
     }
 }

@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use soulshale_config::PluginRuntime;
+use soulshale_server::Build;
 
 /// File name of the glibc build next to the static binary.
 const GNU_BINARY: &str = "soulshale-gnu";
@@ -16,6 +17,9 @@ const GNU_BINARY: &str = "soulshale-gnu";
 /// Set for `soulshale-gnu` when the static build started it, to the static build's path: the
 /// dispatch never repeats, and an update replaces both ([`launcher`]).
 pub const DISPATCHED: &str = "SOULSHALE_RUNTIME_DISPATCHED";
+
+/// Set with [`DISPATCHED`] when the static build is the x86-64-v3 one, which an update keeps.
+pub const DISPATCHED_V3: &str = "SOULSHALE_RUNTIME_DISPATCHED_V3";
 
 /// What to log about the runtime once the logger runs.
 #[derive(Debug)]
@@ -144,9 +148,7 @@ pub fn dispatch(dir: &Path, version: &str, note: Option<&str>) -> Outcome {
     };
     let gnu = exe.with_file_name(GNU_BINARY);
     let found = gnu.is_file().then(|| same_build(&gnu, version));
-    // Release builds embed the third-party licences; only they have a release to fetch from.
-    let release = !env!("SOULSHALE_THIRD_PARTY").is_empty();
-    match step(rules.runtime, in_plugins, found == Some(Ok(())), release) {
+    match step(rules.runtime, in_plugins, found == Some(Ok(())), PUBLISHED) {
         Step::Stay { warn: false } => return Outcome::None,
         Step::Stay { warn: true } => {
             return Outcome::Warn(
@@ -176,6 +178,9 @@ pub fn dispatch(dir: &Path, version: &str, note: Option<&str>) -> Outcome {
     let arg0 = args.next().unwrap_or_else(|| gnu.clone().into_os_string());
     let mut command = std::process::Command::new(&gnu);
     command.arg0(arg0).args(args).env(DISPATCHED, &exe);
+    if cfg!(target_feature = "avx2") {
+        command.env(DISPATCHED_V3, "1");
+    }
     if let Some(note) = note {
         command.env(crate::update::NOTE, note);
     }
@@ -246,13 +251,47 @@ fn cannot_load(why: &str, gnu: Option<&Path>) -> Outcome {
     ))
 }
 
+/// Release and development builds embed the third-party licences, builds from source do not.
+const PUBLISHED: bool = !env!("SOULSHALE_THIRD_PARTY").is_empty();
+
+/// Which published program this one is. The platform's main program counts as published also
+/// without the licences.
+const BUILD: Build = {
+    let avx2 = cfg!(target_feature = "avx2");
+    if !cfg!(target_os = "linux") {
+        Build::Main
+    } else if cfg!(target_env = "musl") && !cfg!(target_arch = "x86") {
+        match (avx2, PUBLISHED) {
+            (false, _) => Build::Main,
+            (true, true) => Build::V3,
+            (true, false) => Build::Source,
+        }
+    } else if cfg!(target_env = "gnu") && !avx2 {
+        match (cfg!(target_arch = "x86"), PUBLISHED) {
+            (true, _) => Build::Main,
+            (false, true) => Build::Gnu,
+            (false, false) => Build::Source,
+        }
+    } else {
+        Build::Source
+    }
+};
+
 /// The host of this process: this program, and the static build that started it
 /// ([`DISPATCHED`]), the program the server is started with, which an update replaces too.
 pub fn host() -> soulshale_server::Host {
     let mut host = soulshale_server::Host::this_program();
+    host.build = BUILD;
     host.launcher = std::env::var_os(DISPATCHED)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
+    if host.launcher.is_some() {
+        host.launcher_build = if std::env::var_os(DISPATCHED_V3).is_some() {
+            Build::V3
+        } else {
+            Build::Main
+        };
+    }
     host
 }
 

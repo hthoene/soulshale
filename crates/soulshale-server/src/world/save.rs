@@ -36,7 +36,17 @@ impl ServerWorld {
         self.save(false, skip_chunks, full || flush);
         if flush && !skip_chunks {
             self.level.chunks.save_with_light();
+            self.save_between_ticks();
         }
+    }
+
+    /// Goes on with a save round somebody waits for while the time before the next tick allows.
+    pub(crate) fn save_between_ticks(&mut self) {
+        let left = (self.between_until)
+            .map(|until| until.saturating_duration_since(soulshale_platform::time::now()));
+        self.level
+            .chunks
+            .save_between_ticks(left.unwrap_or_default());
     }
 
     /// The plugins' `WORLD_SAVE`. What they write in it is in the world when it returns, so the

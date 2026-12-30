@@ -100,7 +100,7 @@ The answers:
 - A newer release for a newer Minecraft version is only named (`Version <x> for Minecraft
   <mc> is out too`): moving to another Minecraft version is your step.
 - `The server was not updated to <new>: <why>.` with a link to the download page, for example: the
-  program was built from source (not the release's binary: build the new version yourself or
+  program was built from source (none of the programs a release publishes: build the new version yourself or
   download it and replace the program), the server runs in a container whose image holds the
   program (pull the new image and recreate the container), the download failed or did not
   match its checksum, the release is not signed or its signature is not valid (nothing is left
@@ -168,8 +168,9 @@ another Minecraft version: that is only named) and verifies it against the SHA-2
 the release publishes (`SHA256SUMS`). It puts it next to the server program as `<name>.new`
 and says so in the console: when the download starts, when it is ready ("used on the next
 restart, or now with /soulshale restart update") and when it fails. A single program gets the
-release's program for its system (on Linux with the release's `soulshale-gnu` when it downloaded
-one for plugins); a Linux install from the release archive (`soulshale-gnu`
+release's program of the same kind for its system: on Linux the `-gnu` file stays the `-gnu`
+file and `soulshale-x86-64-v3` stays that build, whatever you named it (with the release's
+`soulshale-gnu` when it downloaded one for plugins); a Linux install from the release archive (`soulshale-gnu`
 and `soulshale-x86-64-v3` next to `soulshale`) gets all of them from the archive. A development
 build has only archives: the same programs are taken from its archive. A program you
 built yourself is not replaced (the console says so).
