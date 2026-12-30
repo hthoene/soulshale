@@ -37,8 +37,12 @@ pub(crate) const LOCALE_EVENT: u32 = soulshale_abi::events::event::PLAYER_CLIENT
 /// default, `Locale.US`).
 const FALLBACK: &str = "en_us";
 
-/// The clientbound play packets with texts a client shows (the Layer's list).
-pub(crate) const PACKETS: [&str; 16] = [
+/// The clientbound play packets with texts a client shows. Paper renders every text component it
+/// encodes into a packet, except those of item stacks. Left out for that reason: packets whose
+/// only texts are items' (containers, equipment, trades, recipes, particles) and those with data
+/// Paper sends as it is stored (block entities such as signs, chunks, registries, tag queries).
+/// `set_display_objective`, `waypoint` and `custom_report_details` have names, no texts.
+pub(crate) const PACKETS: [&str; 24] = [
     "open_screen",
     "boss_event",
     "set_objective",
@@ -55,6 +59,14 @@ pub(crate) const PACKETS: [&str; 16] = [
     "player_combat_kill",
     "disconnect",
     "set_entity_data",
+    "show_dialog",
+    "server_data",
+    "server_links",
+    "resource_pack_push",
+    "map_item_data",
+    "update_advancements",
+    "command_suggestions",
+    "test_instance_block_status",
 ];
 
 /// A string tag named `translate` in binary NBT: what every translatable text holds (the
@@ -262,11 +274,12 @@ impl Catalog {
     }
 
     fn compound(&self, c: &mut Compound, locale: &str) -> bool {
-        // Item stacks keep their texts, as on Paper.
-        let stack = matches!(c.get("id"), Some(Tag::String(_))) && c.get("components").is_some();
+        // Item stacks keep their texts, as on Paper, and what a custom click action sends back
+        // to the plugin is data.
+        let named = matches!(c.get("id"), Some(Tag::String(_)));
         let mut changed = false;
         for (name, value) in c.iter_mut() {
-            if !(stack && name == "components") {
+            if !(named && matches!(name, "components" | "payload" | "additions")) {
                 changed |= self.tag(value, locale);
             }
         }
