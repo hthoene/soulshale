@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
-use soulshale_chunk::slots::ChunkStatus;
+use soulshale_chunk::slots::{ChunkStatus, Stream};
 
 use super::{Chunks, Saving, Snapshot, system};
 
@@ -145,24 +145,52 @@ impl Chunks {
     /// next save round.
     pub(super) fn keep_failed(&mut self, failed: Vec<Snapshot>, system: &mut system::ChunkSystem) {
         for snapshot in failed {
-            let pos = snapshot.chunk.pos;
-            if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
-                if snapshot.blocks {
-                    holder.touch(pos, &mut self.changed);
-                }
-                if snapshot.entities {
-                    holder.touch_entities(pos, &mut self.changed);
-                }
-                if snapshot.poi {
-                    holder.touch_poi(pos, &mut self.changed);
-                }
-                continue;
+            let streams = [snapshot.blocks, snapshot.entities, snapshot.poi];
+            if !self.unsaved_again(snapshot.chunk.pos, streams, system) {
+                self.save.keep_unloaded(snapshot);
             }
-            if system.keep_failed(&snapshot, self) {
-                continue;
-            }
-            self.save.keep_unloaded(snapshot);
         }
+    }
+
+    /// Marks the blocks, entities and POI of a loaded chunk unsaved again; `false`: it is not
+    /// loaded.
+    fn unsaved_again(
+        &mut self,
+        pos: ChunkPos,
+        streams: [bool; 3],
+        system: &mut system::ChunkSystem,
+    ) -> bool {
+        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+            return system.keep_failed(pos, streams, self);
+        };
+        let [blocks, entities, poi] = streams;
+        if blocks {
+            holder.touch(pos, &mut self.changed);
+        }
+        if entities {
+            holder.touch_entities(pos, &mut self.changed);
+        }
+        if poi {
+            holder.touch_poi(pos, &mut self.changed);
+        }
+        true
+    }
+
+    /// Has the writes the store failed saved again: loaded chunks as they are now, the records of
+    /// unloaded ones as they were.
+    pub(super) fn retry_failed_writes(&mut self) {
+        if !self.save.has_failed_writes() {
+            return;
+        }
+        self.with_system(|system, world| {
+            let mut ops = world.save.take_failed_writes();
+            ops.retain(|op| {
+                let key = op.key();
+                let streams = [Stream::Chunk, Stream::Entities, Stream::Poi];
+                !world.unsaved_again(key.pos, streams.map(|s| s == key.stream), system)
+            });
+            world.save.submit_again(ops);
+        });
     }
 
     /// Takes the snapshot of a changed chunk for saving; `None` if it is unchanged or a job

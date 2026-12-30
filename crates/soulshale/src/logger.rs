@@ -20,24 +20,23 @@
 //! goes to the line editor or stderr has it, the file, the control socket and the plugins get the
 //! record ([`server_log::take_shown`]).
 //!
+//! With [`start_console`] a thread of its own writes to the console ([`console`]): one that
+//! nobody reads holds up no thread that logs.
+//!
 //! With [`start_file`] the same lines, always plain, also go to `logs/latest.log` ([`logfile`]).
 
 use std::fmt::{self, Write as _};
-use std::io::{IsTerminal as _, Write as _};
+use std::io::IsTerminal as _;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use soulshale_plugin_host::server_log;
 
+use crate::console;
 use crate::logfile::{self, LogFile};
-
-/// Where log lines go while the console line editor runs: it prints them above the input line.
-type Printer = Box<dyn rustyline::ExternalPrinter + Send>;
-
-static PRINTER: Mutex<Option<Printer>> = Mutex::new(None);
 
 /// The writer thread of `logs/latest.log`, once started.
 static FILE: OnceLock<LogFile> = OnceLock::new();
@@ -74,10 +73,7 @@ impl Log for ConsoleLogger {
     }
 
     fn flush(&self) {
-        let _ = std::io::stderr().flush();
-        if let Some(file) = FILE.get() {
-            file.flush();
-        }
+        flush(console::AT_THE_END);
     }
 }
 
@@ -123,24 +119,14 @@ impl ConsoleLogger {
             let _ = write_line(&mut line, false, secs, record);
             (file, line)
         });
-        let mut printer = PRINTER.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(printer) = printer.as_mut() {
-            let line = match &file {
-                Some((_, line)) if !self.color => line.clone(),
-                _ => {
-                    let mut line = String::with_capacity(128);
-                    let _ = write_line(&mut line, self.color, secs, record);
-                    line
-                }
-            };
-            let _ = printer.print(line);
-        } else if let Some((_, line)) = file.as_ref().filter(|_| !self.color) {
-            let _ = std::io::stderr().lock().write_all(line.as_bytes());
-        } else {
-            let mut out = IoWriter(std::io::stderr().lock());
-            let _ = write_line(&mut out, self.color, secs, record);
-        }
-        drop(printer);
+        console::line(match &file {
+            Some((_, line)) if !self.color => line.clone(),
+            _ => {
+                let mut line = String::with_capacity(128);
+                let _ = write_line(&mut line, self.color, secs, record);
+                line
+            }
+        });
         if let Some((file, line)) = file {
             file.line(line);
         }
@@ -193,13 +179,7 @@ impl ConsoleLogger {
         } else {
             plain.clone()
         };
-        let mut printer = PRINTER.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(printer) = printer.as_mut() {
-            let _ = printer.print(console);
-        } else {
-            let _ = std::io::stderr().lock().write_all(console.as_bytes());
-        }
-        drop(printer);
+        console::line(console);
         if let Some(file) = FILE.get() {
             file.line(plain);
         }
@@ -506,15 +486,6 @@ fn palette(index: u32) -> Result<(u32, u32, u32), char> {
     }
 }
 
-/// `fmt::Write` over an `io::Write`.
-struct IoWriter<W>(W);
-
-impl<W: std::io::Write> fmt::Write for IoWriter<W> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.write_all(s.as_bytes()).map_err(|_| fmt::Error)
-    }
-}
-
 /// Where [`Codes`] is in a `§` code.
 #[derive(Clone, Copy)]
 enum State {
@@ -708,15 +679,26 @@ fn color() -> bool {
     console && crate::terminal::enable_vt()
 }
 
+/// Waits until every line so far is in the file and, with `patience`, on the console.
+fn flush(patience: console::Patience) {
+    if let Some(file) = FILE.get() {
+        file.flush();
+    }
+    console::flush(patience);
+}
+
 /// Panics go through the logger (console and `latest.log`) with their thread, place and
 /// message, and the backtrace when `RUST_BACKTRACE` asks for it. A panic while a log line is
-/// written, or in the file's writer, uses the standard output of panics instead.
+/// written goes to the console only, one in a writer uses the standard output of panics.
 fn install_panic_hook() {
     let standard = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
-        // The file's writer cannot wait for itself.
-        if IN_LOG.with(std::cell::Cell::get) || thread.name() == Some(logfile::WRITER_THREAD) {
+        // A writer cannot wait for itself.
+        if matches!(
+            thread.name(),
+            Some(logfile::WRITER_THREAD | console::WRITER_THREAD)
+        ) {
             return standard(info);
         }
         let message = info
@@ -734,11 +716,19 @@ fn install_panic_hook() {
             std::backtrace::BacktraceStatus::Captured => format!("\n{backtrace}"),
             _ => String::new(),
         };
+        if IN_LOG.with(std::cell::Cell::get) {
+            let name = thread.name().unwrap_or("unnamed");
+            console::line(format!(
+                "\nthread '{name}' panicked at {place}:\n{message}{trace}\n"
+            ));
+            console::flush(console::AFTER_A_PANIC);
+            return;
+        }
         log::error!(
             "Thread '{}' panicked at {place}: {message}{trace}",
             thread.name().unwrap_or("unnamed")
         );
-        log::logger().flush();
+        flush(console::AFTER_A_PANIC);
     }));
 }
 
@@ -755,6 +745,37 @@ pub fn init() {
     if log::set_logger(logger).is_ok() {
         log::set_max_level(level);
         install_panic_hook();
+    }
+}
+
+/// A thread of its own writes to the console from now on ([`console`]).
+pub fn start_console() {
+    let color = color();
+    let left_out = move |count: u64| {
+        let kept = if FILE.get().is_some() {
+            "; logs/latest.log has them"
+        } else {
+            ""
+        };
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut line = String::new();
+        let _ = write_line(
+            &mut line,
+            color,
+            soulshale_base::date::local_secs(secs),
+            &Record::builder()
+                .level(Level::Warn)
+                .args(format_args!(
+                    "{count} lines were left out here because the console was not read{kept}"
+                ))
+                .build(),
+        );
+        line
+    };
+    if let Err(e) = console::start(left_out) {
+        log::warn!("Cannot start the console writer: {e}");
     }
 }
 
@@ -779,24 +800,14 @@ pub fn set_tap(tap: Tap) {
     let _ = TAP.set(tap);
 }
 
-/// Sends log lines through the console line editor from now on.
-pub fn set_printer(printer: Printer) {
-    *PRINTER.lock().unwrap_or_else(PoisonError::into_inner) = Some(printer);
-}
-
-/// Log lines go straight to stderr again; returns the line editor's printer.
-pub fn take_printer() -> Option<Printer> {
-    PRINTER
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-}
-
 #[cfg(test)]
 mod tests {
+    use std::sync::{Mutex, PoisonError};
+
     use soulshale_plugin_host::api::Caller;
 
     use super::*;
+    use crate::console::{set_printer, take_printer};
 
     /// A message through [`Codes`] in one piece and split at every character.
     fn render(message: &str, color: bool) -> String {

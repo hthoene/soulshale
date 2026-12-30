@@ -1214,6 +1214,8 @@ mod joint_saves;
 
 #[path = "extra_worlds_tests/join_input.rs"]
 mod join_input;
+#[path = "extra_worlds_tests/join_lines.rs"]
+mod join_lines;
 
 #[path = "extra_worlds_tests/join_placement.rs"]
 mod join_placement;

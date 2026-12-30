@@ -66,6 +66,7 @@ pub mod data_paths {
 }
 mod io;
 mod items;
+mod language;
 mod legacy;
 mod looks;
 mod portable;
@@ -76,6 +77,8 @@ pub mod table;
 mod v26_2;
 mod v26_3;
 mod v26_4;
+
+use std::sync::Arc;
 
 pub use chain::{Adapter, ClientboundHalf, ServerboundHalf};
 pub use soulshale_protocol::State;
@@ -233,7 +236,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// The older versions a server or proxy accepts (config `multiversion.versions`), and the
 /// server owner's stand-in blocks their clients see.
 #[derive(Debug, Clone, Default)]
-pub struct Accepted(Vec<Version>, StandIns);
+pub struct Accepted(
+    Vec<Version>,
+    StandIns,
+    Option<Arc<soulshale_protocol::text::Language>>,
+);
 
 impl PartialEq for Accepted {
     fn eq(&self, other: &Self) -> bool {
@@ -273,18 +280,25 @@ impl Accepted {
                 out.push(*v);
             }
         }
-        Ok(Self(out, StandIns::default()))
+        Ok(Self(out, StandIns::default(), None))
     }
 
     /// Every supported version.
     pub fn all() -> Self {
-        Self(SUPPORTED.to_vec(), StandIns::default())
+        Self(SUPPORTED.to_vec(), StandIns::default(), None)
     }
 
     /// The same versions whose clients see the stand-in blocks of `stand_ins`.
     #[must_use]
     pub fn with_stand_ins(self, stand_ins: StandIns) -> Self {
-        Self(self.0, stand_ins)
+        Self(self.0, stand_ins, self.2)
+    }
+
+    /// The same versions whose clients see the server's English text of `language` where they
+    /// know no translation key for it.
+    #[must_use]
+    pub fn with_language(self, language: Arc<soulshale_protocol::text::Language>) -> Self {
+        Self(self.0, self.1, Some(language))
     }
 
     /// Whether no older version is accepted.
@@ -305,8 +319,10 @@ impl Accepted {
     /// An adapter for a client of `protocol` that starts in `state` (login or configuration),
     /// if that version is accepted.
     pub fn adapter(&self, protocol: i32, state: State) -> Option<Adapter> {
-        self.version(protocol)
-            .map(|v| Adapter::new(v, state, self.1.blocks(v.protocol)))
+        self.version(protocol).map(|v| {
+            let texts = language::Texts::new(v.protocol, self.2.clone());
+            Adapter::new(v, state, self.1.blocks(v.protocol), texts)
+        })
     }
 
     /// The accepted versions.

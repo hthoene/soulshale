@@ -337,6 +337,9 @@ pub struct CommandSource {
     pub sandboxed: bool,
     /// Gets the result of the command (`execute store`, function results).
     pub callback: Callback,
+    /// The tags or modifier ids of the entities a completion request selects, found on the
+    /// tick before ([`crate::suggest`]).
+    pub targets: Option<Arc<Vec<String>>>,
     /// What the command read elsewhere before it came to its world.
     pub read: Option<Arc<crate::handover::Read>>,
     /// The attacker of a `/loot ... kill` that goes on in another world than this entity's.
@@ -740,15 +743,12 @@ impl CommandSource {
                 builder.suggest_resource_ids(game.recipes.book.recipe_ids());
                 return None;
             }
-            suggest::TIMELINES => {
-                builder.suggest_resource_ids(
-                    self.registry_entries(names::registry::TIMELINE)
-                        .iter()
-                        .map(String::as_str),
-                );
+            suggest::ENTITY_TAGS => self.targets.as_deref().cloned().unwrap_or_default(),
+            _ => {
+                let ids = super::suggest::ids(self, provider, args);
+                builder.suggest_resource_ids(ids.iter().map(String::as_str));
                 return None;
             }
-            _ => Vec::new(),
         };
         Some(names)
     }
@@ -823,6 +823,7 @@ impl CommandSource {
             silent: false,
             sandboxed: false,
             callback: Callback::Empty,
+            targets: None,
             read: None,
             killer: None,
             feedback: None,

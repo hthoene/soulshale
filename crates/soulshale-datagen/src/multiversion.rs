@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::keep::ENTITY_FACTS;
 
+mod language;
 mod network_data;
 mod stand_in;
 mod tags;
@@ -102,6 +103,8 @@ struct Facts {
     registry_data: Option<Value>,
     /// `network_data.json` (from 1.20.5): the network data of the synchronised entries.
     network_data: Option<Value>,
+    /// `language.json`: the English texts.
+    language: language::Texts,
     /// `tags.json`: the built-in tags.
     tags: tags::Tags,
 }
@@ -217,6 +220,7 @@ impl Facts {
             packet_fields,
             registry_data,
             network_data,
+            language: language::Texts::parse(&read_json(&dir.join("language.json"))?)?,
             tags: tags::parse(&read_json(&dir.join("tags.json"))?)?,
         })
     }
@@ -296,6 +300,8 @@ pub fn generate(current: &Path, kept_dirs: &[PathBuf]) -> Result<Vec<(String, St
     }
     module.push_str("pub mod network_data;\n");
     files.push(("network_data.rs".to_owned(), network_data::table(&kept)?));
+    module.push_str("pub mod language;\n");
+    files.push(("language.rs".to_owned(), language::table(&kept, &current)?));
     files.push(("mod.rs".to_owned(), module));
     Ok(files)
 }

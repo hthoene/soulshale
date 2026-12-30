@@ -43,10 +43,20 @@ pub(super) fn path(path: &Path) -> Option<FaultPath> {
     CString::new(path.to_string_lossy().into_owned()).ok()
 }
 
-/// Writes `bytes` to stderr (async-signal-safe).
+/// Writes `bytes` to stderr (async-signal-safe), unless that would wait for a reader: a console
+/// nobody reads must not keep the process from ending.
 pub(super) fn stderr(bytes: &[u8]) {
-    // SAFETY: a valid buffer; a failed write is ignored.
-    unsafe { libc::write(libc::STDERR_FILENO, bytes.as_ptr().cast(), bytes.len()) };
+    let mut ready = libc::pollfd {
+        fd: libc::STDERR_FILENO,
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    // SAFETY: one valid descriptor record and a valid buffer; a failed write is ignored.
+    unsafe {
+        if libc::poll(&raw mut ready, 1, 0) != 0 {
+            libc::write(libc::STDERR_FILENO, bytes.as_ptr().cast(), bytes.len());
+        }
+    }
 }
 
 /// Appends `bytes` to the file `path` (async-signal-safe).

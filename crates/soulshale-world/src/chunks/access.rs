@@ -119,6 +119,27 @@ impl Chunks {
         self.holders.add_inhabited(pos);
     }
 
+    /// [`Self::increment_inhabited_time`] if `pos` is a ticking chunk
+    /// ([`Self::is_ticking_chunk`]), in one lookup; whether it is.
+    pub fn inhabit_ticking_chunk(&mut self, pos: ChunkPos) -> bool {
+        self.holders.add_inhabited_ticking(pos, false)
+    }
+
+    /// [`Self::increment_inhabited_time`] if scheduled ticks run in `pos`
+    /// ([`Self::is_block_ticking`]). `simulated`: known to be within
+    /// [`Self::block_ticking_reach`], which saves a lookup.
+    pub fn inhabit_block_ticking(&mut self, pos: ChunkPos, simulated: bool) {
+        if simulated || self.simulation.level(pos) <= super::BLOCK_TICKING_LEVEL {
+            self.holders.add_inhabited_ticking(pos, true);
+        }
+    }
+
+    /// Chunks around `pos` that are block ticking by simulation distance for certain, from its
+    /// level alone (levels rise by at most one per chunk); negative for none.
+    pub fn block_ticking_reach(&self, pos: ChunkPos) -> i32 {
+        i32::from(super::BLOCK_TICKING_LEVEL) - i32::from(self.simulation.level(pos))
+    }
+
     /// The block state at `pos`, `None` outside full chunks and the build height. This is
     /// the world thread's read (`getBlockState`): it keeps a synchronous load's `unknown`
     /// ticket alive. Reads that Vanilla does without tickets (collisions, path finding) use

@@ -660,6 +660,13 @@ impl Access {
         }
     }
 
+    /// The name the user cache has for `uuid` (`CachedUserNameToIdResolver.get`).
+    pub fn cached_name(&self, uuid: u128) -> Option<String> {
+        let lists = self.lock();
+        let user = lists.users.iter().find(|u| u.uuid.0 == uuid)?;
+        Some(user.name.clone())
+    }
+
     /// A known player by name (`nameToIdCache().get`): the user cache, operators, whitelist
     /// and bans; an exact spelling wins over others, and differing spellings of other
     /// players find nobody.

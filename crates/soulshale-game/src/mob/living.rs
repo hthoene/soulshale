@@ -1408,9 +1408,14 @@ pub(crate) fn direct_sight(t: &Tick<'_, '_>, target: EntityId) -> bool {
     let Some(other) = t.other_or_dying(target) else {
         return false;
     };
+    sight_to(t, other.pos, other.eye_y)
+}
+
+/// [`direct_sight`] of an entity at `pos` with its eyes at `eye_y`.
+pub(crate) fn sight_to(t: &Tick<'_, '_>, pos: Vec3, eye_y: f64) -> bool {
     let p = t.pos();
     let from = Vec3::new(p.x, t.eye_y(), p.z);
-    let to = Vec3::new(other.pos.x, other.eye_y, other.pos.z);
+    let to = Vec3::new(pos.x, eye_y, pos.z);
     !super::fam::illager::ravager::sight_blocked(t.mob_ref())
         && to.distance_to_sqr(from) <= 128.0 * 128.0
         && physics::clip_as(t.level as &dyn Blocks, from, to, p.y).is_none()

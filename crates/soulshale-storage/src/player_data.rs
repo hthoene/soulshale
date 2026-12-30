@@ -1099,6 +1099,25 @@ const PAPER: &str = "Paper";
 /// Soulshale's own compound in a player's file.
 const OWN: &str = "soulshale";
 
+/// The name the player had when `data` was saved (Bukkit's `lastKnownName` or our own, the
+/// later one).
+pub fn last_known_name(data: &PlayerData) -> Option<&str> {
+    let root = &data.other;
+    let name = |compound: &str, key: &str| {
+        root.get(compound)
+            .and_then(Tag::as_compound)
+            .and_then(|c| c.get(key))
+            .and_then(Tag::as_str)
+    };
+    let own = name(OWN, "last_known_name");
+    let bukkit = name(BUKKIT, "lastKnownName");
+    if long_in(root, OWN, "last_played") > long_in(root, BUKKIT, "lastPlayed") {
+        own.or(bukkit)
+    } else {
+        bukkit.or(own)
+    }
+}
+
 fn long_in(root: &Compound, compound: &str, key: &str) -> i64 {
     root.get(compound)
         .and_then(Tag::as_compound)
@@ -1278,6 +1297,7 @@ mod tests {
         let times = PlayTimes::at_join(Some(&data), 500);
         data.write_play_times(PlayTimeKeys::Own, &times, "Steve", 900);
         let data = PlayerData::from_nbt(data.to_nbt());
+        assert_eq!(last_known_name(&data), Some("Steve"));
         let saved = PlayTimes::saved(&data);
         assert_eq!(
             (
