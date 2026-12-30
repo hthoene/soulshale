@@ -187,6 +187,7 @@ mod tests {
     /// other; a chunk that unloaded is not known any more.
     #[test]
     fn squares_across_tiles_show_each_chunk_at_its_place() {
+        soulshale_chunk::facts::install_vanilla(&[], &[], 1);
         let info = soulshale_chunk::slots::WorldInfo {
             dimension: "minecraft:overworld".to_owned(),
             dir: std::env::temp_dir(),
