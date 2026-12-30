@@ -52,23 +52,37 @@ fn look(ctx: &Ctx<'_>, world: WorldHandle) -> soulshale_plugin::Result<()> {
     Ok(())
 }
 
+/// Whether the test fires the event of a spawn itself, not the world.
+static BY_HAND: AtomicBool = AtomicBool::new(false);
+
 struct Trader;
+
+fn first(ctx: &Ctx<'_>) -> soulshale_plugin::Result<()> {
+    let Owner::World(world) = ctx.owner()? else {
+        return Ok(());
+    };
+    let handler = *HANDLER.lock().unwrap();
+    if let Some(handler) = handler {
+        return handler(ctx, world);
+    }
+    put(ctx, world, 0, "minecraft:gold_ingot")?;
+    put(ctx, world, 1, "minecraft:emerald")?;
+    put(ctx, world, 2, "minecraft:diamond")
+}
 
 impl ConcurrentPlugin for Trader {
     fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
         load.on::<event::BlockFertilize>()
             .nested()
+            .handle(|_, ctx, _| first(ctx))?;
+        // Its place lends the world to read only.
+        load.on::<event::PreCreatureSpawn>()
+            .nested()
             .handle(|_, ctx, _| {
-                let Owner::World(world) = ctx.owner()? else {
-                    return Ok(());
-                };
-                let handler = *HANDLER.lock().unwrap();
-                if let Some(handler) = handler {
-                    return handler(ctx, world);
+                if BY_HAND.load(Ordering::Relaxed) {
+                    first(ctx)?;
                 }
-                put(ctx, world, 0, "minecraft:gold_ingot")?;
-                put(ctx, world, 1, "minecraft:emerald")?;
-                put(ctx, world, 2, "minecraft:diamond")
+                Ok(())
             })?;
         load.on::<event::PlayerSwapHands>()
             .nested()
@@ -541,8 +555,10 @@ fn writes_to_the_acting_players_slots_keep_their_order() {
             let mut taken = level.entities.take_player(id).unwrap();
             taken.data.lend_to(level, id, |level| {
                 let hooks = Arc::clone(level.hooks().unwrap());
-                let mut event = Event::new(EventKind::BlockFertilize);
+                let mut event = Event::new(EventKind::PreCreatureSpawn);
+                BY_HAND.store(true, Ordering::Relaxed);
                 hooks.event(HookWorld::of(level), &mut event);
+                BY_HAND.store(false, Ordering::Relaxed);
                 if used {
                     let inventory = level.entities.acting_inventory_mut(PLAYER).unwrap();
                     inventory.items[0] = soulshale_game::item::ItemStack::EMPTY;
