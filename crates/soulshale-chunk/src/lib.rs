@@ -40,6 +40,6 @@ pub use facts::{BiomeId, BlockStateId};
 pub use heightmap::{Heightmap, HeightmapKind, Heightmaps};
 pub use light::{ChunkLight, LightNibbles};
 pub use packet::{BlockEntityWire, SectionMask};
-pub use section::{Section, SectionSummary};
+pub use section::{Section, SectionSummary, TickingPalette};
 pub use slots::{ChunkStatus, ProtoChunk, WorldInfo};
 pub use wire::DecodeError;
