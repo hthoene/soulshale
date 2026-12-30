@@ -333,16 +333,12 @@ impl ServerWorld {
         });
         let center = self.spawn_chunk(at);
         let radius = i32::from(PREPARE_CHUNK_RADIUS);
-        let area = || {
-            (-radius..=radius).flat_map(move |dz| {
-                (-radius..=radius).map(move |dx| ChunkPos::new(center.x + dx, center.z + dz))
-            })
-        };
-        for pos in area() {
-            self.level.load_chunk(pos);
-        }
+        let area: Vec<ChunkPos> = (center.x - radius..=center.x + radius)
+            .flat_map(|x| (center.z - radius..=center.z + radius).map(move |z| ChunkPos::new(x, z)))
+            .collect();
+        self.level.load_chunks(&area);
         if !global.systems.game.advancements_ready()
-            || !area().all(|pos| self.level.chunks.is_full(pos))
+            || !area.iter().all(|&pos| self.level.chunks.is_full(pos))
         {
             return Err(Box::new(arrival));
         }
