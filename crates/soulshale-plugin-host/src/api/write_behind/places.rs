@@ -196,6 +196,19 @@ impl Slot {
         }
     }
 
+    /// The player whose death drops what it holds: one of its own slots but the ender chest, or a
+    /// slot of its open menu, which closes then.
+    pub(super) fn carrier(&self) -> Option<u128> {
+        match (self.place, &self.name) {
+            (Some((_, ENDER_CHEST..300)), _) => None,
+            (Some((player, _)), _) => Some(player),
+            (None, Name::Number(key, _)) if matches!(key.kind, holder::MENU | holder::OWN_MENU) => {
+                Some(key.entity)
+            }
+            (None, _) => None,
+        }
+    }
+
     /// The key under which its entity saves its stack among its equipment.
     pub(super) fn equipment(&self) -> Option<&'static str> {
         equipment(self.place?.1)

@@ -157,8 +157,17 @@ flowchart TD
   is out of reach meanwhile, with the stack on its cursor. It is back before the first write that
   waits applies (`WriteBehind::push_first`), so what the plugin wrote to it before the death counts,
   and closes with the drops. Only where the player's data is out of the lent
-  entities, or a write to its inventory still waits, both wait.
-  Events fired by the applied writes fire there, on the owner, as their own events. Writes the
+  entities, or a write to its inventory still waits (`players.load_data`, or all slots with the
+  cursor at once), both wait.
+- **A death that waits drops all the player carries.** From `setHealth(0)`, or a hit of all its
+  health, until that write applies, reads see the player's inventory, cursor and open menu empty by
+  every name (`Aspect::Carried` in the overlay, one entry of the death's own). Writes made before it
+  apply before it, so they are in the drops; writes made after it wait behind it and land in the dead
+  player's inventory, as on Paper. The death takes the drops once, from what is there then. With the
+  `keepInventory` rule nothing is hidden. Should the player live on, or a plugin let it keep its
+  items, a write made to a slot that only looked empty is refused with a warning instead of
+  replacing what lies there.
+- **Events of applied writes.** Events fired by the applied writes fire there, on the owner, as their own events. Writes the
   handlers of those events queue apply in the same apply point, at most 64 rounds; the rest is
   dropped with an error line.
 - **The acting player's slots.** An event of a packet may lend the inventory of the player whose

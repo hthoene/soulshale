@@ -2,15 +2,18 @@
 //! or have a menu open: whatever runs then, every item stays there once.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_abi::BlockPos;
+use soulshale_abi::inventories::{Holder, holder};
 use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
 use soulshale_data::item::ids::{DIAMOND, DIAMOND_SWORD, TOTEM_OF_UNDYING};
 use soulshale_game::hooks::{DamageReductions, DamageWorld, DamagedBy};
 use soulshale_game::item::ItemStack as Item;
 use soulshale_game::level::{BlockEntity, Level};
 use soulshale_plugin::{
-    Concurrent, ConcurrentPlugin, Ctx, Damage, ItemStack, Load, Owner, Player, event,
+    Concurrent, ConcurrentPlugin, Ctx, Damage, Event as _, ItemStack, Load, Owner, Player, event,
+    raw,
 };
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::packets::play::serverbound::{
@@ -42,6 +45,9 @@ type Handler = fn(&Ctx<'_>, WorldHandle, [Uuid; 2]) -> soulshale_plugin::Result<
 /// What the next damage event of an entity does, with the round's two players.
 static PLAN: Mutex<Option<(u128, Handler, [Uuid; 2])>> = Mutex::new(None);
 
+/// Whose next damage event is cancelled.
+static SPARED: Mutex<Option<Uuid>> = Mutex::new(None);
+
 struct Killer;
 
 impl ConcurrentPlugin for Killer {
@@ -50,6 +56,10 @@ impl ConcurrentPlugin for Killer {
             .nested()
             .handle(|_, ctx, event| {
                 let entity = event.entity().to_u128();
+                let spared = (SPARED.lock().unwrap()).take_if(|of| of.to_u128() == entity);
+                if spared.is_some() {
+                    event.cancel();
+                }
                 let plan = (PLAN.lock().unwrap()).take_if(|(of, ..)| *of == entity);
                 match (plan, ctx.owner()?) {
                     (Some((_, handler, players)), Owner::World(world)) => {
@@ -148,6 +158,66 @@ fn far() -> Location {
 }
 
 fn nothing(_: &mut Level, _: [EntityId; 2]) {}
+
+/// All slots of a player as a holder, its cursor and its crafting grid with them.
+fn all_of(player: Uuid) -> Holder {
+    Holder {
+        size: soulshale_abi::size_of::<Holder>(),
+        kind: holder::PLAYER,
+        entity: player,
+        pos: CHEST,
+        world: WorldHandle {
+            index: 0,
+            generation: 0,
+        },
+        container: 0,
+    }
+}
+
+/// Moves the diamonds of `who` to another slot by one write of all its slots, which has to wait for
+/// the whole level.
+fn sort_at_once(ctx: &Ctx<'_>, who: Uuid) -> soulshale_plugin::Result<()> {
+    let sword = ctx.entity(who).slot("container.0")?;
+    let diamonds = ctx.entity(who).slot("container.1")?;
+    let mut all = [soulshale_abi::item_stack::EMPTY; 46];
+    (all[0], all[5]) = (sword.handle(), diamonds.handle());
+    raw::inventories::set_slots(ctx, &all_of(who), 0, &all)
+}
+
+/// Copies what reads by any name find on the dead `who` into the chest, and then gives it a stack.
+fn copy_all_ways(ctx: &Ctx<'_>, world: WorldHandle, who: Uuid) -> soulshale_plugin::Result<()> {
+    let mut found = [soulshale_abi::item_stack::EMPTY; 46];
+    raw::inventories::slots(ctx, &all_of(who), 0, &mut found)?;
+    for (slot, handle) in (0..).zip(found) {
+        let stack = ItemStack::from_handle(handle);
+        if !stack.is_empty() {
+            put(ctx, world, slot, stack)?;
+        }
+    }
+    if ctx.entity(who).nbt()?.contains("diamond") {
+        put(ctx, world, 8, ItemStack::of("minecraft:diamond", 1)?)?;
+    }
+    copy(ctx, world, who, "player.cursor")?;
+    die_and_copy_all(ctx, world, who)?;
+    let gift = ItemStack::of("minecraft:emerald", 3)?;
+    ctx.entity(who).set_slot("container.4", &gift)?;
+    assert!(!ctx.entity(who).slot("container.4")?.is_empty());
+    Ok(())
+}
+
+/// How deep the hurts of [`nest`] are.
+static DEPTH: AtomicU32 = AtomicU32::new(1);
+
+/// Hurts the first player in its own damage event as deep as calls into plugins nest, then kills
+/// it there.
+fn nest(ctx: &Ctx<'_>, world: WorldHandle, [a, b]: [Uuid; 2]) -> soulshale_plugin::Result<()> {
+    if DEPTH.fetch_add(1, Ordering::Relaxed) < soulshale_abi::limits::MAX_CALL_DEPTH {
+        *PLAN.lock().unwrap() = Some((a.to_u128(), nest, [a, b]));
+        ctx.entity(a).damage(0.01, &Damage::generic())?;
+        return Ok(());
+    }
+    die_and_copy_all(ctx, world, a)
+}
 
 /// Holds the diamonds on the cursor.
 fn on_cursor(level: &mut Level, [player, _]: [EntityId; 2]) {
@@ -409,6 +479,60 @@ const CASES: &[Case] = &[
         dead: [true, false],
     },
     Case {
+        name: "with its data loaded before",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            ctx.entity(a).set_health(0.0)?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "by a hit with its data loaded before",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "with its inventory sorted at once before",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            sort_at_once(ctx, a)?;
+            ctx.entity(a).set_health(0.0)?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
+        name: "in the deepest hurt of its own",
+        how: How::Burn,
+        setup: nothing,
+        handler: nest,
+        dead: [true, false],
+    },
+    Case {
+        name: "a hit with its data loaded before is cancelled",
+        how: How::Burn,
+        setup: nothing,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            *SPARED.lock().unwrap() = Some(a);
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            // It only looks empty: the write must not replace the diamonds.
+            let gift = ItemStack::of("minecraft:emerald", 3)?;
+            ctx.entity(a).set_slot("container.1", &gift)
+        },
+        dead: [false, false],
+    },
+    Case {
         name: "after a teleport to another world",
         how: How::Burn,
         setup: nothing,
@@ -663,6 +787,12 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
         };
         [network(PIG), network(PIG + 1), network(ids[1])]
     });
+    if name.contains("its data loaded") {
+        let global = Arc::clone(&server.global);
+        on(server, WorldId(0), |w| {
+            assert!(w.save_player_data(&global, ids[0]).unwrap());
+        });
+    }
     let (keeps, leaves) = (name == "keeps its inventory", name == "and leaves");
     server.run_console_command(&format!("gamerule keep_inventory {keeps}"));
     if leaves || name.contains("cursor of a chest") {

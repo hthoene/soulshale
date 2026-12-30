@@ -105,7 +105,7 @@ impl Write {
 
     /// Whose slots it changes; `None` when it changes none.
     fn slots_of(&self) -> Option<SlotsOf> {
-        let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(_));
+        let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(_) | Aspect::Carried(_));
         SlotsOf::of(&self.subject).filter(|_| self.guard.iter().any(slot))
     }
 }
@@ -410,16 +410,31 @@ impl WriteBehind {
         {
             (take, seen) = (None, Vec::new());
         }
+        // One death drops what is there; a second one while it waits changes nothing.
+        seen.retain(|(aspect, _)| !matches!(aspect, Aspect::Carried(_)) || !self.changed(aspect));
+        let dies = |(aspect, _): &(Aspect, Seen)| matches!(aspect, Aspect::Carried(_));
+        let dies = seen.iter().any(dies);
         let mut unchanged = !seen.is_empty();
         let mut guard = Vec::with_capacity(seen.len());
         for (aspect, value) in &seen {
+            // Whatever the game does to the player meanwhile, it dies.
+            if dies {
+                unchanged = false;
+                if matches!(aspect, Aspect::Carried(_)) {
+                    guard.push((aspect.clone(), None));
+                }
+                continue;
+            }
             let target = overlay::seen_stamp(world, value);
             // An aspect a queued write changed has that write's value, and no stamp of the
             // world's: that write's guard covers it.
             let (now, base) = if let Some(queued) =
                 self.seen(aspect, |queued| overlay::seen_stamp(world, queued))
             {
-                (queued, None)
+                // Should the player live on, or keep its items, the slot is not empty then: the
+                // write is refused, not made over what it holds.
+                let dropped = self.overlay(|overlay| overlay.drops(aspect));
+                (queued, queued.filter(|_| dropped))
             } else {
                 let now = overlay::aspect_stamp(world, aspect);
                 (now, now)

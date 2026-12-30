@@ -564,6 +564,10 @@ impl Owned for LevelView<'_> {
         self.player_inventory(player.to_u128()).is_some()
     }
 
+    fn drops_items(&self, player: soulshale_abi::Uuid, hit: Option<f32>) -> bool {
+        crate::player_slots::drops_items(self, player.to_u128(), hit)
+    }
+
     fn stack_stamp(&self, stack: soulshale_abi::ItemStack) -> Option<u64> {
         held_stack_stamp(self.stacks, stack)
     }

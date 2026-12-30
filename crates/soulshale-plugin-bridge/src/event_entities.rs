@@ -1,8 +1,6 @@
 //! The entities a plugin callback inside the game reaches: those its event lends or its level
 //! holds, and the writes on them.
 
-use std::cell::Cell;
-
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{DamageWorld, LentWrites};
@@ -14,15 +12,6 @@ use soulshale_server_state::WorldId;
 use soulshale_world::entity::EntityId;
 
 use super::{LevelView, PluginFrame, ReadWorld, entity_ops, player_props};
-
-/// At most this many hurts run inside each other: a plugin that answers damage with damage goes on
-/// at the apply points, as its other writes do.
-const MAX_NESTED: u8 = 8;
-
-thread_local! {
-    /// The hurts of [`LevelView::hurt_apart`] this thread is in.
-    static NESTED: Cell<u8> = const { Cell::new(0) };
-}
 
 impl LevelView<'_> {
     /// Whether the event reaches the player `uuid`: it acts, or its entity is here.
@@ -36,7 +25,10 @@ impl LevelView<'_> {
     /// is the inventory after the death, as on Paper. The drops and packets reach the level at its
     /// next apply point, in the order of the plugin's writes. `WRONG_OWNER`, with nothing done,
     /// where the event does not lend the player's data, or while a write waits that changes its
-    /// inventory. One to its cursor or its open menu applies before the menu closes.
+    /// inventory: the hurt waits behind it then, and what the player carries is out of reach
+    /// ([`soulshale_plugin_host::api::write_behind::Aspect::Carried`]). One to its cursor or its
+    /// open menu applies before the menu closes. A plugin that answers damage with damage ends at
+    /// [`soulshale_abi::limits::MAX_CALL_DEPTH`].
     pub(super) fn hurt_apart(
         &mut self,
         uuid: u128,
@@ -47,8 +39,7 @@ impl LevelView<'_> {
         let behind = behind.ok_or_else(Error::wrong_owner)?;
         let weak = self.stacks.frame.get().ok_or_else(Error::wrong_owner)?;
         let frame = weak.upgrade().ok_or_else(Error::wrong_owner)?;
-        let nested = NESTED.get();
-        if nested >= MAX_NESTED || behind.moves_inventory(uuid) {
+        if behind.moves_inventory(uuid) {
             return Err(Error::wrong_owner());
         }
         let Some(DamageWorld::Split(Some(level), entities)) = &mut self.damage else {
@@ -61,9 +52,7 @@ impl LevelView<'_> {
         let world = u16::try_from(self.id).map_err(|_| Error::wrong_owner())?;
         let dimensions = &frame.parts().world.dimensions;
         let dimension = dimensions.name_or_overworld(WorldId(world)).to_owned();
-        NESTED.set(nested + 1);
         let (done, mut rest) = frame.hurt_apart(level, entities, &dimension, id, hurt);
-        NESTED.set(nested);
         let player = Uuid::from_u128(uuid);
         let mut menu = rest.menu.take();
         let shut = menu.is_some().then_some(player);
