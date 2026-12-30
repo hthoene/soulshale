@@ -11,6 +11,7 @@ use crate::actions::{Game, PlayerActions};
 
 use soulshale_base::math::floor;
 use soulshale_base::{Aabb, BlockPos, Vec3};
+use soulshale_data::block::BlockState;
 use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::is_animal;
@@ -112,10 +113,8 @@ pub(super) struct EnvBlocks<'a>(
 );
 
 impl physics::Blocks for EnvBlocks<'_> {
-    fn state(&self, pos: BlockPos) -> soulshale_data::block::BlockState {
-        self.0
-            .block_state(pos)
-            .unwrap_or(soulshale_data::block::BlockState::AIR)
+    fn state(&self, pos: BlockPos) -> BlockState {
+        self.0.block_state(pos).unwrap_or(BlockState::AIR)
     }
 
     fn border(&self) -> Option<&crate::state::level::border::WorldBorder> {
@@ -125,17 +124,24 @@ impl physics::Blocks for EnvBlocks<'_> {
 
 /// `BlockGetter.getBlockFloorHeight(pos)`.
 fn block_floor_height(level: &dyn physics::Blocks, pos: BlockPos) -> f64 {
-    let top = |p: BlockPos| {
-        level
-            .state(p)
+    floor_height(level, pos, |state| {
+        state
             .collision_shape()
             .iter()
             .map(|b| b[4])
             .reduce(f64::max)
-    };
-    match top(pos) {
+    })
+}
+
+/// `BlockGetter.getBlockFloorHeight(shape, below)` with the `top` of a block's shape.
+fn floor_height(
+    level: &dyn physics::Blocks,
+    pos: BlockPos,
+    top: impl Fn(BlockState) -> Option<f64>,
+) -> f64 {
+    match top(level.state(pos)) {
         Some(h) => h,
-        None => match top(BlockPos::new(pos.x, pos.y - 1, pos.z)) {
+        None => match top(level.state(BlockPos::new(pos.x, pos.y - 1, pos.z))) {
             Some(h) if h >= 1.0 => h - 1.0,
             _ => f64::NEG_INFINITY,
         },
@@ -146,24 +152,76 @@ fn floor_valid(h: f64) -> bool {
     h.is_finite() && h < 1.0
 }
 
-/// `DismountHelper.canDismountTo`: the passenger's box at `target` is free of blocks.
-fn can_dismount_to(
-    level: &dyn physics::Blocks,
-    width: f64,
-    height: f64,
-    target: Vec3,
-    scratch: &mut Vec<Aabb>,
-) -> bool {
-    let half = width / 2.0;
-    let b = Aabb::new(
-        target.x - half,
-        target.y,
-        target.z - half,
-        target.x + half,
-        target.y + height,
-        target.z + half,
-    );
-    physics::no_collision(level, &b, scratch)
+/// The blocks a passenger gets off into, in its own collision context (`CollisionContext.of`):
+/// scaffolding it is not above lets it in, powder snow holds only those that walk on it.
+struct Room<'a> {
+    level: &'a dyn physics::Blocks,
+    bottom: f64,
+    descending: bool,
+    snow: physics::SnowCollision,
+    scratch: Vec<Aabb>,
+}
+
+impl<'a> Room<'a> {
+    fn new(
+        ents: &Entities,
+        level: &'a dyn physics::Blocks,
+        data: Option<&soulshale_gamedata::GameData>,
+        passenger: EntityId,
+    ) -> Option<Self> {
+        use physics::SnowCollision;
+        let p = ents.store.get(passenger)?;
+        let bottom = p.pos().y;
+        let player = ents.player(passenger);
+        let descending = player.is_some() && p.flags().contains(EntityFlags::CROUCHING);
+        let snow = if let Some(player) = player {
+            let boots = player.inventory.equipment(crate::item::EquipmentSlot::Feet);
+            if player.survival.fall_distance > 2.5 {
+                SnowCollision::Falling
+            } else if !descending
+                && crate::item::item_id(boots) == soulshale_data::item::ids::LEATHER_BOOTS
+            {
+                SnowCollision::Walker(bottom)
+            } else {
+                SnowCollision::None
+            }
+        } else {
+            ents.mob(passenger).map_or(SnowCollision::None, |m| {
+                crate::mob::living::travel::snow_collision(data, m, p.aabb())
+            })
+        };
+        Some(Self {
+            level,
+            bottom,
+            descending,
+            snow,
+            scratch: Vec::new(),
+        })
+    }
+
+    /// `DismountHelper.canDismountTo`: the passenger's box at `target` is free of blocks and
+    /// inside the world border.
+    fn fits(&mut self, width: f64, height: f64, target: Vec3) -> bool {
+        let half = width / 2.0;
+        let b = Aabb::new(
+            target.x - half,
+            target.y,
+            target.z - half,
+            target.x + half,
+            target.y + height,
+            target.z + half,
+        );
+        let free = if self.descending {
+            physics::no_collision_descending
+        } else {
+            physics::no_collision_in_context
+        };
+        free(self.level, &b, self.bottom, self.snow, &mut self.scratch)
+            && self
+                .level
+                .border()
+                .is_none_or(|w| w.is_box_within_bounds(b.min_x, b.min_z, b.max_x, b.max_z))
+    }
 }
 
 /// `LivingEntity.dismountVehicle` off a `vehicle` that stays: its dismount location, or in a
@@ -187,7 +245,7 @@ pub(super) fn dismount_vehicle(
         })
     };
     if !in_portal {
-        return dismount_location(ents, blocks, vehicle, passenger);
+        return dismount_location(ents, blocks, data, vehicle, passenger);
     }
     removed_vehicle_spot(ents, Some(blocks), vehicle, passenger)
 }
@@ -233,6 +291,7 @@ pub(super) fn removed_vehicle_spot(
 fn dismount_location(
     ents: &Entities,
     level: &dyn physics::Blocks,
+    data: Option<&soulshale_gamedata::GameData>,
     vehicle: EntityId,
     passenger: EntityId,
 ) -> Option<Vec3> {
@@ -241,7 +300,7 @@ fn dismount_location(
     let vpos = v.pos();
     let fallback = Vec3::new(vpos.x, v.aabb().max_y, vpos.z);
     let (pw, ph) = (f64::from(p.dims().width), f64::from(p.dims().height));
-    let mut scratch = Vec::new();
+    let mut room = Room::new(ents, level, data, passenger)?;
     // `HappyGhast.getDismountLocationForPassenger`: always the top centre.
     if ents
         .mob(vehicle)
@@ -251,7 +310,7 @@ fn dismount_location(
     }
     if let Some(m) = ents.minecart(vehicle) {
         let flipped = m.flipped;
-        if let Some(t) = minecart_dismount(ents, level, vehicle, passenger, flipped) {
+        if let Some(t) = minecart_dismount(ents, &mut room, data, vehicle, passenger, flipped) {
             return Some(t);
         }
         return Some(fallback);
@@ -280,7 +339,7 @@ fn dismount_location(
                 .collect();
             for (width, height) in dismount_poses(ents, passenger, pw, ph) {
                 for &t in &targets {
-                    if can_dismount_to(level, width, height, t, &mut scratch) {
+                    if room.fits(width, height, t) {
                         return Some(t);
                     }
                 }
@@ -302,10 +361,10 @@ fn dismount_location(
                 | Kind::CamelHusk
         )
     }) {
-        return Some(horse_dismount(ents, level, vehicle, passenger).unwrap_or(vpos));
+        return Some(horse_dismount(ents, &mut room, vehicle, passenger).unwrap_or(vpos));
     }
     if ents.mob(vehicle).is_some_and(|m| m.kind == Kind::Strider) {
-        return Some(strider_dismount(ents, level, vehicle, passenger).unwrap_or(fallback));
+        return Some(strider_dismount(ents, &mut room, vehicle, passenger).unwrap_or(fallback));
     }
     // `Entity.getDismountLocationForPassenger`: the top centre of other vehicles.
     if !is_animal(v.kind()) {
@@ -340,7 +399,7 @@ fn dismount_location(
                     f64::from(pos.y) + h,
                     f64::from(pos.z) + 0.5,
                 );
-                if can_dismount_to(level, width, height, t, &mut scratch) {
+                if room.fits(width, height, t) {
                     return Some(t);
                 }
             }
@@ -374,7 +433,7 @@ fn dismount_poses(
 /// other hand (`getDismountLocationInDirection`); `None` falls back to the horse's position.
 fn horse_dismount(
     ents: &Entities,
-    level: &dyn physics::Blocks,
+    room: &mut Room<'_>,
     vehicle: EntityId,
     passenger: EntityId,
 ) -> Option<Vec3> {
@@ -387,12 +446,7 @@ fn horse_dismount(
     let (vw, pw) = (f64::from(v.dims().width), f64::from(p.dims().width));
     let (vpos, aabb, y_rot) = (v.pos(), v.aabb(), v.rot().y_rot);
     // `getDismountPoses` with their box sizes.
-    let poses: Vec<(f64, f64)> = if ents.player(passenger).is_some() {
-        vec![(0.6, 1.8), (0.6, 1.5), (0.6, 0.6)]
-    } else {
-        vec![(pw, f64::from(p.dims().height))]
-    };
-    let mut scratch = Vec::new();
+    let poses = dismount_poses(ents, passenger, pw, f64::from(p.dims().height));
     for main in [true, false] {
         let side = if right == main { 90.0 } else { -90.0 };
         // `getCollisionHorizontalEscapeVector(width, passengerWidth, yRot +- 90)`.
@@ -411,13 +465,13 @@ fn horse_dismount(
         for &(width, height) in &poses {
             let mut pos = BlockPos::containing(tx, aabb.min_y, tz);
             loop {
-                let h = block_floor_height(level, pos);
+                let h = block_floor_height(room.level, pos);
                 if f64::from(pos.y) + h > limit {
                     break;
                 }
                 if floor_valid(h) {
                     let t = Vec3::new(tx, f64::from(pos.y) + h, tz);
-                    if can_dismount_to(level, width, height, t, &mut scratch) {
+                    if room.fits(width, height, t) {
                         return Some(t);
                     }
                 }
@@ -438,7 +492,7 @@ fn horse_dismount(
 /// no lava, for each pose the passenger can take; `None` falls back to the strider's top.
 fn strider_dismount(
     ents: &Entities,
-    level: &dyn physics::Blocks,
+    room: &mut Room<'_>,
     vehicle: EntityId,
     passenger: EntityId,
 ) -> Option<Vec3> {
@@ -469,17 +523,12 @@ fn strider_dismount(
         }
     }
     // `getDismountPoses` with their box sizes.
-    let poses: Vec<(f64, f64)> = if ents.player(passenger).is_some() {
-        vec![(0.6, 1.8), (0.6, 1.5), (0.6, 0.6)]
-    } else {
-        vec![(f64::from(pw), f64::from(p.dims().height))]
-    };
-    let mut scratch = Vec::new();
+    let poses = dismount_poses(ents, passenger, f64::from(pw), f64::from(p.dims().height));
     for pos in targets {
-        if crate::mob::is_lava(physics::Blocks::state(level, pos)) {
+        if crate::mob::is_lava(physics::Blocks::state(room.level, pos)) {
             continue;
         }
-        let h = block_floor_height(level, pos);
+        let h = block_floor_height(room.level, pos);
         if !floor_valid(h) {
             continue;
         }
@@ -489,7 +538,7 @@ fn strider_dismount(
             f64::from(pos.z) + 0.5,
         );
         for &(width, height) in &poses {
-            if can_dismount_to(level, width, height, t, &mut scratch) {
+            if room.fits(width, height, t) {
                 return Some(t);
             }
         }
@@ -502,7 +551,8 @@ fn strider_dismount(
 /// take.
 fn minecart_dismount(
     ents: &Entities,
-    level: &dyn physics::Blocks,
+    room: &mut Room<'_>,
+    data: Option<&soulshale_gamedata::GameData>,
     vehicle: EntityId,
     passenger: EntityId,
     flipped: bool,
@@ -510,7 +560,7 @@ fn minecart_dismount(
     // `Direction.from2DDataValue`: south, west, north, east; clockwise is the next one.
     const STEPS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
     // `getDismountPoses` with their heights (`POSE_DISMOUNT_HEIGHTS`).
-    const ALL: &[i32] = &[0, 1, -1];
+    const HEIGHTS: &[i32] = &[0, 1, -1];
     let v = ents.store.get(vehicle)?;
     let p = ents.store.get(passenger)?;
     // `getMotionDirection`: the clockwise of the facing (of its opposite when flipped).
@@ -535,19 +585,17 @@ fn minecart_dismount(
         (dx, dz),
     ];
     let base = BlockPos::containing(v.pos().x, v.pos().y, v.pos().z);
-    let poses: Vec<(f64, f64, &[i32])> = if ents.player(passenger).is_some() {
-        vec![(0.6, 1.8, ALL), (0.6, 1.5, ALL), (0.6, 0.6, &[0, 1])]
-    } else {
-        let d = p.dims();
-        vec![(f64::from(d.width), f64::from(d.height), ALL)]
-    };
-    let mut scratch = Vec::new();
-    for (width, height, heights) in poses {
+    let d = p.dims();
+    let poses = dismount_poses(ents, passenger, f64::from(d.width), f64::from(d.height));
+    for (i, (width, height)) in poses.into_iter().enumerate() {
         let reach = width.min(1.0);
-        for &oy in heights {
+        // The swimming pose does not reach a block down.
+        for &oy in if i == 2 { &HEIGHTS[..2] } else { HEIGHTS } {
             for &(ox, oz) in &offsets {
                 let pos = BlockPos::new(base.x + ox, base.y + oy, base.z + oz);
-                let h = block_floor_height(level, pos);
+                let h = floor_height(room.level, pos, |state| {
+                    crate::block::bed::non_climbable_top(data, state)
+                });
                 if !floor_valid(h) {
                     continue;
                 }
@@ -556,7 +604,7 @@ fn minecart_dismount(
                     f64::from(pos.y) + h,
                     f64::from(pos.z) + 0.5,
                 );
-                if can_dismount_to(level, reach, height, t, &mut scratch) {
+                if room.fits(reach, height, t) {
                     return Some(t);
                 }
             }
