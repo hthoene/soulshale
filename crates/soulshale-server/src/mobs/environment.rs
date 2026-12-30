@@ -3,6 +3,7 @@
 use soulshale_data::names;
 use soulshale_game::level::{Level, LevelEnvironment};
 use soulshale_game::mob::Environment;
+use soulshale_game::mob::ScheduledActivities;
 
 use super::dimension_facts;
 use crate::global::Global;
@@ -77,6 +78,7 @@ pub(super) fn environment_with(
         monsters_burn: false,
         turtle_egg_hatch_chance: 0.002,
         nether_portal_spawns_piglins: facts.nether_portal_spawns_piglins,
+        scheduled: ScheduledActivities::vanilla(day),
         ..Environment::default()
     };
     env.set_attributes(level.game_data(), &level.attribute_inputs);
@@ -85,7 +87,6 @@ pub(super) fn environment_with(
     env.has_ceiling = facts.has_ceiling;
     env.ambient_light = facts.ambient_light;
     env.monster_block_light_limit = facts.monster_block_light_limit;
-    env.monster_light_test = facts.monster_light_test;
     env.world_seed = seed;
     env.day_time = day;
     env.day_count = day_count;

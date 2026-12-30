@@ -33,8 +33,8 @@ pub struct Dimension {
 }
 
 impl Dimension {
-    /// Of `side` chunks along each side, for `overworld`, `the_nether`, `the_end`, or `flat` and
-    /// `void` as the server builds them.
+    /// Of `side` chunks along each side, for `overworld`, `the_nether`, `the_end`, `plains`
+    /// (the overworld with that biome only), or `flat` and `void` as the server builds them.
     pub fn new(name: &str, packs: &Arc<LoadedPacks>, side: i32) -> Self {
         Self::around(name, packs, ChunkPos::new(0, 0), side)
     }
@@ -46,6 +46,12 @@ impl Dimension {
             "overworld" | "flat" | "void" => (
                 "minecraft:overworld",
                 preset("minecraft:overworld"),
+                -64,
+                384,
+            ),
+            "plains" => (
+                "minecraft:overworld",
+                json!({"type": "minecraft:fixed", "biome": "minecraft:plains"}),
                 -64,
                 384,
             ),

@@ -807,6 +807,7 @@ pub(super) fn fortress_enemies() -> &'static [SpawnEntry] {
             min,
             max,
             constant: min == max,
+            provider: None,
         };
         [
             entry(e::BLAZE, 10, 2, 3),
@@ -948,7 +949,7 @@ fn spawn_category_for_chunk<R: Round>(
     let mut cluster = 0;
     for _ in 0..3 {
         let (mut x, mut z) = (x0, z0);
-        let mut current: Option<SpawnEntry> = None;
+        let mut current: Option<&SpawnEntry> = None;
         let mut max = (round.random().next_float() * 4.0).ceil() as i32;
         let mut group_index = 0u32;
         let mut group = GroupData::None;
@@ -1094,7 +1095,7 @@ fn random_spawn_mob_at<'t, R: Round>(
     pos: BlockPos,
     here: Option<&ProtoChunk>,
     listed: &mut Option<(BlockPos, &'t [SpawnEntry])>,
-) -> Option<SpawnEntry> {
+) -> Option<&'t SpawnEntry> {
     // `getRandomSpawnMobAt`: most water ambient spawns fail in some biomes.
     if category == Category::WaterAmbient
         && table

@@ -13,6 +13,7 @@ pub(crate) mod arrow_pickup;
 pub(crate) mod attack;
 pub(crate) mod boss;
 pub(crate) mod brain;
+pub use brain::ScheduledActivities;
 pub(crate) mod combat;
 pub(crate) mod common;
 pub(crate) mod consume;
@@ -41,6 +42,8 @@ pub(crate) use crate::physics;
 pub(crate) mod projectile;
 pub(crate) mod randompos;
 pub(crate) mod spawn;
+pub(crate) mod spawn_modifiers;
+pub(crate) mod state_modifiers;
 pub(crate) mod steps;
 pub(crate) mod structures;
 pub(crate) mod supporting;
@@ -209,6 +212,7 @@ pub use spawn::{
     due_categories, install_table, prepare_mob, spawn_generation_animals, tick as spawn_tick,
     tick_tiled,
 };
+pub use state_modifiers::SPRINTING;
 pub use structures::{StructureIndex, chunk_structures};
 pub use tame::{
     bind_player_mobs, drop_leash, knot_interact, leash_holder, new_knot, set_leashed_to,
@@ -369,6 +373,7 @@ impl MobData {
             random: LegacyRandom::new(seed),
             attrs,
             health,
+            recorded: false,
             tick_count: 0,
             hurt_time: 0,
             damage_cooldown: 0,
@@ -465,7 +470,6 @@ impl MobData {
             equipment: equipment::Equipment::default(),
             can_pick_up_loot: false,
             left_handed: false,
-            spawn_bonus: 0.0,
             restrict_center: BlockPos::new(0, 0, 0),
             restrict_radius: -1,
             brain: None,
@@ -571,6 +575,17 @@ impl MobData {
         !self.removed && self.health > 0.0
     }
 
+    /// Whether the mob died or lives again since its chunk's record was last written
+    /// (`#[cut(presence)]`).
+    pub(crate) fn cut_presence_changed(&self) -> bool {
+        self.recorded != self.is_alive()
+    }
+
+    /// The record is written: with the mob while it lives, without it once it is dying.
+    pub(crate) fn cut_presence_written(&mut self) {
+        self.recorded = self.is_alive();
+    }
+
     /// `isOnFire` on the server: burning ticks left.
     pub fn is_on_fire(&self) -> bool {
         self.fire_ticks > 0
@@ -594,7 +609,6 @@ impl Default for Environment {
             has_sky_light: true,
             has_fixed_time: false,
             monster_block_light_limit: 0,
-            monster_light_test: (0, 7),
             ambient_light: 0.0,
             has_ceiling: false,
             surface_slime_chance: 0.0,
@@ -602,6 +616,7 @@ impl Default for Environment {
             world_seed: 0,
             sea_level: 63,
             day_time: 6000,
+            scheduled: brain::ScheduledActivities::vanilla(6000),
             bees_stay_in_hive: false,
             creaking_active: false,
             turtle_egg_hatch_chance: 0.002,
@@ -659,6 +674,15 @@ impl Environment {
             self.cat_waking_up_gift_chance = a.float_value(attr::CAT_WAKING_UP_GIFT_CHANCE, at);
             self.sun_angle = a.float_value(attr::SUN_ANGLE, at);
             self.surface_slime_chance = a.float_value(attr::SURFACE_SLIME_SPAWN_CHANCE, at);
+            let activity = |attribute, current| {
+                a.name_value(attribute, at)
+                    .and_then(brain::Activity::by_name)
+                    .unwrap_or(current)
+            };
+            self.scheduled = brain::ScheduledActivities {
+                villager: activity(attr::VILLAGER_ACTIVITY, self.scheduled.villager),
+                baby_villager: activity(attr::BABY_VILLAGER_ACTIVITY, self.scheduled.baby_villager),
+            };
             self.positional_attributes = a.positional();
             self.varying_attributes = a.positional() | a.time_based();
         });
@@ -853,7 +877,7 @@ pub fn make(
     rot: Rotation,
     mut mob: MobData,
 ) -> EntityId {
-    fam::created(&mut mob, entities.game_time, entities.day_time);
+    fam::created(&mut mob, entities.game_time, entities.scheduled);
     // The dragon's eight parts take the ids after its own.
     let network_id = if mob.kind == Kind::EnderDragon {
         network_ids.next_block(9)
@@ -888,6 +912,13 @@ impl std::fmt::Debug for Tick<'_, '_> {
     }
 }
 
+/// `getFirstPassenger() instanceof Mob`: the first passenger of `vehicle` if it is a mob (armor
+/// stands and mannequins are living entities, but no `Mob`s).
+pub fn first_mob_passenger(ents: &Entities, vehicle: EntityId) -> Option<EntityId> {
+    let &first = ents.passengers_of(vehicle).first()?;
+    (ents.mob(first)?.kind.family() != Family::Decor).then_some(first)
+}
+
 /// `Mob.getControllingPassenger` for mob riders: the first passenger of a mob with AI when it
 /// is a mob that can control vehicles (not in `#non_controlling_rider`). Player controllers
 /// (saddled horses, pigs, striders) are not mobs and never steer through the AI.
@@ -896,7 +927,7 @@ pub fn controlling_mob_passenger(
     ents: &Entities,
     vehicle: EntityId,
 ) -> Option<EntityId> {
-    let &first = ents.passengers_of(vehicle).first()?;
+    let first = first_mob_passenger(ents, vehicle)?;
     if ents.mob(vehicle)?.no_ai {
         return None;
     }

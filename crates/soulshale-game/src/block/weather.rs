@@ -198,7 +198,7 @@ pub(super) fn ice_random_tick(level: &mut Level, state: BlockState, pos: BlockPo
 /// (`EventKind::BlockFade`); `false` then.
 fn melt(level: &mut Level, state: BlockState, pos: BlockPos) -> bool {
     let brittle = state.is(ids::BRITTLE_ICE);
-    let melted = if level.settings.water_evaporates || brittle {
+    let melted = if level.water_evaporates(pos) || brittle {
         BlockState::AIR
     } else {
         ids::WATER.default_state()
@@ -215,7 +215,7 @@ fn melt(level: &mut Level, state: BlockState, pos: BlockPos) -> bool {
         pos,
         crate::output::GameEventContext::with_state(None, state),
     );
-    if level.settings.water_evaporates {
+    if level.water_evaporates(pos) {
         level.remove_block(pos, false);
     } else {
         level.set_block_and_update(pos, ids::WATER.default_state());

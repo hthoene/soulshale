@@ -1,0 +1,237 @@
+{
+  "description": "Raiders and a snow golem without a patrol: the snowball (0 damage) that hits one pillager makes it take the golem as its target, and HurtByTargetGoal.alertOthers hands the golem to the other pillagers without a target, not to the vindicator (another class), not to the pillager that already fights an iron golem behind a wall, and not to the pillager in the golem's team. Later all pillagers join the golem's team: they drop it, and a hit by an ally angers nobody.",
+  "tier": "fast",
+  "time": 18000,
+  "difficulty": "normal",
+  "level_rng": true,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      20,
+      -57,
+      20
+    ]
+  ],
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        20,
+        -57,
+        0
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        20
+      ],
+      "to": [
+        20,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        0,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        20,
+        -60,
+        0
+      ],
+      "to": [
+        20,
+        -57,
+        20
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        14,
+        -60,
+        1
+      ],
+      "to": [
+        14,
+        -57,
+        8
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        14,
+        -60,
+        8
+      ],
+      "to": [
+        19,
+        -57,
+        8
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "ticks": 200,
+  "entities": [
+    {
+      "name": "golem",
+      "type": "minecraft:snow_golem",
+      "pos": [
+        6.5,
+        -60.0,
+        14.5
+      ],
+      "seed": 11,
+      "finalize": false
+    },
+    {
+      "name": "hit",
+      "type": "minecraft:pillager",
+      "pos": [
+        6.5,
+        -60.0,
+        7.5
+      ],
+      "seed": 12
+    },
+    {
+      "name": "near",
+      "type": "minecraft:pillager",
+      "pos": [
+        3.5,
+        -60.0,
+        3.5
+      ],
+      "seed": 13
+    },
+    {
+      "name": "far",
+      "type": "minecraft:pillager",
+      "pos": [
+        11.5,
+        -60.0,
+        2.5
+      ],
+      "seed": 14
+    },
+    {
+      "name": "vindicator",
+      "type": "minecraft:vindicator",
+      "pos": [
+        9.5,
+        -60.0,
+        4.5
+      ],
+      "seed": 15
+    },
+    {
+      "name": "busy",
+      "type": "minecraft:pillager",
+      "pos": [
+        16.5,
+        -60.0,
+        3.5
+      ],
+      "seed": 16
+    },
+    {
+      "name": "iron",
+      "type": "minecraft:iron_golem",
+      "pos": [
+        18.5,
+        -60.0,
+        6.5
+      ],
+      "seed": 17,
+      "finalize": false
+    },
+    {
+      "name": "friend",
+      "type": "minecraft:pillager",
+      "pos": [
+        2.5,
+        -60.0,
+        8.5
+      ],
+      "seed": 18
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team add snow"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "team join snow @e[type=minecraft:snow_golem]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "execute positioned 2.5 -60 8.5 run team join snow @e[type=minecraft:pillager,distance=..2]"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "attribute @e[type=minecraft:snow_golem,limit=1] minecraft:max_health base set 200"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "data merge entity @e[type=minecraft:snow_golem,limit=1] {Health:200f}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "data merge entity @e[type=minecraft:iron_golem,limit=1] {NoAI:1b,Health:100f}"
+    },
+    {
+      "tick": 140,
+      "op": "command",
+      "command": "team join snow @e[type=minecraft:pillager]"
+    },
+    {
+      "tick": 160,
+      "op": "hurt",
+      "entity": "hit",
+      "by": "golem",
+      "amount": 0
+    }
+  ]
+}

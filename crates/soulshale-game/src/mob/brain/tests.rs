@@ -172,23 +172,23 @@ fn activities_switch_by_requirements_and_erase_memories() {
 
 #[test]
 fn schedules_pick_the_last_keyframe() {
-    let s = Schedule::villager();
-    assert_eq!(s.activity_at(5), Activity::Rest);
-    assert_eq!(s.activity_at(2500), Activity::Work);
-    assert_eq!(s.activity_at(9500), Activity::Meet);
-    assert_eq!(s.activity_at(23999), Activity::Rest);
+    let at = |time| ScheduledActivities::vanilla(time).of(Schedule::Villager);
+    assert_eq!(at(5), Activity::Rest);
+    assert_eq!(at(2500), Activity::Work);
+    assert_eq!(at(9500), Activity::Meet);
+    assert_eq!(at(23999), Activity::Rest);
     let mut b = Brain::new(
         BrainSpec {
             activities: vec![
                 ActivitySpec::new(Activity::Work, 0, vec![]),
                 ActivitySpec::new(Activity::Idle, 0, vec![]),
             ],
-            schedule: Some(s),
+            schedule: Some(Schedule::Villager),
             ..BrainSpec::default()
         },
         &mut LegacyRandom::new(1),
     );
-    b.update_activity_from_schedule(100, 2500);
+    b.update_activity_from_schedule(100, ScheduledActivities::vanilla(2500));
     assert!(b.is_active(Activity::Work));
 }
 

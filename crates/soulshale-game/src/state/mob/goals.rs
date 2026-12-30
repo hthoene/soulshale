@@ -55,7 +55,10 @@ pub enum Goal {
         last_can_use: i64,
         raise_arm: i32,
     },
-    Swell,
+    Swell {
+        /// The target when the goal started: a later one does not keep the fuse burning.
+        target: Option<EntityId>,
+    },
     Leap {
         yd: f32,
         target: Option<EntityId>,

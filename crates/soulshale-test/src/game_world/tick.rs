@@ -28,6 +28,13 @@ impl GameWorld {
         } else {
             self.scoreboard.team_push()
         };
+        self.mobs.has_teams = if self.board_lent {
+            COMMAND_SERVER
+                .get()
+                .is_some_and(|g| soulshale_server::has_teams(&g.0.parts()))
+        } else {
+            self.scoreboard.has_team_members()
+        };
         // `PiglinAi.angerNearbyPiglins` of the block uses and breaks before.
         let anger = std::mem::take(&mut self.level.output().piglin_anger);
         if !anger.is_empty() {
@@ -46,7 +53,7 @@ impl GameWorld {
         }
         // What block entities (beehives) read of the world after the entities.
         self.level.spawner_env.env = self.env;
-        self.level.entities.day_time = self.env.day_time;
+        self.level.entities.scheduled = self.env.scheduled;
         let mut cursor = self.level.entities.store.tick_cursor();
         // Passengers tick right after their vehicle ([`soulshale_game::riding::TickWalk`]).
         let mut walk = std::mem::take(&mut self.ride_walk);
@@ -138,6 +145,8 @@ impl GameWorld {
                 continue;
             }
             self.tick_other_entity(id, kind, pos);
+            // Drops and orbs draw the level random before the next entity ticks.
+            self.settle_drops();
         }
         self.ride_walk = walk;
         // Leads after the entities (`WorldMobs` of the server): orphaned leads, gone knots.

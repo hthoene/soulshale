@@ -286,7 +286,10 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    `joint_input::sources`): with a listener for block breaking, a click does and a move does not.
    All worlds up to the last one with such input take part, so the input of the worlds keeps its
    order; the others handle theirs as they tick, in parallel. A packet that needs the phase but
-   came after that decision waits for the next tick, with the packets behind it. Damage without
+   came after that decision waits for the next tick, with the packets behind it. Where
+   the worlds have threads, the plugins' world and entity tasks stay out of the phase: they run on
+   the world's own thread as it ticks (`ServerWorld::tasks_after_joint_input`), only what a handler
+   of this input deferred (a task without a delay) runs right after the world's packets. Damage without
    an attack (a fall, an explosion) is not looked for: it counts as the world's own, like the
    damage of its entity phase, and other worlds are reached as from there. The same goes for the
    chunk and entity load and unload events of a step that enters another chunk: they are those of

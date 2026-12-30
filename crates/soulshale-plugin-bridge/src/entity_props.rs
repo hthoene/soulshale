@@ -776,6 +776,12 @@ fn set_flag(entities: &mut Entities, id: EntityId, bit: EntityFlags, on: bool) -
         e.set_flags(bit, on);
         e.mark_data_dirty();
     }
+    // `LivingEntity.setSprinting`: the speed follows.
+    if bit == EntityFlags::SPRINTING
+        && let Some(m) = entities.mob_mut(id)
+    {
+        soulshale_game::mob::SPRINTING.set(m, on);
+    }
     Ok(())
 }
 

@@ -27,6 +27,9 @@ version shows its section.
   into lava, loot in open chests, and redstone in worlds with the "Redstone Experiments" pack.
 - **Ravagers with riders move and attack in raids.** Before, they stood still in the later waves on normal
   and hard difficulty.
+- **Players on older Minecraft versions stay connected.** Before, explosions, brewing stands and sculk
+  sensors cut off players on some versions. Signs, horse inventories and teams show up correctly again, too.
+- **Mobs that died just before a crash stay dead.** Before, they could be alive again after the restart.
 - **A new world starts with the difficulty the main world has at that moment** when each world has its own
   settings, as with Java plugins. Before, it took the one in `server.properties`. Worlds you already have
   keep theirs.
@@ -112,6 +115,11 @@ The complete list follows.
   not know the free space there.
 - **An export over the control socket no longer leaves its backup behind** when it fails or the server is
   killed meanwhile. The next start also deletes the unfinished files of a backup that a kill stopped.
+- **Mobs that died just before a crash stay dead.** Before, a mob that died in the last second before
+  a save could be alive again after a crash. In rare cases its drops were there too, for example those of
+  a mob that sat in a boat on a chunk border.
+- **Who rides a dying mob is saved, too.** Before, a stop or crash within the second in which the mob
+  died could remove its riders.
 - **The server also starts after a crash when a player's file became unreadable just while it was being
   saved.** The player has the last saved state, and the unreadable file is kept.
 - **Backups and copies of a running world keep very large containers and items whole.** These have files
@@ -222,6 +230,9 @@ The complete list follows.
   enchantment there.
 - **Players on Minecraft 1.20 and 1.20.1 see teams again:** the colours, prefixes and suffixes of names.
   Before, the server left the teams out for them.
+- **Players on Minecraft 1.20 and 1.20.1 see the names and entries that plugins set in the player list.**
+- **Player NPCs of plugins appear as players right away.** Before, players who stood nearby saw a mannequin
+  without a name, or an armor stand on versions before 1.21.9.
 - **Sculk sensors no longer cut off players on Minecraft 1.20.3 and 1.20.4.** These players lost the
   connection when a sensor near them noticed something.
 - **Explosions no longer cut off players on Minecraft 1.21.2 to 1.21.8.** These players lost the
@@ -250,36 +261,6 @@ The complete list follows.
   mobs count as climbing until their next tick, so a mob beside them did not move the same way.
 - **A block no longer breaks when a plugin refused to let the player dig it** and the player had started
   on it before.
-
-### Plugin interface
-
-- **Plugins can steer mobs completely.** A mob on a path of `navigate` now also moves at full speed far
-  away from players. `goal_clear::BRAIN` switches off the normal behaviour of mobs with a brain, such as
-  villagers and goats, and `restore_brain` switches it on again (plugin ABI `soulshale.ai` 1.4). More in
-  [the plugin guide](docs/plugins-worlds.md).
-- **Plugins can move players safely between servers.** `OfflinePlayer::replace_data` replaces the whole
-  saved data of an offline player, others do the same for statistics and advancements (plugin ABI
-  `soulshale.players` 1.39). `server::after_last_save` tells when a stopping server has saved everything
-  (`soulshale.lifecycle` 1.4). More in [the plugin guide](docs/plugins-items.md).
-- **Texts that a plugin shows above a player can follow the player**, also when the plugin sends them only
-  as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
-- **World generators of plugins can set the exact spawn of a new world**, also of the main world:
-  `.exact_spawn()` (plugin ABI `soulshale.slots` 1.22). Before, they could only choose the chunk. More in
-  [the plugin guide](docs/plugins-providers.md).
-- **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per
-  text. `put_data`, `merge_nbt`, `from_snbt` and the other functions that save a text accepted longer
-  ones, and after a restart they were empty; an item could lose all its plugin data. Native and
-  WebAssembly plugins now get `InvalidArgument`, and the old value stays. Store long texts as bytes.
-  Java plugins see no change.
-- **Pushes by plugins reach players on versions before 26.4 at once.** Before, they felt them only at the
-  next explosion. A push of a boat or mount they steer still needs 26.4. More in
-  [Pushing a player](docs/plugins-packets.md#pushing-a-player).
-- **Sidebars of plugins update in one step.** Setting a row sends one packet with its value, text and
-  number format, and none when nothing changed. New rows no longer show an internal name for a moment,
-  and new teams arrive with their options at once.
-- **Plugins can forbid that animals follow a player with food.** The target event has the new reason
-  `TEMPT` (plugin ABI `soulshale.events` 1.109); Java plugins get `EntityTargetLivingEntityEvent` with
-  `TEMPT`, as on Paper.
 
 ### Worlds and chunks for plugins
 

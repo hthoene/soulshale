@@ -5,6 +5,7 @@
 //! strider's movement ([`crate::mob::physics::collide_for`]).
 
 use crate::actions::{Game, RidingActions};
+use crate::mob::state_modifiers::STRIDER_SUFFOCATING;
 use soulshale_data::names;
 
 use soulshale_base::random::RandomSource;
@@ -18,7 +19,7 @@ use crate::mob::common::MoveToBlock;
 use crate::mob::fam::{ExtraMob, FamGoal, Interact, Relation, SpawnContext, SpawnReason};
 use crate::mob::goals::{Goal as MobGoal, TemptItems};
 use crate::mob::kinds::{self, Kind};
-use crate::mob::{Attrs, MobData, Tick, combat, equipment, is_lava};
+use crate::mob::{MobData, Tick, combat, equipment, is_lava};
 use crate::state::Level;
 
 /// `Strider.registerGoals` (`LookAtPlayerGoal(Strider.class)` looks at players only here).
@@ -136,15 +137,13 @@ pub(super) fn finalize_spawn(
     // Otherwise a fresh `AgeableMobGroupData(0.5F)` of group size 0: never a baby, no draw.
 }
 
-/// Sets `DATA_SUFFOCATING` and the suffocating speed modifier (-34 % of the base).
+/// `setSuffocating`: `DATA_SUFFOCATING` and the slowdown.
 fn set_suffocating(t: &mut Tick<'_, '_>, on: bool) {
     if st(t.mob_ref()).suffocating == on {
         return;
     }
-    let base = Attrs::of(Kind::Strider.type_id()).movement_speed;
-    let m = t.mob();
-    st_mut(m).suffocating = on;
-    m.attrs.movement_speed = if on { base - base * 0.34 } else { base };
+    st_mut(t.mob()).suffocating = on;
+    STRIDER_SUFFOCATING.set_now(t, on);
     t.core_mut().mark_data_dirty();
 }
 
@@ -168,7 +167,9 @@ pub(super) fn before_tick(t: &mut Tick<'_, '_>) {
     }
     let pos = t.block_pos();
     let inside = t.level.block(pos);
-    let on = t.level.block(BlockPos::new(pos.x, pos.y - 1, pos.z));
+    // `getBlockStateOnLegacy`.
+    let on = crate::mob::living::on_pos(t, f64::from(0.2_f32));
+    let on = t.level.block(on);
     let tags = block_tags();
     let warm = tags.strider_warm_blocks.contains(inside)
         || tags.strider_warm_blocks.contains(on)
@@ -279,13 +280,14 @@ fn broadcast_equipment(ix: &mut Interact<'_, '_>) {
     });
 }
 
-/// `StriderGoToLavaGoal.isValidTarget`: lava with room to stand above.
+/// `StriderGoToLavaGoal.isValidTarget`: lava a mob can walk above.
 fn lava_target(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
     t.level.block(pos).block() == soulshale_data::block::ids::LAVA
-        && t.level
-            .block(BlockPos::new(pos.x, pos.y + 1, pos.z))
-            .collision_shape()
-            .is_empty()
+        && crate::mob::path::is_pathfindable_land(t.level.block(BlockPos::new(
+            pos.x,
+            pos.y + 1,
+            pos.z,
+        )))
 }
 
 pub(super) fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {

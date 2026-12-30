@@ -1,0 +1,241 @@
+{
+  "description": "Striders walk from netherrack to lava strips: StriderGoToLavaGoal, the cold (getBlockStateOnLegacy: the block that carries the strider, not the one under its feet) and riders that steer their strider and pick targets with its navigation and path costs (Mob.getNavigation, getPathfindingMalus).",
+  "tier": "fast",
+  "time": 6000,
+  "level_rng": true,
+  "world": {
+    "layers": [
+      [
+        "minecraft:bedrock",
+        1
+      ],
+      [
+        "minecraft:stone",
+        2
+      ],
+      [
+        "minecraft:netherrack",
+        1
+      ]
+    ],
+    "biome": "minecraft:plains",
+    "seed": 3
+  },
+  "region": [
+    [
+      -10,
+      -61,
+      -10
+    ],
+    [
+      55,
+      -50,
+      45
+    ]
+  ],
+  "ticks": 160,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        -16,
+        -61,
+        -16
+      ],
+      "to": [
+        -14,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        -8,
+        -61,
+        -16
+      ],
+      "to": [
+        -6,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        -16
+      ],
+      "to": [
+        2,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -61,
+        -16
+      ],
+      "to": [
+        10,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        16,
+        -61,
+        -16
+      ],
+      "to": [
+        18,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        24,
+        -61,
+        -16
+      ],
+      "to": [
+        26,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        32,
+        -61,
+        -16
+      ],
+      "to": [
+        34,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        40,
+        -61,
+        -16
+      ],
+      "to": [
+        42,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        48,
+        -61,
+        -16
+      ],
+      "to": [
+        50,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    },
+    {
+      "op": "fill",
+      "from": [
+        56,
+        -61,
+        -16
+      ],
+      "to": [
+        58,
+        -61,
+        47
+      ],
+      "block": "minecraft:lava"
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:strider 2.5 -60 6.5 {UUID:[I;1,2,3,100]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:strider 9.5 -60 6.5 {UUID:[I;1,2,3,101],Passengers:[{id:\"minecraft:zombified_piglin\",UUID:[I;5,2,3,1]}]}"
+    },
+    {
+      "tick": 3,
+      "op": "command",
+      "command": "summon minecraft:strider 16.5 -60 6.5 {UUID:[I;1,2,3,102],Passengers:[{id:\"minecraft:strider\",Age:-24000,UUID:[I;5,2,3,2]}]}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:strider 23.5 -60 6.5 {UUID:[I;1,2,3,103]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:strider 30.5 -60 6.5 {UUID:[I;1,2,3,104],Passengers:[{id:\"minecraft:zombified_piglin\",UUID:[I;5,2,3,4]}]}"
+    },
+    {
+      "tick": 3,
+      "op": "command",
+      "command": "summon minecraft:strider 37.5 -60 6.5 {UUID:[I;1,2,3,105],Passengers:[{id:\"minecraft:strider\",Age:-24000,UUID:[I;5,2,3,5]}]}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:strider 2.5 -60 22.5 {UUID:[I;1,2,3,106]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:strider 9.5 -60 22.5 {UUID:[I;1,2,3,107],Passengers:[{id:\"minecraft:zombified_piglin\",UUID:[I;5,2,3,7]}]}"
+    },
+    {
+      "tick": 3,
+      "op": "command",
+      "command": "summon minecraft:strider 16.5 -60 22.5 {UUID:[I;1,2,3,108],Passengers:[{id:\"minecraft:strider\",Age:-24000,UUID:[I;5,2,3,8]}]}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:strider 23.5 -60 22.5 {UUID:[I;1,2,3,109]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:strider 30.5 -60 22.5 {UUID:[I;1,2,3,110],Passengers:[{id:\"minecraft:zombified_piglin\",UUID:[I;5,2,3,10]}]}"
+    },
+    {
+      "tick": 3,
+      "op": "command",
+      "command": "summon minecraft:strider 37.5 -60 22.5 {UUID:[I;1,2,3,111],Passengers:[{id:\"minecraft:strider\",Age:-24000,UUID:[I;5,2,3,11]}]}"
+    }
+  ]
+}

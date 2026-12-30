@@ -560,3 +560,191 @@ fn a_click_heard_in_the_step_finds_the_other_players() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The tasks that ran, each with whether the server's thread (here the test's) ran it.
+static RAN: Mutex<Vec<(&str, bool)>> = Mutex::new(Vec::new());
+static SERVER_THREAD: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+
+fn ran(task: &'static str) {
+    let here = Some(std::thread::current().id()) == *SERVER_THREAD.lock().unwrap();
+    RAN.lock().unwrap().push((task, here));
+}
+
+/// The mob the player of the test attacks.
+const STRUCK: u128 = 4_242;
+/// The next repeating task schedules one without a delay.
+static OLDER: AtomicBool = AtomicBool::new(false);
+
+/// Repeating tasks of the overworld and of the global owner, and what its handlers defer.
+struct Worker;
+
+/// Runs a task without a delay on `owner` that notes `name`.
+fn defer(owner: soulshale_plugin::Owner, name: &'static str) -> soulshale_plugin::Result<()> {
+    soulshale_plugin::scheduler::run_on(owner, 0, move |_| {
+        ran(name);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+impl Plugin for Worker {
+    fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::PlayerItemHeld>().handle(|_, ctx, e| {
+            let world = ctx.entity(e.player()).location()?.world;
+            let owner = soulshale_plugin::Owner::World(world);
+            soulshale_plugin::scheduler::run_on(owner, 0, move |_| {
+                ran("deferred");
+                defer(owner, "by the deferred")
+            })?;
+            Ok(())
+        })?;
+        // A spawn in this event waits for the whole world.
+        load.on::<event::PlayerAttackEntity>().handle(|_, ctx, e| {
+            let at = ctx.entity(e.player()).location()?;
+            let pig = soulshale_plugin::Key::of("minecraft:pig")?;
+            let born = ctx.world(at.world).spawn(pig, at.pos, 0.0, 0.0, "")?;
+            defer(soulshale_plugin::Owner::of_entity(born), "of the born")
+        })?;
+        Ok(Self)
+    }
+
+    fn enable(&mut self, _: &Ctx<'_>) -> soulshale_plugin::Result<()> {
+        let world = soulshale_plugin::World::find("minecraft:overworld")?;
+        let owner = soulshale_plugin::Owner::World(world.0);
+        soulshale_plugin::scheduler::every(owner, 1, 1, move |_| {
+            ran("repeating");
+            if OLDER.swap(false, Ordering::Relaxed) {
+                defer(owner, "older")?;
+            }
+            Ok(())
+        })?;
+        soulshale_plugin::scheduler::every(soulshale_plugin::Owner::Global, 1, 1, |_| {
+            ran("global");
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
+
+extern "C" fn worker() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Worker>>()
+}
+
+/// What the plugin's tasks do in four ticks with the joint input phase: without a packet, with
+/// one whose handler defers a change, without one again, and with an attack.
+fn worker_ticks(name: &str, parallel: bool) -> [Vec<(&'static str, bool)>; 4] {
+    use soulshale_protocol::packets::play::serverbound::SetCarriedItem;
+
+    let toml = format!("[performance.tick]\nparallel-dimensions = {parallel}\n");
+    let (dir, mut server) = start(name, &toml);
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"worker\"\nname = \"worker\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
+                    library = \"worker\"\n";
+    host.load_linked(manifest, worker)
+        .expect("the plugin loads");
+    let switched = host.enable_linked("worker", &mut lent::LentWorlds::new(&mut server));
+    assert_eq!(
+        switched,
+        soulshale_plugin_host::Switched::On { pack: false }
+    );
+    drop(std::panic::take_hook());
+    let inbound = server.join_unread("Worker", RECEIVER, None, 2);
+    let deadline = Instant::now() + WAIT;
+    while server.global.roster.players.count() == 0 && Instant::now() < deadline {
+        server.step_once();
+    }
+    // The packets of a player are handled from the tick after its join on.
+    accept(&mut server, WorldId(0), RECEIVER, &inbound);
+    send(&inbound, ServerboundPlay::PlayerLoaded(PlayerLoaded));
+    server.step_once();
+    *SERVER_THREAD.lock().unwrap() = Some(std::thread::current().id());
+    server.run_console_command(&format!(
+        "execute at Worker run summon pig ~ ~ ~1 {{NoAI:1b,NoGravity:1b,UUID:[I;0,0,0,{STRUCK}]}}"
+    ));
+    server.step_once();
+    let entity_id = on(&mut server, WorldId(0), |w| {
+        let store = &w.entities().store;
+        store
+            .get(store.by_uuid(STRUCK).unwrap())
+            .unwrap()
+            .network_id()
+            .0
+    });
+    OLDER.store(true, Ordering::Relaxed);
+    let packets = [
+        None,
+        Some(ServerboundPlay::SetCarriedItem(SetCarriedItem { slot: 3 })),
+        None,
+        Some(ServerboundPlay::Attack(Attack { entity_id })),
+    ];
+    let ticks = packets.map(|packet| {
+        RAN.lock().unwrap().clear();
+        match packet {
+            Some(packet) => send(&inbound, packet),
+            None => crate::world::wait_for_joint_input(&server.global),
+        }
+        assert!(joint(&server) > 0, "the tick has the phase");
+        server.step_once();
+        RAN.lock().unwrap().clone()
+    });
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+    ticks
+}
+
+/// The joint input phase leaves the plugins' due tasks to their world's thread, once per tick.
+/// Only what a handler of the input deferred runs in it, behind the tasks without a delay that
+/// waited before, and what that schedules in turn runs in the next tick. A task of a mob that a
+/// player's action spawned finds it.
+#[test]
+fn repeating_tasks_stay_on_their_worlds_thread() {
+    if !own_process::is_own(
+        module_path!(),
+        "repeating_tasks_stay_on_their_worlds_thread",
+    ) {
+        return;
+    }
+    let expected = [
+        vec![("global", true), ("repeating", false)],
+        vec![
+            ("older", true),
+            ("deferred", true),
+            ("global", true),
+            ("repeating", false),
+        ],
+        vec![
+            ("global", true),
+            ("repeating", false),
+            ("by the deferred", false),
+        ],
+        vec![
+            ("global", true),
+            ("of the born", false),
+            ("repeating", false),
+        ],
+    ];
+    assert_eq!(worker_ticks("joint-tasks", true), expected);
+}
+
+/// Worlds that tick one after another run the due tasks right after the input, before the global
+/// ones, as Paper's scheduler does.
+#[test]
+fn worlds_in_turn_run_their_tasks_right_after_the_input() {
+    if !own_process::is_own(
+        module_path!(),
+        "worlds_in_turn_run_their_tasks_right_after_the_input",
+    ) {
+        return;
+    }
+    let expected = [
+        vec!["repeating", "global"],
+        vec!["older", "deferred", "repeating", "global"],
+        vec!["by the deferred", "repeating", "global"],
+        vec!["repeating", "global"],
+    ];
+    let ran = worker_ticks("joint-tasks-in-turn", false);
+    assert_eq!(
+        ran.map(|t| t.into_iter().map(|(n, _)| n).collect::<Vec<_>>()),
+        expected
+    );
+}

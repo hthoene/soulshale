@@ -133,8 +133,7 @@ pub fn tick_body_rotation(t: &mut Tick<'_, '_>) {
     let mut rot = core.rot();
     let max = super::super::kinds::max_head_y_rot(t.mob_ref());
     // `notCarryingMobPassengers`.
-    let first = t.ents.passengers_of(t.id).first().copied();
-    let carries_mob = first.is_some_and(|p| t.ents.mob(p).is_some());
+    let carries_mob = crate::mob::first_mob_passenger(t.ents, t.id).is_some();
     let m = t.mob();
     if !moved && carries_mob {
         return;

@@ -289,7 +289,7 @@ pub fn class_of(mob: &MobData, goal: &Goal) -> Option<&'static GoalClass> {
             (_, MeleeKind::Zombie) => ZOMBIE_ATTACK,
             (_, MeleeKind::Spider) => SPIDER_ATTACK,
         },
-        Goal::Swell => SWELL,
+        Goal::Swell { .. } => SWELL,
         Goal::Leap { .. } => LEAP_AT_TARGET,
         Goal::FleeSun { .. } => FLEE_SUN,
         Goal::RestrictSun => RESTRICT_SUN,

@@ -132,6 +132,9 @@ pub struct SpawnContext<'a> {
     pub extra: Vec<ExtraMob>,
     /// An existing entity the new mob rides (a free chicken for a baby zombie).
     pub ride: Option<EntityId>,
+    /// The entities around and where the mob stands: set while the entities are taken out of
+    /// `level` or when the mob is not at the bottom centre of `pos`.
+    pub near: Option<(&'a crate::state::Entities, Vec3)>,
 }
 
 impl<'a> SpawnContext<'a> {
@@ -156,6 +159,7 @@ impl<'a> SpawnContext<'a> {
             env: Environment::default(),
             extra: Vec::new(),
             ride: None,
+            near: None,
         }
     }
 
@@ -164,6 +168,7 @@ impl<'a> SpawnContext<'a> {
     pub fn at(level: &'a Level, pos: BlockPos, reason: SpawnReason) -> SpawnContext<'a> {
         let instance = crate::level::difficulty::at(level, pos);
         SpawnContext {
+            seeds: level.seeds.clone(),
             difficulty: instance.base,
             special_multiplier: instance.special_multiplier(),
             effective_difficulty: instance.effective,
@@ -171,6 +176,28 @@ impl<'a> SpawnContext<'a> {
             level: Some(level),
             ..SpawnContext::simple(instance.base, reason)
         }
+    }
+
+    /// The entities around and where the mob stands.
+    pub fn surroundings(&self) -> Option<(&'a crate::state::Entities, Vec3)> {
+        self.near.or_else(|| {
+            let p = self.pos;
+            let at = Vec3::new(f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5);
+            self.level.map(|l| (&*l.entities, at))
+        })
+    }
+
+    /// The mobs that spawn with the finished mob, the existing one it rides among them.
+    pub fn take_extra(&mut self) -> Vec<ExtraMob> {
+        let mut extra = std::mem::take(&mut self.extra);
+        if let Some(vehicle) = self.ride.take() {
+            extra.push(ExtraMob {
+                mob: MobData::new(Kind::Chicken, 0),
+                offset: Vec3::ZERO,
+                relation: Relation::Existing(vehicle),
+            });
+        }
+        extra
     }
 
     /// The dimension the mob spawns in, where it is known.
@@ -429,9 +456,14 @@ pub trait FamilyHooks {
     fn init(_m: &mut MobData) {}
     /// `registerGoals`.
     fn register_goals(_m: &mut MobData) {}
-    /// What the constructor reads of its level: the mob joins a level at this game time and
-    /// time of the overworld day.
-    fn created(_m: &mut MobData, _game_time: i64, _day_time: i64) {}
+    /// What the constructor reads of its level: the mob joins a level at this game time, with
+    /// these activities of the schedules.
+    fn created(
+        _m: &mut MobData,
+        _game_time: i64,
+        _scheduled: crate::mob::brain::ScheduledActivities,
+    ) {
+    }
     /// `finalizeSpawn` (after `Mob.finalizeSpawn`'s follow range bonus and handedness).
     fn finalize_spawn(
         _data: Option<&soulshale_gamedata::GameData>,
@@ -780,9 +812,9 @@ pub fn register_goals(m: &mut MobData) {
     let kind = m.kind;
     by_family!(kind, (), register_goals(m));
 }
-pub fn created(m: &mut MobData, game_time: i64, day_time: i64) {
+pub fn created(m: &mut MobData, game_time: i64, scheduled: crate::mob::brain::ScheduledActivities) {
     let kind = m.kind;
-    by_family!(kind, (), created(m, game_time, day_time));
+    by_family!(kind, (), created(m, game_time, scheduled));
 }
 /// Whether the kind's `finalizeSpawn` makes its own draws before `super.finalizeSpawn`, so
 /// `Mob.finalizeSpawn` (follow range, left-handedness) comes last: the horses

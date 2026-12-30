@@ -104,7 +104,7 @@ pub(crate) fn empty_bucket_contents_by(
             )
         });
     }
-    if level.settings.water_evaporates && water {
+    if water && level.water_evaporates(pos) {
         let pitch = 2.6 + (level.random().next_float() - level.random().next_float()) * 0.8;
         level.play_block_sound(
             user,

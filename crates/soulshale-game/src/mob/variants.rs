@@ -54,7 +54,7 @@ pub fn pick(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
 
     use super::*;
@@ -64,7 +64,7 @@ mod tests {
     use serde_json::Value;
     use soulshale_base::random::LegacyRandom;
 
-    fn vanilla_pack() -> PathBuf {
+    pub(crate) fn vanilla_pack() -> PathBuf {
         let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
             || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
             PathBuf::from,

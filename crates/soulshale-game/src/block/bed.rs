@@ -60,7 +60,7 @@ fn in_tag(
 }
 
 /// `DismountHelper.nonClimbableShape`'s top: none for climbable blocks and open trapdoors.
-fn non_climbable_top(
+pub(crate) fn non_climbable_top(
     data: Option<&soulshale_gamedata::GameData>,
     state: BlockState,
 ) -> Option<f64> {

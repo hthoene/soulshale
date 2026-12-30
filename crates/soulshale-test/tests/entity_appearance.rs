@@ -575,42 +575,6 @@ const KNOWN: &[Known] = &[
         what: "ours null",
         reason: "the type's own health, which the client has already",
     },
-    Known {
-        types: &[
-            "drowned",
-            "frostbite",
-            "husk",
-            "zombie",
-            "zombie_villager",
-            "zombified_piglin",
-            "piglin",
-        ],
-        path: "attributes.minecraft:movement_speed",
-        when: "",
-        what: "minecraft:baby",
-        reason: "the client does not move mobs by their speed",
-    },
-    Known {
-        types: &["enderman"],
-        path: "attributes.minecraft:movement_speed",
-        when: "",
-        what: "minecraft:attacking",
-        reason: "the client does not move mobs by their speed",
-    },
-    Known {
-        types: &["ravager"],
-        path: "attributes.minecraft:movement_speed",
-        when: "later",
-        what: "Vanilla [0.39,",
-        reason: "the client does not move mobs by their speed",
-    },
-    Known {
-        types: &["strider"],
-        path: "attributes.minecraft:movement_speed",
-        when: "later",
-        what: "minecraft:suffocating",
-        reason: "the same speed, with the modifier already in the base",
-    },
 ];
 
 fn of_types(types: &[&str], kind: &str) -> bool {

@@ -16,6 +16,7 @@ use soulshale_worldgen::biome::{
     BiomeManager, BiomeRegistry, ParameterList, Preset, SearchCache, TargetPoint, obfuscate_seed,
     quantize_coord, target, unquantize_coord,
 };
+use soulshale_worldgen::carver::CarverRef;
 
 fn int(v: &Value) -> i64 {
     v.as_i64().expect("integer")
@@ -210,17 +211,20 @@ fn registry() {
     assert!(plains.has_precipitation);
     assert!(!plains.frozen_temperature_modifier);
     assert_eq!(
-        plains.carvers,
+        plains.carvers.iter().map(CarverRef::id).collect::<Vec<_>>(),
         [
-            "minecraft:cave",
-            "minecraft:cave_extra_underground",
-            "minecraft:canyon"
+            Some("minecraft:cave"),
+            Some("minecraft:cave_extra_underground"),
+            Some("minecraft:canyon")
         ]
     );
     let frozen = registry.get(registry.id_of("minecraft:frozen_ocean").unwrap());
     assert!(frozen.frozen_temperature_modifier);
     let nether = registry.get(registry.id_of("minecraft:nether_wastes").unwrap());
-    assert_eq!(nether.carvers, ["minecraft:nether_cave"]);
+    assert_eq!(
+        nether.carvers,
+        [CarverRef::Id("minecraft:nether_cave".to_owned())]
+    );
     for (i, b) in registry.all().iter().enumerate() {
         assert_eq!(usize::from(b.id), i);
     }

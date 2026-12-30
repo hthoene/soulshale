@@ -88,6 +88,8 @@ pub struct LevelSettings {
     pub fast_lava: bool,
     /// The dimension's `gameplay/piglins_zombify` attribute (not in the Nether).
     pub piglins_zombify: bool,
+    /// `DimensionType.monsterSpawnLightTest`.
+    pub monster_light_test: soulshale_worldgen::carver::providers::IntProvider,
     /// The dimension's `gameplay/increased_fire_burnout` attribute (biomes may set it).
     pub increased_fire_burnout: bool,
     /// `tntExplodes` game rule (`TNT_EXPLODES`).

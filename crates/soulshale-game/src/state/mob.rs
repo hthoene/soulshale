@@ -41,6 +41,7 @@ pub struct Attrs {
 /// without a family) or [`MobData::boss`], never here: a new kind adds its fields there, and
 /// the test `mob_data_size` keeps this record from growing unnoticed.
 #[derive(Clone, Debug, soulshale_macros::CutTracked)]
+#[cut(presence)]
 pub struct MobData {
     pub kind: Kind,
     /// The yaw `LivingEntity`'s constructor drew; a mob only placed with `snapTo` keeps it as
@@ -63,6 +64,9 @@ pub struct MobData {
     pub removed: bool,
     /// What removed it while it lives (`remove_cause`), as plugins see it.
     pub removed_for: u8,
+    /// Whether the record last written holds the mob: a dying one is not saved, so its death
+    /// changes the record ([`MobData::cut_presence_changed`]).
+    pub(crate) recorded: bool,
     /// Removed by `kill` without dying (an armor stand): Bukkit's removal cause `DEATH`.
     pub killed: bool,
     pub no_action_time: i32,
@@ -186,9 +190,6 @@ pub struct MobData {
     pub can_pick_up_loot: bool,
     /// `isLeftHanded`.
     pub left_handed: bool,
-    /// The amount of the `random_spawn_bonus` follow range modifier `Mob.finalizeSpawn` added
-    /// (folded into `attrs.follow_range`; 0 without one), for the saved `attributes`.
-    pub spawn_bonus: f64,
     /// `PathfinderMob.restrictTo`: the home position and radius (`-1` = none).
     pub restrict_center: BlockPos,
     pub restrict_radius: i32,

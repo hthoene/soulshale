@@ -5,6 +5,7 @@
 //! zombification outside the Nether.
 
 use crate::actions::{CrossbowActions, Game, RidingActions, SpearActions};
+use crate::mob::state_modifiers::PIGLIN_BABY;
 use soulshale_data::names;
 
 use soulshale_base::random::RandomSource;
@@ -138,12 +139,6 @@ pub fn init(m: &mut MobData) {
     }
 }
 
-/// The base movement speed with the baby modifier (`SPEED_MODIFIER_BABY`, +20 % of base).
-pub(crate) fn apply_baby_speed(m: &mut MobData) {
-    let base = crate::mob::Attrs::of(m.kind.type_id()).movement_speed;
-    m.attrs.movement_speed = if m.baby { base * 1.2 } else { base };
-}
-
 /// `finalizeSpawn`.
 pub fn finalize_spawn(
     data: Option<&soulshale_gamedata::GameData>,
@@ -207,7 +202,7 @@ pub fn finalize_spawn(
         }
     }
     equipment::populate_default_enchantments(data, m, ctx.special_multiplier, random);
-    apply_baby_speed(m);
+    PIGLIN_BABY.set(m, m.baby);
 }
 
 // --- Targets and predicates -------------------------------------------------------------------
@@ -1322,6 +1317,6 @@ pub fn load(m: &mut MobData, tag: &Compound) {
                 }
             }
         }
-        apply_baby_speed(m);
+        PIGLIN_BABY.set(m, m.baby);
     }
 }

@@ -635,21 +635,21 @@ impl Level {
                 continue;
             }
             self.record_members(id, &mut written);
-            if self.player_passengers(id) == 1 {
+            // A dying vehicle goes with nobody.
+            if !self.dying(id) && self.player_passengers(id) == 1 {
                 continue;
             }
-            let Some(nbt) = self.save_with_passengers(id) else {
-                continue;
-            };
-            let mut bytes = Vec::new();
-            match soulshale_nbt::write::write_stored_compound(&nbt, &mut bytes) {
-                Ok(()) => list.push(bytes.into()),
-                Err(e) => log::error!(
-                    "Cannot save the entity {:?} {:?} at {:?}: {e}",
-                    nbt.get("id"),
-                    nbt.get("UUID"),
-                    nbt.get("Pos")
-                ),
+            for nbt in self.saved_or_riders(id) {
+                let mut bytes = Vec::new();
+                match soulshale_nbt::write::write_stored_compound(&nbt, &mut bytes) {
+                    Ok(()) => list.push(bytes.into()),
+                    Err(e) => log::error!(
+                        "Cannot save the entity {:?} {:?} at {:?}: {e}",
+                        nbt.get("id"),
+                        nbt.get("UUID"),
+                        nbt.get("Pos")
+                    ),
+                }
             }
         }
         (list, written)
@@ -827,7 +827,7 @@ impl Level {
             .entities
             .passengers_of(id)
             .iter()
-            .filter_map(|&p| self.save_with_passengers(p))
+            .flat_map(|&p| self.saved_or_riders(p))
             .map(Tag::Compound)
             .collect();
         if passengers.is_empty() {
@@ -836,6 +836,21 @@ impl Level {
             nbt.insert("Passengers", Tag::List(List(passengers)));
         }
         Some(nbt)
+    }
+
+    /// Whether `id` is a mob that is dying or removed: it is not saved any more.
+    pub(super) fn dying(&self, id: EntityId) -> bool {
+        self.entities.mob(id).is_some_and(|m| !m.is_alive())
+    }
+
+    /// The entity with its passengers, or in place of a dying mob those who still ride it: they
+    /// live on without it.
+    fn saved_or_riders(&self, id: EntityId) -> Vec<Compound> {
+        if !self.dying(id) {
+            return self.save_with_passengers(id).into_iter().collect();
+        }
+        let riders = self.entities.passengers_of(id).iter();
+        riders.flat_map(|&p| self.saved_or_riders(p)).collect()
     }
 
     /// `Entity.save`: the stored data of a live entity of a modelled kind, `None` for players

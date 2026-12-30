@@ -86,6 +86,7 @@ const GAME_LAYERS: &[(&str, &[&str])] = &[
     (
         "foundation",
         &[
+            "activity",
             "block_types",
             "blocking",
             "boss_bar",

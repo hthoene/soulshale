@@ -33,6 +33,7 @@ use crate::compute::{Compute, ComputePool, Scheduler};
 use crate::global::Global;
 use crate::net::{NetState, VanillaPack};
 use crate::player_list::{PlayerList, Uuid};
+use crate::profiler::{ServerLaps, ServerPart};
 use crate::slot::{Origin, Slot, SlotError};
 use crate::tick_rate::{NANOS_PER_SECOND, TickRateManager};
 use crate::watchdog::{Heartbeat, ServerPhase, WatchState, Watchdog};
@@ -601,9 +602,16 @@ impl Server {
         }
         // `/soulshale profile`: the laps are taken only while a profile runs.
         let profiling = self.global.diagnostics.stats.profiler.is_active();
+        let mut laps = profiling.then(|| ServerLaps::new(started));
+        let lap = |laps: &mut Option<ServerLaps>, part| {
+            if let Some(laps) = laps {
+                laps.lap(part, clock.now());
+            }
+        };
         self.heartbeat.phase(ServerPhase::Commands);
         self.global_pre_phase();
-        let outboxes = self.input_and_plugin_tasks(true);
+        lap(&mut laps, ServerPart::Waiting);
+        let outboxes = self.input_and_plugin_tasks(true, laps.as_mut());
         if self.plugin_reload.is_some() {
             return self.leave_held_tick(started);
         }
@@ -614,14 +622,14 @@ impl Server {
         // gate); the login carries the time.
         self.joins_this_tick = 0;
         self.accept_joins();
-        let before_worlds = profiling.then(|| clock.now());
+        lap(&mut laps, ServerPart::Joins);
         self.heartbeat.phase(ServerPhase::Worlds);
         self.tick_worlds(outboxes);
         self.global
             .diagnostics
             .session
             .end_server_tick(&self.global);
-        let after_worlds = profiling.then(|| clock.now());
+        lap(&mut laps, ServerPart::Worlds);
         self.heartbeat.phase(ServerPhase::Post);
         self.global_post_phase();
 
@@ -634,14 +642,9 @@ impl Server {
             let tick = self.tick_count;
             self.fire_global(|p| p.tick_event(true, tick, elapsed_nanos, remaining));
         }
-        if let (Some(before), Some(after)) = (before_worlds, after_worlds) {
-            let nanos = Duration::from_nanos;
-            self.profile_tick(crate::profiler::ServerLaps {
-                before: nanos(before.saturating_sub(started)),
-                worlds: nanos(after.saturating_sub(before)),
-                after: nanos(started.saturating_add(elapsed_nanos).saturating_sub(after)),
-                total: nanos(elapsed_nanos),
-            });
+        if let Some(mut laps) = laps {
+            laps.lap(ServerPart::After, started.saturating_add(elapsed_nanos));
+            self.profile_tick(laps);
         }
         self.global
             .ticking
@@ -685,6 +688,7 @@ impl Server {
     /// G1: global tasks, with `&mut` to everything (no world is ticking). Console commands
     /// wait for G2 ([`Self::run_console_lines`]).
     fn global_pre_phase(&mut self) {
+        self.global.plugin.plugins.tick_begins();
         // Plugin tasks between ticks that found no wait (an overloaded server) run first.
         self.run_plugin_tasks_between_ticks();
         lent::LentWorlds::new(self).menus();

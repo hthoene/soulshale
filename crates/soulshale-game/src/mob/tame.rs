@@ -316,7 +316,10 @@ pub fn owner_hurt_by_can_use(
     }
     // `canAttack(target, TargetingConditions.DEFAULT)` (never the owner).
     let owner = owner_of(t.ents, t.mob_ref());
-    if !crate::mob::goals::can_attack(t, target) || owner == Some(target) {
+    if !crate::mob::goals::can_attack(t, target)
+        || owner == Some(target)
+        || crate::mob::attack::allied_to(t, target)
+    {
         return false;
     }
     // `Wolf.wantsToAttack`: no creepers, ghasts, armour stands, tamed horses or tamed pets
@@ -367,11 +370,7 @@ pub fn owner_hurt_stamp(t: &Tick<'_, '_>, by_owner: bool) -> i32 {
 /// and mob-ridden zombie mounts no; sulfur cubes only with a body item.
 fn can_be_leashed(ents: &Entities, id: EntityId, m: &MobData) -> bool {
     use crate::mob::brain::memory::MemoryType;
-    let mob_controlled = || {
-        ents.passengers_of(id)
-            .first()
-            .is_some_and(|&p| ents.mob(p).is_some())
-    };
+    let mob_controlled = || crate::mob::first_mob_passenger(ents, id).is_some();
     let aggravated = || {
         m.brain
             .as_ref()
