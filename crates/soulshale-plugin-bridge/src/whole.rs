@@ -10,7 +10,7 @@ use soulshale_command_exec::source::CommandSource;
 use soulshale_command_exec::{CommandFrame, Env, LevelPorts, OtherLevels, Parts, select};
 #[cfg(doc)]
 use soulshale_game::hooks::LentPlay;
-use soulshale_game::hooks::{DamageWorld, HookWorld, Stand};
+use soulshale_game::hooks::{DamageWorld, HookWorld, LentWrites, Stand};
 use soulshale_game::level::Level;
 use soulshale_game::player::Connection;
 use soulshale_handover::{ThreadToken, thread_token};
@@ -248,6 +248,16 @@ impl LevelView<'_> {
             self.play_mut()
                 .is_some_and(|play| play.stand_in(&mut stands, &mut run))
         } else if let Some(DamageWorld::Level(level)) = &mut self.damage {
+            level.stand_in(&mut stands, &mut run)
+        } else if let Some(DamageWorld::Play(play)) = &mut self.damage {
+            // Its sites ask afterwards whether the player still lives.
+            play.stand_in(&mut stands, &mut run)
+        } else if let (
+            Some(level),
+            LentWrites::WorldAndPlayer | LentWrites::Slots { player: true, .. },
+        ) = (self.level_mut.as_deref_mut(), self.writes)
+        {
+            // The site has released the acting player, whose slots the handlers change.
             level.stand_in(&mut stands, &mut run)
         } else {
             false

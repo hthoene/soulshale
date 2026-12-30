@@ -439,6 +439,8 @@ mod cases;
 use cases::CASES;
 #[path = "attacks_after_writes.rs"]
 mod after_writes;
+#[path = "deaths_in_menus.rs"]
+mod in_menus;
 #[path = "deaths_on_the_way.rs"]
 mod on_the_way;
 

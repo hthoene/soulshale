@@ -200,6 +200,10 @@ fn insert_book(level: &mut Level, pos: BlockPos, player: EntityId, stack: &mut I
             Some((_, book)) => placed = book.filter(|b| !b.is_empty()),
             None => return,
         }
+        // The book of a player that died there dropped with its inventory.
+        if !crate::gameplay_actions::still_uses(&level.entities, player) {
+            return;
+        }
     }
     if !matches!(level.block_entity(pos), Some(BlockEntity::Lectern(_))) {
         return;

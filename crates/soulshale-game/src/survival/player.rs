@@ -91,7 +91,7 @@ mod enchanted;
 pub use enchanted::HitFacts;
 use enchanted::{immune_to_damage, protection, protection_preview};
 mod hurt;
-mod kept;
+pub(crate) mod kept;
 mod totem;
 pub mod velocity;
 use hurt::{HurtStage, HurtTail, is_invulnerable_to};

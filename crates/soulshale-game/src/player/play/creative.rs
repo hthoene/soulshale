@@ -26,16 +26,13 @@ impl Digging {
         let stack = if fires {
             let uuid = ctx.actor.uuid;
             let event_slot = if drop { -1 } else { i32::from(slot) };
-            match crate::inventory_events::creative_slot(
-                ctx.hooks,
-                crate::hooks::DamageWorld::Play(&mut ctx.loan()),
-                uuid,
-                event_slot,
-                stack,
-            ) {
-                Some(stack) => stack,
-                None => return false,
+            let mut event = crate::inventory_events::creative_event(uuid, event_slot, &stack);
+            ctx.lend_event(&mut event);
+            // A plugin that killed the player ends it as one that cancels it.
+            if event.cancelled || ctx.actor.dead {
+                return false;
             }
+            event.new_item().unwrap_or(stack)
         } else {
             stack
         };

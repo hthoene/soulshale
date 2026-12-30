@@ -494,29 +494,14 @@ pub fn enchant_prepare(
     true
 }
 
-/// `InventoryCreativeEvent`: creative `player` sets `slot` (-1 drops) to `stack`. The stack to
-/// set, `None` when cancelled (the client is corrected).
-pub fn creative_slot(
-    hooks: &dyn GameHooks,
-    world: DamageWorld<'_>,
-    player: u128,
-    slot: i32,
-    stack: ItemStack,
-) -> Option<ItemStack> {
-    if !hooks.wants(EventKind::InventoryCreative) {
-        return Some(stack);
-    }
-    let mut ev = Event {
+/// `InventoryCreativeEvent`: creative `player` sets `slot` (-1 drops) to `stack`.
+pub(crate) fn creative_event(player: u128, slot: i32, stack: &ItemStack) -> Event {
+    Event {
         entity: player,
         value: i64::from(slot),
-        item: event_item(&stack),
+        item: event_item(stack),
         ..Event::new(EventKind::InventoryCreative)
-    };
-    world.fire(hooks, &mut ev, None);
-    if ev.cancelled {
-        return None;
     }
-    Some(ev.new_item().unwrap_or(stack))
 }
 
 /// `TradeSelectEvent`: `player` selects trade `index` of `merchant` (0 for a plugin's

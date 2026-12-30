@@ -307,6 +307,17 @@ pub(crate) fn unpack_waiting(level: &mut Level) {
 /// loot table (once; the table is cleared first). `looter` is the opening or breaking player
 /// (`this_entity`); `None` for every other access.
 pub fn unpack(level: &mut Level, pos: BlockPos, looter: Option<Looter>) {
+    unpack_with(level, pos, looter, looter.is_some());
+}
+
+/// [`unpack`]; `released`: the acting player, if there is one, is not in the middle of using an
+/// item, so the event's handlers change its inventory and may kill it.
+pub(crate) fn unpack_with(
+    level: &mut Level,
+    pos: BlockPos,
+    looter: Option<Looter>,
+    released: bool,
+) {
     // Read first: a mutable access counts as a change of the block entity (sleeping hoppers).
     if !has_loot(level, pos) {
         return;
@@ -331,6 +342,7 @@ pub fn unpack(level: &mut Level, pos: BlockPos, looter: Option<Looter>) {
         origin: super::furnace::center(pos),
         luck,
         player,
+        released,
     };
     let asker = Some(Asker::Block(pos));
     let Some((before, items)) = roll.fill(level, ContainerRef::Block(pos), asker, items) else {
@@ -384,6 +396,7 @@ pub fn unpack_entity(level: &mut Level, id: EntityId, looter: Option<Looter>) {
         origin,
         luck,
         player,
+        released: looter.is_some(),
     };
     let Some((_, items)) = roll.fill(level, ContainerRef::Entity(id), None, items) else {
         return;
@@ -402,6 +415,8 @@ struct Roll<'a> {
     origin: Vec3,
     luck: f32,
     player: Option<EntityId>,
+    /// [`unpack_with`].
+    released: bool,
 }
 
 impl Roll<'_> {
@@ -441,7 +456,14 @@ impl Roll<'_> {
             |data, ctx, rng| data.loot.roll(game, table, ctx, rng, &mut loot),
         );
         loot.retain(|stack| !stack.is_empty());
-        let loot = loot_event(level, container, origin, player, table, loot)?;
+        let loot = loot_event(
+            level,
+            (container, self.released),
+            origin,
+            player,
+            table,
+            loot,
+        )?;
         let mut items = match container {
             ContainerRef::Entity(id) => level.entities.container_items(id)?.to_vec(),
             ContainerRef::Block(pos) => level.block_entity_mut(pos).and_then(loot_slots)?.to_vec(),
@@ -465,10 +487,10 @@ impl Roll<'_> {
 
 /// `LOOT_GENERATE` (Bukkit's `LootGenerateEvent`) for what the table of `container` at `origin`
 /// gave: the loot that goes into it, `None` when cancelled. Its handlers change the slots of
-/// the container and the inventory of the player that opens it at once.
+/// the container and, where it is `released`, the inventory of the acting player at once.
 fn loot_event(
     level: &mut Level,
-    container: ContainerRef,
+    (container, released): (ContainerRef, bool),
     origin: Vec3,
     player: Option<EntityId>,
     table: &str,
@@ -490,7 +512,7 @@ fn loot_event(
         item: crate::hooks::event_items(&loot),
         ..crate::hooks::Event::new(kind)
     };
-    let mut lent = crate::hooks::LentLevel::slots(level, container, player.is_some());
+    let mut lent = crate::hooks::LentLevel::slots(level, container, released);
     hooks.event_level(&mut lent, &mut ev);
     if ev.cancelled {
         return None;

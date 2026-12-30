@@ -19,12 +19,12 @@ pub(crate) fn close_menu_of_leaving(level: &mut Level, id: EntityId, gone: bool)
     }
 }
 
-/// Closes the open menu of a player that just died where a plugin listens to that: Paper's
-/// `ServerPlayer.die` does, before the death counts. Vanilla closes it when the player respawns.
+/// Closes the open menu of a player that just died, with plugins: Paper's `ServerPlayer.die` does,
+/// before the death counts. Vanilla closes it when the player respawns. A menu whose click is under
+/// way, with a stack of it in hand, closes in the player's tick after that.
 pub(crate) fn close_menu_of_dead(level: &mut Level, id: EntityId) {
-    if level
-        .hooks_for(soulshale_game::hooks::EventKind::InventoryClose)
-        .is_some()
+    if level.hooks().is_some()
+        && !level.entities.menu_in_use(id)
         && soulshale_game::menu::open_container(&level.entities, id).is_some()
     {
         let drops = soulshale_game::menu::close_dead(level, id);

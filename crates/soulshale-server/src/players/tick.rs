@@ -1212,11 +1212,8 @@ fn tick_inventory(
         use soulshale_game::menu;
         let in_range = |pos| actor.within_block_range(pos, 4.0);
         let in_entity_range = |b: &soulshale_base::Aabb| actor.within_entity_range(b, 4.0);
-        // Bukkit's plugins hear of a dead player's menu now, Vanilla closes it when it respawns.
-        let dead = player.survival.is_dead_or_dying()
-            && level
-                .hooks_for(soulshale_game::hooks::EventKind::InventoryClose)
-                .is_some();
+        // With plugins a dead player's menu closes now, Vanilla closes it when it respawns.
+        let dead = player.survival.is_dead_or_dying() && level.hooks().is_some();
         if dead
             || !menu::still_valid(
                 &player.inventory,
@@ -1248,6 +1245,11 @@ fn tick_inventory(
                 );
             });
         }
+    }
+    if player.survival.died_in_action {
+        let rules = &level.values.rules;
+        let keep = rules.bool(soulshale_game::survival::Rule::KEEP_INVENTORY);
+        drops.extend(player.take_late_items(keep, level.game_data()));
     }
     drops
 }

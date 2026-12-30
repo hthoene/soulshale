@@ -777,7 +777,11 @@ pub fn still_uses(
     entities: &crate::state::Entities,
     player: soulshale_world::entity::EntityId,
 ) -> bool {
-    (entities.player(player)).is_none_or(|p| p.survival.health > 0.0)
+    let acting = || (entities.acting.as_deref()).and_then(|a| a.find(|a| a.entity == player));
+    match entities.player(player) {
+        Some(p) => p.survival.health > 0.0,
+        None => acting().is_none_or(|a| a.survival.health > 0.0),
+    }
 }
 
 /// [`player_shear`] of a mob interaction.

@@ -119,8 +119,9 @@ version shows its section.
   who changed their name are announced with their old name, too. Do you use a tool that reads the log? The
   line `logged in with entity id` now comes after the join message and names the world, as on Paper.
 - **Items are safer when a plugin hurts or kills a player.** In rare cases items could be doubled or lost
-  that way. Now the player is hurt or dies at once in many more cases, as on Paper. We know of no plugin
-  that was affected.
+  that way. Now the player is hurt or dies at once in many more cases, as on Paper, also while they click in
+  a menu, drop an item or open a chest with loot. The open menu closes with the death then. We know of no
+  plugin that was affected.
 - **Items are safer when a plugin changes inventories from its own threads or asynchronous tasks.** What such
   a plugin reads from an inventory now stays true until it writes the change back, as long as it does so
   right away. This holds for Java, native and WebAssembly plugins.
