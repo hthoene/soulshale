@@ -98,6 +98,8 @@ version shows its section.
 - **Bots of plugins join with a much shorter pause.** The chunks around a bot load together instead of one
   after another, and loot tables and advancements for Java plugins load in the background. In our test
   the longest pause at the first bot in new terrain fell from about 0.75 to 0.25 seconds.
+- **Chat plugins no longer hold up the game.** When a chat plugin waits, for example for a database or a
+  web request, only the messages of that player wait. Before, every world stood still meanwhile.
 
 ### Fixes
 
@@ -115,6 +117,10 @@ version shows its section.
 - **Plugins that hurt or kill a player who moves, teleports, uses a portal, joins or leaves do so at once,**
   as on Paper. The same goes for the events of blocks, such as redstone, growing plants and signs. It
   also goes for the events of mobs, vehicles, projectiles and commands, and for most things a player does.
+  as on Paper. The same goes for the events of blocks, such as redstone, growing plants and signs.
+- **`/soulshale update` and `auto-update` also work for the `-gnu` file and the x86-64-v3 build on Linux,**
+  and keep that kind of program. Does your server run only the `-gnu` file of 0.1.0-beta.43 or older? Then
+  please update it by hand one last time.
 
 ### Worlds and chunks for plugins
 
@@ -173,6 +179,9 @@ version shows its section.
   on Paper, only that text is saved empty.
 - **`PlayerItemBreakEvent` also comes when a plugin has already put another item in the place of the broken
   one,** as on Paper.
+- **Values that a plugin removes from an offline player stay removed,** such as the respawn point or a custom
+  name. OpenInv can also open players whose world no longer exists.
+- **TAB keeps its order for the first players on an empty server.** In rare cases other teams replaced it.
 
 ### WebAssembly plugins
 
@@ -180,8 +189,6 @@ version shows its section.
   let texts follow a player, switch the behaviour of a mob on again and run something after the last save.
 - **Answers of plugins in Go, .NET and Java are readable in the console.** Before, translated or coloured
   answers appeared there as raw data.
-- **Chat plugins no longer hold up the game.** When a chat plugin waits, for example for a database or a
-  web request, only the messages of that player wait. Before, every world stood still meanwhile.
 
 ## 0.1.0-beta.43
 
