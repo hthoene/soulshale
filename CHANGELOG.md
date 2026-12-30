@@ -5,7 +5,7 @@ version shows its section.
 
 ## 0.1.0-beta.43
 
-- Bundles the Open Bukkit Layer 0.1.58 and the WebAssembly plugin layer 0.1.7.
+- Bundles the Open Bukkit Layer 0.1.59 and the WebAssembly plugin layer 0.1.7.
 
 This is a small update. It is 0.1.0-beta.42 with a fix for Java plugins and nothing else.
 
