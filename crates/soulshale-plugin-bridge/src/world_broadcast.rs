@@ -96,6 +96,17 @@ pub(super) fn particles(
     Ok(())
 }
 
+/// The range of a sound in blocks: the plugin's, else Vanilla's.
+fn sound_range(spec: &SoundSpec, to: &Broadcast) -> f64 {
+    if to.range > 0.0 {
+        to.range
+    } else if spec.volume > 1.0 {
+        SOUND_RANGE * f64::from(spec.volume)
+    } else {
+        SOUND_RANGE
+    }
+}
+
 pub(super) fn play_sound(
     global: &dyn PluginFrame,
     world: WorldId,
@@ -104,13 +115,19 @@ pub(super) fn play_sound(
 ) -> Result<()> {
     checked(to)?;
     let packet = super::players::sound_packet(spec)?;
-    let range = if to.range > 0.0 {
-        to.range
-    } else if spec.volume > 1.0 {
-        SOUND_RANGE * f64::from(spec.volume)
-    } else {
-        SOUND_RANGE
-    };
-    send(global, world, spec.pos, range, to, &packet);
+    send(global, world, spec.pos, sound_range(spec, to), to, &packet);
+    Ok(())
+}
+
+pub(super) fn play_entity_sound(
+    global: &dyn PluginFrame,
+    world: WorldId,
+    entity: i32,
+    spec: &SoundSpec,
+    to: &Broadcast,
+) -> Result<()> {
+    checked(to)?;
+    let packet = super::players::entity_sound_packet(entity, spec)?;
+    send(global, world, spec.pos, sound_range(spec, to), to, &packet);
     Ok(())
 }

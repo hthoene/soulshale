@@ -173,7 +173,9 @@
 # it with its two reads, as for a profile lookup.
 # 471: + the C callback of a generator's exact spawn (`slots.rs`) with its access to the generator and
 # the result, as for `spawn`.
-"crates/soulshale-plugin" = 471
+# 473: + the calls of `players.play_entity_sound` and `worlds.play_entity_sound` (`effects.rs`), whose
+# record borrows the sound's name, as for `play_sound`.
+"crates/soulshale-plugin" = 473
 # 27: the plugin bridge's calls into the host's C views and buffers, moved from soulshale-server.
 # 29: + the test level that answers a plugin's chunk calls (`chunk_batch/sdk_tests.rs`): the
 # host's `read_batch` and `write_batch`, as `chunks.rs` calls them for a world.

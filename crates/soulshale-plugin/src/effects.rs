@@ -5,7 +5,8 @@ use soulshale_abi::players::{ParticleSpec, SoundSpec, sound_source};
 use soulshale_abi::worlds::Broadcast;
 use soulshale_abi::{self as abi, Uuid, Vec3};
 
-use crate::error::Result;
+use crate::entity::EntityMut;
+use crate::error::{Error, ErrorCode, Result};
 use crate::player::Player;
 use crate::raw;
 use crate::world::World;
@@ -73,15 +74,15 @@ impl<'a> Sound<'a> {
         self
     }
 
-    /// For [`World::play_sound`]: the players within this many blocks hear it, instead of
-    /// Vanilla's range (16 blocks, times the volume when above 1).
+    /// For the sounds of a [`World`] or an entity: the players within this many blocks hear it,
+    /// instead of Vanilla's range (16 blocks, times the volume when above 1).
     #[must_use]
     pub const fn range(mut self, blocks: f64) -> Sound<'a> {
         self.range = blocks;
         self
     }
 
-    /// For [`World::play_sound`]: a player who does not hear it.
+    /// For the sounds of a [`World`] or an entity: a player who does not hear it.
     #[must_use]
     pub const fn except(mut self, player: Uuid) -> Sound<'a> {
         self.except = player;
@@ -197,6 +198,17 @@ impl<'a> Particles<'a> {
     }
 }
 
+/// The unused position of a sound that follows an entity.
+const NOWHERE: Vec3 = Vec3 {
+    x: 0.0,
+    y: 0.0,
+    z: 0.0,
+};
+
+fn network_id(id: i64) -> Result<i32> {
+    i32::try_from(id).map_err(|_| Error::new(ErrorCode::InvalidArgument, "no network id"))
+}
+
 fn broadcast(range: f64, except: Uuid) -> Broadcast {
     Broadcast {
         size: abi::size_of::<Broadcast>(),
@@ -210,6 +222,26 @@ impl Player {
     pub fn play_sound(&self, sound: &Sound<'_>, pos: Vec3) -> Result<()> {
         // SAFETY: every pointer in the record is borrowed for the call.
         unsafe { raw::players::play_sound(self.uuid(), &sound.raw(pos)) }
+    }
+
+    /// Plays a sound that moves along with an entity, for this player only (Bukkit's
+    /// `Player.playSound(Entity, ...)`), from any thread. `entity` is a network id: of an entity
+    /// or of the player itself ([`EntityMut::network_id`]), or of one that only clients know
+    /// ([`FakeEntity`](crate::FakeEntity)). A client that does not know the entity (too far away,
+    /// hidden, another world, gone) plays nothing, and the call still succeeds.
+    /// [`Player::stop_sound`] stops it. Since `soulshale.players` 1.40.
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::{Sound, prelude::*};
+    /// # fn f(ctx: &Ctx, player: Player) -> Result<()> {
+    /// let own = ctx.entity(player.uuid()).network_id()?;
+    /// player.play_entity_sound(&Sound::new("myplugin:voice.greeting"), own)
+    /// # }
+    /// ```
+    pub fn play_entity_sound(&self, sound: &Sound<'_>, entity: impl Into<i64>) -> Result<()> {
+        let entity = network_id(entity.into())?;
+        // SAFETY: every pointer in the record is borrowed for the call.
+        unsafe { raw::players::play_entity_sound(self.uuid(), entity, &sound.raw(NOWHERE)) }
     }
 
     /// Shows particles at a position to this player only.
@@ -229,11 +261,37 @@ impl World {
         unsafe { raw::worlds::play_sound(self.0, &sound.raw(pos), &to) }
     }
 
+    /// Plays a sound that moves along with the entity with the network id `entity`, for the
+    /// players of the world in range of `pos`, where the entity is now. The range is checked once,
+    /// when the sound starts. Whose client does not know the entity hears nothing, as with
+    /// [`Player::play_entity_sound`]. [`EntityMut::play_sound`] fills in id and place.
+    /// Since `soulshale.worlds` 1.39.
+    pub fn play_entity_sound(
+        &self,
+        sound: &Sound<'_>,
+        entity: impl Into<i64>,
+        pos: Vec3,
+    ) -> Result<()> {
+        let entity = network_id(entity.into())?;
+        let to = broadcast(sound.range, sound.except);
+        // SAFETY: every pointer in the record is borrowed for the call.
+        unsafe { raw::worlds::play_entity_sound(self.0, entity, &sound.raw(pos), &to) }
+    }
+
     /// Shows particles at a position to the players of the world in range, in one call
     /// (Bukkit's `World.spawnParticle`), placed as for [`World::play_sound`].
     pub fn show_particles(&self, particles: &Particles<'_>, pos: Vec3) -> Result<()> {
         let to = broadcast(particles.range, particles.except);
         // SAFETY: every pointer in the record is borrowed for the call.
         unsafe { raw::worlds::particles(self.0, &particles.raw(pos), &to) }
+    }
+}
+
+impl EntityMut<'_> {
+    /// Plays a sound that moves along with this entity, for the players in range of it
+    /// ([`World::play_entity_sound`]).
+    pub fn play_sound(&self, sound: &Sound<'_>) -> Result<()> {
+        let at = self.location()?;
+        World(at.world).play_entity_sound(sound, self.network_id()?, at.pos)
     }
 }

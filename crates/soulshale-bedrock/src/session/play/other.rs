@@ -379,15 +379,30 @@ impl Session {
         self.send(id::SET_ACTOR_MOTION, &bp::set_actor_motion(runtime, v));
     }
 
-    /// `sound_entity`: a sound at an entity.
+    /// `sound_entity`: a sound at an entity, by its registry id or by name (a plugin's).
     fn java_entity_sound(&mut self, r: &mut JReader<'_>) {
-        let (Ok(sound), Ok(_source), Ok(entity), Ok(volume), Ok(pitch)) = (
-            pcb::SoundEvent::decode(r),
-            r.varint(),
-            r.varint(),
-            r.f32(),
-            r.f32(),
-        ) else {
+        let Ok(holder) = r.varint() else {
+            return;
+        };
+        let sound = if holder == 0 {
+            let (Ok(name), Ok(_range)) = (
+                soulshale_protocol::types::Identifier::decode(r),
+                Option::<f32>::decode(r),
+            ) else {
+                return;
+            };
+            crate::data::sound_name(name.as_str(), self.version)
+        } else {
+            u16::try_from(holder.saturating_sub(1))
+                .ok()
+                .and_then(|i| {
+                    soulshale_data::registry::Registry::by_name("minecraft:sound_event")?.name(i)
+                })
+                .and_then(|s| crate::data::sound_name(s, self.version))
+        };
+        let (Some(name), Ok(_source), Ok(entity), Ok(volume), Ok(pitch)) =
+            (sound, r.varint(), r.varint(), r.f32(), r.f32())
+        else {
             return;
         };
         let Some(pos) = self.world.as_ref().and_then(|w| {
@@ -397,15 +412,6 @@ impl Session {
                 w.entities.get(&entity).map(|e| e.pos)
             }
         }) else {
-            return;
-        };
-        let Some(name) = u16::try_from(sound.0)
-            .ok()
-            .and_then(|i| {
-                soulshale_data::registry::Registry::by_name("minecraft:sound_event")?.name(i)
-            })
-            .and_then(|s| crate::data::sound_name(s, self.version))
-        else {
             return;
         };
         self.send(

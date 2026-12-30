@@ -492,7 +492,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 39), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 40), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -949,6 +949,18 @@ interface! {
         /// made before, such as the save of a player that just left, and every join and read after
         /// the call has it. `data_on_disk` tells when the data is on disk.
         fn replace_record(plugin: PluginId, player: Uuid, record: u32, data: Bytes) [global];
+        /// Since 1.40. `play_sound` whose sound moves along with an entity for this player only
+        /// (`ClientboundSoundEntityPacket`, Bukkit's `Player.playSound(Entity, ...)`), from any
+        /// thread. `entity` is the entity's network id (property `NETWORK_ID` of
+        /// `soulshale.entities`), also the one of the player itself or of an entity that only
+        /// clients know. [`SoundSpec::pos`] is not used.
+        ///
+        /// The client looks the entity up once, when the sound starts, and plays nothing if it
+        /// does not know it: an entity out of tracking range, hidden from the player, in another
+        /// world or gone. The call succeeds then, too, as on Paper. A sound that plays ends when
+        /// its entity leaves the client. `stop_sound` stops it like any other.
+        /// [`status::NOT_FOUND`] for a player that is not online.
+        fn play_entity_sound(plugin: PluginId, player: Uuid, entity: i32, sound: In<SoundSpec>) [global];
     }
 }
 

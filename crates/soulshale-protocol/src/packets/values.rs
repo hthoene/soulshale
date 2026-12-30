@@ -318,6 +318,7 @@ by_id! {
         play::clientbound::Sound,
         play::clientbound::SoundDirect,
         play::clientbound::SoundEntity,
+        play::clientbound::SoundEntityDirect,
         play::clientbound::StartConfiguration,
         play::clientbound::StopSound,
         play::clientbound::StoreCookie,

@@ -1273,6 +1273,30 @@ World::find("world")?.play_sound(&ding, pos)?;
 player.show_particles(&Particles::new("minecraft:flame").count(20).speed(0.1), pos)?;
 ```
 
+A sound can also move along with a player or mob, such as a spoken line or music (Bukkit's
+`playSound(Entity, ...)`; since `soulshale.players` 1.40 and `soulshale.worlds` 1.39):
+
+```rust
+let line = Sound::new("myplugin:voice.greeting").source(sound_source::VOICE);
+// Everyone in range hears it from the mob, wherever it walks.
+ctx.entity(mob).play_sound(&line)?;
+// Only this player hears it, and it stays with the player.
+let own = ctx.entity(player.uuid()).network_id()?;
+player.play_entity_sound(&line, own)?;
+```
+
+`Player::play_entity_sound` and `World::play_entity_sound` take the entity's network id and work from
+any thread, also for a `FakeEntity` that only clients know. WebAssembly plugins have both as
+`play-entity-sound` of `soulshale:players/api` and `soulshale:worlds/api`. What to know:
+
+- **The client must know the entity when the sound starts.** If it is out of tracking range, hidden from
+  the listener, in another world or gone, the listener hears nothing. The call still succeeds, as on
+  Paper.
+- **The range counts once, at the start.** Who comes near later does not hear the sound.
+- **It ends with the entity,** for example when a mob dies or the listener walks out of its tracking range.
+- **`Player::stop_sound` stops it** like every other sound.
+- **On Bedrock** the sound plays where the entity is at the start and does not move.
+
 Players are entities too: `ctx.player(uuid)` adds their movement state, statistics,
 advancements, inventories and menus; `Player::new(uuid)` works from any thread for messages,
 titles, sounds, particles, kicks, transfers and moves to other worlds (`move_to`).

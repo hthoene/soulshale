@@ -369,6 +369,50 @@ impl Decode for SoundDirect {
     }
 }
 
+/// `sound_entity` with a direct sound event, like [`SoundDirect`]: the sound follows the entity on
+/// the client, and a client that does not know the entity plays nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundEntityDirect {
+    pub sound: Identifier,
+    /// A fixed audible range; `None` for variable range events.
+    pub fixed_range: Option<f32>,
+    pub source: SoundSource,
+    pub entity_id: i32,
+    pub volume: f32,
+    pub pitch: f32,
+    pub seed: i64,
+}
+
+impl Encode for SoundEntityDirect {
+    fn encode(&self, out: &mut Vec<u8>) {
+        write_varint(out, 0);
+        self.sound.encode(out);
+        self.fixed_range.encode(out);
+        self.source.encode(out);
+        write_varint(out, self.entity_id);
+        self.volume.encode(out);
+        self.pitch.encode(out);
+        self.seed.encode(out);
+    }
+}
+
+impl Decode for SoundEntityDirect {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        if r.varint()? != 0 {
+            return Err(Error::Invalid("registry sound event"));
+        }
+        Ok(SoundEntityDirect {
+            sound: Identifier::decode(r)?,
+            fixed_range: Option::<f32>::decode(r)?,
+            source: SoundSource::decode(r)?,
+            entity_id: r.varint()?,
+            volume: r.f32()?,
+            pitch: r.f32()?,
+            seed: r.i64()?,
+        })
+    }
+}
+
 /// `stop_sound` (`ClientboundStopSoundPacket`): stops sounds by source and/or name; neither
 /// stops all sounds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -558,5 +602,6 @@ manual_packet!(Respawn, RESPAWN, "respawn");
 manual_packet!(UpdateAttributes, UPDATE_ATTRIBUTES, "update_attributes");
 manual_packet!(DamageEvent, DAMAGE_EVENT, "damage_event");
 manual_packet!(SoundDirect, SOUND, "sound");
+manual_packet!(SoundEntityDirect, SOUND_ENTITY, "sound_entity");
 manual_packet!(StopSound, STOP_SOUND, "stop_sound");
 manual_packet!(LevelParticles, LEVEL_PARTICLES, "level_particles");

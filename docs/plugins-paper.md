@@ -45,6 +45,7 @@ of Paper's API:
 | Adventure components, MiniMessage, `LegacyComponentSerializer` | `Component`, `Text::mini` / `text!`, `Text::legacy` |
 | Adventure's `GlobalTranslator`, `TranslationStore` (the plugin's own translation keys) | `lang/<locale>.json` in the package or `soulshale_plugin::translations::register`; the server renders the keys per player like Paper, `translations::pattern` for item texts ([Plugin translations](plugins.md#plugin-translations)) |
 | `Player.playSound`, `World.playSound`, `stopSound`, `setResourcePack`, `addResourcePack` | `Player::play_sound`, `World::play_sound`, `Player::stop_sound`, `push_resource_pack`, `pop_resource_pack` |
+| `Player.playSound(Entity, ...)`, `World.playSound(Entity, ...)` | `Player::play_entity_sound`, `ctx.entity(e).play_sound`, `World::play_entity_sound` |
 | `Player.spawnParticle`, `World.spawnParticle` | `Player::show_particles`, `World::show_particles` |
 | `Bukkit.addRecipe`, `getRecipe`, `removeRecipe`, `discoverRecipe` | `Recipe` with `add`, `get` and `remove`, `ctx.player(p).discover_recipe` ([Recipes](plugins-items.md#recipes)) |
 | `World.generateTree` | `Feature` with `ctx.world(w).place_feature` |

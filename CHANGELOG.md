@@ -143,6 +143,10 @@ version shows its section.
   `TEMPT`, as on Paper.
 - **Texts that a plugin shows above a player can follow the player**, also when the plugin sends them only
   as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
+- **Sounds of plugins can move along with a player or mob,** such as a spoken line or music:
+  `Player::play_entity_sound`, `World::play_entity_sound` and `play_sound` of an entity (plugin ABI
+  `soulshale.players` 1.40 and `soulshale.worlds` 1.39). Before, they stayed where they started. More in
+  [the plugin guide](docs/plugins-worlds.md).
 - **Dialogs of plugins appear in the player's language.** Before, they showed the internal name of a
   translated text. The same goes for map markers, server links, the question for a resource pack,
   advancements and the hints of command suggestions, also for Java plugins.

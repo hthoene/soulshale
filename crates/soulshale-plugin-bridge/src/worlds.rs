@@ -554,6 +554,19 @@ impl WorldsGlobal for Services {
         let id = current(&*global, world)?;
         super::world_broadcast::play_sound(&*global, id, sound, to)
     }
+
+    fn play_entity_sound(
+        &self,
+        _caller: &Caller<'_>,
+        world: WorldHandle,
+        entity: i32,
+        sound: &soulshale_abi::players::SoundSpec,
+        to: &soulshale_abi::worlds::Broadcast,
+    ) -> Result<()> {
+        let global = global(self)?;
+        let id = current(&*global, world)?;
+        super::world_broadcast::play_entity_sound(&*global, id, entity, sound, to)
+    }
 }
 
 /// Whether the server still builds world `id` (`WORLD_INIT`): it takes the distances published

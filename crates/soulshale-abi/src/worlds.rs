@@ -664,7 +664,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 38), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 39), export soulshale_worlds {
         /// The worlds, loaded or not, in index order: the `flags` of [`WorldInfo`] (`info`) have
         /// [`world_flag::LOADED`] for the loaded ones.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
@@ -1021,6 +1021,13 @@ interface! {
         /// compasses of the players online keep their target until the client is told the spawn
         /// again, when the player respawns, changes its world or joins.
         fn set_spawn_silently(ctx: Ctx, world: WorldHandle, to: In<Location>) [write(world)];
+        /// Since 1.39. `play_sound` whose sound moves along with an entity, for the players of the
+        /// world `to` selects (Vanilla's `Level.playSound` with a source entity), from any thread.
+        /// `entity` is the entity's network id and [`SoundSpec::pos`] where it is now: the range
+        /// counts from there, once, when the sound starts. Who comes near later does not hear it.
+        /// Players whose client does not know the entity hear nothing, as with
+        /// `play_entity_sound` of `soulshale.players`.
+        fn play_entity_sound(plugin: PluginId, world: WorldHandle, entity: i32, sound: In<SoundSpec>, to: In<Broadcast>) [global];
     }
 }
 

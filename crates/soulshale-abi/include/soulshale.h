@@ -16947,7 +16947,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 39
+#define SOUL_PLAYERS_MINOR 40
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -17561,6 +17561,20 @@ struct SoulPlayers {
      * the call has it. `data_on_disk` tells when the data is on disk.
      */
     SoulStatus (*replace_record)(SoulPluginId plugin, SoulUuid player, uint32_t record, SoulBytes data);
+    /**
+     * Since 1.40. `play_sound` whose sound moves along with an entity for this player only
+     * (`ClientboundSoundEntityPacket`, Bukkit's `Player.playSound(Entity, ...)`), from any
+     * thread. `entity` is the entity's network id (property `NETWORK_ID` of
+     * `soulshale.entities`), also the one of the player itself or of an entity that only
+     * clients know. `SoundSpec::pos` is not used.
+     *
+     * The client looks the entity up once, when the sound starts, and plays nothing if it
+     * does not know it: an entity out of tracking range, hidden from the player, in another
+     * world or gone. The call succeeds then, too, as on Paper. A sound that plays ends when
+     * its entity leaves the client. `stop_sound` stops it like any other.
+     * `status::NOT_FOUND` for a player that is not online.
+     */
+    SoulStatus (*play_entity_sound)(SoulPluginId plugin, SoulUuid player, int32_t entity, const SoulSoundSpec *sound);
 };
 
 /**
@@ -18637,7 +18651,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 38
+#define SOUL_WORLDS_MINOR 39
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -19134,6 +19148,15 @@ struct SoulWorlds {
      * again, when the player respawns, changes its world or joins.
      */
     SoulStatus (*set_spawn_silently)(SoulContext *ctx, SoulWorldHandle world, const SoulLocation *to);
+    /**
+     * Since 1.39. `play_sound` whose sound moves along with an entity, for the players of the
+     * world `to` selects (Vanilla's `Level.playSound` with a source entity), from any thread.
+     * `entity` is the entity's network id and `SoundSpec::pos` where it is now: the range
+     * counts from there, once, when the sound starts. Who comes near later does not hear it.
+     * Players whose client does not know the entity hear nothing, as with
+     * `play_entity_sound` of `soulshale.players`.
+     */
+    SoulStatus (*play_entity_sound)(SoulPluginId plugin, SoulWorldHandle world, int32_t entity, const SoulSoundSpec *sound, const SoulBroadcast *to);
 };
 
 /**
