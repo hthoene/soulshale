@@ -1,0 +1,59 @@
+{
+  "description": "Camel husks that spawn with a husk in the front seat keep their head where it was: a camel does not look around while a mob steers it (CamelLookControl).",
+  "tier": "fast",
+  "dimensions": true,
+  "level_rng": true,
+  "difficulty": "normal",
+  "time": 18001,
+  "world": {
+    "layers": [
+      [
+        "minecraft:bedrock",
+        1
+      ],
+      [
+        "minecraft:stone",
+        2
+      ],
+      [
+        "minecraft:netherrack",
+        1
+      ]
+    ],
+    "biome": "minecraft:desert",
+    "seed": 1,
+    "game_time": 385
+  },
+  "rules": {
+    "spawn_mobs": "true",
+    "spawn_phantoms": "false",
+    "spawn_patrols": "false"
+  },
+  "region": [
+    [
+      -40,
+      -61,
+      -40
+    ],
+    [
+      55,
+      -50,
+      55
+    ]
+  ],
+  "ticks": 20,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "client": true,
+      "game_mode": "creative",
+      "pos": [
+        8.5,
+        -58,
+        8.5
+      ],
+      "join": 2
+    }
+  ]
+}

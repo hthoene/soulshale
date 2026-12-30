@@ -583,3 +583,23 @@ fn animals_of_generation_are_a_first_change() {
         assert!(animals > 0 && none > 0, "{animals} {none}");
     }
 }
+
+/// `checkSpawnObstruction`: zombified piglins and iron golems need a place where no other mob
+/// stands, ravagers only one without liquid. The entities may be taken out of the level.
+#[test]
+fn piglins_and_golems_do_not_spawn_into_other_mobs() {
+    let mut level = flat_level();
+    let at = Vec3::new(8.5, -60.0, 8.5);
+    let env = Environment::default();
+    let free = |level: &Level, ents: &crate::state::Entities, kind| {
+        check_spawn_obstruction_among(level, ents, &env, &MobData::new(kind, 1), at)
+    };
+    let kinds = [Kind::ZombifiedPiglin, Kind::IronGolem, Kind::Ravager];
+    assert_eq!(kinds.map(|k| free(&level, &level.entities, k)), [true; 3]);
+    let cow = MobData::new(Kind::Cow, 2);
+    add_mob(&mut level, cow, at, 0.0, SpawnReason::Natural);
+    let expected = [false, false, true];
+    assert_eq!(kinds.map(|k| free(&level, &level.entities, k)), expected);
+    let ents = std::mem::take(&mut level.entities);
+    assert_eq!(kinds.map(|k| free(&level, &ents, k)), expected);
+}

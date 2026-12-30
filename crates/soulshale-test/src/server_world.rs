@@ -259,11 +259,15 @@ impl ServerWorld {
         let mut server = builder.start().map_err(|e| e.to_string())?;
         // The recorder's flat world (`isFlatWorld`) and the sea levels of its generators: flat
         // ones -63, the normal overworld 63, the normal Nether 32, the normal End 0.
-        server.set_generator_info(!normal_overworld, |dimension| match dimension {
-            OVERWORLD if normal_overworld => 63,
-            NETHER if normal_nether => 32,
-            END if normal_end => 0,
-            _ => -63,
+        let flat_height: i64 = spec.layers.iter().map(|(_, h)| i64::from(*h)).sum();
+        let flat_height = i32::try_from(flat_height).map_err(|e| e.to_string())?;
+        server.set_generator_info((!normal_overworld).then_some(flat_height), |dimension| {
+            match dimension {
+                OVERWORLD if normal_overworld => 63,
+                NETHER if normal_nether => 32,
+                END if normal_end => 0,
+                _ => -63,
+            }
         });
         if spec.profile == "vanilla" {
             crate::assert_vanilla_profile(server.config().profile);

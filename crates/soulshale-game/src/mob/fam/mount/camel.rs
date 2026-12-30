@@ -100,6 +100,9 @@ pub fn init(m: &mut MobData) {
     camel_mut(m);
     // `GroundPathNavigation.setCanFloat(true)`, `setCanWalkOverFences(true)`.
     m.nav.can_float = true;
+    // `CamelMoveControl` and `CamelLookControl`.
+    m.move_ctl.kind = crate::mob::nav::MoveKind::Custom;
+    m.look.kind = crate::mob::nav::LookKind::Custom;
     super::ai::camel_brain(m);
 }
 
@@ -373,9 +376,9 @@ pub fn move_control(t: &mut Tick<'_, '_>) -> bool {
     false
 }
 
-/// `CamelLookControl`: no looking around while ridden.
+/// `CamelLookControl`: no looking around while a player or a mob steers it.
 pub fn look_control(t: &mut Tick<'_, '_>) -> bool {
-    !t.ents.passengers_of(t.id).is_empty() && is_saddled(t.mob_ref())
+    crate::mob::has_controlling_passenger(t.level.game_data(), t.ents, t.id)
 }
 
 /// `customServerAiStep`: the brain and `CamelAi.updateActivity`.
