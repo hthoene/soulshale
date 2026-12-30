@@ -296,7 +296,7 @@ pub struct Server {
     dupe_waiting: Vec<(soulshale_net::Joined, u64)>,
     /// Joins taken into the game since the tick started (`security.max-joins-per-tick`
     /// counts the tick and the time after it).
-    joins_this_tick: u32,
+    joins_this_tick: crate::join_time::TickJoins,
     /// The login threads of the plugins' pre-login event, once one listens.
     pre_logins: Option<pre_login::PreLogins>,
     layout: WorldLayout,
@@ -630,7 +630,7 @@ impl Server {
         // Joins left over from the last tick's limit (others are taken between ticks, see
         // `ServerMsg::Arrivals`). Until its login a player gets no broadcast (`NetSink`'s
         // gate); the login carries the time.
-        self.joins_this_tick = 0;
+        self.joins_this_tick = crate::join_time::TickJoins::default();
         self.accept_joins();
         lap(&mut laps, ServerPart::Joins);
         self.heartbeat.phase(ServerPhase::Worlds);
@@ -765,7 +765,7 @@ impl Server {
     }
 
     /// Decides the waiting logins, then takes joined connections into the game, at most
-    /// `security.max-joins-per-tick`.
+    /// `security.max-joins-per-tick` and, for plugins, as many as the tick has time for.
     fn accept_joins(&mut self) {
         if self
             .net
@@ -784,11 +784,15 @@ impl Server {
             self.accept_waiting(joined, since);
         }
         let max = self.config.server.security.max_joins_per_tick;
-        while self.joins_this_tick < max {
+        let heard = self.global.plugin.plugins.hears_joins();
+        while self.joins_this_tick.taken < max
+            && (!heard || self.joins_this_tick.arrivals.has_turn())
+        {
             let Some(joined) = self.net.as_ref().and_then(NetState::next_join) else {
                 break;
             };
-            self.joins_this_tick += 1;
+            let began = soulshale_platform::time::now();
+            self.joins_this_tick.taken += 1;
             if self
                 .global
                 .roster
@@ -800,6 +804,7 @@ impl Server {
             } else {
                 self.accept(joined);
             }
+            self.joins_this_tick.arrivals.took_since(began);
         }
     }
 

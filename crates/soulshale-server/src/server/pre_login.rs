@@ -96,7 +96,8 @@ fn change_profile(check: &mut LoginCheck, json: &str) {
 
 impl Server {
     /// The waiting logins: a plugin's pre-login event first (on the login threads), then
-    /// [`Self::verify_login`], at most `security.max-joins-per-tick` per tick.
+    /// [`Self::verify_login`], at most `security.max-joins-per-tick` per tick and, while plugins
+    /// listen, as many as the tick has time for.
     pub(super) fn take_logins(&mut self) {
         let max = self.config.server.security.max_joins_per_tick;
         let pre = self
@@ -105,7 +106,8 @@ impl Server {
             .plugins
             .wants(soulshale_abi::events::event::PLAYER_PRE_LOGIN);
         let mut verified = 0;
-        while verified < max {
+        let heard = self.global.plugin.plugins.hears_joins();
+        while verified < max && (!heard || self.joins_this_tick.logins.has_turn()) {
             let passed = self
                 .pre_logins
                 .as_ref()
@@ -134,7 +136,9 @@ impl Server {
                     self.run_in_world(id, Box::new(crate::world::ServerWorld::prepare_generator));
                 }
             }
+            let began = soulshale_platform::time::now();
             self.verify_login(check);
+            self.joins_this_tick.logins.took_since(began);
             verified += 1;
         }
     }

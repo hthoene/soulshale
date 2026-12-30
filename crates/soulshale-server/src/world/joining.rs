@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use crate::join_time::JoinPace;
 use soulshale_protocol::text::{java_double, style};
 
 /// How long after its arrival a join waits for a busy plugin at most (`hosting.set_join_gate`).
@@ -15,7 +16,7 @@ pub(super) struct WaitingJoin {
     center: ChunkPos,
     arrival: crate::players::Arrival,
     since: soulshale_platform::time::Instant,
-    /// Its chunks are ready and it waits for a plugin.
+    /// Its chunks are ready and it waits for a plugin or for its turn.
     gated: bool,
 }
 
@@ -34,9 +35,26 @@ impl WaitingJoin {
         }
     }
 
-    /// Whether the client left while the join waited for a plugin.
+    /// Whether the client left while the join waited for a plugin or for its turn.
     fn left(&self) -> bool {
         self.gated && (self.arrival.sink.is_closed() || self.arrival.inbound.peek().ended())
+    }
+}
+
+/// The players on the way into this world, in the order they came.
+#[derive(Default)]
+pub(super) struct WaitingJoins {
+    list: Vec<WaitingJoin>,
+    pace: JoinPace,
+}
+
+impl WaitingJoins {
+    pub(super) fn push(&mut self, join: WaitingJoin) {
+        self.list.push(join);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.list.is_empty()
     }
 }
 
@@ -168,6 +186,7 @@ impl ServerWorld {
         let mut areas: Vec<(ChunkPos, u8)> = Vec::new();
         let centers = self
             .spawn_waiting
+            .list
             .iter()
             .map(|join| join.center)
             .chain(self.spawn_prepared.iter().map(|p| p.chunk));
@@ -231,7 +250,8 @@ impl ServerWorld {
 
     /// Places the waiting joins whose spawn chunks are full, once the advancements are not
     /// being read in the background and the plugins can take the join event: the world's thread
-    /// waits for none of them.
+    /// waits for none of them. While plugins listen, only as many as the tick has time for are
+    /// placed ([`JoinPace`]), in the order they came; the others keep their place.
     pub(super) fn place_ready_spawns(
         &mut self,
         global: &Global,
@@ -257,7 +277,7 @@ impl ServerWorld {
         let mut finished = Vec::new();
         // The same answer for every join of this tick.
         let mut free = None;
-        for mut join in std::mem::take(&mut self.spawn_waiting) {
+        for mut join in std::mem::take(&mut self.spawn_waiting.list) {
             if join.left() {
                 finished.push((join, Placing::Left));
                 continue;
@@ -289,7 +309,24 @@ impl ServerWorld {
         if !finished.is_empty() {
             self.update_urgent_spawns();
         }
-        for (join, placing) in finished {
+        let first = finished
+            .iter()
+            .find(|(_, placing)| *placing == Placing::Now);
+        let mut turns = match first {
+            Some((join, _)) if heard => self.spawn_waiting.pace.turns(join.since.elapsed()),
+            _ => usize::MAX,
+        };
+        let mut later = false;
+        for (mut join, placing) in finished {
+            if placing == Placing::Now {
+                if turns == 0 {
+                    join.gated = true;
+                    self.spawn_waiting.push(join);
+                    later = true;
+                    continue;
+                }
+                turns -= 1;
+            }
             let WaitingJoin {
                 ticket, arrival, ..
             } = join;
@@ -312,12 +349,21 @@ impl ServerWorld {
             }
             self.level.chunks.remove_ticket(ticket);
         }
+        if later {
+            self.spawn_waiting.list.sort_by_key(|join| join.since);
+            self.update_urgent_spawns();
+        }
+    }
+
+    /// The join events of the `count` players placed in this tick took `time`.
+    pub(crate) fn joins_took(&mut self, count: usize, time: Duration) {
+        self.spawn_waiting.pace.took(count, time);
     }
 
     /// The joins that wait for a plugin have waited as long as they may.
     #[cfg(test)]
     pub(crate) fn end_join_waits(&mut self) {
-        for join in &mut self.spawn_waiting {
+        for join in &mut self.spawn_waiting.list {
             join.since = join.since.checked_sub(GATE_LIMIT).unwrap_or(join.since);
         }
     }

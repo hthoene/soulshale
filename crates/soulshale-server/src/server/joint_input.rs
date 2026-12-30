@@ -18,6 +18,7 @@ use crate::plugins::asked_kicks::AskedKick;
 impl LentWorlds<'_> {
     /// Runs what world `index` queued for the server's part of the joint input phase.
     pub(super) fn run_joint(&mut self, index: usize) {
+        let (mut joins, mut joining) = (0, std::time::Duration::ZERO);
         while let Some(input) = self
             .visit_world(index, crate::world::ServerWorld::take_joint)
             .flatten()
@@ -31,7 +32,10 @@ impl LentWorlds<'_> {
                     resumed,
                 } => {
                     let names = (&*name, old_name.as_deref());
+                    let began = soulshale_platform::time::now();
                     self.joint_join(index, uuid, names, &address, resumed);
+                    joins += 1;
+                    joining += began.elapsed();
                 }
                 JointInput::Requests(uuid) => self.joint_requests(uuid),
                 JointInput::Idle(uuid) => {
@@ -39,6 +43,9 @@ impl LentWorlds<'_> {
                 }
                 JointInput::Leave(uuid, how) => self.joint_leave(uuid, how),
             }
+        }
+        if joins > 0 {
+            self.visit_world(index, |w| w.joins_took(joins, joining));
         }
     }
 

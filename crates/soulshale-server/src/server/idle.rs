@@ -59,7 +59,7 @@ impl Server {
             // the empty ticks go on counting while the game time stands.
             crate::operator::restart::tick(self, self.empty_ticks);
             self.tick_backups(true);
-            self.joins_this_tick = 0;
+            self.joins_this_tick = crate::join_time::TickJoins::default();
             self.accept_joins();
         }
         self.leave_held_tick(started);
