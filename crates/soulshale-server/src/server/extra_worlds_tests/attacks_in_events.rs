@@ -122,7 +122,11 @@ impl ConcurrentPlugin for Killer {
                     let changes = (REDROPPED.lock().unwrap()).take_if(|p| *p == player);
                     if changes.is_some() {
                         let extra = ItemStack::of("minecraft:emerald", 1)?;
-                        let mut drops: Vec<_> = event.drops().iter().map(|d| d.handle()).collect();
+                        let mut drops: Vec<_> = event
+                            .drops()
+                            .iter()
+                            .map(soulshale_plugin::ItemRef::handle)
+                            .collect();
                         drops.push(extra.handle());
                         event.set_drops(&drops);
                     }
@@ -746,6 +750,12 @@ fn new_stack_wore(server: &mut Server, case: &Case, player: u128) -> Option<Stri
     (worn != 0).then(|| format!("{}: the new stack wore by {worn}", case.name))
 }
 
+/// Whether the drops lack what a plugin added to them.
+fn changed_drops(server: &mut Server, case: &Case) -> Option<String> {
+    let lacks = case.name.contains("Redropped") && count(server, EMERALD.0) != 1;
+    lacks.then(|| format!("{}: the changed drops do not lie there", case.name))
+}
+
 fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     let name = case.name;
     let mut wrong = Vec::new();
@@ -869,9 +879,7 @@ fn run(server: &mut Server, round: u128, case: &Case) -> Vec<String> {
     }
     wrong.extend(count_tools(server, case));
     wrong.extend(new_stack_wore(server, case, ids[0]));
-    if name.contains("Redropped") && count(server, EMERALD.0) != 1 {
-        wrong.push(format!("{name}: the changed drops do not lie there"));
-    }
+    wrong.extend(changed_drops(server, case));
     if count(server, TOTEM_OF_UNDYING.0) != 0 {
         wrong.push(format!("{name}: the used totem is still there"));
     }
