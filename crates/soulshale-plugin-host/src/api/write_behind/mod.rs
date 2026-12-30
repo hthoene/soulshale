@@ -282,6 +282,24 @@ impl WriteBehind {
         self.push_guarded("", subject, take, (Vec::new(), Vec::new()), seen, apply);
     }
 
+    /// Queues what the server itself has to do in `world` after a call it made at once: no
+    /// plugin's failed write drops it.
+    pub fn push_own(&self, world: WorldHandle, apply: QueuedWrite) {
+        let write = Write {
+            seq: 0,
+            subject: Subject::World(world),
+            caller: None,
+            sandboxed: false,
+            call: "",
+            take: None,
+            guard: Vec::new(),
+            used: Vec::new(),
+            worn: Vec::new(),
+            apply,
+        };
+        self.add(write, Vec::new());
+    }
+
     fn push_guarded(
         &self,
         call: &'static str,

@@ -1,17 +1,86 @@
 //! The entities a plugin callback inside the game reaches: those its event lends or its level
 //! holds, and the writes on them.
 
+use std::cell::Cell;
+
 use soulshale_abi::Uuid;
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{DamageWorld, LentWrites};
 use soulshale_game::level::Level;
+use soulshale_game::survival::DamageSource;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_plugin_host::api::{Error, Result};
+use soulshale_plugin_host::api::{Error, Owned, Result, Subject};
+use soulshale_server_state::WorldId;
 use soulshale_world::entity::EntityId;
 
-use super::{LevelView, ReadWorld, entity_ops, player_props};
+use super::{LevelView, PluginFrame, ReadWorld, entity_ops, player_props};
+
+/// At most this many hurts run inside each other: a plugin that answers damage with damage goes on
+/// at the apply points, as its other writes do.
+const MAX_NESTED: u8 = 8;
+
+thread_local! {
+    /// The hurts of [`LevelView::hurt_apart`] this thread is in.
+    static NESTED: Cell<u8> = const { Cell::new(0) };
+}
 
 impl LevelView<'_> {
+    /// Whether the event reaches the player `uuid`: it acts, or its entity is here.
+    pub(super) fn has_player(&mut self, uuid: u128) -> bool {
+        self.lent_play(uuid).is_some()
+            || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
+    }
+
+    /// Hurts the player `uuid` at once in an event that lends the entities apart from their level,
+    /// by what `hurt` makes, or kills it (`None`): what the plugin reads and writes after the call
+    /// is the inventory after the death, as on Paper. The drops and packets reach the level at its
+    /// next apply point, in the order of the plugin's writes. `WRONG_OWNER`, with nothing done,
+    /// where the event does not lend the player's data, or while a write waits that moves what the
+    /// player carries.
+    pub(super) fn hurt_apart(
+        &mut self,
+        uuid: u128,
+        hurt: impl FnOnce(&Entities, &dyn PluginFrame) -> Result<Option<(DamageSource, f32)>>,
+    ) -> Result<bool> {
+        let handle = Owned::handle(self);
+        let behind = self.behind.filter(|_| self.command.is_none());
+        let behind = behind.ok_or_else(Error::wrong_owner)?;
+        let weak = self.stacks.frame.get().ok_or_else(Error::wrong_owner)?;
+        let frame = weak.upgrade().ok_or_else(Error::wrong_owner)?;
+        let nested = NESTED.get();
+        if nested >= MAX_NESTED || behind.moves_items(&Subject::Entity(Uuid::from_u128(uuid))) {
+            return Err(Error::wrong_owner());
+        }
+        let Some(DamageWorld::Split(Some(level), entities)) = &mut self.damage else {
+            return Err(Error::wrong_owner());
+        };
+        let id = entities.player_by_uuid(uuid);
+        let id = id.filter(|&id| entities.player(id).is_some());
+        let id = id.ok_or_else(Error::wrong_owner)?;
+        let hurt = hurt(entities, &*frame)?;
+        let world = u16::try_from(self.id).map_err(|_| Error::wrong_owner())?;
+        let dimensions = &frame.parts().world.dimensions;
+        let dimension = dimensions.name_or_overworld(WorldId(world)).to_owned();
+        NESTED.set(nested + 1);
+        let (done, mut effects) = frame.hurt_apart(level, entities, &dimension, id, hurt);
+        NESTED.set(nested);
+        if !effects.is_empty() {
+            let weak = weak.clone();
+            behind.push_own(
+                handle,
+                Box::new(move |world| {
+                    let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
+                    let level = level.ok_or_else(Error::wrong_owner)?;
+                    if let Some(frame) = weak.upgrade() {
+                        frame.deliver_apart(level, &dimension, std::mem::take(&mut effects));
+                    }
+                    Ok(())
+                }),
+            );
+        }
+        Ok(done)
+    }
+
     /// The item entity `entity` a block drop event announces: nothing else holds it before it
     /// joins the world, so its handlers change all of it at once. Not in a spawn event, which
     /// has the entity's plugin data out.

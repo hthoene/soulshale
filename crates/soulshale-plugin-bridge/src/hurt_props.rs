@@ -210,14 +210,13 @@ fn set_hurt(entities: &mut Entities, id: EntityId, p: u32, value: f64) -> Result
     Ok(())
 }
 
-/// `Damageable.damage`: `hurtServer` with a source as the plugin describes it, on this world's
-/// thread as `/damage` hurts. Whether the entity was hurt.
-pub(super) fn damage(
-    w: &mut PluginWorld<'_>,
-    entity: u128,
+/// The damage source a plugin describes with `spec`, and the check of `amount`.
+pub(super) fn plugin_source(
+    entities: &Entities,
+    types: &soulshale_game::survival::DamageTypes,
     amount: f32,
     spec: &soulshale_abi::entities::DamageSpec,
-) -> soulshale_plugin_host::api::Result<bool> {
+) -> soulshale_plugin_host::api::Result<soulshale_game::survival::DamageSource> {
     use soulshale_plugin_host::api::{Error, keys};
     if (spec.size as usize) < size_of::<soulshale_abi::entities::DamageSpec>() {
         return Err(Error::invalid("the damage record is too small"));
@@ -229,15 +228,12 @@ pub(super) fn damage(
     {
         return Err(Error::invalid("the amount or the position is not finite"));
     }
-    let global = w.1;
-    let types = &global.parts().world.level.damage_types;
     let kind = match keys::name(spec.kind) {
         None => types.generic,
         Some(name) => types
             .kind(name)
             .ok_or_else(|| Error::not_found(format!("no damage type {name}")))?,
     };
-    let entities = w.0.entities();
     let find = |uuid: soulshale_abi::Uuid| -> soulshale_plugin_host::api::Result<Option<EntityId>> {
         if uuid.is_nil() {
             return Ok(None);
@@ -248,17 +244,13 @@ pub(super) fn damage(
             .map(Some)
             .ok_or_else(|| Error::not_found("the causing or direct entity is not in this world"))
     };
-    let target = entities
-        .store
-        .by_uuid(entity)
-        .ok_or_else(|| Error::not_found("the entity is not in this world"))?;
     let (direct, cause) = (find(spec.direct)?, find(spec.causing)?);
     // The causing mob's kind (difficulty scaling, the death message's killer).
     let cause_kind = cause
         .or(direct)
         .and_then(|id| entities.store.get(id))
         .and_then(|e| soulshale_game::mob::Kind::by_name(e.kind().name()));
-    let source = soulshale_game::survival::DamageSource {
+    Ok(soulshale_game::survival::DamageSource {
         kind,
         cause: cause.or(direct),
         direct,
@@ -270,8 +262,23 @@ pub(super) fn damage(
         cause_is_mob: cause_kind.is_some(),
         cause_name: cause_kind.map(soulshale_game::mob::Kind::translation_key),
         ..soulshale_game::survival::DamageSource::of(kind)
-    };
-    let world = global.parts().world;
+    })
+}
+
+/// `Damageable.damage`: `hurtServer` with a source as the plugin describes it, on this world's
+/// thread as `/damage` hurts. Whether the entity was hurt.
+pub(super) fn damage(
+    w: &mut PluginWorld<'_>,
+    entity: u128,
+    amount: f32,
+    spec: &soulshale_abi::entities::DamageSpec,
+) -> soulshale_plugin_host::api::Result<bool> {
+    let types = &w.1.parts().world.level.damage_types;
+    let source = plugin_source(w.0.entities(), types, amount, spec)?;
+    let target = w.0.entities().store.by_uuid(entity).ok_or_else(|| {
+        soulshale_plugin_host::api::Error::not_found("the entity is not in this world")
+    })?;
+    let world = w.1.parts().world;
     let dimension = world.dimensions.name_or_overworld(w.0.id());
     let (w_level, w_frame) = w.0.level_and_frame();
     Ok(soulshale_command_exec::hurt_any(

@@ -9,7 +9,9 @@ use soulshale_abi::{Status, status};
 use soulshale_command_exec::pack_problems::PackProblem;
 use soulshale_command_exec::packs::PackChange;
 use soulshale_game::boss_bar::BossBar;
+use soulshale_game::entities::Entities;
 use soulshale_game::level::{Level, VoidDamage};
+use soulshale_game::survival::{DamageSource, Effect};
 use soulshale_plugin_bridge::{
     GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
     PluginPorts, PluginTask, PluginTickets,
@@ -356,6 +358,21 @@ impl PluginFrame for Frame {
 
     fn player_die(&self, level: &mut Level, dimension: &str, id: EntityId) -> bool {
         WorldSurvival::die(level, &self.global, &self.shared(), dimension, id)
+    }
+
+    fn hurt_apart(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        dimension: &str,
+        id: EntityId,
+        hurt: Option<(DamageSource, f32)>,
+    ) -> (bool, Vec<Effect>) {
+        WorldSurvival::hurt_apart(level, entities, &self.global, dimension, id, hurt)
+    }
+
+    fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>) {
+        WorldSurvival::deliver_apart(level, &self.global, &self.shared(), dimension, effects);
     }
 
     fn time_for(&self, uuid: u128, world: WorldId) -> SetTime {

@@ -1129,6 +1129,8 @@ mod event_write_tests;
 
 #[path = "extra_worlds_tests/background_task_tests.rs"]
 mod background_task_tests;
+#[path = "extra_worlds_tests/deaths_in_events.rs"]
+mod deaths_in_events;
 #[path = "extra_worlds_tests/trims_with_a_lock_tests.rs"]
 mod trims_with_a_lock_tests;
 

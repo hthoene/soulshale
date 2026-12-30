@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use soulshale_command_exec::{CommandFrame, LevelPorts, WorldPorts};
+use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;
+use soulshale_game::survival::{DamageSource, Effect};
 use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime};
 use soulshale_protocol::text::Component;
 use soulshale_server_state::WorldId;
@@ -287,6 +289,21 @@ pub trait PluginFrame: CommandFrame {
     /// A player's `die(generic)` at once without a hurt (a plugin's `setHealth(0)`); false
     /// when it was dead already.
     fn player_die(&self, level: &mut Level, dimension: &str, id: EntityId) -> bool;
+
+    /// Hurts a player of `entities`, which an event lends apart from `level`, or kills it as
+    /// [`Self::player_die`] without a `hurt`: whether it was hurt or died, and what
+    /// [`Self::deliver_apart`] has to do once the level is whole again.
+    fn hurt_apart(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        dimension: &str,
+        id: EntityId,
+        hurt: Option<(DamageSource, f32)>,
+    ) -> (bool, Vec<Effect>);
+
+    /// The drops, packets and the kill [`Self::hurt_apart`] left.
+    fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>);
 
     /// The time packet `uuid` gets in `world` (its own time or the world's).
     fn time_for(&self, uuid: u128, world: WorldId) -> SetTime;
