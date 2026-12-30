@@ -8,6 +8,15 @@ use syn::{Data, DeriveInput, Fields};
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    // `#[cut(presence)]`: the type tells itself whether its record exists.
+    let (gone, noted) = if has_presence(&input.attrs)? {
+        (
+            quote!(self.cut_presence_changed() ||),
+            quote!(self.cut_presence_written();),
+        )
+    } else {
+        (TokenStream::new(), TokenStream::new())
+    };
     let (dirty, clean) = match &input.data {
         Data::Struct(s) => {
             let fields = tracked_fields(&s.fields)?;
@@ -85,12 +94,13 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             #[allow(unused_imports, clippy::needless_borrow, reason = "generated field dispatch")]
             fn cut_dirty(&self) -> bool {
                 use crate::state::cut::{CutField, CutFieldCopy as _, CutFieldState as _, CutFieldTracked as _};
-                #dirty
+                #gone #dirty
             }
 
             #[allow(unused_imports, unused_variables, clippy::needless_borrow, reason = "generated field dispatch")]
             fn cut_clean(&mut self) {
                 use crate::state::cut::{CutFieldMut, CutFieldStateMut as _, CutFieldTrackedMut as _};
+                #noted
                 #clean
             }
         }
@@ -115,6 +125,22 @@ fn tracked_fields(fields: &Fields) -> syn::Result<Vec<Member>> {
         });
     }
     Ok(out)
+}
+
+/// Whether the type carries `#[cut(presence)]`.
+fn has_presence(attrs: &[syn::Attribute]) -> syn::Result<bool> {
+    let mut presence = false;
+    for attr in attrs.iter().filter(|a| a.path().is_ident("cut")) {
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("presence") {
+                presence = true;
+                Ok(())
+            } else {
+                Err(meta.error("expected `presence`"))
+            }
+        })?;
+    }
+    Ok(presence)
 }
 
 /// Whether the field carries `#[cut(state = "why")]`; the reason is required.
