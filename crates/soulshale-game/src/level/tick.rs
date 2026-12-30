@@ -62,8 +62,8 @@ impl Level {
         self.chunks.set_game_time(game_time);
         self.entities.game_time = game_time;
         if game_time % 20 == 0 && !self.entities.removed_mobs.is_empty() {
-            self.entities.removed_mobs.retain(|_, (_, _, at)| {
-                game_time.wrapping_sub(*at) < crate::state::entities::REMOVED_MOB_TICKS
+            self.entities.removed_mobs.retain(|_, gone| {
+                game_time.wrapping_sub(gone.at) < crate::state::entities::REMOVED_MOB_TICKS
             });
         }
     }
