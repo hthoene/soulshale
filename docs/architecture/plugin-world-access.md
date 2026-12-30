@@ -318,7 +318,8 @@ flowchart TD
   still drops the write, and a write of the same content to that slot is queued. So a handler that
   moves the item to another slot leaves one item, not two. Where the write applies inside the event
   after all, before a hit, the inventory notes the slot (`PlayerInventory::start_watch`), and the
-  new stack in it does not wear.
+  new stack in it does not wear. The old one still wears, in no slot: when it breaks, that counts and
+  `PlayerItemBreakEvent` fires (`view::damage_replaced`).
 - **The item a player uses in the step.** On Paper a handler that clears or refills the slot of an
   item that is eaten, thrown, placed or shot leaves the game with a stack that lies in no slot: what
   the use takes off it is taken from nothing, and what the plugin put there stays. Here the write

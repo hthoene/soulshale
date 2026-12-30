@@ -504,6 +504,18 @@ pub fn apply_damage(
     }
 }
 
+/// [`apply_damage`] of `stack` losing `loss` durability while it lies in no slot any more: a handler
+/// of its damage event put another one there. Returns whether it broke.
+pub(crate) fn damage_replaced(
+    advancements: Option<&mut super::PlayerAdvancements>,
+    stats: Option<&mut crate::stats::StatsCounter>,
+    stack: &ItemStack,
+    loss: i32,
+) -> bool {
+    let new_damage = crate::item::damage(stack).saturating_add(loss);
+    loss != 0 && apply_damage(advancements, stats, &mut stack.clone(), new_damage)
+}
+
 /// The height of an entity's eyes above its feet (`getEyeHeight`) in its current pose.
 fn eye_height(
     ents: &crate::state::Entities,
