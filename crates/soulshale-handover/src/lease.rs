@@ -8,6 +8,12 @@
 //! goes on calling: others who wait do not end its lease, a pause of [`STEADY_LEASE`] or
 //! [`STEADY_TURN`] does. A handler that waits for something else holds the world up no longer than
 //! that pause.
+//!
+//! **Looks** ([`as_look`]) are the reads of items by any other thread without a world (a task of a
+//! plugin beside the ticks, a thread of its own): what they find may be written back changed. They
+//! keep the world through the same pause, but no longer than a turn of any caller, and give up the
+//! wait for the whole world sooner: such threads may read again and again, and plugin code on a
+//! world's thread waits for them more often.
 
 use super::{
     Duration, Frame, IDLE, IN_CALL, Ordering, REVOKED, Request, Served, lease_state, lease_word,
@@ -27,12 +33,41 @@ const STEADY_TURN: Duration = Duration::from_millis(10);
 /// How long the same plugin code may keep the world from a steady caller that waits for the whole
 /// one: it may wait for the caller, which nobody sees. After that the caller takes a view, or the
 /// world for one call where the plugin code has it open.
-pub(super) const WHOLE_FIRST: Duration = Duration::from_millis(50);
+const WHOLE_FIRST: Duration = Duration::from_millis(50);
 
 /// The same for whatever else keeps the world: longer than any phase of a tick, where the world is
 /// not whole.
-pub(super) const WHOLE_AT_MOST: Duration =
-    Duration::from_millis(if cfg!(test) { 200 } else { 1000 });
+const WHOLE_AT_MOST: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 1000 });
+
+/// [`WHOLE_FIRST`] and [`WHOLE_AT_MOST`] of a look ([`as_look`]).
+const LOOK_FIRST: Duration = Duration::from_millis(2);
+const LOOK_AT_MOST: Duration = Duration::from_millis(50);
+
+/// [`Request::rests_as`] of a look: no thread has this rank.
+const LOOKS: u64 = u64::MAX;
+
+/// How the caller of a [`Request`] keeps the world between its calls, the longest last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Keeps {
+    /// As any caller: for [`IDLE_LEASE`], while nobody else waits.
+    Short,
+    /// For [`STEADY_LEASE`], a turn of any caller at most ([`as_look`]).
+    Look,
+    /// For [`STEADY_LEASE`], [`STEADY_TURN`] at most ([`as_steady`]).
+    Steady,
+}
+
+impl Keeps {
+    /// As the calls of this thread do now.
+    pub(super) fn now() -> Keeps {
+        local(|l| match (l.steady.get(), l.looks.get()) {
+            (Steady::No, _) => Keeps::Short,
+            (_, true) => Keeps::Look,
+            (_, false) => Keeps::Steady,
+        })
+        .unwrap_or(Keeps::Short)
+    }
+}
 
 /// Whether a thread is a steady caller.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +85,16 @@ impl Steady {
     /// Whether this thread asks for the whole world, whatever its call needs.
     pub(super) fn whole_first() -> bool {
         local(|l| l.steady.get()) == Some(Steady::Whole)
+    }
+
+    /// How long this thread, which asks for the whole world first, waits for it: while the same
+    /// plugin code keeps it, and at most.
+    pub(super) fn patience() -> [Duration; 2] {
+        if local(|l| l.looks.get()) == Some(true) {
+            [LOOK_FIRST, LOOK_AT_MOST]
+        } else {
+            [WHOLE_FIRST, WHOLE_AT_MOST]
+        }
     }
 
     pub(super) fn take_any() {
@@ -81,10 +126,52 @@ pub fn as_steady<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Runs `f`, a read of items: on a thread without a world the thread keeps the world for a moment
+/// after it, for the write that may follow (module docs of `lease`).
+pub fn as_look<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            local(|l| {
+                // The next look need not wait in vain again.
+                l.look_any.set(l.steady.replace(Steady::No) == Steady::Any);
+                l.looks.set(false);
+            });
+        }
+    }
+    let looks = local(|l| {
+        let looks = l.steady.get() == Steady::No
+            && !(l.has_worlds() || l.generator.get() || l.part.get() || l.job.get() != 0);
+        if looks {
+            let any = l.look_any.get();
+            l.steady.set(if any { Steady::Any } else { Steady::Whole });
+            l.looks.set(true);
+        }
+        looks
+    });
+    let _restore = (looks == Some(true)).then_some(Restore);
+    f()
+}
+
 impl Request {
+    /// Whether the caller keeps the world through a pause, also while others wait.
+    pub(super) fn is_steady(&self) -> bool {
+        self.keeps != Keeps::Short
+    }
+
+    /// Whom the rests of a tick count it for: all looks as one caller. Each lets the world wait
+    /// through its pause, and many threads may look again and again.
+    pub(super) fn rests_as(&self) -> u64 {
+        if self.keeps == Keeps::Look {
+            LOOKS
+        } else {
+            self.caller.rank
+        }
+    }
+
     /// How long the lender lends the world for it at most.
     pub(super) fn turn(&self) -> Duration {
-        if self.steady {
+        if self.keeps == Keeps::Steady {
             STEADY_TURN
         } else {
             super::turn::TURN
@@ -94,7 +181,7 @@ impl Request {
     /// For how much longer the lender (this thread) leaves the world to its caller, which is
     /// between calls: the lease is `word`. `None`: it takes the world back.
     pub(super) fn stays(&self, word: u64) -> Option<Duration> {
-        let limit = if self.steady {
+        let limit = if self.is_steady() {
             STEADY_LEASE
         } else if self.core.pending.load(Ordering::Relaxed) {
             return None;
@@ -149,7 +236,7 @@ pub(crate) fn end_lends() -> Served {
                 }
                 withdraws == Some(true)
             }
-            IDLE if request.steady => {
+            IDLE if request.is_steady() => {
                 let stays = request.stays(word).is_some();
                 if stays && ended == Served::Nothing {
                     ended = Served::Unsure;

@@ -950,6 +950,48 @@ fn a_player_between_worlds_reads_its_inventory_from_the_landing_and_the_rest_fro
     assert!(server.asked.lock().expect("asked").is_empty());
 }
 
+/// A thread of a plugin that reads an inventory may write what it found back changed: it gets the
+/// whole world, which it keeps for the write, not the view of a step, which any other read takes.
+#[test]
+fn a_thread_that_reads_an_inventory_gets_the_whole_world() {
+    let mut server = Server::default();
+    server.slots.push((OTHER.index, Slot::new("other")));
+    let (_host, plugin, server) = host_with(server);
+    let behind = WriteBehind::new(Arc::new(AtomicBool::new(false)));
+    let block = Subject::Block(OTHER, BlockPos { x: 1, y: 2, z: 3 });
+    for inventory in [true, false] {
+        std::thread::scope(|scope| {
+            let reader = scope.spawn(|| {
+                let mut answered = 0;
+                let mut ctx = CallCtx::thread(&plugin);
+                let read = |w: &mut dyn World| {
+                    answered = w.handle().generation;
+                    Ok(())
+                };
+                if inventory {
+                    read_inventory_on_owner(&mut ctx, &block, read).expect("the read");
+                } else {
+                    read_on_owner(&mut ctx, &block, read).expect("the read");
+                }
+                answered
+            });
+            let slot = server.slot(OTHER);
+            while !slot.pending() {
+                std::thread::yield_now();
+            }
+            slot.serve(&mut Turn::step(OTHER, &behind), false);
+            while !reader.is_finished() {
+                let mut whole = Turn::step(OTHER, &behind);
+                whole.whole = true;
+                slot.serve(&mut whole, true);
+                std::thread::yield_now();
+            }
+            let whole = reader.join().expect("the reader") == WHOLE;
+            assert_eq!(whole, inventory);
+        });
+    }
+}
+
 /// A permission check on the thread of a player's own world while that thread uses the world
 /// in a way it cannot lend (it sends the player's command tree): its reads of the player are
 /// answered from what the world published last, without a warning; what that cannot answer

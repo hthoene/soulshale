@@ -135,6 +135,37 @@ fn a_caller_not_served_yet_gets_its_call_while_others_rest() {
     assert_eq!(world, 2);
 }
 
+/// Each thread that looks at items holds the tick up for a moment, so all of them rest together;
+/// between ticks they get the world at once.
+#[test]
+fn threads_that_look_at_items_rest_as_one() {
+    let slot = Arc::new(Slot::<Reads>::new("a"));
+    let mut world = 0;
+    let look = |slot: &Arc<Slot<Reads>>| {
+        let slot = Arc::clone(slot);
+        soulshale_platform::thread::named("looker".into())
+            .spawn(move || crate::as_look(|| slot.call(false, |w, _| *w += 1)))
+            .expect("spawn")
+    };
+    let first = look(&slot);
+    while !first.is_finished() {
+        slot.serve_in_tick(&mut world, true);
+        std::thread::yield_now();
+    }
+    lock(&slot.core.state).rests.plain.until = u64::MAX - 1;
+    let second = look(&slot);
+    while !slot.pending() {
+        std::thread::yield_now();
+    }
+    slot.serve_in_tick(&mut world, true);
+    assert_eq!(world, 1);
+    while !second.is_finished() {
+        slot.serve(&mut world, true);
+        std::thread::yield_now();
+    }
+    assert_eq!(world, 2);
+}
+
 #[test]
 fn callers_rest_for_a_multiple_of_the_time_they_had() {
     let mut window = Window::default();

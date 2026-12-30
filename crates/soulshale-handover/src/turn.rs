@@ -7,8 +7,9 @@
 //! - Inside a tick ([`Point::Tick`]) the callers a world served rest afterwards, a multiple of
 //!   the time it was lent ([`Window`]), so the tick keeps most of its time. A caller not served
 //!   in the window yet gets its call at the next safe point: a rest never makes a single call
-//!   wait. Between ticks ([`Point::Between`]) and in the owner's waits ([`Point::Wait`]) nobody
-//!   rests: the owner looks at its own work after each turn.
+//!   wait. Threads that look at items ([`as_look`](super::as_look)) rest as one caller. Between
+//!   ticks ([`Point::Between`]) and in the owner's waits ([`Point::Wait`]) nobody rests: the owner
+//!   looks at its own work after each turn.
 
 use super::{Arc, Core, Doorbell, Duration, Frame, Ordering, Request, lock, now};
 
@@ -80,7 +81,7 @@ impl Rests {
         } else {
             &self.plain
         };
-        window.ready_at(request.caller.rank, now)
+        window.ready_at(request.rests_as(), now)
     }
 }
 
@@ -181,7 +182,7 @@ impl Core {
                 } else {
                     (&mut state.rests.plain, REST)
                 };
-                window.served(request.caller.rank, [from, self.clock()], rest);
+                window.served(request.rests_as(), [from, self.clock()], rest);
             }
             if now().duration_since(started) >= TURN {
                 break;
