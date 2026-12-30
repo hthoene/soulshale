@@ -75,6 +75,8 @@ pub(crate) struct Departure {
     still: bool,
     /// The bed or anchor in another world is gone: `target` is the world of the default spawn.
     missing: bool,
+    /// A chunk it waits for cannot be read.
+    refused: bool,
     /// The plugins were asked where the player respawns ([`ServerWorld::respawn_place`]), or
     /// whether the vehicle may go.
     asked: bool,
@@ -149,6 +151,35 @@ impl ServerWorld {
             .chain(self.travel_areas.iter().map(|a| a.center))
             .chain(entities.map(|&(center, ..)| center))
             .chain(gateways.map(|&(pos, _)| pos))
+            .collect()
+    }
+
+    /// Where something waits for chunks that Vanilla loads on the spot, with the radius of its
+    /// place: what leaves here, and what comes here. No portal ticket there may expire
+    /// meanwhile, or the chunks unload under a chunk loader (and under what waits in them).
+    /// Without those whose chunks cannot be read.
+    pub(super) fn waiting_places(&mut self) -> Vec<(ChunkPos, i32)> {
+        self.left.retain(|(_, waits)| waits.strong_count() > 0);
+        let store = &self.level.entities.store;
+        let leaving = (self.departures.iter().filter(|d| !d.refused))
+            .filter_map(|d| store.get(d.id))
+            .map(|e| placement::containing(e.pos()).chunk());
+        let gateways = (self.gateway_waits.iter())
+            .filter(|w| {
+                let refused = |&(pos, _): &_| self.level.chunks.blocked_by_refusal(pos);
+                !w.tickets.iter().any(refused)
+            })
+            .map(|w| w.entry.chunk());
+        let areas = (self.travel_areas.iter())
+            .map(|a| (a.center, a.radius))
+            .filter(|&(center, radius)| !self.area_refused(center, radius));
+        let arrivals = self.entity_arrivals.iter().filter_map(|w| w.area.as_ref());
+        (self.left.iter().map(|&(pos, _)| pos))
+            .chain(leaving)
+            .chain(gateways)
+            .map(|pos| (pos, 0))
+            .chain(areas)
+            .chain(arrivals.map(|&(center, radius, _)| (center, radius)))
             .collect()
     }
 }
@@ -231,6 +262,7 @@ impl ServerWorld {
             together: false,
             still: false,
             missing: false,
+            refused: false,
             asked: false,
             chosen: None,
             cause: None,
@@ -417,7 +449,9 @@ impl ServerWorld {
 
     /// Whether the area `route` needs here is full; else its ticket is asked for (once per
     /// departure, kept while the step asks for it every tick).
-    fn prepared(&mut self, route: &mut Route, source: WorldId, uuid: u128) -> bool {
+    fn prepared(&mut self, departure: &mut Departure, source: WorldId) -> bool {
+        let uuid = departure.uuid;
+        let route = &mut departure.route;
         if let Route::NetherPortal { scaled, approx, .. } = route {
             // `newWorldBorder.clampToBounds`.
             *approx = self
@@ -442,6 +476,7 @@ impl ServerWorld {
         if full {
             return true;
         }
+        departure.refused = area.is_some_and(|(center, radius)| self.area_refused(center, radius));
         let now = self.ticks;
         if let Some(a) = self
             .travel_areas
@@ -534,10 +569,7 @@ pub(crate) fn step(
             id == departure.id && (departure.asked || source.may_leave(id, &departure.route))
         })?;
     let leaver = source.leaver(id)?;
-    if !pair
-        .target()
-        .prepared(&mut departure.route, from, departure.uuid)
-    {
+    if !pair.target().prepared(&mut departure, from) {
         return Some(departure);
     }
     let target = pair.target().id;
@@ -684,7 +716,7 @@ fn step_vehicle(
         return None;
     }
     let (width, height) = placement::size(&source.level.entities.store.get(id)?.aabb());
-    if !pair.target().prepared(&mut departure.route, from, uuid) {
+    if !pair.target().prepared(&mut departure, from) {
         return Some(departure);
     }
     let sent = matches!(departure.route, Route::Passenger(_));
@@ -703,9 +735,7 @@ fn step_vehicle(
     };
     if !sent && !departure.asked {
         departure = ask_vehicle(global, &mut pair, departure, &mut landing)?;
-        if departure.target != pair.target().id
-            || !pair.target().prepared(&mut departure.route, from, uuid)
-        {
+        if departure.target != pair.target().id || !pair.target().prepared(&mut departure, from) {
             return Some(departure);
         }
     }
