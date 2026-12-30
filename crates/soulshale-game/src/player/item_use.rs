@@ -251,12 +251,7 @@ fn use_held(
         .player(player)
         .map(|p| p.inventory.get(i).clone())
         .unwrap_or_default();
-    if let Some(projectile) = launched_projectile(&held)
-        && let Some(uuid) = ents.store.get(player).map(|e| e.uuid())
-        && !env
-            .hooks
-            .projectile_launch((level, &mut *ents).into(), uuid, projectile)
-    {
+    if !launch_goes_on(level, ents, env, network_ids, player, (hand, i), &held) {
         return false;
     }
     let mut stack = take_held(ents, player, hand);
@@ -339,6 +334,7 @@ fn use_held(
             player,
             hand,
             &mut stack,
+            false,
         )
     } else if name == names::item::FIREWORK_ROCKET {
         crate::firework::use_while_gliding(ents, env, network_ids, player, &mut stack, hand)
@@ -365,6 +361,66 @@ fn use_held(
         swing_after_use(ents, env, player, hand, used == Used::SuccessServer);
     }
     false
+}
+
+/// Asks the plugins about the projectile that `held` launches, if it does: whether the use goes on.
+fn launch_goes_on(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    network_ids: &NetworkIds,
+    player: EntityId,
+    (hand, slot): (Hand, usize),
+    held: &ItemStack,
+) -> bool {
+    let (Some(projectile), Some(uuid)) = (
+        launched_projectile(held),
+        ents.store.get(player).map(|e| e.uuid()),
+    ) else {
+        return true;
+    };
+    let hooks = env.hooks;
+    let launch =
+        |ents: &mut Entities| hooks.projectile_launch((level, &mut *ents).into(), uuid, projectile);
+    if projectile != names::entity_type::EYE_OF_ENDER {
+        return launch(ents);
+    }
+    let (launched, dropped) =
+        crate::mob::fam::wildlife::eye_of_ender::flying(ents, player, slot, launch);
+    if dropped {
+        throw_last_eye(level, ents, env, network_ids, player, hand, held, launched);
+    }
+    launched && !dropped
+}
+
+/// The eye of ender of a player that died in the event of its launch and dropped the rest of `held`:
+/// it flies as on Paper, or drops too when it does not.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
+fn throw_last_eye(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    network_ids: &NetworkIds,
+    player: EntityId,
+    hand: Hand,
+    held: &ItemStack,
+    launched: bool,
+) {
+    let mut eye = held.with_count(1);
+    let flies = launched
+        && crate::mob::fam::wildlife::eye_of_ender::use_item(
+            level,
+            ents,
+            env,
+            network_ids,
+            player,
+            hand,
+            &mut eye,
+            true,
+        ) == Used::SuccessServer;
+    if !flies {
+        crate::player::items::drop_from_player(ents, env, player, held.with_count(1), false);
+    }
 }
 
 /// `handleUseItem` after a use that swings: `swingAndResetAttackStrength(hand, animation,

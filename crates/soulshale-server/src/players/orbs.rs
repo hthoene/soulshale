@@ -60,15 +60,14 @@ pub(super) fn touch_orb(
             &global.world.game().enchanting,
             value,
             &mut |n| random.next_int_bounded(n),
-            &mut |inventory, stack, slot, repair, used| match &mend_hooks {
+            &mut |inventory, index, slot, repair, used| match &mend_hooks {
                 Some(hooks) => soulshale_game::gameplay_events::item_mend(
                     &**hooks,
-                    soulshale_game::hooks::HookWorld::of(level)
-                        .with_player(uuids.0, inventory)
-                        .into(),
+                    level,
+                    inventory,
                     uuids.0,
                     uuids.1,
-                    stack,
+                    index,
                     soulshale_game::gameplay_events::equipment_slot(slot),
                     repair,
                     used,

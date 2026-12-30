@@ -231,15 +231,17 @@ pub(crate) fn broke<'w>(
 }
 
 /// Bukkit's `PlayerItemMendEvent`: an orb is about to repair `repair` durability of `stack` in
-/// `slot` (`players::equipment_slot`) of `player` for `experience`. The repair, `None` when
-/// cancelled.
+/// `slot` (`players::equipment_slot`) of `player`, at `index` of its `inventory`, for `experience`.
+/// The repair, `None` when cancelled. The caller holds the inventory; the rest of the player is in
+/// `level` ([`crate::player::PlayerData::acting`]).
 #[allow(clippy::too_many_arguments, reason = "one parameter per field")]
 pub fn item_mend(
     hooks: &dyn GameHooks,
-    world: DamageWorld<'_>,
+    level: &mut crate::state::Level,
+    inventory: &mut crate::state::inventory::PlayerInventory,
     player: u128,
     orb: u128,
-    stack: &ItemStack,
+    index: usize,
     slot: u32,
     repair: i32,
     experience: i32,
@@ -251,13 +253,15 @@ pub fn item_mend(
         entity: player,
         entity_type: names::entity_type::PLAYER.to_owned(),
         other: orb,
-        item: event_item(stack),
+        item: event_item(inventory.get(index)),
         cause: slot,
         value: i64::from(repair),
         extra: i64::from(experience),
         ..Event::new(EventKind::PlayerItemMend)
     };
-    world.fire(hooks, &mut ev, None);
+    crate::hooks::acting::with_inventory(inventory, level, None, |level| {
+        hooks.event_level(&mut crate::hooks::LentLevel::with_player(level), &mut ev);
+    });
     (!ev.cancelled).then(|| i32::try_from(ev.value.max(0)).unwrap_or(i32::MAX))
 }
 

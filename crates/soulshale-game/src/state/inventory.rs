@@ -86,6 +86,9 @@ pub struct PlayerInventory {
     pub(crate) changed: u64,
     /// Those of [`Self::replaced`] that were empty before: the item in use was used up.
     pub(crate) emptied: u64,
+    /// The slot of an item that is about to fly off, while the events of that run: a death in one of
+    /// them drops the stack without it ([`crate::mob::fam::wildlife::eye_of_ender`]) and clears this.
+    pub(crate) flying: Option<usize>,
     /// The slots a plugin put a stack into, also the same again, since
     /// [`Self::start_watch`].
     pub(crate) written: u64,

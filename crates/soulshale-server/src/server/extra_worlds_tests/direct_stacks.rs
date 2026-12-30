@@ -4,9 +4,7 @@
 use std::sync::Mutex;
 
 use soulshale_data::item::ids as items;
-use soulshale_game::hooks::{
-    Event, EventKind, HookWorld, LentLevel, drops_out, event_item, event_items,
-};
+use soulshale_game::hooks::{Event, EventKind, LentLevel, drops_out, event_item, event_items};
 use soulshale_game::item::ItemStack as Item;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Concurrent, ConcurrentPlugin, abi, event, raw};
@@ -100,11 +98,7 @@ fn fired(server: &mut Server, act: Act, mut event: Event) -> (Event, Vec<u32>) {
     let event = travel::on(server, WorldId(0), |w| {
         let level = w.level_mut();
         let hooks = level.hooks_for(event.kind).expect("a listener");
-        if event.kind == EventKind::FurnaceSmelt {
-            hooks.event_level(&mut LentLevel::of(level), &mut event);
-        } else {
-            hooks.event(HookWorld::of(level), &mut event);
-        }
+        hooks.event_level(&mut LentLevel::of(level), &mut event);
         event
     });
     (event, READ.lock().unwrap().clone())
