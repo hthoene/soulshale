@@ -558,7 +558,7 @@ impl Owned for LevelView<'_> {
     fn drops_items(&self, player: soulshale_abi::Uuid) -> bool {
         let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
         let asked = frame.is_none_or(|frame| {
-            let plugins = &frame.parts().plugin.plugins;
+            let plugins = &frame.plugin().plugins;
             plugins.wants(soulshale_abi::events::event::PLAYER_DEATH)
         });
         !asked && crate::player_slots::drops_items(self, player.to_u128())

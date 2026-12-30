@@ -91,10 +91,6 @@ impl<'a> ItemOwner<'a> {
             kind: e.kind().name(),
         })
     }
-
-    fn is_player(&self) -> bool {
-        self.kind == names::entity_type::PLAYER
-    }
 }
 
 /// Whether a plugin listens to an item durability event.
@@ -209,7 +205,7 @@ pub fn broke_in(
         && let Some(uuid) = entities.store.get(id).map(|e| e.uuid())
     {
         let world = DamageWorld::Split(world.level, entities);
-        broke(hooks, world, (uuid, names::entity_type::PLAYER), &before);
+        self::broke(hooks, world, (uuid, names::entity_type::PLAYER), &before);
     }
 }
 

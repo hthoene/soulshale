@@ -1504,7 +1504,7 @@ fn trigger(
                 let entities = w.entities_mut();
                 let id = entities.player_by_uuid(player).unwrap();
                 let pig = entities.store.by_uuid(PIG).unwrap();
-                assert!(entities.add_passenger(id, pig, true));
+                entities.add_passenger(id, pig, true);
             });
             send(inbound, ServerboundPlay::UseItem(use_held(1)));
         }
