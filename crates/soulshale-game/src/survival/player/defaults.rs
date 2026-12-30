@@ -108,6 +108,7 @@ impl Default for Survival {
             at_server_step: false,
             supporting: crate::state::motion::SupportingBlock::default(),
             keep_inventory_override: None,
+            died_in_action: false,
             death_levels: crate::hooks::LevelFate::default(),
             invulnerable: false,
             silent: false,

@@ -45,6 +45,10 @@ impl Level {
         state: BlockState,
         drops: &mut block::drops::BreakDrops,
     ) -> bool {
+        if self.wants_hook(crate::hooks::EventKind::LootGenerate) && self.in_height(pos.y) {
+            self.load_chunk(pos.chunk());
+            self.roll_before_removal(pos, state, update::ALL, true);
+        }
         self.change_block(pos, state, update::ALL, UPDATE_LIMIT, |level, old| {
             level.block_entity_removed(old, state, pos, update::ALL, Some(drops));
             true
@@ -69,7 +73,7 @@ impl Level {
         // `getChunkAt(pos)` loads the chunk.
         self.load_chunk(pos.chunk());
         if self.wants_hook(crate::hooks::EventKind::LootGenerate) {
-            self.roll_before_removal(pos, state, flags);
+            self.roll_before_removal(pos, state, flags, false);
         }
         // `LevelChunk.setBlockState`.
         let before = self.chunks.view().read_key();

@@ -275,6 +275,9 @@ pub struct Survival {
     /// rule where each world has its own (else the game rule at the respawn decides, as in
     /// Vanilla).
     pub keep_inventory_override: Option<bool>,
+    /// It died while an action of it was under way, which may put more into its inventory
+    /// (`PlayerData::take_late_items`).
+    pub died_in_action: bool,
     /// Decided at the last death by a plugin: what becomes of the level and experience.
     pub death_levels: crate::event::LevelFate,
     /// `Entity.invulnerable` (the `Invulnerable` tag a plugin or command set); a new player

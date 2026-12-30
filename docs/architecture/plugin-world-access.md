@@ -169,11 +169,17 @@ flowchart TD
   depth limit of calls: its handler is not asked about the hurts below, which happen at once too.
   Events that lend their whole level (hoppers, pistons, furnaces, explosions, a player that leaves)
   do the same with each player in it (`LevelView::on_player_apart`). The player whose packet is
-  being handled is out of the level there, and its hit waits: the place holds the stack it uses and
-  would drop it twice.
+  being handled is out of the level there, and its hit waits where the place holds the stack it uses
+  and would drop it twice (a block placed next to a redstone wire).
   So do the events of mobs, vehicles, projectiles, commands and most of a player's own packets. A
   place that goes on with what a dead player held asks first whether it still lives: a boat, a book
   or an item in a frame would exist twice.
+  In the events of menus, dropped items, broken blocks, books on lecterns and rolled loot the acting
+  player stands in its level for the hit (`LentPlay::stand_in`). A stack is with its player or with
+  the action, never with both: the death drops the inventory, and the click goes on with the stack in
+  its hand. The open menu closes with the death, or, while its click is under way, right after it in
+  the player's tick (`Entities::menu_in_use`). What the action still puts into the inventory of the
+  dead player drops there too (`PlayerData::take_late_items`); the respawn would delete it.
   Hit and death wait only where the event does not lend the player. The items still drop once.
   `events/hits.rs` of the plugin host lists every kind of event as one or the other.
 - **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a

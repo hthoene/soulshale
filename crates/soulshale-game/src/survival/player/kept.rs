@@ -55,7 +55,7 @@ pub(super) fn listed_drops(
 
 /// `destroyVanishingCursedItems` + `Inventory.dropAll`: the stacks that drop, taken out of the
 /// inventory, in drop order.
-pub(super) fn take_drops(
+pub(crate) fn take_drops(
     data: Option<&soulshale_gamedata::GameData>,
     inventory: &mut crate::inventory::PlayerInventory,
 ) -> Vec<crate::item::ItemStack> {

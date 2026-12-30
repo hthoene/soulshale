@@ -27,7 +27,7 @@ impl crate::Hooks<'_> {
         match world {
             DamageWorld::Read(world) => self.view(world),
             // The acting player is out of the level: its hit waits, as the site may go on with
-            // the item it uses, which a death would drop too.
+            // the item it uses, which a death would drop too ([`DamageWorld::Play`] lends it).
             DamageWorld::Level(level) if !wears => {
                 let mut view = self.view(HookWorld::default());
                 view.level_mut = Some(level);

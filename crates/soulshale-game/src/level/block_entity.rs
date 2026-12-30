@@ -729,18 +729,25 @@ impl Level {
     }
 
     /// Rolls the loot table of the container `old` at `pos` whose stacks drop.
-    fn roll_dropped(&mut self, old: BlockState, pos: BlockPos) {
+    /// `by_player`: a player breaks it.
+    fn roll_dropped(&mut self, old: BlockState, pos: BlockPos, by_player: bool) {
         if crate::block::container::kind_of(old.block())
             != Some(crate::block::container::Kind::ShulkerBox)
             && !crate::block::chest_loot::reads_unrolled(self, pos)
         {
-            crate::block::chest_loot::unpack(self, pos, None);
+            crate::block::chest_loot::unpack_with(self, pos, None, by_player);
         }
     }
 
     /// [`Self::block_entity_removed`]'s loot while the block at `pos` still stands: the handlers of
     /// its event find the container.
-    pub(super) fn roll_before_removal(&mut self, pos: BlockPos, new: BlockState, flags: u32) {
+    pub(super) fn roll_before_removal(
+        &mut self,
+        pos: BlockPos,
+        new: BlockState,
+        flags: u32,
+        by_player: bool,
+    ) {
         if flags & super::update::SKIP_BLOCK_ENTITY_SIDEEFFECTS != 0
             || !crate::block::chest_loot::has_loot(self, pos)
         {
@@ -748,7 +755,7 @@ impl Level {
         }
         let old = self.block(pos);
         if old.block() != new.block() && !keeps_block_entity(old, new) {
-            self.roll_dropped(old, pos);
+            self.roll_dropped(old, pos, by_player);
         }
     }
 
@@ -771,7 +778,7 @@ impl Level {
                 // `preRemoveSideEffects`, while the block entity is still there:
                 // `Containers.dropContents` reads the stacks, which rolls a loot table first
                 // (shulker boxes drop nothing here, a crafter reads its slots without the loot).
-                self.roll_dropped(old, pos);
+                self.roll_dropped(old, pos, false);
                 if let Some(entity) = self.block_entities.get(pos).cloned() {
                     let mut immediate = crate::block::drops::BreakDrops::default();
                     let drops = drops.unwrap_or(&mut immediate);

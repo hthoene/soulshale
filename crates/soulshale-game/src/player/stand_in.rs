@@ -101,6 +101,7 @@ fn stands_of(
 
 /// Where a player stood before the command and what its connection had then.
 struct Start {
+    dead: bool,
     body: Option<Body>,
     teleport: i32,
     moved: bool,
@@ -135,6 +136,7 @@ fn enter(level: &mut Level, acting: &mut Acting, stand: Stand, rest: Rest) -> St
         apply_moves(earlier, &mut connection.movement, &mut body, sink.as_ref());
     }
     let start = Start {
+        dead: acting.survival.is_dead_or_dying(),
         body,
         teleport: connection.movement.last_teleport(),
         moved,
@@ -200,6 +202,7 @@ fn leave(level: &mut Level, acting: &mut Acting, start: &Start) {
     acting.selected = player.inventory.selected;
     acting.game_mode = player.game_mode;
     acting.survival = player.survival;
+    acting.survival.died_in_action |= !start.dead && acting.survival.is_dead_or_dying();
     acting.stats = Some(Mutex::new(player.stats));
     acting.recipe_book = Some(player.recipe_book);
     acting.advancements = Some(player.advancements);

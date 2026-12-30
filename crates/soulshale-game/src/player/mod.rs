@@ -170,6 +170,29 @@ impl PlayerData {
             || self.game_mode == GameMode::Spectator
     }
 
+    /// What an action put into the inventory after its player died in one of its events, and the
+    /// death took all that was there: it drops too, else the respawn would delete it. Only once
+    /// for a death, and nothing for a player that keeps its inventory.
+    pub fn take_late_items(
+        &mut self,
+        keep_rule: bool,
+        data: Option<&soulshale_gamedata::GameData>,
+    ) -> Vec<crate::inventory::Drop> {
+        if !std::mem::take(&mut self.survival.died_in_action)
+            || !self.survival.is_dead_or_dying()
+            || self.keeps_inventory(keep_rule)
+        {
+            return Vec::new();
+        }
+        crate::survival::player::kept::take_drops(data, &mut self.inventory)
+            .into_iter()
+            .map(|stack| crate::inventory::Drop {
+                stack,
+                thrown: false,
+            })
+            .collect()
+    }
+
     /// The first half of [`Self::restore_after_death`]: empties the inventory unless the
     /// player keeps it. Plugins may fill it again before the second half.
     pub fn clear_unkept_inventory(&mut self, keep_rule: bool) {
