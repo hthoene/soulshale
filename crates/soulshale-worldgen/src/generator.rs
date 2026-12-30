@@ -340,7 +340,7 @@ impl TerrainGenerator {
         let biomes = parts.biomes(packs)?;
         let biome_source = parts.source(dimension.biome_source, packs, &biomes)?;
         let possible_biomes = biome_source.possible_biomes();
-        let carvers = CarverRegistry::load(packs)?;
+        let mut carvers = CarverRegistry::load(packs)?;
         let biome_carvers = biomes
             .all()
             .iter()

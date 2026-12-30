@@ -13,9 +13,13 @@ use soulshale_base::random::LegacyRandom;
 use soulshale_chunk::slots::{CarverRule, FeatureFactors};
 use soulshale_worldgen::carver::providers::{FloatProvider, HeightProvider, IntProvider};
 use soulshale_worldgen::carver::{
-    CarverId, CarverPlans, CarverRandom, CarverRegistry, CarverRules, CarvingMask,
+    CarverId, CarverPlans, CarverRandom, CarverRef, CarverRegistry, CarverRules, CarvingMask,
     WorldGenerationContext, carve_chunk,
 };
+
+fn refs(names: &[String]) -> Vec<CarverRef> {
+    names.iter().cloned().map(CarverRef::Id).collect()
+}
 
 fn int(v: &Value) -> i64 {
     v.as_i64().expect("int")
@@ -36,7 +40,7 @@ fn parse(json: &Value) -> Value {
 #[test]
 fn carving_masks_match_vanilla() {
     let golden = common::golden("carver");
-    let registry = CarverRegistry::load(common::packs()).expect("carver registry");
+    let mut registry = CarverRegistry::load(common::packs()).expect("carver registry");
     let sets: Vec<(String, Vec<CarverId>, WorldGenerationContext)> = ["overworld", "nether"]
         .iter()
         .map(|name| {
@@ -46,7 +50,7 @@ fn carving_masks_match_vanilla() {
                 .iter()
                 .map(|n| n.as_str().unwrap().to_owned())
                 .collect();
-            let ids = registry.ids(&names).expect("carver ids");
+            let ids = registry.ids(&refs(&names)).expect("carver ids");
             ((*name).to_owned(), ids, context(&golden[*name]))
         })
         .collect();
@@ -229,14 +233,14 @@ impl FeatureFactors for Factors {
 fn carver_rules_scale_the_starts() {
     let golden = common::golden("carver");
     let packs = common::packs();
-    let registry = CarverRegistry::load(packs).expect("carver registry");
+    let mut registry = CarverRegistry::load(packs).expect("carver registry");
     let names: Vec<String> = golden["carver_sets"]["overworld"]
         .as_array()
         .unwrap()
         .iter()
         .map(|n| n.as_str().unwrap().to_owned())
         .collect();
-    let ids = registry.ids(&names).expect("carver ids");
+    let ids = registry.ids(&refs(&names)).expect("carver ids");
     let ctx = context(&golden["overworld"]);
     let rules = |scale: f32, factor: Option<u32>, value: Option<f32>| {
         let all: Vec<CarverRule> = names

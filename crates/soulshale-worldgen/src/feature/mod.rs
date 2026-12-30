@@ -10,6 +10,7 @@
 //! Everything is parsed once per dimension into flat vectors; features refer to each other by
 //! index, so placing a feature never touches JSON, strings or hash maps.
 
+mod equality;
 pub mod kinds;
 pub mod mobs;
 pub mod placement;
@@ -913,12 +914,10 @@ impl ParsedFeatures {
                     })?;
             }
         }
-        let biome_feature_sets = biome_steps
-            .iter()
-            .map(|steps| steps.iter().flatten().copied().collect())
-            .collect();
+        let registry = parser.finish();
+        let biome_feature_sets = equality::biome_feature_sets(&registry, &biome_steps);
         Ok(Self {
-            registry: parser.finish(),
+            registry,
             biome_steps,
             biome_feature_sets,
         })

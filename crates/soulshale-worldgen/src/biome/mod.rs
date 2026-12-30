@@ -31,7 +31,7 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_datapack::resource::{valid_namespace, valid_path};
 
 use crate::Error;
-use crate::carver::WorldCarver;
+use crate::carver::{CarverRef, WorldCarver};
 
 /// The biome registry.
 const BIOME_REGISTRY: &str = names::registry::WORLDGEN_BIOME;
@@ -53,8 +53,8 @@ pub struct BiomeData {
     pub has_precipitation: bool,
     /// `climate_settings.temperature_modifier` is `frozen`.
     pub frozen_temperature_modifier: bool,
-    /// Carver ids (`worldgen/carver`) in order.
-    pub carvers: Vec<String>,
+    /// The carvers in order: ids (`worldgen/carver`) or carvers written in place.
+    pub carvers: Vec<CarverRef>,
 }
 
 impl BiomeData {
@@ -141,31 +141,34 @@ pub(crate) fn is_id(name: &str) -> bool {
     valid_namespace(namespace) && valid_path(path)
 }
 
-/// The carvers of the biome `name`: an id, a `#tag` or a list of ids. Vanilla reports the
-/// broken entries of a list and goes on without them (`promotePartial`).
-fn carver_list(name: &str, json: &Value, packs: &LoadedPacks) -> Result<Vec<String>, Error> {
+/// The carvers of the biome `name` (`WorldCarver.LIST_CODEC`): a `#tag`, one carver or a list
+/// of carvers, each an id or written in place. Vanilla reports the broken entries of a list and
+/// goes on without them (`promotePartial`).
+fn carver_list(name: &str, json: &Value, packs: &LoadedPacks) -> Result<Vec<CarverRef>, Error> {
+    let inline = |json: &Value| {
+        WorldCarver::from_json(json).map(|carver| CarverRef::Inline(Box::new(carver)))
+    };
     match json {
         Value::String(s) => match HolderSetRef::parse(s) {
             HolderSetRef::Tag(tag) => packs
                 .tags(CARVER_REGISTRY)
                 .and_then(|tags| tags.get(&*tag))
-                .cloned()
+                .map(|ids| ids.iter().cloned().map(CarverRef::Id).collect())
                 .ok_or_else(|| Error::new(format!("unknown carver tag #{tag}"))),
-            HolderSetRef::Id(id) => Ok(vec![id.into_owned()]),
+            HolderSetRef::Id(id) => Ok(vec![CarverRef::Id(id.into_owned())]),
         },
-        Value::Array(list) => list
+        Value::Object(_) => Ok(vec![
+            inline(json).map_err(|e| Error::new(format!("carvers: {e}")))?,
+        ]),
+        Value::Array(list) => Ok(list
             .iter()
             .filter_map(|v| match v.as_str() {
-                Some(id) if is_id(id) => Some(Ok(id.to_owned())),
-                _ => match WorldCarver::from_json(v) {
-                    Ok(_) => Some(Err(Error::new(format!("carvers: expected an id, got {v}")))),
-                    Err(e) => {
-                        log::error!("biome {name}: carvers: {e}, left out: {v}");
-                        None
-                    }
-                },
+                Some(id) if is_id(id) => Some(CarverRef::Id(id.to_owned())),
+                _ => inline(v)
+                    .map_err(|e| log::error!("biome {name}: carvers: {e}, left out: {v}"))
+                    .ok(),
             })
-            .collect(),
+            .collect()),
         _ => Err(Error::new(format!("carvers: invalid {json}"))),
     }
 }
@@ -249,7 +252,7 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
         for tag in ["#underground", "#minecraft:underground", "#:underground"] {
             let carvers = carver_list("test", &Value::String(tag.into()), &packs).unwrap();
-            assert_eq!(carvers, ["minecraft:cave"], "{tag}");
+            assert_eq!(carvers, [CarverRef::Id("minecraft:cave".into())], "{tag}");
         }
     }
 
@@ -263,9 +266,13 @@ mod tests {
         let carvers = |json: Value| carver_list("test", &json, packs);
         assert_eq!(
             carvers(json!(["minecraft:cave", 5, {"type": "minecraft:cave"}, "Bad Id", "canyon"])),
-            Ok(vec!["minecraft:cave".to_owned(), "canyon".to_owned()])
+            Ok(vec![
+                CarverRef::Id("minecraft:cave".into()),
+                CarverRef::Id("canyon".into())
+            ])
         );
         assert!(carvers(json!(5)).is_err());
+        assert!(carvers(json!({"type": "minecraft:cave"})).is_err());
         let biomes = BiomeRegistry::load(packs).unwrap();
         let mut parser = FeatureParser::new(packs, &biomes);
         let mut steps = |json: Value| parser.biome_steps("test", json.as_array().unwrap());

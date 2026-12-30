@@ -582,10 +582,30 @@ impl CarverRules {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CarverId(pub u32);
 
-/// The `minecraft:worldgen/carver` registry.
+/// One entry of a biome's `carvers` (`Holder<WorldCarver>`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CarverRef {
+    /// The id of a `worldgen/carver` entry.
+    Id(String),
+    /// A carver written in place.
+    Inline(Box<WorldCarver>),
+}
+
+impl CarverRef {
+    /// The id, `None` for a carver written in place.
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Self::Id(id) => Some(id),
+            Self::Inline(_) => None,
+        }
+    }
+}
+
+/// The `minecraft:worldgen/carver` registry and the carvers biomes hold in place.
 #[derive(Clone, Debug, Default)]
 pub struct CarverRegistry {
-    names: Vec<String>,
+    /// `None` for a carver written in place.
+    names: Vec<Option<String>>,
     carvers: Vec<WorldCarver>,
 }
 
@@ -609,18 +629,39 @@ impl CarverRegistry {
     }
 
     /// Adds (or replaces) a carver.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
-    )]
     pub fn insert(&mut self, name: String, carver: WorldCarver) -> CarverId {
         if let Some(id) = self.id(&name) {
             self.carvers[id.0 as usize] = carver;
             return id;
         }
+        self.push(Some(name), carver)
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "data packs hold far fewer than 2^32 carvers"
+    )]
+    fn push(&mut self, name: Option<String>, carver: WorldCarver) -> CarverId {
         self.names.push(name);
         self.carvers.push(carver);
         CarverId(self.carvers.len() as u32 - 1)
+    }
+
+    /// The id of a carver written in place; equal ones share it, and with it their plans.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "data packs hold far fewer than 2^32 carvers"
+    )]
+    fn inline(&mut self, carver: &WorldCarver) -> CarverId {
+        let known = self
+            .names
+            .iter()
+            .zip(&self.carvers)
+            .position(|(name, known)| name.is_none() && known == carver);
+        match known {
+            Some(index) => CarverId(index as u32),
+            None => self.push(None, carver.clone()),
+        }
     }
 
     /// The id of a carver by registry name (`minecraft:` may be omitted).
@@ -632,17 +673,20 @@ impl CarverRegistry {
         let name = qualify(name.strip_prefix('#').unwrap_or(name));
         self.names
             .iter()
-            .position(|n| *n == name)
+            .position(|n| n.as_deref() == Some(&*name))
             .map(|i| CarverId(i as u32))
     }
 
-    /// The ids of a biome's carver list, failing on unknown names.
-    pub fn ids<S: AsRef<str>>(&self, names: &[S]) -> Result<Vec<CarverId>, Error> {
-        names
+    /// The ids of a biome's carver list, failing on unknown names; carvers written in place
+    /// are added.
+    pub fn ids(&mut self, carvers: &[CarverRef]) -> Result<Vec<CarverId>, Error> {
+        carvers
             .iter()
-            .map(|n| {
-                self.id(n.as_ref())
-                    .ok_or_else(|| Error::new(format!("unknown carver {}", n.as_ref())))
+            .map(|carver| match carver {
+                CarverRef::Id(name) => self
+                    .id(name)
+                    .ok_or_else(|| Error::new(format!("unknown carver {name}"))),
+                CarverRef::Inline(carver) => Ok(self.inline(carver)),
             })
             .collect()
     }
@@ -652,9 +696,9 @@ impl CarverRegistry {
         &self.carvers[id.0 as usize]
     }
 
-    /// The registry name of a carver.
-    pub fn name(&self, id: CarverId) -> &str {
-        &self.names[id.0 as usize]
+    /// The registry name of a carver, `None` for one written in place.
+    pub fn name(&self, id: CarverId) -> Option<&str> {
+        self.names[id.0 as usize].as_deref()
     }
 
     /// Number of carvers.
