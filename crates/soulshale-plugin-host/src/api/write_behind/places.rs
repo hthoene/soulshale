@@ -196,6 +196,19 @@ impl Slot {
         }
     }
 
+    /// The player whose death drops what it holds: one of its own slots but the ender chest, or a
+    /// slot of its open menu, which closes then.
+    pub(super) fn carrier(&self) -> Option<u128> {
+        match (self.place, &self.name) {
+            (Some((_, ENDER_CHEST..300)), _) => None,
+            (Some((player, _)), _) => Some(player),
+            (None, Name::Number(key, _)) if matches!(key.kind, holder::MENU | holder::OWN_MENU) => {
+                Some(key.entity)
+            }
+            (None, _) => None,
+        }
+    }
+
     /// The key under which its entity saves its stack among its equipment.
     pub(super) fn equipment(&self) -> Option<&'static str> {
         equipment(self.place?.1)
@@ -224,6 +237,12 @@ impl Aspect {
             place: number(name).map(|number| (entity, number)),
             name: Name::Item(entity, name.to_owned()),
         })
+    }
+
+    /// Whether it is a slot of the inventory of `player`: its items, its armour or its off hand.
+    pub(super) fn in_inventory_of(&self, player: u128) -> bool {
+        matches!(self, Aspect::Slot(Slot { place: Some((of, 0..36 | MAIN_HAND..=103)), .. })
+            if *of == player)
     }
 
     /// The slot `slot` of a holder.

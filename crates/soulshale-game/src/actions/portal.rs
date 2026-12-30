@@ -20,7 +20,7 @@ pub(crate) trait PortalActions {
     fn height_at(level: &Level, kind: HeightmapKind, x: i32, z: i32) -> i32;
     fn portal_ready(
         hooks: &dyn GameHooks,
-        world: HookWorld<'_>,
+        world: crate::hooks::DamageWorld<'_>,
         entity: u128,
         kind: PortalKind,
         entry: BlockPos,

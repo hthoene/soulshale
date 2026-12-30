@@ -4,7 +4,6 @@ use std::hash::BuildHasher;
 
 use soulshale_abi::WorldHandle;
 use soulshale_abi::inventories::SlotContent;
-use soulshale_game::hooks::HookWorld;
 use soulshale_plugin_host::api::write_behind::{
     Carried, Copies, Remains, Take, Wearing, WriteBehind, WriteCall,
 };
@@ -96,18 +95,10 @@ pub(super) fn item_stamp(stack: &soulshale_game::item::ItemStack) -> u64 {
 /// wear in it ([`WriteBehind::begin_wear`]).
 pub(super) fn wear(
     hooks: &crate::Hooks<'_>,
-    world: HookWorld<'_>,
+    mut view: LevelView<'_>,
     event: &mut soulshale_game::hooks::Event,
     stack: &soulshale_game::item::ItemStack,
 ) {
-    if !hooks.host.wants_game_event(
-        crate::game_codes::abi_kind(event.kind),
-        event.entity,
-        event.flags,
-    ) {
-        return;
-    }
-    let mut view = hooks.view(world);
     let queue = view.behind;
     let outer = queue.and_then(|queue| {
         queue.begin_wear(Wearing {
@@ -502,12 +493,12 @@ impl Owned for LevelView<'_> {
         let blocks = matches!(self.writes, LentWrites::World | LentWrites::WorldAndPlayer);
         let level = self.level_mut.is_some() && blocks
             || self.peers.is_some()
-            || matches!(self.damage, Some(DamageWorld::Level(_)))
+            || !self.hurts_only && matches!(self.damage, Some(DamageWorld::Level(_)))
             || self.play().is_some_and(|p| p.world().level.is_some());
         level
             || matches!(subject, Subject::Entity(_))
                 && (self.lent_entities.is_some()
-                    || matches!(self.damage, Some(DamageWorld::Split(..))))
+                    || !self.hurts_only && matches!(self.damage, Some(DamageWorld::Split(..))))
     }
 
     fn stamp(&self, take: &Take) -> Option<u64> {
@@ -562,6 +553,15 @@ impl Owned for LevelView<'_> {
 
     fn lends_player(&self, player: soulshale_abi::Uuid) -> bool {
         self.player_inventory(player.to_u128()).is_some()
+    }
+
+    fn drops_items(&self, player: soulshale_abi::Uuid) -> bool {
+        let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
+        let asked = frame.is_none_or(|frame| {
+            let plugins = &frame.plugin().plugins;
+            plugins.wants(soulshale_abi::events::event::PLAYER_DEATH)
+        });
+        !asked && crate::player_slots::drops_items(self, player.to_u128())
     }
 
     fn stack_stamp(&self, stack: soulshale_abi::ItemStack) -> Option<u64> {

@@ -10,7 +10,7 @@ use soulshale_data::block::BlockState;
 use soulshale_data::names;
 use soulshale_world::entity::EntityId;
 
-use crate::hooks::{Event, GameHooks, HookWorld, event_item};
+use crate::hooks::{DamageWorld, Event, GameHooks, HookWorld, event_item};
 use crate::item::ItemStack;
 
 /// Whether a plugin listens to `PLAYER_FOOD_LEVEL_CHANGE`.
@@ -21,9 +21,9 @@ pub fn wants_food(hooks: &dyn GameHooks) -> bool {
 /// `CraftEventFactory.callFoodLevelChangeEvent`: a player's food level is about to become
 /// `level` (`item`: the food eaten). The level to set, `None` when cancelled; `Some(level)`
 /// while no plugin listens.
-pub fn food_level(
+pub fn food_level<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     player: u128,
     level: i32,
     item: Option<&ItemStack>,
@@ -32,7 +32,7 @@ pub fn food_level(
         return Some(level);
     }
     let mut ev = food_event(player, level, item);
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     food_left(&ev)
 }
 
@@ -59,9 +59,9 @@ pub fn wants_regain(hooks: &dyn GameHooks) -> bool {
 
 /// `EntityRegainHealthEvent`: `entity` is about to regain `amount` for `reason`
 /// ([`regain_reason`]). The amount to heal, `None` when cancelled.
-pub fn regain(
+pub fn regain<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     entity: u128,
     entity_type: &str,
     amount: f32,
@@ -78,7 +78,7 @@ pub fn regain(
         value: i64::from(fast),
         ..Event::new(EventKind::EntityRegainHealth)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     #[allow(clippy::cast_possible_truncation, reason = "health is f32")]
     (!ev.cancelled).then_some(ev.amount as f32)
 }
@@ -136,9 +136,9 @@ pub fn wants_combust(hooks: &dyn GameHooks) -> bool {
 
 /// `EntityCombustEvent` (and its by-entity and by-block forms): `entity` is about to burn for
 /// `seconds`. The seconds to burn, `None` when cancelled.
-pub fn combust(
+pub fn combust<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     entity: u128,
     entity_type: &str,
     seconds: f32,
@@ -161,16 +161,16 @@ pub fn combust(
         pos,
         ..Event::new(EventKind::EntityCombust)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     #[allow(clippy::cast_possible_truncation, reason = "seconds of fire are f32")]
     (!ev.cancelled).then_some(ev.amount as f32)
 }
 
 /// [`combust`] in ticks (`igniteForTicks`): the ticks to burn (`Mth.floor` of the seconds a
 /// plugin set), `None` when cancelled.
-pub fn combust_ticks(
+pub fn combust_ticks<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     entity: (u128, &str),
     ticks: i32,
     by: Combuster,
@@ -267,9 +267,9 @@ pub fn wants_change_block(hooks: &dyn GameHooks) -> bool {
 }
 
 /// `EntityChangeBlockEvent`: whether `entity` may set the block at `pos` to `state`.
-pub fn change_block(
+pub fn change_block<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     entity: (u128, &str),
     pos: BlockPos,
     state: BlockState,
@@ -284,7 +284,7 @@ pub fn change_block(
         state: Some(state),
         ..Event::new(EventKind::EntityChangeBlock)
     };
-    hooks.event(world, &mut ev);
+    world.into().fire(hooks, &mut ev, None);
     !ev.cancelled
 }
 

@@ -36,6 +36,7 @@ use crate::compute::Compute;
 use crate::global::Global;
 use crate::level::LevelState;
 
+mod apart;
 mod deliver;
 mod explosions;
 mod kills;
@@ -680,24 +681,7 @@ impl WorldSurvival {
         source: soulshale_game::survival::DamageSource,
         amount: f32,
     ) -> bool {
-        // The causing and direct entities for the plugins' damage and death events.
-        let attackers = if global
-            .plugin
-            .plugins
-            .wants(soulshale_abi::events::event::ENTITY_DAMAGE)
-            || global
-                .plugin
-                .plugins
-                .wants(soulshale_abi::events::event::PLAYER_DEATH)
-        {
-            let direct = source.event_direct();
-            (
-                world.entities.damager(source.cause),
-                direct.and_then(|e| world.entities.damager_ident(e)),
-            )
-        } else {
-            (None, None)
-        };
+        let attackers = attackers_of(&world.entities, global, &source);
         Self::on_player(world, global, frame, dimension, id, |uuid| {
             let names = soulshale_game::survival::SourceNames::default();
             survival::PlayerHurt::new(uuid, source, amount, attackers, names)
@@ -899,11 +883,7 @@ impl WorldSurvival {
         };
         let mut hurt = hurt(uuid);
         let mut random = world.lend_random();
-        let level = &global.world.level;
-        let values = std::sync::Arc::clone(&world.values);
         let mut out = Vec::new();
-        let raining = |_| false;
-        let mut no_gateway = |_| false;
         let fallback;
         let installed = world.hooks().cloned();
         let hooks: &dyn soulshale_game::hooks::GameHooks = if let Some(hooks) = &installed {
@@ -912,65 +892,17 @@ impl WorldSurvival {
             fallback = crate::plugins::hooks(global, dimension);
             &fallback
         };
-        let names = |name: &str, uuid| crate::scoreboard::display_name(&global.parts(), name, uuid);
-        let teams = |holder: &str| crate::scoreboard::entity_team(&global.parts(), holder);
-        let game = global.world.game();
-        let mut spares = None;
-        let mut named = false;
+        let mut site = HurtSite::new(global, dimension, hooks);
         let done = loop {
             let mut entities = std::mem::take(&mut world.entities);
-            let blocks = WorldBlocks(&world.chunks);
-            let mut env = Env {
-                data: Some(&*game),
-                level: Some(world),
-                seeds: &world.seeds,
-                hooks,
-                hook_world: soulshale_game::hooks::HookWorld {
-                    level: Some(world),
-                    ..soulshale_game::hooks::HookWorld::NONE
-                },
-                display_name: &names,
-                entity_team: &teams,
-                types: &level.damage_types,
-                facts: &level.block_facts,
-                blocks: &blocks,
-                rules: &values.rules,
-                difficulty: values.difficulty(),
-                // The entities' level time, not the shared one another world may be advancing.
-                game_time: entities.game_time,
-                min_y: 0,
-                logical_height: global.world.dimensions.logical_height_of(dimension),
-                dimension,
-                raining_at: &raining,
-                border: None,
-                void_damage: soulshale_game::level::VoidDamage::default(),
-                invulnerable_heal_exhaustion: true,
-                enter_gateway: &mut no_gateway,
-                random: &mut random,
-                out: &mut out,
-                ahead: &[],
-                packet_at: None,
-                lend: None,
-            };
-            if !std::mem::replace(&mut named, true) {
-                let source = *hurt.source();
-                hurt.set_names(soulshale_game::mob::source_names(&entities, &env, &source));
-            }
-            let step = soulshale_game::mob::step_player_hurt(
-                world,
-                &mut entities,
-                &mut env,
-                &mut spares,
-                id,
-                &mut hurt,
-            );
+            let step = site.step(world, &mut entities, &mut random, &mut out, id, &mut hurt);
             world.entities = entities;
             match step {
                 Some(None) => {
                     world.restore_random(random);
                     hurt.ask(
                         hooks,
-                        &level.damage_types,
+                        &global.world.level.damage_types,
                         soulshale_game::hooks::DamageWorld::Level(world),
                     );
                     random = world.lend_random();
@@ -986,42 +918,157 @@ impl WorldSurvival {
                 other => break other.flatten(),
             }
         };
-        if done.is_some() {
-            // The kills' rewards may draw from the level random.
-            world.restore_random(random);
-            kills::award_now(world, global, frame, dimension, &mut out);
-            let deliver = |world: &mut Level, part: &[Effect]| {
-                let mut random = world.lend_random();
-                let seeds = world.seeds.clone();
-                world.with_spawn_world(|entities, level, network_ids| {
-                    deliver_simple(
-                        &seeds,
-                        part,
-                        entities,
-                        level,
-                        network_ids,
-                        &mut random,
-                        global,
-                        frame,
-                    );
-                });
-                world.restore_random(random);
-            };
-            kills::spawn_with_deaths(world, global, frame, dimension, &mut out, deliver);
-            random = world.lend_random();
-        }
         world.restore_random(random);
-        for effect in out {
-            if let Effect::GameEvent {
-                event,
-                pos,
-                context,
-            } = effect
-            {
-                world.game_event(event, pos, context);
-            }
+        if done.is_some() {
+            Self::deliver_hurt(world, global, frame, dimension, &mut out);
         }
+        post_game_events(world, &out);
         done.unwrap_or(false)
+    }
+
+    /// What the hurt of a player leaves for its level: the kill, the drops and the packets.
+    fn deliver_hurt(
+        world: &mut Level,
+        global: &Global,
+        frame: &Arc<crate::frame::Frame>,
+        dimension: &str,
+        out: &mut Vec<Effect>,
+    ) {
+        // The kills' rewards may draw from the level random.
+        kills::award_now(world, global, frame, dimension, out);
+        let deliver = |world: &mut Level, part: &[Effect]| {
+            let mut random = world.lend_random();
+            let seeds = world.seeds.clone();
+            world.with_spawn_world(|entities, level, network_ids| {
+                deliver_simple(
+                    &seeds,
+                    part,
+                    entities,
+                    level,
+                    network_ids,
+                    &mut random,
+                    global,
+                    frame,
+                );
+            });
+            world.restore_random(random);
+        };
+        kills::spawn_with_deaths(world, global, frame, dimension, out, deliver);
+    }
+}
+
+/// Posts the [`Effect::GameEvent`]s of `effects`.
+fn post_game_events(world: &mut Level, effects: &[Effect]) {
+    let mut events = Vec::new();
+    collect_game_events(effects, &mut events);
+    for (event, pos, context) in events {
+        world.game_event(event, pos, context);
+    }
+}
+
+/// The causing and direct entities of `source` for the plugins' damage and death events.
+#[allow(clippy::type_complexity, reason = "the pair `PlayerHurt::new` takes")]
+fn attackers_of(
+    entities: &Entities,
+    global: &Global,
+    source: &soulshale_game::survival::DamageSource,
+) -> (
+    Option<u128>,
+    Option<(u128, soulshale_data::entity::EntityTypeId)>,
+) {
+    use soulshale_abi::events::event;
+    let plugins = &global.plugin.plugins;
+    if !plugins.wants(event::ENTITY_DAMAGE) && !plugins.wants(event::PLAYER_DEATH) {
+        return (None, None);
+    }
+    let direct = source.event_direct();
+    (
+        entities.damager(source.cause),
+        direct.and_then(|e| entities.damager_ident(e)),
+    )
+}
+
+/// The steps of a player's hurt outside the players' ticks.
+struct HurtSite<'a> {
+    global: &'a Global,
+    dimension: &'a str,
+    hooks: &'a dyn soulshale_game::hooks::GameHooks,
+    spares: Option<survival::LendSpares>,
+    named: bool,
+}
+
+impl<'a> HurtSite<'a> {
+    fn new(
+        global: &'a Global,
+        dimension: &'a str,
+        hooks: &'a dyn soulshale_game::hooks::GameHooks,
+    ) -> Self {
+        HurtSite {
+            global,
+            dimension,
+            hooks,
+            spares: None,
+            named: false,
+        }
+    }
+
+    /// The next step of `hurt` ([`soulshale_game::mob::step_player_hurt`]) on `entities`, which
+    /// are out of `world`.
+    #[allow(clippy::option_option, reason = "the answer of `step_player_hurt`")]
+    fn step(
+        &mut self,
+        world: &Level,
+        entities: &mut Entities,
+        random: &mut LegacyRandom,
+        out: &mut Vec<Effect>,
+        id: EntityId,
+        hurt: &mut survival::PlayerHurt,
+    ) -> Option<Option<bool>> {
+        let (global, dimension) = (self.global, self.dimension);
+        let level = &global.world.level;
+        let names = |name: &str, uuid| crate::scoreboard::display_name(&global.parts(), name, uuid);
+        let teams = |holder: &str| crate::scoreboard::entity_team(&global.parts(), holder);
+        let game = global.world.game();
+        let raining = |_| false;
+        let mut no_gateway = |_| false;
+        let blocks = WorldBlocks(&world.chunks);
+        let mut env = Env {
+            data: Some(&*game),
+            level: Some(world),
+            seeds: &world.seeds,
+            hooks: self.hooks,
+            hook_world: soulshale_game::hooks::HookWorld {
+                level: Some(world),
+                ..soulshale_game::hooks::HookWorld::NONE
+            },
+            display_name: &names,
+            entity_team: &teams,
+            types: &level.damage_types,
+            facts: &level.block_facts,
+            blocks: &blocks,
+            rules: &world.values.rules,
+            difficulty: world.values.difficulty(),
+            // The entities' level time, not the shared one another world may be advancing.
+            game_time: entities.game_time,
+            min_y: 0,
+            logical_height: global.world.dimensions.logical_height_of(dimension),
+            dimension,
+            raining_at: &raining,
+            border: None,
+            void_damage: soulshale_game::level::VoidDamage::default(),
+            invulnerable_heal_exhaustion: true,
+            enter_gateway: &mut no_gateway,
+            random,
+            out,
+            ahead: &[],
+            packet_at: None,
+            lend: None,
+        };
+        if !std::mem::replace(&mut self.named, true) {
+            let source = *hurt.source();
+            hurt.set_names(soulshale_game::mob::source_names(entities, &env, &source));
+        }
+        soulshale_game::mob::step_player_hurt(world, entities, &mut env, &mut self.spares, id, hurt)
     }
 }
 

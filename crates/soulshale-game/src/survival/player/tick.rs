@@ -132,7 +132,8 @@ pub fn do_tick_base(
         let slot = crate::hooks::EventKind::EntityPortalReady;
         if event_world_if(env, entity, player, slot, true, |hooks, world| {
             Game::portal_ready(hooks, world, uuid, kind, entry, at)
-        }) {
+        }) && !(can_use_portal && player.survival.is_dead_or_dying())
+        {
             return Break(TickResult::Portal(kind, entry));
         }
     }
@@ -550,13 +551,25 @@ pub fn do_tick_end(
     let action = if crate::hook_events::wants_food(env.hooks) {
         // A copy ticks while the player's own data goes back for the event (its food as before).
         let mut food = player.survival.food.clone();
+        let before = food.clone();
         let uuid = entity.as_ref().uuid();
         let action = food.tick_with(difficulty, regen, is_hurt, health, exhausts, &mut |level| {
             event_world(env, entity, player, |hooks, world| {
                 crate::hook_events::food_level(hooks, world, uuid, level, None)
             })
         });
-        player.survival.food = food;
+        let now = &player.survival.food;
+        // Its handlers loaded the player's data: the loaded food stays.
+        let loaded = now.food_level != before.food_level
+            || now.saturation.to_bits() != before.saturation.to_bits();
+        if !loaded {
+            // What its handlers' hits cost meanwhile.
+            let spent = now.exhaustion - before.exhaustion;
+            player.survival.food = food;
+            if spent > 0.0 {
+                player.survival.food.add_exhaustion(spent);
+            }
+        }
         action
     } else {
         let food = &mut player.survival.food;

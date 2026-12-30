@@ -210,15 +210,22 @@ pub(crate) fn is_lent(env: &Env<'_>) -> bool {
 /// Runs `f` with the hooks and what plugins may read during an event of the ticking player:
 /// the whole world with the player while it is lent ([`lend_world`]), else
 /// [`Env::hook_world`].
+///
+/// Its handlers may hurt or kill the player, which happens inside the event as on Paper
+/// ([`crate::hooks::DamageWorld::fire`]): afterwards it may be dead, its inventory dropped, and
+/// what the site read before is old.
 pub fn event_world<R>(
     env: &mut Env<'_>,
     entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
-    f: impl FnOnce(&dyn crate::hooks::GameHooks, crate::hooks::HookWorld<'_>) -> R,
+    f: impl FnOnce(&dyn crate::hooks::GameHooks, crate::hooks::DamageWorld<'_>) -> R,
 ) -> R {
     let (hooks, world) = (env.hooks, env.hook_world);
     lend_world(env, entity, player, |lent| {
-        f(hooks, lent.as_ref().map_or(world, |w| w.read()))
+        f(
+            hooks,
+            lent.unwrap_or(crate::hooks::DamageWorld::Read(world)),
+        )
     })
 }
 
@@ -230,7 +237,7 @@ pub(crate) fn event_world_if<R>(
     player: &mut PlayerData,
     kind: crate::hooks::EventKind,
     idle: R,
-    f: impl FnOnce(&dyn crate::hooks::GameHooks, crate::hooks::HookWorld<'_>) -> R,
+    f: impl FnOnce(&dyn crate::hooks::GameHooks, crate::hooks::DamageWorld<'_>) -> R,
 ) -> R {
     if env.hooks.wants(kind) {
         event_world(env, entity, player, f)
@@ -314,10 +321,44 @@ pub(crate) fn item_damage(
         return n;
     }
     let uuid = entity.as_ref().uuid();
-    event_world(env, entity, player, |hooks, world| {
-        let owner = crate::gameplay_events::ItemOwner::player(hooks, world, uuid);
-        crate::gameplay_events::item_damage(Some(owner), stack, n, amount)
-    })
+    let n = event_world(env, entity, player, |hooks, world| {
+        crate::gameplay_events::player_item_damage(hooks, world, uuid, stack, (n, amount))
+    });
+    // It died in the event: the item lies on the ground as it was.
+    if player.survival.is_dead_or_dying() {
+        return 0;
+    }
+    n
+}
+
+/// [`item_damage`] for an item of the player `player` whose data is in `ents`: 0 once the handlers
+/// of the event killed it. A site that holds a copy of the stack over this must not put it back
+/// into a dead player's slot.
+pub(crate) fn change_of_player(
+    ents: &mut crate::state::Entities,
+    env: &mut Env<'_>,
+    player: soulshale_world::entity::EntityId,
+    stack: &crate::item::ItemStack,
+    amount: i32,
+    infinite: bool,
+) -> i32 {
+    let world = crate::loot::EffectLevel::item(env.level);
+    let n = crate::durability::change(env.data, stack, amount, infinite, &world, env.random);
+    if !crate::durability::fires_damage_event(stack, amount, infinite)
+        || !env.hooks.wants(EventKind::ItemDamage)
+    {
+        return n;
+    }
+    let Some(uuid) = ents.store.get(player).map(|e| e.uuid()) else {
+        return n;
+    };
+    let world = crate::hooks::DamageWorld::Split(env.hook_world.level, ents);
+    let n = crate::gameplay_events::player_item_damage(env.hooks, world, uuid, stack, (n, amount));
+    let data = ents.player(player);
+    if data.is_none_or(|p| p.survival.is_dead_or_dying()) {
+        return 0;
+    }
+    n
 }
 
 /// Sets the damage of the item in slot `index` of a ticking or hurt player to `damage`
@@ -333,7 +374,9 @@ pub(super) fn apply_item_damage(
     damage: i32,
 ) -> bool {
     let listen = env.hooks.wants(EventKind::ItemBreak);
-    let Some(stack) = player.inventory.get_mut(index) else {
+    // The handlers of its damage event may have hurt the player so that it broke already.
+    let stack = player.inventory.get_mut(index);
+    let Some(stack) = stack.filter(|stack| !stack.is_empty()) else {
         return false;
     };
     let before = (damage >= crate::item::max_damage(stack)).then(|| stack.clone());
@@ -350,8 +393,8 @@ pub(super) fn apply_item_damage(
         }
         let uuid = entity.as_ref().uuid();
         event_world(env, entity, player, |hooks, world| {
-            let owner = crate::gameplay_events::ItemOwner::player(hooks, world, uuid);
-            crate::gameplay_events::item_break(owner, &before);
+            let owner = (uuid, names::entity_type::PLAYER);
+            crate::gameplay_events::broke(hooks, world, owner, &before);
         });
     }
     broke
@@ -394,7 +437,7 @@ pub(super) fn fire_stats(entity: &mut EntityMut<'_>, player: &mut PlayerData, en
     };
     let uuid = entity.as_ref().uuid();
     event_world(env, entity, player, |hooks, world| {
-        events.fire(hooks, world, uuid);
+        events.fire(hooks, world.read(), uuid);
     });
     player.stats.apply_new(events);
 }

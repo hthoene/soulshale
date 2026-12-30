@@ -1345,13 +1345,14 @@ impl PlayersWrite for PluginWorld<'_> {
     }
 
     fn load_data(&mut self, player: AbiUuid) -> Result<()> {
-        let player = player.to_u128();
-        match self.0.ports_mut()?.reload_player(player) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(Error::not_found("no such player in this world")),
-            // The world logged why.
-            Err(_) => Err(Error::new(status::ERROR, "cannot read the player's data")),
+        let level = self.0.level_mut();
+        let id = level.entities.player_by_uuid(player.to_u128());
+        let id = id.ok_or_else(|| Error::not_found("no such player in this world"))?;
+        if level.entities.player(id).is_none() {
+            return Err(Error::wrong_owner());
         }
+        let frame = self.1;
+        loaded(level.with_lent_entities(|level, entities| frame.reload_player(level, entities, id)))
     }
 
     fn save_live(&mut self, player: AbiUuid) -> Result<()> {
@@ -1414,7 +1415,16 @@ impl PlayersWrite for PluginWorld<'_> {
     }
 }
 
+/// The answer of `load_data`; the server logged why it could not read the data.
+pub(super) fn loaded(done: std::io::Result<()>) -> Result<()> {
+    done.map_err(|_| Error::new(status::ERROR, "cannot read the player's data"))
+}
+
 impl PlayersWrite for LevelView<'_> {
+    fn load_data(&mut self, player: AbiUuid) -> Result<()> {
+        self.load_player(player)
+    }
+
     fn set_statistic(&mut self, player: AbiUuid, name: &str, value: i32) -> Result<()> {
         let stats = self
             .lent_attributes(player.to_u128())

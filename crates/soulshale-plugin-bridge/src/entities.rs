@@ -1239,17 +1239,23 @@ impl EntitiesWrite for LevelView<'_> {
                 return Ok(());
             }
         }
-        let mut is_player = || {
-            self.lent_play(uuid).is_some()
-                || (self.event_entities()).is_ok_and(|e| e.player_by_uuid(uuid).is_some())
-        };
-        if p == prop::HEALTH && number(value)? == 0.0 && is_player() {
+        if p == prop::HEALTH && number(value)? == 0.0 && self.has_player(uuid) {
             // CraftBukkit's `setHealth(0)`: the player dies inside the event. It waits only where
-            // the event's site holds a part of the level.
+            // the event's site holds a player's data.
             match self.standing(|w| EntitiesWrite::set(w, entity, p, value)) {
                 Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
                 done => return done,
             }
+            match self.hurt_apart(uuid, |_, _| Ok(None)) {
+                Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
+                done => return done.map(|_| ()),
+            }
+        }
+        // What a hit after it finds, in an event of the player's own tick too.
+        if self.hurts_only && matches!(p, prop::HEALTH | prop::NO_DAMAGE_TICKS) {
+            let value = number(value)?;
+            let (_, entities, id) = self.player_apart(uuid)?;
+            return player_props::set_live_player(entities, id, p, value).map_err(err);
         }
         if self.lent_play(uuid).is_none() {
             let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
@@ -1307,6 +1313,23 @@ impl EntitiesWrite for LevelView<'_> {
             entity.mark_data_dirty();
         }
         Ok(())
+    }
+
+    fn damage(&mut self, entity: Uuid, amount: f32, spec: &DamageSpec) -> Result<bool> {
+        // As `setHealth(0)`: a player is hurt inside the event.
+        if !self.has_player(entity.to_u128()) {
+            return Err(Error::wrong_owner());
+        }
+        match self.standing(|w| EntitiesWrite::damage(w, entity, amount, spec)) {
+            Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
+            done => return done,
+        }
+        self.hurt_apart(entity.to_u128(), |entities, frame| {
+            let types = &frame.parts().world.level.damage_types;
+            let mut source = super::hurt_props::plugin_source(entities, types, amount, spec)?;
+            source.responsible_player = source.cause.filter(|&c| entities.player(c).is_some());
+            Ok(Some((source, amount)))
+        })
     }
 
     fn merge_nbt(&mut self, entity: Uuid, snbt: &str) -> Result<()> {

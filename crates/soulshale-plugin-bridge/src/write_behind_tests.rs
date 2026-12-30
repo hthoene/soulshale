@@ -197,6 +197,43 @@ fn queued_writes_apply_in_order_after_the_held_entity_returns() {
     assert_eq!(seen(&behind), None);
 }
 
+/// Writes that answer each other without an end are dropped; what the server itself queued among
+/// them (the drops of a death) comes at the next apply point.
+#[test]
+fn the_servers_own_part_outlives_writes_without_an_end() {
+    fn answer(behind: &Arc<WriteBehind>, done: &Arc<AtomicBool>, left: u32) {
+        let (again, own) = (Arc::clone(behind), Arc::clone(done));
+        let subject = Subject::Entity(Uuid::from_u128(PIG));
+        let write = Box::new(move |_: &mut dyn soulshale_plugin_host::api::World| {
+            if left == 0 {
+                let own = Arc::clone(&own);
+                again.push_own(
+                    WORLD,
+                    None,
+                    Box::new(move |_| {
+                        own.store(true, Ordering::Relaxed);
+                        Ok(())
+                    }),
+                );
+            }
+            answer(&again, &own, left.wrapping_sub(1));
+            Ok(())
+        });
+        behind.push(subject, None, Vec::new(), write);
+    }
+    let mut level = level_with(&[(PIG, names::entity_type::PIG)]);
+    let stacks = Stacks::default();
+    let behind = Arc::new(WriteBehind::new(Arc::new(AtomicBool::new(false))));
+    let done = Arc::new(AtomicBool::new(false));
+    // The 64th and last round of the apply point queues it.
+    answer(&behind, &done, 63);
+    apply(&mut level, &stacks, &behind, None);
+    assert!(behind.is_pending() && !done.load(Ordering::Relaxed));
+    apply(&mut level, &stacks, &behind, None);
+    assert!(done.load(Ordering::Relaxed));
+    assert!(!behind.is_pending());
+}
+
 /// Dupe scenario of `remove`: a handler removes an item entity and moves its item elsewhere
 /// in the same callback; the step picks the item up before the apply point. The remove finds
 /// the entity gone, so the callback's other writes are dropped too: the item is not given twice.

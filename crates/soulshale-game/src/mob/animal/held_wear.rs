@@ -12,16 +12,9 @@ pub fn hurt_held(
     hand: Hand,
     amount: i32,
 ) {
-    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
-    let n = crate::durability::change_by(
-        env.data,
-        &held(ents, player, hand),
-        amount,
-        infinite(ents, player),
-        &crate::loot::EffectLevel::item(env.level),
-        env.random,
-        owner,
-    );
+    let stack = held(ents, player, hand).clone();
+    let infinite = infinite(ents, player);
+    let n = crate::survival::player::change_of_player(ents, env, player, &stack, amount, infinite);
     if n == 0 {
         return;
     }

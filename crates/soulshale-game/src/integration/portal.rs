@@ -34,7 +34,7 @@ impl PortalActions for Game {
     #[inline(always)]
     fn portal_ready(
         hooks: &dyn GameHooks,
-        world: HookWorld<'_>,
+        world: crate::hooks::DamageWorld<'_>,
         entity: u128,
         kind: PortalKind,
         entry: BlockPos,

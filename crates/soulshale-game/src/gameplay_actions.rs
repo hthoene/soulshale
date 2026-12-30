@@ -12,7 +12,7 @@ pub use crate::hooks::codes::{
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
 
-use crate::hooks::{Event, GameHooks, HookWorld, Place, event_item};
+use crate::hooks::{DamageWorld, Event, GameHooks, HookWorld, Place, event_item};
 use crate::item::ItemStack;
 use soulshale_item::effect::EffectInstance;
 
@@ -192,8 +192,8 @@ impl Action {
     }
 
     /// Fires it; the handlers' decision.
-    pub fn fire(mut self, hooks: &dyn GameHooks, world: HookWorld<'_>) -> Fired {
-        hooks.event(world, &mut self.ev);
+    pub fn fire<'w>(mut self, hooks: &dyn GameHooks, world: impl Into<DamageWorld<'w>>) -> Fired {
+        world.into().fire(hooks, &mut self.ev, None);
         let [x, y, z] = self.ev.to.pos;
         Fired {
             cancelled: self.ev.cancelled,
@@ -458,9 +458,9 @@ fn initial_override(change: &EffectChange<'_>) -> bool {
 
 /// Bukkit's `EntityPotionEffectEvent`: a status effect of the living `entity` (of type `kind`)
 /// is about to change.
-pub fn effect_change(
+pub fn effect_change<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     entity: u128,
     kind: &str,
     change: EffectChange<'_>,
@@ -468,7 +468,9 @@ pub fn effect_change(
     if !hooks.wants(EventKind::EntityPotionEffect) {
         return EffectVerdict::Go { replace: true };
     }
-    effect_change_in(entity, kind, change, |event| hooks.event(world, event))
+    effect_change_in(entity, kind, change, |event| {
+        world.into().fire(hooks, event, None);
+    })
 }
 
 pub(crate) fn effect_change_in(
@@ -602,7 +604,7 @@ pub fn air<'a>(
 /// (`EntityKnockbackByEntityEvent`) or of none: the velocity it gets, `None` when cancelled.
 pub fn player_knockback(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: DamageWorld<'_>,
     uuid: u128,
     (by, by_uuid): (Option<soulshale_world::entity::EntityId>, Option<u128>),
     power: f64,
@@ -619,6 +621,7 @@ pub fn player_knockback(
     };
     let by = by
         .and_then(|by| {
+            let world = world.read();
             world
                 .entities
                 .or(world.level.map(|l| &*l.entities))?
@@ -885,9 +888,9 @@ pub fn pose_changed<'a>(
 }
 
 /// Bukkit's `EntityPoseChangeEvent` of the player `uuid` whose pose became `pose`.
-pub fn player_pose_changed(
+pub fn player_pose_changed<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     uuid: u128,
     pose: soulshale_world::entity::Pose,
 ) {
@@ -901,9 +904,9 @@ pub fn player_pose_changed(
 /// Bukkit's `ArrowBodyCountChangeEvent` (`LivingEntity.setArrowCount`) of the living entity
 /// `uuid` (of type `kind`) whose stuck arrows are about to go from `old` to `new`: the count it
 /// gets, `None` when cancelled.
-pub fn arrow_body_count(
+pub fn arrow_body_count<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     (uuid, kind): (u128, &str),
     old: i32,
     new: i32,
@@ -951,9 +954,9 @@ pub fn enderman_escape<'a>(
 
 /// Paper's `PlayerArmorChangeEvent` of the player `uuid`: its armour in `slot` changed from
 /// `old` to `new`.
-pub fn armor_change(
+pub fn armor_change<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     uuid: u128,
     slot: crate::item::EquipmentSlot,
     old: &ItemStack,
@@ -967,9 +970,9 @@ pub fn armor_change(
 }
 
 /// Paper's `PlayerJumpEvent` of the player `entity` that jumped from `from` to `to`.
-pub fn player_jump(
+pub fn player_jump<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     (uuid, rot): (u128, soulshale_world::entity::Rotation),
     from: Vec3,
     to: Vec3,
@@ -1084,7 +1087,11 @@ pub fn entity_jump<'a>(
 }
 
 /// [`entity_jump`] of the player `uuid`, which jumps because a plugin lets it.
-pub fn entity_jump_of(hooks: &dyn GameHooks, world: HookWorld<'_>, uuid: u128) -> bool {
+pub fn entity_jump_of<'w>(
+    hooks: &dyn GameHooks,
+    world: impl Into<DamageWorld<'w>>,
+    uuid: u128,
+) -> bool {
     !Action::new(action::ENTITY_JUMP, uuid, names::entity_type::PLAYER)
         .fire(hooks, world)
         .cancelled
@@ -1113,9 +1120,9 @@ pub fn entity_pathfind(
 
 /// Paper's `EntityEffectTickEvent` of the entity `uuid` (of type `kind`) whose `effect` with
 /// `amplifier` is about to apply its tick: whether it applies.
-pub fn effect_tick(
+pub fn effect_tick<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     uuid: u128,
     kind: &str,
     effect: soulshale_item::effect::MobEffect,
@@ -1133,9 +1140,9 @@ pub fn effect_tick(
 
 /// Bukkit's `PlayerVelocityEvent` of the player `uuid` about to be sent `velocity`: the
 /// velocity it gets, `None` when cancelled.
-pub fn player_velocity(
+pub fn player_velocity<'w>(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    world: impl Into<DamageWorld<'w>>,
     uuid: u128,
     velocity: Vec3,
 ) -> Option<Vec3> {

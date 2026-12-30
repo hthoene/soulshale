@@ -149,7 +149,33 @@ flowchart TD
   the level, and are refused behind a waiting explosion or item move (`PluginLevel::in_order`).
   In a command that runs while a player acts (a clicked sign), nothing applies before that step's
   next apply point: the player's data is out of the level.
-  Events fired by the applied writes fire there, on the owner, as their own events. Writes the
+- **Players a plugin hurts or kills inside an event.** `setHealth(0)` and `damage` of a player run
+  inside the call, also where a tick lends the entities apart from their level (`Split`, the damage
+  of another entity): what the plugin reads and writes next is the inventory after the death. The
+  drops, packets and the kill reach the level at the next apply point, in the order of the writes
+  (`LevelView::hurt_apart`). The dead player's open menu, also one of another world,
+  is out of reach meanwhile, with the stack on its cursor. It is back before the first write that
+  waits applies (`WriteBehind::push_first`), so what the plugin wrote to it before the death counts,
+  and closes with the drops.
+  The same goes for a pickup and for the events of the player's own tick and of its tools
+  (`GameHooks::event_hurting`: health, food, exhaustion, effects, worn and changed equipment). They
+  lend the entities only for hurting, killing and loading a player, and for its slots, its health
+  and its damage pause; all else waits. Their sites go on with what they find afterwards, also a
+  dead player. So a hit meets armour, effects and events before the plugin reads again, and who
+  survives never looks empty. `players.load_data` loads inside the call too.
+  Hit and death wait only where the event does not lend the player, or while a write to its
+  inventory waits (all slots with the cursor at once, a load or a slot written while an item wears).
+- **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a
+  totem or a plugin may still save the player, and a plugin that saved an empty inventory then would
+  lose its items. The same goes for a `setHealth(0)` that waits while a plugin listens to the death
+  event, which can cancel the death or keep the items, and with the `keepInventory` rule. Without
+  such a listener reads see the player's inventory, cursor and open menu empty by every name from
+  that `setHealth(0)` until it applies (`Aspect::Carried` in the overlay, one entry of the death's
+  own). Writes made before it apply before it, so they are in the drops; writes made after it wait
+  behind it and land in the dead player's inventory, as on Paper. The death takes the drops once,
+  from what is there then. Should the player live on after all, a write made to a slot that only
+  looked empty is refused with a warning instead of replacing what lies there.
+- **Events of applied writes.** Events fired by the applied writes fire there, on the owner, as their own events. Writes the
   handlers of those events queue apply in the same apply point, at most 64 rounds; the rest is
   dropped with an error line.
 - **The acting player's slots.** An event of a packet may lend the inventory of the player whose

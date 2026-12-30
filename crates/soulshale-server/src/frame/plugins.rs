@@ -9,10 +9,12 @@ use soulshale_abi::{Status, status};
 use soulshale_command_exec::pack_problems::PackProblem;
 use soulshale_command_exec::packs::PackChange;
 use soulshale_game::boss_bar::BossBar;
+use soulshale_game::entities::Entities;
 use soulshale_game::level::{Level, VoidDamage};
+use soulshale_game::survival::{DamageSource, Effect};
 use soulshale_plugin_bridge::{
-    GlobalTask, MobPorts, PackProblems, PackSelection, PluginFrame, PluginLevel, PluginParts,
-    PluginPorts, PluginTask, PluginTickets,
+    DeadMenu, GlobalTask, HurtRest, MobPorts, PackProblems, PackSelection, PluginFrame,
+    PluginLevel, PluginParts, PluginPorts, PluginTask, PluginTickets,
 };
 use soulshale_plugin_host::api::{Error, Result as ApiResult};
 use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime};
@@ -358,6 +360,36 @@ impl PluginFrame for Frame {
         WorldSurvival::die(level, &self.global, &self.shared(), dimension, id)
     }
 
+    fn hurt_apart(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        dimension: &str,
+        id: EntityId,
+        hurt: Option<(DamageSource, f32)>,
+    ) -> (bool, HurtRest) {
+        WorldSurvival::hurt_apart(level, entities, &self.global, dimension, id, hurt)
+    }
+
+    fn reload_player(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        id: EntityId,
+    ) -> std::io::Result<()> {
+        let uuid = entities.store.get(id).map(|e| e.uuid());
+        crate::players::reload_player(&self.player_store, (level, entities), &self.global, id)
+            .inspect_err(|e| self.player_store.log_unreadable(uuid.unwrap_or(0), e))
+    }
+
+    fn deliver_apart(&self, level: &mut Level, dimension: &str, effects: Vec<Effect>) {
+        WorldSurvival::deliver_apart(level, &self.global, &self.shared(), dimension, effects);
+    }
+
+    fn give_menu_back(&self, level: &mut Level, menu: DeadMenu) {
+        WorldSurvival::give_menu_back(level, menu);
+    }
+
     fn time_for(&self, uuid: u128, world: WorldId) -> SetTime {
         crate::survival::time_for(&self.global, uuid, world)
     }
@@ -650,12 +682,6 @@ impl PluginPorts for ServerWorld {
     fn refresh_player(&mut self, player: u128, respawn: bool) -> bool {
         let frame = Arc::clone(ServerWorld::frame(self));
         ServerWorld::refresh_player(self, &frame.global, &frame, player, respawn)
-    }
-
-    fn reload_player(&mut self, player: u128) -> std::io::Result<bool> {
-        let frame = Arc::clone(ServerWorld::frame(self));
-        ServerWorld::reload_player(self, &frame.global, player)
-            .inspect_err(|e| self.players.store.log_unreadable(player, e))
     }
 
     fn save_player_data(&mut self, player: u128) -> std::io::Result<bool> {
