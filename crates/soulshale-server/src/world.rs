@@ -217,6 +217,8 @@ pub struct ServerWorld {
     travel_areas: Vec<travel::TravelArea>,
     /// Entities besides players arriving through portals, waiting for their destination.
     entity_arrivals: Vec<travel::EntityWaiting>,
+    /// The chunks entities left from that still are on their way to another place.
+    left: Vec<(ChunkPos, std::sync::Weak<()>)>,
     /// Players in End gateways waiting for the exit's chunks.
     gateway_waits: Vec<travel::GatewayWait>,
     /// Portal tickets with the tick they expire.
@@ -427,6 +429,7 @@ impl ServerWorld {
             departures: Vec::new(),
             travel_areas: Vec::new(),
             entity_arrivals: Vec::new(),
+            left: Vec::new(),
             gateway_waits: Vec::new(),
             portal_tickets: Vec::new(),
             pearl_tickets: FxHashMap::default(),

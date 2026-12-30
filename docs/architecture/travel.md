@@ -151,6 +151,10 @@ Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
   task pins the world's route); a stop places the waiting entities first and runs the ways back
   before any world saves. A falling block that also landed here
   (`TravelRequest::Portal::removed_here`) does not come back, its block is placed already.
+- No time passes for a portal ticket while something at it waits for the chunks of its
+  destination, on either side (`waiting_places`): Vanilla loads them on the spot. Otherwise the
+  source's ticket could run out first, the chunk unload with the waiting vehicle in it and a
+  chunk loader stop. Chunks that cannot be read do not count.
 - Repeated portal requests while waiting: the portal cooldown Vanilla sets stops them; a
   second request replaces the first, never runs twice. The cooldown runs on meanwhile; the step
   sets it again, so the player does not go straight back through the portal it arrives in.

@@ -61,6 +61,14 @@ fn step(server: &mut Server) {
     server.step_once();
 }
 
+/// Whether what stands and moves at the portal at `x` ticks: some time after its chunk is there.
+fn ticks(server: &mut Server, world: WorldId, x: i32) -> bool {
+    let chunk = ChunkPos::new(x >> 4, 0);
+    on(server, world, |w| {
+        w.level().chunks.is_entity_ticking_loaded(chunk) && w.level().is_block_ticking(chunk)
+    })
+}
+
 /// Both droppers go on, over more than two tickets' time.
 fn runs(server: &mut Server, case: &str) {
     for _ in 0..7 {
@@ -134,7 +142,7 @@ fn portal_loader(case: &str, profile: &str, parallel: bool) {
 
     let mut server = start_far(&dir, profile, parallel);
     let back = step_until(&mut server, |server| {
-        left(server).iter().all(Option::is_some)
+        SIDES.iter().all(|&(world, _, x)| ticks(server, world, x))
     });
     assert!(back, "{case}: the saved tickets load both sides");
     runs(&mut server, case);
@@ -221,15 +229,9 @@ fn pearls_in_bubble_columns_keep_their_chunks() {
     let mut server = start_far(&dir, "balanced", false);
     let _inbound = server.join_unread("Thrower", OWNER, None, 2);
     server.step_until_held(HOME, OWNER);
-    let ticks = |server: &mut Server, world: WorldId| {
-        let chunk = ChunkPos::new(SIDES[0].2 >> 4, 0);
-        on(server, world, |w| {
-            w.level().chunks.is_entity_ticking_loaded(chunk) && w.level().is_block_ticking(chunk)
-        })
-    };
     for (world, name, x) in SIDES {
         portal(&mut server, world, x);
-        assert!(step_until(&mut server, |server| ticks(server, world)));
+        assert!(step_until(&mut server, |server| ticks(server, world, x)));
         for line in [
             format!("fill {x} 209 12 {} 216 14 glass", x + 2),
             format!("setblock {} 210 13 soul_sand", x + 1),
@@ -252,8 +254,8 @@ fn pearls_in_bubble_columns_keep_their_chunks() {
     }
     for tick in 0..600 {
         server.step_once();
-        for (world, ..) in SIDES {
-            let ticks = ticks(&mut server, world);
+        for (world, _, x) in SIDES {
+            let ticks = ticks(&mut server, world, x);
             let pearls = found(&mut server, world, ids::ENDER_PEARL);
             assert!(
                 ticks && pearls.len() == 1,
@@ -272,10 +274,10 @@ fn pearls_in_bubble_columns_keep_their_chunks() {
 }
 
 /// A minecart cools down far from every player at Vanilla's pace and goes back through the
-/// portal; another one that came meanwhile keeps the Nether's side loaded.
-#[test]
-fn minecarts_go_back_and_forth() {
-    let dir = new_dir("loader-carts");
+/// portal just before the other side's ticket expires. That one waits for the chunks at home, as
+/// Vanilla's whole server does: the cart arrives, and one that came meanwhile stays loaded.
+fn minecart_loader(case: &str, load: &str) {
+    let dir = new_dir(&format!("loader-{case}"));
     let mut server = start_far(&dir, "balanced", false);
     let x = SIDES[0].2;
     for (world, ..) in SIDES {
@@ -283,7 +285,7 @@ fn minecarts_go_back_and_forth() {
     }
     let send = |server: &mut Server, tag: &str| {
         server.run_console_command(&format!(
-            "summon minecart {x} 200 8.5 {{NoGravity:1b,Tags:[\"{tag}\"]}}"
+            "summon minecart {x} 200 8.5 {{NoGravity:1b,Tags:[\"{tag}\"]{load}}}"
         ));
     };
     let carts = |server: &mut Server, world| found(server, world, ids::MINECART).len();
@@ -294,6 +296,8 @@ fn minecarts_go_back_and_forth() {
         carts(server, NETHER) == 1
     });
     assert!(there, "it arrives");
+    let ticking = step_until(&mut server, |server| ticks(server, NETHER, x));
+    assert!(ticking, "the chunks around it load");
     server.run_console_command(&nether("forceload remove all"));
     server.run_console_command(&nether(&format!("tp @e[tag=first] {x} 200 12")));
     let cooldown = |server: &mut Server| {
@@ -318,9 +322,11 @@ fn minecarts_go_back_and_forth() {
         carts(server, NETHER) == 2
     });
     assert!(two, "the second one arrives");
-    for _ in 0..150 {
-        server.step_once();
-    }
+    let nearly_over = step_until(&mut server, |server| {
+        let tickets = on(server, NETHER, |w| w.saved_tickets().portal);
+        tickets.iter().all(|t| t.ticks_left <= 10)
+    });
+    assert!(nearly_over, "the ticket's time passes");
     assert_eq!(
         (carts(&mut server, HOME), carts(&mut server, NETHER)),
         (0, 2)
@@ -334,4 +340,16 @@ fn minecarts_go_back_and_forth() {
     assert_eq!(carts(&mut server, NETHER), 1);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn minecarts_go_back_and_forth() {
+    minecart_loader("carts", "");
+}
+
+/// With something on it the cart stays in its chunk until the other side is loaded.
+#[test]
+fn loaded_minecarts_go_back_and_forth() {
+    let pig = ",Passengers:[{id:\"minecraft:pig\",NoAI:1b}]";
+    minecart_loader("loaded-carts", pig);
 }
