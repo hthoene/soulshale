@@ -146,6 +146,10 @@ version shows its section.
 
 - **Plugins that open the inventories of offline players always get the latest data,** also right after a
   player leaves. What they change is saved more reliably.
+- **An inventory that a plugin like OpenInv shows stays correct when its player leaves.** This also holds for
+  the ender chest, armor and off hand. Each item is saved exactly once, and changes made afterwards count.
+- **Editing the inventory of an offline player with OpenInv keeps the data that other plugins stored for that
+  player.** Before, this data was removed.
 - **Statistics of offline players are up to date.** Plugins read and change them through the server, also
   when another plugin stores the player data. Changes to a player who is just leaving are kept, and the
   plugin sees them at once.
