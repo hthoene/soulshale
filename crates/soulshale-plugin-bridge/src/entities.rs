@@ -1230,6 +1230,12 @@ impl EntitiesWrite for LevelView<'_> {
                 done => return done.map(|_| ()),
             }
         }
+        // What a hit after it finds, in an event of the player's own tick too.
+        if self.hurts_only && matches!(p, prop::HEALTH | prop::NO_DAMAGE_TICKS) {
+            let value = number(value)?;
+            let (_, entities, id) = self.player_apart(uuid)?;
+            return player_props::set_live_player(entities, id, p, value).map_err(err);
+        }
         if self.lent_play(uuid).is_none() {
             let (seeds, data) = (crate::seeds_of(&*self), crate::game_data_of(&*self));
             let entities = self.event_entities()?;

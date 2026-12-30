@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_abi::BlockPos;
+use soulshale_abi::entities::prop;
 use soulshale_abi::events::effect_cause;
 use soulshale_abi::inventories::{Holder, holder};
 use soulshale_abi::menu_targets::{MenuTarget, menu_owner};
@@ -17,8 +18,8 @@ use soulshale_game::hooks::{DamageReductions, DamageWorld, DamagedBy};
 use soulshale_game::item::ItemStack as Item;
 use soulshale_game::level::{BlockEntity, Level};
 use soulshale_plugin::{
-    Concurrent, ConcurrentPlugin, Ctx, Damage, Event as _, ItemStack, Load, Owner, Player, event,
-    raw,
+    Concurrent, ConcurrentPlugin, Ctx, Damage, Event as _, ItemStack, Load, Owner, Player, Value,
+    event, raw,
 };
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_protocol::packets::play::serverbound::{
@@ -163,7 +164,16 @@ fn survive(ctx: &Ctx<'_>, who: Uuid, amount: f32) -> soulshale_plugin::Result<()
     see_all(ctx, who, "after a hit")?;
     let gift = ItemStack::of("minecraft:emerald", 3)?;
     ctx.entity(who).set_slot("container.4", &gift)?;
+    // Without the pause the second hit counts in full.
+    ctx.entity(who).set(prop::NO_DAMAGE_TICKS, &Value::Int(0))?;
+    let health = || Ok(ctx.entity(who).get(prop::HEALTH)?.as_f64().unwrap_or(0.0));
+    let before: soulshale_plugin::Result<f64> = health();
     ctx.entity(who).damage(amount + 1.0, &hit)?;
+    let lost = before? - health()?;
+    if lost < 5.0 {
+        let text = format!("another hit took {lost} health");
+        FOUND.lock().unwrap().push(text);
+    }
     see_all(ctx, who, "after another hit")?;
     if ctx.entity(who).slot("container.4")?.is_empty() {
         FOUND.lock().unwrap().push("the gift is gone".to_owned());
@@ -671,6 +681,27 @@ const CASES: &[Case] = &[
         dead: [false, false],
     },
     Case {
+        name: "its data loaded before, survives in armour while it regains health",
+        how: How::Regain,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            survive(ctx, a, 20.0)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its data loaded before, dies of a hit while it regains health",
+        how: How::Regain,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
         name: "dies of a hit while it regains health",
         how: How::Regain,
         setup: nothing,
@@ -718,6 +749,27 @@ const CASES: &[Case] = &[
         dead: [false, false],
     },
     Case {
+        name: "its data loaded before, survives in armour while its effect ends",
+        how: How::Effect,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            survive(ctx, a, 20.0)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its data loaded before, dies of a hit while its effect ends",
+        how: How::Effect,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
+    },
+    Case {
         name: "dies of a hit while its effect ends",
         how: How::Effect,
         setup: nothing,
@@ -763,6 +815,27 @@ const CASES: &[Case] = &[
             see_all(ctx, a, "after a cancelled hit")
         },
         dead: [false, false],
+    },
+    Case {
+        name: "its data loaded before, survives in armour while it picks up",
+        how: How::Pickup,
+        setup: in_armour,
+        handler: |ctx, _, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            survive(ctx, a, 20.0)
+        },
+        dead: [false, false],
+    },
+    Case {
+        name: "its data loaded before, dies of a hit while it picks up",
+        how: How::Pickup,
+        setup: nothing,
+        handler: |ctx, world, [a, _]| {
+            raw::players::load_data(ctx, a)?;
+            ctx.entity(a).damage(1000.0, &Damage::generic())?;
+            copy_all_ways(ctx, world, a)
+        },
+        dead: [true, false],
     },
     Case {
         name: "dies of a hit while it picks up",

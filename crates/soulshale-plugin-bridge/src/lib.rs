@@ -577,8 +577,8 @@ pub struct LevelView<'a> {
     stacks: &'a Stacks,
     /// The live entities lent separately or with the whole level.
     damage: Option<soulshale_game::hooks::DamageWorld<'a>>,
-    /// The entities of `damage` are lent only for hurting and killing players at once and for their
-    /// slots ([`GameHooks::event_hurting`]): the site holds the player in the middle of its step,
+    /// The entities of `damage` are lent only for hurting, killing and loading players at once and
+    /// for their slots, health and damage pause ([`GameHooks::event_hurting`]): the site holds the player in the middle of its step,
     /// all other writes wait.
     hurts_only: bool,
     peers: Option<&'a mut Level>,

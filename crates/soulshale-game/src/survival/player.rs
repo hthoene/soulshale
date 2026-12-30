@@ -576,11 +576,14 @@ impl Survival {
     /// Reads the survival fields of a player data file over this live state (`Entity.load` of
     /// an online player, Paper's `Player.loadData`): what [`Survival::load`] reads replaces
     /// the live value, the rest (cooldowns, the item in use, what clients were last sent, ...)
-    /// stays. The equipment's attribute modifiers count as not applied, as after a join.
+    /// stays.
     pub fn reload(&mut self, data: &Compound, limits: &AttributeLimits) {
         let l = Survival::load(data, limits);
         self.food = l.food;
-        self.effects = l.effects;
+        let old = std::mem::replace(&mut self.effects, l.effects);
+        // A tick that goes over them notices.
+        self.effects.mods = old.mods;
+        self.effects.mods.bump();
         self.attributes = l.attributes;
         // `AttributeMap.apply` leaves the equipment's modifiers: the armour protects until the next
         // `detectEquipmentUpdates` compares it.

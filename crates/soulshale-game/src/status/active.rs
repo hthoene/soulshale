@@ -114,7 +114,7 @@ impl PartialEq for ModCount {
 }
 
 impl ModCount {
-    fn bump(&mut self) {
+    pub(crate) fn bump(&mut self) {
         self.0 = self.0.wrapping_add(1);
     }
 }

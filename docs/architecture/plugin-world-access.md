@@ -158,12 +158,13 @@ flowchart TD
   waits applies (`WriteBehind::push_first`), so what the plugin wrote to it before the death counts,
   and closes with the drops. The same goes for the events of the player's own tick
   (`GameHooks::event_hurting`: health, food, exhaustion, effects, worn and changed equipment) and
-  for a pickup: the tick lends the entities only for hurting, killing and the player's slots there,
-  all else waits, and its sites go on with what they find afterwards, also a dead player. So a hit
+  for a pickup: the tick lends the entities only for hurting, killing and loading a player, its
+  slots, its health and its damage pause there, all else waits, and its sites go on with what they find afterwards, also a dead player. So a hit
   meets armour, effects and events before the plugin reads again, and who survives never looks
-  empty. `players.load_data` loads inside the call too, but not in those events of the own tick.
-  Only where the player's data is out of the lent entities, or a write to its inventory still waits
-  (such a load, or all slots with the cursor at once), hit and death wait.
+  empty. `players.load_data` loads inside the call too.
+  Only where the player's data is out of the lent entities (its tool wears while it attacks or
+  digs), or a write to its inventory still waits (all slots with the cursor at once, a load while an
+  item wears), hit and death wait.
 - **A death that waits drops all the player carries.** From `setHealth(0)`, or a hit of all its
   health, until that write applies, reads see the player's inventory, cursor and open menu empty by
   every name (`Aspect::Carried` in the overlay, one entry of the death's own). Writes made before it

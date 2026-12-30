@@ -7,6 +7,7 @@ use soulshale_game::hooks::{DamageWorld, LentWrites};
 use soulshale_game::level::Level;
 use soulshale_game::survival::DamageSource;
 use soulshale_nbt::{Compound, Tag};
+use soulshale_plugin_host::api::write_behind::WriteBehind;
 use soulshale_plugin_host::api::{Error, Owned, Result, World};
 use soulshale_server_state::WorldId;
 use soulshale_world::entity::EntityId;
@@ -106,8 +107,8 @@ impl LevelView<'_> {
             Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {}
             done => return done,
         }
-        // In the middle of its step the player's tick has copies of what a load replaces.
-        if self.hurts_only {
+        // The slot of an item that takes damage changes with its event.
+        if self.behind.is_some_and(WriteBehind::wears) {
             return Err(Error::wrong_owner());
         }
         let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
