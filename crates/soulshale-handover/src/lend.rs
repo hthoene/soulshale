@@ -1222,9 +1222,12 @@ impl<L: Lend> Slot<L> {
                     Check::Done(DECLINED_CYCLE)
                 }
                 // Nobody has the world, and who would give it an owner may wait for this thread.
+                // Counted again after the look at the slot: its last owner may have waited for
+                // this thread until just before it gave the world up, and waits no more.
                 WAITING
                     if me.awaited.load(Ordering::Relaxed) > 0
                         && self.core.is_unattended()
+                        && me.awaited.load(Ordering::Relaxed) > 0
                         && self.core.take_back(&request) =>
                 {
                     Check::Done(DECLINED_CYCLE)
