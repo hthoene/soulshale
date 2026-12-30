@@ -395,7 +395,7 @@ impl<'a> FeatureParser<'a> {
 
     fn parse_placed(&mut self, json: &Value, name: Option<String>) -> Result<PlacedFeature, Error> {
         let feature = self.feature(field(json, "feature")?)?;
-        let placement = self.placement_list(json.get("placement").unwrap_or(&Value::Null))?;
+        let placement = self.placement_list(field(json, "placement")?)?;
         Ok(PlacedFeature {
             name,
             feature,
@@ -444,13 +444,13 @@ impl<'a> FeatureParser<'a> {
         Ok(out)
     }
 
-    /// A list of placement modifiers (missing = empty).
+    /// A list of placement modifiers (`PlacementModifier.CODEC.listOf()`).
     pub fn placement_list(&mut self, json: &Value) -> Result<Vec<PlacementModifier>, Error> {
-        match json {
-            Value::Null => Ok(Vec::new()),
-            Value::Array(items) => items.iter().map(|m| self.placement(m)).collect(),
-            other => Ok(vec![self.placement(other)?]),
-        }
+        json.as_array()
+            .ok_or_else(|| Error::new(format!("placement is not a list: {json}")))?
+            .iter()
+            .map(|modifier| self.placement(modifier))
+            .collect()
     }
 
     /// One placement modifier.

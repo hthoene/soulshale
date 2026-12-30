@@ -280,7 +280,8 @@ mod tests {
             ["minecraft:ore_coal_upper", 5, {"feature": 5, "placement": []}, "minecraft:ore_dirt"],
             5,
             "minecraft:ore_dirt",
-            [5],
+            [5, {"feature": "minecraft:ore_dirt"},
+                {"feature": "minecraft:ore_dirt", "placement": {"type": "minecraft:biome"}}],
             ["minecraft:ore_dirt"]
         ]))
         .unwrap();
