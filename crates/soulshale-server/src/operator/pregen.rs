@@ -502,7 +502,8 @@ struct Pending {
     at: Instant,
 }
 
-/// An unfinished pregeneration of [`STATE_FILE`] that waits for another one of its world.
+/// An unfinished pregeneration of [`STATE_FILE`] that did not start yet: another one of its world
+/// goes first.
 #[derive(Debug)]
 struct Later {
     spec: Spec,
@@ -707,16 +708,26 @@ impl Jobs {
         }
     }
 
-    /// The pregeneration of `world` ended: the one that waited for it starts.
+    /// No pregeneration of `world` runs (any more): the next one that waits for it starts, the
+    /// one after it if a plugin does not want that one.
     fn start_later(&self, server: &mut Server, world: WorldId) {
-        let mut later = lock(&self.later);
-        let Some(index) = later.iter().position(|l| l.spec.world == world) else {
-            return;
-        };
-        let next = later.remove(index);
-        drop(later);
-        if start(server, next.spec, None).is_err() {
-            self.save(server.frame().operator.dir());
+        loop {
+            let mut later = lock(&self.later);
+            let Some(index) = later.iter().position(|l| l.spec.world == world) else {
+                return;
+            };
+            let next = later.remove(index);
+            drop(later);
+            match start(server, next.spec, None) {
+                Ok(_) => return,
+                Err(StartError::Cancelled) => self.save(server.frame().operator.dir()),
+                Err(StartError::Running) => {
+                    // A plugin started one in the event: it goes first.
+                    lock(&self.later).insert(0, next);
+                    self.save(server.frame().operator.dir());
+                    return;
+                }
+            }
         }
     }
 
@@ -886,6 +897,7 @@ pub(crate) fn resume(server: &mut Server) {
         log::warn!("Ignoring the unreadable {}", path.display());
         return;
     };
+    let mut worlds = Vec::new();
     for entry in entries {
         let int = |key: &str| entry.get(key).and_then(serde_json::Value::as_i64);
         let flag = |key: &str| {
@@ -933,18 +945,19 @@ pub(crate) fn resume(server: &mut Server) {
             idle: flag("idle"),
             disk_before: count("disk_used"),
         };
-        match start(server, spec, None) {
-            Ok(_) => log::info!("Resumed the pregeneration of the last run"),
-            Err(StartError::Running) => {
-                let entry = entry.clone();
-                lock(&server.frame().operator.pregen.later).push(Later { spec, entry });
-            }
-            Err(StartError::Cancelled) => {}
+        if !worlds.contains(&world) {
+            worlds.push(world);
         }
+        let entry = entry.clone();
+        lock(&server.frame().operator.pregen.later).push(Later { spec, entry });
     }
-    let operator = &server.frame().operator;
-    if !lock(&operator.pregen.later).is_empty() {
-        operator.pregen.save(operator.dir());
+    // Each start writes the file: those that did not start yet must be in it, for a kill now.
+    let frame = Arc::clone(server.frame());
+    for world in worlds {
+        frame.operator.pregen.start_later(server, world);
+        if frame.operator.pregen.of(world).is_some() {
+            log::info!("Resumed the pregeneration of the last run");
+        }
     }
 }
 

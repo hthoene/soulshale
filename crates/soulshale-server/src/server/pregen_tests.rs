@@ -200,6 +200,12 @@ fn a_kill_before_the_last_chunks_are_saved_resumes_the_pregeneration() {
     let mut server = restart_test_server(&image);
     let resumed = server.frame.operator.pregen.of(WorldId(0));
     assert_eq!(resumed.expect("resumed after the kill").area, area(-30));
+    let state = fs::read_to_string(image.join(pregen::STATE_FILE)).expect("the state is kept");
+    assert_eq!(
+        state.matches("center_x").count(),
+        2,
+        "a kill now keeps both"
+    );
     server.pregen_test_finish();
     saved(&mut server, &image);
     assert_eq!((full(&image, area(-30)), full(&image, area(30))), (25, 25));
