@@ -138,6 +138,8 @@ impl GameWorld {
                 continue;
             }
             self.tick_other_entity(id, kind, pos);
+            // Drops and orbs draw the level random before the next entity ticks.
+            self.settle_drops();
         }
         self.ride_walk = walk;
         // Leads after the entities (`WorldMobs` of the server): orphaned leads, gone knots.

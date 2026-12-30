@@ -30,7 +30,7 @@ pub fn register_goals(m: &mut MobData) {
         Kind::Skeleton => register_skeleton_goals(m),
         Kind::Creeper => {
             g.add(1, Goal::Float);
-            g.add(2, Goal::Swell);
+            g.add(2, Goal::Swell { target: None });
             for kind in [Kind::Ocelot, Kind::Cat] {
                 let (filter, kinds): (super::super::common::TargetFilter, _) = match kind {
                     Kind::Ocelot => (

@@ -100,7 +100,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         }
         Goal::RandomLook { .. } => random_float(t) < 0.02,
         Goal::Melee { last_can_use, .. } => melee_can_use(t, last_can_use),
-        Goal::Swell => {
+        Goal::Swell { .. } => {
             let m = t.mob_ref();
             fam::classic::creeper(m).swell_dir > 0
                 || t.target().is_some_and(|target| {
@@ -472,7 +472,7 @@ fn can_continue_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             }
             !is_creative_or_spectator(t, target)
         }
-        Goal::Swell => can_use(t, g),
+        Goal::Swell { .. } => can_use(t, g),
         Goal::Leap { .. } => !t.on_ground(),
         Goal::Bow { .. } => {
             (t.target().is_some() || !t.nav_ref().is_done()) && holds_bow(t.mob_ref())
