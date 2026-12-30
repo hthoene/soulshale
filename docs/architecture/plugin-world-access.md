@@ -156,15 +156,16 @@ flowchart TD
   (`LevelView::hurt_apart`). The dead player's open menu, also one of another world,
   is out of reach meanwhile, with the stack on its cursor. It is back before the first write that
   waits applies (`WriteBehind::push_first`), so what the plugin wrote to it before the death counts,
-  and closes with the drops. The same goes for the events of the player's own tick
-  (`GameHooks::event_hurting`: health, food, exhaustion, effects, worn and changed equipment) and
-  for a pickup: the tick lends the entities only for hurting, killing and loading a player, its
-  slots, its health and its damage pause there, all else waits, and its sites go on with what they find afterwards, also a dead player. So a hit
-  meets armour, effects and events before the plugin reads again, and who survives never looks
-  empty. `players.load_data` loads inside the call too.
-  Only where the player's data is out of the lent entities (a bow, trident,
-  fishing rod or steering rod wears), or a write to its inventory still waits (all slots with the cursor at once, a load while an
-  item wears), hit and death wait.
+  and closes with the drops.
+  The same goes for a pickup and for the events of the player's own tick and of its tools
+  (`GameHooks::event_hurting`: health, food, exhaustion, effects, worn and changed equipment). They
+  lend the entities only for hurting, killing and loading a player, and for its slots, its health
+  and its damage pause; all else waits. Their sites go on with what they find afterwards, also a
+  dead player. So a hit meets armour, effects and events before the plugin reads again, and who
+  survives never looks empty. `players.load_data` loads inside the call too.
+  Hit and death wait only where the player's data is out of the lent entities (a bow, trident,
+  fishing rod or steering rod wears), or while a write to its inventory waits (all slots with the
+  cursor at once, a load or a slot written while an item wears).
 - **A death that waits drops all the player carries.** From `setHealth(0)`, or a hit of all its
   health, until that write applies, reads see the player's inventory, cursor and open menu empty by
   every name (`Aspect::Carried` in the overlay, one entry of the death's own). Writes made before it
