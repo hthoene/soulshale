@@ -155,7 +155,7 @@ mod owned;
 mod turn;
 
 use handler::Kept;
-#[cfg(test)]
+#[cfg(all(test, not(loom)))]
 pub(crate) use lease::STEADY_LEASE;
 pub(crate) use lease::end_lends;
 use lease::{Steady, WHOLE_FIRST, take_back};
