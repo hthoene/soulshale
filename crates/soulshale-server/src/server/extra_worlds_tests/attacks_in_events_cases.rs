@@ -299,6 +299,20 @@ pub(super) const CASES: &[Case] = &[
         dead: [true, false],
     },
     Case {
+        name: "by a hit below the deepest hurt of its own",
+        how: How::Burn,
+        setup: nothing,
+        handler: nest_hit,
+        dead: [true, false],
+    },
+    Case {
+        name: "by a hit below the deepest hurt while its sword wears",
+        how: How::Wear,
+        setup: nothing,
+        handler: nest_hit,
+        dead: [true, false],
+    },
+    Case {
         name: "a hit with its data loaded before is cancelled",
         how: How::Burn,
         setup: nothing,
@@ -319,9 +333,9 @@ pub(super) const CASES: &[Case] = &[
             raw::players::load_data(ctx, a)?;
             *SPARED.lock().unwrap() = Some(a);
             ctx.entity(a).damage(1000.0, &Damage::generic())?;
-            // It only looks empty: the write must not replace the diamonds.
+            see_all(ctx, a, "after a cancelled hit")?;
             let gift = ItemStack::of("minecraft:emerald", 3)?;
-            ctx.entity(a).set_slot("container.1", &gift)
+            ctx.entity(a).set_slot("container.4", &gift)
         },
         dead: [false, false],
     },

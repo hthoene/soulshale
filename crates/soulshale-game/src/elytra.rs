@@ -191,7 +191,8 @@ pub(crate) fn hurt_slot(
     };
     let stack = player.inventory.get(index).clone();
     // Its item events read the player in the world lent back to them.
-    let change = crate::survival::player::item_damage(entity, player, env, &stack, 1, false);
+    let change =
+        crate::survival::player::item_damage(entity, player, env, (index, &stack), 1, false);
     if change == 0 {
         return;
     }

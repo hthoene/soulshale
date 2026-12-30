@@ -163,8 +163,11 @@ flowchart TD
   and its damage pause; all else waits. Their sites go on with what they find afterwards, also a
   dead player. So a hit meets armour, effects and events before the plugin reads again, and who
   survives never looks empty. `players.load_data` loads inside the call too.
-  Hit and death wait only where the event does not lend the player, or while a write to its
-  inventory waits (all slots with the cursor at once, a load or a slot written while an item wears).
+  A write to the player's inventory that waits (made while an item wears, or in an event before)
+  applies first (`WriteBehind::apply_before_hurt`), so armour, totem and drops are what the plugin
+  left; the other writes stay in the queue. A plugin that hurts in each damage event ends at the
+  depth limit of calls: its handler is not asked about the hurts below, which happen at once too.
+  Hit and death wait only where the event does not lend the player.
 - **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a
   totem or a plugin may still save the player, and a plugin that saved an empty inventory then would
   lose its items. The same goes for a `setHealth(0)` that waits while a plugin listens to the death
@@ -313,7 +316,9 @@ flowchart TD
   (`WriteBehind::begin_wear`, `end_wear`): only that counts as unchanged for the writes that wait.
   Everything else the game does to the slot in the same step (the item dropped, thrown or moved)
   still drops the write, and a write of the same content to that slot is queued. So a handler that
-  moves the item to another slot leaves one item, not two.
+  moves the item to another slot leaves one item, not two. Where the write applies inside the event
+  after all, before a hit, the inventory notes the slot (`PlayerInventory::start_watch`), and the
+  new stack in it does not wear.
 - **The item a player uses in the step.** On Paper a handler that clears or refills the slot of an
   item that is eaten, thrown, placed or shot leaves the game with a stack that lies in no slot: what
   the use takes off it is taken from nothing, and what the plugin put there stays. Here the write

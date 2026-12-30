@@ -1069,6 +1069,7 @@ impl LevelView<'_> {
                     store.link_inventory(world);
                 }
                 for (i, stack) in (start..end).zip(new) {
+                    inventory.note_menu_write(i, &stack);
                     inventory.container_set_item(data, i, stack);
                 }
                 Ok(())
@@ -1199,7 +1200,7 @@ impl LevelView<'_> {
         }
         // Its items too, so a hit after them need not wait. The slot of an item that takes damage
         // changes with its event.
-        if self.hurts_only && self.behind.is_some_and(|b| !b.wears()) {
+        if self.hurts_only && !self.behind.is_some_and(|b| b.wears()) {
             let (_, entities, id) = self.player_apart(player)?;
             let data = entities.player_mut(id).ok_or_else(Error::wrong_owner)?;
             return Ok(&mut data.inventory);

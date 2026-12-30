@@ -898,7 +898,7 @@ fn apply_item_blocking(
     let points = blocks.item_damage(blocked);
     if points > 0 {
         let creative = player.game_mode == GameMode::Creative;
-        let points = item_damage(entity, player, env, &stack, points, creative);
+        let points = item_damage(entity, player, env, (index, &stack), points, creative);
         if points != 0 {
             let d = crate::item::damage(player.inventory.get(index)) + points;
             let slot = if index == crate::inventory::OFFHAND {

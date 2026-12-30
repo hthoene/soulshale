@@ -29,7 +29,7 @@ pub const SADDLE: usize = 42;
 
 /// See [`PlayerInventory::slot_marks`].
 #[derive(Clone, Copy, Debug)]
-pub struct SlotMarks([u64; 3]);
+pub struct SlotMarks([u64; 4]);
 
 pub use crate::state::inventory::{Crafted, Drop, ENDER_CHEST, PlayerInventory, Unlocked};
 
@@ -96,6 +96,7 @@ impl Default for PlayerInventory {
             replaced: 0,
             changed: 0,
             emptied: 0,
+            written: 0,
             crafted: Vec::new(),
             remove_count: 0,
             bundle_selection: None,
@@ -149,12 +150,42 @@ impl PlayerInventory {
         }
         self.replaced |= bit;
         self.changed &= !bit;
+        self.written |= bit;
+    }
+
+    /// Notes that a plugin puts `new` into the slot `index`: a new stack, whatever lies there.
+    pub fn note_write(&mut self, index: usize, new: &ItemStack) {
+        self.written |= 1 << index.min(63);
+        let old = self.get(index);
+        if old != new {
+            self.note_replaced(index, old.is_empty());
+        }
+    }
+
+    /// [`Self::note_write`] for a slot of the inventory menu.
+    pub fn note_menu_write(&mut self, menu_slot: usize, new: &ItemStack) {
+        if let Some(SlotRef::Inv(index)) = slot_ref(menu_slot) {
+            self.note_write(index, new);
+        }
+    }
+
+    /// An item event starts whose handlers may write slots; for [`Self::end_watch`].
+    pub(crate) fn start_watch(&mut self) -> u64 {
+        std::mem::take(&mut self.written)
+    }
+
+    /// Whether a plugin put a stack into the slot `index` since [`Self::start_watch`], which
+    /// answered `outer`: the one that lay there is in no slot any more.
+    pub(crate) fn end_watch(&mut self, index: usize, outer: u64) -> bool {
+        let written = self.written & (1 << index.min(63)) != 0;
+        self.written |= outer;
+        written
     }
 
     /// What plugins did to the slot `index` since the item use started, for [`Self::note_kept`].
     pub fn slot_marks(&self, index: usize) -> SlotMarks {
         let bit = 1 << index.min(63);
-        SlotMarks([self.replaced, self.changed, self.emptied].map(|slots| slots & bit))
+        SlotMarks([self.replaced, self.changed, self.emptied, self.written].map(|s| s & bit))
     }
 
     /// Takes back [`Self::note_replaced`] of a write that left the same stack in `index`, only with
@@ -162,10 +193,11 @@ impl PlayerInventory {
     /// else items came off it (a drop).
     pub fn note_kept(&mut self, index: usize, before: SlotMarks, changed: bool) {
         let bit = 1 << index.min(63);
-        let SlotMarks([was_replaced, was_changed, was_emptied]) = before;
+        let SlotMarks([was_replaced, was_changed, was_emptied, was_written]) = before;
         self.replaced = self.replaced & !bit | was_replaced;
         self.changed = self.changed & !bit | was_changed;
         self.emptied = self.emptied & !bit | was_emptied;
+        self.written = self.written & !bit | was_written;
         if changed && was_replaced == 0 {
             self.changed |= bit;
         }
@@ -1020,6 +1052,13 @@ impl PlayerInventory {
     /// the carried stack stay.
     pub fn reload(&mut self, data: &Compound) {
         let l = PlayerInventory::load(data);
+        for index in 0..=SADDLE {
+            self.note_write(index, l.get(index));
+        }
+        if self.selected != l.selected {
+            // What a use left of its stack goes back into no other hand.
+            self.note_replaced(l.selected, l.selected_item().is_empty());
+        }
         self.items = l.items;
         self.armor = l.armor;
         self.offhand = l.offhand;

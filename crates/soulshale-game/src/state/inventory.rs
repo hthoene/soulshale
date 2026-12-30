@@ -86,6 +86,9 @@ pub struct PlayerInventory {
     pub(crate) changed: u64,
     /// Those of [`Self::replaced`] that were empty before: the item in use was used up.
     pub(crate) emptied: u64,
+    /// The slots a plugin put a stack into, also the same again, since
+    /// [`Self::start_watch`].
+    pub(crate) written: u64,
 }
 
 /// A menu kind: its slots and their rules (`Slot` subclasses and the menu's overrides).

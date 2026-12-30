@@ -103,6 +103,13 @@ impl Write {
         self.caller.map_or(0, |caller| caller.callback)
     }
 
+    /// Whether it changes the inventory of `player` ([`WriteBehind::moves_inventory`]).
+    fn moves_inventory(&self, player: u128) -> bool {
+        self.guard.iter().any(|(a, _)| a.in_inventory_of(player))
+            || matches!(self.subject, Subject::Entity(e) if e.to_u128() == player)
+                && call_name(self.call) == "players::load_data"
+    }
+
     /// Whose slots it changes; `None` when it changes none.
     fn slots_of(&self) -> Option<SlotsOf> {
         let slot = |(a, _): &(Aspect, _)| matches!(a, Aspect::Slot(_) | Aspect::Carried(_));
@@ -246,12 +253,7 @@ impl WriteBehind {
     /// its ender chest and the slots of its open menu are none of it): made after the player's
     /// death, it would find the inventory dropped.
     pub fn moves_inventory(&self, player: u128) -> bool {
-        self.is_pending()
-            && self.lock().writes.iter().any(|w| {
-                w.guard.iter().any(|(a, _)| a.in_inventory_of(player))
-                    || matches!(w.subject, Subject::Entity(e) if e.to_u128() == player)
-                        && call_name(w.call) == "players::load_data"
-            })
+        self.is_pending() && (self.lock().writes.iter()).any(|w| w.moves_inventory(player))
     }
 
     /// Whether a write that waits has to apply before the write `call` to `subject`, which a
@@ -580,6 +582,67 @@ impl WriteBehind {
         }
     }
 
+    /// Applies the writes that wait and change the inventory of `player`
+    /// ([`Self::moves_inventory`]), in their order, on the view of an event about to hurt the
+    /// player: as on Paper the hit and the drops find what they left. All others stay queued. Whether
+    /// none of them waits any more; one stays, with those after it, where the view cannot make it,
+    /// or where an older write that stays changes a slot of it.
+    pub fn apply_before_hurt(&self, world: &mut dyn World, player: u128) -> bool {
+        if !self.moves_inventory(player) {
+            return true;
+        }
+        let (writes, mut too_late) = {
+            let mut queue = self.lock();
+            if queue.first.iter().any(|(out, _)| *out == player) {
+                return false;
+            }
+            // Reads during the writes read the world they change.
+            self.pending.store(false, Ordering::Relaxed);
+            (
+                std::mem::take(&mut queue.writes),
+                std::mem::take(&mut queue.too_late),
+            )
+        };
+        let mut stays = rustc_hash::FxHashSet::default();
+        let mut stopped = false;
+        let (ours, others): (Vec<Write>, Vec<Write>) = writes.into_iter().partition(|w| {
+            let ours = w.moves_inventory(player);
+            stopped |= ours && w.guard.iter().any(|(a, _)| stays.contains(a));
+            if !ours {
+                stays.extend(w.guard.iter().map(|(a, _)| a.clone()));
+            }
+            ours && !stopped
+        });
+        let mut written = rustc_hash::FxHashSet::default();
+        let by = (false, None, None);
+        let rest = self.apply_writes(ours, &mut too_late, world, by, &mut written);
+        let mut waiting = rest.unwrap_or_default();
+        waiting.extend(restamped(others, &*world, &written));
+        waiting.sort_by_key(|w| w.seq);
+        self.keep_waiting(waiting, too_late);
+        !self.moves_inventory(player)
+    }
+
+    /// Puts `waiting`, which an apply point took and could not make, back before the writes queued
+    /// since.
+    fn keep_waiting(&self, mut waiting: Vec<Write>, too_late: TooLate) {
+        let queue = &mut *self.lock();
+        queue.too_late = too_late;
+        waiting.append(&mut queue.writes);
+        queue.writes = waiting;
+        // What reads see stays only for the writes that still wait.
+        if queue.writes.is_empty() {
+            queue.settled();
+        } else {
+            let writes = &queue.writes;
+            queue
+                .overlay
+                .retain(|seq| writes.binary_search_by_key(&seq, |w| w.seq).is_ok());
+            queue.slots = writes.iter().filter_map(Write::slots_of).collect();
+            self.pending.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn apply_for(
         &self,
         world: &mut dyn World,
@@ -616,24 +679,7 @@ impl WriteBehind {
                 rest.get_or_insert_default().extend(later);
             }
             let stop = rest.is_some();
-            let mut queue = self.lock();
-            queue.too_late = too_late;
-            if let Some(mut rest) = rest {
-                rest.append(&mut queue.writes);
-                queue.writes = rest;
-            }
-            // What reads see stays only for the writes that still wait.
-            let queue = &mut *queue;
-            if queue.writes.is_empty() {
-                queue.settled();
-            } else {
-                let writes = &queue.writes;
-                queue
-                    .overlay
-                    .retain(|seq| writes.binary_search_by_key(&seq, |w| w.seq).is_ok());
-                queue.slots = writes.iter().filter_map(Write::slots_of).collect();
-                self.pending.store(true, Ordering::Relaxed);
-            }
+            self.keep_waiting(rest.unwrap_or_default(), too_late);
             if stop {
                 return;
             }

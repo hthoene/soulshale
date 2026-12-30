@@ -36,7 +36,7 @@ pub(super) fn hurt_and_break(ctx: &mut PlayContext<'_>, hand: Hand, amount: i32)
         ctx.actor.creative(),
     );
     let creative = ctx.actor.creative();
-    let damage = item_damage_event(ctx, &stack, damage, amount, creative);
+    let damage = item_damage_event(ctx, (hand, &stack), damage, amount, creative);
     let slot = match hand {
         Hand::MainHand => ctx.inventory.selected_item_mut(),
         Hand::OffHand => Some(&mut ctx.inventory.offhand),
@@ -65,10 +65,10 @@ pub(super) fn hurt_and_break(ctx: &mut PlayContext<'_>, hand: Hand, amount: i32)
 /// (`original` before Unbreaking): the damage to apply.
 ///
 /// Its handlers may hurt or kill the player, which stands in the level for that: 0 then once it is
-/// dead.
+/// dead. 0 also when one put another stack into the slot: the item wears in no slot then.
 pub(super) fn item_damage_event(
     ctx: &mut PlayContext<'_>,
-    stack: &ItemStack,
+    (hand, stack): (Hand, &ItemStack),
     damage: i32,
     original: i32,
     infinite: bool,
@@ -82,6 +82,11 @@ pub(super) fn item_damage_event(
         return damage;
     }
     let (hooks, uuid) = (ctx.hooks, ctx.actor.uuid);
+    let index = match hand {
+        Hand::MainHand => ctx.inventory.selected,
+        Hand::OffHand => crate::inventory::OFFHAND,
+    };
+    let outer = ctx.inventory.start_watch();
     let damage = ctx.lend_level(|level| {
         let world = match level.level_mut() {
             Some(level) => crate::hooks::DamageWorld::Level(level),
@@ -90,7 +95,8 @@ pub(super) fn item_damage_event(
         crate::gameplay_events::player_item_damage(hooks, world, uuid, stack, (damage, original))
     });
     let dead = |s: &crate::survival::Survival| s.is_dead_or_dying();
-    if ctx.survival.as_deref().is_some_and(dead) {
+    let written = ctx.inventory.end_watch(index, outer);
+    if written || ctx.survival.as_deref().is_some_and(dead) {
         return 0;
     }
     damage

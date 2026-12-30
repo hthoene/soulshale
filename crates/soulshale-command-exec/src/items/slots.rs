@@ -320,12 +320,6 @@ pub fn player_slot_set(
     stack: ItemStack,
     armour_only: bool,
 ) -> bool {
-    let replaced = match slot {
-        EntitySlot::Inventory(i) if *inventory.get(i) != stack => {
-            Some((i, inventory.get(i).is_empty()))
-        }
-        _ => None,
-    };
     let target = match slot {
         EntitySlot::Inventory(i @ 36..=38) => {
             let wanted = match i {
@@ -336,9 +330,13 @@ pub fn player_slot_set(
             if armour_only && !stack.is_empty() && item::equipment_slot(&stack) != wanted {
                 return false;
             }
+            inventory.note_write(i, &stack);
             inventory.get_mut(i)
         }
-        EntitySlot::Inventory(i) => inventory.get_mut(i),
+        EntitySlot::Inventory(i) => {
+            inventory.note_write(i, &stack);
+            inventory.get_mut(i)
+        }
         EntitySlot::EnderChest(i) => inventory.ender_chest.get_mut(i),
         EntitySlot::Cursor => Some(inventory.carried_mut()),
         EntitySlot::Craft(i) => inventory.craft.get_mut(i),
@@ -352,9 +350,6 @@ pub fn player_slot_set(
         return false;
     };
     *target = stack;
-    if let Some((i, was_empty)) = replaced {
-        inventory.note_replaced(i, was_empty);
-    }
     true
 }
 

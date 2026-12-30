@@ -14,11 +14,12 @@ pub fn hurt_held(
 ) {
     let stack = held(ents, player, hand).clone();
     let infinite = infinite(ents, player);
-    let n = crate::survival::player::change_of_player(ents, env, player, &stack, amount, infinite);
+    let i = hand_index(ents, player, hand);
+    let n =
+        crate::survival::player::change_of_player(ents, env, player, (i, &stack), amount, infinite);
     if n == 0 {
         return;
     }
-    let i = hand_index(ents, player, hand);
     let Some(p) = ents.player_mut(player) else {
         return;
     };
