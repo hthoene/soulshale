@@ -7,6 +7,8 @@
 //! every block the level changes (`WorldGenRegion` in live mode). The level random is the
 //! feature's random.
 
+mod biome_flowers;
+
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
@@ -15,7 +17,7 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_block::StateExt;
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::names;
-use soulshale_data::registry::{HolderSetRef, is_identifier, qualify};
+use soulshale_data::registry::{is_identifier, qualify};
 use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::Tag;
 use soulshale_world::chunks::Chunks;
@@ -347,7 +349,7 @@ impl TreeFeatures {
                 names::worldgen::placed_feature::GRASS_BONEMEAL.to_owned(),
             ))
             .ok();
-        let biome_flowers = biome_flower_features(packs, biomes, &mut parser);
+        let biome_flowers = biome_flowers::features(packs, biomes, &mut parser);
         let env = FeatureEnv::new(
             ParsedFeatures::of(parser.finish()),
             WorldGenerationContext::new(min_y, height, sea_level),
@@ -378,62 +380,6 @@ impl TreeFeatures {
             biome_flowers: Arc::clone(&self.biome_flowers),
         })
     }
-}
-
-/// `BiomeGenerationSettings.getBoneMealFeatures` of every biome: in step order, the feature of
-/// each placed feature (and the features inside it) that is in `#can_spawn_from_bone_meal`.
-fn biome_flower_features(
-    packs: &LoadedPacks,
-    biomes: &BiomeRegistry,
-    parser: &mut FeatureParser<'_>,
-) -> Vec<Vec<FeatureId>> {
-    let tag: Vec<String> = packs
-        .tags(names::registry::WORLDGEN_FEATURE)
-        .and_then(|t| t.get(soulshale_data::tags::feature::CAN_SPAWN_FROM_BONE_MEAL.name()))
-        .cloned()
-        .unwrap_or_default();
-    let placed_registry = packs.registry(names::registry::WORLDGEN_PLACED_FEATURE);
-    let mut out = Vec::with_capacity(biomes.all().len());
-    for biome in biomes.all() {
-        let mut list = Vec::new();
-        for step in &biome.features(packs).unwrap_or_default() {
-            let placed: Vec<serde_json::Value> = match step {
-                serde_json::Value::Array(a) => a.clone(),
-                serde_json::Value::String(s) => match HolderSetRef::parse(s) {
-                    HolderSetRef::Tag(t) => packs
-                        .tags(names::registry::WORLDGEN_PLACED_FEATURE)
-                        .and_then(|tags| tags.get(&*t))
-                        .map(|ids| ids.iter().cloned().map(Into::into).collect())
-                        .unwrap_or_default(),
-                    // No list: left out like in `FeatureParser::biome_steps`.
-                    HolderSetRef::Id(_) => Vec::new(),
-                },
-                _ => Vec::new(),
-            };
-            for placed in placed {
-                let json = match placed.as_str() {
-                    None => placed,
-                    Some(name) => {
-                        let entry = placed_registry.and_then(|r| r.get(&qualify(name)));
-                        match entry.map(|e| serde_json::from_str(e.json.get())) {
-                            Some(Ok(json)) => json,
-                            _ => continue,
-                        }
-                    }
-                };
-                if let Some(feature) = json.get("feature").and_then(serde_json::Value::as_str) {
-                    let feature = qualify(feature).into_owned();
-                    if tag.contains(&feature)
-                        && let Ok(id) = parser.feature(&serde_json::Value::String(feature))
-                    {
-                        list.push(id);
-                    }
-                }
-            }
-        }
-        out.push(list);
-    }
-    out
 }
 
 /// `Holder<Feature>.value().place(level, generator, level.random, origin)` of a bone meal
@@ -839,50 +785,5 @@ impl LiveLevel for LiveWorld<'_> {
         let changes = chunks.block_changes_since(self.mark);
         out.extend(changes.map(|p| (p, self.level.block(p))));
         self.mark = chunks.block_change_mark();
-    }
-}
-
-#[cfg(test)]
-mod biome_flower_tests {
-    use super::*;
-    use crate::mob::variants::tests::vanilla_pack;
-    use serde_json::Value;
-    use soulshale_platform::fs;
-
-    /// A placed feature written directly into a biome gives bone meal the flowers its id does.
-    #[test]
-    fn placed_features_in_place_count() {
-        let vanilla = vanilla_pack();
-        let worldgen = vanilla.join("data/minecraft/worldgen");
-        let read = |file: String| -> Value {
-            serde_json::from_slice(&fs::read(worldgen.join(file)).unwrap()).unwrap()
-        };
-        let mut plains = read("biome/plains.json".to_owned());
-        for step in plains["features"].as_array_mut().unwrap() {
-            for placed in step.as_array_mut().unwrap() {
-                let id = placed.as_str().unwrap().replace("minecraft:", "");
-                *placed = read(format!("placed_feature/{id}.json"));
-            }
-        }
-        let custom = std::env::temp_dir().join(format!("ss-inline-flowers-{}", std::process::id()));
-        let dir = custom.join("data/minecraft/worldgen/biome");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("plains.json"), plains.to_string()).unwrap();
-        let flowers = |folders: &[&std::path::Path]| {
-            let packs = soulshale_datapack::load(folders).unwrap();
-            let biomes = BiomeRegistry::load(&packs).unwrap();
-            let mut parser = FeatureParser::new(&packs, &biomes);
-            let lists = biome_flower_features(&packs, &biomes, &mut parser);
-            let features = parser.finish();
-            lists[usize::from(biomes.id_of("minecraft:plains").unwrap())]
-                .iter()
-                .map(|&id| features.feature_name(id).unwrap().to_owned())
-                .collect::<Vec<_>>()
-        };
-        let by_id = flowers(&[&vanilla]);
-        let in_place = flowers(&[&vanilla, &custom]);
-        fs::remove_dir_all(&custom).ok();
-        assert_ne!(by_id, Vec::<String>::new());
-        assert_eq!(in_place, by_id);
     }
 }
