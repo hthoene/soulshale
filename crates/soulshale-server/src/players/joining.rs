@@ -28,7 +28,6 @@ use soulshale_nbt::Tag;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{SetHeldSlot, SwingAnimation};
 use soulshale_protocol::packets::play::serverbound::Hand;
-use soulshale_protocol::text::style;
 use soulshale_world::entity::{Dimensions, EntityFlags, EntityId, Rotation};
 use std::sync::Arc;
 
@@ -43,6 +42,7 @@ impl WorldPlayers {
         frame: &std::sync::Arc<crate::frame::Frame>,
         world: crate::world::WorldId,
         arrival: Arrival,
+        old_name: Option<&str>,
         fresh_spawn: Option<Vec3>,
         weather: &[soulshale_protocol::packets::play::clientbound::GameEvent],
         state: &player::LevelPackets,
@@ -189,10 +189,10 @@ impl WorldPlayers {
             world,
             uuid: arrival.uuid,
             name: &name,
-            address: &arrival.address,
             network_id,
             sink: &sink,
             resumed,
+            old_name,
             pos,
             rot,
             transferred: arrival.transferred,
@@ -205,18 +205,10 @@ impl WorldPlayers {
         self.send_join(global, frame, player, &mut body, &info);
     }
 
-    /// The login part of `placeNewPlayer` ([`WorldPlayers::join`]): the log line, the login,
+    /// The login part of `placeNewPlayer` ([`WorldPlayers::join`]): the login,
     /// difficulty and abilities packets.
     fn send_login(&self, global: &Global, player: &PlayerData, info: &JoinInfo<'_>) {
         let network_id = info.network_id;
-        log::info!(
-            "{}[{}] logged in with entity id {network_id} at ({}, {}, {})",
-            style::console(style::NAME, info.name),
-            info.address,
-            info.pos.x,
-            info.pos.y,
-            info.pos.z
-        );
         arrival::initial_client_options(
             global,
             self.level.dimension.as_str(),
@@ -282,11 +274,6 @@ impl WorldPlayers {
         }
         // With join listeners the message goes out after them (they may change it).
         if let Some(pause) = info.resumed {
-            let name = info.name;
-            log::info!(
-                "{name} is back after the restart ({:.1}s)",
-                pause.as_secs_f64()
-            );
             info.sink.send(
                 &soulshale_protocol::packets::play::clientbound::SystemChat {
                     content: global
@@ -304,10 +291,8 @@ impl WorldPlayers {
                 .plugins
                 .wants(soulshale_abi::events::event::PLAYER_JOIN)
         {
-            global.roster.players.broadcast_join(
-                Uuid(info.uuid),
-                super::joined_message(global, info.name, info.uuid),
-            );
+            let message = super::joined_message(global, info.name, info.uuid, info.old_name);
+            super::announce_join(global, info.uuid, message);
         }
         let connection = &mut player.connection;
         connection
@@ -1111,10 +1096,10 @@ struct JoinInfo<'a> {
     world: crate::world::WorldId,
     uuid: u128,
     name: &'a str,
-    address: &'a str,
     network_id: i32,
     sink: &'a Arc<dyn PacketSink>,
     resumed: Option<std::time::Duration>,
+    old_name: Option<&'a str>,
     pos: Vec3,
     rot: (f32, f32),
     transferred: bool,

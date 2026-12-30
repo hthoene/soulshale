@@ -7,6 +7,7 @@
 //! - `synchronized.json`: the entries of every synchronised data-driven registry in the
 //!   version's built-in data pack (what a client of that version knows by name);
 //! - `tags.json`: the built-in tags of every registry with their members resolved ([`tags`]);
+//! - `language.json`: the English texts as the version's client knows them ([`language`]);
 //! - `network_data.json` (from 1.20.5): the network data of those entries, which the server sends
 //!   a client that does not confirm the core pack;
 //! - `registry_data.json` (versions before 1.20.5, which know no data packs on the network):
@@ -61,6 +62,7 @@ pub fn keep(x: &Extracted, out: &Path) -> Result<()> {
         &synchronized(&x.inner_jar, &dynamic)?,
     )?;
     write(&out.join("tags.json"), &tags(&x.inner_jar)?)?;
+    write(&out.join("language.json"), &language(&x.inner_jar)?)?;
     let packets = read_json(&out.join("packets.json"))?;
     let known_packs = packets["configuration"]["clientbound"]
         .as_array()
@@ -168,6 +170,71 @@ fn registry_data(inner_jar: &Path, dynamic: &Value) -> Result<String> {
         ));
     }
     Ok(format!("{{\n{}\n}}\n", lines.join(",\n")))
+}
+
+/// Translation keys of the client's own screens, sounds and settings, which no server sends.
+const CLIENT_KEYS: &[&str] = &[
+    "accessibility",
+    "chat_restriction",
+    "chat_screen",
+    "createWorld",
+    "gui",
+    "key",
+    "manageServer",
+    "mco",
+    "music",
+    "narration",
+    "narrator",
+    "optimizeWorld",
+    "options",
+    "realms",
+    "recover_world",
+    "restrictions_screen",
+    "selectWorld",
+    "selecteWorld",
+    "subtitles",
+    "telemetry",
+    "telemetry_info",
+    "upgradeWorld",
+];
+
+/// The English texts of the inner jar without [`CLIENT_KEYS`]: `{"texts": {key: text},
+/// "renamed": {old key: new key}}`. The texts are those after `deprecated.json` (from 1.21.2),
+/// which a client applies too: its removed keys are gone and the text of a renamed key is under
+/// the new one.
+pub fn language(inner_jar: &Path) -> Result<String> {
+    let object = |name: &str| -> Result<Map<String, Value>> {
+        let bytes = vanilla::zip_entry(inner_jar, name)?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))
+    };
+    let mut texts = object("assets/minecraft/lang/en_us.json")?;
+    let deprecated = object("assets/minecraft/lang/deprecated.json").unwrap_or_default();
+    for key in deprecated
+        .get("removed")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        texts.remove(key);
+    }
+    let renamed = deprecated
+        .get("renamed")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (old, new) in &renamed {
+        let new = new.as_str().ok_or("deprecated.json: not a key")?;
+        match texts.remove(old) {
+            Some(text) => texts.insert(new.to_owned(), text),
+            None => texts.remove(new),
+        };
+    }
+    texts.retain(|key, _| {
+        let group = key.split('.').next().unwrap_or_default();
+        !CLIENT_KEYS.contains(&group)
+    });
+    pretty(&serde_json::json!({"texts": texts, "renamed": renamed}))
 }
 
 /// The built-in tags of the inner jar's data pack, `{registry: {tag: [members]}}` (one line per

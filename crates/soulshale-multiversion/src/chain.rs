@@ -121,8 +121,13 @@ pub struct Adapter {
 impl Adapter {
     /// Steps from `version` up to the current version, starting in `state`.
     /// `blocks`: the block state table of the step 26.4 → 26.3 with the server owner's
-    /// stand-ins, if any apply to the version.
-    pub(crate) fn new(version: Version, state: State, blocks: Option<Arc<[u16]>>) -> Self {
+    /// stand-ins, if any apply to the version. `texts`: the texts its client lacks.
+    pub(crate) fn new(
+        version: Version,
+        state: State,
+        blocks: Option<Arc<[u16]>>,
+        texts: crate::language::Texts,
+    ) -> Self {
         let mut cbs = Vec::new();
         let mut sbs = Vec::new();
         for t in crate::LEGACY_STEPS.iter().chain(crate::STEPS) {
@@ -165,6 +170,7 @@ impl Adapter {
             },
             clientbound: ClientboundHalf {
                 version,
+                texts,
                 state,
                 steps: cbs,
                 bufs: [Vec::new(), Vec::new()],
@@ -409,6 +415,7 @@ fn queue_replies(replied: &std::cell::RefCell<Vec<Vec<u8>>>, replies: &Replies, 
 #[derive(Debug)]
 pub struct ClientboundHalf {
     version: Version,
+    texts: crate::language::Texts,
     state: State,
     /// Oldest step first; clientbound packets run through them newest first.
     steps: Vec<Box<dyn ClientboundStep>>,
@@ -565,6 +572,8 @@ impl ClientboundHalf {
             let [a, b] = &mut self.bufs;
             let (mut input, mut output) = (a, b);
             input.clear();
+            let known = self.texts.to_old(body);
+            let body = known.as_deref().unwrap_or(body);
             crate::hover::to_old(self.version.protocol, body, input)?;
             for k in (0..self.steps.len()).rev() {
                 let (lower, newer) = self.steps.split_at_mut(k.saturating_add(1));
