@@ -685,6 +685,7 @@ impl Server {
     /// G1: global tasks, with `&mut` to everything (no world is ticking). Console commands
     /// wait for G2 ([`Self::run_console_lines`]).
     fn global_pre_phase(&mut self) {
+        self.global.plugin.plugins.tick_begins();
         // Plugin tasks between ticks that found no wait (an overloaded server) run first.
         self.run_plugin_tasks_between_ticks();
         lent::LentWorlds::new(self).menus();

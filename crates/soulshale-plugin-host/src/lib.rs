@@ -1375,6 +1375,19 @@ impl PluginHost {
         self.inner.tasks.run_world(&self.inner, world, tick);
     }
 
+    /// A server tick begins, before anything of it calls plugins
+    /// ([`Self::run_deferred_world_tasks`]).
+    pub fn tick_begins(&self) {
+        self.inner.tasks.tick_begins();
+    }
+
+    /// Runs only the tasks without a delay that this tick put on a world so far: what handlers
+    /// of the players' input deferred, when that input was handled before the worlds tick. The
+    /// world's other due tasks run in its tick ([`Self::run_world_tasks`]).
+    pub fn run_deferred_world_tasks(&self, world: &mut dyn crate::api::World, tick: u64) {
+        self.inner.tasks.run_deferred(&self.inner, world, tick);
+    }
+
     /// Whether tasks wait for world `world`, due or not.
     pub fn has_world_tasks(&self, world: u32) -> bool {
         self.inner.tasks.waits_for_world(world)

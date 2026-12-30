@@ -312,6 +312,22 @@ impl Waiting {
         due
     }
 
+    /// Takes the tasks scheduled after the task `since` that were due before `tick`, in due order.
+    fn take_deferred(&mut self, since: u64, tick: u64) -> Vec<Task> {
+        let ids: Vec<(u64, u64)> = self
+            .due
+            .range(..(tick, 0))
+            .map(|(key, _)| *key)
+            .filter(|&(_, id)| id > since)
+            .collect();
+        ids.into_iter()
+            .filter_map(|key| {
+                self.at.remove(&key.1);
+                self.due.remove(&key)
+            })
+            .collect()
+    }
+
     /// Takes the tasks not to `keep`, with their due ticks.
     fn drain(&mut self, keep: impl Fn(&Task) -> bool) -> Vec<(u64, Task)> {
         let ids: Vec<(u64, u64)> = self
@@ -332,6 +348,8 @@ impl Waiting {
 #[derive(Debug, Default)]
 pub(crate) struct Tasks {
     next_id: AtomicU64,
+    /// The newest task when the server's tick began ([`Tasks::run_deferred`]).
+    before_tick: AtomicU64,
     /// Ticks the server was paused, on top of the game's tick ([`Tasks::now`]).
     paused_ticks: AtomicU64,
     queues: CheckedRwLock<HashMap<Queue, Arc<CheckedMutex<Waiting>>>>,
@@ -841,10 +859,42 @@ impl Tasks {
         });
     }
 
+    /// A server tick begins: the tasks scheduled from now on are this tick's.
+    pub(crate) fn tick_begins(&self) {
+        let newest = self.next_id.load(Ordering::Relaxed);
+        self.before_tick.store(newest, Ordering::Relaxed);
+    }
+
+    /// Runs the due tasks of a world.
     pub(crate) fn run_world(&self, inner: &Inner, world: &mut dyn crate::api::World, tick: u64) {
+        let due = self.take_due(Queue::World(world.handle().index), tick);
+        self.run_in_world(inner, world, tick, due);
+    }
+
+    /// Runs the tasks without a delay that this tick's input put on the world's queue before the
+    /// worlds tick: the changes its handlers put off. The other due tasks wait for the world's
+    /// tick ([`Self::run_world`]).
+    pub(crate) fn run_deferred(&self, inner: &Inner, world: &mut dyn crate::api::World, tick: u64) {
+        let Some(queue) = self.existing(Queue::World(world.handle().index)) else {
+            return;
+        };
+        let due = queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_deferred(self.before_tick.load(Ordering::Relaxed), tick);
+        self.run_in_world(inner, world, tick, due);
+    }
+
+    fn run_in_world(
+        &self,
+        inner: &Inner,
+        world: &mut dyn crate::api::World,
+        tick: u64,
+        due: Vec<Task>,
+    ) {
         let handle = world.handle();
         let id = handle.index;
-        for mut task in self.take_due(Queue::World(id), tick) {
+        for mut task in due {
             if let Some(entity) = task.entity
                 && !world.owns(&Subject::Entity(abi::Uuid::from_u128(entity)))
             {

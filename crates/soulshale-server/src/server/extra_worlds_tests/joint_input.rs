@@ -560,3 +560,81 @@ fn a_click_heard_in_the_step_finds_the_other_players() {
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The tasks that ran, each with whether the server's thread (here the test's) ran it.
+static RAN: Mutex<Vec<(&str, bool)>> = Mutex::new(Vec::new());
+static SERVER_THREAD: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+
+fn ran(task: &'static str) {
+    let here = Some(std::thread::current().id()) == *SERVER_THREAD.lock().unwrap();
+    RAN.lock().unwrap().push((task, here));
+}
+
+/// A repeating task on the overworld, and a change its handler of another slot defers.
+struct Worker;
+
+impl Plugin for Worker {
+    fn load(load: &mut Load<Self>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::PlayerItemHeld>().handle(|_, ctx, e| {
+            let world = ctx.entity(e.player()).location()?.world;
+            soulshale_plugin::scheduler::run_on(soulshale_plugin::Owner::World(world), 0, |_| {
+                ran("deferred");
+                Ok(())
+            })?;
+            Ok(())
+        })?;
+        Ok(Self)
+    }
+
+    fn enable(&mut self, _: &Ctx<'_>) -> soulshale_plugin::Result<()> {
+        let world = soulshale_plugin::World::find("minecraft:overworld")?;
+        let owner = soulshale_plugin::Owner::World(world.0);
+        soulshale_plugin::scheduler::every(owner, 1, 1, |_| {
+            ran("repeating");
+            Ok(())
+        })?;
+        Ok(())
+    }
+}
+
+extern "C" fn worker() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Worker>>()
+}
+
+/// The joint input phase leaves the plugins' repeating tasks to their world's thread, once per
+/// tick, and runs what a handler of the input deferred before anything else.
+#[test]
+fn repeating_tasks_stay_on_their_worlds_thread() {
+    use soulshale_protocol::packets::play::serverbound::SetCarriedItem;
+
+    if !own_process::is_own(
+        module_path!(),
+        "repeating_tasks_stay_on_their_worlds_thread",
+    ) {
+        return;
+    }
+    let (dir, mut server, inbound) =
+        super::player_commands::with_plugin("joint-tasks", "worker", worker);
+    *SERVER_THREAD.lock().unwrap() = Some(std::thread::current().id());
+    server.step_once();
+    for joint_by_packet in [false, true] {
+        RAN.lock().unwrap().clear();
+        if joint_by_packet {
+            send(
+                &inbound,
+                ServerboundPlay::SetCarriedItem(SetCarriedItem { slot: 3 }),
+            );
+        } else {
+            crate::world::wait_for_joint_input(&server.global);
+        }
+        assert!(joint(&server) > 0, "the tick has the phase");
+        server.step_once();
+        let mut expected = vec![("repeating", false)];
+        if joint_by_packet {
+            expected.insert(0, ("deferred", true));
+        }
+        assert_eq!(*RAN.lock().unwrap(), expected);
+    }
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

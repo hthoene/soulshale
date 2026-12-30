@@ -238,6 +238,9 @@ pub struct ServerWorld {
     pub(crate) phase: Arc<crate::watchdog::WorldPhase>,
     /// Time spent on input already handled while all worlds were idle.
     input_time: Option<Duration>,
+    /// The input was handled in the joint input phase, so the plugins' tasks still have to run
+    /// ([`ServerWorld::tasks_after_joint_input`]).
+    tasks_wait: bool,
     /// The overworld already ran this tick's functions ([`ServerWorld::functions_ahead`]).
     functions_ran: bool,
     /// When the joint input phase started the world's input, between its two parts.
@@ -433,6 +436,7 @@ impl ServerWorld {
             pregen: None,
             phase: Arc::default(),
             input_time: None,
+            tasks_wait: false,
             functions_ran: false,
             rested_ticks: 0,
             input_started: None,
@@ -819,7 +823,8 @@ impl ServerWorld {
         }
         let (global, clock) = (ctx.global, ctx.global.ticking.clock);
         if let Some(left) = self.tick_left(global) {
-            left.began(ctx.tick, self.input_time.is_some(), clock.now());
+            let tasks_done = self.input_time.is_some() && !self.tasks_wait;
+            left.began(ctx.tick, tasks_done, clock.now());
         }
         let (started, input) = if let Some(elapsed) = self.input_time.take() {
             if self.profiling
@@ -827,7 +832,9 @@ impl ServerWorld {
             {
                 profile.resume();
             }
-            (soulshale_platform::time::now(), elapsed)
+            let started = soulshale_platform::time::now();
+            self.tasks_after_joint_input(ctx);
+            (started, elapsed)
         } else {
             (self.tick_input(ctx), Duration::ZERO)
         };
