@@ -18,6 +18,7 @@ use soulshale_game::block::ContainerRef;
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{GameHooks, HookWorld, LentLevel, LentMenu, LentPlay, LentWrites};
 use soulshale_game::level::Level;
+use soulshale_plugin_host::api::{self as host_api, Caller, persistent};
 use soulshale_plugin_host::{
     InteractTarget, Location, NewText, PluginHost, Settings, Text, Victim,
 };
@@ -138,6 +139,7 @@ mod raids;
 mod recipes;
 pub mod region_readers;
 mod resources;
+mod saved_records;
 mod scheduler;
 mod scoreboard;
 mod server;
@@ -357,6 +359,16 @@ pub fn component(text: Text<'_>) -> Component {
             Err(_) => Component::text(s),
         },
     }
+}
+
+/// Refuses a text that is saved with the world when a part of it would be saved empty, except for
+/// the Java layer, as Paper takes it.
+fn check_saved_text(caller: Caller<'_>, text: Text<'_>) -> host_api::Result<()> {
+    // No escape of JSON is shorter than what it stands for.
+    let fits = text.as_str().len() <= soulshale_nbt::write::ALWAYS_FITS
+        || caller.is_java_layer()
+        || soulshale_nbt::write::fits(&component(text).to_nbt());
+    fits.then_some(()).ok_or_else(persistent::too_long)
 }
 
 /// Runs a plugin background job on the server's threads.

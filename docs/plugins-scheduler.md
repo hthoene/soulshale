@@ -135,7 +135,8 @@ What happens when the server stops:
    server waits up to 10 seconds for it, then goes on without calling `disable`.
    For a `disable` that does not return, see
    [When the server stops](plugins-concepts.md#when-the-server-stops).
-2. The server saves the players and worlds.
+2. The server saves the players and worlds. Then the work of
+   [`after_last_save`](plugins-concepts.md#after-the-last-save) runs, for up to 10 seconds.
 3. It waits up to 10 seconds for the background tasks that still run. Then the process ends, also in
    the middle of a task. The console names the plugin:
 

@@ -745,7 +745,7 @@ fn tempting_player(t: &Tick<'_, '_>) -> Option<EntityId> {
             best = Some((id, d));
         }
     });
-    best.map(|(id, _)| id)
+    crate::mob::goals::ask_tempting(t, best.map(|(id, _)| id))
 }
 
 pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut GhastGoal) -> bool {

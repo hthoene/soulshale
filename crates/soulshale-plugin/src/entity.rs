@@ -139,6 +139,13 @@ impl<'c> EntityMut<'c> {
         raw::entities::dismount(self.ctx, self.uuid)
     }
 
+    /// Shows entities that only clients know, by the network ids of the packets the plugin sends,
+    /// as its passengers to everyone who sees it, now and later; an empty list ends it. Nothing is
+    /// saved, and it ends with a respawn or a change of worlds.
+    pub fn set_shown_passengers(&self, network_ids: &[i32]) -> Result<()> {
+        raw::entities::set_shown_passengers(self.ctx, self.uuid, network_ids)
+    }
+
     /// An attribute's base and current value.
     pub fn attribute(&self, attribute: Key) -> Result<AttributeValue> {
         raw::entities::attribute(self.ctx, self.uuid, attribute.raw())
@@ -340,9 +347,15 @@ impl<'c> EntityMut<'c> {
         crate::bossbar::EntityBar::new(self.ctx, self.uuid)
     }
 
-    /// Removes a mob's goals (`which` from [`abi::ai::goal_clear`]).
+    /// Removes a mob's goals (`which` from [`abi::ai::goal_clear`]); with `BRAIN` (since
+    /// `soulshale.ai` 1.4) it also switches the behaviours of its brain off.
     pub fn clear_goals(&self, which: u32) -> Result<()> {
         raw::ai::clear_goals(self.ctx, self.uuid, which)
+    }
+
+    /// Switches the behaviours of a mob's brain on again (`soulshale.ai` 1.4).
+    pub fn restore_brain(&self) -> Result<()> {
+        raw::ai::restore_brain(self.ctx, self.uuid)
     }
 
     /// Does an action ([`Action`]); what it writes, as its documentation says.

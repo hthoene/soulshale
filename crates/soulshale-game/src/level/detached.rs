@@ -18,12 +18,8 @@ pub(super) fn save_common(ents: &Entities, id: EntityId, nbt: &mut Compound) {
             nbt.remove("Tags");
         }
     }
-    match ents.persistent_data(id) {
-        Some(data) => nbt.insert(PERSISTENT_DATA, data.clone()),
-        None => {
-            nbt.remove(PERSISTENT_DATA);
-        }
-    }
+    nbt.remove(PERSISTENT_DATA);
+    crate::entity_nbt::save_persistent(ents, id, nbt);
     if let Some(foreign) = ents.foreign_data(id) {
         nbt.insert_all(foreign);
     }

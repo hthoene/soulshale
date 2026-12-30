@@ -20,11 +20,18 @@ impl MoveControl {
                 r.next_jump_speed = speed;
             }
         }
+        self.steered = false;
         self.wanted = pos;
         self.speed_modifier = speed;
         if self.operation != Operation::Jumping {
             self.operation = Operation::MoveTo;
         }
+    }
+
+    /// [`Self::set_wanted_position`] for a plugin: the mob's next tick is a full one.
+    pub fn steer_to(&mut self, pos: Vec3, speed: f64) {
+        self.set_wanted_position(pos, speed);
+        self.steered = true;
     }
 
     /// `strafe`.

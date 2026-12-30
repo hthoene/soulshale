@@ -720,6 +720,8 @@ mod resting_worlds;
 #[path = "extra_worlds_tests/kills.rs"]
 mod kills;
 
+#[path = "extra_worlds_tests/exact_spawn_tests.rs"]
+mod exact_spawn_tests;
 #[path = "extra_worlds_tests/nether_spawn.rs"]
 mod nether_spawn;
 
@@ -1071,6 +1073,9 @@ mod shoot_bow;
 #[path = "extra_worlds_tests/riders.rs"]
 mod riders;
 
+#[path = "extra_worlds_tests/shown_passengers.rs"]
+mod shown_passengers;
+
 #[path = "extra_worlds_tests/crashes.rs"]
 mod crashes;
 
@@ -1232,6 +1237,9 @@ mod unsaved_chunks;
 
 #[path = "extra_worlds_tests/held_stops.rs"]
 mod held_stops;
+
+#[path = "extra_worlds_tests/moved_players.rs"]
+mod moved_players;
 
 #[path = "extra_worlds_tests/trim_own_generator_tests.rs"]
 mod trim_own_generator_tests;

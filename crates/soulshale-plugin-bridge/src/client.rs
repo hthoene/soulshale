@@ -194,11 +194,9 @@ fn set_score(
     );
     let display = (!display.as_str().is_empty()).then(|| component(display));
     let format = format_of(spec.number_format, value)?;
-    if !board.set_score(holder, objective, spec.value, None) {
+    if !board.set_whole_score(holder, objective, spec.value, display, format) {
         return Err(Error::not_found("no such objective"));
     }
-    board.set_score_display(holder, objective, display);
-    board.set_score_format(holder, objective, format);
     Ok(())
 }
 
@@ -231,10 +229,11 @@ fn set_team(board: &mut Scoreboard, spec: &TeamSpec) -> Result<()> {
     modify_team(&mut changed, "collisionRule", &or("always", collision))?;
     changed.allow_friendly_fire = spec.flags & team_flag::FRIENDLY_FIRE != 0;
     changed.see_friendly_invisibles = spec.flags & team_flag::SEE_FRIENDLY_INVISIBLES != 0;
-    if board.team(team).is_none() {
-        board.add_team(team);
+    if board.team(team).is_some() {
+        board.modify_team(team, |t| *t = changed);
+    } else {
+        board.add_whole_team(changed);
     }
-    board.modify_team(team, |t| *t = changed);
     Ok(())
 }
 
@@ -1193,6 +1192,9 @@ impl ClientGlobal for Services {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soulshale_abi::scoreboard::number_format;
+    use soulshale_abi::{Text, text_format};
+    use soulshale_command_exec::scoreboard::ScoreboardSync;
 
     fn animation_spec(kind: u32) -> AnimationSpec {
         AnimationSpec {
@@ -1220,6 +1222,74 @@ mod tests {
             });
             assert_eq!(packet.body(), expected.body(), "animation kind {kind}");
         }
+    }
+
+    fn text(s: &str) -> Text {
+        Text {
+            text: Str::new(s),
+            format: text_format::PLAIN,
+        }
+    }
+
+    /// The packets a client that sees the board gets for one call.
+    fn packets_of(
+        (board, sync): &mut (Scoreboard, ScoreboardSync),
+        call: impl FnOnce(&mut Scoreboard) -> Result<()>,
+    ) -> Vec<Vec<u8>> {
+        call(board).unwrap();
+        let events = board.take_events();
+        let packets = sync.packets(board, events);
+        packets.iter().map(|p| p.body().to_vec()).collect()
+    }
+
+    #[test]
+    fn a_board_call_sends_one_packet_with_everything_it_sets() {
+        let mut seen = (Scoreboard::new(), ScoreboardSync::default());
+        seen.0.add_objective(Objective {
+            name: "obj".into(),
+            criteria: CriteriaKind::Dummy,
+            display_name: soulshale_protocol::text::Component::text("obj"),
+            render_type: RenderType::Integer,
+            display_auto_update: false,
+            number_format: None,
+        });
+        seen.0.set_display(1, Some("obj"));
+        packets_of(&mut seen, |_| Ok(()));
+        for (value, display, format, count, case) in [
+            (-1, "first", number_format::NONE, 1, "a new row"),
+            (-1, "first", number_format::NONE, 0, "an unchanged row"),
+            (-1, "second", number_format::NONE, 1, "a changed text"),
+            (-1, "second", number_format::BLANK, 1, "a changed format"),
+            (-1, "second", number_format::BLANK, 0, "an unchanged format"),
+            (4, "third", number_format::NONE, 1, "everything changed"),
+        ] {
+            let spec = ScoreSpec {
+                size: size_of::<ScoreSpec>() as u32,
+                value,
+                display: text(display),
+                number_format: format,
+                format_value: text(""),
+            };
+            let packets = packets_of(&mut seen, |b| set_score(b, "obj", "row1", &spec));
+            assert_eq!(packets.len(), count, "{case}");
+            let holds = |p: &Vec<u8>| p.windows(display.len()).any(|w| w == display.as_bytes());
+            assert!(packets.iter().all(holds), "{case} without its text");
+        }
+        let spec = TeamSpec {
+            size: size_of::<TeamSpec>() as u32,
+            name: Str::new("team"),
+            display: text(""),
+            prefix: text("before"),
+            suffix: text(""),
+            color: Str::new(""),
+            nametag_visibility: Str::new(""),
+            death_message_visibility: Str::new(""),
+            collision_rule: Str::new(""),
+            flags: 0,
+        };
+        let packets = packets_of(&mut seen, |b| set_team(b, &spec));
+        assert_eq!(packets.len(), 1, "a new team");
+        assert!(packets[0].windows(6).any(|w| w == b"before"));
     }
 
     #[test]

@@ -105,7 +105,7 @@ impl Saver {
             player.sink.kick(message.clone());
         }
         let saved = !self.crashed && self.save(true);
-        tell_end(&self.global, saved, &[]);
+        let _ = tell_end(&self.global, saved, &[]);
         let restart = &self.frame.operator.restart;
         let code = restart.exit_code().max(least);
         restart.end(if saved { code } else { code.max(1) });

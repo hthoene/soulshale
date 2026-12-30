@@ -174,7 +174,7 @@ impl FamilyHooks for Hooks {
     }
 
     fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
-        if lobotomized(t) {
+        if !t.mob_ref().brain_off && lobotomized(t) {
             work_while_trapped(t);
         } else {
             brain::tick(t);

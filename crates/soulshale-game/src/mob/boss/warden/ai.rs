@@ -189,7 +189,7 @@ pub fn behavior_no_timeout(_b: &Behavior) -> bool {
 }
 
 /// `setPose(pose)` with the warden's dimensions (1 block high while digging or emerging).
-pub(super) fn set_pose(t: &mut Tick<'_, '_>, pose: Pose) {
+pub(in crate::mob) fn set_pose(t: &mut Tick<'_, '_>, pose: Pose) {
     let kind = t.core().kind();
     let mut dims = crate::mob::kinds::dimensions(kind, false);
     if matches!(pose, Pose::Digging | Pose::Emerging) {
@@ -345,7 +345,8 @@ pub fn behavior_stop(t: &mut Tick<'_, '_>, b: &mut Behavior, _now: i64) {
             }
         }
         Behavior::Digging => {
-            if !t.mob_ref().removed {
+            // A plugin that switches the brain off ends the digging, not the warden.
+            if !t.mob_ref().removed && !t.mob_ref().brain_off {
                 t.mob()
                     .remove_for(crate::gameplay_actions::remove_cause::DESPAWN);
             }

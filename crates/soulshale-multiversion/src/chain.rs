@@ -145,7 +145,7 @@ impl Adapter {
             sbs.push(sb);
         }
         if version.protocol <= crate::generated::v26_3::PROTOCOL {
-            let (cb, sb) = crate::v26_3::open(!cbs.is_empty(), blocks);
+            let (cb, sb) = crate::v26_3::open(version.protocol, blocks);
             cbs.push(cb);
             sbs.push(sb);
         }

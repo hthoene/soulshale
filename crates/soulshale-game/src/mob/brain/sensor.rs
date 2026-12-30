@@ -415,8 +415,10 @@ fn tempting(t: &mut Tick<'_, '_>, tag: Option<soulshale_data::tags::ItemTag>) {
         }
     }
     t.cx.ids = found;
-    brain(t).set_opt(
-        MemoryType::TemptingPlayer,
-        best.map(|(_, id)| MemValue::Entity(id)),
-    );
+    let found = best.map(|(_, id)| id);
+    let allowed = crate::mob::goals::ask_tempting(t, found);
+    // As in Paper a cancelled event leaves the memory as it is.
+    if allowed == found {
+        brain(t).set_opt(MemoryType::TemptingPlayer, found.map(MemValue::Entity));
+    }
 }

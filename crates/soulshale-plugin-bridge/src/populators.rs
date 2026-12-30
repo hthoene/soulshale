@@ -11,9 +11,9 @@ use std::sync::Arc;
 use soulshale_abi::slots::gen_stage;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
-    Apart, ApartPopulators, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, LayoutError,
-    Neighbours, ProtoChunk, StructureHook, StructureLayout, TerrainHook, TerrainSteps, WorldInfo,
-    commit_step,
+    Apart, ApartPopulators, ChunkGenerator, ChunkStatus, CustomBiomes, FeatureSteps, InitialSpawn,
+    LayoutError, Neighbours, ProtoChunk, StructureHook, StructureLayout, TerrainHook, TerrainSteps,
+    WorldInfo, commit_step,
 };
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::{PluginPopulator, PopulatedChunk};
@@ -119,6 +119,10 @@ impl ChunkGenerator for Populating {
 
     fn spawn_origin(&self) -> Option<BlockPos> {
         self.inner.spawn_origin()
+    }
+
+    fn exact_spawn(&self) -> Option<InitialSpawn> {
+        self.inner.exact_spawn()
     }
 
     /// Not with populators after the features: a group's features run before any of its chunks

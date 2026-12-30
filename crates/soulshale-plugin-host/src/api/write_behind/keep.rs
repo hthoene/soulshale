@@ -192,6 +192,7 @@ macro_rules! plain {
 }
 
 plain!(
+    i32,
     i64,
     inventories::Holder,
     inventories::AnvilState,

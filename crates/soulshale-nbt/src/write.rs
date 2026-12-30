@@ -30,6 +30,33 @@ pub fn write_named(name: &str, c: &Compound, out: &mut Vec<u8>) -> Result<()> {
     compound::<true>(c, out)
 }
 
+/// Texts of at most this many UTF-8 bytes always fit: no character takes more than twice as many
+/// in modified UTF-8.
+pub const ALWAYS_FITS: usize = 0xffff / 2;
+
+/// Whether [`write_named`] writes every string of `tag` as it is and none of them empty, also
+/// the names and the strings inside lists and compounds.
+pub fn fits(tag: &Tag) -> bool {
+    match tag {
+        Tag::String(s) => string_fits(s),
+        Tag::List(l) => l.0.iter().all(fits),
+        Tag::Compound(c) => compound_fits(c),
+        _ => true,
+    }
+}
+
+/// [`fits`] of a compound.
+pub fn compound_fits(c: &Compound) -> bool {
+    c.iter()
+        .all(|(name, value)| string_fits(name) && fits(value))
+}
+
+/// Modified UTF-8 is never shorter than UTF-8, so only lengths in between are counted.
+fn string_fits(s: &str) -> bool {
+    let max = usize::from(u16::MAX);
+    s.len() <= ALWAYS_FITS || (s.len() <= max && mutf8::encoded_len(s) <= max)
+}
+
 /// The bytes [`write_named`] writes for the payload of `tag`, without writing them.
 pub fn stored_len(tag: &Tag) -> usize {
     match tag {
@@ -160,4 +187,33 @@ fn compound<const EMPTY: bool>(c: &Compound, out: &mut Vec<u8>) -> Result<()> {
     }
     out.push(TagType::End.id());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Budget, read::read_named};
+
+    /// [`fits`] is false exactly for what the writer would empty.
+    #[test]
+    fn fits_tells_what_the_writer_keeps() {
+        for (c, bytes) in [("a", 1), ("\0", 2), ("ä", 2), ("\u{4e00}", 3), ("😀", 6)] {
+            let most = usize::from(u16::MAX) / bytes;
+            for (n, fit) in [(most, true), (most + 1, false)] {
+                let text = c.repeat(n);
+                let list = List(vec![Tag::String(text.clone())]);
+                for data in [
+                    Compound::new().with("k", text.as_str()),
+                    Compound::new().with("k", Compound::new().with("l", list)),
+                    Compound::new().with(text.as_str(), 1),
+                ] {
+                    assert_eq!(compound_fits(&data), fit, "{n} of {c:?}");
+                    let mut out = Vec::new();
+                    write_named("", &data, &mut out).unwrap();
+                    let back = read_named(&mut &out[..], &mut Budget::file()).unwrap();
+                    assert_eq!(back == data, fit, "{n} of {c:?}");
+                }
+            }
+        }
+    }
 }

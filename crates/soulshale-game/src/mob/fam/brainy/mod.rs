@@ -775,7 +775,7 @@ impl FamilyHooks for Hooks {
     fn actually_hurt(h: &mut Hurt<'_, '_>) {
         if h.ents
             .mob(h.target)
-            .is_some_and(|m| m.kind == Kind::Armadillo)
+            .is_some_and(|m| m.kind == Kind::Armadillo && !m.brain_off)
         {
             let source = h.source;
             let mut t = hurt_tick(h);
@@ -785,7 +785,11 @@ impl FamilyHooks for Hooks {
     }
 
     fn after_hurt(h: &mut Hurt<'_, '_>, amount: f32) {
-        let Some(kind) = h.ents.mob(h.target).map(|m| m.kind) else {
+        // The reactions belong to the brain's behaviours.
+        let Some(kind) = (h.ents.mob(h.target))
+            .filter(|m| !m.brain_off)
+            .map(|m| m.kind)
+        else {
             return;
         };
         let source = h.source;

@@ -225,6 +225,7 @@ fn set_passengers(ents: &Entities, vehicle: EntityId) -> Option<SetPassengers> {
             ents.passengers_of(vehicle)
                 .iter()
                 .filter_map(|&p| ents.store.get(p).map(|e| e.network_id().0))
+                .chain(ents.shown_passengers(vehicle).iter().copied())
                 .collect(),
         ),
     })
@@ -232,18 +233,19 @@ fn set_passengers(ents: &Entities, vehicle: EntityId) -> Option<SetPassengers> {
 
 /// The pairing packet of a vehicle with passengers.
 pub fn passengers_packet(ents: &Entities, vehicle: EntityId) -> Option<SetPassengers> {
-    let list = ents.passengers_of(vehicle);
-    if list.is_empty() {
+    if ents.passengers_of(vehicle).is_empty() && ents.shown_passengers(vehicle).is_empty() {
         return None;
     }
-    Some(SetPassengers {
-        vehicle: ents.store.get(vehicle)?.network_id().0,
-        passengers: VarIntList(
-            list.iter()
-                .filter_map(|&p| ents.store.get(p).map(|e| e.network_id().0))
-                .collect(),
-        ),
-    })
+    set_passengers(ents, vehicle)
+}
+
+/// [`Entities::set_shown_passengers`], and the players that see `vehicle` (itself too) learn it.
+pub fn show_passengers(level: &mut crate::state::Level, vehicle: EntityId, network_ids: &[i32]) {
+    if level.entities.shown_passengers(vehicle) == network_ids {
+        return;
+    }
+    level.entities.set_shown_passengers(vehicle, network_ids);
+    tell_passengers(level, vehicle);
 }
 
 /// `canAddPassenger` of a vehicle.
@@ -494,6 +496,11 @@ fn get_off_in(
         return;
     };
     level.with_lent_entities(|level, ents| leave(ents, level));
+    tell_passengers(level, vehicle);
+}
+
+/// [`send_passengers`] with the whole level at hand.
+fn tell_passengers(level: &mut crate::state::Level, vehicle: EntityId) {
     let Some(packet) = set_passengers(&level.entities, vehicle) else {
         return;
     };
@@ -622,6 +629,7 @@ fn is_living(ents: &Entities, id: EntityId) -> bool {
 /// [`crate::level::Level::post_dismounts`]. An entity unloaded with its chunk stays on its
 /// vehicle and never comes here.
 pub fn leave_removed(ents: &mut Entities, level: Option<&crate::state::Level>, id: EntityId) {
+    ents.set_shown_passengers(id, &[]);
     if ents.riding_is_empty() {
         return;
     }

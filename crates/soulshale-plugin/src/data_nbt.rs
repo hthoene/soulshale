@@ -296,4 +296,13 @@ mod tests {
         }
         assert!(read_compound(&nbt[..nbt.len() - 1]).is_err());
     }
+
+    /// World and chunk data take the longest text the format has and refuse the next one.
+    #[test]
+    fn texts_that_do_not_fit_are_refused() {
+        let text = "a".repeat(65_536);
+        assert!(from_value(t::STRING, &text.as_bytes()[1..]).is_ok());
+        let refused = from_value(t::STRING, text.as_bytes()).map_err(|e| e.code());
+        assert_eq!(refused, Err(ErrorCode::InvalidArgument));
+    }
 }

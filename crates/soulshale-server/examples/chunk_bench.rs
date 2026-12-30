@@ -159,6 +159,10 @@ impl ChunkGenerator for TimedGenerator {
         self.0.spawn_origin()
     }
 
+    fn exact_spawn(&self) -> Option<soulshale_chunk::slots::InitialSpawn> {
+        self.0.exact_spawn()
+    }
+
     fn generates_groups(&self) -> bool {
         self.0.generates_groups()
     }

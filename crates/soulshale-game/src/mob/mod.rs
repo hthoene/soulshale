@@ -66,6 +66,7 @@ use crate::state::damage::DamageKind;
 use crate::survival::blocks::FluidContact;
 
 pub use fam::Family;
+pub use fam::brain_switch;
 pub use fam::undead::cubes::Archetypes as SulfurArchetypes;
 pub use fam::undead::zombies::{
     cure_effects, cure_time, is_zombie, loaded_cure_effects, start_curing, stop_curing,
@@ -112,7 +113,7 @@ pub use consume::start_hand;
 pub use crowds::{rest as crowd_rest, stands_free as crowd_stands_free};
 pub use entity_nbt::{
     get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid, load_base,
-    modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
+    load_persistent, modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
     save_full as nbt_save_full, vec3 as nbt_vec3,
 };
 pub use equipment::{save_equipment, tracking_update};
@@ -188,7 +189,7 @@ pub use missile::{
     tick as missile_tick,
 };
 pub use movement::{MoveGoal, RemoveSounds};
-pub use nav::{create_path_to, move_to_pos};
+pub use nav::{create_path_to, move_to_pos, steer_to_pos};
 pub use nbt::{
     apply_arrow, apply_boat, apply_minecart, apply_mob, apply_orb, component_tag, load_mob,
     tag_component, uuid_of,
@@ -472,6 +473,7 @@ impl MobData {
             restrict_center: BlockPos::new(0, 0, 0),
             restrict_radius: -1,
             brain: None,
+            brain_off: false,
             ext: fam::classic::new_ext(kind).unwrap_or_default(),
             can_break_doors: false,
             anger_end: -1,

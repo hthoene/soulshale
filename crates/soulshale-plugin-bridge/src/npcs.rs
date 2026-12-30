@@ -292,7 +292,7 @@ pub(super) fn move_to(w: &mut PluginWorld<'_>, mob: u128, to: [f64; 3], speed: f
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
     let m = entities.mob_mut(id).ok_or(status::NOT_FOUND)?;
-    m.move_ctl.set_wanted_position(pos, speed);
+    super::goals::step_to(m, pos, speed);
     Ok(())
 }
 

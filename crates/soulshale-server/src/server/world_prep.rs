@@ -185,13 +185,13 @@ impl WorldPrep {
             let (pos, [yaw, pitch]) = if let Some(([x, y, z], turn)) = new.fixed {
                 (soulshale_base::BlockPos::containing(x, y, z), turn)
             } else {
-                let pos = world.search_dimension_spawn(
+                let found = world.search_dimension_spawn(
                     new.has_ceiling,
                     new.flat_height,
                     new.plugin_generator,
                 );
-                world.place_bonus_chest(global, pos);
-                (pos, [0.0; 2])
+                world.place_bonus_chest(global, found.pos);
+                (found.pos, [found.yaw, found.pitch])
             };
             world.players.level.spawn = (
                 soulshale_base::Vec3::new(

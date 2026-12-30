@@ -355,6 +355,7 @@ pub fn apply_entity_data_component(
     if let Some(u) = uuid {
         tag.insert("UUID", u);
     }
+    crate::entity_nbt::load_persistent(ents, id, &data);
     let (game_time, scheduled) = (ents.game_time, ents.scheduled);
     if !super::apply_nbt(game_data, ents, id, &tag)
         && let Some(m) = ents.mob_mut(id)

@@ -167,10 +167,14 @@ impl AiWrite for PluginWorld<'_> {
     }
 
     fn clear_goals(&mut self, mob: Uuid, which: u32) -> Result<()> {
-        if which & !(goal_clear::GOALS | goal_clear::TARGETS) != 0 {
+        if which & !(goal_clear::GOALS | goal_clear::TARGETS | goal_clear::BRAIN) != 0 {
             return Err(Error::invalid("unknown goal_clear bits"));
         }
         goals::clear_goals(self, mob.to_u128(), which).map_err(err)
+    }
+
+    fn restore_brain(&mut self, mob: Uuid) -> Result<()> {
+        goals::restore_brain(self, mob.to_u128()).map_err(err)
     }
 
     fn spawn_npc(&mut self, _world: WorldHandle, spec: &NpcSpec) -> Result<Uuid> {

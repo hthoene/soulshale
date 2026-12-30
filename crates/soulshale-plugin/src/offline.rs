@@ -6,6 +6,7 @@
 use soulshale_abi::Uuid;
 use soulshale_abi::players::KnownPlayer;
 use soulshale_abi::server::access_list;
+use soulshale_abi::slots::player_record;
 
 use crate::ctx::Ctx;
 use crate::error::{ErrorCode, Result};
@@ -178,7 +179,9 @@ impl OfflinePlayer {
     }
 
     /// Its saved data (`players/data/<uuid>.dat`) as uncompressed NBT with a named root
-    /// compound, in this version's format; for an online player the last save. `None` for
+    /// compound, in this version's format; for an online player the last save. Its statistics and
+    /// advancements are files of their own ([`OfflinePlayer::saved_statistics`],
+    /// [`OfflinePlayer::saved_advancements`]). `None` for
     /// none; data that is there and cannot be read (damaged) is an error
     /// ([`ErrorCode::Other`](crate::ErrorCode::Other)), never `None`. The save may still be on its way to the file: whether it survives a kill of the
     /// server tells [`OfflinePlayer::data_on_disk`].
@@ -196,9 +199,69 @@ impl OfflinePlayer {
     }
 
     /// Replaces the top-level keys of its saved data with those of `nbt` (uncompressed, a
-    /// named root compound); `WrongPhase` while it is online or joining.
+    /// named root compound); `WrongPhase` while it is online or joining. Keys `nbt` does not have
+    /// stay, for example the armour the player wears. For a player that comes from another
+    /// server use [`OfflinePlayer::replace_data`].
     pub fn save_data(self, nbt: &[u8]) -> Result<()> {
         raw::players::save_data(self.uuid, nbt)
+    }
+
+    /// Replaces its whole saved data with `nbt`, what [`OfflinePlayer::saved_data`] gave on this or
+    /// another server: nothing of the old data stays, also no key this plugin does not know.
+    ///
+    /// Statistics and advancements are files of their own and not part of it: a player that moves
+    /// also needs [`OfflinePlayer::replace_statistics`] and
+    /// [`OfflinePlayer::replace_advancements`].
+    ///
+    /// The write is queued behind those the server made before, such as the save of a player that
+    /// just left; every join after this call reads it. A server killed before it is on disk starts
+    /// with the old data: [`OfflinePlayer::data_on_disk`] tells. Since `soulshale.players` 1.39, as
+    /// the functions for the statistics and advancements.
+    ///
+    /// # Errors
+    /// `WrongPhase` while it is online or joining, and once the server saves for the last time at a
+    /// stop. `InvalidArgument` for data the next join could not read: without `DataVersion`, `Pos`
+    /// or `Inventory`, or of a newer Minecraft version than this server's. Older data is upgraded.
+    /// Nothing changes then.
+    pub fn replace_data(self, nbt: &[u8]) -> Result<()> {
+        raw::players::replace_record(self.uuid, player_record::DATA, nbt)
+    }
+
+    /// Its statistics file (`players/stats/<uuid>.json`): Vanilla's JSON with its `DataVersion`;
+    /// for an online player the last save. `None` when it has none; a file that cannot be read is
+    /// an error. Not part of [`OfflinePlayer::saved_data`].
+    pub fn saved_statistics(self) -> Result<Option<String>> {
+        self.saved_json(player_record::STATS)
+    }
+
+    /// Replaces its whole statistics file with `json`, as [`OfflinePlayer::saved_statistics`] gave
+    /// it.
+    ///
+    /// # Errors
+    /// As [`OfflinePlayer::replace_data`]; the JSON needs `DataVersion` and `stats`.
+    pub fn replace_statistics(self, json: &str) -> Result<()> {
+        raw::players::replace_record(self.uuid, player_record::STATS, json.as_bytes())
+    }
+
+    /// Its advancements file (`players/advancements/<uuid>.json`), as
+    /// [`OfflinePlayer::saved_statistics`].
+    pub fn saved_advancements(self) -> Result<Option<String>> {
+        self.saved_json(player_record::ADVANCEMENTS)
+    }
+
+    /// Replaces its whole advancements file with `json`, as [`OfflinePlayer::saved_advancements`]
+    /// gave it. Without rewards or messages.
+    ///
+    /// # Errors
+    /// As [`OfflinePlayer::replace_data`]; the JSON needs `DataVersion`.
+    pub fn replace_advancements(self, json: &str) -> Result<()> {
+        raw::players::replace_record(self.uuid, player_record::ADVANCEMENTS, json.as_bytes())
+    }
+
+    fn saved_json(self, record: u32) -> Result<Option<String>> {
+        let bytes = not_found_none(raw::players::saved_record(self.uuid, record))?;
+        (bytes.map(String::from_utf8).transpose())
+            .map_err(|_| crate::Error::new(ErrorCode::Other, "the record is not UTF-8"))
     }
 
     fn on(self, list: u32) -> Result<bool> {

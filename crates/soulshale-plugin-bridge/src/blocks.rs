@@ -156,7 +156,7 @@ pub(super) fn not_loaded() -> Error {
 
 /// A plugin's SNBT compound (empty text: an empty compound).
 fn snbt(text: &str) -> Result<soulshale_nbt::Compound> {
-    super::items::snbt_compound(text)
+    super::items::saved_compound(text)
 }
 
 /// Mirrors and then rotates states as a placed template does; checks everything before it

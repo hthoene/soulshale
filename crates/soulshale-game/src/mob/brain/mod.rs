@@ -713,6 +713,10 @@ pub fn tick(t: &mut Tick<'_, '_>) {
             }
         }
     }
+    // A plugin switched the behaviours off: only the memories and sensors go on.
+    if t.mob_ref().brain_off {
+        return;
+    }
     let now = t.game_time();
     let count = brain_ref(t).by_priority.len();
     let alive = |t: &Tick<'_, '_>| t.ents.mob(t.id).is_some_and(|m| m.brain.is_some());

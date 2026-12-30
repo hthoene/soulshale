@@ -9,6 +9,7 @@
 //! A family keeps its kind state in [`Ext`] and its goals in [`FamGoal`].
 
 pub mod boss;
+pub mod brain_switch;
 pub mod brainy;
 pub mod classic;
 pub mod companion;

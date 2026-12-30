@@ -86,7 +86,7 @@ fn opt_name(kind: Key) -> Result<Option<&'static str>> {
 
 /// Parses SNBT of a plugin as a compound (empty text: an empty compound).
 pub(super) fn parse_snbt(text: &str) -> Result<Compound> {
-    super::items::snbt_compound(text)
+    super::items::saved_compound(text)
 }
 
 /// Whether a property is one of the player-only ones `player_props` handles.
@@ -121,6 +121,8 @@ fn number(value: &Value) -> Result<f64> {
 pub(super) trait PersistentData {
     /// The data of an entity; `None` when it has none.
     fn persistent(&self, entity: u128) -> Result<Option<&Compound>>;
+    /// The data a spawn event holds for its entity meanwhile.
+    fn lent_persistent(&self) -> Option<(u128, &Compound)>;
     /// The data of an entity to change.
     fn persistent_mut(&mut self, entity: u128) -> Result<&mut Compound>;
 }
@@ -145,6 +147,10 @@ impl PersistentData for PluginWorld<'_> {
         Ok(entities.persistent_data(id))
     }
 
+    fn lent_persistent(&self) -> Option<(u128, &Compound)> {
+        None
+    }
+
     fn persistent_mut(&mut self, entity: u128) -> Result<&mut Compound> {
         persistent_mut(self.0.entities_mut(), entity)
     }
@@ -163,6 +169,12 @@ impl PersistentData for LevelView<'_> {
             .by_uuid(entity)
             .ok_or_else(|| Error::not_found("no such entity"))?;
         Ok(entities.persistent_data(id))
+    }
+
+    fn lent_persistent(&self) -> Option<(u128, &Compound)> {
+        self.entity_data
+            .as_ref()
+            .map(|(uuid, data)| (*uuid, &**data))
     }
 
     fn persistent_mut(&mut self, entity: u128) -> Result<&mut Compound> {
@@ -490,6 +502,10 @@ macro_rules! entities_read {
                 Ok(())
             }
 
+            fn shown_passengers(&self, entity: Uuid) -> Result<u32> {
+                entity_props::shown_passengers(self, entity.to_u128()).map_err(err)
+            }
+
             fn vehicle(&self, entity: Uuid) -> Result<Uuid> {
                 entity_props::vehicle(self, entity.to_u128())
                     .map_err(err)?
@@ -756,6 +772,11 @@ impl EntitiesWrite for PluginWorld<'_> {
 
     fn dismount(&mut self, entity: Uuid) -> Result<()> {
         entity_props::dismount(self, entity.to_u128()).map_err(err)
+    }
+
+    fn set_shown_passengers(&mut self, entity: Uuid, network_ids: &[i32]) -> Result<()> {
+        entity_ops::set_shown_passengers(self.0.level_mut(), entity.to_u128(), network_ids)
+            .map_err(err)
     }
 
     fn set_attribute_base(&mut self, entity: Uuid, attribute: Key, base: f64) -> Result<()> {
@@ -1315,6 +1336,11 @@ impl EntitiesWrite for LevelView<'_> {
     fn dismount(&mut self, entity: Uuid) -> Result<()> {
         let level = self.released_level().ok_or_else(Error::wrong_owner)?;
         entity_ops::dismount_in_event(level, entity.to_u128()).map_err(err)
+    }
+
+    fn set_shown_passengers(&mut self, entity: Uuid, network_ids: &[i32]) -> Result<()> {
+        let level = self.released_level().ok_or_else(Error::wrong_owner)?;
+        entity_ops::set_shown_passengers(level, entity.to_u128(), network_ids).map_err(err)
     }
 
     fn teleport(&mut self, entity: Uuid, to: &Location) -> Result<()> {

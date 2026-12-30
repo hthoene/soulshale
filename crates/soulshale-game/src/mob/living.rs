@@ -1205,6 +1205,8 @@ fn server_ai_step(t: &mut Tick<'_, '_>) {
     }
     // Paper's `Mob.aware`: an unaware mob thinks nothing, only its physics run.
     if !t.ents.aware(t.id) {
+        // Its path stands still: it is no reason to stay active.
+        t.mob().nav.steered = false;
         return;
     }
     let id_based = t.mob_ref().tick_count + t.core().network_id().0;
