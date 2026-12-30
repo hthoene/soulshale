@@ -75,7 +75,10 @@ impl Goal {
         use flag::{JUMP, LOOK, MOVE, TARGET};
         match self {
             Goal::Float => JUMP,
-            Goal::Panic { .. } | Goal::Stroll { .. } | Goal::FleeSun { .. } | Goal::Swell => MOVE,
+            Goal::Panic { .. }
+            | Goal::Stroll { .. }
+            | Goal::FleeSun { .. }
+            | Goal::Swell { .. } => MOVE,
             Goal::LookAtPlayer { .. } => LOOK,
             Goal::RandomLook { .. } | Goal::Melee { .. } | Goal::Bow { .. } => MOVE | LOOK,
             Goal::Leap { .. } => JUMP | MOVE,
@@ -106,7 +109,7 @@ impl Goal {
                 Goal::Float
                     | Goal::RandomLook { .. }
                     | Goal::Melee { .. }
-                    | Goal::Swell
+                    | Goal::Swell { .. }
                     | Goal::Bow { .. }
             ),
         }
