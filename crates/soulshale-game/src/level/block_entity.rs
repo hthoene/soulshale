@@ -1201,9 +1201,8 @@ impl Level {
     ) {
         for chunk in chunks {
             self.with_hidden_chunk(chunk.0, |level| {
-                let world = crate::hooks::HookWorld::of(level);
                 let chunk = std::slice::from_ref(chunk);
-                crate::gameplay_actions::player_chunks(hooks, world, uuid, chunk);
+                crate::gameplay_actions::player_chunks(hooks, level.into(), uuid, chunk);
             });
         }
     }

@@ -3,17 +3,17 @@
 use soulshale_data::names;
 use soulshale_gamedata::stats::StatEvents;
 
-use super::{Event, EventKind, GameHooks, HookWorld};
+use super::{DamageWorld, Event, EventKind, GameHooks};
 
 /// Fires Bukkit's `PlayerStatisticIncrementEvent`s of [`StatEvents`] to the plugins.
 pub trait StatEventsExt {
-    /// Fires the events of player `player` (UUID) to `hooks`, which read `world`.
-    fn fire(&mut self, hooks: &dyn GameHooks, world: HookWorld<'_>, player: u128);
+    /// Fires the events of player `player` (UUID) to `hooks`, which read `world` and hurt its players at once.
+    fn fire(&mut self, hooks: &dyn GameHooks, world: DamageWorld<'_>, player: u128);
 }
 
 impl StatEventsExt for StatEvents {
-    fn fire(&mut self, hooks: &dyn GameHooks, world: HookWorld<'_>, player: u128) {
-        fire_events(self, player, |ev| hooks.event(world, ev));
+    fn fire(&mut self, hooks: &dyn GameHooks, mut world: DamageWorld<'_>, player: u128) {
+        fire_events(self, player, |ev| world.lend().fire(hooks, ev, None));
     }
 }
 

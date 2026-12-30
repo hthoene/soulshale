@@ -80,7 +80,7 @@ pub fn sign(stack: &ItemStack, title: &str, author: &str, pages: &[String]) -> O
 )]
 pub fn edit(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
+    world: crate::hooks::DamageWorld<'_>,
     player: u128,
     slot: usize,
     stack: &ItemStack,

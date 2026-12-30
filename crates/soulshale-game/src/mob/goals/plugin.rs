@@ -559,7 +559,7 @@ pub fn change_target(
             cause: reason,
             ..crate::hooks::Event::new(EventKind::EntityTarget)
         };
-        hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
+        crate::hooks::DamageWorld::from((level, &mut *ents)).fire(hooks, &mut ev, None);
         if ev.cancelled {
             return false;
         }

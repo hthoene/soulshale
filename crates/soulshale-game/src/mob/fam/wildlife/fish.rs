@@ -735,11 +735,11 @@ pub(super) fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         .map(|e| e.flags())
         .unwrap_or_default();
     let bucket = bucket_stack(m, flags);
+    let source = m.sound_source();
     if !ix.bucket_allowed(&bucket) {
         return Interaction::Consume;
     }
     // `pickupEntity.playSound(getPickupSound(), 1.0F, 1.0F)`: no voice pitch, no draws.
-    let source = m.sound_source();
     if let Some(pos) = ix.ents.store.get(ix.target).map(|e| e.pos()) {
         crate::output::play_sound(
             ix.env.out,

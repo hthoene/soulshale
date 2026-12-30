@@ -50,12 +50,10 @@ pub(super) fn mob_totem(
     let kind_name = m.kind.type_id().name();
     // Plugins hear of every death a totem could prevent, refused beforehand without one.
     let saved = match ents.store.get(target).map(|e| e.uuid()) {
-        Some(uuid) => env.hooks.entity_resurrect(
-            crate::hooks::HookWorld::split(level, ents),
-            uuid,
-            kind_name,
-            hand.is_none(),
-        ),
+        Some(uuid) => {
+            env.hooks
+                .entity_resurrect((level, &mut *ents).into(), uuid, kind_name, hand.is_none())
+        }
         None => hand.is_some(),
     };
     if !saved {
@@ -633,7 +631,7 @@ fn death_loot(
 /// The plugins' `entity_death` hook of a dying mob.
 fn death_hook(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     env: &Env<'_>,
     target: EntityId,
     source: &DamageSource,
@@ -643,10 +641,11 @@ fn death_hook(
             .cause
             .and_then(|c| ents.store.get(c))
             .map(|c| c.uuid());
+        let (uuid, kind) = (e.uuid(), e.kind().name());
         env.hooks.entity_death(
-            crate::hooks::HookWorld::split(level, ents),
-            e.uuid(),
-            e.kind().name(),
+            (level, ents).into(),
+            uuid,
+            kind,
             &env.types.get(source.kind).id,
             killer,
         );

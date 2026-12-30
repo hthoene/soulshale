@@ -246,7 +246,8 @@ fn craft_events_name_their_menu() {
 
     let mut inv = PlayerInventory::default();
     inv.set_item(data, 1, stack("oak_log", 1));
-    let _ = inv.craft_prepared(data, &*hooks, HookWorld::NONE, 1);
+    let mut prepare = inv.craft_prepared(data, &*hooks, 1).expect("the event");
+    hooks.event(HookWorld::NONE, &mut prepare);
     assert!(crate::inventory::click_events(
         &mut inv,
         data,

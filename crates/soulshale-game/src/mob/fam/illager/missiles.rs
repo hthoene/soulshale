@@ -89,7 +89,7 @@ fn can_hit(ents: &Entities, d: &MissileData, me: EntityId, target: EntityId) -> 
 /// entity the move passes through before it.
 fn hit_on_move(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     me: EntityId,
     d: &MissileData,
     pos: Vec3,
@@ -125,7 +125,7 @@ fn hit_on_move(
     });
     // Bukkit's `ProjectileHitEvent`: a cancelled hit is ignored and the projectile flies on.
     let shooter = owner(ents, d);
-    let allowed = |hit| crate::mob::missile::hit_event(level, ents, me, shooter, hit);
+    let mut allowed = |hit| crate::mob::missile::hit_event(level, ents, me, shooter, hit);
     if let Some((id, _, at)) = best
         && allowed(crate::mob::missile::HitWhat::Entity(id))
     {

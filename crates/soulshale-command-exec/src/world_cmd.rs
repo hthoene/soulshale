@@ -254,7 +254,7 @@ pub enum TellSpawn {
 /// spawn and, as `tell` says, the clients (`/setworldspawn`, plugins' `set_spawn`).
 pub fn set_respawn(
     global: &Parts<'_>,
-    (frame, level): (&dyn crate::CommandFrame, Option<&Level>),
+    (frame, level): (&dyn crate::CommandFrame, Option<&mut Level>),
     dimension: &str,
     pos: BlockPos,
     yaw: f32,
@@ -357,16 +357,18 @@ pub fn set_world_spawn(
     let (yaw, pitch) = (wrap_degrees(yaw), pitch.clamp(-90.0, 90.0));
     let dimension = dimension_name(env.global, source.world);
     let global = env.global;
-    let level = env.level_ref(source.world);
+    let frame = env.frame;
+    let mut level = env.level_mut(source.world);
     set_respawn(
         global,
-        (env.frame, level.as_deref()),
+        (frame, level.as_deref_mut()),
         dimension,
         pos,
         yaw,
         pitch,
         TellSpawn::Everyone,
     );
+    drop(level);
     // Paper: also the world's own spawn (`World.getSpawnLocation`); its save keeps it.
     if global.world.level.separate_values() && source.world != WorldId(0) {
         let spawn = soulshale_game::hooks::Place {
@@ -424,9 +426,10 @@ pub fn spawn_point(
         let (uuid, world) = (target.uuid, target.world);
         // `None`: the player's world is not at hand (worlds that tick in parallel). It asks when
         // it sets the point, and the player counts already.
+        let frame = env.frame;
         let asked = env
-            .level_ref(world)
-            .map(|level| env.frame.spawn_change((world, &level), uuid, &mut change));
+            .level_mut(world)
+            .map(|mut level| frame.spawn_change((world, &mut level), uuid, &mut change));
         if asked == Some(false) {
             continue;
         }
@@ -444,7 +447,8 @@ pub fn spawn_point(
                 // It may have changed worlds since.
                 let world = w.id();
                 let frame = w.frame().arc();
-                if asked.is_none() && !frame.spawn_change((world, w.level()), uuid, &mut change) {
+                if asked.is_none() && !frame.spawn_change((world, w.level_mut()), uuid, &mut change)
+                {
                     return;
                 }
                 if let Some(player) = w.entities_mut().player_mut(id) {
@@ -502,7 +506,7 @@ pub fn difficulty_query(source: &CommandSource, global: &Parts<'_>) -> i32 {
 /// `DifficultyCommand.setDifficulty` (`MinecraftServer.setDifficulty(difficulty, true)`).
 pub fn difficulty_set(
     source: &CommandSource,
-    (global, level): (&Parts<'_>, Option<&Level>),
+    (global, level): (&Parts<'_>, Option<&mut Level>),
     id: u8,
 ) -> Result<i32, CommandError> {
     let difficulty = Difficulty::from_id(i32::from(id));

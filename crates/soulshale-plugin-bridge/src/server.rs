@@ -71,8 +71,8 @@ fn access_set(
     quiet: bool,
 ) -> Result<bool> {
     let access = &global.parts().roster.access;
-    let place = (soulshale_server_state::WorldId(0), None);
-    let change_bans = |change| bans::change_bans(access, &**global, place, change);
+    let main = soulshale_server_state::WorldId(0);
+    let change_bans = |change| bans::change_bans(access, &**global, (main, None), change);
     let (list, player) = (entry.list, entry.player.to_u128());
     let name = super::field_str(entry, entry.name)?;
     let changed = match (list, add) {
@@ -80,9 +80,13 @@ fn access_set(
         (access_list::OPERATOR, false) => access.deop(player),
         (access_list::WHITELIST, true) if quiet => access.whitelist_add(player, name),
         (access_list::WHITELIST, false) if quiet => access.whitelist_remove(player),
-        (access_list::WHITELIST, add) => {
-            exec::change_whitelist(&global.parts(), &**global, place, (player, name), add)
-        }
+        (access_list::WHITELIST, add) => exec::change_whitelist(
+            &global.parts(),
+            &**global,
+            (main, None),
+            (player, name),
+            add,
+        ),
         (access_list::BAN, true) => {
             let ban = ban_from(entry)?;
             let kicks = !quiet && !ban.expired();
@@ -132,7 +136,7 @@ fn access_set(
             if quiet {
                 access.set_whitelist_enabled(on);
             } else {
-                exec::switch_whitelist(&global.parts(), &**global, place, on);
+                exec::switch_whitelist(&global.parts(), &**global, (main, None), on);
             }
             changed
         }
@@ -598,7 +602,7 @@ impl ServerGlobal for Services {
             let pos = soulshale_base::BlockPos::new(x as i32, y as i32, z as i32);
             soulshale_command_exec::world_cmd::set_respawn(
                 &shared.parts(),
-                (w.frame(), Some(w.level())),
+                (&*w.frame().arc(), Some(w.level_mut())),
                 &dimension,
                 pos,
                 spawn.yaw,

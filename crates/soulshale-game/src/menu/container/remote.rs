@@ -543,12 +543,13 @@ fn place_recipe(
     };
     let mut max = packet.use_max_items;
     let kind = crate::hooks::EventKind::PlayerRecipeBookClick;
+    let player = view.menu.player;
     if let Some(hooks) = view.level.hooks_for(kind)
         && let Some(event) = crate::gameplay_events::player_event(
             &*hooks,
-            crate::hooks::HookWorld::of(view.level),
+            crate::hooks::DamageWorld::Level(view.level),
             kind,
-            view.menu.player,
+            player,
             |e| {
                 e.key = entry.id.to_string();
                 e.flags = u32::from(max);

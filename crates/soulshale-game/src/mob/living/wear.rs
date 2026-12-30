@@ -12,12 +12,7 @@ pub fn hurt_equipment(t: &mut Tick<'_, '_>, slot: crate::item::EquipmentSlot, am
         .hooks()
         .filter(|h| crate::gameplay_events::wants_item(&***h));
     let owner = hooks.and_then(|h| {
-        crate::gameplay_events::ItemOwner::of(
-            t.ents,
-            &**h,
-            crate::hooks::HookWorld::split(t.level, t.ents),
-            t.id,
-        )
+        crate::gameplay_events::ItemOwner::of((t.level, &mut *t.ents).into(), &**h, t.id)
     });
     let change = crate::durability::change_by(
         t.level.game_data(),

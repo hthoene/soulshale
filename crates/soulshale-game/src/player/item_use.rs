@@ -253,11 +253,9 @@ fn use_held(
         .unwrap_or_default();
     if let Some(projectile) = launched_projectile(&held)
         && let Some(uuid) = ents.store.get(player).map(|e| e.uuid())
-        && !env.hooks.projectile_launch(
-            crate::hooks::HookWorld::split(level, ents),
-            uuid,
-            projectile,
-        )
+        && !env
+            .hooks
+            .projectile_launch((level, &mut *ents).into(), uuid, projectile)
     {
         return false;
     }

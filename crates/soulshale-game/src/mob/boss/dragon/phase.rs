@@ -133,7 +133,7 @@ pub fn set_phase(t: &mut Tick<'_, '_>, phase: Phase) {
         t.ents,
         crate::gameplay_actions::action::DRAGON_PHASE,
         t.id,
-        |a| {
+        |a, _| {
             a.value(i64::from(phase.id()))
                 .extra(i64::from(current.id()))
         },

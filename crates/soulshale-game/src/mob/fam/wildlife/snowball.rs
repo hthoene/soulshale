@@ -560,7 +560,7 @@ fn egg_or_bottle_hit(
             t.ents,
             crate::gameplay_actions::action::EGG_HATCH,
             t.id,
-            |a| {
+            |a, _| {
                 a.key(hatched.name())
                     .value(i64::from(count))
                     .flags(u32::from(hatching))
@@ -599,8 +599,8 @@ fn egg_or_bottle_hit(
             t.ents,
             crate::gameplay_actions::action::EXP_BOTTLE,
             t.id,
-            |a| {
-                let a = a.other_of(t.ents, target).value(i64::from(amount));
+            |a, ents| {
+                let a = a.other_of(ents, target).value(i64::from(amount));
                 match hit_block {
                     Some(hit) => a
                         .pos(hit)
@@ -742,7 +742,7 @@ fn spawn_chick(t: &mut MissileTick<'_, '_>, at: Vec3, y_rot: f32, variant: i32) 
 /// Bukkit's `PlayerEggThrowEvent` (`PLAYER_EGG_THROW`) of an egg a player threw: whether mobs
 /// hatch, how many (at most 127, a byte as in Bukkit) and which (an unknown type hatches none).
 fn egg_throw_event(
-    t: &MissileTick<'_, '_>,
+    t: &mut MissileTick<'_, '_>,
     owner: Option<EntityId>,
     hatching: bool,
     count: u32,
@@ -760,12 +760,7 @@ fn egg_throw_event(
         return unchanged;
     };
     let egg = t.ents.store.get(t.id).map_or(0, |e| e.uuid());
-    let world = crate::hooks::HookWorld {
-        level: Some(t.level),
-        entities: Some(&*t.ents),
-        player: None,
-        attributes: None,
-    };
+    let world = (t.level, &mut *t.ents).into();
     let Some(e) = crate::gameplay_events::player_event(&*hooks, world, kind, player, |e| {
         e.other = egg;
         e.flags = u32::from(hatching);

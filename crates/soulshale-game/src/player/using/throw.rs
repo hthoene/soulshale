@@ -80,7 +80,7 @@ fn start_release(
     trident::award_use(ents, player);
     let e = ents.store.get(player)?;
     let (uuid, pos) = (e.uuid(), e.pos());
-    let world = crate::hooks::HookWorld::split(env.level, ents);
+    let world = (env.level, &mut *ents).into();
     if !env
         .hooks
         .projectile_launch(world, uuid, names::entity_type::TRIDENT)

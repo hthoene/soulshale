@@ -54,7 +54,12 @@ fn thunders(level: &Level) -> bool {
 
 /// The players of the tick. What only spawn attempts ask for (the crowd grid, the reach
 /// index) stays empty in a tick without them.
-fn take_players(level: &Level, table: &SpawnTable, spawner: &mut Spawner, input: &SpawnInput<'_>) {
+fn take_players(
+    level: &mut Level,
+    table: &SpawnTable,
+    spawner: &mut Spawner,
+    input: &SpawnInput<'_>,
+) {
     if may_spawn(input) {
         spawner.nearby.update(input.players);
     } else {
@@ -67,11 +72,11 @@ fn take_players(level: &Level, table: &SpawnTable, spawner: &mut Spawner, input:
 /// Paper's `PlayerNaturallySpawnCreaturesEvent` of every player while mobs spawn: the chunk
 /// radius around each player that natural spawning picks from ([`RADIUS`], Vanilla's 128
 /// blocks, unless a plugin changes it), or none for a cancelled one.
-fn player_spawn_ranges(level: &Level, nearby: &mut NearbyPlayers, input: &SpawnInput<'_>) {
-    use crate::gameplay_actions::{action, fire, kind_of};
-    let ents = &level.entities;
+fn player_spawn_ranges(level: &mut Level, nearby: &mut NearbyPlayers, input: &SpawnInput<'_>) {
+    use crate::gameplay_actions::{action, fire_in, kind_of};
     if !input.thunder.spawn_mobs
-        || ents
+        || level
+            .entities
             .hooks_for(kind_of(action::PLAYER_NATURAL_SPAWN))
             .is_none()
     {
@@ -79,7 +84,7 @@ fn player_spawn_ranges(level: &Level, nearby: &mut NearbyPlayers, input: &SpawnI
         return;
     }
     for &(id, _) in input.players {
-        let fired = fire(level, ents, action::PLAYER_NATURAL_SPAWN, id, |a| {
+        let fired = fire_in(level, action::PLAYER_NATURAL_SPAWN, id, |a, _| {
             a.value(i64::from(RADIUS))
         });
         let radius = match fired {
@@ -1069,7 +1074,7 @@ fn spawn_category_for_chunk<R: Round>(
             }
             // Paper's `PreCreatureSpawnEvent`.
             let pos_v = Vec3::new(xx, f64::from(y), zz);
-            match crate::gameplay_events::pre_spawn_in(round.level(), entry.type_id, pos_v, None) {
+            match round.pre_spawn(entry.type_id, pos_v) {
                 crate::gameplay_events::PreSpawn::Spawn => {}
                 crate::gameplay_events::PreSpawn::Skip => continue,
                 crate::gameplay_events::PreSpawn::Abort => return,

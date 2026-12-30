@@ -12,7 +12,7 @@ pub use crate::hooks::codes::{
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::names;
 
-use crate::hooks::{DamageWorld, Event, GameHooks, HookWorld, Place, event_item};
+use crate::hooks::{DamageWorld, Event, GameHooks, Place, event_item};
 use crate::item::ItemStack;
 use soulshale_item::effect::EffectInstance;
 
@@ -210,39 +210,45 @@ impl Action {
 /// listens; whether it may happen (not cancelled). `level` as in [`fire`].
 pub fn allowed<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     action: u32,
     id: soulshale_world::entity::EntityId,
-    build: impl FnOnce(Action) -> Action,
+    build: impl FnOnce(Action, &crate::state::Entities) -> Action,
 ) -> bool {
     fire(level, entities, action, id, build).is_none_or(|f| !f.cancelled)
 }
 
-/// [`allowed`] with the whole `level` readable by the handlers (the blocks too).
+/// [`allowed`] of an entity in the whole `level`.
 pub fn allowed_in(
-    level: &crate::state::Level,
+    level: &mut crate::state::Level,
     action: u32,
     id: soulshale_world::entity::EntityId,
-    build: impl FnOnce(Action) -> Action,
+    build: impl FnOnce(Action, &crate::state::Entities) -> Action,
 ) -> bool {
-    let Some(hooks) = level.hooks_for(kind_of(action)) else {
-        return true;
-    };
-    let Some(a) = Action::of(&level.entities, action, id) else {
-        return true;
-    };
-    !build(a).fire(&*hooks, HookWorld::of(level)).cancelled
+    fire_in(level, action, id, build).is_none_or(|f| !f.cancelled)
+}
+
+/// [`fire`] of an entity in the whole `level`.
+pub fn fire_in(
+    level: &mut crate::state::Level,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action, &crate::state::Entities) -> Action,
+) -> Option<Fired> {
+    let hooks = level.hooks_for(kind_of(action))?;
+    let a = build(Action::of(&level.entities, action, id)?, &level.entities);
+    Some(a.fire(&*hooks, level))
 }
 
 /// Paper's `EntityInsideBlockEvent` (`INSIDE_BLOCK`) of the entity `uuid` (of type `kind`)
 /// as the veto of [`crate::survival::blocks::inside_blocks_vetoed`]: whether the block of a
 /// cell may act; `None` where no plugin listens (the walk stays as it is).
-pub fn inside_veto<'a>(
-    hooks: &'a dyn GameHooks,
-    mut world: DamageWorld<'a>,
+pub fn inside_veto(
+    hooks: &dyn GameHooks,
+    mut world: DamageWorld<'_>,
     uuid: u128,
-    kind: &'a str,
-) -> Option<impl FnMut(&crate::state::motion::Cell) -> bool + 'a> {
+    kind: &str,
+) -> Option<impl FnMut(&crate::state::motion::Cell) -> bool> {
     wants(hooks, action::INSIDE_BLOCK).then_some(move |cell: &crate::state::motion::Cell| {
         inside_allowed(hooks, world.lend(), uuid, kind, cell.pos)
     })
@@ -374,30 +380,17 @@ pub fn veto_portals(
 
 /// Fires `action` of the entity `id` of `entities` with what `build` adds, where a plugin
 /// listens; the handlers' decision, `None` where none listens. They read the blocks of `level`,
-/// whose entities are lent out (a protection plugin traces the block a wandering slime looks at).
+/// whose entities are lent out (a protection plugin traces the block a wandering slime looks at),
+/// and hurt and kill players of `entities` at once: the caller reads again what it goes on with.
 pub fn fire<'a>(
-    level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
-    action: u32,
-    id: soulshale_world::entity::EntityId,
-    build: impl FnOnce(Action) -> Action,
-) -> Option<Fired> {
-    let hooks = entities.hooks_for(kind_of(action))?;
-    let a = build(Action::of(entities, action, id)?);
-    Some(a.fire(&*hooks, HookWorld::split(level, entities)))
-}
-
-/// [`fire`] whose handlers hurt and kill players of `entities` at once: the caller reads again
-/// what it goes on with.
-pub fn fire_in<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
     entities: &'a mut crate::state::Entities,
     action: u32,
     id: soulshale_world::entity::EntityId,
-    build: impl FnOnce(Action) -> Action,
+    build: impl FnOnce(Action, &crate::state::Entities) -> Action,
 ) -> Option<Fired> {
     let hooks = entities.hooks_for(kind_of(action))?;
-    let a = build(Action::of(entities, action, id)?);
+    let a = build(Action::of(entities, action, id)?, entities);
     Some(a.fire(&*hooks, (level, entities)))
 }
 
@@ -572,15 +565,34 @@ pub(crate) fn effect_change_in(
 /// `fire`: what it explodes with, `None` when cancelled.
 pub fn explosion_prime(
     level: Option<&crate::state::Level>,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     radius: f32,
     fire: bool,
 ) -> Option<(f32, bool)> {
     let lit = fire;
-    let Some(f) = self::fire(level, entities, action::EXPLOSION_PRIME, id, |a| {
+    let fired = self::fire(level, entities, action::EXPLOSION_PRIME, id, |a, _| {
         a.amount(f64::from(radius)).flags(u32::from(lit))
-    }) else {
+    });
+    primed(fired, radius, fire)
+}
+
+/// [`explosion_prime`] of an entity in the whole `level`.
+pub fn explosion_prime_in(
+    level: &mut crate::state::Level,
+    id: soulshale_world::entity::EntityId,
+    radius: f32,
+    fire: bool,
+) -> Option<(f32, bool)> {
+    let lit = fire;
+    let fired = fire_in(level, action::EXPLOSION_PRIME, id, |a, _| {
+        a.amount(f64::from(radius)).flags(u32::from(lit))
+    });
+    primed(fired, radius, fire)
+}
+
+fn primed(fired: Option<Fired>, radius: f32, fire: bool) -> Option<(f32, bool)> {
+    let Some(f) = fired else {
         return Some((radius, fire));
     };
     #[allow(clippy::cast_possible_truncation, reason = "the radius is f32")]
@@ -598,7 +610,7 @@ pub fn teleport(
     let e = entities.store.get(id)?;
     let (from, rot) = (e.pos(), e.rot());
     let (yaw, pitch) = (rot.y_rot, rot.x_rot);
-    let Some(f) = fire_in(level, entities, action::ENTITY_TELEPORT, id, |a| {
+    let Some(f) = fire(level, entities, action::ENTITY_TELEPORT, id, |a, _| {
         a.from(from, yaw, pitch).to(to, yaw, pitch)
     }) else {
         return Some(to);
@@ -631,7 +643,7 @@ pub fn teleport_to(
 /// (only on a change): the air it gets.
 pub fn air<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     old: i32,
     new: i32,
@@ -639,7 +651,7 @@ pub fn air<'a>(
     if old == new {
         return new;
     }
-    match fire(level, entities, action::AIR_CHANGE, id, |a| {
+    match fire(level, entities, action::AIR_CHANGE, id, |a, _| {
         a.value(i64::from(new))
     }) {
         None => new,
@@ -695,18 +707,19 @@ pub fn player_knockback(
 /// (`players::hand`, 0 main). Whether it may.
 pub fn leash<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     holder: soulshale_world::entity::EntityId,
     player: soulshale_world::entity::EntityId,
     hand: u32,
 ) -> bool {
     let holder_uuid = entities.store.get(holder).map_or(0, |e| e.uuid());
-    allowed(level, entities, action::LEASH_ENTITY, id, |a| {
+    let level: Option<&crate::state::Level> = level.into();
+    allowed(level, entities, action::LEASH_ENTITY, id, |a, entities| {
         a.other_of(entities, Some(player))
             .holder(holder_uuid)
             .cause(hand)
-    })
+    }) && still_uses(entities, player)
 }
 
 /// Bukkit's `EntityUnleashEvent` (`PlayerUnleashEntityEvent` with a `player`): `id` is about
@@ -714,17 +727,23 @@ pub fn leash<'a>(
 /// drops, `None` when a player's unleashing is cancelled.
 pub fn unleash<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     reason: u32,
     player: Option<soulshale_world::entity::EntityId>,
     drop: bool,
 ) -> Option<bool> {
-    let Some(f) = fire(level, entities, action::UNLEASH_ENTITY, id, |a| {
-        a.other_of(entities, player)
-            .cause(reason)
-            .flags(u32::from(drop))
-    }) else {
+    let Some(f) = fire(
+        level,
+        entities,
+        action::UNLEASH_ENTITY,
+        id,
+        |a, entities| {
+            a.other_of(entities, player)
+                .cause(reason)
+                .flags(u32::from(drop))
+        },
+    ) else {
         return Some(drop);
     };
     if f.cancelled && player.is_some() {
@@ -737,19 +756,32 @@ pub fn unleash<'a>(
 /// `hand` (0 main, 1 off). Whether it may.
 pub fn player_shear<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     player: soulshale_world::entity::EntityId,
     target: soulshale_world::entity::EntityId,
     hand: u32,
     tool: &ItemStack,
 ) -> bool {
-    allowed(level, entities, action::SHEAR_ENTITY, player, |a| {
-        a.other_of(entities, Some(target)).cause(hand).item(tool)
-    })
+    allowed(
+        level,
+        entities,
+        action::SHEAR_ENTITY,
+        player,
+        |a, entities| a.other_of(entities, Some(target)).cause(hand).item(tool),
+    )
+}
+
+/// Whether `player` may go on to use an item up after an event of the use: a plugin that killed it
+/// there dropped the item with its inventory, so the use ends, else the item is there twice.
+pub fn still_uses(
+    entities: &crate::state::Entities,
+    player: soulshale_world::entity::EntityId,
+) -> bool {
+    (entities.player(player)).is_none_or(|p| p.survival.health > 0.0)
 }
 
 /// [`player_shear`] of a mob interaction.
-pub fn shear_ok(ix: &crate::state::context::Interact<'_, '_>) -> bool {
+pub fn shear_ok(ix: &mut crate::state::context::Interact<'_, '_>) -> bool {
     player_shear(
         ix.level,
         ix.ents,
@@ -771,7 +803,7 @@ pub fn apply_use_cooldown(
     let Some(ticks) = crate::cooldowns::use_cooldown_ticks(used).filter(|&t| t > 0) else {
         return;
     };
-    let ticks = match fire(level, entities, action::ITEM_COOLDOWN, player, |a| {
+    let ticks = match fire(level, entities, action::ITEM_COOLDOWN, player, |a, _| {
         a.key(&crate::cooldowns::group(used))
             .item(used)
             .value(i64::from(ticks))
@@ -789,17 +821,17 @@ pub fn apply_use_cooldown(
 /// Paper's `EntityAddToWorldEvent` of the entity `id` just added to `entities`.
 pub fn added_to_world<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) {
-    fire(level, entities, action::ADD_TO_WORLD, id, |a| a);
+    fire(level, entities, action::ADD_TO_WORLD, id, |a, _| a);
 }
 
 /// Paper's `EntityRemoveFromWorldEvent` and Bukkit's `EntityRemoveEvent` of the entity `id`
 /// about to leave `entities` for `cause` (`remove_cause`).
 pub fn removed_from_world<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     cause: u32,
 ) {
@@ -809,7 +841,7 @@ pub fn removed_from_world<'a>(
 /// [`removed_from_world`] of the entity `id` about to move to another world.
 pub fn moved_from_world<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) {
     leaves_world(level.into(), entities, id, remove_cause::UNLOAD, 1);
@@ -844,7 +876,7 @@ pub fn player_enters_world(level: &mut crate::state::Level, id: soulshale_world:
 
 fn leaves_world(
     level: Option<&crate::state::Level>,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     cause: u32,
     flags: u32,
@@ -854,7 +886,7 @@ fn leaves_world(
         return;
     };
     if let Some(a) = Action::of(entities, action::REMOVE_FROM_WORLD, id) {
-        let world = HookWorld::split(level, entities);
+        let world = (level, entities);
         a.cause(cause).flags(flags).fire(&*hooks, world);
     }
 }
@@ -864,7 +896,7 @@ fn leaves_world(
 /// that is gone (a picked up item a pickup handler removed, `ItemEntity.playerTouch`).
 pub fn removed_again<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     uuid: u128,
     kind: &str,
     cause: u32,
@@ -873,7 +905,17 @@ pub fn removed_again<'a>(
     if let Some(hooks) = entities.hooks_for(kind_of(action)) {
         Action::new(action, uuid, kind)
             .cause(cause)
-            .fire(&*hooks, HookWorld::split(level, entities));
+            .fire(&*hooks, (level, entities));
+    }
+}
+
+/// [`removed_again`] of an entity of the whole `level`.
+pub fn removed_again_in(level: &mut crate::state::Level, uuid: u128, kind: &str, cause: u32) {
+    let action = action::REMOVE_FROM_WORLD;
+    if let Some(hooks) = level.hooks_for(kind_of(action)) {
+        Action::new(action, uuid, kind)
+            .cause(cause)
+            .fire(&*hooks, level);
     }
 }
 
@@ -881,7 +923,7 @@ pub fn removed_again<'a>(
 /// with attack strength `strength`: whether its attack cooldown starts again.
 pub fn attack_cooldown_reset<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     player: soulshale_world::entity::EntityId,
     target: soulshale_world::entity::EntityId,
     strength: f32,
@@ -891,7 +933,7 @@ pub fn attack_cooldown_reset<'a>(
         entities,
         action::ATTACK_COOLDOWN_RESET,
         player,
-        |a| {
+        |a, entities| {
             a.other_of(entities, Some(target))
                 .amount(f64::from(strength))
         },
@@ -902,22 +944,17 @@ pub fn attack_cooldown_reset<'a>(
 /// blocks: the fall its landing counts (a plugin may change it), `None` when a plugin
 /// cancelled the landing (it does nothing).
 pub fn entity_land(
-    level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    world: DamageWorld<'_>,
     id: soulshale_world::entity::EntityId,
     on: BlockPos,
     distance: f64,
 ) -> Option<f64> {
     // The handlers read the block it lands on: the world with its blocks.
-    let fired = entities
-        .hooks_for(EventKind::GameplayAction)
-        .and_then(|hooks| {
-            let a = Action::of(entities, action::ENTITY_LAND, id)?
-                .pos(on)
-                .amount(distance);
-            Some(a.fire(&*hooks, HookWorld::split(level, entities)))
-        });
-    match fired {
+    let action = (world.read().entities).and_then(|entities| {
+        let hooks = entities.hooks_for(EventKind::GameplayAction)?;
+        Some((hooks, Action::of(entities, action::ENTITY_LAND, id)?))
+    });
+    match action.map(|(hooks, a)| a.pos(on).amount(distance).fire(&*hooks, world)) {
         None => Some(distance),
         Some(f) if f.cancelled => None,
         Some(f) => Some(f.amount),
@@ -927,11 +964,11 @@ pub fn entity_land(
 /// Bukkit's `EntityPoseChangeEvent` of `id` whose pose became `pose`.
 pub fn pose_changed<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     pose: soulshale_world::entity::Pose,
 ) {
-    fire(level, entities, action::POSE_CHANGE, id, |a| {
+    fire(level, entities, action::POSE_CHANGE, id, |a, _| {
         a.value(i64::from(pose as u8))
     });
 }
@@ -973,7 +1010,7 @@ pub fn arrow_body_count<'w>(
 /// [`arrow_body_count`] of the entity `id` of `entities` (`level` readable by the handlers).
 pub fn arrow_body_count_of(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     old: i32,
     new: i32,
@@ -985,18 +1022,18 @@ pub fn arrow_body_count_of(
         return Some(new);
     };
     let who = (e.uuid(), e.kind().name());
-    arrow_body_count(&*hooks, HookWorld::split(level, entities), who, old, new)
+    arrow_body_count(&*hooks, (level, entities), who, old, new)
 }
 
 /// Paper's `EndermanEscapeEvent` of the enderman `id` about to teleport away for `reason`
 /// (`escape_reason`): whether it may.
 pub fn enderman_escape<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     reason: u32,
 ) -> bool {
-    allowed(level, entities, action::ENDERMAN_ESCAPE, id, |a| {
+    allowed(level, entities, action::ENDERMAN_ESCAPE, id, |a, _| {
         a.cause(reason)
     })
 }
@@ -1056,18 +1093,17 @@ pub(crate) fn kind_of_2_16(action: u32) -> Option<EventKind> {
     })
 }
 
-/// Paper's `ClientTickEndEvent` of the player `uuid`.
-pub fn client_tick_end(hooks: &dyn GameHooks, world: HookWorld<'_>, uuid: u128) {
-    if wants(hooks, action::CLIENT_TICK_END) {
-        Action::new(action::CLIENT_TICK_END, uuid, names::entity_type::PLAYER).fire(hooks, world);
-    }
+/// Paper's `ClientTickEndEvent` of the player `uuid`, `None` where no plugin listens.
+pub fn client_tick_end(hooks: &dyn GameHooks, uuid: u128) -> Option<Event> {
+    wants(hooks, action::CLIENT_TICK_END)
+        .then(|| Action::new(action::CLIENT_TICK_END, uuid, names::entity_type::PLAYER).ev)
 }
 
 /// Paper's `PlayerChunkLoadEvent` (`loaded`) or `PlayerChunkUnloadEvent` of the player `uuid`
 /// for each chunk of `chunks`.
 pub fn player_chunks(
     hooks: &dyn GameHooks,
-    world: HookWorld<'_>,
+    mut world: DamageWorld<'_>,
     uuid: u128,
     chunks: &[(soulshale_base::ChunkPos, bool)],
 ) {
@@ -1082,7 +1118,7 @@ pub fn player_chunks(
         };
         Action::new(a, uuid, names::entity_type::PLAYER)
             .pos(BlockPos::new(pos.x, 0, pos.z))
-            .fire(hooks, world);
+            .fire(hooks, world.lend());
     }
 }
 
@@ -1090,7 +1126,7 @@ pub fn player_chunks(
 /// and pitch) in its tick: where it ends up (`None`: where it is).
 pub fn entity_move(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     from: (Vec3, f32, f32),
 ) -> Option<(Vec3, f32, f32)> {
@@ -1103,7 +1139,7 @@ pub fn entity_move(
     if same(now, from) {
         return None;
     }
-    let f = fire(level, entities, action::ENTITY_MOVE, id, |a| {
+    let f = fire(level, entities, action::ENTITY_MOVE, id, |a, _| {
         a.from(from.0, from.1, from.2).to(pos, rot.y_rot, rot.x_rot)
     })?;
     if f.cancelled {
@@ -1117,22 +1153,26 @@ pub fn entity_move(
 /// they push each other.
 pub fn collide<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     other: soulshale_world::entity::EntityId,
 ) -> bool {
-    allowed(level, entities, action::ENTITY_COLLIDE, id, |a| {
-        a.other_of(entities, Some(other))
-    })
+    allowed(
+        level,
+        entities,
+        action::ENTITY_COLLIDE,
+        id,
+        |a, entities| a.other_of(entities, Some(other)),
+    )
 }
 
 /// Paper's `EntityJumpEvent` of the mob `id` about to jump: whether it may.
 pub fn entity_jump<'a>(
     level: impl Into<Option<&'a crate::state::Level>>,
-    entities: &'a crate::state::Entities,
+    entities: &'a mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
 ) -> bool {
-    allowed(level, entities, action::ENTITY_JUMP, id, |a| a)
+    allowed(level, entities, action::ENTITY_JUMP, id, |a, _| a)
 }
 
 /// [`entity_jump`] of the player `uuid`, which jumps because a plugin lets it.
@@ -1150,7 +1190,7 @@ pub fn entity_jump_of<'w>(
 /// (following `follows`): whether it may.
 pub fn entity_pathfind(
     level: &crate::state::Level,
-    entities: &crate::state::Entities,
+    entities: &mut crate::state::Entities,
     id: soulshale_world::entity::EntityId,
     target: BlockPos,
     follows: Option<soulshale_world::entity::EntityId>,
@@ -1163,7 +1203,7 @@ pub fn entity_pathfind(
     };
     !a.pos(target)
         .other_of(entities, follows)
-        .fire(&*hooks, HookWorld::split(level, entities))
+        .fire(&*hooks, (level, entities))
         .cancelled
 }
 

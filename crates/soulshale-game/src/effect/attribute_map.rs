@@ -231,7 +231,7 @@ pub fn modifier_ids(ents: &Entities, id: EntityId, attribute: Attribute) -> Vec<
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 fn allowed(
     level: &crate::state::Level,
-    ents: &Entities,
+    ents: &mut Entities,
     id: EntityId,
     attribute: Attribute,
     cause: u32,
@@ -255,7 +255,7 @@ fn allowed(
         value: operation.map_or(0, |o| o as i64),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityAttributeChange)
     };
-    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
+    crate::hooks::DamageWorld::from((level, &mut *ents)).fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 

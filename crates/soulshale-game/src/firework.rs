@@ -291,7 +291,7 @@ pub fn use_while_gliding(
         ents,
         crate::gameplay_actions::action::ELYTRA_BOOST,
         player,
-        |a| {
+        |a, ents| {
             a.other_of(ents, Some(rocket))
                 .item(stack)
                 .cause(u32::from(hand == Hand::OffHand))
@@ -726,7 +726,7 @@ fn explode(t: &mut MissileTick<'_, '_>, d: &MissileData) {
         t.ents,
         crate::gameplay_actions::action::FIREWORK_EXPLODE,
         t.id,
-        |a| a,
+        |a, _| a,
     ) {
         if let Some(m) = t.data() {
             m.removed = true;

@@ -556,11 +556,10 @@ impl Connection {
             }
             ServerboundPlay::ClientTickEnd(_) => {
                 self.movement.client_tick_end();
-                crate::gameplay_actions::client_tick_end(
-                    play.hooks,
-                    play.hook_world(),
-                    play.actor.uuid,
-                );
+                let uuid = play.actor.uuid;
+                if let Some(mut ev) = crate::gameplay_actions::client_tick_end(play.hooks, uuid) {
+                    play.lend_event(&mut ev);
+                }
             }
             ServerboundPlay::ClientCommand(p) => match p.action {
                 ClientCommandAction::PerformRespawn => state.respawn = true,
@@ -960,20 +959,24 @@ impl Connection {
                     return Err(Kick::illegal_action("Book too large!"));
                 }
                 // `handleEditBook`: a hotbar slot or the off hand.
+                let uuid = play.actor.uuid;
                 let slot = usize::try_from(p.slot)
                     .ok()
                     .filter(|&s| s < crate::inventory::HOTBAR || s == crate::inventory::OFFHAND);
                 if let Some(slot) = slot
+                    && let Some(before) = Some(play.inventory.get(slot).clone())
                     && let Some(book) = crate::book::edit(
                         play.hooks,
-                        play.hook_world(),
-                        play.actor.uuid,
+                        crate::hooks::DamageWorld::Play(&mut play.loan()),
+                        uuid,
                         slot,
-                        play.inventory.get(slot),
+                        &before,
                         p.title.as_deref(),
                         chat.name,
                         &p.pages,
                     )
+                    // Killed by a handler, the player dropped the book it edits.
+                    && !play.is_dead()
                     && let Some(stack) = play.inventory.get_mut(slot)
                 {
                     *stack = book;

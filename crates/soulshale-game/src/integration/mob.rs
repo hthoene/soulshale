@@ -480,7 +480,7 @@ impl MobMissile for Game {
     #[inline(always)]
     fn hit_event(
         level: &Level,
-        ents: &Entities,
+        ents: &mut Entities,
         projectile: EntityId,
         shooter: Option<EntityId>,
         hit: HitWhat,

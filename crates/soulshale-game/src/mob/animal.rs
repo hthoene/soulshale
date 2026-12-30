@@ -281,7 +281,7 @@ pub fn breed(
         };
         let Some(xp) = breed_event(
             &*hooks,
-            crate::hooks::HookWorld::split(env.level, ents),
+            env.level,
             ents,
             Some((uuid, child.kind)),
             parent,
@@ -372,8 +372,8 @@ pub fn breeding_orb(
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn breed_event(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
-    ents: &Entities,
+    level: Option<&Level>,
+    ents: &mut Entities,
     child: Option<(u128, Kind)>,
     parent: EntityId,
     partner: EntityId,
@@ -390,7 +390,7 @@ pub fn breed_event(
         value: i64::from(experience),
         ..crate::hooks::Event::new(crate::hooks::EventKind::EntityBreed)
     };
-    hooks.event(world, &mut ev);
+    crate::hooks::DamageWorld::from((level, ents)).fire(hooks, &mut ev, None);
     (!ev.cancelled).then(|| crate::hooks::experience_value(ev.value))
 }
 
@@ -428,7 +428,7 @@ pub fn egg_breeding(t: &mut super::Tick<'_, '_>, partner: EntityId) -> Option<Eg
     };
     let fired = breed_event(
         &*hooks,
-        crate::hooks::HookWorld::split(t.level, t.ents),
+        Some(t.level),
         t.ents,
         None,
         t.id,
@@ -927,7 +927,7 @@ fn own_interact(
                 ents,
                 crate::gameplay_actions::action::CREEPER_IGNITE,
                 target,
-                |a| a.flags(1).other_of(ents, Some(player)),
+                |a, ents| a.flags(1).other_of(ents, Some(player)),
             )
             .is_none_or(|f| !f.cancelled && f.flags & 1 != 0);
             let igniter = ents.store.get(player).map_or(0, |e| e.uuid());
@@ -1132,7 +1132,9 @@ pub fn animal_interact(
         use_player_item(ents, env, player, target, hand, stack);
         // Bukkit's `EntityEnterLoveModeEvent`: cancelled, the food is eaten without love.
         let action = crate::gameplay_actions::action::ENTER_LOVE_MODE;
-        let build = |a: crate::gameplay_actions::Action| a.other_of(ents, Some(player)).value(600);
+        let build = |a: crate::gameplay_actions::Action, ents: &Entities| {
+            a.other_of(ents, Some(player)).value(600)
+        };
         let fired = crate::gameplay_actions::fire(env.level, ents, action, target, build);
         let ticks = match fired {
             Some(f) if f.cancelled => None,
@@ -1326,7 +1328,7 @@ fn name_tag(
         ents,
         crate::gameplay_actions::action::NAME_ENTITY,
         player,
-        |a| a.other_of(ents, Some(target)).item(stack),
+        |a, ents| a.other_of(ents, Some(target)).item(stack),
     ) {
         return Interaction::Pass;
     }

@@ -33,15 +33,43 @@ impl Level {
             return;
         }
         let ghosts = std::mem::take(&mut self.entities.membership.ghosts);
-        let entities = &self.entities;
         for (id, ghost) in &ghosts {
             let pairing = &ghost.pairing;
             // Players that left meanwhile get neither.
             if !ghost.sent.swap(true, Ordering::Relaxed) {
-                entities.send_spawn_packets(Some(self), *id, pairing);
+                self.entities.send_spawn_packets(Some(self), *id, pairing);
             }
-            entities.untrack_ghost(self, *id, pairing);
-            entities.send_to(&pairing.viewers, std::slice::from_ref(&pairing.remove));
+            self.untrack_ghost(*id, pairing);
+            self.entities
+                .send_to(&pairing.viewers, std::slice::from_ref(&pairing.remove));
+        }
+    }
+
+    /// Paper's `PlayerUntrackEntityEvent` of the viewers of a ghost `id` (an entity paired at
+    /// entry that left before the tracker took it over), with its last place from the store's
+    /// change log.
+    fn untrack_ghost(&mut self, id: EntityId, pairing: &Pairing) {
+        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::PlayerUntrackEntity) else {
+            return;
+        };
+        let left = self.entities.left(id);
+        let Some(mut entity) = tracked_of(&pairing.spawn, self.entities.network_id_of(id)) else {
+            return;
+        };
+        if let Some(r) = left {
+            entity.pos = r.pos;
+            entity.rot = (r.rot.y_rot, r.rot.x_rot);
+        }
+        for &viewer in &pairing.viewers {
+            if let Some(player) = self.entities.store.get(viewer).map(|p| p.uuid()) {
+                crate::hook_events::untrack_entity(
+                    &*hooks,
+                    (&mut *self).into(),
+                    player,
+                    entity,
+                    true,
+                );
+            }
         }
     }
 }
@@ -191,37 +219,14 @@ impl Entities {
             self.send_to(&pairing.viewers, &pairing.packets);
             return;
         };
+        // The packets are on their way to the viewers: a hit waits until they have them.
         let world = crate::hooks::HookWorld::split(level, self);
         for &viewer in &pairing.viewers {
-            let shown = self
-                .store
-                .get(viewer)
-                .is_none_or(|p| crate::hook_events::track_entity(&*hooks, world, p.uuid(), entity));
+            let shown = self.store.get(viewer).is_none_or(|p| {
+                crate::hook_events::track_entity(&*hooks, world.into(), p.uuid(), entity)
+            });
             if shown {
                 self.send_to(std::slice::from_ref(&viewer), &pairing.packets);
-            }
-        }
-    }
-
-    /// Paper's `PlayerUntrackEntityEvent` of the viewers of a ghost `id` (an entity paired at
-    /// entry that left before the tracker took it over), with its last place from the store's
-    /// change log.
-    fn untrack_ghost(&self, level: &Level, id: EntityId, pairing: &Pairing) {
-        let Some(hooks) = self.hooks_for(crate::hooks::EventKind::PlayerUntrackEntity) else {
-            return;
-        };
-        let left = self.left(id);
-        let Some(mut entity) = tracked_of(&pairing.spawn, self.network_id_of(id)) else {
-            return;
-        };
-        if let Some(r) = left {
-            entity.pos = r.pos;
-            entity.rot = (r.rot.y_rot, r.rot.x_rot);
-        }
-        let world = crate::hooks::HookWorld::split(level, self);
-        for &viewer in &pairing.viewers {
-            if let Some(player) = self.store.get(viewer) {
-                crate::hook_events::untrack_entity(&*hooks, world, player.uuid(), entity, true);
             }
         }
     }

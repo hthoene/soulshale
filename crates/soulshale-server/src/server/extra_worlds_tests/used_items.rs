@@ -587,8 +587,8 @@ fn an_item_a_plugin_takes_while_it_is_used_exists_once() {
         (ids::BONE_MEAL, 8, grass, "fertilize", Take, ([NONE], 0, 8, 0)),
         (ids::BONE_MEAL, 8, grass, "fertilize", Swap, ([DIRT], 0, 8, 0)),
         (ids::BUCKET, 8, Use::Water, "bucket", Take, ([NONE], 0, 8, 0)),
-        // The thrown trident is an item that stays: it is not in the chest as well.
-        (ids::TRIDENT, 1, Use::Release, "launch", Store, ([NONE], 0, 0, 1)),
+        // The chest has the trident at once: nobody can pick up the one that flies as well.
+        (ids::TRIDENT, 1, Use::Release, "launch", Store, ([NONE], 1, 0, 0)),
         (ids::BOW, 1, Use::Release, "launched", Take, ([NONE], 0, 1, 0)),
         // It is still in its slot as it is launched: the chest has it then, not who picks it up.
         (ids::TRIDENT, 1, Use::Release, "launched", Store, ([NONE], 1, 0, 0)),

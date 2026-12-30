@@ -388,7 +388,7 @@ pub fn tick_fireball(t: &mut SpecialTick<'_, '_>) {
         }
     }
     // Bukkit's `ProjectileHitEvent`: a cancelled hit is ignored, the fireball flies on.
-    let hit_event = |what| crate::mob::missile::hit_event(t.level, t.ents, id, owner, what);
+    let mut hit_event = |what| crate::mob::missile::hit_event(t.level, t.ents, id, owner, what);
     let best = best.filter(|&(e, _, _)| hit_event(crate::mob::missile::HitWhat::Entity(e)));
     let block_hit = block_hit.filter(|&(block, at)| {
         best.is_some() || hit_event(crate::mob::missile::HitWhat::Block(block, at))

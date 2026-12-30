@@ -28,12 +28,9 @@ pub(super) fn dye_sheep(
     }
     let uuid = |ents: &Entities, id| ents.store.get(id).map_or(0, |e| e.uuid());
     let name = crate::block::sign::DYE_COLORS[usize::from(color)];
-    if !env.hooks.sheep_dye_wool(
-        crate::hooks::HookWorld::split(env.level, ents),
-        uuid(ents, target),
-        name,
-        uuid(ents, player),
-    ) {
+    let (sheep, dyer) = (uuid(ents, target), uuid(ents, player));
+    let world = (env.level, &mut *ents).into();
+    if !env.hooks.sheep_dye_wool(world, sheep, name, dyer) {
         return Interaction::Pass;
     }
     // `level.playSound(player, sheep, ...)`: the player's own client plays it itself.

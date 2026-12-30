@@ -122,7 +122,7 @@ pub(crate) fn riptide_launch(
         ents,
         crate::gameplay_actions::action::RIPTIDE,
         player,
-        |a| a.item(stack).to(push, 0.0, 0.0),
+        |a, _| a.item(stack).to(push, 0.0, 0.0),
     )
     .map_or(push, |f| f.to);
     let simulated = ents
@@ -270,13 +270,12 @@ pub fn check_spin_attack(
     // Paper's `EntityAttemptSpinAttackEvent`: a cancelled one leaves the target and the
     // spin as they are.
     let hit = hit.filter(|&target| {
-        let all: &Entities = ents;
         crate::gameplay_actions::allowed(
             level,
-            all,
+            ents,
             crate::gameplay_actions::action::SPIN_ATTACK,
             player,
-            |a| a.other_of(all, Some(target)),
+            |a, ents| a.other_of(ents, Some(target)),
         )
     });
     if let Some(target) = hit {

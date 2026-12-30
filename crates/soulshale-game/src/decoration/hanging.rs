@@ -760,11 +760,11 @@ pub fn hurt_frame(
         if crate::mob::combat::plugin_damage(Some(level), ents, env, id, source, amount).is_none() {
             return false;
         }
-        let Some(item) = held_item(ents, id) else {
+        let Some(item) = held_item(ents, id).cloned() else {
             return false;
         };
         let remove = crate::hooks::codes::item_frame_action::REMOVE;
-        let Some(dropped) = frame_change_event(ents, env, source.cause, id, remove, item) else {
+        let Some(dropped) = frame_change_event(ents, env, source.cause, id, remove, &item) else {
             return false;
         };
         if let Some(DecorData::Frame(f)) = ents.decor(id).map(|d| &d.data)
@@ -795,7 +795,7 @@ pub fn hurt_frame(
 /// cancelled it, else the item to put in or drop (`item` or the one stack a plugin put in its
 /// place; turning keeps the item).
 fn frame_change_event(
-    ents: &Entities,
+    ents: &mut Entities,
     env: &Env<'_>,
     player: Option<EntityId>,
     id: EntityId,
@@ -820,13 +820,8 @@ fn frame_change_event(
         item: crate::hooks::event_item(item),
         ..crate::hooks::Event::new(kind)
     };
-    let world = crate::hooks::HookWorld {
-        level: env.hook_world.level,
-        entities: Some(ents),
-        player: None,
-        attributes: None,
-    };
-    hooks.event(world, &mut ev);
+    let world = crate::hooks::DamageWorld::from((env.hook_world.level, ents));
+    world.fire(&*hooks, &mut ev, None);
     if ev.cancelled {
         return None;
     }
@@ -873,6 +868,9 @@ pub fn interact_frame(
         let Some(put) = frame_change_event(ents, env, Some(player), id, place, &held) else {
             return Interaction::Consume;
         };
+        if !crate::gameplay_actions::still_uses(ents, player) {
+            return Interaction::Consume;
+        }
         set_item(ents, env, cx, id, &put);
         game_event(
             cx,

@@ -167,7 +167,7 @@ pub fn set_spawn(
     if id == WorldId(0) {
         set_respawn(
             &w.1.parts(),
-            (w.0.frame(), Some(w.0.level())),
+            (&*w.0.frame().arc(), Some(w.0.level_mut())),
             dimension,
             block,
             yaw,

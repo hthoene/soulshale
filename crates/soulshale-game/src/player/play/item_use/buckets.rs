@@ -123,7 +123,7 @@ pub(super) fn bucket(
             block,
             clicked: (pos, face),
         };
-        match event.fire(ctx.hook_world(), &stack, result) {
+        match event.fire(ctx, &stack, result) {
             Some(r) => result = r,
             None => return Used::Cancelled,
         }
@@ -187,7 +187,7 @@ pub(super) fn bucket(
                 block: pos,
                 clicked: (pos, face),
             };
-            match event.fire(ctx.hook_world(), &stack, ItemStack::new(filled.0, 1)) {
+            match event.fire(ctx, &stack, ItemStack::new(filled.0, 1)) {
                 Some(r) => taken = Some(r),
                 None => return Used::Cancelled,
             }
@@ -299,15 +299,18 @@ struct BucketUse<'h> {
 
 impl BucketUse<'_> {
     /// Fires the event: `None` when a handler cancelled it, else the stack the hand holds
-    /// afterwards (`result`, or what a handler put in its place).
+    /// afterwards (`result`, or what a handler put in its place). A player killed by a handler
+    /// uses nothing: its bucket is in the drops.
     fn fire(
         &self,
-        world: crate::hooks::HookWorld<'_>,
+        ctx: &mut PlayContext<'_>,
         bucket: &ItemStack,
         result: ItemStack,
     ) -> Option<ItemStack> {
         let kind = crate::hooks::EventKind::PlayerBucket;
         let (clicked, face) = self.clicked;
+        let mut play = ctx.loan();
+        let world = crate::hooks::DamageWorld::Play(&mut play);
         let event = crate::player::player_event(self.hooks, world, kind, self.player, |e| {
             e.cause = u32::from(self.fill);
             e.flags = u32::from(self.hand == Hand::OffHand);
@@ -323,7 +326,7 @@ impl BucketUse<'_> {
         });
         match event {
             None => Some(result),
-            Some(e) if e.cancelled => None,
+            Some(e) if e.cancelled || ctx.is_dead() => None,
             Some(e) => Some(e.new_item().unwrap_or(result)),
         }
     }

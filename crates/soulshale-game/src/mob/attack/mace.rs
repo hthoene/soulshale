@@ -211,7 +211,7 @@ pub(crate) fn mace_hurt_enemy(
 /// The plugins' `KNOCKBACK` of `nearby`, about to be pushed by the smash of `attacker` (Paper's
 /// `EntityPushedByEntityAttackEvent`): the push it gets, `None` when cancelled.
 fn smash_knockback(
-    ents: &Entities,
+    ents: &mut Entities,
     env: &Env<'_>,
     attacker: EntityId,
     nearby: EntityId,
@@ -223,13 +223,12 @@ fn smash_knockback(
         return Some(push);
     };
     let velocity = ents.store.get(nearby).map(|e| e.velocity())?;
-    let world = crate::hooks::HookWorld::split(env.hook_world.level, ents);
     let fired = Action::of(ents, action::KNOCKBACK, nearby)?
         .other_of(ents, Some(attacker))
         .cause(knockback_cause::PUSH)
         .amount(power)
         .from(velocity, 0.0, 0.0)
         .to(push, 0.0, 0.0)
-        .fire(&*hooks, world);
+        .fire(&*hooks, (env.hook_world.level, ents));
     (!fired.cancelled).then_some(fired.to)
 }

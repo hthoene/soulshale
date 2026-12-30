@@ -37,6 +37,8 @@ pub enum DamageWorld<'a, C: WorldTypes = World> {
     Level(&'a mut C::Level),
     /// During simulation the blocks are shared and only the entities are exclusive.
     Split(Option<&'a C::Level>, &'a mut C::Entities),
+    /// The player whose packet is handled acts: its data is out of its level.
+    Play(&'a mut dyn LentPlay<C>),
     /// No exclusive access at this site.
     Read(HookWorld<'a, C>),
 }
@@ -528,6 +530,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
         worn: Option<&crate::item::ItemStack>,
     ) {
         let world = match &world {
+            DamageWorld::Play(play) => play.world(),
             DamageWorld::Level(level) => HookWorld {
                 level: Some(&**level),
                 ..HookWorld::default()
@@ -565,11 +568,11 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// Fires a spawn, vehicle creation or launch event with the new entity's plugin data.
     fn event_spawn(
         &self,
-        world: HookWorld<'_, C>,
+        world: DamageWorld<'_, C>,
         event: &mut Event,
         _data: &mut soulshale_nbt::Compound,
     ) {
-        self.event(world, event);
+        self.event_hurting(world, event, None);
     }
 
     /// Fires the `BLOCK_PHYSICS` events of one block change's neighbours (`entries`, at most
@@ -658,7 +661,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// instead, `None` when none did.
     fn advancement_done(
         &self,
-        _world: HookWorld<'_, C>,
+        _world: DamageWorld<'_, C>,
         _player: u128,
         _advancement: &str,
         _message: &str,
@@ -667,11 +670,11 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     }
 
     /// Fires `event` when a plugin listens to its kind: whether it goes on (not cancelled).
-    fn cancellable(&self, world: HookWorld<'_, C>, mut event: Event) -> bool {
+    fn cancellable(&self, world: DamageWorld<'_, C>, mut event: Event) -> bool {
         if !self.wants(event.kind) {
             return true;
         }
-        self.event(world, &mut event);
+        self.event_hurting(world, &mut event, None);
         !event.cancelled
     }
 
@@ -714,7 +717,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// item stays.
     fn projectile_launch(
         &self,
-        world: HookWorld<'_, C>,
+        world: DamageWorld<'_, C>,
         shooter: u128,
         projectile_type: &str,
     ) -> bool {
@@ -734,7 +737,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// saves it unless a plugin allows it. `false` lets it die.
     fn entity_resurrect(
         &self,
-        world: HookWorld<'_, C>,
+        world: DamageWorld<'_, C>,
         entity: u128,
         entity_type: &str,
         cancelled: bool,
@@ -748,7 +751,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
             cancelled,
             ..Event::new(EventKind::EntityResurrect)
         };
-        self.event(world, &mut event);
+        self.event_hurting(world, &mut event, None);
         !event.cancelled
     }
 
@@ -758,7 +761,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// catch, the hand and the experience of a fish (changeable).
     fn player_fish(
         &self,
-        world: HookWorld<'_, C>,
+        world: DamageWorld<'_, C>,
         player: u128,
         state: &str,
         catch: &mut FishCatch,
@@ -785,7 +788,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
             item: catch.item.as_ref().map(event_item).unwrap_or_default(),
             ..Event::new(EventKind::PlayerFish)
         };
-        self.event(world, &mut ev);
+        self.event_hurting(world, &mut ev, None);
         catch.experience = i32::try_from(ev.value.clamp(0, i64::from(i32::MAX))).unwrap_or(0);
         !ev.cancelled
     }
@@ -794,7 +797,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// Paper's `SheepDyeWoolEvent`). `false` cancels it: the dye stays.
     fn sheep_dye_wool(
         &self,
-        world: HookWorld<'_, C>,
+        world: DamageWorld<'_, C>,
         sheep: u128,
         color: &str,
         player: u128,
@@ -816,7 +819,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// `EntityTransformEvent`). `false` cancels it: the entity stays what it is.
     fn entity_transform(
         &self,
-        world: HookWorld<'_, C>,
+        world: DamageWorld<'_, C>,
         entity: u128,
         from_type: &str,
         to_type: &str,
@@ -843,7 +846,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// cancels it (the respawn point a bed sets is already set).
     fn bed_enter(
         &self,
-        _world: HookWorld<'_, C>,
+        _world: DamageWorld<'_, C>,
         _player: u128,
         _pos: BlockPos,
         _state: BlockState,
@@ -854,7 +857,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// A player left the bed `state` at `pos` (woke up, was woken or left it).
     fn bed_leave(
         &self,
-        _world: HookWorld<'_, C>,
+        _world: DamageWorld<'_, C>,
         _player: u128,
         _pos: BlockPos,
         _state: BlockState,
@@ -864,7 +867,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// The player's respawn point is about to be set; hooks may change it. `false` cancels it.
     fn spawn_change(
         &self,
-        _world: HookWorld<'_, C>,
+        _world: DamageWorld<'_, C>,
         _player: u128,
         _change: &mut SpawnChange,
     ) -> bool {
@@ -898,7 +901,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     /// A mob of `entity_type` died of `damage_type`, caused by `killer` when known.
     fn entity_death(
         &self,
-        _world: HookWorld<'_, C>,
+        _world: DamageWorld<'_, C>,
         _entity: u128,
         _entity_type: &str,
         _damage_type: &str,
@@ -913,7 +916,7 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
     #[allow(clippy::too_many_arguments, reason = "one parameter per field")]
     fn player_interact(
         &self,
-        _world: HookWorld<'_, C>,
+        _world: DamageWorld<'_, C>,
         _player: u128,
         _action: u32,
         _hand: u32,
@@ -937,7 +940,8 @@ pub trait GameHooks<C: WorldTypes = World>: Sync {
         block: Option<InteractBlock>,
         click: Click,
     ) -> Click {
-        self.player_interact(lent.world(), player, action, hand, item, block, click)
+        let world = DamageWorld::Read(lent.world());
+        self.player_interact(world, player, action, hand, item, block, click)
     }
 
     /// A structure search is about to run (`STRUCTURES_LOCATE`, Paper's

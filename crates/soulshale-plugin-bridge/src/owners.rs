@@ -322,9 +322,7 @@ impl ReadWorld for LevelView<'_> {
     }
 
     fn lent_attributes(&self, player: u128) -> Option<soulshale_game::hooks::LentAttributes<'_>> {
-        self.play
-            .as_ref()
-            .map_or(self.world, |p| p.world())
+        self.site_world()
             .attributes
             .filter(|a| a.uuid == player)
             // The acting players', where their level has them.

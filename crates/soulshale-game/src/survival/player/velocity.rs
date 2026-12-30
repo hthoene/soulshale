@@ -61,8 +61,7 @@ pub fn dying_velocity(
         return;
     };
     // The dead player is back in the entities: plugins read it and its world.
-    let world = crate::hooks::HookWorld::split(level, entities);
-    let answer = player_velocity(&*hooks, world, uuid, velocity);
+    let answer = player_velocity(&*hooks, (level, &mut *entities), uuid, velocity);
     if let Some(mut e) = entities.store.get_mut(player) {
         match answer {
             None => e.set_flags(EntityFlags::HURT_MARKED, false),
@@ -93,7 +92,7 @@ pub fn velocity_events(level: &mut crate::state::Level) {
         }
     }
     for (id, uuid, velocity) in due {
-        let answer = player_velocity(&*hooks, crate::hooks::HookWorld::of(level), uuid, velocity);
+        let answer = player_velocity(&*hooks, &mut *level, uuid, velocity);
         if let Some(mut e) = level.entities.store.get_mut(id) {
             match answer {
                 None => e.set_flags(EntityFlags::HURT_MARKED, false),

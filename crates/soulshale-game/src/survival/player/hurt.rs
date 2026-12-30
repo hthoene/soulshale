@@ -113,12 +113,9 @@ pub fn hurt_with(
             return taken;
         }
         let (hooks, types, world) = (env.hooks, env.types, env.hook_world);
-        lend_world(env, entity, player, |lent| {
-            hurt.ask(
-                hooks,
-                types,
-                lent.unwrap_or(crate::hooks::DamageWorld::Read(world)),
-            );
+        lend_world(env, entity, player, |lent| match lent {
+            Some(lent) => hurt.ask(hooks, types, lent),
+            None => hurt.ask(hooks, types, crate::hooks::DamageWorld::Read(world)),
         });
     }
 }
@@ -358,7 +355,7 @@ impl PlayerHurt {
             HurtStage::Totem { hand, revive, .. } => {
                 hooks.item_use(uuid, crate::hooks::ItemUse::Starts);
                 let saved = hooks.entity_resurrect(
-                    world.read(),
+                    world.lend(),
                     uuid,
                     names::entity_type::PLAYER,
                     hand.is_none(),
@@ -374,7 +371,7 @@ impl PlayerHurt {
             HurtStage::Drops { drops, .. } => {
                 if let Some(ev) = &mut drops.event {
                     ev.other = attacker.unwrap_or(0);
-                    hooks.event(world.read(), ev);
+                    world.fire(hooks, ev, None);
                 }
             }
             HurtStage::Start(_) | HurtStage::Done => {}

@@ -597,7 +597,7 @@ impl Level {
                 self,
                 crate::gameplay_actions::action::INSIDE_BLOCK,
                 entity,
-                |a| a.pos(pos),
+                |a, _| a.pos(pos),
             )
         {
             f(self, state, pos, entity);

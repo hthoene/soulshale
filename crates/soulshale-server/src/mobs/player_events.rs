@@ -67,7 +67,7 @@ pub(super) fn entity_event(
 pub(super) fn unknown_entity_event(
     hooks: &dyn soulshale_game::hooks::GameHooks,
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     player: EntityId,
     action: &EntityAction,
 ) {
@@ -107,8 +107,5 @@ pub(super) fn unknown_entity_event(
         to: soulshale_game::hooks::Place::at(point),
         ..soulshale_game::hooks::Event::new(kind)
     };
-    hooks.event(
-        soulshale_game::hooks::HookWorld::split(level, ents),
-        &mut ev,
-    );
+    soulshale_game::hooks::DamageWorld::from((level, ents)).fire(hooks, &mut ev, None);
 }

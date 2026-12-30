@@ -132,7 +132,7 @@ pub fn prime(
 /// `EntityIgniteEvent`): the fuse, `None` when cancelled.
 fn may_light(
     level: &Level,
-    ents: &crate::state::Entities,
+    ents: &mut crate::state::Entities,
     id: EntityId,
     time: i32,
     by: Primer,
@@ -146,7 +146,7 @@ fn may_light(
         value: i64::from(time),
         ..by.event(ents, BlockPos::containing(p.x, p.y, p.z))
     };
-    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
+    crate::hooks::DamageWorld::from((level, &mut *ents)).fire(&*hooks, &mut ev, None);
     (!ev.cancelled).then(|| i32::try_from(ev.value.max(0)).unwrap_or(i32::MAX))
 }
 

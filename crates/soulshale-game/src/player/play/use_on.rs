@@ -989,7 +989,7 @@ impl Digging {
                 state: Some(ctx.level.block(target)),
                 ..crate::hooks::Event::new(crate::hooks::EventKind::BlockIgnite)
             };
-            ctx.hooks.event(ctx.hook_world(), &mut ev);
+            ctx.lend_event(&mut ev);
             if ev.cancelled {
                 self.plugin_denied = true;
                 hurt_and_break(ctx, hand, 1);

@@ -127,7 +127,8 @@ pub fn enforce_game_mode(
         return false;
     }
     // A target of this level: its handlers read the player there.
-    let at = target.entity.is_some().then_some((&*level, target.world));
+    let here = target.entity.is_some();
+    let at = here.then_some((&mut *level, target.world));
     if !frame.game_mode_change(at, target.uuid, target.game_mode, mode) {
         return false;
     }
@@ -1250,7 +1251,7 @@ pub fn kick_unlisted(
 pub fn switch_whitelist(
     global: &Parts<'_>,
     frame: &dyn crate::CommandFrame,
-    (world, level): (crate::WorldId, Option<&Level>),
+    (world, level): (crate::WorldId, Option<&mut Level>),
     on: bool,
 ) {
     use soulshale_game::hooks::{Event, EventKind};
@@ -1279,11 +1280,10 @@ pub fn whitelist_switch(
         };
         return Err(CommandError::new(key, vec![]));
     }
-    {
-        let level = env.level_ref(source.world);
-        let place = (source.world, level.as_deref());
-        switch_whitelist(global, env.frame, place, on);
-    }
+    let frame = env.frame;
+    let mut level = env.level_mut(source.world);
+    switch_whitelist(global, frame, (source.world, level.as_deref_mut()), on);
+    drop(level);
     let key = if on {
         "commands.whitelist.enabled"
     } else {
@@ -1327,7 +1327,7 @@ pub fn whitelist_list(source: &CommandSource, global: &Parts<'_>) -> i32 {
 pub fn change_whitelist(
     global: &Parts<'_>,
     frame: &dyn crate::CommandFrame,
-    (world, level): (crate::WorldId, Option<&Level>),
+    (world, level): (crate::WorldId, Option<&mut Level>),
     (player, name): (u128, &str),
     add: bool,
 ) -> bool {
@@ -1364,9 +1364,10 @@ pub fn whitelist_change(
     for p in profiles {
         if listed.contains(&p.uuid) != add {
             // As on Paper, the command reports the change also when a plugin refused it.
-            let level = env.level_ref(source.world);
-            let place = (source.world, level.as_deref());
-            change_whitelist(global, env.frame, place, (p.uuid, &p.name), add);
+            let frame = env.frame;
+            let mut level = env.level_mut(source.world);
+            let place = (source.world, level.as_deref_mut());
+            change_whitelist(global, frame, place, (p.uuid, &p.name), add);
             drop(level);
             count += 1;
             let key = if add {

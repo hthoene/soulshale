@@ -230,8 +230,8 @@ fn uuid_of(ents: &Entities, id: Option<EntityId>) -> u128 {
 fn splash_event(
     kind: crate::hooks::EventKind,
     level: &Level,
-    ents: &Entities,
-    source: impl FnOnce() -> SplashSource,
+    ents: &mut Entities,
+    source: impl FnOnce(&Entities) -> SplashSource,
     affected: Vec<Splashed<EntityId>>,
 ) -> Option<Vec<Splashed<EntityId>>> {
     let Some(hooks) = ents.hooks_for(kind) else {
@@ -250,13 +250,8 @@ fn splash_event(
         .map(|s| s.id)
         .zip(affected.iter().map(|s| s.id))
         .collect();
-    let kept = crate::hook_events::splash(
-        kind,
-        &*hooks,
-        crate::hooks::HookWorld::split(level, ents),
-        source(),
-        by_uuid,
-    )?;
+    let source = source(ents);
+    let kept = crate::hook_events::splash(kind, &*hooks, (level, ents).into(), source, by_uuid)?;
     Some(
         kept.into_iter()
             .filter_map(|s| {
@@ -276,7 +271,7 @@ fn splash_event(
 /// contents); `None` when a plugin cancelled it.
 pub fn water_splash(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     data: Option<&soulshale_gamedata::GameData>,
     b: &PotionBreak<'_>,
 ) -> Option<Vec<Splashed<EntityId>>> {
@@ -330,7 +325,7 @@ pub fn water_splash(
         crate::hooks::EventKind::PotionWaterSplash,
         level,
         ents,
-        || b.source(level, ents),
+        |ents: &Entities| b.source(level, ents),
         affected,
     )
 }
@@ -399,13 +394,14 @@ fn linger(
     if listened {
         let hit = uuid_of(ents, b.entity);
         ents.unadded.push(cloud);
-        let fired = crate::gameplay_actions::fire(level, ents, LINGERING_SPLASH, b.potion, |a| {
-            let a = a.other_of(ents, Some(cloud)).holder(hit);
-            match b.block {
-                Some((pos, face)) => a.pos(pos).cause(face as u32).flags(1),
-                None => a,
-            }
-        });
+        let fired =
+            crate::gameplay_actions::fire(level, ents, LINGERING_SPLASH, b.potion, |a, ents| {
+                let a = a.other_of(ents, Some(cloud)).holder(hit);
+                match b.block {
+                    Some((pos, face)) => a.pos(pos).cause(face as u32).flags(1),
+                    None => a,
+                }
+            });
         ents.unadded.pop();
         let cancelled = fired.is_some_and(|f| f.cancelled);
         let Some(filled) = ents.cloud(cloud).map(|c| c.contents.has_effects()) else {
@@ -541,7 +537,7 @@ fn splash(
             water: 0,
         });
     }
-    let source = || b.source(level, ents);
+    let source = |ents: &Entities| b.source(level, ents);
     let Some(affected) = splash_event(kind, level, ents, source, affected) else {
         return false;
     };
@@ -821,7 +817,7 @@ pub fn tick(
                 water: 0,
             })
             .collect();
-        let source = || SplashSource {
+        let source = |ents: &Entities| SplashSource {
             entity: uuid_of(ents, Some(id)),
             owner: uuid_of(ents, owner),
             ..SplashSource::default()

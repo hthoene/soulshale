@@ -7,7 +7,7 @@ use crate::hooks::codes::vehicle_collision;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_world::entity::EntityId;
 
-use crate::hooks::{GameHooks, HookWorld, Place};
+use crate::hooks::{DamageWorld, GameHooks, Place};
 use crate::inventory_events as events;
 use crate::state::Entities;
 use crate::state::Level;
@@ -36,7 +36,8 @@ fn place_of(ents: &Entities, id: EntityId) -> Option<Place> {
 /// events ([`Entities::spawned_by`]). `false`: cancelled, the vehicle is removed again (the
 /// caller keeps the item).
 pub(crate) fn created(level: &Level, ents: &mut Entities, id: EntityId, player: EntityId) -> bool {
-    if !placed(level, ents, id, Some(player)) {
+    if !placed(level, ents, id, Some(player)) || !crate::gameplay_actions::still_uses(ents, player)
+    {
         ents.despawn_unspawned(id);
         return false;
     }
@@ -51,7 +52,7 @@ pub(crate) fn created(level: &Level, ents: &mut Entities, id: EntityId, player: 
 }
 
 /// `ENTITY_PLACE` of the vehicle `id` a player placed: whether it may stay.
-fn placed(level: &Level, ents: &Entities, id: EntityId, player: Option<EntityId>) -> bool {
+fn placed(level: &Level, ents: &mut Entities, id: EntityId, player: Option<EntityId>) -> bool {
     let Some(pos) = ents.store.get(id).map(|e| e.pos()) else {
         return true;
     };
@@ -61,7 +62,7 @@ fn placed(level: &Level, ents: &Entities, id: EntityId, player: Option<EntityId>
         ents,
         crate::gameplay_actions::action::ENTITY_PLACE,
         id,
-        |a| {
+        |a, ents| {
             a.other_of(ents, player)
                 .pos(below)
                 .cause(soulshale_base::Direction::Up as u32)
@@ -69,15 +70,10 @@ fn placed(level: &Level, ents: &Entities, id: EntityId, player: Option<EntityId>
     )
 }
 
-/// The world plugins may read while a vehicle is hurt.
-fn hurt_world<'w>(ents: &'w Entities, level: Option<&'w Level>) -> HookWorld<'w> {
-    HookWorld::split(level, ents)
-}
-
 /// `VehicleDamageEvent` in `VehicleEntity.hurtServer`, before the hit applies: the damage to
 /// apply, `None` when cancelled (the hit does not count).
 pub(crate) fn damage(
-    ents: &Entities,
+    ents: &mut Entities,
     env: &Env<'_>,
     id: EntityId,
     source: &DamageSource,
@@ -89,15 +85,16 @@ pub(crate) fn damage(
     let Some((uuid, kind)) = ident(ents, id) else {
         return Some(amount);
     };
+    let by = (
+        ents.damager(source.cause).unwrap_or(0),
+        ents.damager(source.event_direct()).unwrap_or(0),
+    );
     events::vehicle_damage(
         env.hooks,
-        hurt_world(ents, env.hook_world.level),
+        (env.hook_world.level, ents).into(),
         uuid,
         kind,
-        (
-            ents.damager(source.cause).unwrap_or(0),
-            ents.damager(source.event_direct()).unwrap_or(0),
-        ),
+        by,
         &env.types.get(source.kind).id,
         amount,
     )
@@ -160,7 +157,7 @@ pub(crate) fn wants_tick(env: &Env<'_>) -> bool {
 /// to moves.
 pub(crate) fn update_and_move(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     env: &Env<'_>,
     id: EntityId,
     from: Option<Place>,
@@ -174,9 +171,9 @@ pub(crate) fn update_and_move(
     }
     let (uuid, kind) = ident(ents, id)?;
     let to = place_of(ents, id)?;
-    let world = HookWorld::split(level, ents);
+    let mut world = DamageWorld::from((level, ents));
     if update {
-        events::vehicle_update(env.hooks, world, uuid, kind);
+        events::vehicle_update(env.hooks, world.lend(), uuid, kind);
     }
     if moves && let Some(from) = from.filter(|f| *f != to) {
         events::vehicle_move(env.hooks, world, uuid, kind, from, to);
@@ -191,7 +188,7 @@ pub(crate) fn update_and_move(
 pub(crate) fn block_collision(
     hooks: &dyn GameHooks,
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     id: EntityId,
     pos: Vec3,
     delta: Vec3,
@@ -216,21 +213,14 @@ pub(crate) fn block_collision(
     if level.block(block).is_air() {
         return;
     }
-    events::vehicle_block_collision(
-        hooks,
-        HookWorld::split(level, ents),
-        uuid,
-        kind,
-        block,
-        delta,
-    );
+    events::vehicle_block_collision(hooks, (level, ents).into(), uuid, kind, block, delta);
 }
 
 /// `VehicleEntityCollisionEvent` of `vehicle` and `other` (not riding the same vehicle):
 /// whether the part `suppressed` by the bit of [`vehicle_collision`] may happen.
 fn collision(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     vehicle: EntityId,
     other: EntityId,
     suppressed: u32,
@@ -241,17 +231,22 @@ fn collision(
     if crate::mob::root_vehicle(ents, vehicle) == crate::mob::root_vehicle(ents, other) {
         return true;
     }
-    let (Some((uuid, kind)), Some(other)) = (ident(ents, vehicle), ents.store.get(other)) else {
+    let other = ents.store.get(other).map(|e| e.uuid());
+    let (Some((uuid, kind)), Some(other)) = (ident(ents, vehicle), other) else {
         return true;
     };
-    let world = HookWorld::split(level, ents);
-    events::vehicle_entity_collision(&*hooks, world, uuid, kind, other.uuid())
+    events::vehicle_entity_collision(&*hooks, (level, ents).into(), uuid, kind, other)
         .is_some_and(|flags| flags & suppressed == 0)
 }
 
 /// Whether `vehicle` may push `other` (the plugins' `VEHICLE_ENTITY_COLLISION`, unless
 /// cancelled or `NO_COLLISION`).
-pub(crate) fn may_push(level: &Level, ents: &Entities, vehicle: EntityId, other: EntityId) -> bool {
+pub(crate) fn may_push(
+    level: &Level,
+    ents: &mut Entities,
+    vehicle: EntityId,
+    other: EntityId,
+) -> bool {
     collision(level, ents, vehicle, other, vehicle_collision::NO_COLLISION)
 }
 
@@ -259,7 +254,7 @@ pub(crate) fn may_push(level: &Level, ents: &Entities, vehicle: EntityId, other:
 /// unless cancelled or `NO_PICKUP`).
 pub(crate) fn may_pick_up(
     level: &Level,
-    ents: &Entities,
+    ents: &mut Entities,
     vehicle: EntityId,
     other: EntityId,
 ) -> bool {

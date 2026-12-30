@@ -6,7 +6,7 @@ use soulshale_abi::{BlockPos as AbiPos, Str};
 use soulshale_base::BlockPos;
 use soulshale_base::math::{floor, wrap_degrees_f};
 use soulshale_game::hooks::codes::spawn_change_cause;
-use soulshale_game::hooks::{EventKind, HookWorld, SpawnChange};
+use soulshale_game::hooks::{EventKind, SpawnChange};
 use soulshale_game::survival::{RespawnConfig, apply_spawn_change, spawn_change};
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_plugin_host::{Location, SpawnPoint};
@@ -23,7 +23,7 @@ impl Hooks<'_> {
     /// `false` when a plugin cancelled it. Without a listening plugin one check.
     pub(crate) fn ask_spawn_change(
         &self,
-        world: HookWorld<'_>,
+        mut world: soulshale_game::hooks::DamageWorld<'_>,
         player: u128,
         change: &mut SpawnChange,
     ) -> bool {
@@ -51,10 +51,11 @@ impl Hooks<'_> {
             message: None,
             cleared: change.cleared,
         };
-        if !self
-            .host
-            .spawn_change(&mut self.view(world), player, &mut point)
-        {
+        if !self.host.spawn_change(
+            &mut self.hurting_view(world.lend(), false),
+            player,
+            &mut point,
+        ) {
             return false;
         }
         change.cleared = point.cleared;
@@ -184,9 +185,9 @@ fn change_point(
     let Some(mut change) = change(data.survival.respawn.as_ref()) else {
         return Ok(());
     };
-    let level = w.0.level();
+    let level = w.0.level_mut();
     if let Some(hooks) = level.hooks_for(EventKind::PlayerSpawnChange)
-        && !hooks.spawn_change(HookWorld::of(level), player, &mut change)
+        && !hooks.spawn_change(level.into(), player, &mut change)
     {
         return Err(Error::cancelled("a listener kept the respawn point"));
     }

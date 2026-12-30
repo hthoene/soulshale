@@ -403,9 +403,11 @@ impl WorldSurvival {
             self.tracker.seen_of(id, &mut seen);
             seen.retain(|n| !gone.contains(&n.0));
             crate::world::untrack_seen(world, id, &seen);
-            let network_id = |id| world.entities.store.get(id).map(|e| e.network_id().0);
+            let network_id = |world: &soulshale_game::level::Level, id| {
+                world.entities.store.get(id).map(|e| e.network_id().0)
+            };
             let mut viewers = world.entities.seen_by().get(id).to_vec();
-            viewers.retain(|&v| network_id(v).is_some_and(|n| !gone.contains(&n)));
+            viewers.retain(|&v| network_id(world, v).is_some_and(|n| !gone.contains(&n)));
             crate::world::untrack_viewers(world, &viewers, id);
             if !seen.is_empty() {
                 self.effects.push(Effect::To {
@@ -417,7 +419,7 @@ impl WorldSurvival {
             }
             // `remove(KILLED)`: the entity leaves the others' view; the player itself stays
             // until it respawns.
-            if let Some(n) = network_id(id) {
+            if let Some(n) = network_id(world, id) {
                 let packet = SharedPacket::of(&RemoveEntities {
                     ids: VarIntList(vec![n]),
                 });

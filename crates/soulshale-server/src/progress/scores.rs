@@ -54,7 +54,7 @@ pub(super) fn fire_scores(
         let Some((_, uuid, changes)) = scores.get_mut(score) else {
             continue;
         };
-        events.fire(hooks, soulshale_game::hooks::HookWorld::of(level), *uuid);
+        events.fire(hooks, (&mut *level).into(), *uuid);
         if let Some(p) = level.entities.player_mut(id) {
             changes.append(&mut p.stats.apply(events));
         }

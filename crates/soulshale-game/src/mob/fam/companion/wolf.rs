@@ -350,8 +350,11 @@ pub fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
     let before = crate::item::damage(&armor);
     let max = crate::item::max_damage(&armor);
     // `hurtAndBreak(ceil(damage), this, BODY)`: Unbreaking from the level random.
-    let owner =
-        crate::gameplay_events::ItemOwner::of(h.ents, h.env.hooks, h.env.hook_world, h.target);
+    let owner = crate::gameplay_events::ItemOwner::of(
+        (h.env.hook_world.level, &mut *h.ents).into(),
+        h.env.hooks,
+        h.target,
+    );
     let change = crate::durability::change_by(
         h.level.game_data(),
         &armor,

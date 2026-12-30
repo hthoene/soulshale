@@ -494,6 +494,8 @@ enum Placed {
 trait Round {
     /// The level, for reads.
     fn level(&self) -> &Level;
+    /// Paper's `PreCreatureSpawnEvent` of a mob of type `kind` about to spawn at `pos`.
+    fn pre_spawn(&mut self, kind: EntityTypeId, pos: Vec3) -> crate::gameplay_events::PreSpawn;
     /// The round's random (`level.random`).
     fn random(&mut self) -> &mut LegacyRandom;
     /// Runs `f` with the level next to the round's random.
@@ -537,6 +539,10 @@ impl Round for WorldRound<'_> {
     #[inline]
     fn level(&self) -> &Level {
         self.level
+    }
+
+    fn pre_spawn(&mut self, kind: EntityTypeId, pos: Vec3) -> crate::gameplay_events::PreSpawn {
+        crate::gameplay_events::pre_spawn_in(self.level, kind, pos, None)
     }
 
     #[inline]
@@ -629,6 +635,16 @@ impl Round for TileRound<'_> {
     #[inline]
     fn level(&self) -> &Level {
         self.level
+    }
+
+    /// The tiles share the level: handlers only read it, their writes wait.
+    fn pre_spawn(&mut self, kind: EntityTypeId, pos: Vec3) -> crate::gameplay_events::PreSpawn {
+        use crate::hooks::{EventKind, HookWorld, codes::spawn_reason::NATURAL};
+        let Some(hooks) = self.level.hooks_for(EventKind::PreCreatureSpawn) else {
+            return crate::gameplay_events::PreSpawn::Spawn;
+        };
+        let world = HookWorld::of(self.level).into();
+        crate::gameplay_events::pre_spawn(&*hooks, world, kind.name(), pos, NATURAL, None)
     }
 
     #[inline]

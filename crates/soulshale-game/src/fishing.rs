@@ -38,7 +38,7 @@ pub use crate::state::fishing::{Bobber, HookState};
 /// experience: the experience, `None` when cancelled.
 fn catch_event(
     env: &Env<'_>,
-    world: crate::hooks::HookWorld<'_>,
+    world: crate::hooks::DamageWorld<'_>,
     player: u128,
     catch: &mut crate::hooks::FishCatch,
     item: u128,
@@ -114,12 +114,10 @@ pub fn use_rod(
         hand: hand_code(hand),
         ..crate::hooks::FishCatch::default()
     };
-    if !env.hooks.player_fish(
-        crate::hooks::HookWorld::split(level, ents),
-        uuid,
-        "fishing",
-        &mut catch,
-    ) {
+    if !env
+        .hooks
+        .player_fish((level, &mut *ents).into(), uuid, "fishing", &mut catch)
+    {
         return Used::Pass;
     }
     let pitch = 0.4 / (env.random.next_float() * 0.4 + 0.8);
@@ -1024,12 +1022,9 @@ fn retrieve(
         ..crate::hooks::FishCatch::default()
     };
     if state != "caught_fish"
-        && !env.hooks.player_fish(
-            crate::hooks::HookWorld::split(level, ents),
-            uuid,
-            state,
-            &mut catch,
-        )
+        && !env
+            .hooks
+            .player_fish((level, &mut *ents).into(), uuid, state, &mut catch)
     {
         return 0;
     }
@@ -1077,7 +1072,7 @@ fn retrieve(
         for stack in items {
             let (item_uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(env.seeds);
             let amount = own.next_int_bounded(6) + 1;
-            let world = crate::hooks::HookWorld::split(level, ents);
+            let world = (level, &mut *ents).into();
             let Some(amount) = catch_event(env, world, uuid, &mut catch, item_uuid, &stack, amount)
             else {
                 if let Some(m) = ents.missile_mut(bobber) {

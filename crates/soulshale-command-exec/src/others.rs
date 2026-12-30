@@ -79,6 +79,32 @@ impl std::ops::Deref for LevelRead<'_> {
     }
 }
 
+/// A level an [`Env`] changes: its own or another world's (borrowed for this access).
+#[derive(Debug)]
+pub enum LevelWrite<'e> {
+    Own(&'e mut soulshale_game::level::Level),
+    Other(std::cell::RefMut<'e, soulshale_game::level::Level>),
+}
+
+impl std::ops::Deref for LevelWrite<'_> {
+    type Target = soulshale_game::level::Level;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            LevelWrite::Own(level) => level,
+            LevelWrite::Other(level) => level,
+        }
+    }
+}
+
+impl std::ops::DerefMut for LevelWrite<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            LevelWrite::Own(level) => level,
+            LevelWrite::Other(level) => level,
+        }
+    }
+}
+
 /// The other levels of an execution moved to another world ([`Env::at`]): the level it left,
 /// lent like the others, and the rest as before.
 pub struct LeftLevels<'e> {

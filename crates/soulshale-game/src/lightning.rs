@@ -713,7 +713,7 @@ pub fn thunder_hit(
             ents,
             crate::gameplay_actions::action::CREEPER_POWER,
             target,
-            |a| {
+            |a, ents| {
                 a.other_of(ents, Some(bolt))
                     .cause(crate::gameplay_actions::power_cause::LIGHTNING)
             },

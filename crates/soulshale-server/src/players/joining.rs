@@ -700,27 +700,6 @@ impl WorldPlayers {
         };
         let hooks =
             crate::plugins::hooks(global, self.level.dimension.as_str()).with_frame(t.frame);
-        // `ServerPlayer.tick` before the player's packets and `doTick`: the inventory
-        // listener notices what a plugin changed since the last tick (Paper's
-        // `PlayerInventorySlotChangeEvent`) before `detectEquipmentUpdates`.
-        let slot_change = soulshale_game::hooks::EventKind::InventorySlotChange;
-        if soulshale_game::hooks::GameHooks::wants(&hooks, slot_change) {
-            let world = soulshale_game::hooks::HookWorld::of(&*level.level);
-            let attributes = soulshale_game::player::lent_attributes(
-                player_uuid,
-                player.game_mode,
-                &player.survival,
-                &player.inventory,
-                &player.connection,
-            );
-            soulshale_game::player::check_inventory_lent(
-                &mut player.advancements,
-                &player.inventory,
-                (player_uuid, attributes),
-                &hooks,
-                world,
-            );
-        }
         let ctx = MoveContext {
             no_wrong_move_check: matches!(
                 player.game_mode,
@@ -758,6 +737,10 @@ impl WorldPlayers {
             moved: Vec::new(),
             stood: None,
         };
+        // `ServerPlayer.tick` before the player's packets and `doTick`: the inventory
+        // listener notices what a plugin changed since the last tick (Paper's
+        // `PlayerInventorySlotChangeEvent`) before `detectEquipmentUpdates`.
+        play.slot_changes();
         let handled = if t.resume {
             player
                 .connection

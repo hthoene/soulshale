@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn spawn_event_lends_persistent_data_only_for_the_new_entity() {
     use soulshale_game::entities::PERSISTENT_DATA;
-    use soulshale_game::hooks::{Event, EventKind, GameHooks, HookWorld, codes::spawn_reason};
+    use soulshale_game::hooks::{DamageWorld, Event, EventKind, GameHooks, codes::spawn_reason};
 
     struct Listener;
     impl GameHooks for Listener {
@@ -11,10 +11,10 @@ fn spawn_event_lends_persistent_data_only_for_the_new_entity() {
             kind == EventKind::EntitySpawn
         }
 
-        fn event_spawn(&self, world: HookWorld<'_>, event: &mut Event, data: &mut Compound) {
+        fn event_spawn(&self, world: DamageWorld<'_>, event: &mut Event, data: &mut Compound) {
             let stacks = crate::items::Stacks::default();
             let uuid = event.entity;
-            let mut view = LevelView::new(world, 0, 0, &stacks).with_entity_data(uuid, data);
+            let mut view = LevelView::new(world.read(), 0, 0, &stacks).with_entity_data(uuid, data);
             assert!(view.owns(&soulshale_plugin_host::api::Subject::Entity(
                 Uuid::from_u128(uuid)
             )));

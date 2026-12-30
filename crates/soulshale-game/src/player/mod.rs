@@ -405,27 +405,39 @@ fn lock_recipes(
 
 pub use crate::state::advancements::award::Discoveries;
 
-/// Bukkit's `PlayerRecipeDiscoverEvent` of each recipe of `ids` the player `uuid` (its book:
-/// `known`) does not know yet, in order, its handlers reading `world` with the player in it:
+/// The recipes of `ids` the player with the book `known` does not know yet, in order, and whether
+/// it is told of each: for [`recipe_discoveries`].
+pub fn new_recipes(
+    known: &crate::recipe::book::PlayerRecipeBook,
+    data: &soulshale_gamedata::GameData,
+    ids: &[&str],
+) -> Vec<(Box<str>, bool)> {
+    let book = &data.recipes.book;
+    let mut new = Vec::<(Box<str>, bool)>::new();
+    let mut seen = std::collections::HashSet::new();
+    for &id in ids {
+        if !known.contains(id) && book.contains(id) && seen.insert(id) {
+            new.push((Box::from(id), book.notifies(id)));
+        }
+    }
+    new
+}
+
+/// Bukkit's `PlayerRecipeDiscoverEvent` of each `new` recipe ([`new_recipes`]) of the player
+/// `uuid`, its handlers in `world` with the player in it:
 /// for [`PlayerData::unlock_recipes`]. Paper fires each one just before its recipe is added; here
 /// the book reads as before the whole unlock.
 pub fn recipe_discoveries(
     hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
+    mut world: crate::hooks::DamageWorld<'_>,
     uuid: u128,
-    known: &crate::recipe::book::PlayerRecipeBook,
-    data: &soulshale_gamedata::GameData,
-    ids: &[&str],
+    new: Vec<(Box<str>, bool)>,
 ) -> Discoveries {
-    let book = &data.recipes.book;
     let mut found = Discoveries::default();
-    for &id in ids {
-        if known.contains(id) || !book.contains(id) || found.0.contains_key(id) {
-            continue;
-        }
-        let notify =
-            crate::inventory_events::recipe_discover(hooks, world, uuid, id, book.notifies(id));
-        found.0.insert(Box::from(id), notify);
+    for (id, notifies) in new {
+        let world = world.lend();
+        let notify = crate::inventory_events::recipe_discover(hooks, world, uuid, &id, notifies);
+        found.0.insert(id, notify);
     }
     found
 }
@@ -436,8 +448,8 @@ pub trait EventWorld {
     fn entities(&self) -> &crate::state::Entities;
     /// The entities to change the player.
     fn entities_mut(&mut self) -> &mut crate::state::Entities;
-    /// The view of the handlers.
-    fn hook_world(&self) -> crate::hooks::HookWorld<'_>;
+    /// What the handlers get lent.
+    fn lend_world(&mut self) -> crate::hooks::DamageWorld<'_>;
 }
 
 impl EventWorld for crate::state::Level {
@@ -449,8 +461,8 @@ impl EventWorld for crate::state::Level {
         &mut self.entities
     }
 
-    fn hook_world(&self) -> crate::hooks::HookWorld<'_> {
-        crate::hooks::HookWorld::of(self)
+    fn lend_world(&mut self) -> crate::hooks::DamageWorld<'_> {
+        self.into()
     }
 }
 
@@ -470,8 +482,8 @@ impl EventWorld for LentWorld<'_> {
         self.ents
     }
 
-    fn hook_world(&self) -> crate::hooks::HookWorld<'_> {
-        crate::hooks::HookWorld::split(self.level, self.ents)
+    fn lend_world(&mut self) -> crate::hooks::DamageWorld<'_> {
+        (self.level, &mut *self.ents).into()
     }
 }
 
@@ -485,14 +497,14 @@ pub fn with_recipe_events<W: EventWorld + ?Sized, R>(
     recipes: &[&str],
     f: impl FnOnce(&mut PlayerData, Option<&Discoveries>) -> R,
 ) -> Option<R> {
-    let found = discoveries_of(&*world, id, game_data, recipes);
+    let found = discoveries_of(world, id, game_data, recipes);
     let player = world.entities_mut().player_mut(id)?;
     Some(f(player, found.as_ref()))
 }
 
 /// [`recipe_discoveries`] of the player `id` of `world`, `None` where no plugin listens.
 fn discoveries_of<W: EventWorld + ?Sized>(
-    world: &W,
+    world: &mut W,
     id: soulshale_world::entity::EntityId,
     game_data: Option<&soulshale_gamedata::GameData>,
     recipes: &[&str],
@@ -504,15 +516,9 @@ fn discoveries_of<W: EventWorld + ?Sized>(
     let hooks = entities.hooks_for(crate::hooks::EventKind::RecipeDiscover)?;
     let (data, uuid) = (game_data?, entities.store.get(id)?.uuid());
     let known = &entities.player(id)?.recipe_book;
+    let new = new_recipes(known, data, recipes);
     let hooks = plain_hooks(&*hooks);
-    Some(recipe_discoveries(
-        hooks,
-        world.hook_world(),
-        uuid,
-        known,
-        data,
-        recipes,
-    ))
+    Some(recipe_discoveries(hooks, world.lend_world(), uuid, new))
 }
 
 /// `check_inventory` of the player `id` of `world`; where a plugin listens, Paper's
@@ -551,17 +557,10 @@ fn check_changes_in<W: EventWorld + ?Sized>(
     if changes.is_empty() {
         return;
     }
-    let entities = world.entities();
-    if let (Some(e), Some(p)) = (entities.store.get(id), entities.player(id)) {
-        let uuid = e.uuid();
-        let view = world.hook_world().with_player(uuid, &p.inventory);
-        crate::advancements::fire_slot_changes(
-            plain_hooks(&*hooks),
-            view,
-            uuid,
-            &p.inventory,
-            &mut changes,
-        );
+    let uuid = world.entities().store.get(id).map(|e| e.uuid());
+    if let Some(uuid) = uuid {
+        let hooks = plain_hooks(&*hooks);
+        crate::advancements::fire_slot_changes(hooks, world.lend_world(), uuid, &mut changes);
     }
     if let Some(p) = world.entities_mut().player_mut(id) {
         p.advancements.inventory_changed(&p.inventory, &changes);
@@ -587,27 +586,6 @@ pub fn lent_attributes<'a>(
         connection: crate::hooks::SeenConnection::new(connection, survival.flying),
         stats: None,
     }
-}
-
-/// `check_inventory` of a player (`uuid`, its `inventory` and `advancements`) while it is out
-/// of its world: Paper's `PlayerInventorySlotChangeEvent`s fire after the check, their handlers
-/// reading `world` with the player's inventory and `attributes` lent.
-pub fn check_inventory_lent(
-    advancements: &mut crate::advancements::PlayerAdvancements,
-    inventory: &crate::inventory::PlayerInventory,
-    (uuid, attributes): (u128, crate::hooks::LentAttributes<'_>),
-    hooks: &dyn crate::hooks::GameHooks,
-    world: crate::hooks::HookWorld<'_>,
-) {
-    let mut changes = advancements.inventory_changes(inventory);
-    if changes.is_empty() {
-        return;
-    }
-    let view = world
-        .with_player(uuid, inventory)
-        .with_attributes(Some(attributes));
-    crate::advancements::fire_slot_changes(hooks, view, uuid, inventory, &mut changes);
-    advancements.inventory_changed(inventory, &changes);
 }
 
 /// `containerMenu.broadcastChanges` of a player: sends the changed slots, then the inventory's
@@ -713,7 +691,7 @@ pub fn pick_event(
 /// Paper's `PlayerLocaleChangeEvent` (`ServerPlayer.updateOptions`): the client reported
 /// another language than before (`PLAYER_LOCALE_CHANGE`).
 pub fn locale_change(
-    level: &crate::state::Level,
+    level: &mut crate::state::Level,
     player: u128,
     before: &ClientInformation,
     state: &PlayerState,
@@ -723,8 +701,7 @@ pub fn locale_change(
         && client.language != before.language
         && let Some(hooks) = level.hooks_for(kind)
     {
-        let world = crate::hooks::HookWorld::of(level);
-        player_event(&*hooks, world, kind, player, |e| {
+        player_event(&*hooks, level.into(), kind, player, |e| {
             e.key.clone_from(&client.language);
         });
     }

@@ -556,13 +556,16 @@ pub fn craft_prepare_now(
         return;
     }
     // The handlers of the 2 × 2 grid read the level with the player in it, as in its tick.
-    let world = crate::hooks::HookWorld::of(level);
-    let prepared = level.entities.player(player).and_then(|p| {
-        p.inventory
-            .craft_prepared(level.game_data(), hooks, world, uuid)
+    let prepared = level
+        .entities
+        .player(player)
+        .and_then(|p| p.inventory.craft_prepared(level.game_data(), hooks, uuid));
+    let prepared = prepared.and_then(|mut event| {
+        crate::hooks::DamageWorld::Level(level).fire(hooks, &mut event, None);
+        event.new_item()
     });
     if let Some(p) = level.entities.player_mut(player) {
-        if let Some(new) = prepared {
+        if let Some(new) = prepared.filter(|_| !p.survival.is_dead_or_dying()) {
             p.inventory.set_craft_prepared(new);
         }
         let sink = Arc::clone(&p.connection.sink);

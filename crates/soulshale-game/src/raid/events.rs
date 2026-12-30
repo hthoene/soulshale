@@ -5,20 +5,20 @@ use soulshale_base::BlockPos;
 use soulshale_world::entity::EntityId;
 
 use super::Raid;
-use crate::hooks::EventKind;
+use crate::hooks::{DamageWorld, EventKind};
 use crate::output::Effect;
 use crate::state::{Entities, Level};
 
 /// Fires a raid event when a plugin listens: whether it goes on (not cancelled).
 fn raid_event(
-    level: Option<&Level>,
-    ents: &Entities,
+    world: DamageWorld<'_>,
     kind: crate::hooks::EventKind,
     raid: i32,
     center: BlockPos,
     fill: impl FnOnce(&mut crate::hooks::Event),
 ) -> bool {
-    let Some(hooks) = ents.hooks_for(kind) else {
+    let hooks = world.read().entities.and_then(|ents| ents.hooks_for(kind));
+    let Some(hooks) = hooks else {
         return true;
     };
     let mut ev = crate::hooks::Event {
@@ -27,7 +27,7 @@ fn raid_event(
         ..crate::hooks::Event::new(kind)
     };
     fill(&mut ev);
-    hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
+    world.fire(&*hooks, &mut ev, None);
     !ev.cancelled
 }
 
@@ -35,13 +35,15 @@ fn raid_event(
 /// `raid`: whether it goes on. Cancelled, the omen stays and a new raid is dropped again.
 pub(super) fn trigger(
     level: Option<&Level>,
-    ents: &Entities,
+    ents: &mut Entities,
     raid: i32,
     center: BlockPos,
     player: EntityId,
 ) -> bool {
-    raid_event(level, ents, EventKind::RaidTrigger, raid, center, |ev| {
-        ev.player = ents.store.get(player).map_or(0, |e| e.uuid());
+    let uuid = ents.store.get(player).map_or(0, |e| e.uuid());
+    let world = (level, ents).into();
+    raid_event(world, EventKind::RaidTrigger, raid, center, |ev| {
+        ev.player = uuid;
     })
 }
 
@@ -49,35 +51,27 @@ impl Raid {
     /// `stop` with `RAID_STOP` (`reason` from `raid_stop_reason`).
     pub(super) fn stop_because(
         &mut self,
-        level: &Level,
+        level: &mut Level,
         raid: i32,
         reason: u32,
         out: &mut Vec<Effect>,
     ) {
         if !self.is_stopped() {
-            raid_event(
-                Some(level),
-                &level.entities,
-                EventKind::RaidStop,
-                raid,
-                self.center,
-                |ev| {
-                    ev.cause = reason;
-                },
-            );
+            raid_event(level.into(), EventKind::RaidStop, raid, self.center, |ev| {
+                ev.cause = reason;
+            });
         }
         self.stop(out);
     }
 
     /// `RAID_FINISH` (Bukkit's `RaidFinishEvent`) of a won raid with its heroes.
-    pub(super) fn finish_event(&self, level: &Level, raid: i32) {
+    pub(super) fn finish_event(&self, level: &mut Level, raid: i32) {
         if level.hooks_for(EventKind::RaidFinish).is_none() {
             return;
         }
         let heroes = crate::hooks::ids_text(self.heroes.iter().copied());
         raid_event(
-            Some(level),
-            &level.entities,
+            level.into(),
             EventKind::RaidFinish,
             raid,
             self.center,
@@ -88,7 +82,7 @@ impl Raid {
     }
 
     /// `RAID_SPAWN_WAVE` (Bukkit's `RaidSpawnWaveEvent`) of the wave just spawned.
-    pub(super) fn wave_event(&self, level: &Level, raid: i32, wave: i32) {
+    pub(super) fn wave_event(&self, level: &mut Level, raid: i32, wave: i32) {
         if level.hooks_for(EventKind::RaidSpawnWave).is_none() {
             return;
         }
@@ -105,8 +99,7 @@ impl Raid {
             .find(|l| l.0 == wave)
             .map_or(0, |l| uuid(l.1));
         raid_event(
-            Some(level),
-            &level.entities,
+            level.into(),
             EventKind::RaidSpawnWave,
             raid,
             self.center,

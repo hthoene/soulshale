@@ -18,14 +18,19 @@ pub(super) fn apply_player_effects(ctx: &mut PlayContext<'_>, hand: Hand) -> boo
         if Some(player) != ctx.actor.entity {
             continue;
         }
+        // A handler of an earlier one killed the player: the item it used is in the drops.
+        if ctx.is_dead() {
+            break;
+        }
         match effect {
             PlayerEffect::Eat(nutrition, saturation) => {
                 let old = ctx.survival.as_deref().map_or(0, |s| s.food.food_level);
                 // Bukkit's `FoodLevelChangeEvent` (cake): cancelled, nothing is eaten.
+                let uuid = ctx.actor.uuid;
                 let Some(level) = crate::hook_events::food_level(
                     ctx.hooks,
-                    ctx.hook_world(),
-                    ctx.actor.uuid,
+                    crate::hooks::DamageWorld::Play(&mut ctx.loan()),
+                    uuid,
                     old.saturating_add(nutrition),
                     None,
                 ) else {

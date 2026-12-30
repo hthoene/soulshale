@@ -349,7 +349,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
                 None
             };
             // Bukkit's `ProjectileHitEvent`: a cancelled hit is ignored, the trident flies on.
-            let hit_event =
+            let mut hit_event =
                 |what| crate::mob::missile::hit_event(t.level, t.ents, id, d.owner, what);
             let entity_hit = entity_hit
                 .filter(|&(target, _)| hit_event(crate::mob::missile::HitWhat::Entity(target)));

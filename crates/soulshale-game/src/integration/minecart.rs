@@ -32,7 +32,7 @@ impl MinecartActions for Game {
     fn block_collision(
         hooks: &dyn GameHooks,
         level: &Level,
-        ents: &Entities,
+        ents: &mut Entities,
         id: EntityId,
         pos: Vec3,
         delta: Vec3,

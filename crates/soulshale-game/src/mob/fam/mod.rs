@@ -251,20 +251,20 @@ pub use crate::state::mob::fam::{Ext, FamGoal};
 
 impl Interact<'_, '_> {
     /// Bukkit's `PlayerBucketEntityEvent` (`BUCKET_ENTITY`) before the player puts the target
-    /// into `bucket`: whether it may.
-    pub fn bucket_allowed(&self, bucket: &ItemStack) -> bool {
+    /// into `bucket`: whether it may, and lives on to do so.
+    pub fn bucket_allowed(&mut self, bucket: &ItemStack) -> bool {
         crate::gameplay_actions::allowed(
             self.level,
             self.ents,
             crate::gameplay_actions::action::BUCKET_ENTITY,
             self.player,
-            |a| {
-                a.other_of(self.ents, Some(self.target))
+            |a, ents| {
+                a.other_of(ents, Some(self.target))
                     .item(self.stack)
                     .other_item(bucket)
                     .value(i64::from(self.hand == Hand::OffHand))
             },
-        )
+        ) && crate::gameplay_actions::still_uses(self.ents, self.player)
     }
 }
 

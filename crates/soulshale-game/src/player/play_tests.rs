@@ -1068,7 +1068,7 @@ impl crate::hooks::GameHooks for DenyLeftClick {
 
     fn player_interact(
         &self,
-        _: crate::hooks::HookWorld<'_>,
+        _: crate::hooks::DamageWorld<'_>,
         _: u128,
         action: u32,
         _: u32,
@@ -1258,7 +1258,7 @@ impl crate::hooks::GameHooks for Deny {
 
     fn player_interact(
         &self,
-        _: crate::hooks::HookWorld<'_>,
+        _: crate::hooks::DamageWorld<'_>,
         _: u128,
         _: u32,
         _: u32,

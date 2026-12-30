@@ -1005,7 +1005,7 @@ impl WorldMobs {
                             .hooks
                             .wants(soulshale_game::hooks::EventKind::EntityDamage)
                     {
-                        unknown_entity_event(env.hooks, level, &ents, player, &action);
+                        unknown_entity_event(env.hooks, level, &mut ents, player, &action);
                         if ents.player(player).is_some_and(|p| {
                             p.game_mode != GameMode::Spectator && !p.survival.is_dead_or_dying()
                         }) && let Some(hit) = start_attack(

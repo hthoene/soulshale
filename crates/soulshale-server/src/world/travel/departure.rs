@@ -620,7 +620,7 @@ impl ServerWorld {
         let mut seen = Vec::new();
         if !removed {
             self.survival.tracker.seen_of(id, &mut seen);
-            super::super::track_events::untrack_seen(&self.level, id, &seen);
+            super::super::track_events::untrack_seen(&mut self.level, id, &seen);
         }
         if !seen.is_empty()
             && let Some(player) = self.level.entities.player(id)
@@ -844,9 +844,9 @@ impl ServerWorld {
     /// it is still in it (its handlers read the player): what it saw (`seen`) leaves its view,
     /// then it leaves its viewers', whose removal the tracker then does not announce again.
     fn untrack_leaving(&mut self, id: EntityId, seen: &[soulshale_world::entity::NetworkId]) {
-        crate::world::untrack_seen(&self.level, id, seen);
-        let viewers = self.level.entities.seen_by().get(id);
-        if !viewers.is_empty() && crate::world::untrack_viewers(&self.level, viewers, id) {
+        crate::world::untrack_seen(&mut self.level, id, seen);
+        let viewers = self.level.entities.seen_by().get(id).to_vec();
+        if !viewers.is_empty() && crate::world::untrack_viewers(&mut self.level, &viewers, id) {
             self.survival.untracked_dead.push(id);
         }
     }

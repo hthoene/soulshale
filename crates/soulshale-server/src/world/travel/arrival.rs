@@ -629,7 +629,7 @@ impl ServerWorld {
             soulshale_game::survival::spawn_change(spawn_change_cause::RESPAWN, None, old, false);
         change.cleared = true;
         let hooks = crate::plugins::hooks_of_world(global, self.id);
-        let world = soulshale_game::hooks::HookWorld::of(&self.level);
+        let world = (&mut self.level).into();
         if soulshale_game::hooks::GameHooks::spawn_change(&hooks, world, uuid, &mut change)
             && let Some(player) = self.level.entities.player_mut(id)
         {

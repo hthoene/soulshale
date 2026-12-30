@@ -54,7 +54,7 @@ impl Hooks<'_> {
 
     pub(super) fn player_dying(
         &self,
-        world: DamageWorld<'_>,
+        mut world: DamageWorld<'_>,
         player: u128,
         damage_type: &str,
         killer: Option<u128>,
@@ -68,7 +68,7 @@ impl Hooks<'_> {
         // The world as the damage event has it: `setKiller` of the dying player applies before
         // the death reads the kill credit.
         let mut view = self.view(HookWorld::default());
-        view.damage = Some(world);
+        view.damage = Some(world.lend());
         let victim = Victim {
             world: self.world,
             entity: player,

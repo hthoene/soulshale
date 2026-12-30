@@ -221,11 +221,9 @@ pub fn event_world<R>(
     f: impl FnOnce(&dyn crate::hooks::GameHooks, crate::hooks::DamageWorld<'_>) -> R,
 ) -> R {
     let (hooks, world) = (env.hooks, env.hook_world);
-    lend_world(env, entity, player, |lent| {
-        f(
-            hooks,
-            lent.unwrap_or(crate::hooks::DamageWorld::Read(world)),
-        )
+    lend_world(env, entity, player, |lent| match lent {
+        Some(lent) => f(hooks, lent),
+        None => f(hooks, crate::hooks::DamageWorld::Read(world)),
     })
 }
 
@@ -458,7 +456,7 @@ pub(super) fn fire_stats(entity: &mut EntityMut<'_>, player: &mut PlayerData, en
     };
     let uuid = entity.as_ref().uuid();
     event_world(env, entity, player, |hooks, world| {
-        events.fire(hooks, world.read(), uuid);
+        events.fire(hooks, world, uuid);
     });
     player.stats.apply_new(events);
 }

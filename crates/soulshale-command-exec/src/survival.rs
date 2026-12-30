@@ -76,7 +76,7 @@ pub fn clock_changed(global: &Parts<'_>, world: crate::WorldId, clock: usize) {
 
 /// `TIME_SKIP` (Bukkit's `TimeSkipEvent`, reason `COMMAND`) of `ticks`: the ticks to skip
 /// (`None` when a plugin cancelled it).
-fn time_skip_event(source: &CommandSource, level: Option<&Level>, ticks: i64) -> Option<i64> {
+fn time_skip_event(source: &CommandSource, level: Option<&mut Level>, ticks: i64) -> Option<i64> {
     if !source
         .frame
         .wants_event(soulshale_abi::events::event::TIME_SKIP)
@@ -95,7 +95,7 @@ fn time_skip_event(source: &CommandSource, level: Option<&Level>, ticks: i64) ->
 /// `time set <time>`.
 pub fn time_set(
     source: &CommandSource,
-    (global, level): (&Parts<'_>, Option<&Level>),
+    (global, level): (&Parts<'_>, Option<&mut Level>),
     (clock, name): (usize, String),
     ticks: i32,
 ) -> Result<i32, CommandError> {
@@ -133,7 +133,7 @@ pub fn time_set(
 /// `time add <time>`.
 pub fn time_add(
     source: &CommandSource,
-    (global, level): (&Parts<'_>, Option<&Level>),
+    (global, level): (&Parts<'_>, Option<&mut Level>),
     (clock, name): (usize, String),
     ticks: i32,
 ) -> i32 {
@@ -161,7 +161,7 @@ pub fn time_add(
 /// `time set <timemarker>`.
 pub fn time_set_marker(
     source: &CommandSource,
-    (global, level): (&Parts<'_>, Option<&Level>),
+    (global, level): (&Parts<'_>, Option<&mut Level>),
     (clock, name): (usize, String),
     marker: &str,
 ) -> Result<i32, CommandError> {
@@ -378,11 +378,9 @@ pub fn weather(
         duration.or_else(|| (source.world == env.world).then(|| sample(range, env.level.random())));
     let before = global.world.values(source.world).weather().clone();
     set_weather(global, source.world, kind, ticks);
-    weather_command_event(
-        source,
-        (global, env.level_ref(source.world).as_deref()),
-        &before,
-    );
+    let mut level = env.level_mut(source.world);
+    weather_command_event(source, (global, level.as_deref_mut()), &before);
+    drop(level);
     source.send_success(global, Component::translatable(key, vec![]), true);
     duration.unwrap_or(-1)
 }
@@ -392,7 +390,7 @@ pub fn weather(
 /// weather comes back.
 fn weather_command_event(
     source: &CommandSource,
-    (global, level): (&Parts<'_>, Option<&Level>),
+    (global, level): (&Parts<'_>, Option<&mut Level>),
     before: &soulshale_game::survival::WeatherData,
 ) {
     if !source
@@ -463,7 +461,7 @@ pub fn game_rule_query(source: &CommandSource, global: &Parts<'_>, rule: Rule) -
 /// `gamerule <rule> <value>` and the rule's side effects (`onGameRuleChanged`).
 pub fn game_rule_set(
     source: &CommandSource,
-    (global, level): (&Parts<'_>, Option<&Level>),
+    (global, level): (&Parts<'_>, Option<&mut Level>),
     frame: &dyn crate::CommandFrame,
     rule: Rule,
     value: i32,

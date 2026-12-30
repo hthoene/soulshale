@@ -1106,9 +1106,8 @@ fn follow_nearby_player(
         // Paper's `EntityTargetLivingEntityEvent` of a newly followed player: cancelled, the
         // orb is not pulled this tick.
         cancelled = following.is_some()
-            && !crate::mob::goals::target_event(
-                &*level,
-                entities,
+            && !crate::mob::goals::target_event_in(
+                level,
                 id,
                 old,
                 following,

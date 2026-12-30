@@ -144,7 +144,7 @@ fn apply(level: &mut Level, out: Vec<Effect>, mut cx: MobContext) {
                         .hooks_for(crate::hooks::EventKind::EntityDropItem)
                     && !crate::hook_events::entity_drop_item(
                         &*hooks,
-                        crate::hooks::HookWorld::of(level),
+                        (&mut *level).into(),
                         dropper,
                         uuid,
                         item,
@@ -195,8 +195,9 @@ impl Level {
 
     /// Announces the entity `id`, just made in this level (`Entities::make_item`, …), as added to
     /// the world.
-    pub fn added(&self, id: soulshale_world::entity::EntityId) {
-        crate::gameplay_actions::added_to_world(self, &self.entities, id);
+    pub fn added(&mut self, id: soulshale_world::entity::EntityId) {
+        let action = crate::gameplay_actions::action::ADD_TO_WORLD;
+        crate::gameplay_actions::allowed_in(self, action, id, |a, _| a);
     }
 
     /// [`Entities::despawn`](crate::state::Entities::despawn) of this level.

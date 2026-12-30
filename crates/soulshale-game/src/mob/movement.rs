@@ -604,7 +604,7 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut MoveGoal) {
                     t.ents,
                     crate::gameplay_actions::action::BREAK_DOOR,
                     t.id,
-                    |a| a.pos(door.pos),
+                    |a, _| a.pos(door.pos),
                 )
             {
                 let pos = door.pos;

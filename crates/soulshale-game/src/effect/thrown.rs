@@ -269,7 +269,7 @@ pub fn tick(t: &mut SpecialTick<'_, '_>) {
     }
     let hit_entity = best.map(|(e, _, at)| (e, at));
     // Bukkit's `ProjectileHitEvent`: a cancelled hit is ignored, the potion flies on.
-    let hit_event = |what| Game::hit_event(t.level, t.ents, id, owner, what);
+    let mut hit_event = |what| Game::hit_event(t.level, t.ents, id, owner, what);
     let hit_entity = hit_entity
         .filter(|&(target, _)| hit_event(crate::state::mob::missile::HitWhat::Entity(target)));
     let block_hit = block_hit.filter(|&(block, at)| {

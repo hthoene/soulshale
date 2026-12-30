@@ -171,6 +171,9 @@ flowchart TD
   do the same with each player in it (`LevelView::on_player_apart`). The player whose packet is
   being handled is out of the level there, and its hit waits: the place holds the stack it uses and
   would drop it twice.
+  So do the events of mobs, vehicles, projectiles, commands and most of a player's own packets. A
+  place that goes on with what a dead player held asks first whether it still lives: a boat, a book
+  or an item in a frame would exist twice.
   Hit and death wait only where the event does not lend the player. The items still drop once.
   `events/hits.rs` of the plugin host lists every kind of event as one or the other.
 - **A player looks empty only when its death is certain.** A hit that waits hides nothing: armour, a
