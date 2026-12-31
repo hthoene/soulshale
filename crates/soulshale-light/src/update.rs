@@ -262,8 +262,9 @@ pub(crate) fn update(
         .into_iter()
         .filter_map(|pos| update.kept(pos))
         .collect();
-    for (pos, kept, _) in &kept {
-        update.fit_kept(*pos, kept, has_sky, false);
+    let mut fits = Vec::with_capacity(kept.len());
+    for (pos, kept, complete) in &kept {
+        fits.push(update.fit_kept(*pos, kept, has_sky, false, *complete));
     }
 
     let mut switches = Vec::new();
@@ -336,8 +337,10 @@ pub(crate) fn update(
         update.write_back(queue);
     }
     // The layers each chunk keeps follow the sections with blocks around it.
-    for (pos, kept, complete) in kept {
-        update.fit_kept(pos, &kept, has_sky, complete);
+    for ((pos, kept, complete), fits) in kept.into_iter().zip(fits) {
+        if !fits || update.light.contains_key(&pos) {
+            update.fit_kept(pos, &kept, has_sky, complete, complete);
+        }
     }
     // The changed columns' sky light sources follow their blocks again.
     if has_sky {
@@ -526,9 +529,10 @@ impl<'a> Update<'a> {
                     complete = false;
                     continue;
                 };
+                let filled = chunk.chunk.filled_sections();
                 let count = chunk.chunk.section_count();
-                store[0] |= count > 0 && !chunk.chunk.section_blocks(0).is_empty();
-                store[1] |= count > 0 && !chunk.chunk.section_blocks(count - 1).is_empty();
+                store[0] |= count > 0 && filled.contains(0);
+                store[1] |= count > 0 && filled.contains(count - 1);
             }
         }
         if !complete && let Some(chunk) = self.chunk(pos) {
@@ -542,13 +546,6 @@ impl<'a> Update<'a> {
         }
         self.store.insert(pos, store);
         store
-    }
-
-    /// Whether all chunks of the 3 × 3 area around a chunk are known.
-    fn area_complete(&self, pos: ChunkPos) -> bool {
-        (-1..=1).all(|dz| {
-            (-1..=1).all(|dx| self.known(ChunkPos::new(pos.x + dx, pos.z + dz)).is_some())
-        })
     }
 
     /// The block state of a cell; the layers below and above the world are air where the chunk
@@ -1339,30 +1336,51 @@ impl<'a> Update<'a> {
 
     /// The layers a chunk keeps (`crate::kept`) and whether the whole 3 × 3 area around it is
     /// in the update; `None` without a usable chunk.
-    fn kept(&self, pos: ChunkPos) -> Option<(ChunkPos, SectionMask, bool)> {
+    fn kept(&mut self, pos: ChunkPos) -> Option<(ChunkPos, SectionMask, bool)> {
         self.chunk(pos)?;
+        let mut chunks = 0;
         let kept = crate::kept::kept_layers(
             (-1..=1)
                 .flat_map(|dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
                 .filter_map(|p| self.known(p))
+                .inspect(|_| chunks += 1)
                 .map(|c| &c.chunk),
         );
-        Some((pos, kept, self.area_complete(pos)))
+        let complete = chunks == 9;
+        if complete {
+            let above = jcast::index(self.height >> 4) + 1;
+            let store = [kept.contains(0), kept.contains(above)];
+            self.store.insert(pos, store);
+        }
+        Some((pos, kept, complete))
     }
 
     /// Fits a chunk's layers to the `kept` ones: only adds layers unless `remove` (the whole
-    /// 3 × 3 area around it is in the update).
-    fn fit_kept(&mut self, pos: ChunkPos, kept: &SectionMask, has_sky: bool, remove: bool) {
+    /// 3 × 3 area around it is in the update). Whether they already fitted, also to remove
+    /// layers if `removes`.
+    fn fit_kept(
+        &mut self,
+        pos: ChunkPos,
+        kept: &SectionMask,
+        has_sky: bool,
+        remove: bool,
+        removes: bool,
+    ) -> bool {
         let Some(chunk) = self.chunk(pos) else {
-            return;
+            return true;
         };
-        if !crate::kept::misfit(self.light_of(chunk), kept, has_sky, remove) {
-            return;
+        let light = self.light_of(chunk);
+        if !crate::kept::misfit(light, kept, has_sky, removes) {
+            return true;
+        }
+        if remove != removes && !crate::kept::misfit(light, kept, has_sky, remove) {
+            return false;
         }
         let light = self
             .light
             .entry(pos)
             .or_insert_with(|| chunk.chunk.light().clone());
         crate::kept::fit(light, kept, has_sky, remove);
+        false
     }
 }

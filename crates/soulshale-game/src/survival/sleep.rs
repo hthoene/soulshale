@@ -295,7 +295,7 @@ fn monsters_near(level: &Level, player: EntityId, pos: BlockPos) -> bool {
         // in survival here).
         found = name != names::entity_type::ZOMBIFIED_PIGLIN
             || level.entities.mob(id).is_some_and(|m| {
-                (m.anger_target.is_some() && m.anger_target == uuid)
+                (m.anger_target.is_some() && m.anger_target.as_deref() == uuid.as_ref())
                     || (level.settings.universal_anger
                         && Game::is_angry(m, game_time)
                         && m.anger_target.is_none())

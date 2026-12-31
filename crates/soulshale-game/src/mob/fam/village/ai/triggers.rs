@@ -146,6 +146,7 @@ pub fn behavior_trigger(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> boo
             br.erase(M::PotentialJobSite);
             br.set(M::JobSite, MemValue::GlobalPos(g.clone()));
             let me = t.id;
+            t.ents.note_job_site(me);
             v::entity_event(t, me, 14);
             if prof(t) != profession::NONE {
                 return true;

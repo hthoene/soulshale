@@ -145,6 +145,11 @@ version shows its section.
 
 ### Performance
 
+- **Animals, monsters and villagers cost less tick time.** Mobs now remember the blocks around them until one
+  of them changes, tell faster whether they can be pushed, and find the neighbours they react to with less
+  work. On a small PC with a Ryzen 5 5560U and the default settings, an average tick got about 11 % shorter
+  with 4,000 animals in a pen, 13 % with 400 villagers and 6 % with 1,000 goats in one place. With the
+  `vanilla` profile, 1,000 pigs in a pit take about 16 % less. Mobs behave exactly as before.
 - **Java plugins that watch packets cost much less processor time.** Tab list plugins and plugins with
   ProtocolLib see every packet the server sends. Passing the packets to them now takes about half the time,
   and so does sending a colourful header and footer to all players. In our test with 100 players and 9 Java
@@ -169,6 +174,11 @@ version shows its section.
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
   their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
   A player in fast flight still gets new chunks as quickly as before.
+- **Flying over land that was generated before takes less processor time.** The server finds out with less
+  effort which parts of a chunk hold blocks and light when it loads, saves, lights and sends the chunk. In
+  our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
+  processor time with 10 players in fast flight, about 6 % less with 50, and about 4 % less where chunks
+  had to be lit again. Chunks arrive as quickly as before, and they are the same.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900
@@ -204,9 +214,17 @@ version shows its section.
   mobs, and small turns in the locator bar. In our test with 500 players spread over 3,000 × 3,000 blocks on
   the small PC with a Ryzen 5 5560U, a tick took about 4 % less time, with the same memory. The game stays
   exactly the same.
+- **An empty server does less work.** The End now rests like other worlds while nobody is in it. Before, its
+  dragon fight woke the server's threads in every tick. With the default settings, the threads of an empty
+  server now wake up about a quarter less often, which saves processor time. The dragon fight goes on exactly
+  as before.
 - **Items lying on the ground cost much less.** An item that lies still is now only checked in full again
   when a block near it changes or something moves it. In our test with 2,000 lying items on a server with an
   EPYC 9655P, a tick took almost half the time. Items behave exactly as before.
+- **Experience orbs on the ground and arrows stuck in blocks cost less, too.** They are only checked in full
+  again when a block near them changes, something moves them or a player comes near an orb. In our tests on a
+  mini PC (Ryzen 5 5560U), a tick with 1,000 lying orbs took about half the time, and one with 1,000 arrows,
+  spectral arrows and tridents about 23 % less. They behave exactly as before.
 - **TNT and other explosions cost less.** Where no block is between an explosion and a player, mob or item,
   the server no longer checks every line of sight one by one. In our test with TNT chains on the small PC with
   a Ryzen 5 5560U, a tick took about 11 % less time and the slowest ticks about 28 % less. Damage, knockback

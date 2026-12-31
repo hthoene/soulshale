@@ -208,7 +208,7 @@ pub fn save_mob(
     ) {
         out.insert("Sitting", m.order_to_sit);
     }
-    if let Some(l) = m.pending_leash {
+    if let Some(&l) = m.pending_leash.as_deref() {
         match l {
             super::LeashRef::Entity(u) => {
                 let mut c = Compound::new();
@@ -428,11 +428,14 @@ pub fn load_mob(tag: &Compound, seed: i64, limits: &AttributeLimits) -> Option<L
 /// `Entity.load` on a living mob (`/data merge entity`, `/data modify entity`): the saved
 /// state is read again from `tag`; what is not saved (its random, running goals, path) stays.
 pub fn apply_mob(
-    m: &mut MobData,
+    ents: &mut crate::state::Entities,
+    id: soulshale_world::entity::EntityId,
     tag: &Compound,
-    game_time: i64,
-    scheduled: crate::mob::brain::ScheduledActivities,
 ) {
+    let (game_time, scheduled) = (ents.game_time, ents.scheduled);
+    let Some(m) = ents.mob_mut(id) else {
+        return;
+    };
     read_mob(m, tag);
     // `Villager.registerBrainGoals` of the brain the load made: the scheduled activity.
     if m.kind == Kind::Villager
@@ -443,6 +446,7 @@ pub fn apply_mob(
     }
     // `Entity.load` ends with `reapplyPosition`: the known speed starts over.
     m.last_known_pos = None;
+    ents.note_job_site(id);
 }
 
 /// The saved state of a mob (`readAdditionalSaveData` of the entity classes) from `tag`.
@@ -505,7 +509,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     m.tame = m.owner.is_some();
     m.order_to_sit = tag.get_bool_or("Sitting", false);
     m.in_sitting_pose = m.order_to_sit;
-    m.pending_leash = leash_ref(tag);
+    m.pending_leash = leash_ref(tag).map(Box::new);
     match kind {
         Kind::Zombie => {
             super::fam::undead::set_baby(m, tag.get_bool_or("IsBaby", false));
@@ -641,6 +645,7 @@ pub fn load_orb(
             fluid_tracked: false,
             stuck: Vec3::ZERO,
             supporting: crate::mob::supporting::SupportingBlock::default(),
+            rest: crate::state::motion::Rest::default(),
         },
     ))
 }
@@ -764,6 +769,7 @@ pub fn load_arrow(
                 _ => None,
             }),
             last_deflected: None,
+            rest: crate::state::motion::Rest::default(),
         },
     ))
 }

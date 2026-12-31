@@ -1,5 +1,7 @@
 //! Dense per-kind storage.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use super::EntityId;
 
 /// The data of one entity kind in dense rows (`Dense<PlayerData>`). Each row remembers its
@@ -8,6 +10,8 @@ use super::EntityId;
 pub struct Dense<T> {
     ids: Vec<EntityId>,
     values: Vec<T>,
+    /// [`Dense::note`] of each row, 0 for none: next to each other, unlike the rows.
+    notes: Vec<AtomicU8>,
 }
 
 impl<T> Default for Dense<T> {
@@ -15,6 +19,7 @@ impl<T> Default for Dense<T> {
         Dense {
             ids: Vec::new(),
             values: Vec::new(),
+            notes: Vec::new(),
         }
     }
 }
@@ -29,6 +34,7 @@ impl<T> Dense<T> {
     pub fn shrink_to_fit(&mut self) {
         self.ids.shrink_to_fit();
         self.values.shrink_to_fit();
+        self.notes.shrink_to_fit();
     }
 
     /// Number of rows.
@@ -51,6 +57,7 @@ impl<T> Dense<T> {
         )]
         let row = u32::try_from(self.values.len()).expect("kind store full");
         self.ids.push(id);
+        self.notes.push(AtomicU8::new(0));
         push_grown(&mut self.values, value);
         row
     }
@@ -63,6 +70,7 @@ impl<T> Dense<T> {
             return None;
         }
         self.ids.swap_remove(row);
+        self.notes.swap_remove(row);
         let value = self.values.swap_remove(row);
         Some((value, self.ids.get(row).copied()))
     }
@@ -72,6 +80,7 @@ impl<T> Dense<T> {
         let last = self.push(id, value);
         self.ids.swap(row as usize, last as usize);
         self.values.swap(row as usize, last as usize);
+        self.notes.swap(row as usize, last as usize);
     }
 
     /// The rows as (entity, value), taking them out.
@@ -88,7 +97,27 @@ impl<T> Dense<T> {
     /// The value in `row`, mutably.
     #[inline]
     pub fn get_mut(&mut self, row: u32) -> Option<&mut T> {
+        *self.notes.get_mut(row as usize)?.get_mut() = 0;
         self.values.get_mut(row as usize)
+    }
+
+    /// What was noted of the value in `row` since it was last lent for changes; 0 for nothing.
+    /// For what is asked of many rows at once: it saves reading the values themselves.
+    #[inline]
+    pub fn noted(&self, row: u32) -> u8 {
+        (self.notes.get(row as usize)).map_or(0, |n| n.load(Ordering::Relaxed))
+    }
+
+    /// Notes `what`, which follows from the value in `row` alone, until the value may change.
+    #[inline]
+    pub fn note(&self, row: u32, what: u8) {
+        if let Some(n) = self.notes.get(row as usize) {
+            n.store(what, Ordering::Relaxed);
+        }
+    }
+
+    fn forget_notes(&mut self) {
+        self.notes.iter_mut().for_each(|n| *n.get_mut() = 0);
     }
 
     /// All rows with their entities.
@@ -98,6 +127,7 @@ impl<T> Dense<T> {
 
     /// All rows with their entities, mutably.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (EntityId, &mut T)> {
+        self.forget_notes();
         self.ids.iter().copied().zip(&mut self.values)
     }
 
@@ -109,6 +139,7 @@ impl<T> Dense<T> {
 
     /// [`Dense::rows`] with the rows mutably.
     pub fn rows_mut(&mut self) -> (&[EntityId], &mut [T]) {
+        self.forget_notes();
         (&self.ids, &mut self.values)
     }
 }

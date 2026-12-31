@@ -485,27 +485,31 @@ pub(super) fn move_and_collide(t: &mut Tick<'_, '_>, delta: Vec3) {
         blocks: &view,
         actions: &t.cx.actions,
     };
-    let blocks: &dyn physics::Blocks = if doors
-        .actions
-        .iter()
-        .any(|a| matches!(a, WorldAction::SetDoorOpen(..)))
-    {
-        &doors
+    let doors_turn = (doors.actions.iter()).any(|a| matches!(a, WorldAction::SetDoorOpen(..)));
+    let flat = if on_lava || doors_turn || !solid.is_empty() {
+        None
     } else {
-        &view
+        crate::mob::around::flat_move(t.level, &t.mob_ref().around, &aabb, delta)
     };
-    let movement = physics::collide_with_entities(
-        blocks,
-        aabb,
-        delta,
-        step,
-        on_ground,
-        &mut t.cx.colliders,
-        on_lava,
-        snow,
-        true,
-        &solid,
+    let mut collide = || {
+        physics::collide_with_entities(
+            if doors_turn { &doors } else { &view },
+            aabb,
+            delta,
+            step,
+            on_ground,
+            &mut t.cx.colliders,
+            on_lava,
+            snow,
+            true,
+            &solid,
+        )
+    };
+    debug_assert!(
+        flat.is_none_or(|v| v == collide()),
+        "another ground than a mob remembers"
     );
+    let movement = flat.unwrap_or_else(collide);
     let length = movement.length_sqr();
     if length > 1.0e-7 || delta.length_sqr() - length < 1.0e-7 {
         let p = t.pos();

@@ -33,7 +33,37 @@ struct PushMemo {
     /// Direct-mapped by [`PushMemo::slot`].
     climbable: [Option<(soulshale_base::BlockPos, bool)>; 16],
     /// The feet block of the last candidate: whether it is entity ticking and climbable.
-    feet: Option<(soulshale_base::BlockPos, bool, bool)>,
+    feet: Option<Feet>,
+}
+
+/// What [`PushMemo`] knows of a block. The candidates of a crowd stand in the same few: whether
+/// a position is in the block is asked without rounding it down.
+struct Feet {
+    /// The block's corners.
+    min: Vec3,
+    max: Vec3,
+    ticking: bool,
+    climbable: bool,
+}
+
+impl Feet {
+    fn new(block: soulshale_base::BlockPos, ticking: bool, climbable: bool) -> Feet {
+        let min = Vec3::new(block.x.into(), block.y.into(), block.z.into());
+        Feet {
+            min,
+            max: Vec3::new(min.x + 1.0, min.y + 1.0, min.z + 1.0),
+            ticking,
+            climbable,
+        }
+    }
+
+    /// Whether [`soulshale_base::BlockPos::containing`] of `p` is this block.
+    #[inline]
+    fn contains(&self, p: Vec3) -> bool {
+        (p.x >= self.min.x && p.x < self.max.x)
+            && (p.y >= self.min.y && p.y < self.max.y)
+            && (p.z >= self.min.z && p.z < self.max.z)
+    }
 }
 
 impl PushMemo {
@@ -49,13 +79,13 @@ impl PushMemo {
         p: Vec3,
         climbs: bool,
     ) -> bool {
-        let block = soulshale_base::BlockPos::containing(p.x, p.y, p.z);
-        let (ticking, climbable) = match self.feet {
-            Some((b, t, c)) if b == block => (t, c),
+        let (ticking, climbable) = match &self.feet {
+            Some(f) if f.contains(p) => (f.ticking, f.climbable),
             _ => {
+                let block = soulshale_base::BlockPos::containing(p.x, p.y, p.z);
                 let t = self.entity_ticking(&level.chunks, store, block);
                 let c = t && self.climbable(level, facts, block);
-                self.feet = Some((block, t, c));
+                self.feet = Some(Feet::new(block, t, c));
                 (t, c)
             }
         };
@@ -124,6 +154,33 @@ fn climbing(
     })
 }
 
+/// The note ([`soulshale_world::entity::Dense::note`]) of a mob that [`is_ordinary`].
+const ORDINARY: u8 = 1;
+
+/// Whether only the block at its feet decides if others push the mob ([`mob_candidate`]), and
+/// it never sleeps ([`candidates`]): a living one of a kind without rules of its own.
+fn is_ordinary(m: &MobData) -> bool {
+    use super::super::Kind;
+    m.is_alive()
+        && !matches!(
+            m.kind,
+            Kind::EnderDragon
+                | Kind::ArmorStand
+                | Kind::Bat
+                | Kind::Parrot
+                | Kind::Spider
+                | Kind::CaveSpider
+                | Kind::Phantom
+                | Kind::HappyGhast
+                | Kind::Ghast
+                | Kind::Creaking
+                | Kind::Warden
+                | Kind::Villager
+                | Kind::Fox
+        )
+        && !m.kind.is_abstract_horse()
+}
+
 /// The `pushEntities` filter of a mob candidate `o` at `pos`: `isPushable` ([`mob_pushable`]),
 /// with the climbing check of the block at its feet ([`climbing`]).
 #[inline]
@@ -152,19 +209,21 @@ fn mob_candidate(
                 | Kind::HappyGhast
                 | Kind::Ghast
         ) || k.is_abstract_horse();
-        let feet = soulshale_base::BlockPos::containing(p.x, p.y, p.z);
-        if let Some(seen) = ents.replaced_feet(o, feet) {
-            return memo.feet_allow(level, facts, &ents.store, p, true)
-                && (climbs || !super::travel::climbable_state(level, facts, feet, seen));
+        if ents.any_replaced_feet() {
+            let feet = soulshale_base::BlockPos::containing(p.x, p.y, p.z);
+            if let Some(seen) = ents.replaced_feet(o, feet) {
+                return memo.feet_allow(level, facts, &ents.store, p, true)
+                    && (climbs || !super::travel::climbable_state(level, facts, feet, seen));
+            }
         }
         memo.feet_allow(level, facts, &ents.store, p, climbs)
     })
 }
 
 /// The entities in `aabb` the ticking mob pushes and is pushed by (`EntitySelector.pushableBy`)
-/// into `ids`, in Vanilla's order. With a `limit` on the pushes (`max-entity-collisions`) only
-/// the first `limit` and, for the cramming check, `crowd` that ride nothing are needed: the rest
-/// of a crowd is not looked at. Whether all of them are mobs that never sleep (see
+/// into `ids`, in Vanilla's order. With a `limit` on the pushes (`max-entity-collisions`, else
+/// `usize::MAX`) only the first `limit` and, for the cramming check, `crowd` that ride nothing
+/// are needed: the rest of a crowd is not looked at. Whether all of them are mobs that never sleep (see
 /// [`plain_pushes`]).
 fn candidates(
     t: &mut Tick<'_, '_>,
@@ -183,9 +242,16 @@ fn candidates(
         if let Some((e, loc)) = t.ents.store.get_at(o)
             && crate::mob_kind::is_mob_kind(loc.kind)
         {
-            let Some(m) = t.ents.kinds.mobs.get(loc.kind_row) else {
+            let mobs = &t.ents.kinds.mobs;
+            if mobs.noted(loc.kind_row) == ORDINARY && !t.ents.any_replaced_feet() {
+                return memo.feet_allow(level, t.env.facts, &t.ents.store, e.pos(), false);
+            }
+            let Some(m) = mobs.get(loc.kind_row) else {
                 return false;
             };
+            if is_ordinary(m) {
+                mobs.note(loc.kind_row, ORDINARY);
+            }
             let kept = mob_candidate(level, t.env.facts, t.ents, (o, Some(e.pos())), m, &mut memo);
             if kept
                 && matches!(
@@ -207,7 +273,7 @@ fn candidates(
         plain &= !kept;
         kept
     };
-    if limit == usize::MAX || t.cx.team_push.is_some() || !t.ents.kinds.paper.is_empty() {
+    if t.cx.team_push.is_some() || !t.ents.kinds.paper.is_empty() {
         t.ents.store.for_each_in(aabb, false, |other| {
             if other != id {
                 ids.push(other);
@@ -221,7 +287,7 @@ fn candidates(
     t.ents.store.for_each_in_until(aabb, |o| {
         if o != id && keep(o) {
             ids.push(o);
-            if crowd > 0 && t.ents.vehicle_of(o).is_none() {
+            if crowd > 0 && limit != usize::MAX && t.ents.vehicle_of(o).is_none() {
                 free += 1;
             }
         }
@@ -444,7 +510,8 @@ fn plain_pushes(t: &mut Tick<'_, '_>, ids: &[EntityId], pushable_self: bool) {
         dd = dd.sqrt();
         xa /= dd;
         za /= dd;
-        let pow = (1.0 / dd).min(1.0);
+        // `min(1.0 / dd, 1.0)`, without the division for the neighbours it changes nothing for.
+        let pow = if dd <= 1.0 { 1.0 } else { 1.0 / dd };
         xa = xa * pow * f64::from(0.05_f32);
         za = za * pow * f64::from(0.05_f32);
         let v = e.as_ref().velocity();

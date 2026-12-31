@@ -256,7 +256,12 @@ fn base_tick(t: &mut Tick<'_, '_>) {
     if t.mob_ref().is_alive() {
         let eye = Vec3::new(t.pos().x, t.eye_y(), t.pos().z);
         let width = t.core().dims().width;
-        if is_in_wall(t.env.blocks, t.env.facts, eye, width) {
+        let open = super::around::open(t, &crate::contact_blocks::eye_box(eye, width));
+        debug_assert!(
+            !open || !is_in_wall(t.env.blocks, t.env.facts, eye, width),
+            "a wall where a mob remembers none"
+        );
+        if !open && is_in_wall(t.env.blocks, t.env.facts, eye, width) {
             let source = DamageSource::of(t.env.types.in_wall);
             hurt_self(t, source, 1.0);
         }
@@ -350,7 +355,7 @@ fn tick_air(t: &mut Tick<'_, '_>) {
     } else {
         m_air(t).saturating_add(4).min(max_air)
     };
-    let bubble = {
+    let bubble = eye_in_water && {
         let p = t.pos();
         t.env
             .facts

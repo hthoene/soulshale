@@ -11,6 +11,7 @@ use crate::dense::{DenseBlocks, SectionBlocks};
 use crate::facts::{self, BiomeId, BlockStateId};
 use crate::heightmap::{Heightmap, HeightmapKind, Heightmaps};
 use crate::light::ChunkLight;
+use crate::packet::SectionMask;
 use crate::section::Section;
 use crate::sky_sources::SkySources;
 
@@ -53,7 +54,7 @@ impl Eq for Chunk {}
 /// sections does not visit each one: bit `i` is section `i` (the lowest 64 sections; above,
 /// every section is "maybe ticking" and "not known to be solid"). A set `maybe_ticking` bit
 /// may be stale-true and a clear `solid` bit stale-false (after [`Chunk::section_mut`]), never
-/// the other way round.
+/// the other way round; so may a set `non_air` bit, but only where `unsure` is set.
 #[derive(Debug, Clone, Copy, Default)]
 struct HotSections {
     /// The section may tick randomly (`isRandomlyTicking`).
@@ -62,6 +63,8 @@ struct HotSections {
     solid: u64,
     /// The section has a block other than air (`!hasOnlyAir`).
     non_air: u64,
+    /// The section may have changed since its bits were set.
+    unsure: u64,
 }
 
 impl HotSections {
@@ -88,6 +91,7 @@ impl HotSections {
             };
         self.solid = (self.solid & !bit) | if summary.all_conductors() { bit } else { 0 };
         self.non_air = (self.non_air & !bit) | if summary.is_empty() { 0 } else { bit };
+        self.unsure &= !bit;
     }
 
     /// After a write the summary of `index` is not followed: assume the worst.
@@ -98,6 +102,7 @@ impl HotSections {
             self.maybe_ticking |= bit;
             self.solid &= !bit;
             self.non_air |= bit;
+            self.unsure |= bit;
         }
     }
 }
@@ -196,6 +201,7 @@ impl Chunk {
                 maybe_ticking: u64::MAX,
                 solid: 0,
                 non_air: u64::MAX,
+                unsure: u64::MAX,
             },
             None => HotSections::of(&sections),
         };
@@ -490,6 +496,36 @@ impl Chunk {
         (bits != 0).then(|| 63 - bits.leading_zeros() as usize)
     }
 
+    /// The sections with a block other than air. Visits only those the chunk does not know it of:
+    /// sections written through [`Self::section_mut`] and those above the lowest 64.
+    pub fn filled_sections(&self) -> SectionMask {
+        let count = self.sections.len();
+        let mut filled = SectionMask::default();
+        if let Some(dense) = &self.dense {
+            for index in 0..count {
+                if dense.non_air(index) != 0 {
+                    filled.set(index);
+                }
+            }
+            return filled;
+        }
+        filled.0[0] = self.hot.non_air;
+        let mut unsure = self.hot.unsure & self.hot.non_air;
+        while unsure != 0 {
+            let index = unsure.trailing_zeros() as usize;
+            if self.sections[index].summary().is_empty() {
+                filled.0[0] &= !(1u64 << index);
+            }
+            unsure &= unsure - 1;
+        }
+        for (index, section) in self.sections.iter().enumerate().skip(64) {
+            if !section.summary().is_empty() {
+                filled.set(index);
+            }
+        }
+        filled
+    }
+
     /// Light.
     #[inline]
     pub fn light(&self) -> &ChunkLight {
@@ -680,9 +716,7 @@ impl Chunk {
         // Relative heights per type and column (`x + z * 16`); 0 is "no matching block".
         let mut heights = [[0u32; 256]; 6];
         // Sections above the highest one with a block cannot match (none in a new chunk).
-        let filled = (0..self.sections.len())
-            .rposition(|index| !self.section_blocks(index).is_empty())
-            .map_or(0, |top| top + 1);
+        let filled = self.filled_sections().highest().map_or(0, |top| top + 1);
         for z in 0..16 {
             for x in 0..16 {
                 let column = (x + z * 16) as usize;
@@ -739,6 +773,47 @@ mod tests {
             .get(x, z)
             .cast_signed()
             + chunk.min_y()
+    }
+
+    /// The mask of sections with blocks and the light layers they keep follow every way to write
+    /// blocks, in chunks of more than 64 sections as well.
+    #[test]
+    fn filled_sections_follow_every_write() {
+        test_support::install();
+        let check = |chunk: &Chunk| {
+            let filled = chunk.filled_sections();
+            let mut kept = SectionMask::default();
+            for index in 0..chunk.section_count() {
+                let blocks = !chunk.section_blocks(index).is_empty();
+                assert_eq!(filled.contains(index), blocks, "section {index}");
+                for layer in (index..index + 3).filter(|_| blocks) {
+                    kept.set(layer);
+                }
+            }
+            assert_eq!(crate::light::kept_layers([chunk]), kept);
+            let layers = || (0..256).filter(|&layer| kept.contains(layer));
+            assert_eq!(kept.lowest(), layers().next());
+            assert_eq!(kept.highest(), layers().next_back());
+        };
+        for sections in [24i32, 254] {
+            let mut chunk = Chunk::new(-64, 16 * sections.cast_unsigned(), 0, AIR);
+            check(&chunk);
+            let last = usize::try_from(sections - 1).unwrap();
+            for index in [0, 3, last.min(63), last.min(64), last] {
+                let y = -64 + 16 * i32::try_from(index).unwrap();
+                chunk.set_block(1, y, 1, STONE);
+                check(&chunk);
+                let filled = Arc::clone(&chunk.sections()[index]);
+                chunk.set_block(1, y, 1, AIR);
+                check(&chunk);
+                *chunk.section_mut(index) = Section::clone(&filled);
+                check(&chunk);
+                chunk.section_mut(index).set_block(1, 0, 1, AIR);
+                check(&chunk);
+                chunk.write_section_blocks(index, |entry| (entry < 9).then_some(STONE));
+                check(&chunk);
+            }
+        }
     }
 
     #[test]

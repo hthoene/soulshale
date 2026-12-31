@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos, jcast};
-use soulshale_chunk::light::{ChunkLight, LightNibbles};
+use soulshale_chunk::light::{ChunkLight, LightNibbles, kept_layers};
+use soulshale_chunk::packet::SectionMask;
 use soulshale_chunk::slots::{LightEngine, Neighbours};
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
@@ -14,11 +15,6 @@ use super::{ChunkSystem, LivePort, SystemDone};
 use crate::chunks::LightChange;
 use crate::chunks::levels::required_status;
 use crate::chunks::relight_queue::{Relight, RelightQueue};
-
-/// Which chunk of a 3 × 3 area a position is.
-fn area_index(center: ChunkPos, at: ChunkPos) -> usize {
-    jcast::index((at.z - center.z + 1) * 3 + (at.x - center.x + 1))
-}
 
 /// The fewest changed chunks a light update takes while most of the updates before it were
 /// thrown away. Changed chunks lie close together where chunks are generated, so a large update
@@ -775,34 +771,21 @@ impl ChunkSystem {
             return;
         }
         let pos = unloaded.pos;
+        let kept = self.kept_around(pos, Some(&unloaded.chunk), port);
         for center in around(pos) {
             if center == pos || !self.lit_and_free(center, port) {
                 continue;
             }
-            let area: [Option<Arc<ProtoChunk>>; 9] = std::array::from_fn(|i| {
-                let at = ChunkPos::new(
-                    center.x + jcast::len(i) % 3 - 1,
-                    center.z + jcast::len(i) / 3 - 1,
-                );
-                if at == pos {
-                    Some(Arc::clone(unloaded))
-                } else {
-                    self.lit_chunk(at, port)
-                }
-            });
-            let chunks: [Option<&soulshale_chunk::Chunk>; 9] =
-                std::array::from_fn(|i| area[i].as_ref().map(|c| &c.chunk));
-            let Some(mut light) = area[4].as_ref().map(|c| c.chunk.light().clone()) else {
-                continue;
-            };
-            if !soulshale_chunk::light::forget_unkept_light(
-                &mut light,
-                &chunks,
-                area_index(center, pos),
-            ) {
+            let lost = kept_only_by_middle(&kept, pos, center);
+            if lost.is_empty() {
                 continue;
             }
-            drop(area);
+            let Some(mut light) = self.light_of(center, port) else {
+                continue;
+            };
+            if !soulshale_chunk::light::forget_unkept_light(&mut light, &lost) {
+                continue;
+            }
             if self.protos.contains_key(&center) {
                 self.put_light(center, light, port);
             } else {
@@ -815,33 +798,19 @@ impl ChunkSystem {
     /// light engine ([`soulshale_chunk::light::restore_kept_light`]): like Vanilla, clients get
     /// the created sections.
     pub(super) fn restore_kept_light(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
+        let kept = self.kept_around(pos, None, port);
         for center in around(pos) {
             if center == pos || !self.lit_and_free(center, port) {
                 continue;
             }
-            let area: [Option<Arc<ProtoChunk>>; 9] = std::array::from_fn(|i| {
-                self.lit_chunk(
-                    ChunkPos::new(
-                        center.x + jcast::len(i) % 3 - 1,
-                        center.z + jcast::len(i) / 3 - 1,
-                    ),
-                    port,
-                )
-            });
-            let chunks: [Option<&soulshale_chunk::Chunk>; 9] =
-                std::array::from_fn(|i| area[i].as_ref().map(|c| &c.chunk));
-            let Some(mut light) = area[4].as_ref().map(|c| c.chunk.light().clone()) else {
-                continue;
-            };
-            let restored = soulshale_chunk::light::restore_kept_light(
-                &mut light,
-                &chunks,
-                area_index(center, pos),
-            );
-            drop(area);
+            let restored = kept_only_by_middle(&kept, pos, center);
             if restored.is_empty() {
                 continue;
             }
+            let Some(mut light) = self.light_of(center, port) else {
+                continue;
+            };
+            soulshale_chunk::light::restore_kept_light(&mut light, &restored);
             if self.protos.contains_key(&center) {
                 self.put_light(center, light, port);
             } else {
@@ -854,6 +823,38 @@ impl ChunkSystem {
             }
         }
     }
+
+    /// The light layers the blocks of each lit chunk of the 5 × 5 area around `pos` keep (x
+    /// fastest); `middle` is the chunk at `pos` where it is no longer here.
+    fn kept_around(
+        &self,
+        pos: ChunkPos,
+        middle: Option<&soulshale_chunk::Chunk>,
+        port: &impl LivePort,
+    ) -> [SectionMask; 25] {
+        std::array::from_fn(|i| {
+            let i = jcast::len(i);
+            let at = ChunkPos::new(pos.x + i % 5 - 2, pos.z + i / 5 - 2);
+            match middle.filter(|_| at == pos) {
+                Some(chunk) => kept_layers([chunk]),
+                None => kept_layers(self.lit_chunk(at, port).as_deref().map(|c| &c.chunk)),
+            }
+        })
+    }
+
+    /// A copy of the light of a lit chunk.
+    fn light_of(&self, pos: ChunkPos, port: &impl LivePort) -> Option<ChunkLight> {
+        Some(self.lit_chunk(pos, port)?.chunk.light().clone())
+    }
+}
+
+/// The layers of the chunk at `center`, a neighbour of `pos`, that only the blocks of the chunk
+/// at `pos` keep: `kept` is [`ChunkSystem::kept_around`] of `pos`.
+fn kept_only_by_middle(kept: &[SectionMask; 25], pos: ChunkPos, center: ChunkPos) -> SectionMask {
+    let index = |at: ChunkPos| jcast::index((at.z - pos.z + 2) * 5 + at.x - pos.x + 2);
+    around(center)
+        .filter(|&at| at != pos)
+        .fold(kept[index(pos)], |only, at| only.without(&kept[index(at)]))
 }
 
 /// The changed chunks of a light update grouped by overlapping 3 × 3 areas: two changed chunks

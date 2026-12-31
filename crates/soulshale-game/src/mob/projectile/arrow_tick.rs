@@ -1,5 +1,9 @@
 //! The arrow tick: flight, hits, sticking and pickup state.
 
+mod rest;
+
+pub use rest::tick_resting_arrow;
+
 use crate::actions::{DecorationActions, Game};
 use soulshale_data::names;
 
@@ -36,7 +40,9 @@ pub fn tick_arrow(
     };
     // `tickNonPassenger`: counted before the tick, whose events read the entity.
     d.tick_count += 1;
+    d.rest = crate::state::motion::Rest::default();
     let mut a = crate::state::cut::lent_copy(d);
+    let actions = cx.actions.len();
     // `getOwner`: the owner by its UUID.
     if a.owner_uuid.is_none() {
         a.owner_uuid = a.owner.and_then(|o| ents.store.get(o)).map(|e| e.uuid());
@@ -165,11 +171,7 @@ pub fn tick_arrow(
     }
     a.random_state = random.state();
     // `Arrow.tick`: a tipped arrow in the ground for 600 ticks loses its potion.
-    if kind == entity_ids::ARROW
-        && a.in_ground
-        && a.in_ground_time >= 600
-        && a.potion() != crate::effect::potion::PotionContents::default()
-    {
+    if rest::potion_fades(kind, &a) {
         lose_potion(env, &mut a, id, network_id);
         color_changed = true;
     }
@@ -191,6 +193,9 @@ pub fn tick_arrow(
         if color_changed || synched != (a.crit, a.pierce_level, a.in_ground) {
             e.mark_data_dirty();
         }
+    }
+    if cx.actions.len() == actions {
+        rest::note_rest(level, ents, &mut a, id);
     }
     if let Some(d) = ents.arrow_mut(id) {
         *d = a;

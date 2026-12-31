@@ -370,6 +370,23 @@ impl DragonFight {
         true
     }
 
+    /// Whether [`Self::tick`] only counts to the next look for players while nobody is in the
+    /// world: no bar to show or hide, no ticket to give back and nothing to save.
+    pub fn at_rest(&self) -> bool {
+        self.bar.players().is_empty()
+            && self.bar.is_visible() != self.dragon_killed
+            && self.ticket.is_none()
+            && !self.dirty
+    }
+
+    /// [`Self::tick`] of a fight [`Self::at_rest`] in a world without players.
+    pub fn rest_tick(&mut self) {
+        self.ticks_since_last_player_scan += 1;
+        if self.ticks_since_last_player_scan >= 20 {
+            self.ticks_since_last_player_scan = 0;
+        }
+    }
+
     /// `isArenaLoaded`: Vanilla checks the chunks `x -8..8` of the row `z = 8` only.
     fn arena_loaded(&self, level: &mut Level) -> bool {
         use soulshale_world::chunks::BLOCK_TICKING_LEVEL;

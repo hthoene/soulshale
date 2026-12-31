@@ -38,7 +38,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
+use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES, kept_layers};
+use soulshale_chunk::packet::SectionMask;
 use soulshale_chunk::slots::{LightEngine, Neighbours};
 use soulshale_chunk::{Chunk, ChunkStatus, PalettedContainer, ProtoChunk, Section, WorldInfo};
 use soulshale_data::block::BlockState;
@@ -419,6 +420,14 @@ fn relight_parts(
     }
 }
 
+/// The layers of the chunk at `center` that only the chunk at `pos` of the 3 × 3 `area` around
+/// it keeps.
+fn kept_only_by(area: &[Option<&Chunk>; 9], pos: ChunkPos, center: ChunkPos) -> SectionMask {
+    let index = jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
+    let others = area.iter().enumerate().filter(|&(i, _)| i != index);
+    kept_layers(area[index]).without(&kept_layers(others.filter_map(|(_, chunk)| *chunk)))
+}
+
 /// The light the neighbours of an unloaded chunk keep, as `Chunks::forget_unkept_light`.
 fn forget_unkept(
     chunks: &FxHashMap<ChunkPos, Arc<ProtoChunk>>,
@@ -443,9 +452,9 @@ fn forget_unkept(
                     chunks.get(&at).map(|c| &c.chunk)
                 }
             });
-            let index = jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
+            let lost = kept_only_by(&area, pos, center);
             let mut light = chunk.chunk.light().clone();
-            if soulshale_chunk::light::forget_unkept_light(&mut light, &area, index) {
+            if soulshale_chunk::light::forget_unkept_light(&mut light, &lost) {
                 out.push((center, light));
             }
         }
@@ -472,9 +481,10 @@ fn restore_kept(
                 );
                 chunks.get(&at).map(|c| &c.chunk)
             });
-            let index = jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
+            let created = kept_only_by(&area, pos, center);
             let mut light = chunk.chunk.light().clone();
-            if !soulshale_chunk::light::restore_kept_light(&mut light, &area, index).is_empty() {
+            if !created.is_empty() {
+                soulshale_chunk::light::restore_kept_light(&mut light, &created);
                 out.push((center, light));
             }
         }

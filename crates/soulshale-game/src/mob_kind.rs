@@ -16,7 +16,7 @@ macro_rules! kinds {
             pub const ALL: &[Kind] = &[$(Kind::$kind,)*];
 
             /// The entity type.
-            pub fn type_id(self) -> EntityTypeId {
+            pub const fn type_id(self) -> EntityTypeId {
                 match self {
                     $(Kind::$kind => entity_ids::$id,)*
                 }
@@ -37,7 +37,8 @@ macro_rules! kinds {
             }
 
             /// The family that implements the kind.
-            pub fn family(self) -> Family {
+            #[inline]
+            pub const fn family(self) -> Family {
                 match self {
                     $(Kind::$kind => Family::$family,)*
                 }
@@ -195,23 +196,19 @@ pub fn is_mob_kind(kind: EntityTypeId) -> bool {
 
 impl Kind {
     /// The kind of an entity type, `None` for types without mob behaviour yet.
+    #[inline]
     pub fn of(t: EntityTypeId) -> Option<Kind> {
-        static BY_TYPE: std::sync::OnceLock<Vec<Option<Kind>>> = std::sync::OnceLock::new();
-        BY_TYPE
-            .get_or_init(|| {
-                let mut v = Vec::new();
-                for &k in Kind::ALL {
-                    let i = usize::from(k.type_id().0);
-                    if v.len() <= i {
-                        v.resize(i + 1, None);
-                    }
-                    v[i] = Some(k);
-                }
-                v
-            })
-            .get(usize::from(t.0))
-            .copied()
-            .flatten()
+        /// The kinds by entity type; a type past the end does not compile.
+        static BY_TYPE: [Option<Kind>; 256] = {
+            let mut v = [None; 256];
+            let mut i = 0;
+            while i < Kind::ALL.len() {
+                v[Kind::ALL[i].type_id().0 as usize] = Some(Kind::ALL[i]);
+                i += 1;
+            }
+            v
+        };
+        BY_TYPE.get(usize::from(t.0)).copied().flatten()
     }
 }
 
