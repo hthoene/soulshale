@@ -28,7 +28,10 @@ use crate::random_state::RandomState;
 use crate::settings::{AquiferConfig, NoiseGeneratorSettings};
 use crate::volume::DensityVolume;
 
+mod closest;
 mod rows;
+
+use closest::ClosestCells;
 
 /// `DimensionType.WAY_BELOW_MIN_Y`: the fluid level of a dry aquifer cell.
 pub const WAY_BELOW_MIN_Y: i32 = -2032 << 4;
@@ -298,32 +301,6 @@ fn similarity(distance_sqr1: i32, distance_sqr2: i32) -> f64 {
     1.0 - f64::from(distance_sqr2.wrapping_sub(distance_sqr1)) / 25.0
 }
 
-/// Inserts a cell into the sorted top four (`distance_sqr` ascending, `closest` alongside);
-/// ties go in front (`>=`), like Vanilla. Unrolled: this runs 12 times per fluid block.
-#[inline(always)]
-fn insert_closest(
-    distance_sqr: &mut [i32; 4],
-    closest: &mut [usize; 4],
-    new_distance: i32,
-    index: usize,
-) {
-    let [d0, d1, d2, d3] = *distance_sqr;
-    let [c0, c1, c2, _] = *closest;
-    if d0 >= new_distance {
-        *distance_sqr = [new_distance, d0, d1, d2];
-        *closest = [index, c0, c1, c2];
-    } else if d1 >= new_distance {
-        *distance_sqr = [d0, new_distance, d1, d2];
-        *closest = [c0, index, c1, c2];
-    } else if d2 >= new_distance {
-        *distance_sqr = [d0, d1, new_distance, d2];
-        *closest = [c0, c1, index, c2];
-    } else if d3 >= new_distance {
-        distance_sqr[3] = new_distance;
-        closest[3] = index;
-    }
-}
-
 /// `FLOWING_UPDATE_SIMULARITY`.
 const FLOWING_UPDATE_SIMILARITY: f64 = 1.0 - (144 - 100) as f64 / 25.0;
 
@@ -530,6 +507,8 @@ pub struct NoiseBasedAquifer {
     /// The Y range of a column whose blocks that are not solid are all air above the fluids of
     /// the current anchor, found by the last such result.
     air_run: Option<AirRun>,
+    /// The closest cells of the blocks around the last one they were searched for.
+    closest: Option<((i32, i32, i32), ClosestCells)>,
 }
 
 /// Blocks of column `(x, z)` with `y_low <= y <= y_high` that are not solid by their density
@@ -593,6 +572,7 @@ impl NoiseBasedAquifer {
             anchor_summaries: vec![AnchorState::Asked(0); total].into_boxed_slice(),
             air_above_fluids: None,
             air_run: None,
+            closest: None,
         };
         let max_surface = aquifer.max_surface_level(
             program,
@@ -832,7 +812,7 @@ impl NoiseBasedAquifer {
             }
         }
         self.load_cells();
-        let (distance_sqr, closest) = self.closest_cells(block_x, block_y, block_z);
+        let (distance_sqr, closest) = self.closest_cells(anchor, block_x, block_y, block_z);
 
         let status1 = self.aquifer_status(program, ctx, closest[0]);
         let similarity12 = similarity(distance_sqr[0], distance_sqr[1]);
@@ -932,20 +912,23 @@ impl NoiseBasedAquifer {
     /// The four cells of the current anchor closest to the block: their squared distances
     /// (ascending) and their indices alongside (`computeSubstance`'s search).
     #[inline(always)]
-    fn closest_cells(&self, block_x: i32, block_y: i32, block_z: i32) -> ([i32; 4], [usize; 4]) {
-        let mut distance_sqr = [i32::MAX; 4];
-        let mut closest = [0_usize; 4];
-        for &(x, y, z, index) in self.anchor_cells() {
-            let dx = x.wrapping_sub(block_x);
-            let dy = y.wrapping_sub(block_y);
-            let dz = z.wrapping_sub(block_z);
-            let new_distance = dx
-                .wrapping_mul(dx)
-                .wrapping_add(dy.wrapping_mul(dy))
-                .wrapping_add(dz.wrapping_mul(dz));
-            insert_closest(&mut distance_sqr, &mut closest, new_distance, index);
+    fn closest_cells(
+        &mut self,
+        anchor: (i32, i32, i32),
+        block_x: i32,
+        block_y: i32,
+        block_z: i32,
+    ) -> ([i32; 4], [usize; 4]) {
+        let cells = &self.anchor_slots[self.current_slot].1;
+        if let Some((at, closest)) = &self.closest
+            && *at == anchor
+            && closest.holds(block_x, block_y, block_z)
+        {
+            return closest.at(cells, block_y);
         }
-        (distance_sqr, closest)
+        let closest = ClosestCells::search(cells, block_x, block_y, block_z);
+        self.closest = Some((anchor, closest));
+        closest.at(cells, block_y)
     }
 
     /// `shouldScheduleFluidUpdate()` after the block at `(block_x, block_y, block_z)` was
@@ -953,19 +936,9 @@ impl NoiseBasedAquifer {
     /// resolved): what `compute_fluid_substance` sets on that path, where the fluid is air
     /// and no barrier adds density.
     fn air_schedules_update(&self, block_x: i32, block_y: i32, block_z: i32) -> bool {
-        let mut distance_sqr = [i32::MAX; 4];
-        let mut closest = [0_usize; 4];
         let cells = self.current_cells();
-        for &(x, y, z, index) in &cells {
-            let dx = x.wrapping_sub(block_x);
-            let dy = y.wrapping_sub(block_y);
-            let dz = z.wrapping_sub(block_z);
-            let new_distance = dx
-                .wrapping_mul(dx)
-                .wrapping_add(dy.wrapping_mul(dy))
-                .wrapping_add(dz.wrapping_mul(dz));
-            insert_closest(&mut distance_sqr, &mut closest, new_distance, index);
-        }
+        let (distance_sqr, closest) =
+            ClosestCells::search(&cells, block_x, block_y, block_z).at(&cells, block_y);
         let status = |rank: usize| self.status_cache[closest[rank]];
         let similarity12 = similarity(distance_sqr[0], distance_sqr[1]);
         if similarity12 <= 0.0 {
