@@ -72,6 +72,8 @@ pub struct NoiseColumns {
     solid: Vec<u64>,
     fluid: Vec<u64>,
     marks: Vec<u64>,
+    /// The block all solid rows hold, if they hold one.
+    pub(crate) solid_block: Option<BlockState>,
 }
 
 impl NoiseColumns {
@@ -80,6 +82,7 @@ impl NoiseColumns {
         self.min_y = min_y;
         self.height = height;
         self.words = height.div_ceil(WORD);
+        self.solid_block = None;
         for bits in [&mut self.solid, &mut self.fluid, &mut self.marks] {
             bits.clear();
             bits.resize(self.words * 256, 0);

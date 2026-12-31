@@ -5,12 +5,14 @@ use serde_json::{Value, json};
 use soulshale_base::random::{RandomSource, XoroshiroRandom};
 use soulshale_base::{ChunkPos, jcast};
 use soulshale_chunk::biome_zoom::ChunkBiomeZoom;
+use soulshale_data::names;
 
 use super::MaterialSystem;
 use super::context::{ChunkBiomes, MaterialRuleContext};
 use super::rule::{FoldedRules, YBoundsInput};
 use crate::RandomState;
 use crate::biome::BiomeRegistry;
+use crate::blocks::default_state;
 use crate::density::{DensityCompiler, SamplerContext};
 use crate::proto::ProtoChunk;
 use crate::settings::NoiseGeneratorSettings;
@@ -79,20 +81,44 @@ fn rule(random: &mut XoroshiroRandom, depth: i32) -> Value {
     }
 }
 
+/// Places `block` along a vertical gradient.
+fn gradient_rule(random: &mut XoroshiroRandom, block: &str) -> Value {
+    let from = int(random, -64, 80);
+    json!({
+        "type": "condition",
+        "if_true": {
+            "type": "vertical_gradient",
+            "random_name": format!("minecraft:{block}"),
+            "true_at_and_below": {"absolute": from},
+            "false_at_and_above": {"absolute": from + int(random, -2, 12)},
+        },
+        "then_run": {"type": "block", "result_state": format!("minecraft:{block}")},
+    })
+}
+
 #[test]
 fn runs_get_what_their_blocks_get() {
     let packs = packs();
     let biomes = BiomeRegistry::load(packs).unwrap();
     let ids = BIOMES.map(|name| biomes.id_of(&format!("minecraft:{name}")).unwrap());
     let mut settings = NoiseGeneratorSettings::load(packs, "minecraft:overworld").unwrap();
+    settings.default_block = Some(default_state(names::block::STONE));
     let random_state = RandomState::new(packs, 2860, settings.legacy_random_source).unwrap();
     let mut random = XoroshiroRandom::new(2860);
     let (mut blocks, mut evaluations, mut placed) = (0, 0, 0);
     for case in 0..150 {
         let pos = ChunkPos::new(int(&mut random, -400, 400), int(&mut random, -400, 400));
-        // Every tree ends as Vanilla's do.
+        // The trees start and end as Vanilla's do, some without the gradients or the last rule.
         let mut rules: Vec<Value> = (0..4).map(|_| rule(&mut random, 4)).collect();
-        rules.push(json!({"type": "block", "result_state": "stone"}));
+        if random.next_boolean() {
+            rules.insert(0, gradient_rule(&mut random, "bedrock"));
+        }
+        if random.next_boolean() {
+            rules.push(gradient_rule(&mut random, "deepslate"));
+        }
+        if case % 8 != 0 {
+            rules.push(json!({"type": "block", "result_state": "stone"}));
+        }
         settings.material_rule = json!({"type": "sequence", "sequence": rules});
         let mut compiler = DensityCompiler::new(&random_state);
         let system =
@@ -145,14 +171,18 @@ fn runs_get_what_their_blocks_get() {
                 let mut y = top;
                 while y >= bottom {
                     by_run.update_y(above + top - y + 1, y - ceiling + 1, water, y);
-                    let state = by_run.try_apply(x, y, z);
-                    let to = by_run.same_down_to().max(bottom);
+                    let mut states = [None; 164];
+                    let row = |y: i32| jcast::index(y + 64);
+                    let to = by_run.apply_run((x, y, z), bottom, |bottom, top, state| {
+                        states[row(bottom)..=row(top)].fill(Some(state));
+                    });
                     evaluations += 1;
                     for y in (to..=y).rev() {
                         // (A new column: nothing is kept from the block before.)
                         by_block.update_xz(x, z, gradients.0, gradients.1);
                         by_block.update_y(above + top - y + 1, y - ceiling + 1, water, y);
                         let alone = by_block.try_apply(x, y, z);
+                        let state = states[row(y)];
                         assert_eq!(
                             state, alone,
                             "case {case}, {x} {y} {z}, run {bottom}..={top}: {}",

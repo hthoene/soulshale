@@ -163,6 +163,10 @@ version shows its section.
   once instead of anew for almost every one of them, and the server no longer searches for a place for cave
   plants or snow where their biome is not near. `/pregen` took about 4 % less processor time per chunk in our
   test on the small PC with a Ryzen 5 5560U. The worlds stay the same, block for block.
+- **Terrain and surface of new chunks take less work again.** The server computes the noise for eight columns
+  at a time and works out surface blocks such as bedrock and deepslate for whole runs of stone at once. On the
+  small PC with a Ryzen 5 5560U, `/pregen` took about 6.5 % less processor time per chunk and generated about
+  7 % more chunks per second. Processors without AVX2 gain less. The worlds stay the same, block for block.
 - **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
   chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
   The worlds stay the same.

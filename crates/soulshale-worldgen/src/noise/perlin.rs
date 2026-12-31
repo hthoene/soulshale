@@ -8,7 +8,7 @@ use soulshale_base::math::floor;
 use soulshale_base::random::RandomSource;
 
 #[cfg(target_arch = "x86_64")]
-use super::gradient::GRADIENT;
+use super::columns::LaneOctave;
 use super::gradient::{GradientNoise, dot_xz, smoothstep, wrap};
 use super::lanes::F32x4;
 use super::stack::{Octave, POINT_LANES, PointLanes};
@@ -158,10 +158,6 @@ trait Points: Copy {
     fn column(self, start: usize, len: usize) -> Self;
     /// Whether point `index` is needed.
     fn has(self, index: usize) -> bool;
-    /// Sets the rows (of `rows.len()` points per column) in which one of the `columns` columns
-    /// starting at `start` needs its point; whether there is any.
-    #[cfg(target_arch = "x86_64")]
-    fn rows(self, start: usize, columns: usize, rows: &mut [bool]) -> bool;
 }
 
 /// Every point.
@@ -183,13 +179,6 @@ impl Points for All {
     fn has(self, _: usize) -> bool {
         true
     }
-
-    #[cfg(target_arch = "x86_64")]
-    #[inline(always)]
-    fn rows(self, _: usize, _: usize, rows: &mut [bool]) -> bool {
-        rows.fill(true);
-        true
-    }
 }
 
 impl Points for &[bool] {
@@ -207,48 +196,10 @@ impl Points for &[bool] {
     fn has(self, index: usize) -> bool {
         self[index]
     }
-
-    #[cfg(target_arch = "x86_64")]
-    #[inline(always)]
-    fn rows(self, start: usize, columns: usize, rows: &mut [bool]) -> bool {
-        rows.fill(false);
-        for column in self[start..start + columns * rows.len()].chunks_exact(rows.len()) {
-            for (row, &point) in rows.iter_mut().zip(column) {
-                *row |= point;
-            }
-        }
-        rows.contains(&true)
-    }
 }
 
 /// The columns [`add_columns`] samples together, one per lane of its vector steps.
 const LANES: usize = 4;
-
-/// `addToVolume` at `points`, the outer loops and the cell interpolation of both Perlin noise
-/// kinds: `row_of(index_y)` gives a row's lattice cell, relative Y and alpha. Runs of
-/// consecutive (Z, X) columns go through the rows together, each lane doing exactly the
-/// arithmetic of one column: eight with AVX2, else four ([`LANES`]). A column's cell is
-/// computed when its Y cell changes at a needed point of any lane, so the values do not depend
-/// on which points are skipped, nor on how many columns go together.
-#[inline(always)]
-fn add_columns<P: Points>(
-    noise: &GradientNoise,
-    buffer: &mut [f32],
-    volume: &DensityVolume,
-    xz_scale: f64,
-    amplitude: f32,
-    points: P,
-    row_of: impl FnMut(i32) -> (i32, f32, f32),
-) {
-    #[cfg(target_arch = "x86_64")]
-    if let Some(avx2) = super::lanes::avx2() {
-        avx2::add_columns(
-            avx2, noise, buffer, volume, xz_scale, amplitude, points, row_of,
-        );
-        return;
-    }
-    add_columns_4(noise, buffer, volume, xz_scale, amplitude, points, row_of);
-}
 
 /// The column of `volume` at `column` (`x + z * size_x`), if any of its points is needed.
 #[inline(always)]
@@ -295,9 +246,14 @@ fn column_of(
     }
 }
 
-/// [`add_columns`] four columns at a time (SSE2).
+/// `addToVolume` at `points`, the outer loops and the cell interpolation of both Perlin noise
+/// kinds: `row_of(index_y)` gives a row's lattice cell, relative Y and alpha. Runs of
+/// consecutive (Z, X) columns go through the rows together, four at a time (SSE2), each lane
+/// doing exactly the arithmetic of one column. A column's cell is computed when its Y cell
+/// changes at a needed point of any lane, so the values do not depend on which points are
+/// skipped. With AVX2 most volumes go through [`super::columns`] instead.
 #[inline(always)]
-fn add_columns_4<P: Points>(
+fn add_columns<P: Points>(
     noise: &GradientNoise,
     buffer: &mut [f32],
     volume: &DensityVolume,
@@ -395,300 +351,50 @@ fn add_columns_4<P: Points>(
     }
 }
 
-/// [`add_columns`] eight columns at a time, with the cell corners of all lanes computed in
-/// vectors too (AVX2: gathers from the permutation pairs, gradient components by permutes).
+/// `get` at eight points (AVX2).
 #[cfg(target_arch = "x86_64")]
 mod avx2 {
     use std::arch::x86_64::{
-        __m128, __m128i, __m256, __m256i, _CMP_LT_OQ, _mm256_add_epi32, _mm256_add_pd,
-        _mm256_add_ps, _mm256_and_si256, _mm256_andnot_pd, _mm256_blendv_ps, _mm256_castsi256_ps,
-        _mm256_cmp_pd, _mm256_cvtpd_ps, _mm256_cvttpd_epi32, _mm256_floor_pd,
-        _mm256_i32gather_epi32, _mm256_movemask_pd, _mm256_mul_ps, _mm256_permute2f128_ps,
-        _mm256_permutevar8x32_ps, _mm256_set_m128, _mm256_set_m128i, _mm256_set1_epi32,
-        _mm256_set1_pd, _mm256_set1_ps, _mm256_setzero_ps, _mm256_setzero_si256, _mm256_shuffle_ps,
-        _mm256_slli_epi32, _mm256_srli_epi32, _mm256_sub_pd, _mm256_sub_ps, _mm256_unpackhi_ps,
-        _mm256_unpacklo_ps,
+        __m256, __m256i, _mm256_add_epi32, _mm256_add_ps, _mm256_mul_ps, _mm256_set1_ps,
+        _mm256_setzero_si256, _mm256_sub_ps,
     };
 
-    use super::super::gradient::HALF_ROUND_OFF;
+    use super::super::columns::{Gradients, first, gather_pairs, lerp, second, smoothstep, split};
     use super::super::lanes::{Avx2, convert};
-    use super::{DensityVolume, GRADIENT, GradientNoise, PointLanes, Points, Rows, column_of};
-    use soulshale_base::jcast;
+    use super::super::stack::POINT_LANES;
+    use super::{GradientNoise, PointLanes};
 
-    const LANES: usize = 8;
-
-    /// One component of the gradients of 16 indices, split in two halves of eight.
-    #[derive(Clone, Copy)]
-    struct Component(__m256, __m256);
-
-    impl Component {
-        #[inline]
-        #[target_feature(enable = "avx2")]
-        fn of(component: usize) -> Self {
-            let half = |from: usize| -> __m256 {
-                convert::m256(std::array::from_fn(|i| GRADIENT[from + i][component]))
-            };
-            Self(half(0), half(8))
-        }
-
-        /// The component of the gradients at `index` (`0..16`) per lane.
-        #[inline]
-        #[target_feature(enable = "avx2")]
-        fn at(self, index: __m256i) -> __m256 {
-            let low = _mm256_permutevar8x32_ps(self.0, index);
-            let high = _mm256_permutevar8x32_ps(self.1, index);
-            // Bit 3 of the index, moved to the sign bit, picks the half.
-            _mm256_blendv_ps(
-                low,
-                high,
-                _mm256_castsi256_ps(_mm256_slli_epi32::<28>(index)),
-            )
-        }
-    }
-
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn lerp(alpha: __m256, p0: __m256, p1: __m256) -> __m256 {
-        _mm256_add_ps(p0, _mm256_mul_ps(alpha, _mm256_sub_ps(p1, p0)))
-    }
-
-    /// `pairs[index & 255]` per lane.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn gather_pairs(pairs: &[u32; 256], index: __m256i) -> __m256i {
-        let index = _mm256_and_si256(index, _mm256_set1_epi32(0xFF));
-        // SAFETY: every index is masked to `0..256` just above, so each lane reads one `u32`
-        // inside `pairs` (the `i32` gather reads the same four bytes).
-        unsafe { _mm256_i32gather_epi32::<4>(pairs.as_ptr().cast::<i32>(), index) }
-    }
-
-    /// See [`super::add_columns`]; `_avx2` proves the CPU runs the kernel.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the arguments of `super::add_columns`"
-    )]
-    #[inline]
-    pub(super) fn add_columns<P: Points>(
-        _avx2: Avx2,
-        noise: &GradientNoise,
-        buffer: &mut [f32],
-        volume: &DensityVolume,
-        xz_scale: f64,
-        amplitude: f32,
-        points: P,
-        row_of: impl FnMut(i32) -> (i32, f32, f32),
-    ) {
-        // SAFETY: an `Avx2` exists only on CPUs that support AVX2.
-        unsafe { kernel(noise, buffer, volume, xz_scale, amplitude, points, row_of) }
-    }
-
-    #[target_feature(enable = "avx2")]
-    fn kernel<P: Points>(
-        noise: &GradientNoise,
-        buffer: &mut [f32],
-        volume: &DensityVolume,
-        xz_scale: f64,
-        amplitude: f32,
-        points: P,
-        mut row_of: impl FnMut(i32) -> (i32, f32, f32),
-    ) {
-        let size_y = jcast::index(volume.size_y);
-        let size_x = jcast::index(volume.size_x.max(0));
-        let columns = size_x * jcast::index(volume.size_z.max(0));
-        if size_y == 0 || columns == 0 {
-            return;
-        }
-        let mut rows = Rows::new(size_y);
-        let mut short = [false; Rows::SHORT];
-        let mut long = Vec::new();
-        let needed = if size_y > Rows::SHORT {
-            long.resize(size_y, false);
-            &mut long[..]
-        } else {
-            &mut short[..size_y]
-        };
-        let amplitude = _mm256_set1_ps(amplitude);
-        let (grad_x, grad_y, grad_z) = (Component::of(0), Component::of(1), Component::of(2));
-        let low_byte = _mm256_set1_epi32(0xFF);
-        let low_nibble = _mm256_set1_epi32(15);
-        let pair = |index: __m256i| gather_pairs(&noise.pairs, index);
-        for (group_index, group) in buffer[..columns * size_y]
-            .chunks_mut(LANES * size_y)
-            .enumerate()
-        {
-            let start = group_index * LANES;
-            let count = group.len() / size_y;
-            // A row any lane needs is computed in every lane: the others' values do not matter.
-            if !points.rows(start * size_y, count, needed) {
-                continue;
-            }
-            // Lanes past the last column compute on zeros; their values are not stored.
-            let (mut x0, mut x1, mut floor_z) = ([0; LANES], [0; LANES], [0; LANES]);
-            let (mut rx, mut rz, mut alpha_x, mut alpha_z) =
-                ([0.0; LANES], [0.0; LANES], [0.0; LANES], [0.0; LANES]);
-            for l in 0..count {
-                let column = column_of(noise, volume, xz_scale, start + l);
-                x0[l] = column.x0;
-                x1[l] = column.x1;
-                floor_z[l] = column.z.floor;
-                rx[l] = column.x.relative;
-                rz[l] = column.z.relative;
-                alpha_x[l] = column.x.alpha;
-                alpha_z[l] = column.z.alpha;
-            }
-            let (x0, x1, floor_z) = (
-                convert::m256i(x0),
-                convert::m256i(x1),
-                convert::m256i(floor_z),
-            );
-            let (rx, rz) = (convert::m256(rx), convert::m256(rz));
-            let one = _mm256_set1_ps(1.0);
-            let (rx1, rz1) = (_mm256_sub_ps(rx, one), _mm256_sub_ps(rz, one));
-            let (alpha_x, alpha_z) = (convert::m256(alpha_x), convert::m256(alpha_z));
-            let (mut xz, mut gy) = ([_mm256_setzero_ps(); 8], [_mm256_setzero_ps(); 8]);
-            let mut last_floor_y = i32::MIN;
-            for from in (0..size_y).step_by(LANES) {
-                let to = (from + LANES).min(size_y);
-                if !needed[from..to].contains(&true) {
-                    continue;
-                }
-                let mut block = [_mm256_setzero_ps(); LANES];
-                for index_y in (from..to).filter(|&y| needed[y]) {
-                    let row = rows.get(index_y, || row_of(jcast::len(index_y)));
-                    if last_floor_y != row.floor {
-                        // `Cells::set` of every lane.
-                        let floor_y = _mm256_set1_epi32(row.floor);
-                        let xy0 = pair(_mm256_add_epi32(x0, floor_y));
-                        let xy1 = pair(_mm256_add_epi32(x1, floor_y));
-                        let first = |p: __m256i| _mm256_and_si256(p, low_byte);
-                        let second =
-                            |p: __m256i| _mm256_and_si256(_mm256_srli_epi32::<8>(p), low_byte);
-                        let corners = [
-                            (first(xy0), rx),
-                            (first(xy1), rx1),
-                            (second(xy0), rx),
-                            (second(xy1), rx1),
-                        ];
-                        for (i, (xy, cx)) in corners.into_iter().enumerate() {
-                            let xyz = pair(_mm256_add_epi32(xy, floor_z));
-                            let g = _mm256_and_si256(_mm256_srli_epi32::<16>(xyz), low_nibble);
-                            let g1 = _mm256_and_si256(_mm256_srli_epi32::<24>(xyz), low_nibble);
-                            // `dot_xz`: `g[0] * x + g[2] * z`.
-                            xz[i] = _mm256_add_ps(
-                                _mm256_mul_ps(grad_x.at(g), cx),
-                                _mm256_mul_ps(grad_z.at(g), rz),
-                            );
-                            gy[i] = grad_y.at(g);
-                            xz[i + 4] = _mm256_add_ps(
-                                _mm256_mul_ps(grad_x.at(g1), cx),
-                                _mm256_mul_ps(grad_z.at(g1), rz1),
-                            );
-                            gy[i + 4] = grad_y.at(g1);
-                        }
-                        last_floor_y = row.floor;
-                    }
-                    let ry = _mm256_set1_ps(row.relative);
-                    let ry1 = _mm256_set1_ps(row.relative - 1.0);
-                    let corner =
-                        |i: usize, ry: __m256| _mm256_add_ps(xz[i], _mm256_mul_ps(gy[i], ry));
-                    let alpha_y = _mm256_set1_ps(row.alpha);
-                    let lerp2 = |x00: __m256, x10: __m256, x01: __m256, x11: __m256| {
-                        lerp(alpha_y, lerp(alpha_x, x00, x10), lerp(alpha_x, x01, x11))
-                    };
-                    let value = lerp(
-                        alpha_z,
-                        lerp2(corner(0, ry), corner(1, ry), corner(2, ry1), corner(3, ry1)),
-                        lerp2(corner(4, ry), corner(5, ry), corner(6, ry1), corner(7, ry1)),
-                    );
-                    block[index_y - from] = _mm256_mul_ps(amplitude, value);
-                }
-                if to - from == LANES && count == LANES {
-                    add_block(group, size_y, from, block);
-                    continue;
-                }
-                for (y, values) in (from..to).zip(block) {
-                    let values = convert::from_m256(values);
-                    for (l, value) in values.into_iter().enumerate().take(count) {
-                        group[l * size_y + y] += value;
-                    }
-                }
-            }
-        }
-    }
-
-    /// `get` at eight points; `None` if a coordinate has to be wrapped (or is no number).
+    /// `get` at eight points; `None` if a coordinate is too far out (or is no number).
     #[inline]
     pub(super) fn get(
         _avx2: Avx2,
         noise: &GradientNoise,
         points: &PointLanes,
-    ) -> Option<[f32; LANES]> {
+    ) -> Option<[f32; POINT_LANES]> {
         // SAFETY: an `Avx2` exists only on CPUs that support AVX2.
         unsafe { get_kernel(noise, points) }
     }
 
-    /// `x + offset` in eight lanes, split into its floor and the rest (see [`super::Lattice`]);
-    /// `None` if an `x` has to be wrapped.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn split(x: &[f64; LANES], offset: f64) -> Option<(__m256i, __m256)> {
-        let half = |x: &[f64; 4]| -> Option<(__m128i, __m128)> {
-            let x = convert::m256d(*x);
-            let absolute = _mm256_andnot_pd(_mm256_set1_pd(-0.0), x);
-            let inside = _mm256_cmp_pd::<_CMP_LT_OQ>(absolute, _mm256_set1_pd(HALF_ROUND_OFF));
-            if _mm256_movemask_pd(inside) != 0b1111 {
-                return None;
-            }
-            let x = _mm256_add_pd(x, _mm256_set1_pd(offset));
-            let floor = _mm256_floor_pd(x);
-            Some((
-                _mm256_cvttpd_epi32(floor),
-                _mm256_cvtpd_ps(_mm256_sub_pd(x, floor)),
-            ))
-        };
-        let (low, high) = x.split_at(4);
-        let (low_floor, low) = half(low.first_chunk()?)?;
-        let (high_floor, high) = half(high.first_chunk()?)?;
-        Some((
-            _mm256_set_m128i(high_floor, low_floor),
-            _mm256_set_m128(high, low),
-        ))
-    }
-
-    /// `Mth.smoothstep(float)` per lane.
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    fn smoothstep(x: __m256) -> __m256 {
-        let cubed = _mm256_mul_ps(_mm256_mul_ps(x, x), x);
-        let inner = _mm256_sub_ps(_mm256_mul_ps(x, _mm256_set1_ps(6.0)), _mm256_set1_ps(15.0));
-        let factor = _mm256_add_ps(_mm256_mul_ps(x, inner), _mm256_set1_ps(10.0));
-        _mm256_mul_ps(cubed, factor)
-    }
-
     /// `PerlinNoise::sample_and_lerp` in eight lanes.
     #[target_feature(enable = "avx2")]
-    fn get_kernel(noise: &GradientNoise, points: &PointLanes) -> Option<[f32; LANES]> {
-        let (floor_x, rx) = split(&points.x, noise.offset_x)?;
-        let (floor_y, ry) = split(&points.y, noise.offset_y)?;
-        let (floor_z, rz) = split(&points.z, noise.offset_z)?;
-        let (grad_x, grad_y, grad_z) = (Component::of(0), Component::of(1), Component::of(2));
-        let low_byte = _mm256_set1_epi32(0xFF);
-        let low_nibble = _mm256_set1_epi32(15);
+    fn get_kernel(noise: &GradientNoise, points: &PointLanes) -> Option<[f32; POINT_LANES]> {
+        let halves = |x: &[f64; POINT_LANES]| bytemuck::cast(*x);
+        let (floor_x, rx) = split(halves(&points.x), noise.offset_x)?;
+        let (floor_y, ry) = split(halves(&points.y), noise.offset_y)?;
+        let (floor_z, rz) = split(halves(&points.z), noise.offset_z)?;
+        let gradients = Gradients::new();
         let pair = |a: __m256i, b: __m256i| gather_pairs(&noise.pairs, _mm256_add_epi32(a, b));
-        let first = |p: __m256i| _mm256_and_si256(p, low_byte);
-        let second = |p: __m256i| _mm256_and_si256(_mm256_srli_epi32::<8>(p), low_byte);
-        let first_grad = |p: __m256i| _mm256_and_si256(_mm256_srli_epi32::<16>(p), low_nibble);
-        let second_grad = |p: __m256i| _mm256_and_si256(_mm256_srli_epi32::<24>(p), low_nibble);
         let xs = pair(floor_x, _mm256_setzero_si256());
-        let one = _mm256_set1_ps(1.0);
-        let (rx1, ry1) = (_mm256_sub_ps(rx, one), _mm256_sub_ps(ry, one));
-        let rz1 = _mm256_sub_ps(rz, one);
+        let (one, half) = (_mm256_set1_ps(1.0), _mm256_set1_ps(0.5));
+        // Halved for the doubled gradients.
+        let low = |r: __m256| _mm256_mul_ps(r, half);
+        let high = |r: __m256| _mm256_mul_ps(_mm256_sub_ps(r, one), half);
         let dot = |g: __m256i, x: __m256, y: __m256, z: __m256| {
             let xy = _mm256_add_ps(
-                _mm256_mul_ps(grad_x.at(g), x),
-                _mm256_mul_ps(grad_y.at(g), y),
+                _mm256_mul_ps(gradients.x(g), x),
+                _mm256_mul_ps(gradients.y(g), y),
             );
-            _mm256_add_ps(xy, _mm256_mul_ps(grad_z.at(g), z))
+            _mm256_add_ps(xy, _mm256_mul_ps(gradients.z(g), z))
         };
         let (xy0, xy1) = (pair(first(xs), floor_y), pair(second(xs), floor_y));
         let alpha_x = smoothstep(rx);
@@ -698,18 +404,18 @@ mod avx2 {
             (
                 lerp(
                     alpha_x,
-                    dot(first_grad(c0), rx, y, rz),
-                    dot(first_grad(c1), rx1, y, rz),
+                    dot(Gradients::first(c0), low(rx), y, low(rz)),
+                    dot(Gradients::first(c1), high(rx), y, low(rz)),
                 ),
                 lerp(
                     alpha_x,
-                    dot(second_grad(c0), rx, y, rz1),
-                    dot(second_grad(c1), rx1, y, rz1),
+                    dot(Gradients::second(c0), low(rx), y, high(rz)),
+                    dot(Gradients::second(c1), high(rx), y, high(rz)),
                 ),
             )
         };
-        let (y0z0, y0z1) = edges((first(xy0), first(xy1)), ry);
-        let (y1z0, y1z1) = edges((second(xy0), second(xy1)), ry1);
+        let (y0z0, y0z1) = edges((first(xy0), first(xy1)), low(ry));
+        let (y1z0, y1z1) = edges((second(xy0), second(xy1)), high(ry));
         let alpha_y = smoothstep(ry);
         let value = lerp(
             smoothstep(rz),
@@ -717,41 +423,6 @@ mod avx2 {
             lerp(alpha_y, y0z1, y1z1),
         );
         Some(convert::from_m256(value))
-    }
-
-    /// Adds eight rows of values, one lane per column of `size_y` points, to the columns' points
-    /// from `from` on: an eight by eight transposition.
-    #[target_feature(enable = "avx2")]
-    fn add_block(group: &mut [f32], size_y: usize, from: usize, rows: [__m256; LANES]) {
-        let pairs: [__m256; LANES] = std::array::from_fn(|i| {
-            let (a, b) = (rows[i & !3 | (i & 1) << 1], rows[i & !3 | (i & 1) << 1 | 1]);
-            if i & 2 == 0 {
-                _mm256_unpacklo_ps(a, b)
-            } else {
-                _mm256_unpackhi_ps(a, b)
-            }
-        });
-        // Columns 0 to 3 of each half of the rows (and 4 to 7 in the upper half of the lanes).
-        let fours: [__m256; LANES] = std::array::from_fn(|i| {
-            let (a, b) = (pairs[i & !1], pairs[i & !1 | 1]);
-            if i & 1 == 0 {
-                _mm256_shuffle_ps::<0x44>(a, b)
-            } else {
-                _mm256_shuffle_ps::<0xEE>(a, b)
-            }
-        });
-        for l in 0..LANES {
-            let (a, b) = (fours[l & 3], fours[l & 3 | 4]);
-            let values = if l < 4 {
-                _mm256_permute2f128_ps::<0x20>(a, b)
-            } else {
-                _mm256_permute2f128_ps::<0x31>(a, b)
-            };
-            let at = l * size_y + from;
-            if let Some(points) = group[at..].first_chunk_mut::<LANES>() {
-                *points = convert::from_m256(_mm256_add_ps(convert::m256(*points), values));
-            }
-        }
     }
 }
 
@@ -860,6 +531,14 @@ impl Octave for PerlinNoise {
 
     fn get2(&self, x: f64, y: f64) -> f32 {
         self.get(wrap(x), 0.0, wrap(y))
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn lanes(&self) -> Option<LaneOctave<'_>> {
+        Some(LaneOctave {
+            noise: &self.base,
+            smear: None,
+        })
     }
 
     fn add_to_volume(
@@ -971,6 +650,15 @@ impl Octave for SmearedPerlinNoise {
         self.get(wrap(x), 0.0, wrap(y))
     }
 
+    #[cfg(target_arch = "x86_64")]
+    fn lanes(&self) -> Option<LaneOctave<'_>> {
+        // (So fine a grid would leave the range `floor` is exact in.)
+        (self.fudge_y_scale.abs() > 1.0e-6).then(|| LaneOctave {
+            noise: &self.perlin.base,
+            smear: Some((self.fudge_y_scale, f64::from(SHIFT_UP_EPSILON))),
+        })
+    }
+
     fn add_to_volume(
         &self,
         buffer: &mut [f32],
@@ -1045,88 +733,6 @@ mod tests {
                 let expected = points.each(|x, y, z| noise.get(x, y, z));
                 let lanes = noise.get_lanes(&points);
                 assert_eq!(lanes.map(f32::to_bits), expected.map(f32::to_bits));
-            }
-        }
-    }
-
-    /// The eight-lane AVX2 path gives the bits of the four-lane path, with and without masks.
-    #[test]
-    fn avx2_columns_match_four_lanes() {
-        let Some(avx2_cpu) = super::super::lanes::avx2() else {
-            return;
-        };
-        let mut random = LegacyRandom::new(12345);
-        let noise = PerlinNoise::new(&mut random);
-        let smeared = SmearedPerlinNoise::new(&mut random, 0.37);
-        let volumes = [
-            DensityVolume::with_step(5, 49, 5, -16, -64, 32, 4, 8, 4),
-            DensityVolume::new(16, 23, 16, 1003, -17, -2050),
-            DensityVolume::new(3, 70, 7, -33_554_430, 5, 16_777_300),
-        ];
-        for (v, volume) in volumes.iter().enumerate() {
-            let mask: Vec<bool> = (0..volume.len()).map(|i| (i * 7 + v) % 5 < 2).collect();
-            for (scale, y_scale) in [(1.0, 1.0), (0.25, 0.125), (684.412 * 0.01, 3.7)] {
-                let run = |avx2: bool, masked: bool, smeared_noise: bool| -> Vec<u32> {
-                    let mut buffer = vec![0.5f32; volume.len()];
-                    let row = |index_y: i32| {
-                        let y = wrap(f64::from(volume.block_y(index_y)) * y_scale)
-                            + noise.base.offset_y;
-                        let floor_y = floor(y);
-                        let ry = jcast::d2f(y - f64::from(floor_y));
-                        (floor_y, ry, smoothstep(ry))
-                    };
-                    let n = if smeared_noise {
-                        &smeared.perlin.base
-                    } else {
-                        &noise.base
-                    };
-                    match (avx2, masked) {
-                        (true, true) => {
-                            let mask = &mask[..];
-                            avx2::add_columns(
-                                avx2_cpu,
-                                n,
-                                &mut buffer,
-                                volume,
-                                scale,
-                                0.75,
-                                mask,
-                                row,
-                            );
-                        }
-                        (true, false) => {
-                            avx2::add_columns(
-                                avx2_cpu,
-                                n,
-                                &mut buffer,
-                                volume,
-                                scale,
-                                0.75,
-                                All,
-                                row,
-                            );
-                        }
-                        (false, true) => {
-                            add_columns_4(n, &mut buffer, volume, scale, 0.75, &mask[..], row);
-                        }
-                        (false, false) => {
-                            add_columns_4(n, &mut buffer, volume, scale, 0.75, All, row);
-                        }
-                    }
-                    // Points outside the mask may hold anything.
-                    let points = buffer.iter().zip(&mask);
-                    let points = points.filter(|&(_, &needed)| needed || !masked);
-                    points.map(|(value, _)| value.to_bits()).collect()
-                };
-                for masked in [false, true] {
-                    for smeared_noise in [false, true] {
-                        assert_eq!(
-                            run(true, masked, smeared_noise),
-                            run(false, masked, smeared_noise),
-                            "volume {v}, scale {scale}, masked {masked}"
-                        );
-                    }
-                }
             }
         }
     }

@@ -13,6 +13,7 @@
 )]
 
 use std::cell::Cell;
+use std::ops::RangeInclusive;
 
 use soulshale_base::ChunkPos;
 use wide::{i32x4, i32x8};
@@ -295,11 +296,12 @@ impl ChunkBiomeZoom {
             *jitter = self.fiddle_at(x, y, z);
             *biome = self.noise_at(x, y, z);
         }
-        let (nearest, tied) = nearest_corners(&jitter);
         let (from_x, to_x) = cell_blocks(qx);
         let (from_y, to_y) = cell_blocks(qy);
         let (from_z, to_z) = cell_blocks(qz);
         let offset = |block: i32| ((block - 2) & 3) as usize;
+        let rows_y = offset(from_y)..=offset(to_y);
+        let (nearest, tied) = nearest_corners(&jitter, rows_y, offset(from_z)..=offset(to_z));
         if tied {
             // The rounding of the sums decides between equally near corners.
             let [min_x, min_y, min_z] = [
@@ -482,13 +484,18 @@ fn index_in(palette: &mut Vec<BiomeId>, biome: BiomeId) -> u64 {
 
 /// Per block of a cell between quart centres (`[y * 4 + z][x]`), the corner (`i & 4`: +X,
 /// `i & 2`: +Y, `i & 1`: +Z) whose jittered place is nearest, for the corners' jitter
-/// numerators; whether two corners may be equally near somewhere.
+/// numerators; whether two corners may be equally near somewhere. Only for the offsets `rows_y`
+/// and `rows_z`, the latter in whole halves of the cell; the other rows stay 0.
 ///
 /// A distance along an axis is `offset / 4 - upper + (numerator / 1024 - 0.5) * 0.9`, so
 /// 10240 times it is a whole number and the squares are compared exactly. The `f64` sums of
 /// [`ChunkBiomeZoom::biome`] are off by far less than one unit: only a tie may differ.
 #[inline]
-fn nearest_corners(jitter: &[[i16; 3]; 8]) -> ([[i32; 4]; 16], bool) {
+fn nearest_corners(
+    jitter: &[[i16; 3]; 8],
+    rows_y: RangeInclusive<usize>,
+    rows_z: RangeInclusive<usize>,
+) -> ([[i32; 4]; 16], bool) {
     // Per axis, corner and offset.
     let mut squares = [[[0i32; 4]; 8]; 3];
     for (i, jitter) in jitter.iter().enumerate() {
@@ -503,14 +510,14 @@ fn nearest_corners(jitter: &[[i16; 3]; 8]) -> ([[i32; 4]; 16], bool) {
     let mut nearest = [[0i32; 4]; 16];
     let mut tie = i32x8::ZERO;
     let (rows, _) = nearest.as_chunks_mut::<2>();
-    for z in [0, 2] {
+    for z in rows_z.step_by(2) {
         // Eight blocks at once: four along X, for this Z and the next.
         let along_xz: [i32x8; 8] = std::array::from_fn(|i| {
             let [a, b, c, d] = along_x[i];
             let (z, next) = (along_z[i][z], along_z[i][z + 1]);
             i32x8::new([a, b, c, d, a, b, c, d]) + i32x8::new([z, z, z, z, next, next, next, next])
         });
-        for y in 0..4 {
+        for y in rows_y.clone() {
             let mut min = along_xz[0] + i32x8::splat(along_y[0][y]);
             let mut corner = i32x8::ZERO;
             for i in 1..8 {
@@ -908,7 +915,7 @@ mod tests {
                     _ => (next_random(state) % 1024) as i16,
                 })
             });
-            let (nearest, tied) = nearest_corners(&numerators);
+            let (nearest, tied) = nearest_corners(&numerators, 0..=3, 0..=3);
             if tied {
                 continue;
             }
@@ -980,7 +987,10 @@ mod tests {
             let i = i as i32;
             zoom.fiddle_at(1 + (i >> 2), 1 + ((i >> 1) & 1), 1 + (i & 1))
         });
-        assert!(nearest_corners(&jitter).1, "the middle offset is a tie");
+        assert!(
+            nearest_corners(&jitter, 0..=3, 0..=3).1,
+            "the middle offset is a tie"
+        );
         let biomes = zoom.section(0);
         for i in 0..4096 {
             let (x, y, z) = (i & 15, i >> 8, (i >> 4) & 15);

@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 use soulshale_base::random::{PositionalRandomFactory, RandomSource};
+use soulshale_base::{jcast, math};
 use soulshale_data::block::BlockState;
 
 use super::condition::{CondId, Condition};
@@ -10,6 +11,7 @@ use super::context::MaterialRuleContext;
 use super::rules::MaterialRules;
 use super::system::OreVeinFns;
 use crate::anchor::WorldGenerationContext;
+use crate::random::AnyPositional;
 
 /// Index of a rule in [`super::rules::MaterialRules::rules`].
 pub(crate) type RuleId = u32;
@@ -60,9 +62,104 @@ pub(super) struct FoldedRules {
     above_surface: Vec<bool>,
     /// Members of the sequences, each a contiguous run.
     members: Vec<u32>,
-    /// `None` when the root never places a block.
+    /// `None` when the root never places a block. Without the rules in [`Self::gradients`].
     root: Option<u32>,
+    gradients: GradientRules,
 }
+
+/// The vertical gradients at both ends of the root sequence (bedrock at the bottom of the world,
+/// deepslate for what no other rule wants). They choose block by block between two states, so
+/// they are kept out of the tree: the rules between them then answer for whole runs.
+#[derive(Clone, Debug, Default)]
+struct GradientRules {
+    /// The root sequence's first member: wins wherever its condition holds.
+    first: Option<GradientRule>,
+    /// Its last member, for the blocks no other rule placed.
+    last: Option<GradientRule>,
+    /// The block of the rule behind [`Self::last`], which always places it.
+    otherwise: Option<BlockState>,
+}
+
+/// `state` where a [`Condition::VerticalGradient`] holds.
+#[derive(Clone, Debug)]
+struct GradientRule {
+    state: BlockState,
+    /// Index into `MaterialSystem::gradient_randoms`.
+    random: u32,
+    /// The condition holds at every block below this one.
+    from: i32,
+    /// The chance that it holds per block from `from` up; above them it does not hold.
+    chances: Vec<f64>,
+}
+
+impl GradientRule {
+    /// The rule `node` if it is one, with a random part of at most 64 blocks (one word).
+    fn new(rules: &MaterialRules, generation: &WorldGenerationContext, node: Node) -> Option<Self> {
+        let Node::ConditionBlock { if_true, state } = node else {
+            return None;
+        };
+        let Condition::VerticalGradient {
+            random,
+            true_at_and_below,
+            false_at_and_above,
+        } = rules.conditions[if_true as usize]
+        else {
+            return None;
+        };
+        let below = true_at_and_below.resolve_y(generation);
+        let above = false_at_and_above.resolve_y(generation);
+        let from = below.checked_add(1)?;
+        let rows = from..above;
+        if i64::from(above) - i64::from(from) > 64 {
+            return None;
+        }
+        let (below, above) = (f64::from(below), f64::from(above));
+        let chance = |y: i32| math::map(f64::from(y), below, above, 1.0, 0.0);
+        Some(Self {
+            state,
+            random,
+            from,
+            chances: rows.map(chance).collect(),
+        })
+    }
+
+    /// In which of the rows from `from` up the condition holds at column `x`, `z`.
+    fn column(&self, randoms: &AnyPositional, x: i32, z: i32) -> u64 {
+        let rows = (self.from..).zip(&self.chances).enumerate();
+        rows.fold(0, |rows, (row, (y, &chance))| {
+            let value = randoms.at(x, y, z).next_float();
+            rows | u64::from(f64::from(value) < chance) << row
+        })
+    }
+
+    /// Whether the condition holds at `y`, and down to where it stays so, by the
+    /// [`Self::column`] that `rows` gives.
+    #[inline]
+    fn at(&self, y: i32, rows: impl FnOnce() -> u64) -> (bool, i32) {
+        if y < self.from {
+            return (true, i32::MIN);
+        }
+        let row = i64::from(y) - i64::from(self.from);
+        let height = jcast::len(self.chances.len());
+        if row >= i64::from(height) {
+            return (false, self.from + height);
+        }
+        let rows = rows();
+        let holds = rows >> row & 1 != 0;
+        // The rows below that differ.
+        let others = (if holds { !rows } else { rows }) & ((1 << row) - 1);
+        if others == 0 && holds {
+            return (true, i32::MIN);
+        }
+        (
+            holds,
+            self.from + (64 - others.leading_zeros()).cast_signed(),
+        )
+    }
+}
+
+/// The [`GradientRule::column`]s of the column with a number, `[first, last]`.
+pub(super) type GradientColumns = [Option<(u64, u64)>; 2];
 
 /// A node of [`FoldedRules`].
 #[derive(Clone, Copy, Debug)]
@@ -107,7 +204,50 @@ impl FoldedRules {
     ) -> Self {
         let mut folded = Self::default();
         folded.root = folded.fold(rules, biome_folds, bounds, rules.root);
+        if let Some(input) = bounds {
+            folded.split_gradients(rules, input.generation);
+        }
         folded
+    }
+
+    /// Moves the gradients at both ends of the root sequence into [`Self::gradients`].
+    fn split_gradients(&mut self, rules: &MaterialRules, generation: &WorldGenerationContext) {
+        let Some(root) = self.root else {
+            return;
+        };
+        let Node::Sequence { mut start, mut end } = self.nodes[root as usize] else {
+            return;
+        };
+        let member = |at: u32| self.nodes[self.members[at as usize] as usize];
+        let gradient = |at: u32| GradientRule::new(rules, generation, member(at));
+        let mut gradients = GradientRules {
+            first: gradient(start),
+            ..GradientRules::default()
+        };
+        if gradients.first.is_some() {
+            start += 1;
+        }
+        let always = match member(end - 1) {
+            Node::Block(state) => Some(state),
+            _ => None,
+        };
+        let before = end - u32::from(always.is_some());
+        if before > start {
+            gradients.last = gradient(before - 1);
+        }
+        if gradients.last.is_some() {
+            gradients.otherwise = always;
+            end = before - 1;
+        }
+        self.gradients = gradients;
+        self.root = match end - start {
+            0 => None,
+            1 => Some(self.members[start as usize]),
+            _ => {
+                self.nodes[root as usize] = Node::Sequence { start, end };
+                Some(root)
+            }
+        };
     }
 
     /// Folds rule `id`; `None` when it never places a block.
@@ -130,7 +270,11 @@ impl FoldedRules {
                 let mut members = Vec::with_capacity(sequence.len());
                 for &rule in sequence {
                     if let Some(node) = self.fold(rules, folds, bounds, rule) {
-                        members.push(node);
+                        match self.nodes[node as usize] {
+                            Node::Sequence { start, end } => members
+                                .extend_from_slice(&self.members[start as usize..end as usize]),
+                            _ => members.push(node),
+                        }
                         if self.always_places(node) {
                             break;
                         }
@@ -261,9 +405,77 @@ impl MaterialRuleContext<'_> {
     /// `RuleEvaluator.tryApply(x, y, z)` of the root rule at the current block: the block to
     /// place, if any. The run of solid blocks gets the same down to [`Self::same_down_to`].
     pub(super) fn try_apply(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        let state = self.apply_between_gradients(x, y, z);
+        let (state, bottom) = self.with_gradients(state, y);
+        self.limit(bottom);
+        state
+    }
+
+    /// `tryApply` of the root rule for the current run of solid blocks, from the current block
+    /// down: calls `place(bottom, top, state)` for the blocks that get one. Returns the lowest
+    /// block it covered, at least `bottom`.
+    #[inline]
+    pub(super) fn apply_run(
+        &mut self,
+        (x, y, z): (i32, i32, i32),
+        bottom: i32,
+        mut place: impl FnMut(i32, i32, BlockState),
+    ) -> i32 {
+        let between = self.apply_between_gradients(x, y, z);
+        let bottom = self.same_down_to().max(bottom);
+        let mut top = y;
+        while top >= bottom {
+            let (state, to) = self.with_gradients(between, top);
+            let to = to.max(bottom);
+            if let Some(state) = state {
+                place(to, top, state);
+            }
+            top = to - 1;
+        }
+        bottom
+    }
+
+    /// `tryApply` of the root rule without its [`GradientRules`].
+    fn apply_between_gradients(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let rules = self.rules;
-        let root = rules.root?;
-        self.apply(rules, root, x, y, z)
+        rules.root.and_then(|root| self.apply(rules, root, x, y, z))
+    }
+
+    /// What the root rule places at the current column's block `y`, where the rules between its
+    /// gradients place `between`, and down to where it does if they do.
+    fn with_gradients(&mut self, between: Option<BlockState>, y: i32) -> (Option<BlockState>, i32) {
+        let gradients = &self.rules.gradients;
+        let mut bottom = i32::MIN;
+        if let Some(rule) = &gradients.first {
+            let (holds, same) = rule.at(y, || self.gradient_column(0, rule));
+            if holds {
+                return (Some(rule.state), same);
+            }
+            bottom = same;
+        }
+        let Some(rule) = gradients.last.as_ref().filter(|_| between.is_none()) else {
+            return (between, bottom);
+        };
+        let (holds, same) = rule.at(y, || self.gradient_column(1, rule));
+        let state = if holds {
+            Some(rule.state)
+        } else {
+            gradients.otherwise
+        };
+        (state, bottom.max(same))
+    }
+
+    /// The [`GradientRule::column`] of `rule` at the current column, kept in `slot`.
+    fn gradient_column(&mut self, slot: usize, rule: &GradientRule) -> u64 {
+        if let Some((column, rows)) = self.gradient_columns[slot]
+            && column == self.last_update_xz
+        {
+            return rows;
+        }
+        let randoms = &self.system.gradient_randoms[rule.random as usize];
+        let rows = rule.column(randoms, self.block_x, self.block_z);
+        self.gradient_columns[slot] = Some((self.last_update_xz, rows));
+        rows
     }
 
     /// `tryApply` of folded node `node`.
