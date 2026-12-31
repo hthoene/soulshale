@@ -266,23 +266,19 @@ impl Level {
             if let Some(ticking) = ticking.as_mut() {
                 let mut pos = BlockPos::ZERO;
                 let picks = std::iter::from_fn(|| {
-                    if left == 0 {
-                        return None;
+                    while left > 0 {
+                        left -= 1;
+                        pos = random_pos(rand_value, min_x, min_y, min_z, 15);
+                        let at = local(pos);
+                        if section.may_tick_at(at.0, at.1, at.2) {
+                            return Some(at);
+                        }
                     }
-                    left -= 1;
-                    pos = random_pos(rand_value, min_x, min_y, min_z, 15);
-                    Some((
-                        (pos.x & 15) as u32,
-                        (pos.y & 15) as u32,
-                        (pos.z & 15) as u32,
-                    ))
+                    None
                 });
                 if section.any_ticks_randomly(ticking, picks) == Some(true) {
-                    let state = section.block(
-                        (pos.x & 15) as u32,
-                        (pos.y & 15) as u32,
-                        (pos.z & 15) as u32,
-                    );
+                    let (x, y, z) = local(pos);
+                    let state = section.block(x, y, z);
                     hit = Some((pos, BlockState(state)));
                 }
             }
@@ -290,11 +286,11 @@ impl Level {
             while hit.is_none() && left > 0 {
                 left -= 1;
                 let pos = random_pos(rand_value, min_x, min_y, min_z, 15);
-                let state = BlockState(section.block(
-                    (pos.x & 15) as u32,
-                    (pos.y & 15) as u32,
-                    (pos.z & 15) as u32,
-                ));
+                let (x, y, z) = local(pos);
+                if !section.may_tick_at(x, y, z) {
+                    continue;
+                }
+                let state = BlockState(section.block(x, y, z));
                 if state.random_ticks() || state.fluid_state().info().random_ticks {
                     hit = Some((pos, state));
                     break;
@@ -339,8 +335,10 @@ impl Level {
             let section = &sections[found];
             let mut pick = value;
             for _ in 0..=speed {
-                let pos = random_pos(&mut pick, 0, 0, 0, 15);
-                section.prefetch_block(pos.x as u32, pos.y as u32, pos.z as u32);
+                let (x, y, z) = local(random_pos(&mut pick, 0, 0, 0, 15));
+                if section.may_tick_at(x, y, z) {
+                    section.prefetch_block(x, y, z);
+                }
             }
             for _ in 0..speed {
                 random_pos(&mut value, 0, 0, 0, 0);
@@ -498,6 +496,16 @@ pub(super) fn random_pos(rand_value: &mut i32, x: i32, y: i32, z: i32, mask: i32
         x + (value & mask),
         y + (value >> 16 & mask),
         z + (value >> 8 & mask),
+    )
+}
+
+/// The coordinates of `pos` in its section.
+#[inline(always)]
+fn local(pos: BlockPos) -> (u32, u32, u32) {
+    (
+        (pos.x & 15) as u32,
+        (pos.y & 15) as u32,
+        (pos.z & 15) as u32,
     )
 }
 
