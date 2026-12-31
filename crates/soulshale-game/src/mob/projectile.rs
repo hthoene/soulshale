@@ -73,6 +73,7 @@ impl ArrowData {
             crossbow_sound: false,
             weapon: crate::state::cut::Tracked::new(None),
             last_deflected: None,
+            rest: crate::state::motion::Rest::default(),
         }
     }
 

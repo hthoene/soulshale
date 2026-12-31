@@ -29,4 +29,6 @@ pub struct ExperienceOrbData {
     /// `mainSupportingBlockPos` (not saved): friction, speed factor and `stepOn` look at its
     /// column.
     pub supporting: crate::state::motion::SupportingBlock,
+    /// While the orb lies still ([`crate::experience_orb::tick_resting`]).
+    pub rest: crate::state::motion::Rest,
 }

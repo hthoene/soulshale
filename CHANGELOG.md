@@ -207,6 +207,10 @@ version shows its section.
 - **Items lying on the ground cost much less.** An item that lies still is now only checked in full again
   when a block near it changes or something moves it. In our test with 2,000 lying items on a server with an
   EPYC 9655P, a tick took almost half the time. Items behave exactly as before.
+- **Experience orbs on the ground and arrows stuck in blocks cost less, too.** They are only checked in full
+  again when a block near them changes, something moves them or a player comes near an orb. In our tests on a
+  mini PC (Ryzen 5 5560U), a tick with 1,000 lying orbs took about half the time, and one with 1,000 arrows,
+  spectral arrows and tridents about 23 % less. They behave exactly as before.
 - **TNT and other explosions cost less.** Where no block is between an explosion and a player, mob or item,
   the server no longer checks every line of sight one by one. In our test with TNT chains on the small PC with
   a Ryzen 5 5560U, a tick took about 11 % less time and the slowest ticks about 28 % less. Damage, knockback

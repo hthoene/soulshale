@@ -641,6 +641,7 @@ pub fn load_orb(
             fluid_tracked: false,
             stuck: Vec3::ZERO,
             supporting: crate::mob::supporting::SupportingBlock::default(),
+            rest: crate::state::motion::Rest::default(),
         },
     ))
 }
@@ -764,6 +765,7 @@ pub fn load_arrow(
                 _ => None,
             }),
             last_deflected: None,
+            rest: crate::state::motion::Rest::default(),
         },
     ))
 }

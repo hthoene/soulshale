@@ -58,6 +58,14 @@ pub enum Collider {
     Grid(GridAt),
 }
 
+/// Where an entity came to rest and the blocks its ticks were worked out for
+/// ([`soulshale_world::chunks::Chunks::change_mark`]; 0: it does not rest). Not saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rest {
+    pub at: Vec3,
+    pub mark: u64,
+}
+
 /// `mainSupportingBlockPos` with `onGroundNoBlocks`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SupportingBlock {

@@ -202,7 +202,7 @@ pub use physics::{
 pub use projectile::plugin_hit::{plugin_can_hit, plugin_hit, splash_now};
 pub use projectile::{
     StuckArrows, aabb_clip, is_arrow_kind, run_projectile_spawned, skeleton_shoot, tick_arrow,
-    try_pickup,
+    tick_resting_arrow, try_pickup,
 };
 #[cfg(feature = "embedding")]
 pub use spawn::retire;
