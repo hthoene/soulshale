@@ -60,8 +60,27 @@ const METHOD_CHANGES: &[MethodChange] = &[
         note: "Before, every server was measured 30 seconds after the players joined, while it was \
                still loading the world. A server that loaded faster had more of the world to run \
                and looked slower. Now the measurement starts when all the chunks around the players \
-               are loaded, so every server runs the same world. Numbers from before and after this \
-               date cannot be compared",
+               are loaded, so every server runs the same world. Players who wait or have arrived \
+               also send their position once a second, like the real game, and not 20 times. \
+               Numbers from before and after this date cannot be compared",
+    },
+    MethodChange {
+        since: "20261231T230000Z",
+        scenarios: &["flight", "paths"],
+        servers: &["soulshale", "soulshale-paper", "paper", "vanilla"],
+        note: "Before, a player who waited for chunks still sent its position 20 times a second. The \
+               real game does that only once a second while the player does not move. Now the \
+               simulated players do the same, which takes work off a server that is behind with its \
+               chunks. Numbers from before and after this date cannot be compared directly",
+    },
+    MethodChange {
+        since: "20261231T230000Z",
+        scenarios: &["save"],
+        servers: &["paper", "vanilla"],
+        note: "Before, a player who waited for chunks during the flight still sent its position 20 \
+               times a second. The real game does that only once a second while the player does not \
+               move. Now the simulated players do the same. Numbers of Vanilla and PaperMC from \
+               before and after this date cannot be compared directly",
     },
     MethodChange {
         since: "20261231T180000Z",

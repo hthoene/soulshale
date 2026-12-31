@@ -1120,6 +1120,11 @@ fn aggregate(
                 let checked = delta("near_checked");
                 (checked > 0).then(|| delta("near_missing") as f64 * 100.0 / checked as f64)
             }),
+            // Chunks of their views the bots did not have during the window.
+            "view_missing_percent": round({
+                let checked = delta("view_checked");
+                (checked > 0).then(|| delta("view_missing") as f64 * 100.0 / checked as f64)
+            }),
             // Wasted sends the client sees: chunks sent twice, chunks forgotten within a second
             // of their arrival, and far chunks that came before a missing near one; shares of
             // the chunks received.

@@ -882,6 +882,7 @@ fn compact_step(step: &Value, bot_cpus: Option<f64>) -> Value {
     if !step["whole_view"].is_null() {
         compact["whole_view"] = step["whole_view"].clone();
         compact["whole_view_s"] = step["whole_view_s"].clone();
+        compact["view_missing_percent"] = pick(&["bots", "view_missing_percent"]);
         compact["chunks_in_view"] = pick(&["bots", "chunks_in_view"]);
         compact["loaded_chunks"] = pick(&["server", "loaded", "chunks"]);
         compact["entities"] = pick(&["server", "loaded", "entities"]);

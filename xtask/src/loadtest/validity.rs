@@ -21,12 +21,13 @@ pub(crate) fn step_invalid(step: &Value, bot_cpus: Option<f64>) -> Option<String
         return Some(format!("only {players} of {target} bots online"));
     }
     if step["whole_view"] == false {
-        let chunks = |v: &Value| v.as_f64().map(|n| format!(", {n} chunks were there"));
+        let missing = step["view_missing_percent"]
+            .as_f64()
+            .or_else(|| step["bots"]["view_missing_percent"].as_f64())
+            .map(|v| format!(", {v} % of the chunks in view were missing"));
         return Some(format!(
             "the bots did not get all their chunks in time{}",
-            chunks(&step["chunks_in_view"])
-                .or_else(|| chunks(&step["bots"]["chunks_in_view"]))
-                .unwrap_or_default()
+            missing.unwrap_or_default()
         ));
     }
     if let Some(why) = step["bots_saturated"].as_str() {

@@ -11,7 +11,7 @@ use soulshale_protocol::packets::play::clientbound::{PlayerPosition, relative};
 use soulshale_protocol::packets::play::serverbound::{
     AcceptTeleportation, Attack, ChunkBatchReceived, ClientCommand, ClientCommandAction,
     ClientTickEnd, DigAction, Hand, Interact, MoveFlags, MovePlayerPos, MovePlayerPosRot,
-    PickItemFromEntity, PlayerActionPacket, PlayerLoaded, UseItemOn,
+    MovePlayerRot, PickItemFromEntity, PlayerActionPacket, PlayerLoaded, UseItemOn,
 };
 use soulshale_protocol::types::{BlockPos, LpVec3, Vec3};
 use tokio::sync::{OwnedSemaphorePermit, broadcast, watch};
@@ -45,6 +45,8 @@ pub(super) struct PlayState {
     pub(super) yaw: f64,
     /// The look (yaw, pitch) the server knows: of the last move or teleport.
     pub(super) look: Option<(f32, f32)>,
+    /// The last position sent and the ticks since then.
+    pub(super) sent: Option<((f64, f64, f64), u64)>,
     pub(super) movement: Movement,
     pub(super) next_turn: Option<tokio::time::Instant>,
     /// Spread: the point this bot flies to (picked when the mode starts).
@@ -384,6 +386,30 @@ pub(super) fn after_read(
 /// Ticks between two position updates of an idle client.
 const POSITION_REMINDER_TICKS: u64 = 20;
 
+/// Whether the game client sends its position this tick (`LocalPlayer.sendPosition`): it moved
+/// more than 0.0002 blocks since the last one, or the position reminder is due. A bot that waits
+/// for chunks or has arrived otherwise costs the server 20 times the moves of a real player.
+fn sends_position(sent: &mut Option<((f64, f64, f64), u64)>, now: (f64, f64, f64)) -> bool {
+    if let Some((last, ticks)) = sent {
+        *ticks += 1;
+        let (dx, dy, dz) = (now.0 - last.0, now.1 - last.1, now.2 - last.2);
+        if dx * dx + dy * dy + dz * dz <= 2.0e-4 * 2.0e-4 && *ticks < POSITION_REMINDER_TICKS {
+            return false;
+        }
+    }
+    *sent = Some((now, 0));
+    true
+}
+
+#[test]
+fn a_waiting_bot_sends_its_position_like_an_idle_client() {
+    let mut sent = None;
+    let at = (0.5, 80.0, 0.5);
+    let count = (0..40).filter(|_| sends_position(&mut sent, at)).count();
+    assert_eq!(count, 2);
+    assert!(sends_position(&mut sent, (0.6, 80.0, 0.5)));
+}
+
 /// The death screen's respawn button.
 fn respawn(conn: &mut Conn) -> BotResult<()> {
     conn.queue(&ClientCommand {
@@ -533,7 +559,16 @@ pub(super) async fn tick_moves(
     };
     // Like the game client, which sends its look only when it changed (`LocalPlayer.sendPosition`):
     // anti-cheat plugins flag the same look sent twice.
-    if st.look.replace((y_rot, x_rot)) == Some((y_rot, x_rot)) {
+    let turned = st.look.replace((y_rot, x_rot)) != Some((y_rot, x_rot));
+    if !sends_position(&mut st.sent, (*x, *y, *z)) {
+        if turned {
+            conn.queue(&MovePlayerRot {
+                y_rot,
+                x_rot,
+                flags,
+            })?;
+        }
+    } else if !turned {
         conn.queue(&MovePlayerPos {
             x: *x,
             y: *y,
