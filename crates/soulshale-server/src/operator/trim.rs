@@ -70,6 +70,8 @@ pub(crate) struct Trims {
     jobs: jobs::Jobs,
     /// The default world's folder (player files).
     level_dir: OnceLock<PathBuf>,
+    /// The unreadable player files the log named for [`TrimPorts::begin_places`].
+    told: trim::Told,
     /// The server stops: calls waiting for a world's owner give up.
     stopping: AtomicBool,
     /// Backups are set up (`backup.interval`), as of the start or the last backup asked for.
@@ -520,6 +522,8 @@ impl TrimPorts for Frame {
             protect_radius,
             spawn_radius,
             usize::MAX,
+            // Its answer has no number of unread files: the log names them every time.
+            &trim::Told::default(),
         )
         .map(|places| places.areas)
     }

@@ -124,7 +124,8 @@ pub struct TrimPlaces {
     /// Every area with a chunk in the rectangle asked for.
     pub areas: Vec<TrimArea>,
     /// Player files that cannot be read, whatever the rectangle. The homes of these players are not
-    /// in `areas`: tell the number to who decides before chunks are removed. The log names the files.
+    /// in `areas`: tell the number to who decides before chunks are removed. The log names each
+    /// file once, and again after it changed or the server restarted.
     pub unread_players: u32,
 }
 
@@ -133,8 +134,9 @@ pub struct TrimPlaces {
 /// (`spawn_radius`) and around the players there now. `done` gets every area with a chunk in `chunks`,
 /// also when its centre is outside, on the global owner, once. Or it gets why there are none: then
 /// nothing is known to be free, so remove nothing. The list is never cut short: when more than 65,536
-/// areas belong to it, the answer is `Limit`, and smaller rectangles still work. `done` does not run
-/// when this plugin or the server stops before.
+/// areas belong to it, the answer is `Limit`, and smaller rectangles still work: one of up to 32x32
+/// chunks never gets it, whatever the radii. `done` does not run when this plugin or the server stops
+/// before.
 ///
 /// # Errors
 /// As `trim.begin_places`; `InvalidArgument` when `min` is above `max`, `Limit` when 4 jobs of the

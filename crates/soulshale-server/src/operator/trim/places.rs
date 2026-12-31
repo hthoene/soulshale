@@ -59,7 +59,8 @@ impl Areas {
 
 impl Frame {
     /// The areas around places of players, the spawns and the players in `world` that touch `rect`;
-    /// `LIMIT` when they are more than `limit`.
+    /// `LIMIT` when they are more than `limit`. The log names the player files that cannot be read and
+    /// are not in `told`.
     pub(super) fn places_in(
         &self,
         world: WorldId,
@@ -67,6 +68,7 @@ impl Frame {
         protect_radius: i32,
         spawn_radius: i32,
         limit: usize,
+        told: &trim::Told,
     ) -> Result<TrimPlaces> {
         let (target, _) = self.trim_target(world)?;
         let distances = self.global.world.dimensions.distances(world);
@@ -76,7 +78,7 @@ impl Frame {
         };
         let mut areas = Areas::new(rect, limit);
         let of_players = match self.operator.trim.level_dir.get() {
-            Some(level_dir) => trim::player_places(level_dir, &target.name, |place| {
+            Some(level_dir) => trim::player_places(level_dir, &target.name, told, |place| {
                 areas.add(area(place, protect_radius, trim_keep::PROTECTED))
             })
             .map_err(|e| {
@@ -136,6 +138,29 @@ mod tests {
             }
         }
         Some(areas.list.iter().map(|a| (a.x, a.z)).collect())
+    }
+
+    /// `docs/plugins-worlds.md` names 32x32 chunks as a size that never gets `LIMIT`: equal areas
+    /// count once, and all of one kind have the same radius of at most 64 chunks.
+    #[test]
+    fn a_rectangle_of_32_chunks_never_has_too_many_places() {
+        let rect = PlacesRect {
+            min: ChunkPos::new(0, 0),
+            max: ChunkPos::new(31, 31),
+        };
+        let mut areas = Areas::new(rect, MAX_AREAS);
+        for x in -100..132 {
+            for z in -100..132 {
+                for keep in [trim_keep::PROTECTED, trim_keep::PLAYER, trim_keep::SPAWN] {
+                    // A world has at most four spawns.
+                    if keep != trim_keep::SPAWN || (x, z) == (0, 0) {
+                        let place = area([x * 16, 64, z * 16], i32::MAX, keep);
+                        assert!(areas.add(place).is_continue());
+                    }
+                }
+            }
+        }
+        assert_eq!(areas.list.len(), 2 * 160 * 160 + 1);
     }
 
     #[test]
