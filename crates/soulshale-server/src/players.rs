@@ -7,7 +7,9 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use soulshale_base::hash::FxHashMap;
 use soulshale_game::entities::PERSISTENT_DATA;
+use std::collections::hash_map::Entry;
 use std::sync::{Arc, Mutex};
 
 use soulshale_base::slot_map::SlotKey;
@@ -128,7 +130,7 @@ pub(crate) struct FanOut {
     /// The synched data sent of each entity: `set_entity_data` carries only what changed.
     data: DataSync,
     /// The attribute changes due this tick by entity, for [`EntityUpdate::Attributes`].
-    pub(crate) attributes: Vec<(EntityId, Arc<SharedPacket>)>,
+    pub(crate) attributes: FxHashMap<EntityId, Arc<SharedPacket>>,
 }
 
 impl FanOut {
@@ -298,10 +300,7 @@ impl FanOut {
                     .changes(entities, message.entity, message.network_id.0)
                     .map(|p| vec![p])
             } else if matches!(message.update, EntityUpdate::Attributes) {
-                self.attributes
-                    .iter()
-                    .find(|(e, _)| *e == message.entity)
-                    .map(|(_, p)| vec![Arc::clone(p)])
+                (self.attributes.get(&message.entity)).map(|p| vec![Arc::clone(p)])
             } else {
                 encode_update_with(message, entities, rider.is_none())
             };
@@ -765,23 +764,6 @@ impl WorldPlayers {
         self.mark_dirty_attributes(entities);
     }
 
-    /// The movement speed instances the mobs' first `aiStep` created, for this tick's
-    /// tracking.
-    pub(crate) fn mob_speed_instances(&mut self, entities: &Entities, mobs: &[EntityId]) {
-        for &id in mobs {
-            let (Some(entity), Some(mob)) = (entities.store.get(id), entities.mob(id)) else {
-                continue;
-            };
-            if let Some(update) = soulshale_game::effect::mob_attributes_update(
-                entity.network_id().0,
-                mob,
-                &[soulshale_game::effect::attribute::Attribute::MOVEMENT_SPEED],
-            ) {
-                self.dirty_attributes.push((id, update));
-            }
-        }
-    }
-
     /// The attribute changes of a player leaving for another world (the same
     /// `ServerPlayer` sends them from there).
     pub(crate) fn take_dirty_attributes(
@@ -835,47 +817,50 @@ impl WorldPlayers {
         &mut self,
         entities: &mut Entities,
         due: &[EntityId],
-    ) -> Vec<(EntityId, Arc<SharedPacket>)> {
+    ) -> FxHashMap<EntityId, Arc<SharedPacket>> {
+        let mut sent: FxHashMap<EntityId, Arc<SharedPacket>> =
+            soulshale_game::effect::take_mob_attributes(entities, due)
+                .into_iter()
+                .map(|(id, update)| (id, SharedPacket::of(&update)))
+                .collect();
         if self.dirty_attributes.is_empty() {
-            return Vec::new();
+            return sent;
         }
-        let mut sent: Vec<(EntityId, Vec<u8>)> = Vec::new();
-        self.dirty_attributes.retain_mut(|(id, packet)| {
-            if entities.store.get(*id).is_none() {
-                return false;
-            }
-            if !due.contains(id) {
-                return true;
-            }
-            let body = std::mem::take(&mut packet.body);
-            // All of an entity's dirty attributes go out in one packet (`getAttributesToSync`).
-            match sent.iter_mut().find(|(e, _)| e == id) {
-                Some((_, merged)) => {
-                    if let Some(both) =
-                        soulshale_game::effect::attribute::merge_updates(merged, &body)
-                    {
-                        *merged = both;
-                    }
-                }
-                None => sent.push((*id, body)),
-            }
-            false
-        });
-        for (id, _) in &sent {
+        // Flagged players are those that keep waiting.
+        for id in due {
             if let Some(mut entity) = entities.store.get_mut(*id) {
                 entity.set_flags(EntityFlags::ATTRIBUTES_DIRTY, false);
             }
         }
-        sent.into_iter()
-            .map(|(id, body)| {
-                (
-                    id,
-                    SharedPacket::of(
-                        &soulshale_protocol::packets::play::clientbound::UpdateAttributes { body },
-                    ),
-                )
-            })
-            .collect()
+        let mut bodies: FxHashMap<EntityId, Vec<u8>> = FxHashMap::default();
+        self.dirty_attributes.retain_mut(|(id, packet)| {
+            let Some(entity) = entities.store.get(*id) else {
+                return false;
+            };
+            if entity.flags().contains(EntityFlags::ATTRIBUTES_DIRTY) {
+                return true;
+            }
+            let body = std::mem::take(&mut packet.body);
+            // All of an entity's dirty attributes go out in one packet (`getAttributesToSync`).
+            match bodies.entry(*id) {
+                Entry::Occupied(mut merged) => {
+                    if let Some(both) =
+                        soulshale_game::effect::attribute::merge_updates(merged.get(), &body)
+                    {
+                        merged.insert(both);
+                    }
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(body);
+                }
+            }
+            false
+        });
+        sent.extend(bodies.into_iter().map(|(id, body)| {
+            let update = soulshale_protocol::packets::play::clientbound::UpdateAttributes { body };
+            (id, SharedPacket::of(&update))
+        }));
+        sent
     }
 
     pub(crate) fn send_entity_updates(

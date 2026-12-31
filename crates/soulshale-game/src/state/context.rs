@@ -156,8 +156,6 @@ pub struct MobContext {
     /// on their way (`applyEffectsFromBlocks`).
     pub movements: Vec<crate::state::motion::Movement>,
     pub actions: Vec<WorldAction>,
-    /// Mobs whose first `aiStep` created their movement speed instance: the tracking sends it.
-    pub speed_instances: Vec<EntityId>,
     pub env: Environment,
     pub settings: MobSettings,
     /// Path nodes left this tick (`u64::MAX` = unlimited).
@@ -214,7 +212,6 @@ impl MobContext {
             colliders,
             movements,
             actions,
-            speed_instances,
             env,
             settings,
             path_budget,
@@ -240,7 +237,6 @@ impl MobContext {
         emptied(colliders);
         emptied(movements);
         emptied(actions);
-        emptied(speed_instances);
         *env = Environment::default();
         *settings = MobSettings::default();
         *path_budget = 0;

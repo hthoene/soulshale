@@ -1,0 +1,135 @@
+{
+  "description": "Changed attributes of mobs reach the client with the tracker's next update of the mob (sendDirtyEntityData), not at once: base values and modifiers changed at every phase of the update interval, several changes before one update, and effects whose particles make the tracker send early.",
+  "tier": "fast",
+  "dimensions": true,
+  "client_view": true,
+  "client_combat": true,
+  "time": 6000,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -50,
+      15
+    ]
+  ],
+  "ticks": 42,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        0
+      ],
+      "to": [
+        15,
+        -61,
+        15
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "entities": [
+    {
+      "name": "alex",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        8.5,
+        -60.0,
+        2.5
+      ],
+      "rot": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 3.5 -60 9.5 {NoAI:1b,Tags:[\"a\"]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 6.5 -60 9.5 {NoAI:1b,Tags:[\"b\"]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 9.5 -60 9.5 {NoAI:1b,Tags:[\"c\"]}"
+    },
+    {
+      "tick": 14,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.3"
+    },
+    {
+      "tick": 15,
+      "op": "command",
+      "command": "attribute @e[tag=b,limit=1] minecraft:movement_speed base set 0.31"
+    },
+    {
+      "tick": 16,
+      "op": "command",
+      "command": "attribute @e[tag=c,limit=1] minecraft:movement_speed base set 0.32"
+    },
+    {
+      "tick": 20,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.4"
+    },
+    {
+      "tick": 21,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.41"
+    },
+    {
+      "tick": 22,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.42"
+    },
+    {
+      "tick": 23,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.43"
+    },
+    {
+      "tick": 26,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:scale modifier add minecraft:t 0.5 add_value"
+    },
+    {
+      "tick": 27,
+      "op": "command",
+      "command": "attribute @e[tag=b,limit=1] minecraft:scale modifier add minecraft:t 0.5 add_value"
+    },
+    {
+      "tick": 28,
+      "op": "command",
+      "command": "attribute @e[tag=c,limit=1] minecraft:scale modifier add minecraft:t 0.5 add_value"
+    },
+    {
+      "tick": 31,
+      "op": "command",
+      "command": "effect give @e[tag=b] minecraft:speed 1 1"
+    },
+    {
+      "tick": 32,
+      "op": "command",
+      "command": "effect give @e[tag=c] minecraft:speed 1 1"
+    }
+  ],
+  "client_attributes": true,
+  "client_packets": true
+}
