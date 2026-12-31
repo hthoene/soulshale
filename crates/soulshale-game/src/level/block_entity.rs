@@ -868,10 +868,12 @@ impl Level {
             store.ticker_deaths = 0;
         }
         let mut memo = pass::ChunkMemo::default();
+        let mut ahead = pass::Ahead::default();
         let mut index = 0;
         let mut kept = 0;
         while index < self.block_entities.tickers.len() {
             let (pos, id) = self.block_entities.tickers[index];
+            ahead.prefetch(self, index);
             index += 1;
             let keep = match memo.of(self, pos.chunk()) {
                 pass::Chunk::Gone => false,
