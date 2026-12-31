@@ -2,7 +2,7 @@
 //! threads ask again at once (threads of a plugin that read blocks without a pause).
 //!
 //! - Every serve ends after [`TURN`]; requests left wait for the next one. A lease between calls
-//!   is over after as long. A call is never cut short, and an offer nobody took yet is never
+//!   is over after as long, a little later when its caller read items (module `lease`). A call is never cut short, and an offer nobody took yet is never
 //!   withdrawn on time alone (`lend`, liveness).
 //! - Inside a tick ([`Point::Tick`]) the callers a world served rest afterwards, a multiple of
 //!   the time it was lent ([`Window`]), so the tick keeps most of its time. A caller not served

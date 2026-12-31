@@ -15,7 +15,7 @@
 //!   ([`end_leases`], at the end of its callback). Then the owner serves the next caller.
 //!   An event handler on a thread without a world keeps it longer ([`as_steady`]): what it read
 //!   is still true when it writes. So does any other such thread after a read of items
-//!   ([`as_look`]), for a turn at most.
+//!   ([`as_look`]). Its turn ends at a point where no write of what it read can follow.
 //! - **Turns.** An owner lends for a bounded time, then goes on itself, however many threads ask
 //!   again at once. Between ticks the requests left wake it anew ([`Slot::serve`]), after what
 //!   else it was sent; inside a tick a caller that was served rests for a multiple of the time it
@@ -83,7 +83,7 @@ pub use bell::{
 pub use lend::{
     Back, Owned, Slot, as_event, as_generator, as_job, as_look, as_part, as_server, as_steady,
     away, back, end_leases, generating, in_event_world, job, nested, open_inside, opens_worlds,
-    withdraw,
+    withdraw, wrote,
 };
 
 use sync::Duration;

@@ -8,6 +8,7 @@ use crate::{
     Lend, Refused, Slot, Wait, as_generator, as_look, as_part, as_steady, end_leases, owner_wait,
     waker,
 };
+use soulshale_platform::time::{Duration, now};
 
 #[path = "help_tests.rs"]
 mod help_tests;
@@ -147,6 +148,95 @@ fn a_look_keeps_the_world_for_the_write_after_it() {
         end_leases();
         (read, now)
     });
+}
+
+/// A caller that reads items and writes them back again and again loses the world at the end of its
+/// turns only before it reads anew, never between two reads and their writes.
+#[test]
+#[cfg_attr(miri, ignore = "depends on times")]
+fn a_turn_ends_before_items_are_read_not_before_they_are_written() {
+    /// Swaps two items until the world was lent anew often enough; how many swaps found it changed.
+    fn swaps(slot: &Slot<Log>, pause: Duration) -> (usize, usize) {
+        let (mut turns, mut changed, mut last) = (0, 0, 0);
+        while turns < 30 {
+            let asked = now();
+            let look = || as_look(|| slot.call(false, |w, _| w.len())).expect("lent");
+            let think = || {
+                let start = now();
+                while start.elapsed() < pause {}
+            };
+            let first = look();
+            turns += usize::from(first != last);
+            think();
+            let second = look();
+            think();
+            let mut found = [first, second, 0, 0];
+            for write in &mut found[2..] {
+                *write = slot.call(true, |w, _| w.len()).expect("lent");
+                crate::wrote();
+            }
+            last = found[3];
+            // Not when the system put a thread aside meanwhile.
+            if asked.elapsed() < crate::lend::STEADY_LEASE {
+                changed += usize::from(found != [first; 4]);
+            }
+        }
+        (turns, changed)
+    }
+    for steady in [false, true] {
+        let slot = Arc::new(Slot::<Log>::new("a"));
+        let caller = {
+            let slot = Arc::clone(&slot);
+            let pause = Duration::from_micros(30);
+            spawn(move || {
+                if steady {
+                    as_steady(|| swaps(&slot, pause))
+                } else {
+                    swaps(&slot, pause)
+                }
+            })
+        };
+        let mut world = Vec::new();
+        while !caller.is_finished() {
+            slot.serve(&mut world, true);
+            world.push("a step");
+        }
+        let (turns, changed) = caller.join().expect("caller");
+        assert_eq!(changed, 0, "of {turns} turns, steady: {steady}");
+    }
+}
+
+/// A caller that read an item and then never comes to a point where its turn can end loses the
+/// world all the same.
+#[test]
+#[cfg_attr(miri, ignore = "depends on times")]
+fn a_caller_that_never_reads_items_again_gives_the_world_back() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let caller = {
+        let (slot, stop) = (Arc::clone(&slot), Arc::clone(&stop));
+        spawn(move || {
+            as_look(|| slot.call(false, |_, _| ())).expect("lent");
+            while !stop.load(Ordering::Acquire) {
+                slot.call(false, |_, _| ()).expect("lent");
+            }
+        })
+    };
+    let mut world = Vec::new();
+    while !slot.pending() {
+        std::thread::yield_now();
+    }
+    let start = now();
+    slot.serve(&mut world, true);
+    let lent = start.elapsed();
+    stop.store(true, Ordering::Release);
+    while !caller.is_finished() {
+        slot.serve(&mut world, true);
+        std::thread::yield_now();
+    }
+    caller.join().expect("caller");
+    assert!(lent >= Duration::from_millis(3), "{lent:?}");
+    assert!(lent < Duration::from_secs(1), "{lent:?}");
 }
 
 /// What a call finds: how much was done to the world, and whether it is whole.

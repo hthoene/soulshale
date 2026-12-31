@@ -414,7 +414,8 @@ load.on::<event::PlayerChat>().beside_ticks().handle(|_, _, e| {
 - **Order:** the messages of one player stay in order, and its signed messages of commands
   (`/msg`, `/say`) wait behind them. Different players do not wait for each other.
 - **Items and other values:** the server keeps the world for you while your calls follow each other
-  within 0.2 ms, 10 ms in all. After a longer pause it goes on. **So do not read an item, wait for
+  within 0.2 ms. After a longer pause it goes on. After 10 ms in all it goes on as well, but not between
+  an item you read and your write of it: it waits up to 20 ms more for your next read of an item. **So do not read an item, wait for
   something and set it then**: a player who drops the item in between keeps it twice, or loses what was
   picked up. One call that does it all, such as `give`, is always safe. For anything else run a task on the player
   (`scheduler::run_on(Owner::of_entity(player), 0, ..)`).
