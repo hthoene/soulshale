@@ -20,9 +20,7 @@ use soulshale_game::advancements::Grant;
 use soulshale_game::player::PacketSink;
 use soulshale_game::presence::may_see;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::api::{
-    Caller, Error, LaterCall, PlayersGlobal, PlayersRead, PlayersWrite, Result,
-};
+use soulshale_plugin_host::api::{Caller, Error, PlayersGlobal, PlayersRead, PlayersWrite, Result};
 use soulshale_protocol::packets::play::clientbound::{
     DeleteChat, DisguisedChat, LevelParticles, SetActionBarText, SetSubtitleText, SetTitleText,
     SetTitlesAnimation, SoundDirect, SoundEntityDirect, StopSound, SystemChat, TabList, Transfer,
@@ -34,6 +32,8 @@ use soulshale_world::entity::EntityFlags;
 use super::{LevelView, PluginWorld, ReadWorld, Services, component};
 use crate::PluginFrame;
 use crate::player_list::{PlayerEntry, Uuid};
+
+mod teleport;
 
 impl Services {
     /// The global state, or `WRONG_PHASE` while the server starts or stops.
@@ -632,61 +632,7 @@ impl PlayersGlobal for Services {
     }
 
     fn move_to(&self, caller: &Caller<'_>, player: AbiUuid, to: &Location) -> Result<()> {
-        let pos = Vec3::new(to.pos.x, to.pos.y, to.pos.z);
-        let finite = [pos.x, pos.y, pos.z].iter().all(|v| v.is_finite());
-        if !finite || !to.yaw.is_finite() || !to.pitch.is_finite() {
-            return Err(Error::invalid("the location is not finite"));
-        }
-        let global = self.live()?;
-        let from = self.with_entry(player, |p| p.world)?;
-        let dest = soulshale_command_exec::exec::plugin_world(&global.parts(), to.world.index)
-            .ok_or_else(|| Error::invalid("unknown world"))?;
-        if !soulshale_command_exec::exec::in_spawnable_bounds(pos) {
-            return Err(Error::invalid("the position is outside the world"));
-        }
-        let player = player.to_u128();
-        let cause = soulshale_abi::events::teleport_cause::PLUGIN;
-        let (g, rotation) = (Arc::clone(&global), (to.yaw, to.pitch));
-        let generation = to.world.generation;
-        if g.parts().world.dimensions.generation(dest) != Some(generation) {
-            return Err(Error::invalid("stale destination"));
-        }
-        // The player does not leave before, and one that changed worlds first is followed.
-        let frame: Arc<dyn soulshale_command_exec::CommandFrame> = self.live()?.arc();
-        let change = move |w: &mut dyn soulshale_command_exec::WorldPorts| {
-            if g.parts().world.dimensions.generation(dest) != Some(generation) {
-                return;
-            }
-            let frame = w.frame().arc();
-            if dest != w.id() {
-                w.teleport_to_world(player, dest, pos, Some(rotation), 0, Some(cause), None);
-                return;
-            }
-            let entities = w.entities();
-            let target = soulshale_command_exec::find_uuid(entities, player)
-                .and_then(|id| soulshale_command_exec::local_target(entities, dest, id));
-            if let Some(target) = target {
-                let _ = soulshale_command_exec::exec::teleport_local(
-                    w.level_mut(),
-                    &g.parts(),
-                    &*frame,
-                    &target,
-                    pos,
-                    0,
-                    rotation.0,
-                    rotation.1,
-                    cause,
-                    None,
-                );
-            }
-        };
-        // The events of the teleport are the plugin's own.
-        let go = || frame.change_in_world(from, player, change);
-        match LaterCall::of(caller) {
-            Some(call) => call.run(go),
-            None => go(),
-        };
-        Ok(())
+        teleport::move_to(self, *caller, player, to)
     }
 
     fn saved_data(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<Vec<u8>> {
