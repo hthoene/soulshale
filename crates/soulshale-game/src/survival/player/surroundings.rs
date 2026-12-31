@@ -533,6 +533,32 @@ impl StuckIn {
     }
 }
 
+/// `BubbleColumnBlock.entityInside` of a player that does not fly: the drag of the motion the
+/// server's own step starts from (`canSimulateMovement` holds for players on the server) and the
+/// particles at the top of the column. Whether `column` is that top; below it the fall ends.
+fn in_bubble_column(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &Env<'_>,
+    column: BlockPos,
+    state: soulshale_data::block::BlockState,
+) -> bool {
+    let above = env
+        .blocks
+        .block_state(BlockPos::new(column.x, column.y + 1, column.z))
+        .unwrap_or(soulshale_data::block::BlockState::AIR);
+    let v = entity.as_ref().velocity();
+    let (top, y) = crate::block::bubble::drag(above, state, v.y);
+    entity.set_velocity(Vec3::new(v.x, y, v.z));
+    if top {
+        player
+            .survival
+            .world_actions
+            .push(crate::state::mob::world_action::WorldAction::BubbleColumnParticles(column));
+    }
+    top
+}
+
 pub(super) fn apply_block_effects(
     entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
@@ -608,25 +634,9 @@ pub(super) fn apply_block_effects(
         blocks::inside_walk(access, facts, way, &path, ahead, veto, each)
     };
     player.survival.water_touched_while_moving |= inside.water_visited;
-    // `BubbleColumnBlock.entityInside` of a player that does not fly: the drag of the motion
-    // the server's own step starts from (`canSimulateMovement` holds for players on the
-    // server), the particles at the top of the column, the fall distance reset inside it.
     if !player.survival.flying {
         for (column, state) in bubbles {
-            let above = env
-                .blocks
-                .block_state(BlockPos::new(column.x, column.y + 1, column.z))
-                .unwrap_or(soulshale_data::block::BlockState::AIR);
-            let v = entity.as_ref().velocity();
-            let (top, y) = crate::block::bubble::drag(above, state, v.y);
-            entity.set_velocity(Vec3::new(v.x, y, v.z));
-            if top {
-                player.survival.world_actions.push(
-                    crate::state::mob::world_action::WorldAction::BubbleColumnParticles(column),
-                );
-            } else {
-                reset_fall = true;
-            }
+            reset_fall |= !in_bubble_column(entity, player, env, column, state);
         }
     }
     if reset_fall {
