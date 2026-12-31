@@ -112,8 +112,13 @@ let price: Option<f64> = answer.get("price")?;
 | `Denied` | No | The server owner has to allow it; the console names the command |
 | `NotFound`, `Disabled` | No | The other plugin is not there |
 | `Limit`, `InvalidArgument`, `WrongPhase` | No | Change your call |
-| `Unclear` | **Maybe** | **Do not call again.** Ask the other plugin what happened |
+| `Unclear` | **Maybe**, or yes but you cannot read its answer | **Do not call again.** Ask the other plugin what happened |
 | `Other` | Yes | The function answered an error; the text says why |
+
+`answer.get("price")` also ends with `Unclear` when the field is missing or of another type: the function ran.
+`call.get(..)` in your own function and `get` of an event end with `InvalidArgument`. When your function returns
+such an error, the caller gets `Other`, so read the whole request before you change something. Fields inside a
+field of the request are plain data: an error there reaches the caller as `Unclear`.
 
 You can call others from `enable` on, but not in `load`.
 

@@ -371,10 +371,18 @@ impl<'a> ToolCall<'a> {
             let why = e.message().unwrap_or_default();
             Error::new(e.code(), format!("the field {BY}: {why}"))
         };
-        let agent = by.get::<Option<String>>("agent").map_err(read)?;
-        let confirmed = by.get::<Option<bool>>("confirmed").map_err(read)?;
-        let preview = by.get::<Option<bool>>("preview").map_err(read)?;
-        let player = by.get::<Option<Uuid>>("player").map_err(read)?;
+        let agent = by
+            .read::<Option<String>>("agent", ErrorCode::InvalidArgument)
+            .map_err(read)?;
+        let confirmed = by
+            .read::<Option<bool>>("confirmed", ErrorCode::InvalidArgument)
+            .map_err(read)?;
+        let preview = by
+            .read::<Option<bool>>("preview", ErrorCode::InvalidArgument)
+            .map_err(read)?;
+        let player = by
+            .read::<Option<Uuid>>("player", ErrorCode::InvalidArgument)
+            .map_err(read)?;
         let area = Area::read(&by).map_err(read)?;
         let blocks = bounds::blocks(&by).map_err(read)?;
         let mut data = call.data.clone();

@@ -8,6 +8,8 @@ use crate::error::{Error, ErrorCode, Result};
 
 /// The field of `_by` that holds the bounds of later versions.
 const BOUNDS: &str = "bounds";
+/// The code for a field of the request that cannot be read.
+const BAD: ErrorCode = ErrorCode::InvalidArgument;
 
 /// Something a call can be bound to ([`Tool::heeds`](super::Tool::heeds)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,17 +66,21 @@ impl Area {
     }
 
     pub(super) fn read(by: &Data) -> Result<Option<Area>> {
-        let Some(area) = by.get::<Option<Data>>("area")? else {
+        let Some(area) = by.read::<Option<Data>>("area", BAD)? else {
             return Ok(None);
         };
         let corner = |name: &str| -> Result<BlockPos> {
-            let corner: Data = area.get(name)?;
-            let (x, y, z) = (corner.get("x")?, corner.get("y")?, corner.get("z")?);
+            let corner: Data = area.read(name, BAD)?;
+            let (x, y, z) = (
+                corner.read("x", BAD)?,
+                corner.read("y", BAD)?,
+                corner.read("z", BAD)?,
+            );
             Ok(BlockPos { x, y, z })
         };
         let (a, b) = (corner("from")?, corner("to")?);
         Ok(Some(Area {
-            world: area.get("world")?,
+            world: area.read("world", BAD)?,
             from: BlockPos {
                 x: a.x.min(b.x),
                 y: a.y.min(b.y),
@@ -90,7 +96,7 @@ impl Area {
 }
 
 pub(super) fn blocks(by: &Data) -> Result<Option<u64>> {
-    let most = by.get::<Option<i64>>("blocks")?;
+    let most = by.read::<Option<i64>>("blocks", BAD)?;
     most.map(u64::try_from).transpose().map_err(|_| {
         Error::new(
             ErrorCode::InvalidArgument,

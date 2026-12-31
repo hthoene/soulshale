@@ -202,6 +202,12 @@ version shows its section.
   [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and
   plugins written for 2.3 build with it unchanged.
+- **An answer of another plugin that cannot be read no longer looks like a call that did not happen.** When a
+  field of the answer is missing or of another type, `Data::get` and `Data::to` of the Rust SDK 2.4.0 now end
+  with `Unclear` instead of `InvalidArgument`. So a plugin does not pay a second time by mistake. Does your
+  plugin look for `InvalidArgument` there? Then change it when you build it again. The library for Java
+  plugins does the same in its next version. More in
+  [When a call fails](docs/plugins-calls.md#when-a-call-fails).
 - **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per
   text. `put_data`, `merge_nbt`, `from_snbt` and the other functions that save a text accepted longer
   ones, and after a restart they were empty; an item could lose all its plugin data. Native and

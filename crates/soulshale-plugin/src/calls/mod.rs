@@ -58,7 +58,7 @@
 //! | [`Denied`](ErrorCode::Denied) | No | The server's owner has to allow it; the console names the command |
 //! | [`NotFound`](ErrorCode::NotFound), [`Disabled`](ErrorCode::Disabled) | No | The other plugin is not there |
 //! | [`Limit`](ErrorCode::Limit), [`InvalidArgument`](ErrorCode::InvalidArgument), [`WrongPhase`](ErrorCode::WrongPhase) | No | Change the call |
-//! | [`Unclear`](ErrorCode::Unclear) | **Maybe** | **Do not call again**: it could happen twice. Ask the other plugin what happened |
+//! | [`Unclear`](ErrorCode::Unclear) | **Maybe**, or yes but its answer cannot be read ([`Data::get`]) | **Do not call again**: it could happen twice. Ask the other plugin what happened |
 //! | [`Other`](ErrorCode::Other) | Yes | The function answered an error; its text says why |
 //!
 //! `Busy` is also what a WebAssembly plugin answers while it is in a call: when it calls you and you
@@ -449,7 +449,7 @@ impl PluginEvent<'_, '_> {
     /// # Errors
     /// [`ErrorCode::InvalidArgument`] when the field is missing or has another type.
     pub fn get<T: FromData>(&self, field: &str) -> Result<T> {
-        self.data.get(field)
+        self.data.read(field, ErrorCode::InvalidArgument)
     }
 
     /// Everything it says.
