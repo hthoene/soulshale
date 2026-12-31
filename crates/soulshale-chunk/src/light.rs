@@ -343,17 +343,34 @@ impl ChunkLight {
         kept(self.sky()) == kept(other.sky()) && kept(self.block()) == kept(other.block())
     }
 
-    /// Takes the layers `other` keeps and this light lacks; with `remove`, the layers `other`
-    /// lacks go as well (same layout).
-    pub fn adopt_layers(&mut self, other: &ChunkLight, remove: bool) {
+    /// Makes the layers of this light those of `other`, which holds all of its own light
+    /// (same layout).
+    pub fn adopt_layers(&mut self, other: &ChunkLight) {
         let mine = self.sky.iter_mut().chain(self.block.iter_mut());
         for (mine, theirs) in mine.zip(other.sky.iter().chain(other.block.iter())) {
             if *theirs == LightNibbles::Absent {
-                if remove {
-                    *mine = LightNibbles::Absent;
-                }
+                *mine = LightNibbles::Absent;
             } else if *mine == LightNibbles::Absent {
                 *mine = theirs.clone();
+            }
+        }
+    }
+
+    /// Adds the layers `other` keeps and this light lacks, where `other` holds only the light
+    /// that is merged into this one (same layout). A sky layer continues the light above, as
+    /// its levels read while it was absent: `other` may hold it dark, as this light may have
+    /// lost it since ([`forget_unkept_light`]).
+    pub fn add_layers(&mut self, other: &ChunkLight) {
+        for (index, theirs) in other.sky.iter().enumerate().rev() {
+            if *theirs != LightNibbles::Absent && self.sky[index] == LightNibbles::Absent {
+                let mut layer = LightNibbles::sky_below(&self.sky[index + 1..]);
+                layer.merge_max(theirs);
+                self.sky[index] = layer;
+            }
+        }
+        for (mine, theirs) in self.block.iter_mut().zip(other.block.iter()) {
+            if *mine == LightNibbles::Absent {
+                mine.clone_from(theirs);
             }
         }
     }
@@ -555,6 +572,23 @@ pub fn restore_kept_light(
 mod tests {
     use super::*;
     use crate::test_support::{self, AIR, STONE};
+
+    /// A sky layer lost while a neighbour's light step held it dark comes back with the light
+    /// above it, not dark.
+    #[test]
+    fn an_added_sky_layer_continues_the_light_above() {
+        let mut light = ChunkLight::new(4);
+        let mut step = ChunkLight::new(4);
+        step.sky_mut()[3] = LightNibbles::Uniform(0);
+        light.add_layers(&step);
+        assert_eq!(light.sky()[3], LightNibbles::Uniform(15));
+        light.sky_mut()[3] = LightNibbles::Uniform(9);
+        step.sky_mut()[2] = LightNibbles::Uniform(0);
+        light.add_layers(&step);
+        assert_eq!(light.sky()[2], LightNibbles::Uniform(9));
+        assert_eq!(light.sky()[3], LightNibbles::Uniform(9));
+        assert_eq!(light.sky()[1], LightNibbles::Absent);
+    }
 
     #[test]
     fn nibbles() {

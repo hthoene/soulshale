@@ -23,6 +23,9 @@ version shows its section.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
   area. Saving a chunk also needs a little less processor time.
+- **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
+  stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
+  This no longer happens to newly generated chunks.
 - **Trimming chunks leaves the spawn of every world alone.** Before, the area around the spawn of extra
   worlds, the Nether and the End's own spawn was not protected. `/trim` could remove chunks there when
   players had spent only a few seconds near them and nothing showed that somebody built there. Such chunks
@@ -154,6 +157,9 @@ version shows its section.
 - **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
   chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
   The worlds stay the same.
+- **`/pregen` is a little faster again.** The server hands chunks between its threads less often. On the small
+  PC named above, `/pregen` needed about 2 % less processor time and generated about 2 % more chunks per
+  second, with the same memory. The worlds stay the same.
 - **Many players joining at once cost much less processor time.** The server now compresses each chunk once,
   a little more thoroughly, instead of quickly for the first player and slowly again for the next ones. The
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of

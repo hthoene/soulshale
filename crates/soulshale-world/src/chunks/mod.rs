@@ -59,6 +59,8 @@ mod guard;
 mod holders;
 mod idle;
 #[cfg(test)]
+mod joined_steps_tests;
+#[cfg(test)]
 mod left_out_tests;
 pub mod levels;
 mod light_change;
@@ -121,7 +123,9 @@ use order::{NOT_URGENT, job_priority};
 pub use reads::{LoadWait, load_now};
 pub use ready::ReadyChanges;
 pub use save_pipeline::SaveFence;
-pub use settings::{ChunkSettings, PREGEN_GROUP_SIDE, PlayerArea, SaveSettings};
+pub use settings::{
+    ChunkSettings, PREGEN_GROUP_SIDE, PREGEN_GROUP_SIDE_PARALLEL, PlayerArea, SaveSettings,
+};
 use soulshale_platform::time::Duration;
 use std::fmt;
 use std::io;

@@ -375,12 +375,14 @@ On a machine with fewer than two cores, background work and disk writers run bet
    byte per loaded chunk (`chunks/system/reached.rs`); it may lag behind the chunks, never run
    ahead. Chunks known to have no structure starts are handed to the steps before the features only
    where they are next to the chunk being made.
-   Only single-worker pregeneration uses groups. With multiple workers the driver uses
-   ordinary deferred tickets to preserve parallel throughput. The world's `Chunks` owns the
+   Two pairs of steps have nothing between them and share a job (`joined_step` in
+   `chunks/system/step.rs`): structure references with biomes, and features with the first light
+   layers. The generator of a plugin gets one step per job. The world's `Chunks` owns the
    ticket index, including the reach of each pregeneration ticket and the number of player
    load tickets. With no player load tickets, the chunk scheduler (`chunks/system/group.rs`)
-   can bundle steps needed by pregeneration in aligned 8×8 areas. A job shares its neighbours
-   and applies features in order. When a player arrives or pregeneration ends, the scheduler
+   can bundle steps needed by pregeneration in aligned areas: 8×8 chunks with a single worker,
+   4×4 with several, so that no worker waits long for the chunks of one job. A job shares its
+   neighbours and applies features in order. When a player arrives or pregeneration ends, the scheduler
    releases pending reservations for individual checks. Submitted jobs retain exclusive
    write access until the world thread applies their results. Light stays per chunk.
    While no player is in the world, a chunk is lit once the features that write into the chunks

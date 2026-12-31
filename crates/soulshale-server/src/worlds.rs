@@ -810,7 +810,7 @@ impl WorldFactory {
             pregen_group_side: if self.executor.parallelism() == 1 {
                 soulshale_world::chunks::PREGEN_GROUP_SIDE
             } else {
-                1
+                soulshale_world::chunks::PREGEN_GROUP_SIDE_PARALLEL
             },
         }
     }

@@ -8,6 +8,10 @@ use soulshale_chunk::slots::DimensionId;
 /// The single-worker [`ChunkSettings::pregen_group_side`]: 16 groups per region file.
 pub const PREGEN_GROUP_SIDE: u8 = 8;
 
+/// The [`ChunkSettings::pregen_group_side`] with several workers: larger groups leave the other
+/// workers waiting for the chunks of one job.
+pub const PREGEN_GROUP_SIDE_PARALLEL: u8 = 4;
+
 /// Tuning of the chunk runtime.
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkSettings {

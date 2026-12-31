@@ -399,7 +399,8 @@ impl ChunkSystem {
                 starts,
                 weight,
             } => {
-                if status == ChunkStatus::Features {
+                // The features step may have initialised the light, too.
+                if matches!(status, ChunkStatus::Features | ChunkStatus::InitializeLight) {
                     self.decorating
                         .retain(|pos| targets.iter().all(|t| t.pos != *pos));
                 }
@@ -444,7 +445,7 @@ impl ChunkSystem {
                         light.set_gathers_lit_neighbours(false);
                         // The chunk keeps the layers the step found from the whole area
                         // around it.
-                        light.adopt_layers(target.chunk.light(), true);
+                        light.adopt_layers(target.chunk.light());
                         current.chunk.adopt_packed_blocks(&target.chunk);
                         current.chunk.adopt_sky_sources(&mut target.chunk);
                         current.light_on = true;
@@ -571,7 +572,7 @@ impl ChunkSystem {
         // Layers the blocks of the chunk lit next to it added (a copy from before the
         // neighbour's own light step keeps the layers it started with).
         if from.light_on {
-            light.adopt_layers(from.chunk.light(), false);
+            light.add_layers(from.chunk.light());
         }
         holder.touch(pos, port);
     }

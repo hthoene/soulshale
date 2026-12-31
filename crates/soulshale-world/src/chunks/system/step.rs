@@ -11,7 +11,7 @@ use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::job::{self, Holds, StepJob};
 use super::reached::without_starts;
-use super::{ChunkSystem, LivePort, SystemDone};
+use super::{ChunkSystem, LivePort, SystemDone, required_status};
 use crate::chunks::order::{WANTED, job_priority, urgency};
 use crate::chunks::{finished, guard};
 
@@ -36,6 +36,10 @@ impl ChunkSystem {
             return;
         };
         let (level, rank, urgent) = (holder.level, holder.rank, holder.urgent);
+        let then = self.joined_step(pos, next);
+        let Some(holder) = self.protos.get_mut(&pos) else {
+            return;
+        };
         // The holder keeps the current version for readers; the job works on a copy
         // (sections are shared until written).
         let Some(target) = holder.chunk.as_deref().cloned() else {
@@ -153,6 +157,7 @@ impl ChunkSystem {
             _ => self.spawn_generation(
                 GenerationJob {
                     next,
+                    then,
                     targets: vec![target],
                     neighbours,
                     unread: self.unread_by_light(&written),
@@ -167,6 +172,27 @@ impl ChunkSystem {
             ),
         };
         self.set_job(&queued);
+    }
+
+    /// The step the job of the step of `pos` to `next` takes right after it, as nothing else
+    /// has to happen between them: the biomes need no more than the structure references, and
+    /// the light layers start from the chunk's own blocks. Not beyond what the chunk's level
+    /// asks for, nor for a chunk of an older version; a plugin's generator is called for one
+    /// step per job.
+    pub(super) fn joined_step(&self, pos: ChunkPos, next: ChunkStatus) -> Option<ChunkStatus> {
+        let then = match next {
+            ChunkStatus::StructureReferences if !self.slots.generator.runs_plugin_code() => {
+                ChunkStatus::Biomes
+            }
+            ChunkStatus::Features => ChunkStatus::InitializeLight,
+            _ => return None,
+        };
+        let holder = self.protos.get(&pos)?;
+        let chunk = holder.chunk.as_ref()?;
+        (required_status(holder.level) >= Some(then)
+            && !chunk.biome_retrogen
+            && chunk.retrogen.is_none())
+        .then_some(then)
     }
 
     /// Those of `chunks` whose blocks no light was computed from yet
@@ -454,6 +480,8 @@ impl Area {
 /// A queued generation step of one chunk or of a group ([`super::group`]).
 pub(super) struct GenerationJob {
     pub(super) next: ChunkStatus,
+    /// The step the targets take right after it ([`ChunkSystem::joined_step`]).
+    pub(super) then: Option<ChunkStatus>,
     /// The chunks the step runs for, in order.
     pub(super) targets: Vec<ProtoChunk>,
     /// The chunks around them, by position.
@@ -482,6 +510,7 @@ impl GenerationJob {
     ) -> Option<SystemDone> {
         let GenerationJob {
             next,
+            then,
             mut targets,
             mut neighbours,
             mut written,
@@ -521,6 +550,13 @@ impl GenerationJob {
             // A plugin's generator is called once per step.
             if !generator.runs_plugin_code() || commit_step() {
                 guard::generate(generator, first, next, &mut targets, &mut neighbours);
+                if then == Some(ChunkStatus::Biomes) {
+                    for target in &mut targets {
+                        target.reach(next);
+                    }
+                    let biomes = ChunkStatus::Biomes;
+                    guard::generate(generator, first, biomes, &mut targets, &mut neighbours);
+                }
             }
         });
         if given_up || generator.failed() {
@@ -531,6 +567,14 @@ impl GenerationJob {
                 weight,
                 given_up,
                 starts,
+            });
+        }
+        if then == Some(ChunkStatus::InitializeLight) {
+            for target in &mut targets {
+                target.reach(next);
+            }
+            guard::run(first, ChunkStatus::InitializeLight, || {
+                light.initialize_light(&mut targets);
             });
         }
         let relight = before
@@ -549,7 +593,7 @@ impl GenerationJob {
             .collect();
         drop(neighbours);
         Some(SystemDone::Stepped {
-            status: next,
+            status: then.unwrap_or(next),
             targets,
             written,
             unread,
