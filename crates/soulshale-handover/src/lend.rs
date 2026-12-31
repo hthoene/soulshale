@@ -376,6 +376,13 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    /// Whether the world's owner lends the world for it or declines it while it waits for the chunk
+    /// jobs `jobs` (0: any) of a synchronous load ([`serve_holds`]).
+    pub(crate) fn is_answered_in_load(&self, jobs: u64) -> bool {
+        self.generator
+            && (jobs == 0 || self.job == jobs || !lock(&self.core.state).loading.is_empty())
+    }
+
     fn lender(&self) -> Option<Arc<Doorbell>> {
         lock(&self.lender).clone()
     }

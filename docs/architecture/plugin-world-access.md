@@ -603,7 +603,9 @@ flowchart TD
   about to go on never costs another one its call.
   A wait for chunks names no thread, so a chunk job that needs a lock looks whether the waits of the
   lock's holder end at such a wait (`jobs.rs`), of whatever world: that world's jobs may be queued
-  behind this one. The holder then runs the job's `STRUCTURE_GENERATE` handler nested in its call.
+  behind this one. A holder in generator code that
+  waits for a world whose load answers it (above) does not count: it goes on without the chunk.
+  Otherwise the holder runs the job's `STRUCTURE_GENERATE` handler nested in its call.
   On a worker at the lowered priority the event's handlers run on a thread at the normal one
   (`Compute::at_normal_priority`), so a worker without a core never holds a plugin's lock.
   Populators and generators need no lock, and the other world events do not run in chunk jobs.
