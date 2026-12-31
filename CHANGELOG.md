@@ -53,6 +53,10 @@ version shows its section.
 
 ### Worlds, mobs and players
 
+- **Mob spawners from world generation data packs are saved completely, as in Vanilla.** With packs such as
+  Terralith, a spawner in a new structure could be saved without its delay, spawn count and range. It worked
+  all the same, but other tools that read the world did not find these values. The same goes for chests, bee
+  nests, campfires and other blocks with data that a structure places.
 - **Chunk loaders with Nether portals no longer stop when the chunks on the other side load slowly,** for
   example with a mob in the minecart.
 - **Mobs leave their own team alone, as in Vanilla.** Mobs, including the ender dragon, no longer choose
