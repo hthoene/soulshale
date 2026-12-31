@@ -90,6 +90,20 @@ impl Heightmap {
         }
     }
 
+    /// A heightmap for a chunk of `height` blocks with the given heights relative to the
+    /// minimum Y, by column (`x + z * 16`).
+    pub fn from_heights(height: u32, heights: &[u32; 256]) -> Self {
+        let mut map = Self::new(height);
+        for (word, heights) in (map.data.iter_mut()).zip(heights.chunks(bits::per_word(map.bits))) {
+            let packed = (heights.iter().rev()).fold(0, |packed, &relative| {
+                debug_assert!(relative <= height);
+                packed << map.bits | u64::from(relative)
+            });
+            *word = packed.to_be_bytes();
+        }
+        map
+    }
+
     /// A heightmap from stored packed words (`Heightmap.setRawData`) for a chunk of `height`
     /// blocks; `None` if the word count does not match or a height lies above the chunk.
     pub fn from_raw(height: u32, words: &[Word]) -> Option<Self> {
@@ -184,5 +198,22 @@ impl Heightmaps {
             .into_iter()
             .zip(&self.maps)
             .filter_map(|(kind, map)| map.as_ref().map(|map| (kind, map)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Heightmap;
+
+    #[test]
+    fn heights_at_once_are_the_heights_one_by_one() {
+        for height in [1, 16, 128, 384, 4064] {
+            let heights = std::array::from_fn(|i| (i as u32 * 37) % (height + 1));
+            let mut expected = Heightmap::new(height);
+            for (i, &relative) in heights.iter().enumerate() {
+                expected.set(i as u32 & 15, i as u32 >> 4, relative);
+            }
+            assert_eq!(Heightmap::from_heights(height, &heights), expected);
+        }
     }
 }
