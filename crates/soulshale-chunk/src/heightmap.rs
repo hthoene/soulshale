@@ -208,10 +208,11 @@ mod tests {
     #[test]
     fn heights_at_once_are_the_heights_one_by_one() {
         for height in [1, 16, 128, 384, 4064] {
-            let heights = std::array::from_fn(|i| (i as u32 * 37) % (height + 1));
+            let mut heights = [0; 256];
             let mut expected = Heightmap::new(height);
-            for (i, &relative) in heights.iter().enumerate() {
-                expected.set(i as u32 & 15, i as u32 >> 4, relative);
+            for (i, relative) in (0..).zip(&mut heights) {
+                *relative = i * 37 % (height + 1);
+                expected.set(i & 15, i >> 4, *relative);
             }
             assert_eq!(Heightmap::from_heights(height, &heights), expected);
         }

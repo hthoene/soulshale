@@ -252,6 +252,13 @@ pub struct TerrainGenerator {
     flat: Option<FlatTerrain>,
 }
 
+/// The carvers of `biomes` if all have the same.
+fn the_same(biome_carvers: &[Vec<CarverId>], biomes: &[BiomeId]) -> Option<Vec<CarverId>> {
+    let mut lists = biomes.iter().map(|&b| &biome_carvers[usize::from(b)]);
+    let first = lists.next()?;
+    lists.all(|list| list == first).then(|| first.clone())
+}
+
 impl TerrainGenerator {
     /// Builds the generator: parses the dimension's settings, derives the random state from
     /// `seed` and compiles every density function the stages use into one program.
@@ -362,12 +369,6 @@ impl TerrainGenerator {
             .iter()
             .map(|b| carvers.ids(&b.carvers).map_err(|e| b.error(e)))
             .collect::<Result<Vec<_>, Error>>()?;
-        let mut lists = possible_biomes
-            .iter()
-            .map(|&b| &biome_carvers[usize::from(b)]);
-        let common_carvers = (lists.next())
-            .filter(|first| lists.all(|list| list == *first))
-            .cloned();
 
         let mut compiler = DensityCompiler::new(&random_state).replacing(&settings.replaced);
         let router = &settings.router;
@@ -493,8 +494,8 @@ impl TerrainGenerator {
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(0),
             verify_count: AtomicU32::new(0),
+            common_carvers: the_same(&biome_carvers, &possible_biomes),
             biome_carvers,
-            common_carvers,
             carver_climates: ClimateCache::new(),
             uncarvable: BlockSet::from_tag(packs, soulshale_data::tags::block::UNCARVABLE.name()),
             blend_blocks: crate::blending::BlendBlocks::new(packs),

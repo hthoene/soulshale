@@ -231,7 +231,7 @@ impl Area {
     #[inline]
     fn contains(self, dx: i32, dz: i32) -> bool {
         let [min_x, max_x, min_z, max_z] = self.0.map(i32::from);
-        (min_x <= dx) & (dx <= max_x) & (min_z <= dz) & (dz <= max_z)
+        (min_x..=max_x).contains(&dx) && (min_z..=max_z).contains(&dz)
     }
 }
 
