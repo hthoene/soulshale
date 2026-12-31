@@ -259,6 +259,7 @@ impl Pattern {
         loaded: &ChunkMap<Instant>,
         center: (i32, i32),
         view: i32,
+        bot: &str,
         metrics: &Metrics,
     ) {
         let Some(at) = self.hop_at else {
@@ -288,6 +289,7 @@ impl Pattern {
             }
         }
         if self.hop_done.iter().all(|d| *d) {
+            metrics.tp_reached(bot, "whole view arrived");
             self.hop_at = None;
         }
     }

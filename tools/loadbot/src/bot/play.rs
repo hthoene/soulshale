@@ -14,7 +14,7 @@ use soulshale_protocol::packets::play::serverbound::{
     PickItemFromEntity, PlayerActionPacket, PlayerLoaded, UseItemOn,
 };
 use soulshale_protocol::types::{BlockPos, LpVec3, Vec3};
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::{OwnedSemaphorePermit, broadcast, watch};
 
 use super::{
     ATTACK_EVERY, ATTACK_RANGE, Action, BUILD_EVERY, BotResult, Build, CHASE_RANGE, CLIMB_STEP,
@@ -33,7 +33,7 @@ pub(super) struct BotRefs<'a> {
     pub(super) config: &'a Config,
     pub(super) metrics: &'a Metrics,
     pub(super) movement: &'a mut watch::Receiver<Movement>,
-    pub(super) say: &'a mut watch::Receiver<String>,
+    pub(super) say: &'a mut broadcast::Receiver<String>,
 }
 
 /// The state of the play loop (besides the position).
@@ -312,6 +312,10 @@ fn teleport(
     })?;
     st.look = Some((yaw.rem_euclid(360.0) as f32, c.x_rot));
     let own = st.cheat.as_mut().is_some_and(CheatState::teleported) || st.pattern.teleported();
+    if own {
+        bot.metrics
+            .tp_reached(bot.name, "teleported, chunks of the view missing");
+    }
     if st.teleported && !own {
         bot.metrics.setbacks.fetch_add(1, Ordering::Relaxed);
     }
@@ -356,7 +360,7 @@ pub(super) fn after_read(
     if *joined && let Some((x, _, z)) = pos {
         let center = ((x / 16.0).floor() as i32, (z / 16.0).floor() as i32);
         st.pattern
-            .hop_arrived(&st.loaded, center, st.view, bot.metrics);
+            .hop_arrived(&st.loaded, center, st.view, bot.name, bot.metrics);
     }
     if *joined
         && !st.full_view
@@ -421,7 +425,7 @@ pub(super) async fn tick_moves(
     st.near_wait
         .moved(center, &st.loaded, &bot.metrics.near_chunk_ms);
     st.pattern
-        .hop_arrived(&st.loaded, center, st.view, bot.metrics);
+        .hop_arrived(&st.loaded, center, st.view, bot.name, bot.metrics);
     movement_changed(st, bot, tick, (*x, *z));
     let speed = speed(st, bot, conn, (&mut *x, &mut *y, &mut *z))?;
     if let Some(ms) = st.pattern.arrival_complete(&st.loaded, center, st.view)
@@ -429,60 +433,59 @@ pub(super) async fn tick_moves(
     {
         v.push(ms);
     }
-    if bot.say.has_changed().unwrap_or(false) {
-        let text = bot.say.borrow_and_update().clone();
-        if let Some(text) = crate::control::addressed(bot.name, &text) {
-            if text == "!view" {
-                conn.view.print(bot.name);
-            } else if text == "!skins" {
-                conn.view.print_skins(bot.name);
-            } else if text == "!tablist" {
-                conn.view.print_tab_list(bot.name);
-            } else if text == "!players" {
-                conn.view.print_players(bot.name);
-            } else if text == "!names" {
-                conn.view.print_names(bot.name);
-            } else if let Some(what) = text.strip_prefix("!voice ") {
-                st.voice.command(what.trim(), bot.name, conn)?;
-            } else if let Some(what) = text.strip_prefix("!axiom") {
-                st.axiom.command(what.trim(), bot.name, conn)?;
-            } else if text == "!fly" || text == "!unfly" {
-                st.axiom.fly(text == "!fly", conn)?;
-            } else if let Some(way) = text.strip_prefix("!noclip ") {
-                st.axiom.no_clip(way);
-            } else if text == "!pickentity" {
-                // A middle click on the nearest mob the bot sees.
-                if let Some((id, ..)) = nearest_mob(&st.seen, (*x, *y, *z)) {
-                    conn.queue(&PickItemFromEntity {
-                        id,
-                        include_data: false,
-                    })?;
-                }
-            } else if text == "!attackmob" {
-                // A left click on the nearest mob the bot sees.
-                if let Some((entity_id, ..)) = nearest_mob(&st.seen, (*x, *y, *z)) {
-                    conn.queue(&Attack { entity_id })?;
-                }
-            } else if let Some(rest) = text.strip_prefix("!interactmob") {
-                // A right click on the nearest mob the bot sees; `sneak` as a sneaking player.
-                if let Some((entity_id, ..)) = nearest_mob(&st.seen, (*x, *y, *z)) {
-                    conn.queue(&Interact {
-                        entity_id,
-                        hand: Hand::MainHand,
-                        location: LpVec3(Vec3 {
-                            x: 0.0,
-                            y: 0.5,
-                            z: 0.0,
-                        }),
-                        using_secondary_action: rest.trim() == "sneak",
-                    })?;
-                }
-            } else {
-                if text.starts_with("/tp ") {
-                    st.pattern.arm_teleport();
-                }
-                say(conn, st, text)?;
+    if let Some(text) = crate::control::next_line(bot.say, bot.name) {
+        let text = text.as_str();
+        if text == "!view" {
+            conn.view.print(bot.name);
+        } else if text == "!skins" {
+            conn.view.print_skins(bot.name);
+        } else if text == "!tablist" {
+            conn.view.print_tab_list(bot.name);
+        } else if text == "!players" {
+            conn.view.print_players(bot.name);
+        } else if text == "!names" {
+            conn.view.print_names(bot.name);
+        } else if let Some(what) = text.strip_prefix("!voice ") {
+            st.voice.command(what.trim(), bot.name, conn)?;
+        } else if let Some(what) = text.strip_prefix("!axiom") {
+            st.axiom.command(what.trim(), bot.name, conn)?;
+        } else if text == "!fly" || text == "!unfly" {
+            st.axiom.fly(text == "!fly", conn)?;
+        } else if let Some(way) = text.strip_prefix("!noclip ") {
+            st.axiom.no_clip(way);
+        } else if text == "!pickentity" {
+            // A middle click on the nearest mob the bot sees.
+            if let Some((id, ..)) = nearest_mob(&st.seen, (*x, *y, *z)) {
+                conn.queue(&PickItemFromEntity {
+                    id,
+                    include_data: false,
+                })?;
             }
+        } else if text == "!attackmob" {
+            // A left click on the nearest mob the bot sees.
+            if let Some((entity_id, ..)) = nearest_mob(&st.seen, (*x, *y, *z)) {
+                conn.queue(&Attack { entity_id })?;
+            }
+        } else if let Some(rest) = text.strip_prefix("!interactmob") {
+            // A right click on the nearest mob the bot sees; `sneak` as a sneaking player.
+            if let Some((entity_id, ..)) = nearest_mob(&st.seen, (*x, *y, *z)) {
+                conn.queue(&Interact {
+                    entity_id,
+                    hand: Hand::MainHand,
+                    location: LpVec3(Vec3 {
+                        x: 0.0,
+                        y: 0.5,
+                        z: 0.0,
+                    }),
+                    using_secondary_action: rest.trim() == "sneak",
+                })?;
+            }
+        } else {
+            if text.starts_with("/tp ") {
+                st.pattern.arm_teleport();
+                bot.metrics.tp_sent(bot.name);
+            }
+            say(conn, st, text)?;
         }
     }
     if let Movement::Cheat(kind) = st.movement {

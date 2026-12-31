@@ -217,6 +217,28 @@ fn samples(session: &Session, key: &str, since: f64) -> Result<Vec<f64>> {
         .collect())
 }
 
+/// Why samples are missing: how far each bot's last `/tp` got, and the bots' errors after `since`.
+fn said_tps(session: &Session, since: f64) -> Result<String> {
+    let d = session.data.lock().map_err(|_| "poisoned")?;
+    let Some((at, last)) = d.bots.last().filter(|(t, _)| *t >= since) else {
+        return Ok("the load bots sent no report".into());
+    };
+    let errors: Vec<String> = d
+        .bots
+        .iter()
+        .filter(|(t, r)| *t >= since && r["errors"].as_object().is_some_and(|e| !e.is_empty()))
+        .map(|(_, r)| r["errors"].to_string())
+        .collect();
+    Ok(format!(
+        "{} bots online, last report {:.0} s ago, `/tp` by bot (one not listed sent none): {}, \
+         errors: [{}]",
+        last["online"],
+        session.now() - at,
+        last["said_tps"],
+        errors.join(", ")
+    ))
+}
+
 /// Waits until `n` samples of `key` arrived after `since`.
 fn wait_samples(
     session: &Session,
@@ -232,9 +254,10 @@ fn wait_samples(
         }
         if session.now() - since > timeout.as_secs_f64() {
             return Err(format!(
-                "{} of {n} `{key}` samples within {} s",
+                "{} of {n} `{key}` samples within {} s; {}",
                 got.len(),
-                timeout.as_secs()
+                timeout.as_secs(),
+                said_tps(session, since)?
             ));
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -275,7 +298,7 @@ fn flight(session: &mut Session) -> Result<f64> {
     for i in 0..LANES {
         let z = west + i * length / (LANES - 1);
         session.bot(&format!("say @bot{i:05} /tp @s {west}.5 {Y} {z}.5"))?;
-        // `say` keeps only the newest text: every bot reads it before the next one (a tick).
+        // The views at the starts load one after another.
         std::thread::sleep(Duration::from_millis(250));
     }
     wait_samples(

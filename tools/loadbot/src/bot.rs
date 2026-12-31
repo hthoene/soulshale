@@ -29,7 +29,7 @@ use soulshale_protocol::sets::{ClientboundConfiguration, ClientboundLogin};
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::{BlockPos, Uuid};
 use tokio::net::TcpStream;
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::{OwnedSemaphorePermit, broadcast, watch};
 
 use crate::{Cheat, ChunkMap, Config, Metrics, Movement};
 
@@ -117,11 +117,9 @@ pub async fn run(
     config: Arc<Config>,
     metrics: Arc<Metrics>,
     movement: watch::Receiver<Movement>,
-    mut say: watch::Receiver<String>,
+    say: broadcast::Receiver<String>,
     permit: OwnedSemaphorePermit,
 ) {
-    // Only what is said after the bot started.
-    say.mark_unchanged();
     let mut bot = Bot {
         index,
         movement,
@@ -174,7 +172,7 @@ struct Bot {
     index: u64,
     movement: watch::Receiver<Movement>,
     /// Text to send once (`say` on stdin): a chat message or, with a leading `/`, a command.
-    say: watch::Receiver<String>,
+    say: broadcast::Receiver<String>,
     name: String,
     rng: Rng,
     config: Arc<Config>,
