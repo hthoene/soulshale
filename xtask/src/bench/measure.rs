@@ -424,7 +424,10 @@ fn weak(
             .iter()
             .filter_map(|s| s["bots"]["teleports"].as_u64())
             .sum();
-        let bot_cpus = ctx.hardware["bots"]["cpus"].as_f64();
+        let bot_cpus = match ctx.limits["bot_cpu_list"].as_str() {
+            Some(list) => Some(loadtest::count_cpus(list) as f64),
+            None => ctx.hardware["bots"]["cpus"].as_f64(),
+        };
         let mut result = json!({
             "cpu_quota_percent": ctx.limits["cpu_quota_percent"],
             "memory_limit_mib": ctx.limits["memory_max_mib"],
@@ -451,6 +454,10 @@ fn weak(
 pub(super) fn reset(ctx: &mut Ctx, name: &str, limits: &str) -> Result<()> {
     bench_cmd(&ctx.host, &["reset", name])?;
     ctx.limits = bench_json(&ctx.host, &["limit", name, limits])?;
+    // The run's hardware describes its own profile, not that of the small container.
+    if limits == ctx.profile {
+        loadtest::set_bot_cpus(&mut ctx.hardware, &ctx.limits["bot_cpu_list"]);
+    }
     Ok(())
 }
 
