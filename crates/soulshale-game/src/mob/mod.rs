@@ -9,6 +9,7 @@
 pub(crate) mod activation;
 pub(crate) mod age_lock;
 pub(crate) mod animal;
+pub(crate) mod around;
 pub(crate) mod arrow_pickup;
 pub(crate) mod attack;
 pub(crate) mod boss;
@@ -490,6 +491,7 @@ impl MobData {
             boarding_cooldown: 0,
             follow_water_free: false,
             crammed: false,
+            around: crate::state::around::Around::default(),
         };
         // `Mob.ambientSoundTime` starts at 0; only playing a sound resets it to `-interval`.
         // `LivingEntity`'s constructor turns the entity to a random yaw (`setYRot(random.nextFloat()
@@ -1168,6 +1170,7 @@ mod size_tests {
         );
     }
 
-    /// With the journal cut's change bits of the equipment and `sheared` (every mob's).
-    const LIMIT: usize = 1888;
+    /// With the journal cut's change bits of the equipment and `sheared` (every mob's), and the
+    /// blocks around it (`MobData::around`).
+    const LIMIT: usize = 1872;
 }

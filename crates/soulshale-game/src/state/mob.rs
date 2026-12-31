@@ -183,7 +183,9 @@ pub struct MobData {
     pub forced_age: i32,
     pub forced_age_timer: i32,
     /// A leash read from NBT, attached once its holder is there.
-    pub pending_leash: Option<LeashRef>,
+    /// Boxed: rare, and every mob carries the field.
+    #[cut(state = "who holds a leash, no items")]
+    pub pending_leash: Option<Box<LeashRef>>,
     /// The equipment slots and their drop chances.
     pub equipment: equipment::Equipment,
     /// `canPickUpLoot`.
@@ -204,7 +206,9 @@ pub struct MobData {
     pub can_break_doors: bool,
     /// `NeutralMob`: the game time the anger ends (`-1` = none) and whom it is angry at.
     pub anger_end: i64,
-    pub anger_target: Option<u128>,
+    /// The latter boxed: rare, and every mob carries the field.
+    #[cut(state = "an entity id, no items")]
+    pub anger_target: Option<Box<u128>>,
     /// `discardFriction` (long jumps of brain mobs).
     pub discard_friction: bool,
     /// `moveDist` and `nextStep`: when the next step makes a vibration.
@@ -228,6 +232,8 @@ pub struct MobData {
     pub follow_water_free: bool,
     /// More than `max_entity_cramming` entities were in its box at its last push. Not saved.
     pub crammed: bool,
+    /// The blocks around it, as last asked. Not saved.
+    pub(crate) around: super::around::Around,
 }
 
 /// Performance knobs of the entity tick (rules of `performance.*`). The default is Vanilla.

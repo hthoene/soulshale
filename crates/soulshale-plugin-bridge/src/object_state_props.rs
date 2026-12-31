@@ -49,7 +49,7 @@ fn owner(ents: &Entities, id: EntityId) -> Option<u128> {
 /// saved by its place and has none yet.
 fn leash_holder(ents: &Entities, id: EntityId) -> Option<u128> {
     let saved = match ents.mob(id) {
-        Some(mob) => mob.pending_leash,
+        Some(mob) => mob.pending_leash.as_deref().copied(),
         None => ents.boat(id)?.pending_leash,
     };
     let holder = ents.leash_holder(id).and_then(|h| ents.store.get(h));

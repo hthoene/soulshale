@@ -330,7 +330,10 @@ pub fn tell_neutral_mobs_player_died(ents: &mut crate::state::Entities, player: 
     let area = Aabb::new(x - 32.0, y - 10.0, z - 32.0, x + 33.0, y + 11.0, z + 33.0);
     let mut angry = Vec::new();
     ents.store.for_each_in(&area, false, |id| {
-        if ents.mob(id).is_some_and(|m| m.anger_target == Some(uuid)) {
+        if ents
+            .mob(id)
+            .is_some_and(|m| m.anger_target.as_deref() == Some(&uuid))
+        {
             angry.push(id);
         }
     });
@@ -365,14 +368,14 @@ pub fn is_angry_at(t: &Tick<'_, '_>, id: EntityId) -> bool {
         return true;
     }
     let uuid = t.ents.store.get(id).map(|e| e.uuid());
-    t.mob_ref().anger_target.is_some() && t.mob_ref().anger_target == uuid
+    t.mob_ref().anger_target.is_some() && t.mob_ref().anger_target.as_deref() == uuid.as_ref()
 }
 
 /// `updatePersistentAnger(level, stayAngryIfTargetPresent)` with the kind's anger range.
 pub fn update_persistent_anger(t: &mut Tick<'_, '_>, stay_angry: bool, range: (i32, i32)) {
     let game_time = t.env.game_time;
     let previous = t.mob_ref().target;
-    let anger_target = t.mob_ref().anger_target;
+    let anger_target = t.mob_ref().anger_target.as_deref().copied();
     let uuid_of = |t: &Tick<'_, '_>, id: EntityId| t.ents.store.get(id).map(|e| e.uuid());
     if let Some(prev) = previous
         && let Some(m) = t.ents.mob(prev)
@@ -388,7 +391,7 @@ pub fn update_persistent_anger(t: &mut Tick<'_, '_>, stay_angry: bool, range: (i
         let uuid = uuid_of(t, target);
         let new = anger_target.is_none() || anger_target != uuid;
         if new {
-            t.mob().anger_target = uuid;
+            t.mob().anger_target = uuid.map(Box::new);
         }
         if new || stay_angry {
             start_anger_timer(t.mob(), game_time, range);
@@ -400,7 +403,7 @@ pub fn update_persistent_anger(t: &mut Tick<'_, '_>, stay_angry: bool, range: (i
     {
         stop_being_angry(t.mob());
     }
-    if let Some(uuid) = t.mob_ref().anger_target
+    if let Some(uuid) = t.mob_ref().anger_target.as_deref().copied()
         && let Some(id) = t.ents.player_by_uuid(uuid)
         && let Some(p) = t.ents.player(id)
         && (p.unseen_or_creative() || t.env.difficulty == Difficulty::Peaceful)
@@ -418,7 +421,7 @@ pub fn forget_and_refresh_universal_anger(m: &mut MobData, game_time: i64, range
 /// Writes `anger_end_time` and `angry_at`.
 pub fn save_anger(m: &MobData, out: &mut soulshale_nbt::Compound) {
     out.insert("anger_end_time", m.anger_end);
-    if let Some(u) = m.anger_target {
+    if let Some(&u) = m.anger_target.as_deref() {
         out.insert("angry_at", soulshale_nbt::Tag::uuid(u));
     }
 }
@@ -431,14 +434,17 @@ pub fn load_anger(m: &mut MobData, tag: &soulshale_nbt::Compound, game_time: i64
         (_, Some(Tag::Int(v))) => game_time + i64::from(*v),
         _ => -1,
     };
-    m.anger_target = tag.get_uuid("angry_at");
+    m.anger_target = tag.get_uuid("angry_at").map(Box::new);
 }
 
 /// The end of `readPersistentAngerSaveData` once a loaded mob `id` is in the level:
 /// `setTarget(EntityReference.getLivingEntity(angry_at, level))` when that entity is there
 /// (`Enderman.setTarget` also makes it creepy and faster).
 pub fn target_anger_on_load(ents: &mut crate::state::Entities, id: EntityId) {
-    let Some(uuid) = ents.mob(id).and_then(|m| m.anger_target) else {
+    let Some(uuid) = ents
+        .mob(id)
+        .and_then(|m| m.anger_target.as_deref().copied())
+    else {
         return;
     };
     let Some(target) = ents

@@ -6,6 +6,7 @@ use crate::actions::{Game, RaidActions};
 use crate::hook_events::Combuster;
 use crate::rules::Rule;
 use crate::state::damage::DamageSource;
+use crate::state::survival::blocks::Inside;
 use crate::survival::blocks::inside_walk;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Vec3};
@@ -40,7 +41,9 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         pos
     };
     crate::survival::inside::finish(&mut path, old_pos, pos);
-    let feet_in_snow = t.level.block(t.block_pos()).block() == ids::POWDER_SNOW;
+    let dims = t.core().dims();
+    let calm = nothing_acts(t, dims, &path);
+    let feet_in_snow = !calm && t.level.block(t.block_pos()).block() == ids::POWDER_SNOW;
     let ravager_griefs =
         kind == super::super::Kind::Ravager && t.env.rules.bool(Rule::MOB_GRIEFING);
     let mut stuck = None;
@@ -52,7 +55,6 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     // `PowderSnowBlock.entityInside` runs once per powder snow block: their heights in the
     // order the mob meets them.
     let mut snow_ys = Vec::new();
-    let dims = t.core().dims();
     let fast_fall = t.mob_ref().fall_distance > 2.5;
     // `WebBlock.entityInside`: Weaving halves the slowdown.
     let web = if t.mob_ref().effects.has(MobEffect::WEAVING) {
@@ -73,7 +75,8 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     let ents = std::cell::RefCell::new(&mut *t.ents);
     let veto = crate::gameplay_actions::inside_veto_shared(level, &ents, id);
     let way = (dims, fast_fall);
-    let walk = if alive { path.as_slice() } else { &[] };
+    // Nor does anything happen in blocks that do nothing to entities.
+    let walk = if alive && !calm { path.as_slice() } else { &[] };
     let inside = inside_walk(t.env.blocks, t.env.facts, way, walk, None, veto, |cell| {
         // `entityInside` of the blocks that slow, carry or react to the mob, in the
         // order it meets them.
@@ -166,15 +169,7 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     if !fall_after_walk(t, fall_y, fall_reset, inside.water_visited, effect) {
         return;
     }
-    // `isInRain`: the feet's block or the column at the top of the box.
-    let p = t.pos();
-    let feet = BlockPos::containing(p.x, p.y, p.z);
-    let in_rain = (t.env.raining_at)(feet)
-        || (t.env.raining_at)(BlockPos::containing(
-            f64::from(feet.x),
-            t.aabb().max_y,
-            f64::from(feet.z),
-        ));
+    let in_rain = is_in_rain(t);
     let m = t.mob();
     if in_rain && m.fire_ticks > 0 {
         // `clearFire`.
@@ -201,6 +196,60 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     for (pos, drag_down) in bubbles.into_iter().take(bubble_count) {
         bubble_column(t, pos, drag_down);
     }
+}
+
+/// `isInRain`: the feet's block or the column at the top of the box.
+fn is_in_rain(t: &Tick<'_, '_>) -> bool {
+    let p = t.pos();
+    let feet = BlockPos::containing(p.x, p.y, p.z);
+    (t.env.raining_at)(feet)
+        || (t.env.raining_at)(BlockPos::containing(
+            f64::from(feet.x),
+            t.aabb().max_y,
+            f64::from(feet.z),
+        ))
+}
+
+/// Whether the mob remembers that no block on `path` does anything to it.
+fn nothing_acts(
+    t: &mut Tick<'_, '_>,
+    dims: soulshale_world::entity::Dimensions,
+    path: &[crate::state::motion::Movement],
+) -> bool {
+    let calm = way_box(dims, path).is_some_and(|b| crate::mob::around::quiet(t, &b));
+    debug_assert!(
+        !calm
+            || crate::survival::blocks::inside_blocks(
+                t.env.blocks,
+                t.env.facts,
+                dims,
+                false,
+                path,
+                |_| {}
+            ) == Inside::default(),
+        "a block that acts where a mob remembers none"
+    );
+    calm
+}
+
+/// The box an entity of the size `dims` stays in on `path`; `None` for no way at all.
+fn way_box(
+    dims: soulshale_world::entity::Dimensions,
+    path: &[crate::state::motion::Movement],
+) -> Option<soulshale_base::Aabb> {
+    path.iter()
+        .flat_map(|m| [m.from, m.to])
+        .map(|p| dims.bounding_box(p))
+        .reduce(|a, b| {
+            soulshale_base::Aabb::new(
+                a.min_x.min(b.min_x),
+                a.min_y.min(b.min_y),
+                a.min_z.min(b.min_z),
+                a.max_x.max(b.max_x),
+                a.max_y.max(b.max_y),
+                a.max_z.max(b.max_z),
+            )
+        })
 }
 
 /// `PowderSnowBlock.entityInside` of a living entity whose feet are in the snow: once per powder

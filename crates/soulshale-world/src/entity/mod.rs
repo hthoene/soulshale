@@ -687,6 +687,7 @@ impl EntityMut<'_> {
     }
 
     /// Sets or clears flags. Changing a shared flag marks the synched data dirty.
+    #[inline]
     pub fn set_flags(&mut self, flags: EntityFlags, on: bool) {
         let row = self.row;
         let current = &mut self.core().flags[row];

@@ -1331,10 +1331,10 @@ fn leash_step(
 /// `PathfinderMob`'s parts.
 pub fn tick_leash(t: &mut Tick<'_, '_>) {
     let id = t.id;
-    if let Some(l) = t.mob_ref().pending_leash {
+    if let Some(l) = t.mob_ref().pending_leash.as_deref().copied() {
         let tick_count = t.mob_ref().tick_count;
         let left = restore_leash(t.level, t.ents, t.env, id, l, tick_count);
-        t.mob().pending_leash = left;
+        t.mob().pending_leash = left.map(Box::new);
     }
     let in_liquid = {
         let f = &t.mob_ref().fluids;
