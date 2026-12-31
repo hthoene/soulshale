@@ -208,7 +208,7 @@ pub fn save_mob(
     ) {
         out.insert("Sitting", m.order_to_sit);
     }
-    if let Some(l) = m.pending_leash {
+    if let Some(&l) = m.pending_leash.as_deref() {
         match l {
             super::LeashRef::Entity(u) => {
                 let mut c = Compound::new();
@@ -509,7 +509,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
     m.tame = m.owner.is_some();
     m.order_to_sit = tag.get_bool_or("Sitting", false);
     m.in_sitting_pose = m.order_to_sit;
-    m.pending_leash = leash_ref(tag);
+    m.pending_leash = leash_ref(tag).map(Box::new);
     match kind {
         Kind::Zombie => {
             super::fam::undead::set_baby(m, tag.get_bool_or("IsBaby", false));

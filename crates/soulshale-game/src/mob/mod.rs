@@ -1172,5 +1172,5 @@ mod size_tests {
 
     /// With the journal cut's change bits of the equipment and `sheared` (every mob's), and the
     /// blocks around it (`MobData::around`).
-    const LIMIT: usize = 1920;
+    const LIMIT: usize = 1872;
 }
