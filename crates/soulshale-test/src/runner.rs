@@ -53,34 +53,58 @@ pub fn stream(
     sink: &mut dyn FnMut(&Trace, Frame) -> Result<bool, String>,
 ) -> Result<Trace, String> {
     let mut world = factory(&scenario.world, execution);
-    for op in &scenario.setup {
-        apply_in(world.as_mut(), scenario, op, false, &mut Vec::new())?;
-    }
-    world.settle_light();
-    world.add_entities(&scenario.entities, scenario.entity_seed)?;
-    world.settle_light();
     let mut trace = Trace::new(scenario.min, scenario.max);
     // Palette index per block state, filled as states show up.
     let mut cache = vec![u32::MAX; 1 << 16];
     // Each frame shares the unchanged blocks of the frame before (see `Frame::blocks`).
     let mut volume = Vec::new();
     let mut sections = Sections::new();
-    let frame = observe(
-        world.as_mut(),
-        scenario,
-        &mut trace,
-        (&mut cache, &mut volume, &Blocks::default(), &mut sections),
-        0,
-    )?;
+    let mut last = Blocks::default();
+    drive(world.as_mut(), scenario, &mut |world, tick, feedback| {
+        let mut frame = observe(
+            world,
+            scenario,
+            &mut trace,
+            (&mut cache, &mut volume, &last, &mut sections),
+            tick,
+        )?;
+        if scenario.world.feedback {
+            frame.feedback = feedback
+                .into_iter()
+                .map(crate::trace::canonical_feedback)
+                .collect();
+        }
+        last.clone_from(&frame.blocks);
+        sink(&trace, frame)
+    })?;
+    Ok(trace)
+}
+
+/// What [`drive`] calls after the setup (tick 0) and after every tick, with the messages of the
+/// tick's commands; the run stops early when it returns `false`.
+pub(crate) type AfterTick<'a> =
+    dyn FnMut(&mut dyn ScenarioWorld, u32, Vec<String>) -> Result<bool, String> + 'a;
+
+/// Sets `world` up for `scenario` and runs its ticks with their actions.
+pub(crate) fn drive(
+    world: &mut dyn ScenarioWorld,
+    scenario: &Scenario,
+    after: &mut AfterTick<'_>,
+) -> Result<(), String> {
+    for op in &scenario.setup {
+        apply_in(world, scenario, op, false, &mut Vec::new())?;
+    }
+    world.settle_light();
+    world.add_entities(&scenario.entities, scenario.entity_seed)?;
+    world.settle_light();
+    if !after(world, 0, Vec::new())? {
+        return Ok(());
+    }
     // The actions in tick order (stable: in their order within a tick); a long session
     // replay has thousands.
     let mut actions: Vec<&crate::scenario::Op> = scenario.actions.iter().collect();
     actions.sort_by_key(|a| a.tick);
     let mut actions = actions.into_iter().peekable();
-    let mut last = frame.blocks.clone();
-    if !sink(&trace, frame)? {
-        return Ok(trace);
-    }
     for tick in 1..=scenario.ticks {
         crate::watchdog::tick(tick);
         for (i, spec) in scenario.entities.iter().enumerate() {
@@ -95,7 +119,7 @@ pub fn stream(
             actions.next();
         }
         while let Some(op) = actions.next_if(|a| a.tick == tick) {
-            apply_in(world.as_mut(), scenario, op, true, &mut feedback)?;
+            apply_in(world, scenario, op, true, &mut feedback)?;
             acted = true;
         }
         world.client_end()?;
@@ -106,25 +130,11 @@ pub fn stream(
             world.settle_light();
         }
         world.step();
-        let mut frame = observe(
-            world.as_mut(),
-            scenario,
-            &mut trace,
-            (&mut cache, &mut volume, &last, &mut sections),
-            tick,
-        )?;
-        if scenario.world.feedback {
-            frame.feedback = feedback
-                .into_iter()
-                .map(crate::trace::canonical_feedback)
-                .collect();
-        }
-        last.clone_from(&frame.blocks);
-        if !sink(&trace, frame)? {
+        if !after(world, tick, feedback)? {
             break;
         }
     }
-    Ok(trace)
+    Ok(())
 }
 
 /// [`apply`] in the op's dimension (default the overworld); the region's dimension stays

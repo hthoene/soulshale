@@ -50,6 +50,7 @@ conflicts:
 | `cargo xtask regen` | After a merge: rewrite generated files (egg, configuration reference). |
 | `cargo bench -p <crate> --bench <name> [-- <filter>]` | Measure micro benchmarks (see [Micro benchmarks](#micro-benchmarks)); `cargo test --bench '*' -p <crate>` runs each once. |
 | `cargo xtask microbench ab <A> <B> [<filter>] [-p <crate>]... [--host <host>]` | A/B comparison of the micro benchmarks of two revisions (`.` = this checkout). |
+| `cargo xtask same <A> <B> [<scene>...]` | Proves that a change of the server changes nothing in the game (see [The same game before and after a change](#the-same-game-before-and-after-a-change)). |
 | `cargo xtask callgrind -p <crate> --test <name> [--base <rev>] [--set K=V]... [-- <args>]` | Instruction counts of one test binary at a base commit (default `origin/dev`) and in this checkout, totals and the functions that changed most. The base stays built in `target/callgrind/base`, so repeated comparisons only rebuild what changed. |
 
 ## Vanilla data
@@ -475,6 +476,47 @@ its scenario or recorder source. A missing or stale golden fails; it is never sk
 
 `SOULSHALE_SCENARIO=<name>,... cargo test -p soulshale-test --test parity` runs only those scenarios.
 `SOULSHALE_SCENARIO_SHARD=<k>/<n>` runs only every n-th scenario in name order from the k-th on.
+
+### The same game before and after a change
+
+`cargo xtask same <A> <B> [<scene>...]` proves that an optimisation changes nothing in the game.
+It builds a recorder of each revision (`.` is this checkout with its uncommitted changes; a
+finished recorder file works too), runs the same scenes with the same world, seeds and player
+input on both and compares after every tick. It stops a scene at the first difference and names
+the scene, the tick, what differs and both values; the whole state of that tick is kept in
+`target/same/<time>`. The exit code is 0 only if every tick of every scene is equal.
+
+| Option | Meaning |
+|---|---|
+| `<scene>...` | Only these scenes (`crates/soulshale-test/src/same/scenes.rs`) |
+| `--profile <name,...>` | Profiles to run every scene in (default `vanilla,balanced`) |
+| `--threads <n>` | Threads of the tick phases (default 4) |
+| `--jobs <n>` | Scenes at a time (default half of the CPUs) |
+| `--runs <n>` | Every scene n times |
+| `--scenarios` | The parity scenarios of this checkout instead of the scenes, each with its own profile; `<scene>` is then a part of their names |
+
+Compared in every dimension and loaded chunk: blocks, light, scheduled ticks in the order they
+run, block entities, entities in the order they tick (position, motion, saved data, goals, path,
+random, passengers), the players' inventories, statistics and advancements, points of interest,
+raids, weather, clocks, the level's randoms, the messages of commands, and every packet to every
+player in its order.
+
+Not compared: the storage order inside the server, heightmaps, the world border, and the packets
+of scenarios without `dimensions` (their world has no connections). Anything of these that
+matters shows in the state or the packets some ticks later.
+
+What to know about the result:
+
+- The clocks of a recorder stand still and move by 50 ms per tick. Three things depend on real
+  time otherwise: seeds taken from the clock, limits by the time between two packets (item uses
+  and movement in `balanced`), and work with a time budget. A change to these needs its own test.
+- `balanced` ticks chunks in tiles as soon as there is more than one thread
+  (`docs/architecture/parallel-chunk-ticks.md`), so one thread and several give a different game;
+  two or more give the same. Both sides always run with the same number.
+- "does not repeat itself" in a report means that one side alone gave two different results: this
+  is not caused by the change, look for the source of chance first.
+- Both revisions need the recorder. For an older one the command says so; rebase the change.
+- A new scene needs enough going on in every tick: a mechanic no scene uses is not proven.
 
 ### Mob parity scenarios
 

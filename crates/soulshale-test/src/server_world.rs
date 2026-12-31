@@ -1076,33 +1076,16 @@ impl ScenarioWorld for ServerWorld {
 
     /// The client of every player also acknowledges each chunk batch it got
     /// (`chunk_batch_received`, like `ScenarioEntities.packets`), so chunks keep coming.
-    fn client_view(&mut self) -> Result<Vec<String>, String> {
+    fn packets(&mut self) -> Result<Vec<crate::world::PlayerPackets>, String> {
         use soulshale_protocol::Packet;
-        use soulshale_protocol::packets::play::clientbound::{BlockUpdate, ChunkBatchFinished};
+        use soulshale_protocol::packets::play::clientbound::ChunkBatchFinished;
         use soulshale_protocol::packets::play::serverbound::ChunkBatchReceived;
         use soulshale_protocol::sets::ServerboundPlay;
-        let mut packets: Vec<(String, Vec<Vec<u8>>)> = self
+        let packets: Vec<(String, Vec<Vec<u8>>)> = self
             .captures
             .iter()
             .map(|(name, capture)| (name.clone(), capture.take()))
             .collect();
-        for (name, echo) in std::mem::take(&mut self.use_echoes) {
-            let Some((_, bodies)) = packets.iter_mut().find(|(n, _)| *n == name) else {
-                continue;
-            };
-            for pos in echo {
-                let found = bodies.iter().position(|b| {
-                    let mut r = soulshale_protocol::codec::Reader::new(b);
-                    r.varint().is_ok_and(|id| id == BlockUpdate::ID)
-                        && soulshale_protocol::codec::Decode::decode(&mut r).is_ok_and(
-                            |p: BlockUpdate| (p.pos.x, p.pos.y, p.pos.z) == (pos.x, pos.y, pos.z),
-                        )
-                });
-                if let Some(i) = found {
-                    bodies.remove(i);
-                }
-            }
-        }
         for (name, bodies) in &packets {
             let finished = bodies.iter().any(|b| {
                 soulshale_protocol::codec::Reader::new(b)
@@ -1120,6 +1103,43 @@ impl ScenarioWorld for ServerWorld {
         }
         if std::mem::take(&mut self.pin_tick_count) {
             self.server.set_tick_count(0);
+        }
+        Ok(packets)
+    }
+
+    fn each_level(&mut self, f: &mut dyn FnMut(&str, &mut Level)) {
+        let worlds: Vec<(WorldId, String)> = {
+            let dimensions = &self.server.global().world.dimensions;
+            dimensions
+                .worlds()
+                .map(|id| (id, dimensions.name_or_overworld(id).to_owned()))
+                .collect()
+        };
+        for (id, name) in worlds {
+            f(&name, self.server.world(id).level_mut());
+        }
+    }
+
+    fn client_view(&mut self) -> Result<Vec<String>, String> {
+        use soulshale_protocol::Packet;
+        use soulshale_protocol::packets::play::clientbound::BlockUpdate;
+        let mut packets = self.packets()?;
+        for (name, echo) in std::mem::take(&mut self.use_echoes) {
+            let Some((_, bodies)) = packets.iter_mut().find(|(n, _)| *n == name) else {
+                continue;
+            };
+            for pos in echo {
+                let found = bodies.iter().position(|b| {
+                    let mut r = soulshale_protocol::codec::Reader::new(b);
+                    r.varint().is_ok_and(|id| id == BlockUpdate::ID)
+                        && soulshale_protocol::codec::Decode::decode(&mut r).is_ok_and(
+                            |p: BlockUpdate| (p.pos.x, p.pos.y, p.pos.z) == (pos.x, pos.y, pos.z),
+                        )
+                });
+                if let Some(i) = found {
+                    bodies.remove(i);
+                }
+            }
         }
         if self.spec.client_packets {
             self.wires.1 = self.wires.0.frame(packets.iter().map(|(n, p)| {

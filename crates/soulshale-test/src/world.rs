@@ -38,6 +38,9 @@ pub enum SectionRead<'a> {
     Blocks(&'a PalettedContainer<BlockStates>),
 }
 
+/// A player and the packets its client got.
+pub type PlayerPackets = (String, Vec<Vec<u8>>);
+
 /// A world a scenario runs in.
 pub trait ScenarioWorld {
     /// Sets a block without neighbour or shape updates (Vanilla flags `UPDATE_CLIENTS |
@@ -152,6 +155,15 @@ pub trait ScenarioWorld {
     /// (`"client_packets"` scenarios, see [`crate::packet_stream`]).
     fn client_wire(&mut self) -> Vec<String> {
         Vec::new()
+    }
+    /// The raw packets every player's client got since the last call, in join order; the
+    /// clients acknowledge their chunk batches ([`crate::same`]).
+    fn packets(&mut self) -> Result<Vec<PlayerPackets>, String> {
+        Ok(Vec::new())
+    }
+    /// Calls `f` with the name of every dimension and its level ([`crate::same`]).
+    fn each_level(&mut self, f: &mut dyn FnMut(&str, &mut soulshale_game::level::Level)) {
+        let _ = f;
     }
     /// Runs a `hurt` action.
     fn hurt(&mut self, hurt: &Hurt) -> Result<(), String> {

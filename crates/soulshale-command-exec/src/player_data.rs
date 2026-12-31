@@ -210,15 +210,16 @@ pub fn recipe(
     let level_data = env.level.game_data_arc().cloned();
     let players = asked::targets(source, || many(args, "targets", source, env))?;
     let game = env.global.world.game();
-    let ids: std::sync::Arc<[String]> = match args.identifier("recipe") {
-        Some(id) => {
-            if !game.recipes.book.contains(id) {
-                return Err(error("recipe.notFound", vec![ErrArg::Str(id.clone())]));
-            }
-            [id.clone()].into()
+    let ids: std::sync::Arc<[String]> = if let Some(id) = args.identifier("recipe") {
+        if !game.recipes.book.contains(id) {
+            return Err(error("recipe.notFound", vec![ErrArg::Str(id.clone())]));
         }
-        // `*`: every recipe.
-        None => game.recipes.book.recipe_ids().map(str::to_owned).collect(),
+        [id.clone()].into()
+    } else {
+        // `*`: every recipe in the order of `RecipeManager.getRecipes`: by path, then namespace.
+        let mut ids: Vec<&str> = game.recipes.book.recipe_ids().collect();
+        ids.sort_unstable_by_key(|id| id.split_once(':').map(|(space, path)| (path, space)));
+        ids.into_iter().map(str::to_owned).collect()
     };
     let mut tracker = Tracker::<Component>::default();
     // Bukkit's `PlayerRecipeDiscoverEvent` per recipe given.

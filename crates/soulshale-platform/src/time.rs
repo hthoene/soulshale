@@ -25,13 +25,73 @@ pub trait Clock {
 /// Now on the monotonic clock.
 #[inline(always)]
 pub fn now() -> Instant {
+    #[cfg(feature = "stepped-clock")]
+    if let Some(now) = stepped::now() {
+        return now;
+    }
     <Current as Clock>::now()
 }
 
 /// Now on the wall clock.
 #[inline(always)]
 pub fn wall() -> SystemTime {
+    #[cfg(feature = "stepped-clock")]
+    if let Some(wall) = stepped::wall() {
+        return wall;
+    }
     <Current as Clock>::wall()
+}
+
+/// Clocks that stand still until a test moves them: how long the program really takes shows
+/// nowhere, neither in what depends on the time between two packets nor in what fits into a
+/// time budget.
+#[cfg(feature = "stepped-clock")]
+pub mod stepped {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    /// How far the clock starts ahead of the real one: `Instant::elapsed` reads the real one
+    /// and gives 0 for a time of this clock.
+    const AHEAD: Duration = Duration::from_hours(365 * 24);
+    /// Where the wall clock starts: 15 January 2026, 12:00 UTC.
+    const WALL: Duration = Duration::from_hours(491_244);
+
+    static START: OnceLock<Instant> = OnceLock::new();
+    /// Nanoseconds the clocks were moved.
+    static MOVED: AtomicU64 = AtomicU64::new(0);
+    /// Readings of the monotonic clock: each is a nanosecond later than the one before, so
+    /// readings still order what happens.
+    static READ: AtomicU64 = AtomicU64::new(0);
+
+    /// Stops the clocks of this process for good; from now on only [`advance`] moves them.
+    pub fn start() {
+        START.get_or_init(|| {
+            let real = Instant::now();
+            real.checked_add(AHEAD).unwrap_or(real)
+        });
+    }
+
+    /// Moves the clocks by `by`.
+    pub fn advance(by: Duration) {
+        let nanos = u64::try_from(by.as_nanos()).unwrap_or(u64::MAX);
+        MOVED.fetch_add(nanos, Ordering::Relaxed);
+    }
+
+    fn moved() -> Duration {
+        Duration::from_nanos(MOVED.load(Ordering::Relaxed))
+    }
+
+    pub(super) fn now() -> Option<Instant> {
+        let read = Duration::from_nanos(READ.fetch_add(1, Ordering::Relaxed));
+        START.get()?.checked_add(moved())?.checked_add(read)
+    }
+
+    pub(super) fn wall() -> Option<SystemTime> {
+        START.get()?;
+        UNIX_EPOCH.checked_add(WALL)?.checked_add(moved())
+    }
 }
 
 /// Milliseconds since the Unix epoch on the wall clock (Java's `System.currentTimeMillis`);

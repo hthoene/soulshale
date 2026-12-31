@@ -69,6 +69,9 @@ embedding = []
 browser = []
 # Tests only: `fs::faults` makes writes fail on purpose (a full disk). Never in a release build.
 fault-injection = []
+# Tests only: `time::stepped` replaces the clocks by ones that move only when told to, so two
+# runs see the same times. Never in a release build.
+stepped-clock = []
 
 [dev-dependencies]
 # The harness of the facade benchmarks. Without a version, so `cargo publish` leaves it out.

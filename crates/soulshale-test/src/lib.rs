@@ -18,6 +18,7 @@
 //! - [`fuzz`]: random scenarios with a packet-level player, and their shrinking (#132).
 //! - [`session`]: recorded server sessions as scenarios on their world snapshot (#152).
 //! - [`soak`]: long scenarios (game days) against Vanilla by per-tick checksums (#166).
+//! - [`same`]: two revisions of the server with the same input, compared tick by tick.
 //! - [`golden`]: golden storage keyed by (Minecraft version, jar SHA-1, harness version,
 //!   scenario hash): small goldens in `goldens/`, bulk goldens in a cache directory.
 //!
@@ -46,6 +47,7 @@ pub mod packet_class;
 pub mod packet_stream;
 pub mod recorded_version;
 pub mod runner;
+pub mod same;
 pub mod scenario;
 pub mod server_world;
 pub mod session;

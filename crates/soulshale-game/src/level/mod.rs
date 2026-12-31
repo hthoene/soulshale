@@ -891,6 +891,12 @@ impl Level {
         self.rand_value = value;
     }
 
+    /// `randValue`.
+    #[cfg(feature = "test-support")]
+    pub fn rand_value(&self) -> i32 {
+        self.rand_value
+    }
+
     /// Sets the rain and thunder levels (the world's weather after `advanceWeatherCycle`).
     pub fn set_weather(&mut self, weather: crate::state::survival::weather::LevelWeather) {
         self.weather = weather;
