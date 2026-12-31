@@ -1,6 +1,6 @@
 //! Removals, undos and lists of places a plugin does not wait for (`trim.begin_remove_chosen`,
-//! `begin_restore`, `begin_places`): one after another on a thread of the server's own, which holds no plugin's lock while it waits
-//! for a world. The thread is there only while there are jobs.
+//! `begin_restore`, `begin_places`): one after another on a thread of the server's own, which holds no
+//! plugin's lock while it waits for a world. The thread is there only while there are jobs.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use soulshale_abi::status;
 use soulshale_abi::trim::trim_keep;
 use soulshale_base::ChunkPos;
-use soulshale_plugin_bridge::{TrimPorts, TrimTo};
+use soulshale_plugin_bridge::{PlacesRect, TrimPorts, TrimTo};
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_plugin_host::{TrimEnd, TrimPlaces, TrimPlacesReply, TrimReply};
 
@@ -22,7 +22,7 @@ use crate::world::WorldId;
 const MAX_WAITING: usize = 4;
 
 /// The most areas [`Task::Places`] answers with: the plugin gets them in one call.
-const MAX_AREAS: usize = 1 << 16;
+pub(super) const MAX_AREAS: usize = 1 << 16;
 
 /// What a job that changes the world does.
 pub(super) enum Work {
@@ -58,8 +58,10 @@ impl Work {
 pub(super) enum Task {
     /// Changes the world.
     Change(Work, TrimReply),
-    /// Lists the places of [`TrimPorts::places`].
+    /// Lists the places of [`TrimPorts::places`] that touch a rectangle.
     Places {
+        /// The rectangle.
+        rect: PlacesRect,
         /// Around the places of players.
         protect_radius: i32,
         /// Around the spawns.
@@ -176,11 +178,12 @@ impl Frame {
             let (work, reply) = match task {
                 Task::Change(work, reply) => (work, reply),
                 Task::Places {
+                    rect,
                     protect_radius,
                     spawn_radius,
                     reply,
                 } => {
-                    let list = || self.trim_places(&uuid, protect_radius, spawn_radius);
+                    let list = || self.trim_places(&uuid, rect, protect_radius, spawn_radius);
                     let places = catch_unwind(AssertUnwindSafe(list));
                     reply(places.unwrap_or_else(|_| Err(failed_job())));
                     continue;
@@ -205,18 +208,17 @@ impl Frame {
         }
     }
 
-    /// The places of the world with this UUID, all or none.
-    fn trim_places(&self, uuid: &str, protect_radius: i32, spawn_radius: i32) -> TrimPlaces {
+    /// The places of the world with this UUID that touch `rect`, all or none.
+    fn trim_places(
+        &self,
+        uuid: &str,
+        rect: PlacesRect,
+        protect_radius: i32,
+        spawn_radius: i32,
+    ) -> TrimPlaces {
         let world = self.operator.trim.world_of(uuid);
         let world = world.ok_or_else(|| Error::not_found("the world is not loaded any more"))?;
-        let areas = self.places(world, protect_radius, spawn_radius)?;
-        if areas.len() > MAX_AREAS {
-            return Err(Error::new(
-                status::LIMIT,
-                "the world has more than 65536 places to protect",
-            ));
-        }
-        Ok(areas)
+        self.places_in(world, rect, protect_radius, spawn_radius, MAX_AREAS)
     }
 
     /// Runs a job that changes the world; `end` has what is done so far at any time.

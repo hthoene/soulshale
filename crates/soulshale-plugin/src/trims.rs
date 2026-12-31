@@ -104,26 +104,52 @@ pub fn restore(
     })
 }
 
+/// The chunks whose places [`places`] lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacesIn {
+    /// Every chunk of the world. Large worlds have more places than one answer holds.
+    World,
+    /// The rectangle with these corners, as `(x, z)` of chunks; both belong to it.
+    Chunks {
+        /// The corner with the smallest coordinates.
+        min: (i32, i32),
+        /// The corner with the largest coordinates.
+        max: (i32, i32),
+    },
+}
+
 /// Lists the chunks of `world` that should stay: around the last positions, respawn points and death
 /// locations of all players, also those offline (`protect_radius`), around the spawns of the world
-/// (`spawn_radius`) and around the players there now. `done` gets all of them on the global owner,
-/// once, or why there are none: then nothing is known to be free. It does not run when this plugin or
-/// the server stops before.
+/// (`spawn_radius`) and around the players there now. `done` gets every area with a chunk in `chunks`,
+/// also when its centre is outside, on the global owner, once. Or it gets why there are none: then
+/// nothing is known to be free, so remove nothing. The list is never cut short: when more than 65,536
+/// areas belong to it, the answer is `Limit`, and smaller rectangles still work. `done` does not run
+/// when this plugin or the server stops before.
 ///
 /// # Errors
-/// As `trim.begin_places`; `Limit` when 4 jobs of the plugin wait. `done` does not run then.
+/// As `trim.begin_places`; `InvalidArgument` when `min` is above `max`, `Limit` when 4 jobs of the
+/// plugin wait. `done` does not run then.
 pub fn places(
     world: WorldHandle,
+    chunks: PlacesIn,
     protect_radius: i32,
     spawn_radius: i32,
     done: impl FnOnce(&Ctx<'_>, Result<Vec<TrimArea>>) -> Result<()> + Send + 'static,
 ) -> Result<()> {
+    let (min, max) = match chunks {
+        PlacesIn::World => ((i32::MIN, i32::MIN), (i32::MAX, i32::MAX)),
+        PlacesIn::Chunks { min, max } => (min, max),
+    };
     let user = Handover::<PlacesUser>::new(Mutex::new(Some(Box::new(done))));
     let spec = TrimPlacesSpec {
         size: abi::size_of::<TrimPlacesSpec>(),
         done: run_places,
         drop: Some(drop_box::<PlacesUser>),
         user: user.user(),
+        min_x: min.0,
+        min_z: min.1,
+        max_x: max.0,
+        max_z: max.1,
     };
     // SAFETY: as in `remove_chosen`.
     let asked = unsafe { raw::trim::begin_places(world, protect_radius, spawn_radius, &spec) };

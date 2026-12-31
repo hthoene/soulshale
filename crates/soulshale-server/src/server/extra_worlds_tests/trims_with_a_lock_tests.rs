@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use soulshale_abi::{WorldHandle, trim::trim_keep};
 use soulshale_plugin::prelude::ConcurrentPlugin;
-use soulshale_plugin::trims::{self, TrimEnd, TrimTo};
+use soulshale_plugin::trims::{self, PlacesIn, TrimEnd, TrimTo};
 use soulshale_plugin::{Concurrent, ErrorCode, Load, Plugin, Result, event, raw, scheduler};
 
 use super::*;
@@ -119,7 +119,10 @@ static PLACES: Mutex<Vec<std::result::Result<usize, ErrorCode>>> = Mutex::new(Ve
 
 /// Asks for the places; `kept` is freed with the function.
 fn begin_places(kept: Arc<()>) -> Result<()> {
-    trims::places(HOME, 1, 1, move |_, places| {
+    let (min, max) = ((0, 1), (0, 0));
+    let refused = trims::places(HOME, PlacesIn::Chunks { min, max }, 1, 1, |_, _| Ok(()));
+    assert_eq!(code(refused), Err(ErrorCode::InvalidArgument));
+    trims::places(HOME, PlacesIn::World, 1, 1, move |_, places| {
         drop(kept);
         let mut lists = PLACES.lock().unwrap();
         lists.push(places.map(|p| p.len()).map_err(|e| e.code()));

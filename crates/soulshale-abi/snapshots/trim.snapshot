@@ -37,11 +37,15 @@ struct TrimPlacesDone size=40 align=8
   status: Status @4
   message: Str @8
   areas: Items<TrimArea> @24
-struct TrimPlacesSpec size=32 align=8
+struct TrimPlacesSpec size=48 align=8
   size: u32 @0
   done: TrimPlacesDoneFn @8
   drop: Option<DropFn> @16
   user: *mutc_void @24
+  min_x: i32 @32
+  min_z: i32 @36
+  max_x: i32 @40
+  max_z: i32 @44
 struct TrimWorld size=32 align=8
   size: u32 @0
   format: u32 @4

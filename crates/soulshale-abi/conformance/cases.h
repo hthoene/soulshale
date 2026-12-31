@@ -1813,6 +1813,10 @@ static void conf_fill_TrimPlacesSpec(ConfCall *c, SoulTrimPlacesSpec *r) {
     r->done = conf_cb_TrimPlacesDoneFn;
     r->drop = conf_drop;
     r->user = conf_user(c);
+    r->min_x = (int32_t)conf_int(c, sizeof(int32_t));
+    r->min_z = (int32_t)conf_int(c, sizeof(int32_t));
+    r->max_x = (int32_t)conf_int(c, sizeof(int32_t));
+    r->max_z = (int32_t)conf_int(c, sizeof(int32_t));
 }
 static void conf_fill_Value(ConfCall *c, SoulValue *r) {
     memset(r, 0, sizeof *r);

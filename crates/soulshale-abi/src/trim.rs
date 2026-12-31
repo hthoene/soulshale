@@ -106,16 +106,19 @@ decl! {
             /// Size of this record in bytes.
             pub size: u32,
             /// [`status::OK`], or why there are no places: [`status::NOT_FOUND`] when the world is
-            /// not loaded any more, [`status::LIMIT`] for more than 65536 areas,
+            /// not loaded any more, [`status::LIMIT`] when more than 65536 areas
+            /// touch the rectangle (ask for smaller ones),
             /// [`status::WRONG_PHASE`] when the server stops. Nothing is known to be free then.
             pub status: Status,
             /// The reason beside `status`; empty when it is OK.
             pub message: Str,
-            /// What [`Trim::places`] lists, all of it or, with another `status`, nothing. The
-            /// records are `size` bytes apart.
+            /// What [`Trim::places`] lists and touches the rectangle, all of it or, with another
+            /// `status`, nothing: the list is never cut short. The records are `size` bytes apart.
             pub areas: Items<TrimArea>,
         }
-        /// Since 1.4. Who gets the places of a world ([`Trim::begin_places`]).
+        /// Since 1.4. Which places of a world to list and who gets them ([`Trim::begin_places`]).
+        /// The rectangle is in chunks, its corners belong to it; `i32::MIN` and `i32::MAX` in both
+        /// directions stand for the whole world.
         pub struct TrimPlacesSpec {
             /// Size of this record in bytes.
             pub size: u32,
@@ -125,6 +128,14 @@ decl! {
             pub drop: Option<DropFn>,
             /// Passed to `done` and `drop`.
             pub user: *mut c_void,
+            /// Smallest chunk X of the rectangle.
+            pub min_x: i32,
+            /// Smallest chunk Z of the rectangle.
+            pub min_z: i32,
+            /// Largest chunk X of the rectangle.
+            pub max_x: i32,
+            /// Largest chunk Z of the rectangle.
+            pub max_z: i32,
         }
         /// A world as a trim needs it ([`Trim::world`]).
         pub struct TrimWorld {
@@ -379,10 +390,14 @@ interface! {
         fn begin_restore(plugin: PluginId, world: WorldHandle, run: Str, spec: In<TrimJobSpec>) [global];
         /// Since 1.4. [`Trim::places`] that does not wait, from any thread and callback: the server
         /// reads the player files on a thread of its own, in turn with the jobs of
-        /// [`Trim::begin_remove_chosen`], and `spec.done` gets all areas at once, at most 65536.
-        /// They are those of that moment: a player may join or sleep elsewhere afterwards.
+        /// [`Trim::begin_remove_chosen`], and `spec.done` gets at once all areas of which
+        /// at least one chunk is in the rectangle of `spec`, at most 65536. An area whose centre is
+        /// outside counts too, so a chunk of the rectangle that is in none of them is in no area of
+        /// the world. They are those of that moment: a player may join or sleep elsewhere
+        /// afterwards.
         ///
-        /// Refused at once, without a call of `done` or `drop`: [`status::NOT_FOUND`] for an unknown
+        /// Refused at once, without a call of `done` or `drop`: [`status::INVALID_ARGUMENT`] for a
+        /// rectangle whose smallest chunk is above its largest; [`status::NOT_FOUND`] for an unknown
         /// world; [`status::LIMIT`] when 4 jobs of the plugin wait already;
         /// [`status::WRONG_PHASE`] while the server stops.
         fn begin_places(plugin: PluginId, world: WorldHandle, protect_radius: i32, spawn_radius: i32, spec: In<TrimPlacesSpec>) [global];

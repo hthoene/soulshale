@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use soulshale_abi::trim::{TrimArea, trim_keep};
 use soulshale_base::ChunkPos;
 use soulshale_nbt::{Compound, List, Tag};
-use soulshale_plugin_bridge::{TrimPorts, TrimTo};
+use soulshale_plugin_bridge::{PlacesRect, TrimPorts, TrimTo};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_plugin_host::api::{ChunksWrite, WorldsRead, WorldsWrite};
 
@@ -46,11 +46,11 @@ fn offline_player(dir: &Path, uuid: &str, dimension: &str) {
 }
 
 /// What `begin_places` answers.
-fn begun(server: &mut Server, world: WorldId) -> Vec<TrimArea> {
+fn begun(server: &mut Server, world: WorldId, rect: PlacesRect) -> Vec<TrimArea> {
     let (tx, rx) = channel();
     let reply = Box::new(move |places| tx.send(places).unwrap_or_default());
     let frame = Arc::clone(server.frame());
-    (frame.begin_places(EDITOR, world, 2, 3, reply)).expect("the job waits");
+    (frame.begin_places(EDITOR, world, rect, 2, 3, reply)).expect("the job waits");
     let deadline = Instant::now() + WAIT;
     loop {
         if let Ok(places) = rx.try_recv() {
@@ -143,7 +143,17 @@ fn a_trim_leaves_the_spawn_of_every_world() {
         ];
         expected.sort_unstable();
         assert_eq!(sorted(&places), expected, "{name}");
-        assert_eq!(sorted(&begun(&mut server, world)), expected, "{name}");
+        let whole = begun(&mut server, world, PlacesRect::WORLD);
+        assert_eq!(sorted(&whole), expected, "{name}");
+        // The bed is outside, the last chunk around it is the corner.
+        let mut rect = PlacesRect {
+            min: ChunkPos::new(-48, 102),
+            max: ChunkPos::new(36, 120),
+        };
+        let bed = [(-50, 100, 2, trim_keep::PROTECTED)];
+        assert_eq!(sorted(&begun(&mut server, world, rect)), bed, "{name}");
+        rect.min.x += 1;
+        assert_eq!(sorted(&begun(&mut server, world, rect)), [], "{name}");
 
         let before = stored(&mut server, world);
         assert!(before.contains(&SPAWN) && before.contains(&FREE), "{name}");
@@ -156,7 +166,7 @@ fn a_trim_leaves_the_spawn_of_every_world() {
     server.run_console_command("execute in minecraft:the_nether run setworldspawn 16 70 -16");
     server.step_once();
     let spawns = |server: &mut Server| {
-        let mut places = sorted(&begun(server, WorldId(1)));
+        let mut places = sorted(&begun(server, WorldId(1), PlacesRect::WORLD));
         places.retain(|a| a.3 == trim_keep::SPAWN);
         places
     };

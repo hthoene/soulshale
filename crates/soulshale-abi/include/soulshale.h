@@ -15099,7 +15099,8 @@ struct SoulTrimPlacesDone {
     uint32_t size;
     /**
      * `status::OK`, or why there are no places: `status::NOT_FOUND` when the world is
-     * not loaded any more, `status::LIMIT` for more than 65536 areas,
+     * not loaded any more, `status::LIMIT` when more than 65536 areas
+     * touch the rectangle (ask for smaller ones),
      * `status::WRONG_PHASE` when the server stops. Nothing is known to be free then.
      */
     SoulStatus status;
@@ -15108,14 +15109,16 @@ struct SoulTrimPlacesDone {
      */
     SoulStr message;
     /**
-     * What `Trim::places` lists, all of it or, with another `status`, nothing. The
-     * records are `size` bytes apart.
+     * What `Trim::places` lists and touches the rectangle, all of it or, with another
+     * `status`, nothing: the list is never cut short. The records are `size` bytes apart.
      */
     SoulItems_TrimArea areas;
 };
 
 /**
- * Since 1.4. Who gets the places of a world (`Trim::begin_places`).
+ * Since 1.4. Which places of a world to list and who gets them (`Trim::begin_places`).
+ * The rectangle is in chunks, its corners belong to it; `i32::MIN` and `i32::MAX` in both
+ * directions stand for the whole world.
  */
 struct SoulTrimPlacesSpec {
     /**
@@ -15134,6 +15137,22 @@ struct SoulTrimPlacesSpec {
      * Passed to `done` and `drop`.
      */
     void *user;
+    /**
+     * Smallest chunk X of the rectangle.
+     */
+    int32_t min_x;
+    /**
+     * Smallest chunk Z of the rectangle.
+     */
+    int32_t min_z;
+    /**
+     * Largest chunk X of the rectangle.
+     */
+    int32_t max_x;
+    /**
+     * Largest chunk Z of the rectangle.
+     */
+    int32_t max_z;
 };
 
 /**
@@ -21848,10 +21867,14 @@ struct SoulTrim {
     /**
      * Since 1.4. `Trim::places` that does not wait, from any thread and callback: the server
      * reads the player files on a thread of its own, in turn with the jobs of
-     * `Trim::begin_remove_chosen`, and `spec.done` gets all areas at once, at most 65536.
-     * They are those of that moment: a player may join or sleep elsewhere afterwards.
+     * `Trim::begin_remove_chosen`, and `spec.done` gets at once all areas of which
+     * at least one chunk is in the rectangle of `spec`, at most 65536. An area whose centre is
+     * outside counts too, so a chunk of the rectangle that is in none of them is in no area of
+     * the world. They are those of that moment: a player may join or sleep elsewhere
+     * afterwards.
      *
-     * Refused at once, without a call of `done` or `drop`: `status::NOT_FOUND` for an unknown
+     * Refused at once, without a call of `done` or `drop`: `status::INVALID_ARGUMENT` for a
+     * rectangle whose smallest chunk is above its largest; `status::NOT_FOUND` for an unknown
      * world; `status::LIMIT` when 4 jobs of the plugin wait already;
      * `status::WRONG_PHASE` while the server stops.
      */

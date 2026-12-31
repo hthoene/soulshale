@@ -58,7 +58,7 @@ impl End for TrimEnd {
     }
 }
 
-/// The answer to `trim.begin_places`: all areas, or why there are none.
+/// The answer to `trim.begin_places`: all areas in its rectangle, or why there are none.
 pub type TrimPlaces = Result<Vec<TrimArea>>;
 
 /// Gets the answer to `trim.begin_places`, on any thread.

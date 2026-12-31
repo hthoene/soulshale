@@ -6,6 +6,7 @@
 //! does not wait for runs in [`jobs`].
 
 mod jobs;
+mod places;
 mod work;
 
 use soulshale_data::names;
@@ -21,9 +22,9 @@ use soulshale_abi::status;
 use soulshale_abi::trim::{
     TrimArea, TrimChunk, TrimRemoved, TrimRestored, TrimWorld, trim_format, trim_keep,
 };
-use soulshale_base::hash::{FxHashMap, FxHashSet};
+use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_plugin_bridge::{StoredRun, TrimPorts, TrimTo};
+use soulshale_plugin_bridge::{PlacesRect, StoredRun, TrimPorts, TrimTo};
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_plugin_host::{TrimPlacesReply, TrimReply};
 use soulshale_protocol::types::Uuid;
@@ -32,6 +33,7 @@ use soulshale_storage::trim::run::{self as trim_run, FileRestored};
 use soulshale_storage::trim::trash::RunDir;
 use soulshale_storage::trim::{self, Keep, Rules, Target, Watch};
 
+use self::places::area;
 use super::lock;
 use crate::frame::Frame;
 use crate::world::WorldId;
@@ -182,16 +184,6 @@ fn keep_code(keep: Keep) -> u32 {
 }
 
 /// An area of `radius` chunks around block `pos`.
-fn area(pos: [i32; 3], radius: i32, keep: u32) -> TrimArea {
-    TrimArea {
-        size: soulshale_abi::size_of::<TrimArea>(),
-        x: pos[0] >> 4,
-        z: pos[2] >> 4,
-        radius: radius.clamp(0, 64),
-        keep,
-    }
-}
-
 impl Frame {
     /// The undo stores (`trim/` in the server folder).
     fn trim_root(&self) -> PathBuf {
@@ -522,33 +514,13 @@ impl TrimPorts for Frame {
         protect_radius: i32,
         spawn_radius: i32,
     ) -> Result<Vec<TrimArea>> {
-        let (target, _) = self.trim_target(world)?;
-        let distances = self.global.world.dimensions.distances(world);
-        let on_owner = work::players_and_spawn(self, world);
-        let (Some((players, own_spawn)), Some((view_distance, _))) = (on_owner, distances) else {
-            return Err(Error::not_found("the world is not loaded"));
-        };
-        let mut out = Vec::new();
-        if let Some(level_dir) = self.operator.trim.level_dir.get() {
-            for place in trim::player_places(level_dir, &target.name) {
-                out.push(area(place, protect_radius, trim_keep::PROTECTED));
-            }
-        }
-        for spawn in self.spawns(&target.name, own_spawn) {
-            out.push(area(spawn, spawn_radius, trim_keep::SPAWN));
-        }
-        for pos in players {
-            out.push(TrimArea {
-                size: soulshale_abi::size_of::<TrimArea>(),
-                x: pos.x,
-                z: pos.z,
-                radius: (i32::from(view_distance) + 2).clamp(0, 64),
-                keep: trim_keep::PLAYER,
-            });
-        }
-        let mut seen = FxHashSet::default();
-        out.retain(|a| seen.insert((a.x, a.z, a.radius, a.keep)));
-        Ok(out)
+        self.places_in(
+            world,
+            PlacesRect::WORLD,
+            protect_radius,
+            spawn_radius,
+            usize::MAX,
+        )
     }
 
     fn poi_places(
@@ -750,12 +722,14 @@ impl TrimPorts for Frame {
         &self,
         plugin: &str,
         world: WorldId,
+        rect: PlacesRect,
         protect_radius: i32,
         spawn_radius: i32,
         reply: TrimPlacesReply,
     ) -> Result<()> {
         let (_, uuid) = self.trim_target(world)?;
         let task = jobs::Task::Places {
+            rect,
             protect_radius,
             spawn_radius,
             reply,
