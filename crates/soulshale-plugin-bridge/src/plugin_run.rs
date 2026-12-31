@@ -228,6 +228,17 @@ pub fn parses(
     Some(outcome)
 }
 
+/// Whether a waiting `line` concerns no player of another world but one it names
+/// ([`lead::stays`]); so does one that does not parse.
+pub fn stays(global: &dyn PluginFrame, world: WorldId, sender: &Sender, line: &str) -> bool {
+    let Some(source) = absent_source(global, world, sender) else {
+        return true;
+    };
+    let commands = global.parts().systems.commands();
+    let parsed = commands.parse_command(command_of(line), &source);
+    parsed.map_or(true, |parsed| lead::stays(&parsed))
+}
+
 /// The source of `sender` without its world at hand: enough to parse for it and to tell it an
 /// error.
 fn absent_source(

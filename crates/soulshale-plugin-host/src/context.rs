@@ -21,6 +21,8 @@ pub(crate) struct CallCtx<'w, 'p> {
     /// The worlds this callback wrote into through a handover: its reads of their players then
     /// go to their owners too, so it reads its own writes.
     handed: Handed,
+    /// Whether this callback ran a command line, which may have left work for other worlds.
+    lines: bool,
     /// Whether this is a call through a thread's context outside every callback
     /// ([`thread_ctx`]).
     pub(crate) thread: bool,
@@ -86,6 +88,7 @@ impl<'w, 'p> CallCtx<'w, 'p> {
             exclusive: false,
             allow_transfer: false,
             handed: Handed(0),
+            lines: false,
             thread: false,
             command: false,
             plugin: Speaker::new(plugin),
@@ -111,6 +114,17 @@ impl<'w, 'p> CallCtx<'w, 'p> {
         self.handed.0 |= Handed::bit(index);
     }
 
+    /// Records that this callback ran a command line.
+    pub(crate) fn ran_line(&mut self) {
+        self.lines = true;
+    }
+
+    /// Whether this callback ran a command line: what that left for another world comes before the
+    /// callback's calls there.
+    pub(crate) fn has_run_lines(&self) -> bool {
+        self.lines
+    }
+
     /// The worlds this callback wrote into through a handover.
     pub(crate) fn handed_worlds(&self) -> Handed {
         self.handed
@@ -124,6 +138,7 @@ impl<'w, 'p> CallCtx<'w, 'p> {
             exclusive: true,
             allow_transfer: false,
             handed: Handed(0),
+            lines: false,
             thread: false,
             command: false,
             plugin: Speaker::new(plugin),

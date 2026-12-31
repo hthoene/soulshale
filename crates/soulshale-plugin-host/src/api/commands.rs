@@ -61,6 +61,11 @@ pub(crate) fn run_or_queue(
     line: &str,
 ) -> Result<CommandResult> {
     let from = &whole(from);
+    // What it does in other worlds comes before the plugin's next call there.
+    super::with_context(raw, |ctx| {
+        ctx.ran_line();
+        Ok(())
+    })?;
     if from.kind != sender::PROGRAM {
         return run_where_players_are(raw, world, from, line);
     }
@@ -103,7 +108,7 @@ fn run_where_players_are(
             inner = Inner::resolve(ctx.plugin.abi_id).filter(|_| !all);
             let own = ctx.world.as_deref();
             let waits = own.filter(|w| {
-                (w.write_behind()).is_some_and(super::write_behind::WriteBehind::is_pending)
+                (w.write_behind()).is_some_and(super::write_behind::WriteBehind::lines_wait)
             });
             behind = waits.map(super::Owned::handle);
             Ok(())
@@ -148,9 +153,9 @@ fn run_parts(
     ended
 }
 
-/// Lets the line come behind the writes that wait in the context's `own` world, among them lines
-/// the plugin ran before: an item one of them copies must not be gone. `None` when that world can
-/// change now, so nothing has to wait.
+/// Lets the line come behind the lines that wait in the context's `own` world and may concern
+/// players of others: an item one of them copies must not be gone. `None` when that world can change
+/// now, so nothing has to wait.
 fn queue_led(
     raw: Ctx,
     own: WorldHandle,
@@ -167,6 +172,7 @@ fn queue_led(
         |w| w.run_led(&nobody, from, line).map(|_| None),
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
+            line_waits(w);
             let (server, led) = (Arc::clone(server), Arc::clone(led));
             let (from, line) = (*from, line.to_owned());
             let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
@@ -201,6 +207,7 @@ fn run_part(
         |w| w.run_led(led, from, line),
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
+            line_waits(w);
             let (led, from, line) = (Arc::clone(led), *from, line.to_owned());
             let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
                 if ahead.parsed != 0 {
@@ -211,6 +218,13 @@ fn run_part(
             Ok((ahead, (None, Vec::new(), write)))
         },
     )
+}
+
+/// A line that may concern players of other worlds waits in `world`.
+fn line_waits(world: &dyn super::World) {
+    if let Some(behind) = world.write_behind() {
+        behind.add_line();
+    }
 }
 
 /// [`run_or_queue`] of a line, which is `program`'s if it is one's.
@@ -233,6 +247,9 @@ fn run_in_turn(
         |w| CommandsWrite::run(w, world, from, line),
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
+            if !w.command_stays(from, line) {
+                line_waits(w);
+            }
             let (from, line) = (*from, line.to_owned());
             // What does not parse had its turn.
             let program = program.filter(|p| ahead.parsed != 0 || !p.start()).cloned();

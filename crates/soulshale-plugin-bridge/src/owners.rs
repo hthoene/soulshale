@@ -167,6 +167,13 @@ impl Owned for PluginWorld<'_> {
         self.led_line_in(at, led, from, line)
     }
 
+    fn run_waiting_commands(&mut self) -> soulshale_plugin_host::api::Result<()> {
+        let ports = self.0.ports_mut();
+        let ports = ports.map_err(|_| soulshale_plugin_host::api::Error::wrong_owner())?;
+        ports.run_waiting_commands();
+        Ok(())
+    }
+
     fn handle(&self) -> WorldHandle {
         handle_of(self.1, self.world_id()).unwrap_or(WorldHandle {
             index: self.world_id(),
@@ -575,6 +582,10 @@ impl Owned for LevelView<'_> {
         line: &str,
     ) -> Option<soulshale_abi::commands::CommandResult> {
         self.parses(from, line)
+    }
+
+    fn command_stays(&self, from: &soulshale_abi::commands::Sender, line: &str) -> bool {
+        self.stays(from, line)
     }
 
     fn taking(&self) -> Option<soulshale_abi::Uuid> {

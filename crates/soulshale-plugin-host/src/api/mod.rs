@@ -551,6 +551,15 @@ pub trait Owned {
     ) -> Option<abi::commands::CommandResult> {
         None
     }
+    /// Whether nothing of such a line concerns players of other worlds, but one it names itself.
+    fn command_stays(&self, _from: &abi::commands::Sender, _line: &str) -> bool {
+        false
+    }
+    /// Runs what commands of other worlds left for this one; `WRONG_OWNER` on a view that is not
+    /// the whole world.
+    fn run_waiting_commands(&mut self) -> Result<()> {
+        Err(Error::wrong_owner())
+    }
     /// The part of a `commands.run` line that `led` has in this world.
     fn run_led(
         &mut self,
