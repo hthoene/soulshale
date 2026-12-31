@@ -433,3 +433,127 @@ fn an_aimed_bullet_turns_at_once() {
     let (target, _, down) = aim(None);
     assert_eq!((target, down), (None, Vec3::new(0.0, -0.15, 0.0)));
 }
+
+#[test]
+fn ghast_takes_damage_from_deflected_fireball_only() {
+    use soulshale_base::BlockPos;
+    use soulshale_base::random::LegacyRandom;
+    use soulshale_config::GameMode;
+    use soulshale_world::entity::Rotation;
+
+    use crate::mob::{MobContext, combat};
+    use crate::state::context::Env;
+    use crate::survival::blocks::{BlockAccess, BlockFacts};
+    use crate::survival::damage::{
+        DamageType, DamageTypes, DeathMessageType, Effects, Scaling, tag,
+    };
+    use crate::survival::rules::{Difficulty, GameRules};
+
+    struct NoBlocks;
+    impl BlockAccess for NoBlocks {
+        fn block_state(&self, _: BlockPos) -> Option<soulshale_data::block::BlockState> {
+            None
+        }
+    }
+
+    let mut level = crate::level::tests::flat_level();
+    let ids = std::sync::Arc::clone(level.network_ids_arc());
+    let at = Vec3::new(0.5, -40.5, 0.5);
+    let ghast = crate::mob::spawn(
+        None,
+        &mut level.entities,
+        &ids,
+        1,
+        at,
+        Rotation::default(),
+        MobData::new(Kind::Ghast, 1),
+    );
+    let player = crate::block::spawner_tests::add_player(
+        &mut level,
+        Vec3::new(0.5, -40.5, 10.5),
+        GameMode::Survival,
+    );
+    let mut fb_data = MissileData::new(MissileKind::Fireball);
+    fb_data.owner = Some(ghast);
+    let fireball = crate::mob::missile::spawn(
+        None,
+        &mut level.entities,
+        &ids,
+        1,
+        Vec3::new(0.5, -40.5, 5.5),
+        Vec3::new(0.0, 0.0, 0.1),
+        Rotation::default(),
+        fb_data,
+    );
+
+    let types = DamageTypes::new(vec![DamageType {
+        id: "minecraft:fireball".to_owned(),
+        msg_id: "fireball".to_owned(),
+        scaling: Scaling::Never,
+        exhaustion: 0.0,
+        effects: Effects::Hurt,
+        death_message_type: DeathMessageType::Default,
+        tags: tag::IS_FIRE | tag::IS_PROJECTILE,
+    }]);
+    let facts = BlockFacts::default();
+    let rules = GameRules::default();
+    let mut random = LegacyRandom::new(5);
+    let mut out = Vec::new();
+    let mut cx = MobContext::default();
+    let raining = |_| false;
+    let mut no_gateway = |_| false;
+    let names = |name: &str, _| soulshale_protocol::text::Component::text(name);
+
+    // Undeflected fireball owned by the ghast must not hurt it (fire immunity).
+    let mut ents = level.lend_entities();
+    {
+        let mut env = Env {
+            hooks: &crate::hooks::NoHooks,
+            level: None,
+            hook_world: crate::hooks::HookWorld::NONE,
+            types: &types,
+            data: None,
+            seeds: &crate::seeds::Seeds::default(),
+            facts: &facts,
+            blocks: &NoBlocks,
+            rules: &rules,
+            difficulty: Difficulty::Normal,
+            game_time: 0,
+            min_y: -64,
+            logical_height: 384,
+            dimension: "minecraft:the_nether",
+            raining_at: &raining,
+            border: None,
+            void_damage: crate::level::VoidDamage::default(),
+            invulnerable_heal_exhaustion: true,
+            enter_gateway: &mut no_gateway,
+            display_name: &names,
+            entity_team: &|_| None,
+            random: &mut random,
+            out: &mut out,
+            ahead: &[],
+            packet_at: None,
+            lend: None,
+        };
+        let src = combat::entity_source(&ents, env.types.fireball, ghast, fireball);
+        assert!(!combat::hurt(
+            &level, &mut ents, &mut env, &mut cx, ghast, src, 6.0
+        ));
+        assert_eq!(ents.mob(ghast).expect("ghast").health, 10.0);
+
+        // Deflect the fireball as the player; hitting the ghast must bypass fire immunity
+        // and deal 1000 damage.
+        assert!(crate::mob::attack::aim_deflect(
+            &mut ents,
+            fireball,
+            Some(player),
+            Some(player),
+        ));
+        let src = combat::entity_source(&ents, env.types.fireball, player, fireball);
+        assert!(combat::hurt(
+            &level, &mut ents, &mut env, &mut cx, ghast, src, 6.0
+        ));
+        assert!(ents.mob(ghast).expect("ghast").health <= 0.0);
+    }
+    level.return_entities(ents);
+}
