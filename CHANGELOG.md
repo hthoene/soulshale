@@ -310,6 +310,10 @@ version shows its section.
 - **GrimAC 2.3.76 starts and works.** Before, the newest version stopped at its start with
   `Failed to start TickRunner`. Tasks that a plugin queues among the players' packets now run in their
   order, as on Paper.
+- **The console says why a plugin with a PacketEvents library that is too old cannot start,** such as
+  AntiPopup 13.3. It names the newest Minecraft version the library knows and what to install. Before a
+  plugin made for the server's version is out, it does not start on Paper either. With `nms = "off"`, the
+  console names the setting that such plugins need.
 
 ### WebAssembly plugins
 
