@@ -101,6 +101,12 @@ version shows its section.
   took the new items as well. Now the commands of a plugin and its own changes to a player there take
   effect in the order the plugin makes them. This also holds for `/give`, `/item`, `/effect`,
   `/experience` and other commands on a player.
+- **`/clear` and `/give` of plugins take effect at once in more events.** When a mob spawned, hurt or
+  killed somebody, or when a player picked up an item, a plugin's commands ran only at the end of the
+  event. So `clear Ann` also took the items the plugin gave Ann right after it. Commands on one named
+  player now run right away there, and `/effect` does wherever the plugin's own effects do.
+  [Commands of plugins](docs/configuration.md) lists the events in which other commands, such as
+  `/clear @a`, still run at the end.
 - **`/spreadplayers` also moves players and mobs from other dimensions, as in Vanilla.** Before, it skipped
   them without saying so.
 - **A command that reports success on a player in another dimension is saved with that player.** Before, its

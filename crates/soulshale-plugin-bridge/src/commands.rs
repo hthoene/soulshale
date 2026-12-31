@@ -4,8 +4,11 @@ use std::sync::Arc;
 
 use soulshale_abi::commands::{CommandResult, Sender, ServerCommand, sender};
 use soulshale_abi::{Str, Uuid, WorldHandle};
-use soulshale_plugin_host::api::{Caller, CommandsGlobal, CommandsWrite, Error, Result};
-use soulshale_plugin_host::{Led, PluginHost, is_program};
+use soulshale_game::level::Level;
+use soulshale_plugin_host::api::{
+    Caller, CommandsGlobal, CommandsWrite, Error, Owned as _, Result, Subject,
+};
+use soulshale_plugin_host::{Led, PluginHost, Touches, is_program};
 
 use soulshale_command_exec::source::AnswerError;
 use soulshale_server_state::WorldId;
@@ -271,7 +274,7 @@ impl CommandsWrite for LevelView<'_> {
     fn run(&mut self, world: WorldHandle, from: &Sender, line: &str) -> Result<CommandResult> {
         let mut result = None;
         self.on_standing(&mut |level| result = Some(level.run(world, from, line)));
-        result.unwrap_or_else(|| Err(Error::wrong_owner()))
+        result.unwrap_or_else(|| self.line_apart(None, from, line))
     }
 }
 
@@ -321,15 +324,80 @@ impl LevelView<'_> {
         plugin_run::parses(&*frame, world, &who, line).map(result_of)
     }
 
-    /// Whether such a line concerns no player of another world but one it names
-    /// ([`soulshale_plugin_host::api::Owned::command_stays`]).
-    pub(super) fn stays(&self, from: &Sender, line: &str) -> bool {
+    /// Runs a line that changes the items or effects of one player it names on that player, where the
+    /// event does not let go of its whole level but the plugin's own writes to the player are made at
+    /// once ([`plugin_run::ApartLine`]): both then come in the plugin's order. Like those writes it
+    /// changes the player's only copy, which the event's place reads again. `WRONG_OWNER`, with
+    /// nothing done, for any other line, where the event does not lend the player, and behind what
+    /// waits and may do the same: then it waits too. `led`: only for a player with a turn left.
+    pub(super) fn line_apart(
+        &mut self,
+        led: Option<&Led>,
+        from: &Sender,
+        line: &str,
+    ) -> Result<CommandResult> {
+        let wrong_owner = Error::wrong_owner;
+        let behind = self.behind.filter(|_| self.command.is_none());
+        let behind = behind.ok_or_else(wrong_owner)?;
+        let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
+        let frame = frame.ok_or_else(wrong_owner)?;
+        let world = WorldId(u16::try_from(self.id).map_err(|_| wrong_owner())?);
+        let who = sender_of(&frame.plugin().plugins, from)?;
+        let line = plugin_run::ApartLine::of(&*frame, world, &who, line);
+        let line = line.ok_or_else(wrong_owner)?;
+        let player = Uuid::from_u128(line.player);
+        if behind.lines_wait().meets(line.touches) || led.is_some() && frame.commands_wait(world) {
+            return Err(wrong_owner());
+        }
+        if line.touches.items {
+            // The slot of an item that takes damage changes with its event. A write to the cursor
+            // that waits has its turn before the line.
+            let settled = !behind.wears() && self.settle_items(behind, line.player);
+            if !settled || behind.moves_items(&Subject::Entity(player)) {
+                return Err(wrong_owner());
+            }
+        } else if self.event_entities().is_err() || behind.waits_for(line.player) {
+            // The plugin's own effects wait there too.
+            return Err(wrong_owner());
+        }
+        let (outcome, later) = self
+            .on_player_apart(line.player, |level, entities, id| {
+                if led.is_some_and(|led| !led.reach(line.player)) {
+                    return Err(Refused::NotWhole);
+                }
+                line.run(&*frame, &who, (level, entities, world), id)
+            })?
+            .map_err(|why| refused(&why))?;
+        if line.touches.items {
+            self.stacks.link_inventory(self.id);
+        }
+        soulshale_plugin_host::api::Owned::wrote(self, player);
+        if let Some(later) = later {
+            let mut later = Some(later);
+            let write = move |world: &mut dyn soulshale_plugin_host::api::World| {
+                let level = world.level_mut().and_then(|l| l.downcast_mut::<Level>());
+                let level = level.ok_or_else(Error::wrong_owner)?;
+                if let Some(later) = later.take() {
+                    later(level);
+                }
+                Ok(())
+            };
+            behind.push_own(self.handle(), None, Box::new(write));
+        }
+        Ok(result_of(outcome))
+    }
+
+    /// What such a line may do to players
+    /// ([`soulshale_plugin_host::api::Owned::command_touches`]).
+    pub(super) fn touches(&self, from: &Sender, line: &str) -> Touches {
         let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
         let world = u16::try_from(self.id).map(WorldId);
         let (Some(frame), Ok(world)) = (frame, world) else {
-            return false;
+            return Touches::ALL;
         };
         let who = sender_of(&frame.plugin().plugins, from);
-        who.is_ok_and(|who| plugin_run::stays(&*frame, world, &who, line))
+        who.map_or(Touches::ALL, |who| {
+            plugin_run::touches(&*frame, world, &who, line)
+        })
     }
 }

@@ -20,6 +20,7 @@ use soulshale_command::selector::EntitySelector;
 use soulshale_command::values::Anchor;
 use soulshale_game::effect::{MobEffect, add_queued_from, remove_queued};
 use soulshale_game::entities::Entities;
+use soulshale_game::level::Level;
 use soulshale_game::survival::DamageSource;
 use soulshale_nbt::Compound;
 use soulshale_protocol::SharedPacket;
@@ -233,28 +234,31 @@ fn effect_failed(
     }
 }
 
-/// `EffectCommands.giveEffect` (26.4): every effect of the argument on every living target;
-/// the messages count the added effects.
-fn effect_give(
-    infinite: bool,
-    args: &Args,
-    source: &CommandSource,
-    env: &mut Env<'_>,
-) -> Result<i32, CommandError> {
-    let level_data = env.level.game_data_arc().cloned();
-    let targets = asked::targets(source, || {
-        select::many(env, source, selector(args, "targets")?)
-    })?;
-    let effects = effect_arg(level_data.as_deref(), args)?;
-    if effects.is_empty() {
-        return Err(CommandError::new("commands.effect.no_effects", vec![]));
-    }
-    let amplifier = args.int("amplifier").copied().unwrap_or(0);
-    let particles = !args.bool("hideParticles").copied().unwrap_or(false);
-    let seconds = args.int("seconds").copied();
-    let instances: Arc<[_]> = effects
-        .iter()
-        .map(|&effect| {
+/// The effects an `/effect give` adds to each of its targets.
+#[derive(Clone, Debug)]
+pub(crate) struct EffectGive {
+    instances: Arc<[soulshale_game::effect::EffectInstance]>,
+    /// `source.getEntity()`, which only holds in its own world.
+    by: Option<EntityId>,
+}
+
+impl EffectGive {
+    /// The effects as `source` gives them in `world`.
+    pub(crate) fn of(
+        infinite: bool,
+        args: &Args,
+        source: &CommandSource,
+        world: crate::WorldId,
+        data: Option<&soulshale_gamedata::GameData>,
+    ) -> Result<Self, CommandError> {
+        let effects = effect_arg(data, args)?;
+        if effects.is_empty() {
+            return Err(CommandError::new("commands.effect.no_effects", vec![]));
+        }
+        let amplifier = args.int("amplifier").copied().unwrap_or(0);
+        let particles = !args.bool("hideParticles").copied().unwrap_or(false);
+        let seconds = args.int("seconds").copied();
+        let instance = |&effect: &_| {
             soulshale_game::effect::EffectInstance::with_flags(
                 effect,
                 effect_duration(infinite, seconds, effect),
@@ -263,93 +267,150 @@ fn effect_give(
                 particles,
                 particles,
             )
+        };
+        // `addEffect(instance, source.getEntity())`: the source's entity of this world.
+        let by = source.entity.as_ref().filter(|e| e.world == world);
+        Ok(Self {
+            instances: effects.iter().map(instance).collect(),
+            by: by.and_then(|e| e.id),
         })
-        .collect();
-    // `addEffect(instance, source.getEntity())`: the source's entity of this world.
-    let by = source
-        .entity
-        .as_ref()
-        .filter(|e| e.world == env.world)
-        .and_then(|e| e.id);
+    }
+
+    /// Adds them to one entity; how many changed something.
+    pub(crate) fn apply(&self, level: &Level, entities: &mut Entities, id: EntityId) -> i32 {
+        let mut added = 0;
+        for instance in &*self.instances {
+            let (data, instance) = (level.game_data(), instance.clone());
+            let changed = add_queued_from(data, Some(level), entities, id, instance, self.by);
+            added += i32::from(changed);
+        }
+        added
+    }
+
+    pub(crate) fn report(
+        &self,
+        tracker: &Tracker<Component>,
+        source: &CommandSource,
+        global: &Parts<'_>,
+    ) -> Result<i32, CommandError> {
+        if tracker.total() == 0 {
+            return Err(effect_failed(
+                tracker,
+                (
+                    "commands.effect.give.failed.single",
+                    "commands.effect.give.failed.multiple",
+                ),
+                Some(i32::try_from(self.instances.len()).unwrap_or(i32::MAX)),
+            ));
+        }
+        effect_report("commands.effect.give.success", tracker, source, global)
+    }
+}
+
+/// The message of `effect give` and `effect clear <effect>`: the single entity or how many.
+fn effect_report(
+    key: &str,
+    tracker: &Tracker<Component>,
+    source: &CommandSource,
+    global: &Parts<'_>,
+) -> Result<i32, CommandError> {
+    tracker.report(source, global, (true, false), None, |one, count, total| {
+        let (many, arg) = match one {
+            Some(entity) => ("single", Arg::from(entity.clone())),
+            None => ("multiple", Arg::Int(count)),
+        };
+        Component::translatable_args(format!("{key}.{many}"), vec![Arg::Int(total), arg])
+    })
+}
+
+/// `EffectCommands.giveEffect` (26.4): every effect of the argument on every living target;
+/// the messages count the added effects.
+fn effect_give(
+    infinite: bool,
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<i32, CommandError> {
+    let targets = asked::targets(source, || {
+        select::many(env, source, selector(args, "targets")?)
+    })?;
     let home = env.world;
+    let give = EffectGive::of(infinite, args, source, home, env.level.game_data())?;
     let mut tracker = Tracker::<Component>::default();
     for target in &targets {
         let mut added = 0;
         if is_living(target) {
-            // The source's entity id only holds in its own world.
-            let by = by.filter(|_| target.world == home);
-            let (instances, data) = (Arc::clone(&instances), level_data.clone());
+            let mut give = give.clone();
+            give.by = give.by.filter(|_| target.world == home);
             added = asked::on_target(env, source, target, move |level, id| {
-                let mut added = 0;
-                for instance in &*instances {
-                    let (data, instance) = (data.as_deref(), instance.clone());
-                    let changed = level.with_lent_entities(|level, entities| {
-                        add_queued_from(data, Some(level), entities, id, instance, by)
-                    });
-                    added += i32::from(changed);
-                }
-                Ok(added)
+                Ok(level.with_lent_entities(|level, entities| give.apply(level, entities, id)))
             })?;
         }
         tracker.track_with(|| target.display(env.global), added);
     }
-    if tracker.total() == 0 {
-        return Err(effect_failed(
-            &tracker,
-            (
-                "commands.effect.give.failed.single",
-                "commands.effect.give.failed.multiple",
-            ),
-            Some(i32::try_from(effects.len()).unwrap_or(i32::MAX)),
-        ));
-    }
-    tracker.feedback(
-        source,
-        env,
-        true,
-        false,
-        None,
-        |single, count, total| match single {
-            Some(entity) => Component::translatable_args(
-                "commands.effect.give.success.single",
-                vec![Arg::Int(total), Arg::from(entity.clone())],
-            ),
-            None => Component::translatable_args(
-                "commands.effect.give.success.multiple",
-                vec![Arg::Int(total), Arg::Int(count)],
-            ),
-        },
-    )
+    give.report(&tracker, source, env.global)
 }
 
-/// `removeEffect` (with `only`) or `removeAllEffects` on a living entity, with Bukkit's
-/// events; whether it had it.
-fn remove_effects(
-    level: &mut soulshale_game::level::Level,
-    id: soulshale_world::entity::EntityId,
-    only: Option<MobEffect>,
-) -> bool {
-    level.with_lent_entities(|level, entities| remove_queued(Some(level), entities, id, only))
-}
+/// What an `/effect clear` takes from each of its targets: these effects, else all.
+#[derive(Clone, Debug)]
+pub(crate) struct EffectClear(Option<Arc<[MobEffect]>>);
 
-/// `removeEffects`/`removeAllEffects` on one target (`only`: these effects, else all); how many it
-/// had, all at once count as one.
-fn clear_on(
-    env: &mut Env<'_>,
-    source: &CommandSource,
-    target: &Target,
-    only: Option<Arc<[MobEffect]>>,
-) -> Result<i32, CommandError> {
-    if !is_living(target) {
-        return Ok(0);
+impl EffectClear {
+    pub(crate) fn of(
+        args: &Args,
+        data: Option<&soulshale_gamedata::GameData>,
+    ) -> Result<Self, CommandError> {
+        if !args.has("effect") {
+            return Ok(Self(None));
+        }
+        let effects = effect_arg(data, args)?;
+        if effects.is_empty() {
+            return Err(CommandError::new("commands.effect.no_effects", vec![]));
+        }
+        Ok(Self(Some(effects.into())))
     }
-    asked::on_target(env, source, target, move |level, id| {
-        let Some(only) = only else {
-            return Ok(i32::from(remove_effects(level, id, None)));
-        };
-        let mut remove = |&effect: &_| i32::from(remove_effects(level, id, Some(effect)));
-        Ok(only.iter().map(&mut remove).sum())
-    })
+
+    /// `removeEffects`/`removeAllEffects` on one entity, with Bukkit's events; how many it had, all
+    /// at once count as one.
+    pub(crate) fn apply(&self, level: &Level, entities: &mut Entities, id: EntityId) -> i32 {
+        let mut remove = |only| i32::from(remove_queued(Some(level), entities, id, only));
+        match &self.0 {
+            None => remove(None),
+            Some(only) => only.iter().map(|&effect| remove(Some(effect))).sum(),
+        }
+    }
+
+    pub(crate) fn report(
+        &self,
+        tracker: &Tracker<Component>,
+        source: &CommandSource,
+        global: &Parts<'_>,
+    ) -> Result<i32, CommandError> {
+        if self.0.is_none() {
+            let key = "commands.effect.clear.everything.success";
+            return tracker.messages(
+                source,
+                global,
+                || CommandError::new("commands.effect.clear.everything.failed", vec![]),
+                |entity| Component::translatable(format!("{key}.single"), vec![entity.clone()]),
+                |count| {
+                    Component::translatable_args(format!("{key}.multiple"), vec![Arg::Int(count)])
+                },
+            );
+        }
+        if tracker.total() == 0 {
+            return Err(effect_failed(
+                tracker,
+                (
+                    "commands.effect.clear.specific.failed.single",
+                    "commands.effect.clear.specific.failed.multiple",
+                ),
+                None,
+            ));
+        }
+        let key = "commands.effect.clear.specific.success";
+        effect_report(key, tracker, source, global)
+    }
 }
 
 /// `EffectCommands.clearEffects` and `clearEffect` (26.4).
@@ -362,66 +423,19 @@ fn effect_clear(
         Some(s) => select::many(env, source, s),
         None => Ok(vec![own_entity(source, env)?]),
     })?;
+    let clear = EffectClear::of(args, env.level.game_data())?;
     let mut tracker = Tracker::<Component>::default();
-    if !args.has("effect") {
-        for target in &targets {
-            let removed = clear_on(env, source, target, None)?;
-            tracker.track_with(|| target.display(env.global), removed);
-        }
-        return tracker.messages(
-            source,
-            env.global,
-            || CommandError::new("commands.effect.clear.everything.failed", vec![]),
-            |entity| {
-                Component::translatable(
-                    "commands.effect.clear.everything.success.single",
-                    vec![entity.clone()],
-                )
-            },
-            |count| {
-                Component::translatable_args(
-                    "commands.effect.clear.everything.success.multiple",
-                    vec![Arg::Int(count)],
-                )
-            },
-        );
-    }
-    let effects = effect_arg(env.level.game_data(), args)?;
-    if effects.is_empty() {
-        return Err(CommandError::new("commands.effect.no_effects", vec![]));
-    }
-    let effects: Arc<[_]> = effects.into();
     for target in &targets {
-        let removed = clear_on(env, source, target, Some(Arc::clone(&effects)))?;
+        let mut removed = 0;
+        if is_living(target) {
+            let clear = clear.clone();
+            removed = asked::on_target(env, source, target, move |level, id| {
+                Ok(level.with_lent_entities(|level, entities| clear.apply(level, entities, id)))
+            })?;
+        }
         tracker.track_with(|| target.display(env.global), removed);
     }
-    if tracker.total() == 0 {
-        return Err(effect_failed(
-            &tracker,
-            (
-                "commands.effect.clear.specific.failed.single",
-                "commands.effect.clear.specific.failed.multiple",
-            ),
-            None,
-        ));
-    }
-    tracker.feedback(
-        source,
-        env,
-        true,
-        false,
-        None,
-        |single, count, total| match single {
-            Some(entity) => Component::translatable_args(
-                "commands.effect.clear.specific.success.single",
-                vec![Arg::Int(total), Arg::from(entity.clone())],
-            ),
-            None => Component::translatable_args(
-                "commands.effect.clear.specific.success.multiple",
-                vec![Arg::Int(total), Arg::Int(count)],
-            ),
-        },
-    )
+    clear.report(&tracker, source, env.global)
 }
 
 /// `SummonCommand.spawnEntity`.

@@ -12,12 +12,15 @@ use soulshale_command_exec::engine::{self, Accumulator, Callback};
 use soulshale_command_exec::source::SourceEntity;
 use soulshale_command_exec::syntax::CommandId;
 use soulshale_command_exec::{
-    CommandSource, Env, FreeLevels, OtherLevels, SourceKind, handover, lead, select, send_error,
+    CommandSource, Env, FreeLevels, OtherLevels, SourceKind, apart, handover, lead, select,
+    send_error,
 };
 use soulshale_game::entities::Entities;
+use soulshale_game::level::Level;
 
-use soulshale_plugin_host::{Led, ProgramLine};
+use soulshale_plugin_host::{Led, ProgramLine, Touches};
 use soulshale_server_state::WorldId;
+use soulshale_world::entity::EntityId;
 
 use crate::{PluginFrame, PluginLevel};
 
@@ -228,15 +231,82 @@ pub fn parses(
     Some(outcome)
 }
 
-/// Whether a waiting `line` concerns no player of another world but one it names
-/// ([`lead::stays`]); so does one that does not parse.
-pub fn stays(global: &dyn PluginFrame, world: WorldId, sender: &Sender, line: &str) -> bool {
+/// What a waiting `line` may do to players ([`lead::touches`]); nothing, when it does not parse.
+pub fn touches(global: &dyn PluginFrame, world: WorldId, sender: &Sender, line: &str) -> Touches {
     let Some(source) = absent_source(global, world, sender) else {
-        return true;
+        return Touches::NOTHING;
     };
     let commands = global.parts().systems.commands();
     let parsed = commands.parse_command(command_of(line), &source);
-    parsed.map_or(true, |parsed| lead::stays(&parsed))
+    parsed.map_or(Touches::NOTHING, |parsed| lead::touches(&parsed))
+}
+
+/// A line that changes the items or effects of one player it names ([`apart`]).
+#[derive(Debug)]
+pub struct ApartLine {
+    parsed: Parsed<CommandId>,
+    pub player: u128,
+    pub touches: Touches,
+}
+
+impl ApartLine {
+    /// `None` for any other line.
+    pub fn of(
+        global: &dyn PluginFrame,
+        world: WorldId,
+        sender: &Sender,
+        line: &str,
+    ) -> Option<Self> {
+        // A program counts what its lines do as they run.
+        if matches!(sender, Sender::Program(_)) {
+            return None;
+        }
+        add_late_plugin_commands(global);
+        let source = absent_source(global, world, sender)?;
+        let parts = global.parts();
+        let parsed = parts.systems.commands();
+        let parsed = parsed.parse_command(command_of(line), &source).ok()?;
+        let (player, touches) = apart::player(&parsed, &source, &parts)?;
+        Some(Self {
+            parsed,
+            player,
+            touches,
+        })
+    }
+
+    /// Runs it on its player `id` of `entities`, which are lent apart from `level` of `world`; what it
+    /// leaves for the level.
+    pub fn run(
+        &self,
+        global: &dyn PluginFrame,
+        sender: &Sender,
+        (level, entities, world): (&Level, &mut Entities, WorldId),
+        id: EntityId,
+    ) -> Result<(Outcome, Option<apart::Later>), Refused> {
+        let _depth = Depth::enter()?;
+        let sandboxed = soulshale_plugin_host::api::calling_sandboxed();
+        let source = led_source(entities, world, global, sender, sandboxed);
+        let source = source.ok_or(Refused::NoSender)?;
+        let parts = global.parts();
+        let ran = apart::run(&self.parsed, &source, &parts, (level, entities, world), id);
+        let mut outcome = Outcome {
+            known: true,
+            parsed: true,
+            ..Outcome::default()
+        };
+        Ok(match ran.ok_or(Refused::NotWhole)? {
+            Ok((result, later)) => {
+                (outcome.successes, outcome.result) = (1, result);
+                (outcome, later)
+            }
+            Err(e) => {
+                if !source.silent {
+                    source.send_failure(&parts, soulshale_command_exec::error_message(&e));
+                }
+                (outcome, None)
+            }
+        })
+    }
 }
 
 /// The source of `sender` without its world at hand: enough to parse for it and to tell it an

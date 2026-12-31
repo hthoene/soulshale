@@ -11,6 +11,7 @@
 use soulshale_command::error::CommandError;
 use soulshale_command::selector::{EntitySelector, Order};
 use soulshale_command::{Parsed, Source as _};
+use soulshale_plugin_host::Touches;
 
 use crate::source::CommandSource;
 use crate::syntax::{CommandId, ExecuteOp, ItemOp};
@@ -94,9 +95,14 @@ impl<'a> Lead<'a> {
     }
 }
 
-/// Whether nothing the line does or reads concerns a player of another world, but one it names
-/// itself: what comes after it for such a player need not wait for it.
-pub fn stays(parsed: &Parsed<CommandId>) -> bool {
+/// The player a line without modifiers names and only changes.
+pub(crate) fn named(parsed: &Parsed<CommandId>) -> Option<&EntitySelector> {
+    let plain = parsed.stages.is_empty();
+    Some(Lead::named(parsed).filter(|_| plain)?.selector)
+}
+
+/// What the line may do to players: what comes after it for one of them has to wait for it.
+pub fn touches(parsed: &Parsed<CommandId>) -> Touches {
     let speaks = matches!(
         parsed.command,
         CommandId::Say
@@ -111,7 +117,25 @@ pub fn stays(parsed: &Parsed<CommandId>) -> bool {
             | CommandId::SetBlock(_)
             | CommandId::Summon
     );
-    parsed.stages.is_empty() && speaks || Lead::named(parsed).is_some()
+    if parsed.stages.is_empty() && speaks {
+        return Touches::NOTHING;
+    }
+    if named(parsed).is_none() {
+        return Touches::ALL;
+    }
+    match parsed.command {
+        CommandId::EffectClear | CommandId::EffectGive { .. } => Touches::EFFECTS,
+        CommandId::GameModeTargets
+        | CommandId::Experience { .. }
+        | CommandId::Attribute(_)
+        | CommandId::RecipeGive
+        | CommandId::RecipeTake => Touches::NOTHING,
+        CommandId::KillTargets => Touches {
+            elsewhere: false,
+            ..Touches::ALL
+        },
+        _ => Touches::ITEMS,
+    }
 }
 
 /// The players such a line may go to: all online for a selector each world applies to its own.

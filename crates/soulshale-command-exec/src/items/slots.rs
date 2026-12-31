@@ -548,7 +548,7 @@ pub fn source_items(
     env: &mut Env<'_>,
 ) -> Result<(Vec<ItemStack>, Option<Known>), CommandError> {
     if args.has("item") {
-        let input = ItemInput::of(args, "item", env)?;
+        let input = ItemInput::of(args, "item", env.global)?;
         let stack = input.create(args.int("count").copied().unwrap_or(1))?;
         let known = Known {
             display: input.display(&stack),
