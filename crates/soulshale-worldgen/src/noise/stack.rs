@@ -110,10 +110,10 @@ impl<N: Octave> NoiseStack<N> {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
 impl<N: Octave> NoiseStack<N> {
     /// `add_to_volume` of all layers together on a CPU with AVX2; `false`, with nothing done,
     /// where that does not work.
-    #[cfg(target_arch = "x86_64")]
     fn add_lanes(
         &self,
         buffer: &mut [f32],
@@ -135,18 +135,6 @@ impl<N: Octave> NoiseStack<N> {
         let layers = self.layers.iter();
         let layers = layers.filter_map(|layer| Some((layer, layer.noise.lanes()?)));
         super::columns::add_stack(avx2, layers, buffer, volume, scale, amplitude, mask)
-    }
-
-    #[cfg(not(target_arch = "x86_64"))]
-    fn add_lanes(
-        &self,
-        _: &mut [f32],
-        _: &DensityVolume,
-        _: (f64, f64),
-        _: f32,
-        _: Option<&[bool]>,
-    ) -> bool {
-        false
     }
 }
 
@@ -198,6 +186,7 @@ impl<N: Octave> Octave for NoiseStack<N> {
         y_scale: f64,
         amplitude: f32,
     ) {
+        #[cfg(target_arch = "x86_64")]
         if self.add_lanes(buffer, volume, (xz_scale, y_scale), amplitude, None) {
             return;
         }
@@ -222,6 +211,7 @@ impl<N: Octave> Octave for NoiseStack<N> {
         amplitude: f32,
         mask: &[bool],
     ) {
+        #[cfg(target_arch = "x86_64")]
         if self.add_lanes(buffer, volume, (xz_scale, y_scale), amplitude, Some(mask)) {
             return;
         }
