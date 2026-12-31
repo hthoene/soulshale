@@ -13,9 +13,10 @@ use crate::actions::{
 };
 use soulshale_data::names;
 
+use soulshale_base::hash::FxHashMap;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Vec3};
-use soulshale_data::entity::{EntityTypeId, ids};
+use soulshale_data::entity::ids;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{
     RemoveMobEffect, SoundSource, UpdateAttributes, UpdateMobEffect,
@@ -646,54 +647,6 @@ pub fn sync_player_attributes(entity: &mut EntityMut<'_>, player: &mut PlayerDat
     player.survival.attribute_updates.extend(update);
 }
 
-/// `update_attributes` of the syncable attributes in `dirty` to everyone tracking the entity
-/// and itself.
-fn push_attributes(
-    entity: &EntityMut<'_>,
-    dirty: &[Attribute],
-    fx: &ActiveEffects,
-    kind: EntityTypeId,
-    base: Option<&Attrs>,
-    out: &mut Vec<Effect>,
-) {
-    let e = entity.as_ref();
-    let Some(update) = attributes_update(e.network_id().0, dirty, fx, kind, base) else {
-        return;
-    };
-    out.push(Effect::Tracking {
-        entity: e.id(),
-        with_self: true,
-        packet: SharedPacket::of(&update),
-    });
-}
-
-/// The `update_attributes` of the syncable attributes in `dirty`; `None` if none is.
-fn attributes_update(
-    network_id: i32,
-    dirty: &[Attribute],
-    fx: &ActiveEffects,
-    kind: EntityTypeId,
-    base: Option<&Attrs>,
-) -> Option<UpdateAttributes> {
-    let synced: Vec<(Attribute, f64)> = dirty
-        .iter()
-        .filter(|a| a.syncable())
-        .map(|&a| {
-            let value = base
-                .and_then(|b| attr_field_ref(b, a))
-                .or_else(|| fx.modifiers.base(a))
-                .unwrap_or_else(|| a.base_of(kind));
-            (a, value)
-        })
-        .collect();
-    if synced.is_empty() {
-        return None;
-    }
-    Some(UpdateAttributes {
-        body: attribute::encode_update(network_id, &synced, &fx.modifiers),
-    })
-}
-
 /// The `update_attributes` of a player's syncable `attributes` with all their modifiers
 /// (effects, equipment, the creative mode ranges); `None` when none is syncable.
 fn player_attributes(
@@ -890,7 +843,7 @@ fn attr_field_ref(attrs: &Attrs, a: Attribute) -> Option<f64> {
 
 /// Sync of a mob after its effects changed: flags and particles, the attribute values
 /// (`attrs` carries the modified values, the unmodified ones wait in `base_attrs`), health and
-/// absorption clamped, and the synced attributes to the trackers. Riding players hear of the
+/// absorption clamped, and the synced attributes noted for the tracker. Riding players hear of the
 /// changes (`sendEffectToPassengers`).
 pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: EntityId) {
     if ents.mob(id).is_some_and(|m| m.effects.has_events()) {
@@ -902,6 +855,7 @@ pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: E
         waypoint_mobs,
         waypoint_retrack,
         effect_flags,
+        mob_attributes,
         ..
     } = ents;
     let mobs = &mut kinds.mobs;
@@ -909,7 +863,6 @@ pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: E
         return;
     };
     let row = entity.as_ref().kind_row();
-    let kind = entity.as_ref().kind();
     let Some(m) = mobs.get_mut(row) else {
         return;
     };
@@ -929,7 +882,7 @@ pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: E
         waypoint_retrack.insert(id);
     }
     let health = m.health;
-    let base = apply_mob_modifiers(m, &dirty);
+    apply_mob_modifiers(m, &dirty);
     // Attributes are no synched data: only a clamped health makes the tracker send early.
     if m.health != health {
         entity.mark_data_dirty();
@@ -941,7 +894,59 @@ pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: E
             entity.set_dims(dims);
         }
     }
-    push_attributes(&entity, &dirty, &m.effects, kind, Some(&base), out);
+    note_attributes(mob_attributes, &mut entity, &dirty);
+}
+
+/// `AttributeMap.attributesToSync` of a mob: the syncable attributes in `dirty` go out with
+/// the tracker's next update of it ([`take_mob_attributes`]).
+pub(crate) fn note_attributes(
+    waiting: &mut FxHashMap<EntityId, Vec<Attribute>>,
+    mob: &mut EntityMut<'_>,
+    dirty: &[Attribute],
+) {
+    for &a in dirty.iter().filter(|a| a.syncable()) {
+        let list = waiting.entry(mob.as_ref().id()).or_default();
+        if !list.contains(&a) {
+            list.push(a);
+        }
+        mob.set_flags(EntityFlags::ATTRIBUTES_DIRTY, true);
+    }
+}
+
+/// `ServerEntity.sendDirtyEntityData` of the mobs the tracker updated now (`due`): their
+/// changed attributes with the values of this moment. The other mobs' changes wait; those of
+/// removed mobs are dropped.
+pub fn take_mob_attributes(
+    ents: &mut Entities,
+    due: &[EntityId],
+) -> Vec<(EntityId, UpdateAttributes)> {
+    if ents.mob_attributes.is_empty() {
+        return Vec::new();
+    }
+    let mut sent = Vec::new();
+    for &id in due {
+        let Some(mut attributes) = ents.mob_attributes.remove(&id) else {
+            continue;
+        };
+        attributes.sort_unstable();
+        let Some(mut entity) = ents.store.get_mut(id) else {
+            continue;
+        };
+        entity.set_flags(EntityFlags::ATTRIBUTES_DIRTY, false);
+        let network_id = entity.as_ref().network_id().0;
+        if let Some(update) =
+            (ents.mob(id)).and_then(|m| mob_attributes_update(network_id, m, &attributes))
+        {
+            sent.push((id, update));
+        }
+    }
+    let Entities {
+        store,
+        mob_attributes,
+        ..
+    } = ents;
+    mob_attributes.retain(|&id, _| store.get(id).is_some());
+    sent
 }
 
 /// Folds the effect modifiers of `dirty` attributes into the mob's `attrs` (the unmodified

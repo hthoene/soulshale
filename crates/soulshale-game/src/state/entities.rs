@@ -202,6 +202,10 @@ pub struct Entities {
     /// and glowing flags follow after the entity tick (`ChunkMap.sendEntityChanges`, see
     /// [`crate::effect::living::update_dirty_flags`]).
     pub(crate) effect_flags: Vec<EntityId>,
+    /// The changed attributes of mobs that wait for the tracker's next update of them
+    /// (`AttributeMap.attributesToSync`, see [`crate::effect::living::take_mob_attributes`]).
+    pub(crate) mob_attributes:
+        FxHashMap<EntityId, Vec<soulshale_item::effect::attribute::Attribute>>,
     /// The UUIDs of the player NPCs removed since [`Entities::take_npcs_gone`].
     pub(crate) npcs_gone: Vec<u128>,
     /// The cause of the orbs added now ([`Entities::with_orb_cause`]).

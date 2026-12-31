@@ -22,8 +22,10 @@ use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::physics::{self, Blocks};
 use super::{Tick, combat, goals, kinds, nav};
+use crate::effect::attribute::Attribute;
 use crate::output::Effect;
 use crate::rules::Rule;
+use crate::state::Entities;
 use crate::state::damage::DamageSource;
 use crate::survival::blocks::{Landing, is_in_wall};
 mod wear;
@@ -529,8 +531,16 @@ fn burn_undead(t: &mut Tick<'_, '_>) {
 /// `updateFrozenEffectMovementSpeedPenalty` in the mob's first `aiStep` creates its movement
 /// speed instance: the tracking sends it (`sendDirtyEntityData`), pairing from then on.
 fn speed_instance(t: &mut Tick<'_, '_>) {
-    t.core_mut().set_flags(EntityFlags::SPEED_INSTANCE, true);
-    t.cx.speed_instances.push(t.id);
+    let Entities {
+        store,
+        mob_attributes,
+        ..
+    } = &mut *t.ents;
+    if let Some(mut entity) = store.get_mut(t.id) {
+        entity.set_flags(EntityFlags::SPEED_INSTANCE, true);
+        let speed = [Attribute::MOVEMENT_SPEED];
+        crate::effect::living::note_attributes(mob_attributes, &mut entity, &speed);
+    }
 }
 
 /// `LivingEntity.aiStep` with `Mob.aiStep`'s additions.
