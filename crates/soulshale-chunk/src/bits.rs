@@ -145,7 +145,8 @@ pub fn set(data: &mut [Word], bits: u8, index: usize, value: u32) {
     get_and_set(data, bits, index, value);
 }
 
-/// Count palette indices, folding a uniform word into a single increment.
+/// Count palette indices, folding a uniform word into a single increment and a run of equal
+/// words, as layers of terrain have them, into one word counted as often.
 /// Neither padding bits nor the unused slots of the last word contribute.
 pub(crate) fn histogram(data: &[Word], bits: u8, entries: usize, counts: &mut [u32; 256]) {
     macro_rules! count {
@@ -154,15 +155,32 @@ pub(crate) fn histogram(data: &[Word], bits: u8, entries: usize, counts: &mut [u
             const MASK: u64 = (1 << $b) - 1;
             const USED: u64 = u64::MAX >> (64 - PER * $b);
             let full = entries / PER;
-            for word in &data[..full] {
-                let value = u64::from_be_bytes(*word) & USED;
+            // Two entries of four bits are a byte: half as many increments.
+            let mut pairs = [0u32; 256];
+            let mut paired = false;
+            let mut rest = &data[..full];
+            while let Some(word) = rest.first() {
+                let run = rest.iter().position(|w| w != word).unwrap_or(rest.len());
+                rest = &rest[run..];
+                let (value, run) = (u64::from_be_bytes(*word) & USED, run as u32);
                 let first = value & MASK;
                 if value == first * (USED / MASK) {
-                    counts[first as usize] += PER as u32;
+                    counts[first as usize] += PER as u32 * run;
+                } else if $b == 4 {
+                    paired = true;
+                    for pair in word {
+                        pairs[usize::from(*pair)] += run;
+                    }
                 } else {
                     for i in 0..PER {
-                        counts[((value >> (i * $b)) & MASK) as usize] += 1;
+                        counts[((value >> (i * $b)) & MASK) as usize] += run;
                     }
+                }
+            }
+            if paired {
+                for (pair, count) in pairs.iter().enumerate() {
+                    counts[pair & 15] += count;
+                    counts[pair >> 4] += count;
                 }
             }
             if let Some(word) = data.get(full) {
@@ -174,6 +192,42 @@ pub(crate) fn histogram(data: &[Word], bits: u8, entries: usize, counts: &mut [u
         }};
     }
     with_const_bits!(bits, count, unreachable!("indirect palette width"));
+}
+
+/// Finds the words with an entry of at least a limit (at most `1 << bits`, for up to 16 bits)
+/// without looking at the entries one by one.
+#[derive(Clone, Copy)]
+pub(crate) struct AtLeast {
+    bits: u8,
+    /// Every second entry of a word from the lowest on, and the lowest bit of each: the entry
+    /// above leaves room for the carry of a sum.
+    every_second: u64,
+    ones: u64,
+}
+
+impl AtLeast {
+    pub(crate) fn new(bits: u8) -> Self {
+        let lanes = per_word(bits).div_ceil(2);
+        let ones = (0..lanes).fold(0, |ones, lane| {
+            ones | 1u64 << (lane * 2 * usize::from(bits))
+        });
+        AtLeast {
+            bits,
+            every_second: ones * ((1 << bits) - 1),
+            ones,
+        }
+    }
+
+    /// Whether an entry of `word` is at least `limit`; padding bits may count as an entry.
+    #[inline]
+    pub(crate) fn any(self, word: Word, limit: usize) -> bool {
+        let word = u64::from_be_bytes(word);
+        // An entry of at least `limit` carries into the bit above it.
+        let add = self.ones * ((1u64 << self.bits) - limit as u64);
+        let low = (word & self.every_second) + add;
+        let high = ((word >> self.bits) & self.every_second) + add;
+        (low | high) & (self.ones << self.bits) != 0
+    }
 }
 
 /// Packs `values` into fresh storage of `bits` bits.
@@ -374,6 +428,41 @@ mod tests {
                 let (word, shift) = locate(index, bits);
                 assert_eq!(word, index / per, "bits {bits} index {index}");
                 assert_eq!(shift as usize, (index % per) * usize::from(bits));
+            }
+        }
+    }
+
+    /// Counting entries by pairs and runs of words and looking for high ones by whole words say
+    /// the same as reading each entry.
+    #[test]
+    fn whole_words_tell_what_the_entries_do() {
+        for entries in [4096, 64] {
+            for bits in 1..=8u8 {
+                // Runs of equal words, uniform words, single entries of each value.
+                let value = |i: usize| match i / 640 {
+                    0 => (i / 32 % 2) as u32,
+                    1 => 0,
+                    _ => ((i * i / 7 + i / 5) % (1 << bits)) as u32,
+                };
+                let data = pack(entries, bits, value);
+                let mut expected = [0; 256];
+                for i in 0..entries {
+                    expected[value(i) as usize] += 1;
+                }
+                let mut counts = [0; 256];
+                histogram(&data, bits, entries, &mut counts);
+                assert_eq!(counts, expected, "bits {bits}");
+                let at_least = AtLeast::new(bits);
+                for (word, packed) in data.iter().enumerate() {
+                    let start = word * per_word(bits);
+                    let highest = (start..entries.min(start + per_word(bits)))
+                        .map(value)
+                        .max();
+                    let highest = highest.unwrap() as usize;
+                    for limit in 1..=1 << bits {
+                        assert_eq!(at_least.any(*packed, limit), highest >= limit);
+                    }
+                }
             }
         }
     }

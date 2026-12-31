@@ -249,7 +249,7 @@ impl<S: Strategy> PalettedContainer<S> {
     /// count of the stored data; 0 means `Single(palette[0])`; `palette` is ignored when `bits` is
     /// the global bit count above the indirect range.
     pub fn from_parts(bits: u8, palette: &[u16], data: &[Word]) -> Result<Self, DecodeError> {
-        Self::from_parts_counted(bits, palette, data, &mut [0; 256])
+        Self::from_parts_with(bits, palette, data, None)
     }
 
     /// [`from_parts`](Self::from_parts) that also counts how often each palette index occurs
@@ -259,6 +259,15 @@ impl<S: Strategy> PalettedContainer<S> {
         palette: &[u16],
         data: &[Word],
         counts: &mut [u32; 256],
+    ) -> Result<Self, DecodeError> {
+        Self::from_parts_with(bits, palette, data, Some(counts))
+    }
+
+    fn from_parts_with(
+        bits: u8,
+        palette: &[u16],
+        data: &[Word],
+        counts: Option<&mut [u32; 256]>,
     ) -> Result<Self, DecodeError> {
         let global = S::global_count();
         let check_value = |value: u16| {
@@ -289,10 +298,22 @@ impl<S: Strategy> PalettedContainer<S> {
                 for &value in palette {
                     check_value(value)?;
                 }
-                // Indirect data has at most 8 bits: every index has a counter.
-                bits::histogram(data, bits, S::ENTRIES, counts);
-                if let Some(index) = counts[palette.len()..].iter().position(|&n| n > 0) {
-                    return Err(DecodeError::InvalidIndex((palette.len() + index) as u32));
+                let mut own = [0; 256];
+                let count = match counts {
+                    Some(counts) => Some(counts),
+                    None => {
+                        let bad = bits::AtLeast::new(bits);
+                        let bad = data.iter().any(|word| bad.any(*word, palette.len()));
+                        bad.then_some(&mut own)
+                    }
+                };
+                if let Some(counts) = count {
+                    // Indirect data has at most 8 bits: every index has a counter.
+                    bits::histogram(data, bits, S::ENTRIES, counts);
+                    let unknown = &counts[palette.len()..1 << bits];
+                    if let Some(index) = unknown.iter().position(|&n| n > 0) {
+                        return Err(DecodeError::InvalidIndex((palette.len() + index) as u32));
+                    }
                 }
                 Ok(Self::wrap(ContainerData::Indirect {
                     bits,
@@ -526,7 +547,12 @@ impl<S: Strategy> PalettedContainer<S> {
                     let mut next = 0;
                     let mask = (1u64 << bits) - 1;
                     let per = bits::per_word(*bits);
+                    let new = bits::AtLeast::new(*bits);
                     'words: for (i, word) in data.iter().enumerate() {
+                        // Most words have only indices that occurred before.
+                        if !new.any(*word, next) {
+                            continue;
+                        }
                         let mut packed = u64::from_be_bytes(*word);
                         for _ in 0..per.min(S::ENTRIES - i * per) {
                             let id = (packed & mask) as usize;
