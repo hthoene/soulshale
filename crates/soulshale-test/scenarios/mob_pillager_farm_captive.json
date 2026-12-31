@@ -1,0 +1,281 @@
+{
+  "description": "A pillager farm: a snow golem walled in under scaffolding, a named pillager behind glass on top. The golem sees the captive through the scaffolding from below, the captive does not see the golem from above, so HurtByTargetGoal (mustSee, 300 ticks) lets go of it and the next snowball starts it again: alertOthers reaches the pillagers spawned since, over and over, within the follow range and 10 blocks up.",
+  "tier": "fast",
+  "time": 18000,
+  "difficulty": "normal",
+  "level_rng": true,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      44,
+      -39,
+      18
+    ]
+  ],
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        44,
+        -57,
+        0
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        18
+      ],
+      "to": [
+        44,
+        -57,
+        18
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -60,
+        0
+      ],
+      "to": [
+        0,
+        -57,
+        18
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        44,
+        -60,
+        0
+      ],
+      "to": [
+        44,
+        -57,
+        18
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        7,
+        -60,
+        7
+      ],
+      "to": [
+        9,
+        -59,
+        9
+      ],
+      "block": "minecraft:cobblestone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -60,
+        8
+      ],
+      "to": [
+        8,
+        -59,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "set",
+      "pos": [
+        9,
+        -58,
+        8
+      ],
+      "block": "minecraft:scaffolding[bottom=false,distance=0]"
+    },
+    {
+      "op": "set",
+      "pos": [
+        8,
+        -58,
+        8
+      ],
+      "block": "minecraft:scaffolding[bottom=true,distance=1]"
+    },
+    {
+      "op": "set",
+      "pos": [
+        9,
+        -57,
+        8
+      ],
+      "block": "minecraft:scaffolding[bottom=false,distance=0]"
+    },
+    {
+      "op": "set",
+      "pos": [
+        8,
+        -57,
+        8
+      ],
+      "block": "minecraft:scaffolding[bottom=false,distance=0]"
+    },
+    {
+      "op": "fill",
+      "from": [
+        7,
+        -56,
+        7
+      ],
+      "to": [
+        9,
+        -54,
+        9
+      ],
+      "block": "minecraft:glass"
+    },
+    {
+      "op": "fill",
+      "from": [
+        8,
+        -56,
+        8
+      ],
+      "to": [
+        8,
+        -55,
+        8
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "fill",
+      "from": [
+        20,
+        -47,
+        10
+      ],
+      "to": [
+        26,
+        -47,
+        16
+      ],
+      "block": "minecraft:stone"
+    },
+    {
+      "op": "fill",
+      "from": [
+        20,
+        -41,
+        10
+      ],
+      "to": [
+        26,
+        -41,
+        16
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "ticks": 670,
+  "entities": [
+    {
+      "name": "golem1",
+      "type": "minecraft:snow_golem",
+      "pos": [
+        8.5,
+        -60.0,
+        8.5
+      ],
+      "seed": 11,
+      "finalize": false
+    },
+    {
+      "name": "captive1",
+      "type": "minecraft:pillager",
+      "pos": [
+        8.5,
+        -56.0,
+        8.5
+      ],
+      "seed": 21
+    },
+    {
+      "name": "free0",
+      "type": "minecraft:pillager",
+      "pos": [
+        22.5,
+        -60.0,
+        5.5
+      ],
+      "seed": 30
+    },
+    {
+      "name": "free1",
+      "type": "minecraft:pillager",
+      "pos": [
+        42.5,
+        -60.0,
+        16.5
+      ],
+      "seed": 31
+    },
+    {
+      "name": "floor_above",
+      "type": "minecraft:pillager",
+      "pos": [
+        23.5,
+        -46.0,
+        13.5
+      ],
+      "seed": 40
+    },
+    {
+      "name": "floor_too_high",
+      "type": "minecraft:pillager",
+      "pos": [
+        23.5,
+        -40.0,
+        13.5
+      ],
+      "seed": 41
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "execute as @e[type=minecraft:pillager,x=0,y=-57,z=0,dx=12,dy=3,dz=26] run data merge entity @s {CustomName:\"captive\",PersistenceRequired:1b}"
+    },
+    {
+      "tick": 250,
+      "op": "command",
+      "command": "summon minecraft:pillager 28.5 -60 13.5"
+    },
+    {
+      "tick": 560,
+      "op": "command",
+      "command": "summon minecraft:pillager 16.5 -60 6.5"
+    }
+  ]
+}

@@ -38,7 +38,7 @@ pub fn patrol() -> MobGoal {
 
 pub fn hurt_by(ignore: Ignore, alert: bool) -> MobGoal {
     fam(Goal::HurtBy(HurtBy {
-        state: TargetState::new(false),
+        state: TargetState::new(true),
         timestamp: 0,
         alert,
         ignore,
