@@ -300,6 +300,9 @@ impl Modifiers {
     /// `removeModifier(id)`; returns whether it was set.
     #[inline]
     pub fn remove(&mut self, attribute: Attribute, id: &str) -> bool {
+        if !self.may_have(attribute) {
+            return false;
+        }
         let before = self.list.len();
         self.list
             .retain(|m| !(m.attribute == attribute && &*m.id == id));
