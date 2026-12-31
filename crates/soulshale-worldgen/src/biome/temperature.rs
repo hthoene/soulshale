@@ -74,6 +74,12 @@ fn frozen_modifier(x: i32, z: i32, base_temperature: f32) -> f32 {
     base_temperature
 }
 
+/// The temperature `adjusted` at a height above the snow level, with the noise `v`.
+#[inline]
+fn above_snow_level(adjusted: f32, v: f32, y: i32, snow_level: i32) -> f32 {
+    adjusted - (v + jcast::i2f(y) - jcast::i2f(snow_level)) * 0.05 / 40.0
+}
+
 impl BiomeData {
     /// `getTemperature(pos, seaLevel)` (= `getHeightAdjustedTemperature`): the base temperature
     /// after the temperature modifier, lowered with noise above `seaLevel + 17`.
@@ -89,7 +95,7 @@ impl BiomeData {
                 f64::from(jcast::i2f(x) / 8.0),
                 f64::from(jcast::i2f(z) / 8.0),
             ) * 8.0;
-            adjusted - (v + jcast::i2f(y) - jcast::i2f(snow_level)) * 0.05 / 40.0
+            above_snow_level(adjusted, v, y, snow_level)
         } else {
             adjusted
         }
@@ -97,7 +103,23 @@ impl BiomeData {
 
     /// `warmEnoughToRain(pos, seaLevel)`.
     pub fn warm_enough_to_rain(&self, x: i32, y: i32, z: i32, sea_level: i32) -> bool {
-        self.temperature_at(x, y, z, sea_level) >= 0.15
+        /// Vanilla's limit.
+        const WARM: f32 = 0.15;
+        /// More than eight times the simplex noise's largest value: 70 times three corners of at
+        /// most (0.5 - d²)⁴ · √2 · d.
+        const LARGEST: f32 = 24.0;
+        let snow_level = sea_level.wrapping_add(17);
+        if y > snow_level && !self.frozen_temperature_modifier {
+            // The sums only fall with the noise: mostly it cannot change the answer.
+            let at = |v| above_snow_level(self.temperature, v, y, snow_level);
+            if at(LARGEST) >= WARM {
+                return true;
+            }
+            if at(-LARGEST) < WARM {
+                return false;
+            }
+        }
+        self.temperature_at(x, y, z, sea_level) >= WARM
     }
 
     /// `coldEnoughToSnow(pos, seaLevel)` (the material rules' `TemperatureCondition`).
