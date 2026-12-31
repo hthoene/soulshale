@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 pub(crate) use bukkit::Bukkit;
+pub(crate) use cpu_loss::note as cpu_loss_note;
 pub(crate) use load::{load_sample, load_window};
 pub(crate) use lock::{LOCK_HELD, Lock, overview as lock_overview};
 use plugins::{library_file, package_name, stage_plugin};
@@ -47,6 +48,7 @@ mod bots;
 mod bukkit;
 mod charts;
 mod chunk_work;
+mod cpu_loss;
 mod load;
 mod lock;
 mod monitor;
@@ -539,6 +541,8 @@ pub(crate) enum Sample {
     Stats(f64, [u64; 7]),
     /// Cumulative cgroup `nr_periods`, `nr_throttled` and `throttled_usec`.
     CpuStat(f64, [u64; 3]),
+    /// Cumulative clock ticks of all CPUs: taken away by the host, and in all.
+    Steal(f64, [u64; 2]),
     /// A tick in nanoseconds (Soulshale).
     Tick(f64, u64),
     /// `/tick query` P50, P95, P99 and mean in milliseconds (Paper and Vanilla,
@@ -878,6 +882,9 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
             step["bots"]["teleports"],
             show(&step["command"]["seconds"]),
         );
+        if let Some(why) = cpu_loss::note(&step["mspt"]) {
+            println!("   {why}");
+        }
         let alive = step["server"]["rss_mib"].as_f64().unwrap_or(0.0) > 0.0;
         let reached = players * 100 >= n * 95;
         step["server_stopped"] = json!(!alive);

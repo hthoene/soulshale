@@ -6,6 +6,7 @@ use super::{
     current_baseline, first_join, servers, unreliable, unreliable_result,
 };
 use crate::Result;
+use crate::loadtest;
 use serde_json::{Value, json};
 use servers::{PAIRS, SERVERS, colour, display, square};
 use std::fmt::Write as _;
@@ -351,9 +352,29 @@ fn notes(sc: &Value) -> Vec<String> {
                     runs.join(", "),
                 )
             });
-            older.into_iter().chain(note).chain(overloaded).chain(noisy)
+            let cpu_lost = cpu_lost(r).map(|why| format!("- {}: ⚠ {why}", display(id)));
+            older
+                .into_iter()
+                .chain(note)
+                .chain(overloaded)
+                .chain(noisy)
+                .chain(cpu_lost)
         })
         .collect()
+}
+
+/// The first window of a result in which the host took CPU time away, and how many did.
+fn cpu_lost(r: &Value) -> Option<String> {
+    let steps = r["steps"].as_array().into_iter().flatten();
+    let windows: Vec<String> = std::iter::once(&r["mspt"])
+        .chain(steps.map(|s| &s["mspt"]))
+        .filter_map(loadtest::cpu_loss_note)
+        .collect();
+    let first = windows.first()?;
+    Some(match windows.len() {
+        1 => first.clone(),
+        n => format!("{first} (the first of {n} such windows)"),
+    })
 }
 
 fn details(name: &str, sc: &Value) -> String {
