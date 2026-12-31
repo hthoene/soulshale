@@ -154,7 +154,7 @@ extern "C" fn entry() -> *const abi::PluginInfo {
 
 /// What a client gets.
 #[derive(Default)]
-struct Client(Mutex<Vec<Vec<u8>>>);
+pub(super) struct Client(pub(super) Mutex<Vec<Vec<u8>>>);
 
 impl soulshale_game::player::PacketSink for Client {
     fn send_body(&self, body: Vec<u8>) -> bool {

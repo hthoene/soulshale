@@ -63,7 +63,7 @@ pub use soulshale_gamedata::explosion::{
 pub(super) use crate::state::level::explosion::{
     BlastWalk, CubeBuffers, PendingBlast, Scratch, Shapes,
 };
-pub use crate::state::level::explosion::{ExplosionEvent, ExplosionHurt};
+pub use crate::state::level::explosion::{ExplosionEvent, ExplosionHurt, ExplosionPush};
 
 impl Shapes {
     const UNKNOWN: u16 = u16::MAX;

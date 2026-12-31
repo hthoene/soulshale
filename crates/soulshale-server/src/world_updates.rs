@@ -18,10 +18,11 @@ use soulshale_chunk::packet::SectionMask;
 use soulshale_data::block::BlockState;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::{
-    EVENT_RANGE, EventKind, Level, LevelOutput, SectionChanges, level_event_packet,
+    EVENT_RANGE, EventKind, ExplosionPush, Level, LevelOutput, SectionChanges, level_event_packet,
     particles_reach, sound_packet, sound_range,
 };
 use soulshale_game::player::PlayerChunks;
+use soulshale_game::survival::Effect;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::codec::{write_varint, write_varlong};
 use soulshale_protocol::ids::play::clientbound as ids;
@@ -863,29 +864,33 @@ fn block_event(pos: BlockPos, block: u16, a: i32, b: i32) -> Arc<SharedPacket> {
     Arc::new(SharedPacket::new(body))
 }
 
-/// `ServerLevel.explode`: `add_entity_motion` to each player that controls something the
-/// explosion pushed (`ServerExplosion.hurtEntities`, sent while the explosion runs), then the
-/// explosion packet to every player within 64 blocks of the centre.
+/// `add_entity_motion`: the push of an explosion, for the player that controls what it pushed;
+/// `None` when the entity is gone.
+pub(crate) fn explosion_push(
+    entities: &Entities,
+    &(player, pushed, k): &ExplosionPush,
+) -> Option<Effect> {
+    let entity_id = entities.store.get(pushed)?.network_id().0;
+    let impulse = LpVec3(soulshale_protocol::types::Vec3 {
+        x: k.x,
+        y: k.y,
+        z: k.z,
+    });
+    let packet = SharedPacket::of(&AddEntityMotion { entity_id, impulse });
+    Some(Effect::To { player, packet })
+}
+
+/// `ServerLevel.explode`: the pushes that did not go out at their entity's turn
+/// ([`Level::take_explosion_pushes`]), then the explosion packet to every player within 64
+/// blocks of the centre.
 fn send_explosion(entities: &Entities, explosion: &soulshale_game::level::ExplosionEvent) {
-    for &(controller, pushed, k) in &explosion.hit_players {
-        let Some(player) = entities.all_players().find(|(id, _)| *id == controller) else {
+    for push in &explosion.hit_players {
+        let Some((_, player)) = entities.all_players().find(|(id, _)| *id == push.0) else {
             continue;
         };
-        let Some(entity) = entities.store.get(pushed) else {
-            continue;
-        };
-        player
-            .1
-            .connection
-            .sink
-            .send_shared(&SharedPacket::of(&AddEntityMotion {
-                entity_id: entity.network_id().0,
-                impulse: LpVec3(soulshale_protocol::types::Vec3 {
-                    x: k.x,
-                    y: k.y,
-                    z: k.z,
-                }),
-            }));
+        if let Some(Effect::To { packet, .. }) = explosion_push(entities, push) {
+            player.connection.sink.send_shared(&packet);
+        }
     }
     let center = explosion.center;
     let packet = explode_packet(explosion);
