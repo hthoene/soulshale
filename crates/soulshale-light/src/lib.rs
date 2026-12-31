@@ -89,8 +89,7 @@ impl BfsLightEngine {
                 if lit && chunk.light().block().first() != Some(&LightNibbles::Absent) {
                     return Some(-1);
                 }
-                let filled = (0..chunk.section_count())
-                    .position(|index| !chunk.section_blocks(index).is_empty())?;
+                let filled = chunk.filled_sections().lowest()?;
                 Some(jcast::len(filled) - 1)
             })
             .min()
@@ -446,7 +445,7 @@ fn grid_pos(origin: ChunkPos, size: i32, i: usize) -> ChunkPos {
 
 /// Index of the highest section with a non-air block.
 pub(crate) fn highest_filled_section(chunk: &Chunk) -> Option<usize> {
-    (0..chunk.section_count()).rposition(|index| !chunk.section_blocks(index).is_empty())
+    chunk.filled_sections().highest()
 }
 
 /// The lowest sky source of column x/z of a chunk, in cells above the bottom of the world: cells

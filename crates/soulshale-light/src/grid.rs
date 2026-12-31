@@ -961,10 +961,10 @@ fn border_storage(chunks: &[Option<&Chunk>], size: usize) -> Vec<[bool; 2]> {
         .iter()
         .map(|chunk| {
             chunk.map_or([false; 2], |c| {
-                let count = c.section_count();
+                let (filled, count) = (c.filled_sections(), c.section_count());
                 [
-                    count > 0 && !c.section_blocks(0).is_empty(),
-                    count > 0 && !c.section_blocks(count - 1).is_empty(),
+                    count > 0 && filled.contains(0),
+                    count > 0 && filled.contains(count - 1),
                 ]
             })
         })

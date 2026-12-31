@@ -56,6 +56,28 @@ impl SectionMask {
     pub fn is_empty(&self) -> bool {
         self.0 == [0; 4]
     }
+
+    /// The lowest bit set.
+    #[inline]
+    pub fn lowest(&self) -> Option<usize> {
+        let word = self.0.iter().position(|&word| word != 0)?;
+        Some(word * 64 + self.0[word].trailing_zeros() as usize)
+    }
+
+    /// The highest bit set.
+    #[inline]
+    pub fn highest(&self) -> Option<usize> {
+        let word = self.0.iter().rposition(|&word| word != 0)?;
+        Some(word * 64 + 63 - self.0[word].leading_zeros() as usize)
+    }
+
+    /// Every bit one place higher.
+    #[inline]
+    #[must_use]
+    pub fn raised(&self) -> SectionMask {
+        let [a, b, c, d] = self.0;
+        SectionMask([a << 1, b << 1 | a >> 63, c << 1 | b >> 63, d << 1 | c >> 63])
+    }
 }
 
 /// A block entity as sent in the chunk packet.
