@@ -536,3 +536,33 @@ fn checkpoint_container_counter_reaches_the_scenario_and_old_states_start_at_zer
     assert!(entity.get("container_counter").is_none(), "{entity}");
     assert_eq!(counter, None);
 }
+
+/// Tools break and players heal as in the session: a worn item's damage and the food data reach
+/// the player.
+#[test]
+fn checkpoint_wear_and_food_data_reach_the_scenario() {
+    use soulshale_test::session::{Start, scenario_from};
+    let dir = std::env::temp_dir().join(format!("soulshale-wear-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("world")).unwrap();
+    std::fs::write(dir.join("meta.json"), r#"{"seed":1}"#).unwrap();
+    std::fs::write(
+        dir.join("state.json"),
+        r#"{"players":[{"name":"p0","pos":[8.5,-59,8.5],"rot":[0,0],"game_mode":"survival","food":18,"saturation":2.5,"exhaustion":3.25,"food_timer":7,"inventory":[[0,"minecraft:wooden_pickaxe",1,41],[1,"minecraft:stone",3]]}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("packets.jsonl"),
+        "{\"tick\":2,\"player\":\"p0\",\"packet\":\"move_player_status_only\",\"data\":\"01\"}\n",
+    )
+    .unwrap();
+    let start = Start::checkpoint(1, &dir).unwrap();
+    let json = scenario_from(&dir, &start, Some(3), None, None).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    let scenario = Scenario::parse("checkpoint_wear", &json.to_string()).unwrap();
+    let player = &scenario.entities[0];
+    assert_eq!(player.saturation, Some(2.5));
+    assert_eq!(player.exhaustion, Some(3.25));
+    assert_eq!(player.food_timer, Some(7));
+    let damage: Vec<i32> = player.inventory.iter().map(|s| s.damage).collect();
+    assert_eq!(damage, [41, 0]);
+}

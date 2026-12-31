@@ -317,11 +317,12 @@ final class ScenarioEntities {
         JsonArray entry = e.getAsJsonArray();
         net.minecraft.world.item.Item item =
             BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.get(1).getAsString()));
-        player
-            .getInventory()
-            .setItem(
-                entry.get(0).getAsInt(),
-                new net.minecraft.world.item.ItemStack(item, entry.get(2).getAsInt()));
+        net.minecraft.world.item.ItemStack stack =
+            new net.minecraft.world.item.ItemStack(item, entry.get(2).getAsInt());
+        if (entry.size() > 3) {
+          stack.setDamageValue(entry.get(3).getAsInt());
+        }
+        player.getInventory().setItem(entry.get(0).getAsInt(), stack);
       }
     }
     if (spec.has("random_state")) {
@@ -329,6 +330,17 @@ final class ScenarioEntities {
     }
     if (spec.has("food")) {
       player.getFoodData().setFoodLevel(spec.get("food").getAsInt());
+    }
+    if (spec.has("saturation")) {
+      player.getFoodData().setSaturation(spec.get("saturation").getAsFloat());
+    }
+    if (spec.has("exhaustion")) {
+      setField(net.minecraft.world.food.FoodData.class, player.getFoodData(), "exhaustionLevel",
+          spec.get("exhaustion").getAsFloat());
+    }
+    if (spec.has("food_timer")) {
+      setField(net.minecraft.world.food.FoodData.class, player.getFoodData(), "tickTimer",
+          spec.get("food_timer").getAsInt());
     }
     if (spec.has("health")) {
       player.setHealth(spec.get("health").getAsFloat());
@@ -400,6 +412,11 @@ final class ScenarioEntities {
       state.add("rot", rot);
       state.addProperty("game_mode", p.gameMode().getName());
       state.addProperty("food", p.getFoodData().getFoodLevel());
+      state.addProperty("saturation", p.getFoodData().getSaturationLevel());
+      state.addProperty("exhaustion",
+          (float) field(net.minecraft.world.food.FoodData.class, p.getFoodData(), "exhaustionLevel"));
+      state.addProperty("food_timer",
+          (int) field(net.minecraft.world.food.FoodData.class, p.getFoodData(), "tickTimer"));
       state.addProperty("health", p.getHealth());
       state.addProperty("container_counter", (int) field(ServerPlayer.class, p, "containerCounter"));
       JsonArray inventory = new JsonArray();
@@ -410,6 +427,9 @@ final class ScenarioEntities {
           entry.add(slot);
           entry.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
           entry.add(stack.getCount());
+          if (stack.getDamageValue() > 0) {
+            entry.add(stack.getDamageValue());
+          }
           inventory.add(entry);
         }
       }

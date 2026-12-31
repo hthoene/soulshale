@@ -701,16 +701,16 @@ impl GameWorld {
             x_rot: spec.rot[1],
             y_head_rot: spec.rot[0],
         };
-        for (slot, item, count) in &spec.inventory {
-            let item = soulshale_data::item::ItemId::by_name(item)
-                .ok_or_else(|| format!("unknown item {item}"))?;
-            if let Some(s) = data.inventory.get_mut(*slot) {
-                *s = soulshale_game::item::ItemStack::new(item.0, *count);
+        for start in &spec.inventory {
+            let stack = start.stack()?;
+            if let Some(s) = data.inventory.get_mut(start.slot) {
+                *s = stack;
             }
         }
         if let Some(food) = spec.food {
             data.survival.food.food_level = food;
         }
+        spec.set_food_data(&mut data);
         // `setGameMode` → `updatePlayerAbilities` of the spec's game mode.
         let mode = data.game_mode;
         data.survival.abilities.update_for(mode);

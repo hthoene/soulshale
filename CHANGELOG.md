@@ -69,6 +69,8 @@ version shows its section.
 - **Villagers throw food and gifts at the other one's feet, as in Vanilla,** instead of in a high arc.
 - **Players who leave a minecart or another vehicle next to scaffolding, a ladder or an open trapdoor get
   off on the same side as in Vanilla.**
+- **Magma under a bubble column burns players at the same moment as in Vanilla.** Before, the damage could
+  come one tick late, because the server did not count the pull of the column.
 - **Bottom slabs and stairs keep out sky light at every height.** Before, light could shine through
   them at full strength at every 16th height (such as y 64) when the 16 blocks below held no blocks in
   the whole chunk.

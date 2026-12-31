@@ -252,3 +252,27 @@ fn a_handler_sends_the_vehicle_elsewhere() {
     assert_eq!(entities.vehicle_of(ride.player), None);
     assert_eq!(entities.store.get(ride.player).unwrap().pos(), START);
 }
+
+/// `AbstractBoat.clampRotation` also turns players: a yaw within 105 degrees of the bow only
+/// takes the rounding of the calculation, one beyond it stops there. The body faces the bow.
+#[test]
+fn a_boat_limits_the_yaw_of_its_player_and_rounds_it_like_vanilla() {
+    let mut ride = Ride::new(BOAT);
+    let mut yaw = |boat: f32, player: f32| {
+        let ents = &mut ride.level.entities;
+        for (id, y_rot) in [(ride.vehicle, boat), (ride.player, player)] {
+            let mut e = ents.store.get_mut(id).unwrap();
+            let mut rot = e.as_ref().rot();
+            rot.y_rot = y_rot;
+            e.set_rot(rot);
+        }
+        crate::riding::position_rider(None, ents, ride.vehicle, ride.player);
+        let body = ents.player(ride.player).unwrap().survival.y_body_rot;
+        assert_eq!(body, boat);
+        ents.store.get(ride.player).unwrap().rot().y_rot
+    };
+    // From a recorded session, as Vanilla's replay has it.
+    assert_eq!(yaw(15.949_069, -24.100_876), -24.100_872);
+    assert_eq!(yaw(10.0, 170.0), 115.0);
+    assert_eq!(yaw(10.0, -170.0), -95.0);
+}
