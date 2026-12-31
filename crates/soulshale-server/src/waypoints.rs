@@ -171,7 +171,7 @@ pub(crate) struct Waypoints {
     /// Per receiver slot: the connections to each source slot, 2 bits each ([`Kind`]).
     kinds: Vec<Vec<u64>>,
     /// Per receiver slot: the last angle of its azimuth connections by source slot.
-    angles: Vec<FxHashMap<u32, f32>>,
+    angles: Vec<Angles>,
     /// Per receiver slot: the icon of its connections to mobs whose icon changed since the
     /// connection was made (a team change keeps a mob's connections as they are), by source
     /// slot.
@@ -303,14 +303,55 @@ fn ignores(source_id: EntityId, source: &Snapshot, receiver: &Snapshot) -> bool 
     source.distance(receiver) >= source.transmit_range.min(receiver.receive_range)
 }
 
-/// The azimuth of `source` seen from `receiver` (`EntityAzimuthConnection`).
-fn azimuth(source: &Snapshot, receiver: &Snapshot) -> f32 {
-    // `receiver.position().subtract(source.position()).rotateClockwise90()`.
-    let (x, z) = (
+/// `receiver.position().subtract(source.position()).rotateClockwise90()`: x and z.
+#[inline]
+fn direction(source: &Snapshot, receiver: &Snapshot) -> (f64, f64) {
+    (
         -(receiver.pos.z - source.pos.z),
         receiver.pos.x - source.pos.x,
-    );
+    )
+}
+
+/// The azimuth of `source` seen from `receiver` (`EntityAzimuthConnection`).
+fn azimuth(source: &Snapshot, receiver: &Snapshot) -> f32 {
+    let (x, z) = direction(source, receiver);
     z.atan2(x) as f32
+}
+
+/// The angle an azimuth connection has to turn by before the client is told
+/// (`EntityAzimuthConnection.update`).
+const AZIMUTH_STEP: f32 = 0.008_726_646;
+
+/// More than [`rough_atan2`] is off, with the rounding to `f32`.
+const ROUGH_ERROR: f64 = 0.001;
+
+/// `z.atan2(x)` to less than [`ROUGH_ERROR`], for a fraction of its time; not a number for a
+/// direction without length.
+#[inline]
+fn rough_atan2(z: f64, x: f64) -> f64 {
+    let (ax, az) = (x.abs(), z.abs());
+    let a = ax.min(az) / ax.max(az);
+    let s = a * a;
+    let r = ((-0.046_496_474_9 * s + 0.159_314_22) * s - 0.327_622_764) * s * a + a;
+    let r = if az > ax {
+        std::f64::consts::FRAC_PI_2 - r
+    } else {
+        r
+    };
+    let r = if x.is_sign_negative() {
+        std::f64::consts::PI - r
+    } else {
+        r
+    };
+    r.copysign(z)
+}
+
+/// Whether the azimuth certainly stays within [`AZIMUTH_STEP`] of `angle`: true for most pairs
+/// of a tick, which then need no exact angle.
+#[inline]
+fn azimuth_keeps(source: &Snapshot, receiver: &Snapshot, angle: f32) -> bool {
+    let (x, z) = direction(source, receiver);
+    (rough_atan2(z, x) - f64::from(angle)).abs() < f64::from(AZIMUTH_STEP) - ROUGH_ERROR
 }
 
 /// `LivingEntity.makeWaypointConnectionWith`.
@@ -580,10 +621,31 @@ impl Fast {
 /// Receivers per part of the parallel pair updates.
 const RECEIVERS_PER_PART: usize = 64;
 
+/// The azimuths one receiver was last told, by the slot of the source. Only those of its azimuth
+/// connections ([`Kind::Azimuth`]) mean something; the others are left as they were.
+#[derive(Debug, Default)]
+struct Angles(Vec<f32>);
+
+impl Angles {
+    #[inline]
+    fn get(&self, slot: u32) -> f32 {
+        self.0.get(slot as usize).copied().unwrap_or(0.0)
+    }
+
+    #[inline]
+    fn set(&mut self, slot: u32, angle: f32) {
+        let i = slot as usize;
+        if self.0.len() <= i {
+            self.0.resize(i + 1, 0.0);
+        }
+        self.0[i] = angle;
+    }
+}
+
 /// The connections of one receiver: their kinds, azimuth angles and kept icons.
 struct Row<'a> {
     kinds: &'a mut Vec<u64>,
-    angles: &'a mut FxHashMap<u32, f32>,
+    angles: &'a mut Angles,
     icons: &'a mut FxHashMap<u32, Icon>,
 }
 
@@ -678,7 +740,7 @@ impl Waypoints {
             if self.players.len() <= i {
                 self.players.resize_with(i + 1, || None);
                 self.kinds.resize_with(i + 1, Vec::new);
-                self.angles.resize_with(i + 1, FxHashMap::default);
+                self.angles.resize_with(i + 1, Angles::default);
                 self.icons.resize_with(i + 1, FxHashMap::default);
             }
             if now.len() <= i {
@@ -832,16 +894,13 @@ impl Waypoints {
                     }
                     set_kind(row, slot, Kind::None);
                 }
-                if let Some(angles) = self.angles.get_mut(source as usize) {
-                    angles.remove(&slot);
-                }
                 if let Some(icons) = self.icons.get_mut(source as usize) {
                     icons.remove(&slot);
                 }
             }
         }
         self.kinds[slot as usize].clear();
-        self.angles[slot as usize].clear();
+        self.angles[slot as usize] = Angles::default();
         self.icons[slot as usize].clear();
         self.free.push(slot);
     }
@@ -1009,7 +1068,6 @@ impl PairCtx<'_> {
         {
             // `untrackWaypoint` (also first in `mutateIcon`).
             set_kind(row.kinds, s, Kind::None);
-            row.angles.remove(&s);
             row.icons.remove(&s);
             self.untrack(frames, source.uuid, codec, batch);
             kind = Kind::None;
@@ -1021,7 +1079,7 @@ impl PairCtx<'_> {
             && let Some(last) = before
         {
             let existing = match kind {
-                Kind::Azimuth => Connection::Azimuth(row.angles.get(&s).copied().unwrap_or(0.0)),
+                Kind::Azimuth => Connection::Azimuth(row.angles.get(s)),
                 Kind::Block => Connection::Block(last.block),
                 _ => Connection::Chunk(last.chunk),
             };
@@ -1049,9 +1107,12 @@ impl PairCtx<'_> {
                 };
                 match existing {
                     Connection::Azimuth(angle) => {
+                        if azimuth_keeps(source, receiver, angle) {
+                            return;
+                        }
                         let now = azimuth(source, receiver);
-                        if (now - angle).abs() > 0.008_726_646 {
-                            row.angles.insert(s, now);
+                        if (now - angle).abs() > AZIMUTH_STEP {
+                            row.angles.set(s, now);
                             let p = update(Connection::Azimuth(now));
                             self.framing.frame_into(&p, codec, batch);
                         }
@@ -1084,19 +1145,17 @@ impl PairCtx<'_> {
                 match c {
                     Connection::Azimuth(angle) => {
                         set_kind(row.kinds, s, Kind::Azimuth);
-                        row.angles.insert(s, angle);
+                        row.angles.set(s, angle);
                         self.framing.frame_into(&track(c), codec, batch);
                     }
                     Connection::Block(_) => {
                         set_kind(row.kinds, s, Kind::Block);
-                        row.angles.remove(&s);
                         batch.extend_from_slice(cached(&frames.track_block, || {
                             self.framing.frame(&track(c), codec)
                         }));
                     }
                     Connection::Chunk(_) => {
                         set_kind(row.kinds, s, Kind::Chunk);
-                        row.angles.remove(&s);
                         batch.extend_from_slice(cached(&frames.track_chunk, || {
                             self.framing.frame(&track(c), codec)
                         }));
@@ -1106,7 +1165,6 @@ impl PairCtx<'_> {
             None => {
                 if kind != Kind::None {
                     set_kind(row.kinds, s, Kind::None);
-                    row.angles.remove(&s);
                     self.untrack(frames, source.uuid, codec, batch);
                 }
             }
@@ -1309,6 +1367,34 @@ fn mob_snapshots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rough angle decides only what the exact one decides too: around the whole circle,
+    /// on the axes and their negative zeros, near and far.
+    #[test]
+    fn the_rough_azimuth_is_close_to_the_exact_one() {
+        let close = |z: f64, x: f64| {
+            let (rough, exact) = (rough_atan2(z, x), f64::from(z.atan2(x) as f32));
+            assert!(
+                (rough - exact).abs() < ROUGH_ERROR,
+                "{z} {x}: {rough} {exact}"
+            );
+        };
+        for i in 0..200_000 {
+            let (z, x) = (f64::from(i) * 0.000_031_7).sin_cos();
+            for scale in [0.001, 1.0, 357.3, 6.0e7] {
+                close(z * scale, x * scale);
+            }
+        }
+        for one in [1.0, -1.0, 1.0e-9, -4.0e6] {
+            for zero in [0.0, -0.0] {
+                close(zero, one);
+                close(one, zero);
+            }
+            close(one, one);
+            close(-one, one);
+        }
+        assert!(rough_atan2(0.0, 0.0).is_nan());
+    }
 
     /// The in-place frame is byte for byte the frame of `encode_frame`, also where it falls back.
     #[test]

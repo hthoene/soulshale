@@ -9,6 +9,7 @@
 
 use soulshale_base::ChunkPos;
 
+use crate::level::tiles::Pick;
 use crate::state::Level;
 
 /// The chunk of a ticker, for the pass.
@@ -63,6 +64,36 @@ impl ChunkMemo {
             "{chunk:?} changed its ticking without the ticking epoch moving"
         );
         self.state
+    }
+}
+
+/// Starts loading the blocks of the tickers ahead into the cache: each ticker reads its block,
+/// which is seldom there with many of them in many chunks. Only reads; what the tickers before
+/// change meanwhile costs the cache lines at most.
+#[derive(Default)]
+pub(super) struct Ahead {
+    memo: ChunkMemo,
+    /// The tickers [`Self::prefetch`] looked at last, by index, whose chunk ticked.
+    ticks: [bool; 16],
+}
+
+impl Ahead {
+    /// Before the ticker `index` of the list runs.
+    #[inline]
+    pub(super) fn prefetch(&mut self, level: &Level, index: usize) {
+        const FIRST: usize = 8;
+        let tickers = &level.block_entities.tickers;
+        if let Some(&(pos, _)) = tickers.get(index + FIRST) {
+            let ticks = self.memo.of(level, pos.chunk()) == Chunk::Ticks;
+            self.ticks[(index + FIRST) % 16] = ticks;
+        }
+        for (ahead, stage) in [(FIRST, 0), (5, 1), (3, 2)] {
+            if self.ticks[(index + ahead) % 16]
+                && let Some(&(pos, _)) = tickers.get(index + ahead)
+            {
+                level.prefetch_pick(Pick::Block(pos), stage);
+            }
+        }
     }
 }
 
