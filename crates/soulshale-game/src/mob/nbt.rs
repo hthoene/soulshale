@@ -765,6 +765,7 @@ pub fn load_arrow(
                 _ => None,
             }),
             last_deflected: None,
+            rest: crate::state::motion::Rest::default(),
         },
     ))
 }

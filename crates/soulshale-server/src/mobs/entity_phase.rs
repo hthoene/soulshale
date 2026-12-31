@@ -251,6 +251,11 @@ impl WorldMobs {
         {
             return;
         }
+        if mob::is_arrow_kind(kind)
+            && mob::tick_resting_arrow(level, ents, self.cx.settings.arrow_despawn_ticks, id)
+        {
+            return;
+        }
         if kind == ids::VILLAGER && !think {
             let now = survival.tick_time.unwrap_or_else(|| level.game_time());
             mob::prepare_villager_beds(level, ents, id, now);

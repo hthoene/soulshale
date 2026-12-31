@@ -1,5 +1,6 @@
 //! What the ticks of entities at rest share ([`crate::item_entity::tick_resting`],
-//! [`crate::experience_orb::tick_resting`]): once a whole tick came to nothing, the next ones are known until a block near the entity changes
+//! [`crate::experience_orb::tick_resting`], [`crate::mob::tick_resting_arrow`]): once a whole tick
+//! came to nothing, the next ones are known until a block near the entity changes
 //! ([`soulshale_world::chunks::Chunks::unchanged_since`]) or something changes the entity.
 
 use soulshale_base::math::floor;
