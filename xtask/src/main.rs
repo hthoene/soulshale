@@ -103,6 +103,7 @@ mod realclients;
 mod robustness;
 mod roundtrip;
 mod run_dirs;
+mod same;
 mod size;
 mod split_reads;
 mod toml_check;
@@ -593,6 +594,16 @@ pub const USAGE: &str = "usage:
       E.g. cargo xtask ab origin/dev HEAD -- loadtest --steps 100,500 --fresh-world
            cargo xtask ab origin/dev HEAD -- pregen --radius 1024,2048
            cargo xtask ab origin/dev HEAD -- micro -p soulshale-light --bench light
+  cargo xtask same <A> <B> [<scene>...] [--profile <name,...>] [--threads <n>] [--jobs <n>]
+                 [--runs <n>] [--scenarios]
+      Proves that a change of the server changes nothing in the game: both git revisions (`.`:
+      this checkout with its uncommitted changes) run the same scenes with the same seeds and
+      inputs, and after every tick the blocks, light, scheduled ticks, block entities, entities,
+      players, randoms and packets are compared. At the first difference it names the scene, the
+      tick, what differs and both values, and fails. Default: every scene in the profiles
+      vanilla and balanced, 4 threads per server, --jobs half of the processors, --runs 1.
+      --scenarios runs the parity scenarios instead (those whose name contains one of the given
+      names). See docs/development.md.
   cargo xtask ab status
       The A/B queue: the pairs measuring (machine, since, expected end) and waiting in order
       with their expected start and machine (estimates from the measuring times of earlier
@@ -805,6 +816,7 @@ fn main() -> ExitCode {
         ["loadtest", rest @ ..] => loadtest::run(&repo_root(), rest),
         ["bench", rest @ ..] => bench::run(&repo_root(), rest),
         ["ab", rest @ ..] => ab::run(&repo_root(), rest),
+        ["same", rest @ ..] => same::run(&repo_root(), rest),
         ["lints", rest @ ..] => lints::run(&repo_root(), rest),
         ["affected", rest @ ..] => affected::run(&repo_root(), rest),
         ["unsafe-count"] => unsafe_count::check(&repo_root()),

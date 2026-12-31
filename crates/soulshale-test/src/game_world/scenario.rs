@@ -20,6 +20,10 @@ use soulshale_world::ticks::LevelTicks;
 use std::sync::Arc;
 
 impl ScenarioWorld for GameWorld {
+    fn each_level(&mut self, f: &mut dyn FnMut(&str, &mut Level)) {
+        f(crate::scenario::OVERWORLD, &mut self.level);
+    }
+
     /// Like the recorder's `getChunkNow`, which puts the chunk into the chunk cache.
     fn is_loaded(&self, pos: BlockPos) -> bool {
         self.level.is_loaded(pos) && self.level.chunks.chunk_now(pos.chunk())

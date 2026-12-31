@@ -130,9 +130,7 @@ pub(super) fn snapshot(world: Option<&Value>) -> Option<std::path::PathBuf> {
         .and_then(Value::as_str)
         .map(|path| {
             // A relative path is in this crate's `scenarios/` (repository scenarios).
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("scenarios")
-                .join(path)
+            crate::golden::crate_dir().join("scenarios").join(path)
         })
 }
 
