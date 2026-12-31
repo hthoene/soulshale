@@ -362,7 +362,9 @@ impl TerrainGenerator {
             .iter()
             .map(|b| carvers.ids(&b.carvers).map_err(|e| b.error(e)))
             .collect::<Result<Vec<_>, Error>>()?;
-        let mut lists = possible_biomes.iter().map(|&b| &biome_carvers[usize::from(b)]);
+        let mut lists = possible_biomes
+            .iter()
+            .map(|&b| &biome_carvers[usize::from(b)]);
         let common_carvers = (lists.next())
             .filter(|first| lists.all(|list| list == *first))
             .cloned();

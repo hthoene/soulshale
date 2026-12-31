@@ -279,6 +279,14 @@ impl IntProvider {
         }
     }
 
+    /// The value of a `ConstantInt`, which draws no random values.
+    pub fn constant(&self) -> Option<i32> {
+        match self {
+            Self::Constant(value) => Some(*value),
+            _ => None,
+        }
+    }
+
     /// `minInclusive()`.
     pub fn min_inclusive(&self) -> i32 {
         match self {
