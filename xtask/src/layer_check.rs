@@ -175,6 +175,7 @@ const GAME_LAYERS: &[(&str, &[&str])] = &[
             "player",
             "portal",
             "raid",
+            "resting",
             "riding",
             "spear",
             "survival",

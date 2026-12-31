@@ -272,6 +272,12 @@ impl GameWorld {
             }
         }
         if kind == ids::EXPERIENCE_ORB {
+            let mut ents = std::mem::take(&mut self.level.entities);
+            let rested = soulshale_game::experience_orb::tick_resting(&self.level, &mut ents, id);
+            self.level.entities = ents;
+            if rested {
+                return;
+            }
             soulshale_game::entity_tick::tick_entity(&mut self.level, id, kind);
             self.enter_portals(id);
             return;
