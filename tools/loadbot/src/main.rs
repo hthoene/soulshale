@@ -385,6 +385,9 @@ pub const ORDER_NEAR: i32 = 3;
 /// out of order.
 pub const ORDER_SLACK: f64 = 2.0;
 
+/// When a bot was probed and the chunks it had within its view distance.
+type View = (Instant, Vec<(i32, i32)>);
+
 /// Counters shared by all bots; the reporter turns them into one JSON line per second.
 #[derive(Debug, Default)]
 pub struct Metrics {
@@ -417,7 +420,7 @@ pub struct Metrics {
     pub view_missing: AtomicU64,
     /// The chunks each flying bot had within its view distance at its last probe, by the bot's
     /// index: together the part of the world the server holds for its players.
-    pub view_chunks: Mutex<HashMap<u64, (Instant, Vec<(i32, i32)>)>>,
+    pub view_chunks: Mutex<HashMap<u64, View>>,
     pub bytes_in: AtomicU64,
     pub bytes_out: AtomicU64,
     pub packets_in: AtomicU64,
