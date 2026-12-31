@@ -332,10 +332,8 @@ impl PlayersGlobal for Services {
             .parts()
             .roster
             .players
-            .snapshot()
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(name))
-            .map(|p| AbiUuid::from_u128(p.uuid.0))
+            .uuid_that(|p| p.name.eq_ignore_ascii_case(name))
+            .map(|uuid| AbiUuid::from_u128(uuid.0))
             .ok_or_else(|| Error::not_found("no online player has that name"))
     }
 

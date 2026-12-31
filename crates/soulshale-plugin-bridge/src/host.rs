@@ -128,13 +128,10 @@ impl ServerHost for Services {
             return;
         };
         let parts = global.parts();
-        for player in parts.roster.players.snapshot() {
-            if let Some(generation) = parts.world.dimensions.generation(player.world) {
-                let index = u32::from(player.world.0);
-                visit(
-                    player.uuid.0,
-                    soulshale_abi::WorldHandle { index, generation },
-                );
+        for (player, world) in parts.roster.players.worlds() {
+            if let Some(generation) = parts.world.dimensions.generation(world) {
+                let index = u32::from(world.0);
+                visit(player.0, soulshale_abi::WorldHandle { index, generation });
             }
         }
     }
@@ -155,10 +152,11 @@ impl ServerHost for Services {
 
     fn player_world(&self, player: u128) -> Option<u32> {
         let global = self.frame.upgrade()?;
-        let players = global.parts().roster.players.snapshot();
-        players
-            .iter()
-            .find(|p| p.uuid.0 == player)
-            .map(|p| u32::from(p.world.0))
+        let world = global
+            .parts()
+            .roster
+            .players
+            .world_of(crate::player_list::Uuid(player))?;
+        Some(u32::from(world.0))
     }
 }
