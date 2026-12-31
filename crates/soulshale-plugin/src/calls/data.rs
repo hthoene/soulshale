@@ -60,23 +60,34 @@ impl Data {
     /// missing or null.
     ///
     /// # Errors
-    /// [`ErrorCode::InvalidArgument`] when the field is missing or has another type.
+    /// [`ErrorCode::Unclear`] when the field is missing or has another type: in the answer of a call
+    /// this means that the function ran, so never call it again. [`Call::get`](super::Call::get) and
+    /// [`PluginEvent::get`](super::PluginEvent::get) answer [`ErrorCode::InvalidArgument`] instead.
     pub fn get<T: FromData>(&self, field: &str) -> Result<T> {
+        self.read(field, ErrorCode::Unclear)
+    }
+
+    /// [`Data::get`] with the `code` of its error.
+    pub(super) fn read<T: FromData>(&self, field: &str, code: ErrorCode) -> Result<T> {
         match self.field(field) {
             Some(value) => T::from_data(value).map_err(|e| {
                 let why = e.message().unwrap_or("it has another type");
-                invalid(format!("the field {field}: {why}"))
+                Error::new(code, format!("the field {field}: {why}"))
             }),
-            None => T::missing().ok_or_else(|| invalid(format!("the field {field} is missing"))),
+            None => T::missing()
+                .ok_or_else(|| Error::new(code, format!("the field {field} is missing"))),
         }
     }
 
     /// The value as a Rust type: `data.to::<Vec<String>>()?`.
     ///
     /// # Errors
-    /// [`ErrorCode::InvalidArgument`] when it has another type.
+    /// [`ErrorCode::Unclear`] when it has another type, as [`Data::get`].
     pub fn to<T: FromData>(&self) -> Result<T> {
-        T::from_data(self)
+        T::from_data(self).map_err(|e| {
+            let why = e.message().unwrap_or("it has another type");
+            Error::new(ErrorCode::Unclear, why)
+        })
     }
 
     /// The field of that name.
@@ -341,9 +352,20 @@ mod tests {
         assert_eq!(data.get::<Option<i32>>("nowhere"), Ok(None));
         assert_eq!(
             data!({ "n": 300 }).get::<u8>("n").map_err(|e| e.code()),
-            Err(ErrorCode::InvalidArgument)
+            Err(ErrorCode::Unclear)
         );
         let missing = data.get::<i32>("count").expect_err("it is not there");
+        // In an answer this must not look like a call that did not run.
+        assert_eq!(missing.code(), ErrorCode::Unclear);
+        assert_eq!(
+            data.to::<i32>().map_err(|e| e.code()),
+            Err(ErrorCode::Unclear)
+        );
+        let request = data.read::<i32>("count", ErrorCode::InvalidArgument);
+        assert_eq!(
+            request.map_err(|e| e.code()),
+            Err(ErrorCode::InvalidArgument)
+        );
         assert_eq!(missing.message(), Some("the field count is missing"));
         let text = data.get::<bool>("price").expect_err("a number");
         assert_eq!(

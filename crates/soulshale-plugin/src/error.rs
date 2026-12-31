@@ -44,7 +44,8 @@ pub enum ErrorCode {
     /// the same call can succeed later.
     Busy,
     /// A function of another plugin failed in the middle or did not answer: what it was asked to do
-    /// may have happened. Calling it again may do it twice ([`crate::calls`]).
+    /// may have happened. Calling it again may do it twice ([`crate::calls`]). Also when its answer
+    /// cannot be read ([`crate::calls::Data::get`]).
     Unclear,
     /// The server can do it, but not in this world ([`crate::area`]).
     WorldUnsupported,

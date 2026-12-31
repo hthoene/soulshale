@@ -29,12 +29,13 @@ pub struct Call<'a> {
 
 impl Call<'_> {
     /// A field of the request: `call.get::<String>("item")?` ([`Data::get`]). Read all of them
-    /// before you change anything.
+    /// before you change anything. When your function returns the error, the caller gets
+    /// [`ErrorCode::Other`].
     ///
     /// # Errors
     /// [`ErrorCode::InvalidArgument`] when the field is missing or has another type.
     pub fn get<T: FromData>(&self, field: &str) -> Result<T> {
-        self.data.get(field)
+        self.data.read(field, ErrorCode::InvalidArgument)
     }
 
     /// The request.
