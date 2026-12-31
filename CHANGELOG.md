@@ -214,6 +214,10 @@ version shows its section.
   mobs, and small turns in the locator bar. In our test with 500 players spread over 3,000 × 3,000 blocks on
   the small PC with a Ryzen 5 5560U, a tick took about 4 % less time, with the same memory. The game stays
   exactly the same.
+- **An empty server does less work.** The End now rests like other worlds while nobody is in it. Before, its
+  dragon fight woke the server's threads in every tick. With the default settings, the threads of an empty
+  server now wake up about a quarter less often, which saves processor time. The dragon fight goes on exactly
+  as before.
 - **Items lying on the ground cost much less.** An item that lies still is now only checked in full again
   when a block near it changes or something moves it. In our test with 2,000 lying items on a server with an
   EPYC 9655P, a tick took almost half the time. Items behave exactly as before.

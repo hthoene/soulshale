@@ -4,6 +4,7 @@ use super::travel::on;
 use super::*;
 use soulshale_base::random::LegacyRandom;
 use soulshale_data::names::world_clock::OVERWORLD;
+use soulshale_game::mob::{DragonFight, FightSlot};
 use soulshale_game::survival::Clock;
 
 fn step(server: &mut Server, awake: WorldId, ticks: usize) {
@@ -89,6 +90,43 @@ fn short_ticks_move_the_clocks_as_whole_ticks_do() {
             w.level_mut().chunks.remove_ticket(ticket);
         });
         step_until(&mut server, "at rest again", |server| resting(server));
+        server.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// The End rests too: its dragon fight counts on in the short ticks.
+#[test]
+fn the_end_rests_with_its_dragon_fight() {
+    for parallel in [false, true] {
+        let toml = format!(
+            "[performance.tick]\nparallel-dimensions = {parallel}\n\n\
+             [performance.chunks]\nunload-delay = 1\n"
+        );
+        let (dir, mut server) = start(&format!("resting-end-{parallel}"), &toml);
+        let end = server.global.world.dimensions.world("minecraft:the_end");
+        let end = end.expect("the End");
+        // The dimensions of the test servers have no fight of their own.
+        on(&mut server, end, |w| {
+            let mut fight = DragonFight::new(None, 0, &mut LegacyRandom::new(1));
+            // As stored: a new fight has its gateways to save.
+            fight.take_dirty();
+            w.level_mut().dragon_fight = FightSlot::Here(Box::new(fight));
+        });
+        step_until(&mut server, "the End never rests", |server| {
+            on(server, end, |w| w.is_resting())
+        });
+        let fight = |w: &mut crate::world::ServerWorld| {
+            let fight = w.level().dragon_fight.get().expect("the fight");
+            (format!("{fight:?}"), w.ticks())
+        };
+        let before = on(&mut server, end, fight);
+        // A round of the look for players: the short ticks among them count it like whole ones.
+        for _ in 0..20 {
+            server.step_once();
+        }
+        let after = on(&mut server, end, fight);
+        assert_eq!(after, (before.0, before.1 + 20), "parallel {parallel}");
         server.shutdown();
         let _ = fs::remove_dir_all(&dir);
     }

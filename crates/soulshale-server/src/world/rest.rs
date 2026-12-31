@@ -52,8 +52,11 @@ impl ServerWorld {
             && self.input_time.is_none()
             && self.pregen.is_none()
             && self.profile.is_none()
-            // The End's dragon fight counts its own ticks.
-            && matches!(self.level.dragon_fight, FightSlot::None)
+            && match &self.level.dragon_fight {
+                FightSlot::None => true,
+                FightSlot::Here(fight) => fight.at_rest(),
+                FightSlot::Lent => false,
+            }
             && self.regulator.is_calm()
             && self.level.at_rest()
             && !global.diagnostics.stats.profiler.is_active()
@@ -82,6 +85,11 @@ impl ServerWorld {
             ctx.frame,
             &self.dimension,
         );
+        if let Some(fight) = self.level.dragon_fight.get_mut() {
+            // The whole tick makes a random for the fight, whether it uses it or not.
+            soulshale_game::seeds::new_unique_seed(&self.level.seeds);
+            fight.rest_tick();
+        }
         self.level.chunks.rest_tick();
         self.ticks += 1;
         self.mobs.rest_tick();
