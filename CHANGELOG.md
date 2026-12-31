@@ -47,6 +47,9 @@ version shows its section.
   example with a mob in the minecart.
 - **Mobs leave their own team alone, as in Vanilla.** Mobs, including the ender dragon, no longer choose
   players and mobs of their own `/team` as targets.
+- **Pillager farms with snow golems keep working, as in Vanilla.** A pillager, another raider or a shulker that
+  was hit now forgets its attacker after 15 seconds without seeing it. The next hit calls the others nearby
+  again, including those that spawned since. Before, only the first hit called them.
 - **Mobs spawn where they do in Vanilla.** Zombified piglins and iron golems no longer spawn inside other
   mobs, so groups in the Nether are no longer too dense. Raids, cats, wandering traders, zombie
   reinforcements and the animals of new chunks no longer appear outside the world border.
