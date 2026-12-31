@@ -507,7 +507,7 @@ fn apply_archetypes(
 /// registers them again; the archetypes of the new block replace those of the old, and the
 /// players tracking the cube get its equipment (`handleEquipmentChanges`), whichever path
 /// changed the block (player, dispenser, pickup, shears, plugin).
-pub fn detect_equipment(t: &mut Tick<'_, '_>) {
+pub fn detect_equipment(t: &mut Tick<'_, '_>, first: bool) {
     let level_data = t.level.game_data();
     if t.mob_ref().kind != Kind::SulfurCube {
         return;
@@ -526,5 +526,8 @@ pub fn detect_equipment(t: &mut Tick<'_, '_>) {
     let m = t.mob();
     apply_archetypes(level_data, m, &current);
     cs_mut(m).last_body = current;
-    equipment::broadcast(t);
+    // `equipment::detect_updates` sends all of it in the first tick.
+    if !first {
+        equipment::broadcast(t);
+    }
 }

@@ -250,6 +250,10 @@ pub fn hurt_crystal(
         return false;
     };
     c.removed = true;
+    // `remove(KILLED)` before `explode`.
+    let entity = ents.store.get(id);
+    env.out
+        .extend(entity.map(|e| crate::output::Effect::leaves(&e)));
     let cause = if explodes {
         crate::gameplay_actions::remove_cause::EXPLODE
     } else {

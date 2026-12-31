@@ -100,10 +100,7 @@ pub(crate) fn custom_named_item(stack: &crate::item::ItemStack) -> Option<Compon
 /// The names of a damage source's entities for the death message of a player.
 pub fn source_names(ents: &Entities, env: &Env<'_>, source: &DamageSource) -> SourceNames {
     let name = |id: Option<EntityId>| id.and_then(|id| attacker_name(ents, env, id));
-    let network_id = |id: Option<EntityId>| {
-        id.and_then(|id| ents.store.get(id))
-            .map(|e| e.network_id().0)
-    };
+    let network_id = |id: Option<EntityId>| id.and_then(|id| ents.known_network_id(id));
     let uuid = |id: Option<EntityId>| id.and_then(|id| ents.store.get(id)).map(|e| e.uuid());
     let life = |id: Option<EntityId>| {
         id.and_then(|id| Some((ents.store.get(id)?, ents.player(id)?)))

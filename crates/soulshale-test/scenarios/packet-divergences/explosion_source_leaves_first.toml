@@ -1,0 +1,3 @@
+# Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
+cause = "the push of a player by an explosion goes out with the explode packet, after the damage of all it hits (Vanilla: with each entity's turn), and the explode packet before the drops of the blocks; the swell direction of a creeper goes out only when its value changed since the last update (Vanilla: also when it went to 1 and back within the tick); the motion of a pushed item goes out once (Vanilla: twice)"
+ticks = "6,16,25-26"

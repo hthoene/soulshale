@@ -566,9 +566,12 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if fuse <= 0 {
         // Paper's `isIncendiary` a plugin set (Vanilla's TNT sets no fire).
         let fire = level.entities.incendiary(id).unwrap_or(false);
-        // Vanilla discards the TNT before `explode`; it leaves the store only afterwards so the
-        // plugins' prime, explode and damage events name it (an explosion never touches its
-        // source).
+        // Vanilla discards the TNT before `explode`: its trackers lose it now. It leaves the store
+        // only afterwards so the plugins' prime, explode and damage events name it (an explosion
+        // never touches its source).
+        let entity = level.entities.store.get(id);
+        let leaves = entity.map(|e| crate::output::Effect::leaves(&e));
+        level.tracking_effects.extend(leaves);
         explode(level, id, new_pos, data, fire);
         level.despawn_exploded(id);
     }

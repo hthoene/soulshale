@@ -358,7 +358,7 @@ impl Entities {
             None => self
                 .exploded
                 .filter(|&(source, ..)| source == id)
-                .map(|(_, uuid, kind)| (uuid, kind)),
+                .map(|(_, uuid, kind, _)| (uuid, kind)),
         }
     }
 

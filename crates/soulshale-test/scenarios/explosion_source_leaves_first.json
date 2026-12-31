@@ -1,0 +1,96 @@
+{
+  "description": "Exploding TNT and a shot end crystal leave the client before the damage of their explosion, a creeper after it; the blocks and drops follow.",
+  "tier": "fast",
+  "dimensions": true,
+  "client_view": true,
+  "time": 18000,
+  "rules": {
+    "spawn_monsters": "false",
+    "mob_griefing": "false",
+    "natural_health_regeneration": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -50,
+      15
+    ]
+  ],
+  "ticks": 40,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        0
+      ],
+      "to": [
+        15,
+        -61,
+        15
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "entities": [
+    {
+      "name": "alex",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        8.5,
+        -60.0,
+        2.5
+      ],
+      "rot": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 5.5 -60 11.5 {NoAI:1b,Health:0.5f}"
+    },
+    {
+      "tick": 3,
+      "op": "command",
+      "command": "summon minecraft:tnt 5.5 -60 9.5 {fuse:4}"
+    },
+    {
+      "tick": 12,
+      "op": "command",
+      "command": "summon minecraft:cow 9.5 -60 13.5 {NoAI:1b,Health:0.5f}"
+    },
+    {
+      "tick": 13,
+      "op": "command",
+      "command": "summon minecraft:end_crystal 9.5 -60 10.5 {UUID:[I;1,2,3,4],ShowBottom:0b}"
+    },
+    {
+      "tick": 16,
+      "op": "command",
+      "command": "damage 00000001-0000-0002-0000-000300000004 1 minecraft:arrow"
+    },
+    {
+      "tick": 24,
+      "op": "command",
+      "command": "summon minecraft:cow 12.5 -60 12.5 {NoAI:1b,Health:0.5f}"
+    },
+    {
+      "tick": 25,
+      "op": "command",
+      "command": "summon minecraft:creeper 12.5 -60 10.5 {NoAI:0b,ignited:1b,Fuse:3s}"
+    }
+  ],
+  "client_packets": true,
+  "client_effects": true
+}

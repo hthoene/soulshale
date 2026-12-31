@@ -1055,6 +1055,8 @@ impl WorldMobs {
             level.finish_explosion();
             return;
         }
+        // What exploded leaves its trackers before the damage.
+        survival.effects.append(&mut level.tracking_effects);
         let state = &global.world.level;
         let hooks = crate::plugins::hooks(global, dimension);
         let values = std::sync::Arc::clone(&level.values);
