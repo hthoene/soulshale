@@ -292,6 +292,9 @@ version shows its section.
   one,** as on Paper.
 - **Values that a plugin removes from an offline player stay removed,** such as the respawn point or a custom
   name. OpenInv can also open players whose world no longer exists.
+- **GrimAC 2.3.76 starts and works.** Before, the newest version stopped at its start with
+  `Failed to start TickRunner`. Tasks that a plugin queues among the players' packets now run in their
+  order, as on Paper.
 
 ### WebAssembly plugins
 
