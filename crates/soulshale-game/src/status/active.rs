@@ -181,14 +181,25 @@ impl ActiveEffects {
     /// only dirty then, as `SynchedEntityData.set` compares them).
     pub fn take_data_change(&mut self) -> bool {
         let digest = self.data_digest();
+        self.synced.1 = self.ambience();
         std::mem::replace(&mut self.synced.0, digest) != digest
+    }
+
+    /// `DATA_EFFECT_AMBIENCE_ID`: starts false and is only set while effects are active, so
+    /// the value of the last ones stays when they are gone (`removeEffectParticles`).
+    pub fn ambience(&self) -> bool {
+        if self.is_empty() {
+            self.synced.1
+        } else {
+            self.all_ambient()
+        }
     }
 
     /// A digest of the particles of the visible effects and whether all are ambient; 0 for
     /// the defaults (no particles, not ambient).
     fn data_digest(&self) -> u64 {
         use std::hash::Hasher as _;
-        let ambient = !self.is_empty() && self.all_ambient();
+        let ambient = self.ambience();
         if !ambient && !self.list.iter().any(|e| e.visible) {
             return 0;
         }

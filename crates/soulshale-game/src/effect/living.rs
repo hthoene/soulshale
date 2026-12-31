@@ -928,8 +928,10 @@ pub fn sync_mob(seeds: &Seeds, ents: &mut Entities, out: &mut Vec<Effect>, id: E
         waypoint_mobs.insert(id);
         waypoint_retrack.insert(id);
     }
+    let health = m.health;
     let base = apply_mob_modifiers(m, &dirty);
-    if m.health > 0.0 {
+    // Attributes are no synched data: only a clamped health makes the tracker send early.
+    if m.health != health {
         entity.mark_data_dirty();
     }
     // `onAttributeUpdated(SCALE)`: `refreshDimensions`.

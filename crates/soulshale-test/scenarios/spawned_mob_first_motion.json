@@ -1,0 +1,78 @@
+{
+  "description": "The first motion a client gets of a new mob comes with the tracker's update interval, not a tick after the spawn: the random_spawn_bonus of finalizeSpawn and effect modifiers (attributes) are no synched data. A chicken of a spawner block, summoned mobs that fall and one whose Speed starts and ends.",
+  "tier": "fast",
+  "dimensions": true,
+  "client_view": true,
+  "client_combat": true,
+  "time": 6000,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -50,
+      15
+    ]
+  ],
+  "ticks": 40,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        0
+      ],
+      "to": [
+        15,
+        -61,
+        15
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "entities": [
+    {
+      "name": "alex",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        8.5,
+        -60.0,
+        2.5
+      ],
+      "rot": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "setblock 8 -60 9 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:chicken\"}},Delay:5s,SpawnCount:2s,SpawnRange:3s,RequiredPlayerRange:32s}"
+    },
+    {
+      "tick": 4,
+      "op": "command",
+      "command": "summon minecraft:chicken 3.5 -54 12.5"
+    },
+    {
+      "tick": 5,
+      "op": "command",
+      "command": "summon minecraft:cow 12.5 -56 12.5"
+    },
+    {
+      "tick": 20,
+      "op": "command",
+      "command": "effect give @e[type=minecraft:cow] minecraft:speed 1 1 true"
+    }
+  ]
+}
