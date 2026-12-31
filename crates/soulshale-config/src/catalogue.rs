@@ -664,8 +664,10 @@ rules! {
             /// carries the data, measured per connection: 2 to 6 % fewer bytes, and the CPU
             /// never holds the connection up. On weak hardware (`performance.hardware`) level 2
             /// instead of 6. With a single network thread always that level. At most half of the
-            /// network threads use a slower level at the same time. A chunk packet is
-            /// compressed once and kept for every player of the same version.
+            /// network threads use a slower level at the same time. While all of them (two or
+            /// more) compress, a chunk packet only one player waits for gets level 4: fast
+            /// flight loads sooner. A chunk packet is compressed once and kept for every player
+            /// of the same version.
             compression_level: AutoOr<u8> = "compression-level", Performance, range = [1, 12],
                 restart = true, vanilla = AutoOr::Auto;
             /// PEM file with the certificate chain (certbot's `fullchain.pem`) for HTTPS on the game

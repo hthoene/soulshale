@@ -961,6 +961,7 @@ impl Wire {
                         // Compressed once: the first connection's frame serves every one.
                         _ if p.frame_built(threshold).is_some() => p.frame_built(threshold),
                         Some(auto) => {
+                            let compressing = auto.compress();
                             if let Some((level, _permit)) = auto.level() {
                                 p.small_frame(threshold, |body| {
                                     timed_frame(
@@ -972,9 +973,14 @@ impl Wire {
                                     )
                                 })
                             } else {
-                                let base = auto.base();
+                                // The chunk packet cache holds one, this writer the other.
+                                let shared = Arc::strong_count(&p) > 2;
+                                let faster = auto.faster(&compressing, shared);
+                                let level = faster.unwrap_or(auto.base());
+                                let mut fast = faster.map(Codec::new);
+                                let codec = fast.as_mut().unwrap_or(codec);
                                 p.frame(threshold, |body| {
-                                    timed_frame(body, threshold, codec, auto, base)
+                                    timed_frame(body, threshold, codec, auto, level)
                                 })
                             }
                         }
@@ -1167,7 +1173,9 @@ pub(crate) async fn tcp_writer(
     let mut wire = Wire {
         encoder: FrameEncoder::new(),
         codec: Codec::new(levels.base),
-        auto: levels.auto.map(|slow| AutoLevel::new(levels.base, slow)),
+        auto: levels
+            .auto
+            .map(|threads| AutoLevel::new(levels.base, threads)),
         buf: Vec::with_capacity(KEPT_BUFFER),
         adapter: None,
         play: false,
