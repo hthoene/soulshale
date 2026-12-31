@@ -43,10 +43,12 @@
 //!   whether the server has `operators`; a checkpoint's `state.json` has its own);
 //! - `packets.jsonl`, one entry per line, `tick` counting from 0 at the snapshot:
 //!   - `{"tick":0,"join":"p0","pos":[x,y,z],"rot":[yaw,pitch],"game_mode":"survival",
-//!     "food":20,"health":20.0,"container_counter":4,"inventory":[[slot,"minecraft:stone",64],...],
-//!     "edition":"java","dimension":"minecraft:overworld"}` (Vanilla `Inventory` slots; item components are not
+//!     "food":20,"saturation":5.0,"exhaustion":0.0,"food_timer":0,"health":20.0,"container_counter":4,"inventory":[[slot,"minecraft:stone",64],...],
+//!     "edition":"java","dimension":"minecraft:overworld"}` (Vanilla `Inventory` slots; a worn
+//!     item has its damage as a fourth value, so that it breaks when it did; other item components are not
 //!     kept; `health`: the player's health then, `container_counter`: the id of its last opened
-//!     menu (`containerCounter`), both missing in older recordings; `random_state`: the player random at join; `edition` is `bedrock` for a player of the Bedrock frontend or with a Floodgate
+//!     menu (`containerCounter`), both missing in older recordings, as are `saturation`, `exhaustion` and
+//!     `food_timer`: the rest of its `FoodData`, which heals and starves; `random_state`: the player random at join; `edition` is `bedrock` for a player of the Bedrock frontend or with a Floodgate
 //!     UUID; `op`: an operator, exempt from spawn protection; `dimension`: where it joined);
 //!   - `{"tick":4,"dimension":"minecraft:the_nether","player":"p0","cause":"portal",
 //!     "pos":[x,y,z],"rot":[yaw,pitch]}`: the player changed dimension or respawned
@@ -500,7 +502,7 @@ pub fn bedrock_players(packets: &str) -> Vec<String> {
 }
 
 /// The state of a player as a join entry and a checkpoint keep it: `"pos"`, `"rot"`,
-/// `"game_mode"`, `"food"`, `"health"`, `"container_counter"`, `"inventory"`, `"edition"` (`java` or `bedrock`) and
+/// `"game_mode"`, `"food"`, `"saturation"`, `"exhaustion"`, `"food_timer"`, `"health"`, `"container_counter"`, `"inventory"`, `"edition"` (`java` or `bedrock`) and
 /// `"dimension"`.
 fn player_fields(
     pos: soulshale_base::Vec3,
@@ -516,15 +518,22 @@ fn player_fields(
             let item = soulshale_data::item::ItemId(stack.item).name();
             let _ = write!(
                 inventory,
-                "{}[{slot},\"{item}\",{}]",
+                "{}[{slot},\"{item}\",{}",
                 if inventory.is_empty() { "" } else { "," },
                 stack.count
             );
+            match soulshale_game::item::damage(stack) {
+                0 => inventory.push(']'),
+                worn => {
+                    let _ = write!(inventory, ",{worn}]");
+                }
+            }
         }
     }
+    let food = &player.survival.food;
     format!(
         "\"random_state\":{},\"pos\":[{},{},{}],\"rot\":[{},{}],\"game_mode\":\"{}\",\"food\":{},\
-         \"health\":{},\"container_counter\":{},\"inventory\":[{inventory}],\"edition\":\"{}\",\"dimension\":\"{dimension}\"",
+         \"saturation\":{},\"exhaustion\":{},\"food_timer\":{},\"health\":{},\"container_counter\":{},\"inventory\":[{inventory}],\"edition\":\"{}\",\"dimension\":\"{dimension}\"",
         player.survival.random.state(),
         json_f64(pos.x),
         json_f64(pos.y),
@@ -532,7 +541,10 @@ fn player_fields(
         json_f64(f64::from(rot.y_rot)),
         json_f64(f64::from(rot.x_rot)),
         player.game_mode.name(),
-        player.survival.food.food_level,
+        food.food_level,
+        json_f64(f64::from(food.saturation)),
+        json_f64(f64::from(food.exhaustion)),
+        food.tick_timer,
         json_f64(f64::from(player.survival.health)),
         player.inventory.container_counter,
         if bedrock { "bedrock" } else { "java" },
