@@ -502,6 +502,19 @@ impl ServerWorld {
         self.load_pearls(global, &std::sync::Arc::clone(&self.frame), pearls);
         let plugins = global.plugin.plugins.clone();
         if plugins.wants(soulshale_abi::events::event::PLAYER_JOIN) {
+            // Paper's `placeNewPlayer` has `initInventoryMenu` before the join event and its
+            // message. Vanilla has it after the message: the player's first tick does it.
+            if let Some(id) = self.level.entities.player_by_uuid(uuid) {
+                let mut env = crate::commands::Env {
+                    frame: &**frame,
+                    level: &mut self.level,
+                    global: &global.parts(),
+                    world: self.id,
+                    others: soulshale_command_exec::OtherLevels::none(),
+                };
+                let dimension = global.world.dimensions.name_or_overworld(self.id);
+                crate::progress::init_inventory_menu(global, &mut env, dimension, id);
+            }
             if self.players.in_joint() {
                 // The join event gets every world: the server runs it next.
                 self.players.queue_joint(crate::players::JointInput::Join {
