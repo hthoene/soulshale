@@ -1148,6 +1148,8 @@ mod trims_with_a_lock_tests;
 
 #[path = "extra_worlds_tests/trim_jobs_tests.rs"]
 mod trim_jobs_tests;
+#[path = "extra_worlds_tests/trim_places_tests.rs"]
+mod trim_places_tests;
 
 #[path = "extra_worlds_tests/busy_commands_tests.rs"]
 mod busy_commands_tests;

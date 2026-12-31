@@ -485,6 +485,12 @@ static SoulStatus conf_cb_TrimDoneFn(void *user, SoulContext *ctx, const SoulTri
     conf_callback(user, "TrimDoneFn");
     return SOUL_STATUS_OK;
 }
+static SoulStatus conf_cb_TrimPlacesDoneFn(void *user, SoulContext *ctx, const SoulTrimPlacesDone *done) {
+    (void)ctx;
+    (void)done;
+    conf_callback(user, "TrimPlacesDoneFn");
+    return SOUL_STATUS_OK;
+}
 
 /* List sinks. */
 static void conf_push_Aabb(void *state, const SoulAabb *item) { conf_pushed(state, item); }
@@ -662,6 +668,7 @@ static void conf_fill_TitleSpec(ConfCall *c, SoulTitleSpec *r);
 static void conf_fill_ToastSpec(ConfCall *c, SoulToastSpec *r);
 static void conf_fill_TransactionSpec(ConfCall *c, SoulTransactionSpec *r);
 static void conf_fill_TrimJobSpec(ConfCall *c, SoulTrimJobSpec *r);
+static void conf_fill_TrimPlacesSpec(ConfCall *c, SoulTrimPlacesSpec *r);
 static void conf_fill_Value(ConfCall *c, SoulValue *r);
 static void conf_fill_WorldCreate(ConfCall *c, SoulWorldCreate *r);
 static void conf_fill_Aabb(ConfCall *c, SoulAabb *r) {
@@ -1797,6 +1804,13 @@ static void conf_fill_TrimJobSpec(ConfCall *c, SoulTrimJobSpec *r) {
     memset(r, 0, sizeof *r);
     r->size = (uint32_t)sizeof *r;
     r->done = conf_cb_TrimDoneFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
+}
+static void conf_fill_TrimPlacesSpec(ConfCall *c, SoulTrimPlacesSpec *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->done = conf_cb_TrimPlacesDoneFn;
     r->drop = conf_drop;
     r->user = conf_user(c);
 }
@@ -9771,6 +9785,21 @@ static SoulStatus conf_call_Trim_begin_restore(ConfCall *c, const void *table) {
     return conf_done(c, t->begin_restore(c->plugin, a1, a2, a3));
 }
 
+static SoulStatus conf_call_Trim_begin_places(ConfCall *c, const void *table) {
+    const SoulTrim *t = (const SoulTrim *)table;
+    SoulWorldHandle a1;
+    a1 = conf_world(c);
+    int32_t a2;
+    a2 = (int32_t)conf_int(c, sizeof(int32_t));
+    int32_t a3;
+    a3 = (int32_t)conf_int(c, sizeof(int32_t));
+    const SoulTrimPlacesSpec *a4;
+    { SoulTrimPlacesSpec *p7 = (SoulTrimPlacesSpec *)conf_alloc(c, sizeof *p7);
+    conf_fill_TrimPlacesSpec(c, &(*p7));
+    a4 = p7; }
+    return conf_done(c, t->begin_places(c->plugin, a1, a2, a3, a4));
+}
+
 static SoulStatus conf_call_Backups_list(ConfCall *c, const void *table) {
     const SoulBackups *t = (const SoulBackups *)table;
     SoulListSink_BackupInfo sink = {(uint32_t)sizeof sink, c, conf_push_BackupInfo};
@@ -11215,6 +11244,7 @@ static const ConfFunction conf_functions[] = {
     {30, "remove_chosen", offsetof(SoulTrim, remove_chosen), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_remove_chosen},
     {30, "begin_remove_chosen", offsetof(SoulTrim, begin_remove_chosen), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_begin_remove_chosen},
     {30, "begin_restore", offsetof(SoulTrim, begin_restore), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN | CONF_F_WORLD_IN, conf_call_Trim_begin_restore},
+    {30, "begin_places", offsetof(SoulTrim, begin_places), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_WORLD_IN, conf_call_Trim_begin_places},
     {31, "list", offsetof(SoulBackups, list), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Backups_list},
     {31, "open", offsetof(SoulBackups, open), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Backups_open},
     {31, "close", offsetof(SoulBackups, close), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Backups_close},

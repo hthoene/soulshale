@@ -23,6 +23,10 @@ version shows its section.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
   area. Saving a chunk also needs a little less processor time.
+- **Trimming chunks leaves the spawn of every world alone.** Before, the area around the spawn of extra
+  worlds, the Nether and the End's own spawn was not protected. `/trim` could remove chunks there when
+  players had spent only a few seconds near them and nothing showed that somebody built there. Such chunks
+  can be put back with `/trim undo` as long as the trim is kept.
 - **Plugin calls on a world that is just being made are no longer refused by mistake.** In rare cases a
   plugin's change there failed with `reason=cycle` in the log, although the world was about to be free.
 - **An item a plugin reads and writes back beside the ticks stays the same in between in one more rare case.**
@@ -186,6 +190,11 @@ version shows its section.
 - **Sidebars of plugins update in one step.** Setting a row sends one packet with its value, text and
   number format, and none when nothing changed. New rows no longer show an internal name for a moment,
   and new teams arrive with their options at once.
+- **Plugins can ask which chunks belong to players without waiting** (`trims::places`, plugin ABI
+  `soulshale.trim` 1.4): beds, deaths and last positions, also of offline players, and the spawns of the
+  world. It works from a command or an event; WebAssembly plugins get it with the next version of their
+  layer. More in
+  [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and
   plugins written for 2.3 build with it unchanged.
 - **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per

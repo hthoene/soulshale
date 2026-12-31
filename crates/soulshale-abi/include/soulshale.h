@@ -442,6 +442,8 @@ typedef struct SoulPlaceSpec SoulPlaceSpec;
 typedef struct SoulTemplateInfo SoulTemplateInfo;
 typedef struct SoulTrimDone SoulTrimDone;
 typedef struct SoulTrimJobSpec SoulTrimJobSpec;
+typedef struct SoulTrimPlacesDone SoulTrimPlacesDone;
+typedef struct SoulTrimPlacesSpec SoulTrimPlacesSpec;
 typedef struct SoulTrimWorld SoulTrimWorld;
 typedef struct SoulTrimRegion SoulTrimRegion;
 typedef struct SoulTrimChunk SoulTrimChunk;
@@ -651,6 +653,9 @@ typedef struct SoulItems_Str { const SoulStr *ptr; size_t len; } SoulItems_Str;
 
 /** An array the caller passes. */
 typedef struct SoulItems_Text { const SoulText *ptr; size_t len; } SoulItems_Text;
+
+/** An array the caller passes. */
+typedef struct SoulItems_TrimArea { const SoulTrimArea *ptr; size_t len; } SoulItems_TrimArea;
 
 /** An array the caller passes. */
 typedef struct SoulItems_Uuid { const SoulUuid *ptr; size_t len; } SoulItems_Uuid;
@@ -1317,6 +1322,11 @@ typedef SoulStatus (*SoulTransformEntityFn)(void *user, SoulStr data, const Soul
  * Since 1.3. Takes how a job ended (`TrimJobSpec::done`), on the global owner.
  */
 typedef SoulStatus (*SoulTrimDoneFn)(void *user, SoulContext *ctx, const SoulTrimDone *done);
+
+/**
+ * Since 1.4. Takes the places of a world (`TrimPlacesSpec::done`), on the global owner.
+ */
+typedef SoulStatus (*SoulTrimPlacesDoneFn)(void *user, SoulContext *ctx, const SoulTrimPlacesDone *done);
 
 /**
  * Writes the value of a placeholder of the provider's namespace to `out`: `params` is
@@ -15080,6 +15090,53 @@ struct SoulTrimJobSpec {
 };
 
 /**
+ * Since 1.4. The answer to `Trim::begin_places`.
+ */
+struct SoulTrimPlacesDone {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * `status::OK`, or why there are no places: `status::NOT_FOUND` when the world is
+     * not loaded any more, `status::LIMIT` for more than 65536 areas,
+     * `status::WRONG_PHASE` when the server stops. Nothing is known to be free then.
+     */
+    SoulStatus status;
+    /**
+     * The reason beside `status`; empty when it is OK.
+     */
+    SoulStr message;
+    /**
+     * What `Trim::places` lists, all of it or, with another `status`, nothing. The
+     * records are `size` bytes apart.
+     */
+    SoulItems_TrimArea areas;
+};
+
+/**
+ * Since 1.4. Who gets the places of a world (`Trim::begin_places`).
+ */
+struct SoulTrimPlacesSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Runs once with the answer; not when the calling plugin or the server stops before.
+     */
+    SoulTrimPlacesDoneFn done;
+    /**
+     * Frees `user` after `done`, or without it.
+     */
+    SoulDropFn drop;
+    /**
+     * Passed to `done` and `drop`.
+     */
+    void *user;
+};
+
+/**
  * A world as a trim needs it (`Trim::world`).
  */
 struct SoulTrimWorld {
@@ -21600,7 +21657,7 @@ struct SoulStructures {
  * plugin that another one hosts (WebAssembly): the world's tick may wait for the plugin's
  * lock while they wait for the world. Servers up to 0.1.0-beta.40 could hang there.
  * `Trim::begin_remove_chosen` and `Trim::begin_restore` do the same work without a wait,
- * from everywhere.
+ * from everywhere, and since 1.4 `Trim::begin_places` that of `Trim::places`.
  *
  * The others wait for no world since 1.3, but read and write files: a background task is the
  * place for `Trim::regions`, `Trim::scan_region` and `Trim::poi_places`.
@@ -21618,7 +21675,7 @@ struct SoulStructures {
 /* Tier: extension. */
 #define SOUL_TRIM_NAME "soulshale.trim"
 #define SOUL_TRIM_MAJOR 1
-#define SOUL_TRIM_MINOR 3
+#define SOUL_TRIM_MINOR 4
 struct SoulTrim {
     uint32_t size;
     uint16_t major;
@@ -21651,9 +21708,14 @@ struct SoulTrim {
     SoulStatus (*scan_region)(SoulPluginId plugin, SoulWorldHandle world, int32_t x, int32_t z, int64_t max_inhabited_ticks, const SoulListSink_TrimChunk *out);
     /**
      * The chunks that stay around places of players and the spawn: the last positions,
-     * respawn points and death locations of the player files (`protect_radius`), the world
-     * spawn (`spawn_radius`; in the End 0 0) and the players in the world now (the view
-     * distance and two chunks).
+     * respawn points and death locations of the player files (`protect_radius`), the spawns
+     * of the world (`spawn_radius`) and the players in the world now (the view distance and
+     * two chunks). An area is listed once.
+     *
+     * The spawns are the world's own (`Worlds::spawn`), the
+     * server's (`/setworldspawn`) when it lies in this world, and in the End 0 0 too. Servers
+     * up to 0.1.0-beta.44 leave out the own spawn of the Nether, the End and extra worlds:
+     * ask `Worlds::spawn` there.
      */
     SoulStatus (*places)(SoulPluginId plugin, SoulWorldHandle world, int32_t protect_radius, int32_t spawn_radius, const SoulListSink_TrimArea *out);
     /**
@@ -21783,6 +21845,17 @@ struct SoulTrim {
      * written into the world after an undo: its containers would be there twice.
      */
     SoulStatus (*begin_restore)(SoulPluginId plugin, SoulWorldHandle world, SoulStr run, const SoulTrimJobSpec *spec);
+    /**
+     * Since 1.4. `Trim::places` that does not wait, from any thread and callback: the server
+     * reads the player files on a thread of its own, in turn with the jobs of
+     * `Trim::begin_remove_chosen`, and `spec.done` gets all areas at once, at most 65536.
+     * They are those of that moment: a player may join or sleep elsewhere afterwards.
+     *
+     * Refused at once, without a call of `done` or `drop`: `status::NOT_FOUND` for an unknown
+     * world; `status::LIMIT` when 4 jobs of the plugin wait already;
+     * `status::WRONG_PHASE` while the server stops.
+     */
+    SoulStatus (*begin_places)(SoulPluginId plugin, SoulWorldHandle world, int32_t protect_radius, int32_t spawn_radius, const SoulTrimPlacesSpec *spec);
 };
 
 /**

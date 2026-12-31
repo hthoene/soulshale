@@ -326,7 +326,7 @@ conditions! {
         GroupsSpec HangReport HttpSpec JoinGate LastSaveSpec PackCheckSpec PacketSpec PermissionFn
         PermissionWithLocationFn PlaceholderSpec PlayerDataSpec PopulatorSpec ProfileLookupSpec ProgramSender ProtectionAreaSpec
         ProtectionSpec RegistryModifierSpec ReplySpec StructureTransformer SubscribeSpec TaskSpec
-        TransactionSpec TrimJobSpec
+        TransactionSpec TrimJobSpec TrimPlacesSpec
     }
 }
 

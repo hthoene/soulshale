@@ -635,6 +635,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "regions",
             "scan_region",
             "places",
+            "begin_places",
             "poi_places",
             "run_create",
             "runs",

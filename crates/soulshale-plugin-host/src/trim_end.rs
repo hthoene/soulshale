@@ -1,8 +1,11 @@
-//! How a job of `trim.begin_remove_chosen` or `begin_restore` ended, for the plugin that began it.
+//! How a job of `trim.begin_remove_chosen`, `begin_restore` or `begin_places` ended, for the plugin
+//! that began it.
 
 use std::ffi::c_void;
 
-use soulshale_abi::trim::{TrimDone, TrimDoneFn, TrimJobSpec};
+use soulshale_abi::trim::{
+    TrimArea, TrimDone, TrimDoneFn, TrimJobSpec, TrimPlacesDone, TrimPlacesDoneFn, TrimPlacesSpec,
+};
 use soulshale_abi::{self as abi, Items, Status, Str, status};
 
 use crate::api::{Caller, Error, Result};
@@ -55,7 +58,49 @@ impl End for TrimEnd {
     }
 }
 
+/// The answer to `trim.begin_places`: all areas, or why there are none.
+pub type TrimPlaces = Result<Vec<TrimArea>>;
+
+/// Gets the answer to `trim.begin_places`, on any thread.
+pub type TrimPlacesReply = Box<dyn FnOnce(TrimPlaces) + Send>;
+
+impl End for TrimPlaces {
+    type Done = TrimPlacesDoneFn;
+
+    unsafe fn give(&self, done: TrimPlacesDoneFn, user: *mut c_void, ctx: abi::Ctx) -> Status {
+        let (status, message, areas) = match self {
+            Ok(areas) => (status::OK, "", areas.as_slice()),
+            Err(e) => (e.code, e.message(), &[][..]),
+        };
+        let end = TrimPlacesDone {
+            size: abi::size_of::<TrimPlacesDone>(),
+            status,
+            message: Str::new(message),
+            areas: Items::new(areas),
+        };
+        // SAFETY: the plugin's function with its data (the caller's promise); the record lives for
+        // the call.
+        unsafe { done(user, ctx, &raw const end) }
+    }
+}
+
 impl Caller<'_> {
+    /// [`Self::trim_job`] for `trim.begin_places`.
+    ///
+    /// # Errors
+    /// As there.
+    pub fn trim_places(
+        &self,
+        spec: &TrimPlacesSpec,
+        begin: impl FnOnce(TrimPlacesReply) -> Result<()>,
+    ) -> Result<()> {
+        if (spec.size as usize) < size_of::<TrimPlacesSpec>() {
+            return Err(Error::invalid("the job record is too small"));
+        }
+        let data = (spec.user, spec.drop, "dropping the data of trim places");
+        told::begun(*self, spec.done, data, begin)
+    }
+
     /// Begins a job of the calling plugin with `begin`, whose reply tells it the end; `spec` keeps
     /// its data when that fails.
     ///

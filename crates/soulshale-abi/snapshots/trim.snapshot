@@ -1,5 +1,6 @@
-abi 1.3
+abi 1.4
 type TrimDoneFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,done:*constTrimDone)->Status
+type TrimPlacesDoneFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,done:*constTrimPlacesDone)->Status
 const trim_keep::NONE: u32 = 0
 const trim_keep::INHABITED: u32 = 1
 const trim_keep::BLOCK_ENTITY: u32 = 2
@@ -29,6 +30,16 @@ struct TrimDone size=80 align=8
 struct TrimJobSpec size=32 align=8
   size: u32 @0
   done: TrimDoneFn @8
+  drop: Option<DropFn> @16
+  user: *mutc_void @24
+struct TrimPlacesDone size=40 align=8
+  size: u32 @0
+  status: Status @4
+  message: Str @8
+  areas: Items<TrimArea> @24
+struct TrimPlacesSpec size=32 align=8
+  size: u32 @0
+  done: TrimPlacesDoneFn @8
   drop: Option<DropFn> @16
   user: *mutc_void @24
 struct TrimWorld size=32 align=8
@@ -71,7 +82,7 @@ struct TrimRun size=24 align=8
   size: u32 @0
   created: u64 @8
   bytes: u64 @16
-struct Trim size=176 align=8
+struct Trim size=184 align=8
   world(plugin:PluginId,world:WorldHandle)->TrimWorld [global] @8
   generator(plugin:PluginId,world:WorldHandle)->Str [global] @16
   dimension(plugin:PluginId,world:WorldHandle)->Str [global] @24
@@ -93,3 +104,4 @@ struct Trim size=176 align=8
   remove_chosen(plugin:PluginId,world:WorldHandle,run:Str,chunks:Items<i64>,results:ItemsMut<u32>)->TrimRemoved [global] @152
   begin_remove_chosen(plugin:PluginId,world:WorldHandle,run:Str,json:Bytes,chunks:Items<i64>,spec:In<TrimJobSpec>) [global] @160
   begin_restore(plugin:PluginId,world:WorldHandle,run:Str,spec:In<TrimJobSpec>) [global] @168
+  begin_places(plugin:PluginId,world:WorldHandle,protect_radius:i32,spawn_radius:i32,spec:In<TrimPlacesSpec>) [global] @176

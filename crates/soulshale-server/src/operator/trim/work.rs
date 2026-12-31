@@ -4,9 +4,9 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use soulshale_base::ChunkPos;
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_storage::trim::run::{Change, Owned};
 use soulshale_storage::trim::{Guard, Keep};
 
@@ -29,16 +29,24 @@ fn player_chunks(w: &ServerWorld) -> Vec<ChunkPos> {
         .collect()
 }
 
-/// The chunks of the players in a world now, from the world thread; `None` if the world is gone.
-pub(super) fn players(frame: &Frame, world: WorldId) -> Option<Vec<ChunkPos>> {
+/// The chunks of the players in a world now and its own spawn, if it has one (`worlds.spawn`), from
+/// the world thread; `None` if the world is gone or the server stops.
+pub(super) fn players_and_spawn(
+    frame: &Frame,
+    world: WorldId,
+) -> Option<(Vec<ChunkPos>, Option<BlockPos>)> {
     let (tx, rx) = mpsc::channel();
     let queued = frame.run_in_world(world, move |w| {
-        let _ = tx.send(player_chunks(w));
+        let block = |v: f64| soulshale_base::math::floor(v);
+        let spawn = w.level().own_spawn.get();
+        let spawn = spawn.map(|s| BlockPos::new(block(s.pos[0]), block(s.pos[1]), block(s.pos[2])));
+        let _ = tx.send((player_chunks(w), spawn));
     });
     if !queued {
         return None;
     }
-    rx.recv_timeout(super::OWNER_WAIT).ok()
+    let deadline = soulshale_platform::time::now() + super::OWNER_WAIT;
+    answer_until(&rx, frame, Some(deadline))
 }
 
 /// Whether a player of `players` is within `margin` chunks of `pos`.
@@ -135,11 +143,21 @@ fn unload_step(w: &mut ServerWorld, chunks: Vec<(usize, ChunkPos)>) -> Unloading
 /// Waits for what a task on the world's owner answers; `None` if it never will or the server
 /// stops: the world may not run tasks any more then.
 fn answer<T>(rx: &mpsc::Receiver<T>, frame: &Frame) -> Option<T> {
+    answer_until(rx, frame, None)
+}
+
+/// [`answer`], but `None` also after `deadline`.
+fn answer_until<T>(rx: &mpsc::Receiver<T>, frame: &Frame, deadline: Option<Instant>) -> Option<T> {
     loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(answer) => return Some(answer),
             Err(mpsc::RecvTimeoutError::Disconnected) => return None,
             Err(mpsc::RecvTimeoutError::Timeout) if frame.operator.trim.stopping() => return None,
+            Err(mpsc::RecvTimeoutError::Timeout)
+                if deadline.is_some_and(|at| soulshale_platform::time::now() >= at) =>
+            {
+                return None;
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
