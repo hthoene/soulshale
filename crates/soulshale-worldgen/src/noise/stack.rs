@@ -138,6 +138,7 @@ impl<N: Octave> NoiseStack<N> {
     }
 
     #[cfg(not(target_arch = "x86_64"))]
+    #[expect(clippy::unused_self, reason = "called like the version for x86-64")]
     fn add_lanes(
         &self,
         _: &mut [f32],
