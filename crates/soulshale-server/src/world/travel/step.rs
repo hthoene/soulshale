@@ -15,6 +15,7 @@ use soulshale_base::{ChunkPos, Vec3};
 use soulshale_command_exec::asked::Reply;
 use soulshale_config::GameMode;
 use soulshale_game::menu::remote::park;
+use soulshale_plugin_host::api::LaterCall;
 use soulshale_world::chunks::{FULL_LEVEL, TicketId};
 use soulshale_world::entity::EntityId;
 
@@ -89,6 +90,8 @@ pub(crate) struct Departure {
     /// The command that waits for it goes on once this is dropped. Vanilla's commands wait for
     /// no chunks: neither does it.
     hold: Option<Reply>,
+    /// The plugin's call that sent it: the events of the step are that plugin's own.
+    call: Option<LaterCall>,
     _pending: Pending,
 }
 
@@ -282,6 +285,7 @@ impl ServerWorld {
             chosen: None,
             cause: None,
             hold: None,
+            call: LaterCall::of_now(),
             _pending: Pending::new(&self.frame.global.departures),
         }
     }
@@ -567,11 +571,14 @@ impl ServerWorld {
 /// target's chunks or goes on to another world ([`Departure::target`] changed: a plugin sent
 /// the respawn there, or the bed or anchor in this one is gone), `None` once it is done, aborted
 /// (the player stays untouched) or stale.
-pub(crate) fn step(
-    global: &Global,
-    mut pair: Pair<'_>,
-    mut departure: Departure,
-) -> Option<Departure> {
+pub(crate) fn step(global: &Global, pair: Pair<'_>, departure: Departure) -> Option<Departure> {
+    match departure.call {
+        Some(call) => call.run(|| step_now(global, pair, departure)),
+        None => step_now(global, pair, departure),
+    }
+}
+
+fn step_now(global: &Global, mut pair: Pair<'_>, mut departure: Departure) -> Option<Departure> {
     // The target's world was unloaded since the request (another may use its slot now).
     if global.world.dimensions.generation(departure.target) != departure.generation {
         pair.source().target_gone(&departure);

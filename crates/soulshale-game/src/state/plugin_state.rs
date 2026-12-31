@@ -79,6 +79,8 @@ pub(crate) mod entity {
 }
 
 pub(crate) mod extra {
+    use std::sync::Arc;
+
     use soulshale_base::{BlockPos, Vec3};
 
     /// Why and where an entity was added to its world.
@@ -132,7 +134,31 @@ pub(crate) mod extra {
         /// `noJumpDelay` of these jumps.
         pub no_jump_delay: u8,
         /// The blocks a plugin breaks for the player at its next tick (`Player.breakBlock`).
-        pub breaks: Vec<BlockPos>,
+        pub breaks: Vec<PendingBreak>,
+    }
+
+    /// Runs a part of a plugin's call that waited as that plugin's doing.
+    pub type RunAs = Arc<dyn Fn(&mut dyn FnMut()) + Send + Sync>;
+
+    /// A block of [`PaperPlayer::breaks`].
+    #[derive(Clone)]
+    pub struct PendingBreak {
+        /// The block.
+        pub pos: BlockPos,
+        /// The call that asked for it.
+        pub run: Option<RunAs>,
+    }
+
+    impl std::fmt::Debug for PendingBreak {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_tuple("PendingBreak").field(&self.pos).finish()
+        }
+    }
+
+    impl PartialEq for PendingBreak {
+        fn eq(&self, other: &Self) -> bool {
+            self.pos == other.pos
+        }
     }
 }
 

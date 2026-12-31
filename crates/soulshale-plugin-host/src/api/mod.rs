@@ -623,14 +623,20 @@ pub(crate) fn calling_plugin_name() -> &'static str {
 }
 
 /// The call of [`calling_plugin_id`], for a part of it that runs later: a command that goes on in
-/// another world.
-#[derive(Debug)]
+/// another world, a teleport that waits for chunks.
+#[derive(Clone, Copy, Debug)]
 pub struct LaterCall(crate::context::Caller);
 
 impl LaterCall {
     /// The call that runs now; `None` outside every call.
     pub fn of_now() -> Option<LaterCall> {
         crate::context::calling_callback().map(|caller| LaterCall(caller.queued()))
+    }
+
+    /// The call of a `[global]` function by `caller`; `None` for the server.
+    pub fn of(caller: &Caller<'_>) -> Option<LaterCall> {
+        let caller = crate::context::Caller::of(caller.plugin()?, 0);
+        Some(LaterCall(caller.queued()))
     }
 
     /// Runs `f` as a part of the call.

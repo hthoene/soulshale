@@ -33,8 +33,9 @@ load.on::<event::BlockBreak>()
   caused on the same thread; `nested()` lets it. The server logs the first such event of a kind, in
   case the plugin expected it. A plugin that wants none of them says so with `skip_own()` (events
   1.84), and nothing is logged. Since events 1.111 `skip_own()` also covers calls that had to wait:
-  an entity spawned in a handler joins the world after that handler, and a command can go on in
-  another world. Without `skip_own()` the events of such later calls reach the handler.
+  an entity spawned in a handler joins the world after that handler, a command can go on in
+  another world, a teleport into another world waits for its chunks (`move_to`, `move_to_world`), and
+  the `break_block` action of a player runs at its next tick. Without `skip_own()` the events of such later calls reach the handler.
 - **Who spawned it**: `EntitySpawn` names the plugin in `e.plugin()` (events 1.111), empty when no
   plugin did it.
 - **Later**: through the C ABI (`events.subscribe`, `soulshale.events` 1.14) a handler can also

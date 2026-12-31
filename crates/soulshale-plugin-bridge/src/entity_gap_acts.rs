@@ -5,6 +5,8 @@
 //! shown anew after a change and whether a living entity can use an equipment slot. Each runs
 //! the game's own code path.
 
+use std::sync::Arc;
+
 use soulshale_abi::entities::{ActionSpec, entity_action as action};
 use soulshale_abi::status;
 use soulshale_abi::{Str, Uuid, Value, Vec3, key, value_tag};
@@ -13,6 +15,8 @@ use soulshale_base::{BlockPos, Vec3 as GameVec3};
 use soulshale_game::entities::Entities;
 use soulshale_game::item::EquipmentSlot;
 use soulshale_game::mob::Kind;
+use soulshale_game::plugin_state::{PendingBreak, RunAs};
+use soulshale_plugin_host::api::LaterCall;
 use soulshale_world::entity::EntityId;
 
 use super::PluginWorld;
@@ -298,7 +302,10 @@ fn break_block(w: &mut PluginWorld<'_>, entity: u128, pos: BlockPos) -> Result<V
         w.0.entities_mut()
             .player_mut(id)
             .ok_or(status::INVALID_ARGUMENT)?;
-    p.connection.paper.breaks.push(pos);
+    p.connection.paper.breaks.push(PendingBreak {
+        pos,
+        run: LaterCall::of_now().map(|call| -> RunAs { Arc::new(move |f| call.run(f)) }),
+    });
     Ok(flag(true))
 }
 
