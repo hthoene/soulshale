@@ -57,13 +57,15 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
     }
     if text.starts_with("look") {
         for _ in 0..100 {
+            // Before the first call: the time the world stays for may run from its end.
+            let asked = Instant::now();
             let stack = player.slot("weapon.mainhand")?;
             let start = Instant::now();
             // What a plugin does before it sets the slot.
             while start.elapsed() < Duration::from_micros(40) {}
             let now = player.slot("weapon.mainhand")?;
             // The world stays with the handler that long. A busy machine may put it aside.
-            if start.elapsed() < Duration::from_micros(200) {
+            if asked.elapsed() < Duration::from_micros(200) {
                 LOOKS[0].fetch_add(1, Ordering::SeqCst);
                 if stack.count()? != now.count()? {
                     LOOKS[1].fetch_add(1, Ordering::SeqCst);
