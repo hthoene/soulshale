@@ -711,6 +711,7 @@ impl GameWorld {
             data.survival.food.food_level = food;
         }
         spec.set_food_data(&mut data);
+        spec.set_counters(&mut data);
         // `setGameMode` → `updatePlayerAbilities` of the spec's game mode.
         let mode = data.game_mode;
         data.survival.abilities.update_for(mode);
