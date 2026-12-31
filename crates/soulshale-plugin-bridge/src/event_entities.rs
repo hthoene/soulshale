@@ -121,7 +121,7 @@ impl LevelView<'_> {
     /// Runs `f` on the player `uuid` with its data, its level and the entities of that: those the
     /// event lends apart from it ([`Self::player_apart`]) or those of its whole level
     /// ([`Self::hit_level`]). `WRONG_OWNER` where the event has neither.
-    fn on_player_apart<R>(
+    pub(super) fn on_player_apart<R>(
         &mut self,
         uuid: u128,
         f: impl FnOnce(&Level, &mut Entities, EntityId) -> R,
@@ -159,13 +159,7 @@ impl LevelView<'_> {
         let weak = self.stacks.frame.get().ok_or_else(Error::wrong_owner)?;
         let frame = weak.upgrade().ok_or_else(Error::wrong_owner)?;
         self.on_player_apart(uuid, |_, _, _| ())?;
-        // As at an apply point: what the view cannot make stays in the queue.
-        let queue = self.behind.take();
-        self.settles = Some(uuid);
-        let settled = behind.apply_before_hurt(self, uuid);
-        self.settles = None;
-        self.behind = queue;
-        if !settled {
+        if !self.settle_items(behind, uuid) {
             return Err(Error::wrong_owner());
         }
         let world = u16::try_from(self.id).map_err(|_| Error::wrong_owner())?;
@@ -205,6 +199,18 @@ impl LevelView<'_> {
             );
         }
         Ok(done)
+    }
+
+    /// Applies the writes that wait in `behind` and change the inventory of the player `uuid`
+    /// ([`WriteBehind::apply_before_hurt`]); whether none of them waits any more.
+    pub(super) fn settle_items(&mut self, behind: &WriteBehind, uuid: u128) -> bool {
+        // As at an apply point: what the view cannot make stays in the queue.
+        let queue = self.behind.take();
+        self.settles = Some(uuid);
+        let settled = behind.apply_before_hurt(self, uuid);
+        self.settles = None;
+        self.behind = queue;
+        settled
     }
 
     /// The entities the event lends apart from their level.

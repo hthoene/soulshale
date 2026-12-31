@@ -59,8 +59,9 @@ load.command(
   callback's context, and tells whether it parsed, its successes and its result value (Paper's
   `dispatchCommand`), also inside a player's own event (a click, an interaction, a block
   break): what it gives or clears is there when the call returns. In events in the middle of the
-  world's tick the line waits until the end of that step, and its result only tells whether the
-  command exists and parses. A world the context does not own answers `WRONG_OWNER`.
+  world's tick `/clear`, `/give` and `/effect` on one named player do so too, wherever the event
+  reaches that player. Any other line waits there until the end of that step, and its result only
+  tells whether the command exists and parses. A world the context does not own answers `WRONG_OWNER`.
 
 ## Select players from text
 

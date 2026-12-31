@@ -25,6 +25,55 @@ const LEADING: [&str; 12] = [
     "xp",
 ];
 
+/// What a command line that waits may do to players: a later line or write to the same of one of
+/// them comes after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Touches {
+    /// It may concern a player of another world that it does not name.
+    pub elsewhere: bool,
+    /// It may change or copy what a player carries.
+    pub items: bool,
+    /// It may change the effects of a player.
+    pub effects: bool,
+}
+
+impl Touches {
+    pub const NOTHING: Self = Self {
+        elsewhere: false,
+        items: false,
+        effects: false,
+    };
+    pub const ITEMS: Self = Self {
+        items: true,
+        ..Self::NOTHING
+    };
+    pub const EFFECTS: Self = Self {
+        effects: true,
+        ..Self::NOTHING
+    };
+    pub const ALL: Self = Self {
+        elsewhere: true,
+        items: true,
+        effects: true,
+    };
+
+    /// Whether both have something in common.
+    pub fn meets(self, other: Self) -> bool {
+        self.elsewhere && other.elsewhere
+            || self.items && other.items
+            || self.effects && other.effects
+    }
+
+    #[must_use]
+    pub(crate) fn and(self, other: Self) -> Self {
+        Self {
+            elsewhere: self.elsewhere || other.elsewhere,
+            items: self.items || other.items,
+            effects: self.effects || other.effects,
+        }
+    }
+}
+
 /// Whether `line` may be one: told from its text, so that others cost nothing.
 pub(crate) fn may_lead(line: &str) -> bool {
     let line = line.trim_start();

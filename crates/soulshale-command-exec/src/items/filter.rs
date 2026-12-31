@@ -5,13 +5,15 @@ use super::super::asked;
 use super::super::dispatch;
 use super::super::source::CommandSource;
 use super::super::tracker::Tracker;
-use super::{error, sync_inventory, targets, unsupported};
+use super::{error, targets, unsupported};
+use crate::Parts;
 use soulshale_command::error::CommandError;
 use soulshale_command::{
     Arg as ErrArg, Args, GameValue, ItemPredicateArg, ItemTest, ResourceOrTag,
 };
 use soulshale_data::names;
 use soulshale_data::registry::{DATA_COMPONENT_TYPE, HolderSetRef, ITEM, qualify};
+use soulshale_game::entities::Entities;
 use soulshale_game::inventory::SADDLE;
 use soulshale_game::item::{self, ItemStack};
 use soulshale_game::level::Level;
@@ -148,13 +150,14 @@ fn component_type(name: &str) -> Result<u16, CommandError> {
 }
 
 /// The enchantment ids of a holder set (an id, `#tag` or a list).
-fn enchantment_set(tag: &Tag, env: &Env<'_>) -> Option<Vec<u32>> {
-    let data = env.level.game_data()?;
+fn enchantment_set(tag: &Tag, known: &Lookup<'_>) -> Option<Vec<u32>> {
+    let data = known.data?;
     let id = |name: &str| data.enchantment_id(&qualify(name));
     match tag {
         Tag::String(s) => match HolderSetRef::parse(s) {
             HolderSetRef::Tag(t) => Some(
-                env.global
+                known
+                    .global
                     .systems
                     .game
                     .tags()
@@ -177,9 +180,15 @@ fn enchantment_set(tag: &Tag, env: &Env<'_>) -> Option<Vec<u32>> {
     }
 }
 
-fn check(test: &ItemTest, env: &Env<'_>) -> Result<ItemCheck, CommandError> {
+/// What the item predicates are resolved with.
+struct Lookup<'a> {
+    data: Option<&'a soulshale_gamedata::GameData>,
+    global: &'a Parts<'a>,
+}
+
+fn check(test: &ItemTest, known: &Lookup<'_>) -> Result<ItemCheck, CommandError> {
     Ok(match test {
-        ItemTest::Not(t) => ItemCheck::Not(Box::new(check(t, env)?)),
+        ItemTest::Not(t) => ItemCheck::Not(Box::new(check(t, known)?)),
         ItemTest::Has(name) if qualify(name) == names::worldgen::placement_modifier_type::COUNT => {
             ItemCheck::Count(IntBounds::default())
         }
@@ -227,7 +236,7 @@ fn check(test: &ItemTest, env: &Env<'_>) -> Result<ItemCheck, CommandError> {
                             return Err(bad());
                         };
                         let set = match c.get("enchantments") {
-                            Some(t) => Some(enchantment_set(t, env).ok_or_else(bad)?),
+                            Some(t) => Some(enchantment_set(t, known).ok_or_else(bad)?),
                             None => None,
                         };
                         let levels = c
@@ -261,7 +270,7 @@ fn check(test: &ItemTest, env: &Env<'_>) -> Result<ItemCheck, CommandError> {
                     if !p.is_supported() {
                         return Err(unsupported(&format!("item predicate {name}")));
                     }
-                    ItemCheck::Full(Box::new(p), env.global.systems.game.tags())
+                    ItemCheck::Full(Box::new(p), known.global.systems.game.tags())
                 }
                 // A component without a predicate type: its existence (`Unit`, `{}`).
                 _ => {
@@ -353,30 +362,35 @@ impl ItemFilter {
     }
 }
 
-/// [`ItemFilter`] of the item predicate argument `item`.
-fn accepted_items(args: &Args, env: &Env<'_>) -> Result<ItemFilter, CommandError> {
-    accepted_items_of(args, "item", env)
-}
-
 /// [`ItemFilter`] of the item predicate argument `name` (all items without one).
 pub fn accepted_items_of(
     args: &Args,
     name: &str,
     env: &Env<'_>,
 ) -> Result<ItemFilter, CommandError> {
+    accepted_items(args, name, env.level.game_data(), env.global)
+}
+
+fn accepted_items(
+    args: &Args,
+    name: &str,
+    data: Option<&soulshale_gamedata::GameData>,
+    global: &Parts<'_>,
+) -> Result<ItemFilter, CommandError> {
+    let known = Lookup { data, global };
     let Some(GameValue::ItemPredicate(predicate)) = args.game(name) else {
         return Ok(ItemFilter::default());
     };
     let ItemPredicateArg { item, tests } = predicate.as_ref();
     let tests = tests
         .iter()
-        .map(|group| group.iter().map(|t| check(t, env)).collect())
+        .map(|group| group.iter().map(|t| check(t, &known)).collect())
         .collect::<Result<_, _>>()?;
     let items = match item {
         None => None,
         Some(ResourceOrTag::Resource(id)) => Some(ITEM.id(id).into_iter().collect()),
         Some(ResourceOrTag::Tag(tag)) => Some(
-            env.global
+            global
                 .systems
                 .game
                 .tags()
@@ -389,51 +403,99 @@ pub fn accepted_items_of(
     Ok(ItemFilter { items, tests })
 }
 
-/// `Inventory.clearOrCountMatchingItems`: the inventory, the crafting grid and the carried
-/// stack; `max` < 0 removes all.
-fn clear_player(
-    data: Option<&soulshale_gamedata::GameData>,
-    level: &mut Level,
-    id: EntityId,
-    accepted: &ItemFilter,
-    counting: bool,
+/// What a `/clear` takes from each of its players.
+#[derive(Clone, Debug)]
+pub(crate) struct Clear {
+    accepted: std::sync::Arc<ItemFilter>,
     max: i32,
-) -> i32 {
-    let Some(player) = level.entities.player_mut(id) else {
-        return 0;
-    };
-    let mut count = 0i32;
-    let mut take = |stack: &mut ItemStack| {
-        if !accepted.matches(data, stack) {
-            return;
-        }
-        if counting {
-            count = count.saturating_add(stack.count);
-            return;
-        }
-        let left = max.saturating_sub(count);
-        let removed = if left < 0 {
-            stack.count
-        } else {
-            left.min(stack.count)
+}
+
+impl Clear {
+    pub(crate) fn of(
+        args: &Args,
+        data: Option<&soulshale_gamedata::GameData>,
+        global: &Parts<'_>,
+    ) -> Result<Self, CommandError> {
+        Ok(Self {
+            accepted: std::sync::Arc::new(accepted_items(args, "item", data, global)?),
+            max: args.int("maxCount").copied().unwrap_or(-1),
+        })
+    }
+
+    /// It only counts.
+    fn counting(&self) -> bool {
+        self.max == 0
+    }
+
+    /// `Inventory.clearOrCountMatchingItems` of one player: the inventory, the crafting grid and
+    /// the carried stack; how many items it took.
+    pub(crate) fn apply(&self, level: &Level, entities: &mut Entities, id: EntityId) -> i32 {
+        let data = level.game_data();
+        let Some(player) = entities.player_mut(id) else {
+            return 0;
         };
-        stack.shrink(removed);
-        count = count.saturating_add(removed);
-    };
-    let inventory = &mut player.inventory;
-    for index in 0..=SADDLE {
-        if let Some(stack) = inventory.get_mut(index) {
-            take(stack);
+        let (counting, max) = (self.counting(), self.max);
+        let mut count = 0i32;
+        let mut take = |stack: &mut ItemStack| {
+            if !self.accepted.matches(data, stack) {
+                return;
+            }
+            if counting {
+                count = count.saturating_add(stack.count);
+                return;
+            }
+            let left = max.saturating_sub(count);
+            let removed = if left < 0 {
+                stack.count
+            } else {
+                left.min(stack.count)
+            };
+            stack.shrink(removed);
+            count = count.saturating_add(removed);
+        };
+        let inventory = &mut player.inventory;
+        for index in 0..=SADDLE {
+            if let Some(stack) = inventory.get_mut(index) {
+                take(stack);
+            }
         }
+        inventory.craft.iter_mut().for_each(&mut take);
+        take(inventory.carried_mut());
+        if !counting {
+            // `ClearInventoryCommands` calls `inventoryMenu.slotsChanged` after it.
+            soulshale_game::menu::MenuSlots::inventory_slots_changed(inventory, data);
+            soulshale_game::player::sync_inventory(Some(level), entities, id);
+        }
+        count
     }
-    inventory.craft.iter_mut().for_each(&mut take);
-    take(inventory.carried_mut());
-    if !counting {
-        // `ClearInventoryCommands` calls `inventoryMenu.slotsChanged` after it.
-        soulshale_game::menu::MenuSlots::inventory_slots_changed(inventory, data);
-        sync_inventory(level, id);
+
+    pub(crate) fn report(
+        &self,
+        tracker: &Tracker<Component>,
+        source: &CommandSource,
+        global: &Parts<'_>,
+    ) -> Result<i32, CommandError> {
+        if tracker.total() == 0 {
+            return Err(match tracker.pick(true) {
+                (Some(player), _) => error(
+                    "clear.failed.single",
+                    vec![ErrArg::Component(Box::new(player.clone()))],
+                ),
+                (None, n) => error("clear.failed.multiple", vec![ErrArg::Int(n)]),
+            });
+        }
+        let key = if self.counting() { "test" } else { "success" };
+        tracker.report(source, global, (true, false), None, |one, n, total| {
+            let (many, arg) = match one {
+                Some(player) => ("single", Arg::from(player.clone())),
+                None => ("multiple", Arg::Int(n)),
+            };
+            Component::translatable_args(
+                format!("commands.clear.{key}.{many}"),
+                vec![Arg::Int(total), arg],
+            )
+        })
     }
-    count
 }
 
 /// `/clear [<targets> [<item> [<maxCount>]]]`.
@@ -446,39 +508,16 @@ pub fn clear(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i
         }
         vec![dispatch::self_target(env, source)?]
     };
-    let accepted = std::sync::Arc::new(accepted_items(args, env)?);
-    let max = args.int("maxCount").copied().unwrap_or(-1);
-    let counting = max == 0;
+    let clear = Clear::of(args, env.level.game_data(), env.global)?;
     let mut tracker = Tracker::<Component>::default();
     for player in &players {
-        let accepted = std::sync::Arc::clone(&accepted);
+        let clear = clear.clone();
         let count = asked::on_target(env, source, player, move |level, id| {
-            let data = level.game_data_arc().cloned();
-            let data = data.as_deref();
-            Ok(clear_player(data, level, id, &accepted, counting, max))
+            Ok(level.with_lent_entities(|level, entities| clear.apply(level, entities, id)))
         })?;
         tracker.track_with(|| player.display(env.global), count);
     }
-    if tracker.total() == 0 {
-        return Err(match tracker.pick(true) {
-            (Some(player), _) => error(
-                "clear.failed.single",
-                vec![ErrArg::Component(Box::new(player.clone()))],
-            ),
-            (None, n) => error("clear.failed.multiple", vec![ErrArg::Int(n)]),
-        });
-    }
-    let key = if counting { "test" } else { "success" };
-    tracker.feedback(source, env, true, false, None, |one, n, total| match one {
-        Some(player) => Component::translatable_args(
-            format!("commands.clear.{key}.single"),
-            vec![Arg::Int(total), Arg::from(player.clone())],
-        ),
-        None => Component::translatable_args(
-            format!("commands.clear.{key}.multiple"),
-            vec![Arg::Int(total), Arg::Int(n)],
-        ),
-    })
+    clear.report(&tracker, source, env.global)
 }
 
 // --- item ---------------------------------------------------------------------------------------

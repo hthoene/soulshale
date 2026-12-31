@@ -573,7 +573,12 @@ impl Owned for LevelView<'_> {
         from: &soulshale_abi::commands::Sender,
         line: &str,
     ) -> soulshale_plugin_host::api::Result<soulshale_abi::commands::CommandResult> {
-        self.standing(|level| level.run_led(led, from, line))
+        match self.standing(|level| level.run_led(led, from, line)) {
+            Err(e) if e.code == soulshale_abi::status::WRONG_OWNER => {
+                self.line_apart(Some(led), from, line)
+            }
+            done => done,
+        }
     }
 
     fn command_ahead(
@@ -584,8 +589,12 @@ impl Owned for LevelView<'_> {
         self.parses(from, line)
     }
 
-    fn command_stays(&self, from: &soulshale_abi::commands::Sender, line: &str) -> bool {
-        self.stays(from, line)
+    fn command_touches(
+        &self,
+        from: &soulshale_abi::commands::Sender,
+        line: &str,
+    ) -> soulshale_plugin_host::Touches {
+        self.touches(from, line)
     }
 
     fn taking(&self) -> Option<soulshale_abi::Uuid> {

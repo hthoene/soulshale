@@ -551,9 +551,9 @@ pub trait Owned {
     ) -> Option<abi::commands::CommandResult> {
         None
     }
-    /// Whether nothing of such a line concerns players of other worlds, but one it names itself.
-    fn command_stays(&self, _from: &abi::commands::Sender, _line: &str) -> bool {
-        false
+    /// What such a line may do to players once it runs.
+    fn command_touches(&self, _from: &abi::commands::Sender, _line: &str) -> crate::Touches {
+        crate::Touches::ALL
     }
     /// Runs what commands of other worlds left for this one; `WRONG_OWNER` on a view that is not
     /// the whole world.

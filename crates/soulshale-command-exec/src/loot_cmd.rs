@@ -411,7 +411,7 @@ fn tool(
 ) -> Result<ItemStack, CommandError> {
     match t {
         LootTool::Empty => Ok(ItemStack::EMPTY),
-        LootTool::Item => ItemInput::of(args, "tool", env)?.create(1),
+        LootTool::Item => ItemInput::of(args, "tool", env.global)?.create(1),
         LootTool::MainHand => hand_item(env, source, false),
         LootTool::OffHand => hand_item(env, source, true),
     }

@@ -17,6 +17,7 @@ mod leaves_across_worlds;
 mod payments_across_worlds;
 mod plugin_items_across_worlds;
 mod plugin_lines_across_worlds;
+mod plugin_lines_in_events;
 mod selectors_across_worlds;
 mod targets_across_worlds;
 mod teleports_across_worlds;

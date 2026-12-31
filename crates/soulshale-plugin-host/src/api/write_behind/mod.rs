@@ -124,9 +124,8 @@ struct PluginWrites {
     overlay: overlay::Overlay,
     /// Entities a queued spawn adds: writes to them wait for the spawn.
     drafts: rustc_hash::FxHashSet<u128>,
-    /// Whether a command line that may concern players of other worlds waits
-    /// ([`WriteBehind::lines_wait`]).
-    lines: bool,
+    /// What the command lines that wait may do to players ([`WriteBehind::lines_wait`]).
+    lines: crate::Touches,
     /// What has to be put back into the world before the first of the writes applies, with the
     /// player it is of ([`WriteBehind::push_first`]).
     first: Vec<(u128, QueuedWrite)>,
@@ -150,7 +149,7 @@ impl PluginWrites {
     fn settled(&mut self) {
         self.overlay.clear();
         self.drafts.clear();
-        self.lines = false;
+        self.lines = crate::Touches::NOTHING;
         self.slots.clear();
         self.too_late.clear();
         self.carries = false;
@@ -534,15 +533,20 @@ impl WriteBehind {
         self.lock().drafts.insert(entity.to_u128());
     }
 
-    /// Notes that the write about to be queued is a command line that may concern players of other
-    /// worlds.
-    pub(crate) fn add_line(&self) {
-        self.lock().lines = true;
+    /// Notes that the write about to be queued is a command line that may do this to players.
+    pub(crate) fn add_line(&self, touches: crate::Touches) {
+        let mut queue = self.lock();
+        queue.lines = queue.lines.and(touches);
     }
 
-    /// Whether such a line waits: one that goes to a player of another world comes after it.
-    pub(crate) fn lines_wait(&self) -> bool {
-        self.is_pending() && self.lock().lines
+    /// What the command lines that wait may do to players: a line that does the same comes after
+    /// them.
+    pub fn lines_wait(&self) -> crate::Touches {
+        if self.is_pending() {
+            self.lock().lines
+        } else {
+            crate::Touches::NOTHING
+        }
     }
 
     /// Whether `subject` is an entity a queued spawn adds.

@@ -72,6 +72,18 @@ impl<T: Clone> Tracker<T> {
         on_zero: Option<CommandError>,
         message: impl FnOnce(Option<&T>, i32, i32) -> Component,
     ) -> Result<i32, CommandError> {
+        self.report(source, env.global, (broadcast, any), on_zero, message)
+    }
+
+    /// [`Self::feedback`] without a world at hand.
+    pub fn report(
+        &self,
+        source: &CommandSource,
+        global: &Parts<'_>,
+        (broadcast, any): (bool, bool),
+        on_zero: Option<CommandError>,
+        message: impl FnOnce(Option<&T>, i32, i32) -> Component,
+    ) -> Result<i32, CommandError> {
         let (single, count) = self.pick(any);
         if count == 0
             && let Some(error) = on_zero
@@ -80,7 +92,7 @@ impl<T: Clone> Tracker<T> {
         }
         // Like Vanilla's message suppliers: nothing is made for a silent source.
         if !source.silent {
-            source.send_success(env.global, message(single, count, self.total), broadcast);
+            source.send_success(global, message(single, count, self.total), broadcast);
         }
         Ok(self.total)
     }

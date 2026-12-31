@@ -6,6 +6,7 @@
 
 pub mod advancement_cmd;
 pub mod answers;
+pub mod apart;
 pub mod asked;
 pub mod bans;
 pub mod block_runner;

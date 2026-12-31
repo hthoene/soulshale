@@ -26,7 +26,7 @@ use std::sync::{Arc, PoisonError};
 use soulshale_abi::status;
 
 use crate::api::{Error, HostCall, Result};
-use crate::led::Led;
+use crate::led::{Led, Touches};
 use crate::permissions::{NodeDefault, check_node};
 use crate::programs::ProgramLine;
 use crate::{Inner, Plugin};
@@ -107,9 +107,8 @@ fn run_where_players_are(
             let all = ctx.world.is_none() && ctx.worlds.is_some();
             inner = Inner::resolve(ctx.plugin.abi_id).filter(|_| !all);
             let own = ctx.world.as_deref();
-            let waits = own.filter(|w| {
-                (w.write_behind()).is_some_and(super::write_behind::WriteBehind::lines_wait)
-            });
+            let waits =
+                own.filter(|w| (w.write_behind()).is_some_and(|b| b.lines_wait().elsewhere));
             behind = waits.map(super::Owned::handle);
             Ok(())
         })?;
@@ -172,7 +171,7 @@ fn queue_led(
         |w| w.run_led(&nobody, from, line).map(|_| None),
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
-            line_waits(w);
+            line_waits(w, Touches::ALL);
             let (server, led) = (Arc::clone(server), Arc::clone(led));
             let (from, line) = (*from, line.to_owned());
             let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
@@ -207,7 +206,7 @@ fn run_part(
         |w| w.run_led(led, from, line),
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
-            line_waits(w);
+            line_waits(w, Touches::ALL);
             let (led, from, line) = (Arc::clone(led), *from, line.to_owned());
             let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
                 if ahead.parsed != 0 {
@@ -220,10 +219,10 @@ fn run_part(
     )
 }
 
-/// A line that may concern players of other worlds waits in `world`.
-fn line_waits(world: &dyn super::World) {
+/// A line that does this to players waits in `world`.
+fn line_waits(world: &dyn super::World, touches: Touches) {
     if let Some(behind) = world.write_behind() {
-        behind.add_line();
+        behind.add_line(touches);
     }
 }
 
@@ -247,9 +246,7 @@ fn run_in_turn(
         |w| CommandsWrite::run(w, world, from, line),
         |_, w| {
             let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
-            if !w.command_stays(from, line) {
-                line_waits(w);
-            }
+            line_waits(w, w.command_touches(from, line));
             let (from, line) = (*from, line.to_owned());
             // What does not parse had its turn.
             let program = program.filter(|p| ahead.parsed != 0 || !p.start()).cloned();

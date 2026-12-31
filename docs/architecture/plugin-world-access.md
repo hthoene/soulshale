@@ -226,6 +226,16 @@ flowchart TD
   (`Owned::command_ahead`). Entity actions and a block break with the player's tool go the same way
   (`LevelView::on_standing`). They answer, so where the site holds on to a part they are refused;
   only a player's attack, which says nothing back, waits in the queue.
+- **Commands on one named player.** Where a site does not let go of everything, a line that only
+  changes the items or effects of one player it names (`clear Ann`, `give Ann …`, `effect give Ann …`)
+  still runs at once when the event lends that player: on the player itself, not on the level
+  (`LevelView::line_apart`, `soulshale_command_exec::apart`). The plugin's own slot writes are made at
+  once there too, so without this the line came after what the plugin wrote behind it, and `/clear` took
+  the new items. It changes the only copy of the inventory, as those writes do, and the site reads it
+  again. The stack of an item that wears and the player whose packet is handled are not lent; the line
+  waits there. What waits and may do the same to players comes first (`Touches`, kept with the queue),
+  else the line waits behind it. A rest that does not fit falls at the next apply point; if the player
+  left meanwhile, where it stood.
 - **Subjects that leave.** Writes that wait apply before their subject leaves the world with a copy
   of its data: before a player is saved at its quit (`WorldPlayers::leave_end`), and before a
   player or entity goes to another world (`ServerWorld::apply_waiting_writes`,

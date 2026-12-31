@@ -13,6 +13,7 @@ use soulshale_data::names;
 use soulshale_command::{Arg as ErrArg, Args, GameValue, ItemArg};
 use soulshale_data::entity::ids as entity_ids;
 use soulshale_data::registry::{DATA_COMPONENT_TYPE, ITEM, qualify};
+use soulshale_game::entities::Entities;
 use soulshale_game::item::{self, ItemStack};
 use soulshale_game::level::Level;
 use soulshale_nbt::{Compound, Tag};
@@ -27,7 +28,7 @@ use super::Env;
 use super::select;
 use super::source::CommandSource;
 use super::tracker::Tracker;
-use crate::WorldId;
+use crate::{Parts, WorldId};
 use select::Target;
 
 mod filter;
@@ -364,14 +365,14 @@ pub struct ItemInput {
 
 impl ItemInput {
     /// `ItemArgument.getItem`.
-    pub fn of(args: &Args, name: &str, env: &Env<'_>) -> Result<ItemInput, CommandError> {
+    pub fn of(args: &Args, name: &str, global: &Parts<'_>) -> Result<ItemInput, CommandError> {
         let Some(GameValue::Item(arg)) = args.game(name) else {
             return Err(missing(name));
         };
-        Self::from_arg(arg, env)
+        Self::from_arg(arg, global)
     }
 
-    fn from_arg(arg: &ItemArg, env: &Env<'_>) -> Result<ItemInput, CommandError> {
+    fn from_arg(arg: &ItemArg, global: &Parts<'_>) -> Result<ItemInput, CommandError> {
         let item = ITEM.id(&arg.item).ok_or_else(|| {
             error(
                 "argument.item.id.invalid",
@@ -385,14 +386,14 @@ impl ItemInput {
                 .id(component)
                 .ok_or_else(|| unsupported(&format!("item component {component}")))?;
             if let Some(value) = value {
-                let bytes = encode_component(component, value, env.global).map_err(|m| {
+                let bytes = encode_component(component, value, global).map_err(|m| {
                     error(
                         "arguments.item.component.malformed",
                         vec![ErrArg::Str(component.clone()), ErrArg::Str(m)],
                     )
                 })?;
                 // The hover text shows the decoded value, as Vanilla encodes the patch.
-                let names = ServerNames(env.global.world.game());
+                let names = ServerNames(global.world.game());
                 let shown = components_nbt::to_nbt(type_id, &bytes, &names)
                     .unwrap_or_else(|_| value.clone());
                 stack.set_component(type_id, bytes.into());
@@ -475,87 +476,180 @@ fn spawn_drop(level: &mut Level, id: EntityId, stack: ItemStack) -> Option<Entit
     soulshale_game::block::spawn_item(level, at, stack, velocity, 0, None)
 }
 
+/// What one stack of a `/give` left once it went into the inventory.
+#[derive(Debug)]
+enum Given {
+    /// All of it is there.
+    All,
+    /// This did not fit: it drops.
+    Rest(ItemStack),
+}
+
+/// Puts `size` of `prototype` into the inventory of the player `id`; `None` for no player.
+fn put_in(
+    entities: &mut Entities,
+    id: EntityId,
+    prototype: &ItemStack,
+    size: i32,
+) -> Option<Given> {
+    let mut stack = prototype.with_count(size);
+    let player = entities.player_mut(id)?;
+    let infinite = player.game_mode == soulshale_config::GameMode::Creative;
+    let added = player.inventory.give(&mut stack, infinite);
+    Some(if added && stack.is_empty() {
+        Given::All
+    } else {
+        Given::Rest(stack)
+    })
+}
+
+/// What the world gets of a stack given to the player `id`: its rest, or the pickup.
+fn show_given(level: &mut Level, id: EntityId, prototype: &ItemStack, given: Given) {
+    if let Given::Rest(stack) = given {
+        drop_for(level, id, stack);
+        return;
+    }
+    // A fake drop of the prototype for the pickup animation (`makeFakeItem`: never
+    // picked up, gone on its next tick), then the pickup sound.
+    if let Some(fake) = spawn_drop(level, id, prototype.with_count(1))
+        && let Some(data) = level.entities.item_mut(fake)
+    {
+        data.pickup_delay = i16::MAX;
+        data.age = 5999;
+    }
+    let Some((pos, random)) = level.entities.store.get(id).map(|e| e.pos()).zip(
+        level
+            .entities
+            .player_mut(id)
+            .map(|p| &mut p.survival.random),
+    ) else {
+        return;
+    };
+    let pitch = ((random.next_float() - random.next_float()) * 0.7 + 1.0) * 2.0;
+    if let Some(sound) =
+        soulshale_data::registry::SOUND_EVENT.id(names::sound_event::ENTITY_ITEM_PICKUP)
+    {
+        // `SoundSource.PLAYERS`.
+        level.play_sound(None, pos.x, pos.y, pos.z, sound, 7, 0.2, pitch);
+    }
+}
+
+/// The stacks `GiveCommand.giveItem` splits `count` into.
+fn stack_sizes(count: i32, max: i32) -> impl Iterator<Item = i32> {
+    let mut remaining = count;
+    std::iter::from_fn(move || {
+        let size = max.min(remaining).max(1);
+        let more = remaining > 0;
+        remaining = remaining.saturating_sub(size);
+        more.then_some(size)
+    })
+}
+
 /// `GiveCommand.giveItem` for one player: stacks into the inventory, the rest dropped.
 pub fn give_to(level: &mut Level, id: EntityId, prototype: &ItemStack, count: i32, max: i32) {
-    let mut remaining = count;
-    while remaining > 0 {
-        let size = max.min(remaining).max(1);
-        remaining = remaining.saturating_sub(size);
-        let mut stack = prototype.with_count(size);
-        let Some(player) = level.entities.player_mut(id) else {
+    for size in stack_sizes(count, max) {
+        let Some(given) = put_in(&mut level.entities, id, prototype, size) else {
             return;
         };
-        let infinite = player.game_mode == soulshale_config::GameMode::Creative;
-        let added = player.inventory.give(&mut stack, infinite);
-        if !(added && stack.is_empty()) {
-            drop_for(level, id, stack);
-            continue;
-        }
-        // A fake drop of the prototype for the pickup animation (`makeFakeItem`: never
-        // picked up, gone on its next tick), then the pickup sound.
-        if let Some(fake) = spawn_drop(level, id, prototype.with_count(1))
-            && let Some(data) = level.entities.item_mut(fake)
-        {
-            data.pickup_delay = i16::MAX;
-            data.age = 5999;
-        }
-        let Some((pos, random)) = level.entities.store.get(id).map(|e| e.pos()).zip(
-            level
-                .entities
-                .player_mut(id)
-                .map(|p| &mut p.survival.random),
-        ) else {
-            continue;
-        };
-        let pitch = ((random.next_float() - random.next_float()) * 0.7 + 1.0) * 2.0;
-        if let Some(sound) =
-            soulshale_data::registry::SOUND_EVENT.id(names::sound_event::ENTITY_ITEM_PICKUP)
-        {
-            // `SoundSource.PLAYERS`.
-            level.play_sound(None, pos.x, pos.y, pos.z, sound, 7, 0.2, pitch);
-        }
+        show_given(level, id, prototype, given);
     }
     sync_inventory(level, id);
+}
+
+/// What a `/give` gives each of its players.
+#[derive(Clone, Debug)]
+pub(crate) struct Give {
+    prototype: ItemStack,
+    display: Component,
+    count: i32,
+    max: i32,
+}
+
+impl Give {
+    pub(crate) fn of(args: &Args, global: &Parts<'_>) -> Result<Self, CommandError> {
+        let input = ItemInput::of(args, "item", global)?;
+        let count = args.int("count").copied().unwrap_or(1);
+        let prototype = input.create(1)?;
+        let display = input.display(&prototype);
+        let max = item::max_stack_size(&prototype);
+        let allowed = max.saturating_mul(100);
+        if count > allowed {
+            return Err(error(
+                "commands.give.failed.toomanyitems",
+                vec![ErrArg::Int(allowed), ErrArg::Component(Box::new(display))],
+            ));
+        }
+        Ok(Self {
+            prototype,
+            display,
+            count,
+            max,
+        })
+    }
+
+    /// [`give_to`] a player of `entities`, which are lent apart from `level`; what the world gets
+    /// of it later. A rest whose player is gone by then falls where it stood.
+    pub(crate) fn apply_apart(
+        &self,
+        level: &Level,
+        entities: &mut Entities,
+        id: EntityId,
+    ) -> Option<crate::apart::Later> {
+        let (uuid, pos) = entities.store.get(id).map(|e| (e.uuid(), e.pos()))?;
+        let given: Vec<Given> = stack_sizes(self.count, self.max)
+            .map_while(|size| put_in(entities, id, &self.prototype, size))
+            .collect();
+        soulshale_game::player::sync_inventory(Some(level), entities, id);
+        let prototype = self.prototype.clone();
+        Some(Box::new(move |level: &mut Level| {
+            let id = level.entities.player_by_uuid(uuid);
+            let id = id.filter(|&id| level.entities.player(id).is_some());
+            for given in given {
+                match (id, given) {
+                    (Some(id), given) => show_given(level, id, &prototype, given),
+                    (None, Given::Rest(stack)) => {
+                        let still = soulshale_base::Vec3::ZERO;
+                        soulshale_game::block::spawn_item(level, pos, stack, still, 0, None);
+                    }
+                    (None, Given::All) => {}
+                }
+            }
+        }))
+    }
+
+    pub(crate) fn report(
+        self,
+        tracker: &Tracker<Component>,
+        source: &CommandSource,
+        global: &Parts<'_>,
+    ) -> Result<i32, CommandError> {
+        tracker.report(source, global, (true, false), None, |one, n, _| {
+            let (key, last) = match one {
+                Some(player) => ("commands.give.success.single", Arg::from(player.clone())),
+                None => ("commands.give.success.multiple", Arg::Int(n)),
+            };
+            Component::translatable_args(
+                key,
+                vec![Arg::Int(self.count), Arg::from(self.display), last],
+            )
+        })
+    }
 }
 
 /// `/give <targets> <item> [<count>]`.
 pub fn give(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32, CommandError> {
     let players = targets(args, "targets", source, env)?;
-    let input = ItemInput::of(args, "item", env)?;
-    let count = args.int("count").copied().unwrap_or(1);
-    let prototype = input.create(1)?;
-    let display = input.display(&prototype);
-    let max = item::max_stack_size(&prototype);
-    let allowed = max.saturating_mul(100);
-    if count > allowed {
-        return Err(error(
-            "commands.give.failed.toomanyitems",
-            vec![ErrArg::Int(allowed), ErrArg::Component(Box::new(display))],
-        ));
-    }
+    let give = Give::of(args, env.global)?;
     let mut tracker = Tracker::<Component>::default();
     for player in &players {
-        let stack = prototype.clone();
+        let (stack, count, max) = (give.prototype.clone(), give.count, give.max);
         on_player(env, player, move |level, id| {
             give_to(level, id, &stack, count, max);
         });
         tracker.track_with(|| player.display(env.global), 1);
     }
     settle_awards(env, &players);
-    tracker.feedback(source, env, true, false, None, |one, n, _| match one {
-        Some(player) => Component::translatable_args(
-            "commands.give.success.single",
-            vec![
-                Arg::Int(count),
-                Arg::from(display),
-                Arg::from(player.clone()),
-            ],
-        ),
-        None => Component::translatable_args(
-            "commands.give.success.multiple",
-            vec![Arg::Int(count), Arg::from(display), Arg::Int(n)],
-        ),
-    })
+    give.report(&tracker, source, env.global)
 }
 
 // --- clear --------------------------------------------------------------------------------------
