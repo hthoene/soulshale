@@ -113,7 +113,7 @@ impl LivePort for Chunks {
         // Layers the blocks of the chunk lit next to it added (a copy from before the
         // neighbour's own light step keeps the layers it started with).
         if from.light_on {
-            light.adopt_layers(from.chunk.light(), false);
+            light.add_layers(from.chunk.light());
         }
         // A chunk sent before its neighbours were lit (`fast-view-fill`) gets the sections
         // whose levels the merge changed, not all of them: mostly the neighbour's light

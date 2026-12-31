@@ -23,6 +23,9 @@ version shows its section.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
   area. Saving a chunk also needs a little less processor time.
+- **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
+  stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
+  This no longer happens to newly generated chunks.
 - **Trimming chunks leaves the spawn of every world alone.** Before, the area around the spawn of extra
   worlds, the Nether and the End's own spawn was not protected. `/trim` could remove chunks there when
   players had spent only a few seconds near them and nothing showed that somebody built there. Such chunks
