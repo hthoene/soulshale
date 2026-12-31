@@ -199,6 +199,11 @@ version shows its section.
   players could keep the network threads busy for a long time, and what everybody else sent or did waited
   for it. The connections now take turns every 2 milliseconds. In our test with 100 players and 11 Java
   plugins, an answer of the server took up to 8 ticks before and takes at most 3 now.
+- **Servers with many players far apart need a little less time per tick.** The server leaves out work that
+  cannot change anything: random ticks where nothing grows, mob spawning where no player has room for more
+  mobs, and small turns in the locator bar. In our test with 500 players spread over 3,000 × 3,000 blocks on
+  the small PC with a Ryzen 5 5560U, a tick took about 4 % less time, with the same memory. The game stays
+  exactly the same.
 
 ### Fixes
 
