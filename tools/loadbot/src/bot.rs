@@ -358,6 +358,7 @@ impl Bot {
             home_reset,
             yaw,
             look: None,
+            sent: None,
             movement,
             next_turn,
             goal,
