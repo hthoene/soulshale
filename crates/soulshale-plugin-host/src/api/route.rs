@@ -834,6 +834,7 @@ fn handover<R>(
     };
     let (index, result) = called?;
     if write {
+        soulshale_handover::wrote();
         ctx.hand_into(index);
     }
     result

@@ -5,8 +5,8 @@
 //! world could tick in between, and a slot that was read, changed and set again would double or
 //! lose an item. So a steady caller asks for the whole world also for a read (a view would have to
 //! go back before the write, and an open world goes back after each call), and keeps it while it
-//! goes on calling: others who wait do not end its lease, a pause of [`STEADY_LEASE`] or
-//! [`STEADY_TURN`] does. A handler that waits for something else holds the world up no longer than
+//! goes on calling: others who wait do not end its lease, a pause of [`STEADY_LEASE`] or its turn
+//! ([`STEADY_TURN`]) does. A handler that waits for something else holds the world up no longer than
 //! that pause.
 //!
 //! **Looks** ([`as_look`]) are the reads of items by any other thread without a world (a task of a
@@ -14,10 +14,18 @@
 //! keep the world through the same pause, but no longer than a turn of any caller, and give up the
 //! wait for the whole world sooner: such threads may read again and again, and plugin code on a
 //! world's thread waits for them more often.
+//!
+//! **The end of a turn** comes at any call for a caller that read no items. For one that did, a write
+//! of what it read may be next, so its lease ends where none is: before it reads items again
+//! ([`gives_back`]). Has it written items already, only a read right after a write counts, since
+//! several reads may come before their writes (a swap). A caller that reaches no such point within
+//! [`MORE_TURNS`] after it was told loses the world wherever it is.
+//!
+//! [`gives_back`]: Request::gives_back
 
 use super::{
     Arc, Duration, Frame, IDLE, IN_CALL, Ordering, REVOKED, Request, Served, lease_state,
-    lease_word, local, now, registered, withdraws,
+    lease_word, local, now, registered, with_flag, withdraws,
 };
 use crate::bell::{self, Check, Hop, Target};
 use crate::{IDLE_LEASE, Wait};
@@ -26,9 +34,23 @@ use crate::{IDLE_LEASE, Wait};
 /// stack it read, also in code that runs for the first time.
 pub(crate) const STEADY_LEASE: Duration = Duration::from_micros(200);
 
-/// How long a lease of a steady caller lasts at most: longer than a search through a whole
-/// inventory slot by slot takes.
+/// The turn of a steady caller: longer than a search through a whole inventory slot by slot takes.
 const STEADY_TURN: Duration = Duration::from_millis(10);
+
+/// How many turns more a caller has that may still write items it read.
+const MORE_TURNS: u32 = 2;
+
+/// [`Request::recalled`]: the world goes back when the call on it ends.
+const AT_ONCE: u64 = u64::MAX;
+
+/// [`Request::items`]: the caller read none under the lease.
+const NONE_READ: u8 = 0;
+/// It read some and wrote nothing since the lease began.
+const READ: u8 = 1;
+/// It wrote after it read some.
+const WROTE: u8 = 2;
+/// It wrote, and read some again.
+const READ_AGAIN: u8 = 3;
 
 /// How long the same plugin code may keep the world from a steady caller that waits for the whole
 /// one: it may wait for the caller, which nobody sees. After that the caller takes a view, or the
@@ -150,7 +172,24 @@ pub fn as_look<R>(f: impl FnOnce() -> R) -> R {
         looks
     });
     let _restore = (looks == Some(true)).then_some(Restore);
-    f()
+    with_flag(|l| &l.reads_items, f)
+}
+
+/// Notes that this thread wrote into a world it was lent: what it reads next is a new look
+/// (module docs of `lease`).
+pub fn wrote() {
+    local(|l| {
+        for lease in l.leases.borrow().iter() {
+            if lease.items.load(Ordering::Relaxed) != NONE_READ {
+                lease.items.store(WROTE, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
+/// Whether this thread's call reads items ([`as_look`]).
+pub(super) fn reads_items() -> bool {
+    local(|l| l.reads_items.get()) == Some(true)
 }
 
 impl Request {
@@ -169,18 +208,61 @@ impl Request {
         }
     }
 
-    /// How long the lender lends the world for it at most.
-    pub(super) fn turn(&self) -> Duration {
-        if self.keeps == Keeps::Steady {
+    /// Notes, for the lender, that the world was lent for `lent` so far: from its turn on the caller
+    /// has to give it back.
+    pub(super) fn recall(&self, lent: Duration) {
+        let turn = if self.keeps == Keeps::Steady {
             STEADY_TURN
         } else {
             super::turn::TURN
+        };
+        let grace = u64::try_from((turn * MORE_TURNS).as_nanos()).unwrap_or(AT_ONCE);
+        let recalled = match self.recalled.load(Ordering::Relaxed) {
+            0 if lent < turn => return,
+            0 if self.is_steady() => self.core.clock().max(1),
+            0 => AT_ONCE,
+            AT_ONCE => return,
+            // Counted from here, not from the lend: a caller put aside in a call learns it first.
+            told if self.core.clock().saturating_sub(told) >= grace => AT_ONCE,
+            _ => return,
+        };
+        self.recalled.store(recalled, Ordering::Relaxed);
+    }
+
+    /// Whether the lease ends as soon as the caller is in no call.
+    pub(super) fn is_recalled(&self) -> bool {
+        match self.recalled.load(Ordering::Relaxed) {
+            0 => false,
+            AT_ONCE => true,
+            _ => self.items.load(Ordering::Relaxed) == NONE_READ,
         }
     }
 
+    /// Whether the caller gives the world back before its next call, a read of items: its turn is
+    /// over, and it wrote what it read before, or never writes.
+    pub(super) fn gives_back(&self) -> bool {
+        self.recalled.load(Ordering::Relaxed) != 0
+            && self.between_calls()
+            && self.items.load(Ordering::Relaxed) != READ_AGAIN
+    }
+
+    /// Notes that the caller's call reads items.
+    pub(super) fn read_items(&self) {
+        let items = match self.items.load(Ordering::Relaxed) {
+            NONE_READ | READ => READ,
+            _ => READ_AGAIN,
+        };
+        self.items.store(items, Ordering::Relaxed);
+    }
+
     /// For how much longer the lender (this thread) leaves the world to its caller, which is
-    /// between calls: the lease is `word`. `None`: it takes the world back.
-    pub(super) fn stays(&self, word: u64) -> Option<Duration> {
+    /// between calls: the lease is `word`, and lasts for `lent` so far. `None`: it takes the world
+    /// back.
+    pub(super) fn stays(&self, word: u64, lent: Duration) -> Option<Duration> {
+        self.recall(lent);
+        if self.is_recalled() {
+            return None;
+        }
         let limit = if self.is_steady() {
             STEADY_LEASE
         } else if self.core.pending.load(Ordering::Relaxed) {
@@ -237,7 +319,7 @@ pub(crate) fn end_lends() -> Served {
                 withdraws == Some(true)
             }
             IDLE if request.is_steady() => {
-                let stays = request.stays(word).is_some();
+                let stays = request.stays(word, Duration::ZERO).is_some();
                 if stays && ended == Served::Nothing {
                     ended = Served::Unsure;
                 }
@@ -294,11 +376,9 @@ pub(super) fn take_back(frame: &Frame) -> bool {
         None,
         || {
             let word = request.lease.load(Ordering::Acquire);
-            let over = now().duration_since(started) >= request.turn();
+            let lent = now().duration_since(started);
             if lease_state(word) == IN_CALL {
-                if over {
-                    request.recalled.store(true, Ordering::Relaxed);
-                }
+                request.recall(lent);
                 // Its call may go on only after this one: refused.
                 return match bell::way_to(&request.caller, me.rank) {
                     Some(way) if way.last == Hop::Thread => Check::Done(false),
@@ -308,7 +388,7 @@ pub(super) fn take_back(frame: &Frame) -> bool {
             // An offer it did not take yet goes back at once.
             if lease_state(word) == IDLE
                 && word >> 2 != 0
-                && let Some(left) = request.stays(word).filter(|_| !over)
+                && let Some(left) = request.stays(word, lent)
             {
                 return Check::Sleep(left);
             }

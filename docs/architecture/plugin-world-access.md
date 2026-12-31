@@ -493,7 +493,8 @@ flowchart TD
 - **Turns.** An owner lends its world for one millisecond at most, then goes on itself, however
   many threads ask again at once (plugin threads that read blocks without a pause;
   `soulshale-handover`, module `turn`). A single call is never cut short; a lease between calls
-  ends then too. Between ticks the requests left wake the owner again, once for all of them, so the
+  ends then too, that of a thread that read items before it reads some again, not between a read
+  and its write (after 3 ms at the latest). Between ticks the requests left wake the owner again, once for all of them, so the
   next tick or the stop comes in between. Inside a tick the callers a safe point served rest for
   nine times as long as they had the world, so they get a tenth of the tick at most. For callers
   others wait for (threads that own worlds, the server's thread, chunk jobs, holders of a plugin's

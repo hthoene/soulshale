@@ -33,9 +33,10 @@ version shows its section.
   be read, nothing is trimmed.
 - **Plugin calls on a world that is just being made are no longer refused by mistake.** In rare cases a
   plugin's change there failed with `reason=cycle` in the log, although the world was about to be free.
-- **An item a plugin reads and writes back beside the ticks stays the same in between in one more rare case.**
-  While the server waited for such a plugin thread, a call of a third thread could come between the read and
-  the write, so a change could be lost or an item doubled.
+- **An item a plugin reads and writes back beside the ticks stays the same in between in two more rare
+  cases.** While the server waited for such a plugin thread, a call of a third thread could come between the
+  read and the write. The game could also go on right there when a plugin had worked on items for a while
+  without a pause. A change could be lost or an item doubled.
 
 ### Worlds, mobs and players
 

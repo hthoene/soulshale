@@ -541,18 +541,30 @@ fn plugin_ends(name: &str, parallel: bool) {
     say(&s.alex, "wait");
     say(&s.alex, "second");
     step_until(&mut s.server, "the handler runs", || waits(1));
-    let go = go_later();
     let host = s.server.global.plugin.plugins.clone();
-    let start = Instant::now();
+    // Not before the plugin is off: a busy machine may take long to get there.
+    let ends = host.clone();
+    let go = soulshale_platform::thread::named("go".to_owned())
+        .spawn(move || {
+            while ends.plugins().iter().any(|id| id == "chats") {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            let start = Instant::now();
+            GO.store(true, Ordering::SeqCst);
+            start
+        })
+        .unwrap();
     let off = host.turn_off(
         "chats",
         &mut lent::LentWorlds::new(&mut s.server),
         Box::new(|_| {}),
     );
     assert_eq!(off, Ok(None));
-    assert!(start.elapsed() < Duration::from_secs(4), "within the limit");
+    let end = Instant::now();
     assert_eq!(handled(), ["wait"], "its handler ended before");
-    go.join().unwrap();
+    let took = end - go.join().unwrap();
+    assert!(took < Duration::from_secs(4), "within the limit: {took:?}");
     // The message behind it has no handler left.
     let bea = Arc::clone(&s.clients[1]);
     step_until(&mut s.server, "both arrive", || bea.texts().len() == 2);
