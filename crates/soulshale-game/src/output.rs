@@ -20,6 +20,20 @@ pub struct GameEventContext {
     pub owner: Option<EntityId>,
 }
 
+impl Effect {
+    /// [`Effect::Leaves`] of the entity `e`.
+    pub fn leaves(e: &soulshale_world::entity::EntityRef<'_>) -> Self {
+        let ids = soulshale_protocol::types::VarIntList(vec![e.network_id().0]);
+        Effect::Leaves {
+            entity: e.id(),
+            pos: e.pos(),
+            packet: SharedPacket::of(
+                &soulshale_protocol::packets::play::clientbound::RemoveEntities { ids },
+            ),
+        }
+    }
+}
+
 impl GameEventContext {
     /// `Context.of(sourceEntity)`.
     pub fn of(source: Option<EntityId>) -> Self {
@@ -87,6 +101,14 @@ pub enum Effect {
     /// particles of a thrown item right before its discard): to the players that track it at
     /// `pos`.
     TrackingAt {
+        entity: EntityId,
+        pos: Vec3,
+        packet: Arc<SharedPacket>,
+    },
+    /// The entity leaves its trackers here, though it stays in the world until its explosion is
+    /// over (`discard()` before `explode`): `packet` is its `remove_entities`. While plugins
+    /// listen to the untracking it leaves with the tracker, after the explosion as on Paper.
+    Leaves {
         entity: EntityId,
         pos: Vec3,
         packet: Arc<SharedPacket>,

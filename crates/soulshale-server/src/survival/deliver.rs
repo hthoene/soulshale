@@ -131,7 +131,8 @@ impl WorldSurvival {
         if self.effects.is_empty() {
             return;
         }
-        let effects = std::mem::take(&mut self.effects);
+        let mut effects = std::mem::take(&mut self.effects);
+        let left = leave_early(world, &mut effects);
         for effect in &effects {
             if let Effect::Entered(id) = *effect {
                 world.entities.pair_in_place(id);
@@ -164,6 +165,12 @@ impl WorldSurvival {
         }
         out.flush(entities);
         self.outgoing = out;
+        for (entity, viewers) in left {
+            let seen = entities.tracking_parts().1;
+            for viewer in viewers {
+                self.tracker.unpair(seen, entity, viewer);
+            }
+        }
     }
 
     /// [`WorldSurvival::deliver`] to a crowd: the packets are framed once on the tick thread,
@@ -572,10 +579,47 @@ impl WorldSurvival {
                 | Effect::DyingPose(_)
                 | Effect::DeathStats(_)
                 | Effect::DyingVelocity { .. }
+                | Effect::Leaves { .. }
                 | Effect::RocketElsewhere(_) => {}
             }
         }
     }
+}
+
+/// Turns each [`Effect::Leaves`] into the packet to the players that see the entity and returns
+/// them: they stop seeing it once the effects are out. One the tracker does not track yet leaves
+/// with [`Level::send_ghosts`](soulshale_game::level::Level::send_ghosts).
+fn leave_early(
+    world: &soulshale_game::level::Level,
+    effects: &mut Vec<Effect>,
+) -> Vec<(EntityId, Vec<EntityId>)> {
+    let mut left = Vec::new();
+    if !effects.iter().any(|e| matches!(e, Effect::Leaves { .. })) {
+        return left;
+    }
+    let untrack = world.wants_hook(soulshale_game::hooks::EventKind::PlayerUntrackEntity);
+    let seen = world.entities.seen_by();
+    effects.retain_mut(|effect| {
+        let Effect::Leaves {
+            entity,
+            pos,
+            packet,
+        } = effect
+        else {
+            return true;
+        };
+        if untrack || !seen.tracks(*entity) {
+            return false;
+        }
+        left.push((*entity, seen.get(*entity).to_vec()));
+        *effect = Effect::TrackingAt {
+            entity: *entity,
+            pos: *pos,
+            packet: Arc::clone(packet),
+        };
+        true
+    });
+    left
 }
 
 /// The rows of the receivers near `pos`: all of them when there are few, else those of the
@@ -762,6 +806,7 @@ pub(super) fn deliver_simple(
             | Effect::DeathStats(_)
             | Effect::DyingVelocity { .. }
             | Effect::Entered(_)
+            | Effect::Leaves { .. }
             | Effect::RocketElsewhere(_) => {}
         }
         // `addFreshEntity` pairs what the effect added at once.

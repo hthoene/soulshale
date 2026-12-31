@@ -1,3 +1,3 @@
 # Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
-cause = "the equipment a dead mob dropped is cleared for the client also when it died in its first tick (Vanilla sends nothing then); landing particles after the tick's sounds (they wait for the level broadcast); advancement updates (nodes listed from a hash set, ordered by identity hashes); movement updates of entities in another order; the experience update before the removal of the picked up orb"
-ticks = "3,17,22,26,36-37"
+cause = "landing particles after the tick's sounds (they wait for the level broadcast); advancement updates (nodes listed from a hash set, ordered by identity hashes); movement updates of entities in another order; the experience update before the removal of the picked up orb"
+ticks = "22,26,36-37"

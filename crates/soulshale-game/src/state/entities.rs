@@ -268,9 +268,9 @@ pub struct Entities {
     pub(crate) left_behind: Vec<LeftBehind>,
     /// The source of the game event being posted when it may be gone, with its UUID.
     pub(crate) event_source: Option<(EntityId, u128)>,
-    /// The source of the explosion whose damage and blocks wait, with its UUID and type: it may
-    /// be gone before them (an end crystal hit outside the tick, [`Entities::damager`]).
-    pub(crate) exploded: Option<(EntityId, u128, soulshale_data::entity::EntityTypeId)>,
+    /// The source of the explosion whose damage and blocks wait, with its UUID, type and network id:
+    /// it may be gone before them (an end crystal hit outside the tick, [`Entities::damager`]).
+    pub(crate) exploded: Option<(EntityId, u128, soulshale_data::entity::EntityTypeId, i32)>,
     /// The UUID of the last entity whose damage a plugin cancelled (Paper's
     /// `lastDamageCancelled`), 0 for none: an explosion does not push it.
     pub(crate) refused_damage: u128,

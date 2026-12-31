@@ -153,11 +153,15 @@ impl Entities {
 
     /// The network id of `id`, in the store or left it this step ([`Self::left`]).
     pub(crate) fn network_id_of(&self, id: EntityId) -> i32 {
-        self.store
-            .get(id)
-            .map(|e| e.network_id().0)
+        self.known_network_id(id).unwrap_or(0)
+    }
+
+    /// The network id of `id`, in the store, left it this step or the source of the explosion
+    /// that waits: a damage source names what exploded, also when it is gone.
+    pub(crate) fn known_network_id(&self, id: EntityId) -> Option<i32> {
+        let here = self.store.get(id).map(|e| e.network_id().0);
+        here.or_else(|| self.exploded.filter(|e| e.0 == id).map(|e| e.3))
             .or_else(|| self.left(id).map(|r| r.network_id.0))
-            .unwrap_or(0)
     }
 
     /// The removal of `id` in the store's change log, when it left the store this step.

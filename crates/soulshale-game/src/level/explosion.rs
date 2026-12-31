@@ -364,7 +364,7 @@ impl Level {
         }
         self.entities.exploded = source
             .and_then(|s| Some((s, self.entities.store.get(s)?)))
-            .map(|(id, e)| (id, e.uuid(), e.kind()));
+            .map(|(id, e)| (id, e.uuid(), e.kind(), e.network_id().0));
         self.pending_blast = Some(PendingBlast {
             targets,
             source,

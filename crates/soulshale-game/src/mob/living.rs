@@ -93,6 +93,7 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
     // `Entity.baseTick`: `computeSpeed`.
     let pos = t.pos();
     let m = t.mob();
+    let first = m.last_known_pos.is_none();
     m.known_speed = pos - m.last_known_pos.unwrap_or(pos);
     m.last_known_pos = Some(pos);
     kinds::before_tick(t);
@@ -124,8 +125,8 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
         }
     }
     // `detectEquipmentUpdates`.
-    super::fam::undead::cubes::detect_equipment(t);
-    super::equipment::detect_updates(t);
+    super::fam::undead::cubes::detect_equipment(t, first);
+    super::equipment::detect_updates(t, first);
     if !t.exists() {
         return;
     }

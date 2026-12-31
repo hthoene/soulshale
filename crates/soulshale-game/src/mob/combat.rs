@@ -689,12 +689,12 @@ fn apply_hit(
     if took_full {
         let cause_id = source
             .cause
-            .and_then(|c| ents.store.get(c))
-            .map_or(-1, |c| c.network_id().0);
+            .and_then(|c| ents.known_network_id(c))
+            .unwrap_or(-1);
         let direct_id = source
             .direct
-            .and_then(|c| ents.store.get(c))
-            .map_or(-1, |c| c.network_id().0);
+            .and_then(|c| ents.known_network_id(c))
+            .unwrap_or(-1);
         env.out.push(Effect::Damage {
             entity: target,
             with_self: false,

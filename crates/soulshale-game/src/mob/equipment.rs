@@ -452,12 +452,20 @@ pub fn broadcast(t: &mut Tick<'_, '_>) {
 
 /// The `set_equipment` of a mob for the players tracking it.
 pub fn tracking_update(ents: &crate::state::Entities, id: EntityId) -> Option<Effect> {
-    let entity_id = ents.store.get(id)?.network_id().0;
     let m = ents.mob(id)?;
-    let slots: Vec<(u8, ItemStack)> = SLOTS
+    let slots = SLOTS
         .iter()
         .map(|&s| (s.ordinal(), m.equipment.get(s).clone()))
         .collect();
+    equipment_packet(ents, id, slots)
+}
+
+fn equipment_packet(
+    ents: &crate::state::Entities,
+    id: EntityId,
+    slots: Vec<(u8, ItemStack)>,
+) -> Option<Effect> {
+    let entity_id = ents.store.get(id)?.network_id().0;
     Some(Effect::Tracking {
         entity: id,
         with_self: false,
@@ -468,8 +476,22 @@ pub fn tracking_update(ents: &crate::state::Entities, id: EntityId) -> Option<Ef
 }
 
 /// `detectEquipmentUpdates` of a mob: the location-based enchantments' changes, then
-/// Paper's `EntityEquipmentChangedEvent`.
-pub fn detect_updates(t: &mut Tick<'_, '_>) {
+/// Paper's `EntityEquipmentChangedEvent`. In its `first` tick `lastEquipmentItems` is empty, so
+/// what it wears goes to its trackers whether they have it from the pairing or not.
+pub fn detect_updates(t: &mut Tick<'_, '_>, first: bool) {
+    if first {
+        // A change before this (a death in this tick) is in what it wears now.
+        let id = t.id;
+        t.ents.equipment_updates.retain(|&e| e != id);
+        let worn = SLOTS
+            .iter()
+            .map(|&s| (s.ordinal(), t.mob_ref().equipment.get(s).clone()))
+            .filter(|(_, s)| !s.is_empty())
+            .collect::<Vec<_>>();
+        if !worn.is_empty() {
+            t.env.out.extend(equipment_packet(t.ents, id, worn));
+        }
+    }
     Game::mob_equipment_changes(t);
     if t.exists() {
         changed_event(t);
