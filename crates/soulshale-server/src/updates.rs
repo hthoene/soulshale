@@ -259,7 +259,12 @@ struct Busy<'a>(&'a AtomicBool);
 impl<'a> Busy<'a> {
     /// `None` while another download runs.
     fn take(flag: &'a AtomicBool) -> Option<Self> {
-        (!flag.swap(true, Ordering::AcqRel)).then_some(Self(flag))
+        if flag.swap(true, Ordering::AcqRel) {
+            // No value of its own that drops here: that would end the other download's mark.
+            None
+        } else {
+            Some(Self(flag))
+        }
     }
 }
 

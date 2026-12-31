@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Log, spawn};
+use super::{Log, PAUSE, spawn};
+use crate::sync::now;
+use crate::test_clock::Clock;
 use crate::{Refused, Slot, Wait, as_steady, end_leases, owner_wait};
 
 /// Waits as plugin code does (a Java plugin's `awaitTermination`): without serving anything,
@@ -40,6 +42,26 @@ fn a_caller_takes_an_open_world_while_its_holder_blocks_in_plugin_code() {
     assert_eq!(world, ["holder", "caller"]);
 }
 
+/// Plugin code that runs inside other plugin code (a handler that calls a further one) leaves the
+/// world open for the rest of that one.
+#[test]
+fn a_world_stays_open_after_plugin_code_inside_plugin_code() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let done = Arc::new(AtomicBool::new(false));
+    let mut world = Vec::new();
+    let caller = slot.open(&mut world, true, || {
+        crate::away(|| {
+            crate::away(|| ());
+            let caller = note_what_is_lent(&slot, &done);
+            let waited = plugin_wait(&done, std::time::Duration::from_secs(20));
+            assert!(waited, "the caller did not take the open world");
+            caller
+        })
+    });
+    assert!(caller.join().expect("caller").is_ok());
+    assert_eq!(world, ["caller"]);
+}
+
 /// The same for a steady caller, which waits for a lend first: only once for all its calls, as the
 /// plugin code that waits for it goes on only after the last.
 #[test]
@@ -67,36 +89,29 @@ fn a_steady_caller_takes_an_open_world_while_its_holder_waits_for_it() {
     assert!(waited, "the caller did not take the open world");
     let (calls, took) = caller.join().expect("caller");
     assert!(calls && world.len() == 100);
-    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    // One wait of 50 ms for each call would take 10 s.
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }
 
 /// What a steady caller read stays so until it writes, also when the holder runs short plugin code
 /// again and again: a world open for one call would change in between.
 #[test]
-#[cfg_attr(miri, ignore = "depends on times")]
+#[cfg_attr(miri, ignore = "too many looks for the interpreter")]
 fn a_steady_caller_leaves_worlds_open_for_a_moment() {
+    let clock = Clock::stopped();
     let slot = Arc::new(Slot::<Log>::new("a"));
     let caller = {
         let slot = Arc::clone(&slot);
-        spawn(move || {
-            let (mut kept, mut changed) = (0, 0);
-            for _ in 0..200 {
+        spawn(clock.share(move |clock| {
+            let round = |_| {
                 as_steady(|| {
-                    // Before the first call: the times the world stays for may run from its start.
-                    let asked = soulshale_platform::time::now();
                     let read = slot.call(false, |w, _| w.len()).expect("lent");
-                    let start = soulshale_platform::time::now();
-                    while start.elapsed() < std::time::Duration::from_micros(40) {}
-                    let now = slot.call(true, |w, _| w.len()).expect("lent");
-                    // Not when the system put a thread aside meanwhile.
-                    if asked.elapsed() < crate::lend::STEADY_LEASE {
-                        kept += 1;
-                        changed += usize::from(read != now);
-                    }
-                });
-            }
-            (kept, changed)
-        })
+                    clock.pass_seen(PAUSE);
+                    (read, slot.call(true, |w, _| w.len()).expect("lent"))
+                })
+            };
+            (0..100).map(round).find(|(read, now)| read != now)
+        }))
     };
     let mut world = Vec::new();
     while !caller.is_finished() {
@@ -109,12 +124,10 @@ fn a_steady_caller_leaves_worlds_open_for_a_moment() {
         world.push("a step");
         slot.serve(&mut world, true);
         world.push("a step");
+        now();
     }
-    let (kept, changed) = caller.join().expect("caller");
-    assert!(
-        kept > 0 && changed == 0,
-        "{changed} of {kept} changed in between"
-    );
+    let changed = caller.join().expect("caller");
+    assert_eq!(changed, None, "changed in between");
 }
 
 /// A caller that needs all worlds of a holder at once gets them, and the holder's next host call

@@ -68,6 +68,8 @@
 mod bell;
 mod lend;
 mod sync;
+#[cfg(all(test, not(loom)))]
+mod test_clock;
 
 #[cfg(test)]
 #[cfg(not(loom))]

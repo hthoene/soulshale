@@ -4,11 +4,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::sync::{Duration, now};
+use crate::test_clock::{Clock, Passing};
 use crate::{
     Lend, Refused, Slot, Wait, as_generator, as_look, as_part, as_steady, end_leases, owner_wait,
     waker,
 };
-use soulshale_platform::time::{Duration, now};
 
 #[path = "help_tests.rs"]
 mod help_tests;
@@ -21,6 +22,9 @@ struct Log;
 impl Lend for Log {
     type World<'a> = Vec<&'static str>;
 }
+
+/// A pause of a steady caller or a look, not much shorter than its lease lasts.
+const PAUSE: Duration = Duration::from_micros(150);
 
 /// A world borrowed from its owner, as a hook site's view is.
 struct View;
@@ -95,17 +99,19 @@ fn a_view_is_lent_like_an_owned_world() {
 
 #[test]
 fn a_lease_serves_later_calls_without_a_new_request() {
+    // No pause between two calls is long enough to end the lease.
+    let clock = Clock::stopped();
     let slot = Arc::new(Slot::<Log>::new("a"));
     let done = Arc::new(AtomicBool::new(false));
     let caller = {
         let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
-        spawn(move || {
+        spawn(clock.share(move |_| {
             for _ in 0..100 {
                 slot.call(false, |w, _| w.push("call")).expect("lent");
             }
             end_leases();
             done.store(true, Ordering::Release);
-        })
+        }))
     };
     let mut world = Vec::new();
     let mut lends = 0;
@@ -118,14 +124,13 @@ fn a_lease_serves_later_calls_without_a_new_request() {
     }
     caller.join().expect("caller");
     assert_eq!(world.len(), 100);
-    // Idle timeouts may end a lease between two calls; most calls reuse it.
-    assert!(lends < 50, "{lends} lends for 100 calls");
+    assert!(lends <= 1, "{lends} lends for 100 calls");
 }
 
 /// What a steady caller read is still so when it writes: it asks for the whole world at once, and
 /// neither a pause nor a request that waits ends its lease in between.
 #[test]
-#[cfg_attr(miri, ignore = "depends on times")]
+#[cfg_attr(miri, ignore = "too many looks for the interpreter")]
 fn a_steady_caller_keeps_the_world_between_its_calls() {
     keeps_the_world(|slot, look, think| {
         as_steady(|| {
@@ -138,7 +143,7 @@ fn a_steady_caller_keeps_the_world_between_its_calls() {
 
 /// So does a thread that looks at items, also when it has the world for another call already.
 #[test]
-#[cfg_attr(miri, ignore = "depends on times")]
+#[cfg_attr(miri, ignore = "too many looks for the interpreter")]
 fn a_look_keeps_the_world_for_the_write_after_it() {
     keeps_the_world(|slot, look, think| {
         slot.call(false, look).expect("lent");
@@ -153,74 +158,78 @@ fn a_look_keeps_the_world_for_the_write_after_it() {
 /// A caller that reads items and writes them back again and again loses the world at the end of its
 /// turns only before it reads anew, never between two reads and their writes.
 #[test]
-#[cfg_attr(miri, ignore = "depends on times")]
+#[cfg_attr(miri, ignore = "too many looks for the interpreter")]
 fn a_turn_ends_before_items_are_read_not_before_they_are_written() {
-    /// Swaps two items until the world was lent anew often enough; how many swaps found it changed.
-    fn swaps(slot: &Slot<Log>, pause: Duration) -> (usize, usize) {
-        let (mut turns, mut changed, mut last) = (0, 0, 0);
-        while turns < 30 {
-            let asked = now();
+    /// Swaps two items until the world was lent anew often enough; the first swap that found it
+    /// changed.
+    fn swaps(slot: &Slot<Log>, clock: &Passing) -> Option<[usize; 4]> {
+        let (mut turns, mut last) = (0, 0);
+        while turns < 10 {
             let look = || as_look(|| slot.call(false, |w, _| w.len())).expect("lent");
-            let think = || {
-                let start = now();
-                while start.elapsed() < pause {}
-            };
             let first = look();
             turns += usize::from(first != last);
-            think();
+            clock.pass_seen(PAUSE);
             let second = look();
-            think();
+            clock.pass_seen(PAUSE);
             let mut found = [first, second, 0, 0];
             for write in &mut found[2..] {
                 *write = slot.call(true, |w, _| w.len()).expect("lent");
                 crate::wrote();
             }
-            last = found[3];
-            // Not when the system put a thread aside meanwhile.
-            if asked.elapsed() < crate::lend::STEADY_LEASE {
-                changed += usize::from(found != [first; 4]);
+            if found != [first; 4] {
+                return Some(found);
             }
+            last = first;
         }
-        (turns, changed)
+        None
     }
     for steady in [false, true] {
+        let clock = Clock::stopped();
         let slot = Arc::new(Slot::<Log>::new("a"));
         let caller = {
             let slot = Arc::clone(&slot);
-            let pause = Duration::from_micros(30);
-            spawn(move || {
-                if steady {
-                    as_steady(|| swaps(&slot, pause))
+            spawn(clock.share(move |clock| {
+                let changed = if steady {
+                    as_steady(|| swaps(&slot, clock))
                 } else {
-                    swaps(&slot, pause)
-                }
-            })
+                    swaps(&slot, clock)
+                };
+                end_leases();
+                changed
+            }))
         };
         let mut world = Vec::new();
         while !caller.is_finished() {
             slot.serve(&mut world, true);
             world.push("a step");
+            now();
         }
-        let (turns, changed) = caller.join().expect("caller");
-        assert_eq!(changed, 0, "of {turns} turns, steady: {steady}");
+        let changed = caller.join().expect("caller");
+        assert_eq!(changed, None, "steady: {steady}");
     }
 }
 
 /// A caller that read an item and then never comes to a point where its turn can end loses the
 /// world all the same.
 #[test]
-#[cfg_attr(miri, ignore = "depends on times")]
+#[cfg_attr(miri, ignore = "too many looks for the interpreter")]
 fn a_caller_that_never_reads_items_again_gives_the_world_back() {
+    let clock = Clock::stopped();
     let slot = Arc::new(Slot::<Log>::new("a"));
     let stop = Arc::new(AtomicBool::new(false));
     let caller = {
         let (slot, stop) = (Arc::clone(&slot), Arc::clone(&stop));
-        spawn(move || {
+        spawn(clock.share(move |clock| {
             as_look(|| slot.call(false, |_, _| ())).expect("lent");
-            while !stop.load(Ordering::Acquire) {
+            for _ in 0..100 {
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                clock.pass_seen(Duration::from_micros(100));
                 slot.call(false, |_, _| ()).expect("lent");
             }
-        })
+            end_leases();
+        }))
     };
     let mut world = Vec::new();
     while !slot.pending() {
@@ -228,15 +237,16 @@ fn a_caller_that_never_reads_items_again_gives_the_world_back() {
     }
     let start = now();
     slot.serve(&mut world, true);
-    let lent = start.elapsed();
+    let lent = now().duration_since(start);
     stop.store(true, Ordering::Release);
     while !caller.is_finished() {
         slot.serve(&mut world, true);
-        std::thread::yield_now();
+        now();
     }
     caller.join().expect("caller");
-    assert!(lent >= Duration::from_millis(3), "{lent:?}");
-    assert!(lent < Duration::from_secs(1), "{lent:?}");
+    // Its turn and two more, and what passed until the owner looked.
+    let turns = Duration::from_millis(3)..Duration::from_millis(4);
+    assert!(turns.contains(&lent), "{lent:?}");
 }
 
 /// What a call finds: how much was done to the world, and whether it is whole.
@@ -249,38 +259,33 @@ type Calls = fn(&Slot<Log>, Look, &dyn Fn()) -> (Found, Found);
 /// Runs `calls` again and again, while the owner ticks
 /// and another thread calls: nothing comes in between.
 fn keeps_the_world(calls: Calls) {
+    let clock = Clock::stopped();
     let slot = Arc::new(Slot::<Log>::new("a"));
     let done = Arc::new(AtomicBool::new(false));
     let caller = {
         let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
-        spawn(move || {
-            let (mut kept, mut changed) = (0, 0);
-            for _ in 0..200 {
-                // Before the first call: the times the world stays for may run from its start.
-                let asked = soulshale_platform::time::now();
-                let think = || {
-                    let start = soulshale_platform::time::now();
-                    while start.elapsed() < soulshale_platform::time::Duration::from_micros(40) {}
-                };
-                let (read, now) = calls(&slot, |w, whole| (w.len(), whole), &think);
-                // Not when the system put a thread aside meanwhile.
-                if read.1 && asked.elapsed() < crate::lend::STEADY_LEASE {
-                    kept += 1;
-                    changed += usize::from(read != now);
-                }
-            }
+        spawn(clock.share(move |clock| {
+            let think = || clock.pass_seen(PAUSE);
+            let changed = (0..100)
+                .map(|_| calls(&slot, |w, whole| (w.len(), whole), &think))
+                .find(|(read, now)| !read.1 || read != now);
             done.store(true, Ordering::Release);
-            (kept, changed)
-        })
+            changed
+        }))
     };
     let other = {
         let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
-        spawn(move || {
+        spawn(clock.share(move |clock| {
             while !done.load(Ordering::Acquire) {
-                slot.call(false, |w, _| w.push("other")).expect("lent");
+                slot.call(false, |w, _| {
+                    w.push("other");
+                    // The owner's turn ends, so the caller gets the whole world.
+                    clock.pass(Duration::from_micros(50));
+                })
+                .expect("lent");
                 end_leases();
             }
-        })
+        }))
     };
     let mut world = Vec::new();
     while !(caller.is_finished() && other.is_finished()) {
@@ -288,13 +293,11 @@ fn keeps_the_world(calls: Calls) {
         world.push("a step");
         slot.serve(&mut world, true);
         world.push("a step");
+        now();
     }
     other.join().expect("other");
-    let (kept, changed) = caller.join().expect("caller");
-    assert!(
-        kept > 0 && changed == 0,
-        "{changed} of {kept} changed in between"
-    );
+    let changed = caller.join().expect("caller");
+    assert_eq!(changed, None, "changed in between");
 }
 
 /// The one who has the world never has it whole again (it waits for the caller, unseen): the
@@ -440,7 +443,7 @@ fn a_chain_of_three_owners_finishes() {
 /// Owners in a ring, each holding only the view of a step, ask the next one for its view and
 /// then for its whole world, over and over: lends nest in the waits, and a request that closes
 /// a cycle is declined at once, also after a nested lend ended inside the wait. No call waits
-/// for half the time after which the wait is reported ([`crate::REPORT_AFTER`]).
+/// until it looks again by itself ([`crate::REPORT_AFTER`]).
 #[test]
 fn a_ring_of_owners_with_views_of_a_step_never_stalls() {
     const ROUNDS: usize = if cfg!(miri) { 4 } else { 32 };
@@ -448,7 +451,7 @@ fn a_ring_of_owners_with_views_of_a_step_never_stalls() {
     const LONGEST: std::time::Duration = if cfg!(miri) {
         std::time::Duration::from_secs(30)
     } else {
-        std::time::Duration::from_millis(500)
+        crate::REPORT_AFTER
     };
     let slots: Vec<_> = ["a", "b", "c"]
         .into_iter()
@@ -1377,7 +1380,9 @@ fn two_chunk_loads_whose_generators_ask_the_other_world_end() {
         Arc::new(Slot::<Log>::new("a")),
         Arc::new(Slot::<Log>::new("b")),
     ];
+    let ended = Arc::new([const { AtomicBool::new(false) }; 2]);
     let loads = [(0, 1), (1, 2)].map(|(own, jobs)| {
+        let ended = Arc::clone(&ended);
         let (slot, other) = (Arc::clone(&slots[own]), Arc::clone(&slots[1 - own]));
         spawn(move || {
             let _owned = slot.own();
@@ -1390,8 +1395,8 @@ fn two_chunk_loads_whose_generators_ask_the_other_world_end() {
             }
             // Until both loads ended the other one may still wait for this world.
             let answer = job.join().expect("job");
-            let end = soulshale_platform::time::now() + std::time::Duration::from_millis(200);
-            while soulshale_platform::time::now() < end {
+            ended[own].store(true, Ordering::Release);
+            while !ended.iter().all(|e| e.load(Ordering::Acquire)) {
                 slot.serve(&mut world, true);
                 std::thread::yield_now();
             }

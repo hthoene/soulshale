@@ -469,11 +469,16 @@ impl<'a> Next<'a> {
     fn end(self) -> Option<SerialGuard<'a>> {
         let lock = self.0;
         drop(self);
-        // Nobody hands it over any more.
-        (lock.holder.load(Ordering::Acquire) == thread_token()).then_some(SerialGuard {
-            lock,
-            got: Got::Handed,
-        })
+        // Nobody hands it over any more. A guard made without the lock would unlock it for the
+        // thread that has it.
+        if lock.held_here() {
+            Some(SerialGuard {
+                lock,
+                got: Got::Handed,
+            })
+        } else {
+            None
+        }
     }
 }
 

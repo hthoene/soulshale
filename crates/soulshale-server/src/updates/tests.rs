@@ -21,7 +21,7 @@ use soulshale_config::UpdateChannel;
 use soulshale_release::test_support::Signer;
 use soulshale_server_state::host::Build;
 
-use super::{Manual, Outcome, Source, update_now};
+use super::{Busy, Manual, Outcome, Source, update_now};
 
 /// A version newer than every real one.
 const NEWER: &str = "99.0.0";
@@ -383,4 +383,16 @@ fn development_builds_only_on_the_dev_channel() {
     assert_eq!(found.name, format!("development build {tag} ({NEWER})"));
     assert!(checked.version.contains(tag), "{}", checked.version);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_refused_download_leaves_the_running_one_marked() {
+    let flag = std::sync::atomic::AtomicBool::new(false);
+    let running = Busy::take(&flag);
+    assert!(running.is_some());
+    for _ in 0..2 {
+        assert!(Busy::take(&flag).is_none());
+    }
+    drop(running);
+    assert!(Busy::take(&flag).is_some());
 }

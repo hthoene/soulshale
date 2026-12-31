@@ -137,6 +137,7 @@ fn the_serial_lock_is_given_up_while_the_server_stops() {
     });
     let other = thread.join().expect("the wait ended");
     assert!(other.given_up());
+    assert!(lock.held_here(), "a call that gave up unlocked it");
     drop(outer);
     assert!(other.lock(&mut ()).is_some());
 }
