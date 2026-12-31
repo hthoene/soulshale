@@ -4,7 +4,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{HelpLock, Log, spawn};
+use super::{HelpLock, Log, PAUSE, spawn};
+use crate::test_clock::Clock;
 use crate::{
     Refused, Slot, Wait, as_steady, end_leases, offer_help, owner_wait, owner_wait_or_refuse,
     thread_token, waker,
@@ -280,40 +281,37 @@ fn a_call_handed_to_a_lender_uses_the_idle_lent_world() {
 /// As above, but the lent world is a steady caller's and another thread hands over the call: it
 /// changes nothing between what the caller read and its write.
 #[test]
-#[cfg_attr(miri, ignore = "depends on times")]
+#[cfg_attr(miri, ignore = "too many looks for the interpreter")]
 fn a_call_handed_to_a_lender_leaves_a_steady_caller_its_world() {
+    let clock = Clock::stopped();
     let slot = Arc::new(Slot::<Log>::new("a"));
-    let round = Arc::new(AtomicUsize::new(0));
+    // The caller's rounds, and those whose call was handed over.
+    let rounds = Arc::new([const { AtomicUsize::new(0) }; 2]);
     let done = Arc::new(AtomicBool::new(false));
     let holder = waker();
     let caller = {
-        let (slot, round) = (Arc::clone(&slot), Arc::clone(&round));
-        spawn(move || {
-            let (mut kept, mut changed) = (0, 0);
-            for _ in 0..300 {
+        let (slot, rounds) = (Arc::clone(&slot), Arc::clone(&rounds));
+        spawn(clock.share(move |clock| {
+            let round = |round| {
                 as_steady(|| {
-                    let asked = soulshale_platform::time::now();
                     let read = slot.call(false, |w, _| w.len()).expect("lent");
-                    round.fetch_add(1, Ordering::Release);
-                    let start = soulshale_platform::time::now();
-                    while start.elapsed() < std::time::Duration::from_micros(80) {}
-                    let now = slot.call(true, |w, _| w.len()).expect("lent");
-                    // Not when the system put a thread aside meanwhile.
-                    if asked.elapsed() < crate::lend::STEADY_LEASE {
-                        kept += 1;
-                        changed += usize::from(read != now);
+                    rounds[0].store(round, Ordering::Release);
+                    while rounds[1].load(Ordering::Acquire) < round {
+                        std::thread::yield_now();
                     }
-                });
-            }
-            (kept, changed)
-        })
+                    clock.pass_seen(PAUSE);
+                    (read, slot.call(true, |w, _| w.len()).expect("lent"))
+                })
+            };
+            (1..=100).map(round).find(|(read, now)| read != now)
+        }))
     };
     let other = {
         let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
-        spawn(move || {
+        spawn(clock.share(move |_| {
             let mut seen = 0;
             while !caller.is_finished() {
-                let now = round.load(Ordering::Acquire);
+                let now = rounds[0].load(Ordering::Acquire);
                 if now == seen {
                     std::thread::yield_now();
                     continue;
@@ -321,15 +319,17 @@ fn a_call_handed_to_a_lender_leaves_a_steady_caller_its_world() {
                 seen = now;
                 let mut handed = None;
                 offer_help(&holder, || None::<()>, &mut || {
+                    rounds[1].store(now, Ordering::Release);
                     handed = Some(slot.call(false, |w, _| w.push("handed call")));
                     true
                 });
+                end_leases();
                 assert_eq!(handed, Some(Ok(())));
             }
             done.store(true, Ordering::Release);
             holder.wake();
             caller.join().expect("caller")
-        })
+        }))
     };
     let mut world = Vec::new();
     slot.hold(&mut world, true, || {
@@ -337,11 +337,8 @@ fn a_call_handed_to_a_lender_leaves_a_steady_caller_its_world() {
             (done.load(Ordering::Acquire) || other.is_finished()).then_some(())
         });
     });
-    let (kept, changed) = other.join().expect("the other thread");
-    assert!(
-        kept > 0 && changed == 0,
-        "{changed} of {kept} changed in between"
-    );
+    let changed = other.join().expect("the other thread");
+    assert_eq!(changed, None, "changed in between");
 }
 
 /// A plugin's command holds the plugin's lock and has its world open; a thread that took the

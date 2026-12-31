@@ -80,6 +80,10 @@ impl<T: Clone> Once<T> {
 /// Now on the monotonic clock.
 #[cfg(not(loom))]
 pub(crate) fn now() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = crate::test_clock::now() {
+        return now;
+    }
     soulshale_platform::time::now()
 }
 

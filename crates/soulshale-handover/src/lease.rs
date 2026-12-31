@@ -32,7 +32,7 @@ use crate::{IDLE_LEASE, Wait};
 
 /// How long the world of a steady caller may sit idle: longer than a plugin takes to look at a
 /// stack it read, also in code that runs for the first time.
-pub(crate) const STEADY_LEASE: Duration = Duration::from_micros(200);
+const STEADY_LEASE: Duration = Duration::from_micros(200);
 
 /// The turn of a steady caller: longer than a search through a whole inventory slot by slot takes.
 const STEADY_TURN: Duration = Duration::from_millis(10);
@@ -171,7 +171,12 @@ pub fn as_look<R>(f: impl FnOnce() -> R) -> R {
         }
         looks
     });
-    let _restore = (looks == Some(true)).then_some(Restore);
+    // Made only then: dropped at once, it would end the steadiness of a handler that looks.
+    let _restore = if looks == Some(true) {
+        Some(Restore)
+    } else {
+        None
+    };
     with_flag(|l| &l.reads_items, f)
 }
 

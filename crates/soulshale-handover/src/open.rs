@@ -694,7 +694,12 @@ pub fn away<R>(f: impl FnOnce() -> R) -> R {
         reopen(gate, l);
         true
     });
-    let _away = (opens == Some(true)).then_some(Away);
+    // Made only then: dropped at once, it would shut the worlds of the `away` around this one.
+    let _away = if opens == Some(true) {
+        Some(Away)
+    } else {
+        None
+    };
     f()
 }
 

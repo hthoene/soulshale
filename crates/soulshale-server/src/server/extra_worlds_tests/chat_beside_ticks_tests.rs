@@ -56,7 +56,11 @@ fn chat(ctx: &Ctx<'_>, e: &event::PlayerTextEvent<'_>) -> soulshale_plugin::Resu
         }
     }
     if text.starts_with("look") {
-        for _ in 0..100 {
+        // More often when a busy machine put the thread aside each time.
+        let until = Instant::now() + LIMIT / 4;
+        let mut looks = 0;
+        while looks < 100 || LOOKS[0].load(Ordering::SeqCst) == 0 && Instant::now() < until {
+            looks += 1;
             // Before the first call: the time the world stays for may run from its end.
             let asked = Instant::now();
             let stack = player.slot("weapon.mainhand")?;
