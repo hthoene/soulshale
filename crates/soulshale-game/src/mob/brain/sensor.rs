@@ -6,7 +6,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use soulshale_base::Aabb;
+use soulshale_base::{Aabb, jcast};
 use soulshale_data::entity::ids::PLAYER;
 use soulshale_world::entity::EntityId;
 
@@ -120,6 +120,44 @@ pub fn tick(t: &mut Tick<'_, '_>, kind: SensorKind) {
     }
 }
 
+/// Sorts entities by the bits of their squared distance, those equally far away in the order they
+/// come (`List.sort`). A long list is first dealt out to as many buckets of equal width as it
+/// has entries, which leaves little to sort in each.
+fn sort_near_first(list: &mut Vec<(u64, EntityId)>) {
+    /// Up to here sorting is as fast without buckets.
+    const FEW: usize = 48;
+    let n = list.len();
+    if n <= FEW {
+        list.sort_by_key(|e| e.0);
+        return;
+    }
+    let far = f64::from_bits(list.iter().map(|e| e.0).max().unwrap_or(0));
+    // A longer distance never gets an earlier bucket, however it is rounded. Where the division
+    // makes no sense (all in one place) everything lands in one bucket.
+    let per_distance = f64::from(jcast::len(n)) / far;
+    let bucket = |d: u64| jcast::index(jcast::d2i(f64::from_bits(d) * per_distance)).min(n - 1);
+    let mut starts = vec![0usize; n + 1];
+    for e in list.iter() {
+        starts[bucket(e.0) + 1] += 1;
+    }
+    for i in 0..n {
+        starts[i + 1] += starts[i];
+    }
+    let mut dealt = list.clone();
+    let mut next = starts.clone();
+    for &e in list.iter() {
+        let at = &mut next[bucket(e.0)];
+        dealt[*at] = e;
+        *at += 1;
+    }
+    for w in starts.windows(2) {
+        if w[1] - w[0] > 1 {
+            dealt[w[0]..w[1]].sort_by_key(|e| e.0);
+        }
+    }
+    *list = dealt;
+}
+
 /// The living entities (players and mobs) in a box around the mob, sorted by distance, into
 /// `out`, and the indices of the players among them into `players`.
 pub fn living_in(
@@ -154,7 +192,7 @@ pub fn living_in(
             with_dist.push((e.pos().distance_to_sqr(p).to_bits(), id));
         }
     }
-    with_dist.sort_by_key(|e| e.0);
+    sort_near_first(&mut with_dist);
     out.extend(with_dist.into_iter().map(|(_, id)| id));
     players.clear();
     if any_player {
@@ -420,5 +458,44 @@ fn tempting(t: &mut Tick<'_, '_>, tag: Option<soulshale_data::tags::ItemTag>) {
     // As in Paper a cancelled event leaves the memory as it is.
     if allowed == found {
         brain(t).set_opt(MemoryType::TemptingPlayer, found.map(MemValue::Entity));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soulshale_base::random::{LegacyRandom, RandomSource};
+    use soulshale_base::slot_map::{RawKey, SlotKey};
+
+    /// The order is that of a stable sort by the distance, for crowds of every shape.
+    #[test]
+    fn sorts_like_a_stable_sort() {
+        let mut r = LegacyRandom::new(3001);
+        for round in 0..3000 {
+            let n = r.next_int_bounded(400);
+            let mut list: Vec<(u64, EntityId)> = (0..n)
+                .map(|_| {
+                    let d = r.next_double();
+                    let d = match round % 6 {
+                        0 => d * 1024.0,
+                        1 => 0.0,
+                        // Many equally far away.
+                        2 => f64::from(r.next_int_bounded(9)) / 16.0,
+                        // Nearly all in one place and a few far off.
+                        3 => d.powi(40) * 1.0e6,
+                        4 => d * f64::MIN_POSITIVE,
+                        _ => 1.0e300 * d,
+                    };
+                    d.to_bits()
+                })
+                .zip(1u64 << 32..)
+                // Every entry has its own id, so that ties show.
+                .map(|(d, id)| (d, EntityId::from_raw(RawKey::from_bits(id).unwrap())))
+                .collect();
+            let mut stable = list.clone();
+            stable.sort_by_key(|e| e.0);
+            sort_near_first(&mut list);
+            assert_eq!(list, stable, "round {round}");
+        }
     }
 }
