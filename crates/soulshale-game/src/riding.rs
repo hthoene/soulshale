@@ -21,6 +21,7 @@ use crate::output::Effect;
 use crate::state::Entities;
 use crate::state::context::Env;
 
+mod boat;
 mod dismount;
 mod steer;
 mod teleport;
@@ -1020,7 +1021,7 @@ fn position_riders(
             e.set_pos(target);
         }
         if let Some((delta, max)) = boat {
-            boat_turn_mob(data, ents, p, y_rot, delta, count == max);
+            boat::turn_rider(data, ents, p, y_rot, delta, count == max);
         }
         if let Some(rot) = vehicle_body_rot {
             if let Some(m) = ents.mob_mut(p) {
@@ -1029,57 +1030,6 @@ fn position_riders(
                 pl.survival.y_body_rot = rot;
             }
         }
-    }
-}
-
-/// `AbstractBoat.positionRider` for a mob passenger (players turn on their client): unless it
-/// is in `#can_turn_in_boats` it turns with the boat (`deltaRotation`), then `clampRotation`
-/// faces its body and yaw where the boat looks (an animal in a full boat sideways, by the
-/// parity of its id) and `clampHeadRotationToBody`.
-fn boat_turn_mob(
-    data: Option<&soulshale_gamedata::GameData>,
-    ents: &mut Entities,
-    p: EntityId,
-    boat_y_rot: f32,
-    delta: f32,
-    full: bool,
-) {
-    let Some(e) = ents.store.get(p) else {
-        return;
-    };
-    let kind = e.kind();
-    if ents.mob(p).is_none()
-        || crate::status::entity_in_tag(
-            data,
-            kind,
-            soulshale_data::tags::entity_type::CAN_TURN_IN_BOATS,
-        )
-    {
-        return;
-    }
-    let body = if full && is_animal(kind) {
-        boat_y_rot
-            + if e.network_id().0 % 2 == 0 {
-                90.0
-            } else {
-                270.0
-            }
-    } else {
-        boat_y_rot
-    };
-    let mut rot = e.rot();
-    let Some(m) = ents.mob_mut(p) else {
-        return;
-    };
-    // `setYRot(yRot + deltaRotation)`, `setYHeadRot(yHeadRot + deltaRotation)`.
-    rot.y_head_rot += delta;
-    m.y_body_rot = body;
-    rot.y_rot = body;
-    let limit = crate::mob::kinds::max_head_y_rot(m);
-    let d = soulshale_base::math::wrap_degrees_f(body - rot.y_head_rot);
-    rot.y_head_rot = rot.y_head_rot + d - d.clamp(-limit, limit);
-    if let Some(mut e) = ents.store.get_mut(p) {
-        e.set_rot(rot);
     }
 }
 

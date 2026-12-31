@@ -246,6 +246,44 @@ fn swimming_up_lifts_the_player_off_the_bottom_before_the_next_dig_tick() {
     assert_eq!(velocity, Some(0.006_514_253_227_029_041));
 }
 
+/// `BubbleColumnBlock.entityInside` pulls the motion the server's own step starts from, also
+/// for a player its client moves: near the floor that step lands it on the magma.
+#[test]
+fn a_bubble_column_drags_a_client_moved_player_on_the_server() {
+    use soulshale_data::block::ids;
+    use soulshale_data::block::property::DRAG;
+    let speed = |drag_down: bool, flying: bool| {
+        let mut level = crate::level::tests::flat_level();
+        let at = Vec3::new(0.5, -58.0, 0.5);
+        let id = crate::block::spawner_tests::add_player(&mut level, at, GameMode::Survival);
+        let column = ids::BUBBLE_COLUMN.default_state().set(DRAG, drag_down);
+        for y in -60..=-54 {
+            let pos = soulshale_base::BlockPos::new(0, y, 0);
+            assert!(level.set_block(pos, column, crate::level::update::KNOWN_SHAPE));
+        }
+        crate::level::mob_env::with_mob_env(&mut level, |level, ents, env, _| {
+            lend::lend_player(
+                Some(level),
+                ents,
+                env,
+                &mut None,
+                id,
+                |entity, data, env| {
+                    data.survival.flying = flying;
+                    entity.set_velocity(Vec3::ZERO);
+                    surroundings::apply_block_effects(entity, data, env);
+                    entity.as_ref().velocity().y
+                },
+            )
+        })
+        .unwrap()
+    };
+    // The box touches two blocks of the column.
+    assert_eq!(speed(true, false), -0.03 - 0.03);
+    assert_eq!(speed(false, false), 0.06 + 0.06);
+    assert_eq!(speed(true, true), 0.0);
+}
+
 /// `travelFallFlying` runs on the server for a player its client moves too: a glide into a
 /// wall at 1.5 blocks per tick stops it and hurts by `10 * lost - 3` (`fly_into_wall`).
 #[test]
