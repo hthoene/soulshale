@@ -299,13 +299,12 @@ impl<S: Strategy> PalettedContainer<S> {
                     check_value(value)?;
                 }
                 let mut own = [0; 256];
-                let count = match counts {
-                    Some(counts) => Some(counts),
-                    None => {
-                        let bad = bits::AtLeast::new(bits);
-                        let bad = data.iter().any(|word| bad.any(*word, palette.len()));
-                        bad.then_some(&mut own)
-                    }
+                let count = if let Some(counts) = counts {
+                    Some(counts)
+                } else {
+                    let bad = bits::AtLeast::new(bits);
+                    let bad = data.iter().any(|word| bad.any(*word, palette.len()));
+                    bad.then_some(&mut own)
                 };
                 if let Some(counts) = count {
                     // Indirect data has at most 8 bits: every index has a counter.
