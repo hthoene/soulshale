@@ -209,7 +209,6 @@ version shows its section.
   one,** as on Paper.
 - **Values that a plugin removes from an offline player stay removed,** such as the respawn point or a custom
   name. OpenInv can also open players whose world no longer exists.
-- **TAB keeps its order for the first players on an empty server.** In rare cases other teams replaced it.
 
 ### WebAssembly plugins
 
