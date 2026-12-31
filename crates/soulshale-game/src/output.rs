@@ -165,6 +165,10 @@ pub enum Effect {
         pos: Vec3,
         owner: u128,
     },
+    /// The entity an effect before this one added to the world: its spawn goes to its viewers here
+    /// (`ChunkMap.addEntity` in `addFreshEntity`), before what follows (a death's event after the
+    /// drops).
+    Entered(EntityId),
     /// The plugins' pose change of a mob that died (`setPose(DYING)` at the end of `die`),
     /// told after its drops entered the world as on Paper.
     DyingPose(EntityId),

@@ -124,6 +124,8 @@ pub struct Modifiers {
     bases: Option<Box<[(Attribute, f64)]>>,
     /// Attributes whose value may have changed since the last [`Self::take_dirty`].
     dirty: u64,
+    /// Those of `dirty` the trackers were already told of ([`Self::take_unsynced`]).
+    synced: u64,
     /// Attributes with at least one modifier in `list`: a query of any other attribute does
     /// not read the list (#592).
     present: u64,
@@ -263,7 +265,9 @@ impl Modifiers {
     }
 
     fn mark(&mut self, attribute: Attribute) {
-        self.dirty |= 1u64.checked_shl(u32::from(attribute.0)).unwrap_or(0);
+        let bit = 1u64.checked_shl(u32::from(attribute.0)).unwrap_or(0);
+        self.dirty |= bit;
+        self.synced &= !bit;
     }
 
     /// Marks an attribute whose base value changed for `onAttributeUpdated` and the sync.
@@ -376,16 +380,16 @@ impl Modifiers {
 
     /// The attributes changed since the last call, cleared.
     pub fn take_dirty(&mut self) -> Vec<Attribute> {
-        let mut out = Vec::new();
-        let mut bits = std::mem::take(&mut self.dirty);
-        while bits != 0 {
-            let i = bits.trailing_zeros();
-            bits &= bits.wrapping_sub(1);
-            if let Ok(i) = u8::try_from(i) {
-                out.push(Attribute(i));
-            }
-        }
-        out
+        self.synced = 0;
+        listed(std::mem::take(&mut self.dirty))
+    }
+
+    /// The attributes changed since the last call for the trackers (`getAttributesToSync`); they
+    /// stay in [`Self::take_dirty`], which `onAttributeUpdated` follows in the entity's tick.
+    pub fn take_unsynced(&mut self) -> Vec<Attribute> {
+        let changed = self.dirty & !self.synced;
+        self.synced = self.dirty;
+        listed(changed)
     }
 
     /// Whether any attribute changed since the last [`Self::take_dirty`].
@@ -393,6 +397,19 @@ impl Modifiers {
     pub fn is_dirty(&self) -> bool {
         self.dirty != 0
     }
+}
+
+/// The attributes of a mask, in id order.
+fn listed(mut bits: u64) -> Vec<Attribute> {
+    let mut out = Vec::new();
+    while bits != 0 {
+        let i = bits.trailing_zeros();
+        bits &= bits.wrapping_sub(1);
+        if let Ok(i) = u8::try_from(i) {
+            out.push(Attribute(i));
+        }
+    }
+    out
 }
 
 /// Encodes the `update_attributes` body for `attributes` of the entity `network_id`, in id

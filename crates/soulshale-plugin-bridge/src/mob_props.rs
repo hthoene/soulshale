@@ -72,6 +72,7 @@ fn set_mob(entities: &mut Entities, id: EntityId, p: u32, value: f64) -> Result<
     if !done {
         return Err(status::INVALID_ARGUMENT);
     }
+    soulshale_game::effect::note_changed_attributes(entities, id);
     if let Some(mut e) = entities.store.get_mut(id) {
         e.mark_data_dirty();
     }

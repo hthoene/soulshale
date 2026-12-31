@@ -1,0 +1,110 @@
+{
+  "description": "A dying mob's drops and experience orbs reach the client before its death event (LivingEntity.die): in the void, by a fall, fire, /damage, /kill and a player's attack.",
+  "tier": "fast",
+  "dimensions": true,
+  "client_view": true,
+  "time": 18000,
+  "rules": {
+    "spawn_monsters": "false",
+    "mob_griefing": "false",
+    "natural_health_regeneration": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -50,
+      15
+    ]
+  ],
+  "ticks": 40,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        0
+      ],
+      "to": [
+        15,
+        -61,
+        15
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "entities": [
+    {
+      "name": "alex",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        8.5,
+        -60.0,
+        2.5
+      ],
+      "rot": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 3.5 -200 9.5 {NoAI:1b,Health:0.5f,equipment:{mainhand:{id:\"minecraft:stick\",count:1}},drop_chances:{mainhand:2.0f}}"
+    },
+    {
+      "tick": 8,
+      "op": "command",
+      "command": "summon minecraft:pig 5.5 -53 9.5 {Health:0.5f}"
+    },
+    {
+      "tick": 16,
+      "op": "command",
+      "command": "summon minecraft:cow 7.5 -60 9.5 {Fire:100s,NoAI:1b,Health:0.5f,equipment:{mainhand:{id:\"minecraft:stick\",count:1}},drop_chances:{mainhand:2.0f}}"
+    },
+    {
+      "tick": 24,
+      "op": "command",
+      "command": "summon minecraft:cow 9.5 -60 9.5 {NoAI:1b,Health:0.5f,Tags:[\"d\"]}"
+    },
+    {
+      "tick": 26,
+      "op": "command",
+      "command": "damage @e[tag=d,limit=1] 10 minecraft:player_attack by @p"
+    },
+    {
+      "tick": 28,
+      "op": "command",
+      "command": "summon minecraft:cow 11.5 -60 9.5 {NoAI:1b,Health:0.5f,Tags:[\"k\"]}"
+    },
+    {
+      "tick": 30,
+      "op": "command",
+      "command": "kill @e[tag=k]"
+    },
+    {
+      "tick": 33,
+      "op": "command",
+      "command": "summon minecraft:cow 8.5 -60 4.5 {NoAI:1b,Health:0.5f,UUID:[I;1,2,3,4]}"
+    },
+    {
+      "tick": 36,
+      "op": "packet",
+      "entity": "alex",
+      "packet": "attack",
+      "data": "00",
+      "target": "uuid:00000001000000020000000300000004",
+      "what": "Attack cow"
+    }
+  ],
+  "client_packets": true,
+  "client_effects": true
+}

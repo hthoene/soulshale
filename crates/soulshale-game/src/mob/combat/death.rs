@@ -214,12 +214,6 @@ pub(super) fn die(
     if ents.mob(target).is_none() {
         return;
     }
-    if let Some(cause) = source.cause
-        && let Some(p) = ents.player_mut(cause)
-    {
-        // `awardKillScore`.
-        p.survival.score = p.survival.score.saturating_add(1);
-    }
     let Some(e) = ents.store.get(target) else {
         return;
     };
@@ -553,6 +547,8 @@ fn unequipped(
         }
     }
     super::super::fam::undead::skeletons::reassess_due_now(m, env.difficulty);
+    // `detectEquipmentUpdates` of the dying mob's next tick: nobody sees what it dropped on it.
+    ents.equipment_updates.push(target);
 }
 
 /// What a dying fox holds in its mouth (`Fox.dropAllDeathLoot`), nothing for other mobs.

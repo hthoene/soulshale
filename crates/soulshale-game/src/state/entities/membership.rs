@@ -50,6 +50,8 @@ pub(crate) struct Membership {
     pub(crate) ghosts: Vec<(EntityId, Pending)>,
     /// While the entity phase walks ([`Entities::pause_pairing`]): nothing pairs at entry.
     pub(crate) paused: bool,
+    /// The entities that entered since [`Entities::note_entered`] began, `None` outside of it.
+    pub(crate) noted: Option<Vec<EntityId>>,
     /// Game event listener registrations of entered entities: (registration to drop, one
     /// to add).
     pub(crate) listeners: Vec<(Option<Listener>, Listener)>,
@@ -62,6 +64,7 @@ impl std::fmt::Debug for Membership {
             .field("pending", &self.pending.len())
             .field("ghosts", &self.ghosts.len())
             .field("paused", &self.paused)
+            .field("noted", &self.noted)
             .field("listeners", &self.listeners.len())
             .finish()
     }
@@ -78,9 +81,10 @@ impl Entities {
     }
 
     /// Pauses the pairing at entry (`true`) while the entity phase walks: the effects a unit
-    /// of the walk queues (sounds, particles) reach the players at the unit's end, and a spawn
-    /// sent at entry would overtake them, so what the walk adds pairs at the tracker's next
-    /// pairing. Listeners still register at entry. Whether it was paused before.
+    /// of the walk queues (sounds, particles) reach the players after the walk, and a spawn
+    /// sent at entry would overtake them. What such an effect adds pairs at its place among them
+    /// ([`crate::output::Effect::Entered`]), the rest at the tracker's next pairing. Listeners
+    /// still register at entry. Whether it was paused before.
     pub fn pause_pairing(&mut self, paused: bool) -> bool {
         std::mem::replace(&mut self.membership.paused, paused)
     }

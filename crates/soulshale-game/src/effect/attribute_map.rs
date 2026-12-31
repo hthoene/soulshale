@@ -312,6 +312,7 @@ fn store_base(
         if !super::living::set_mob_attribute_base(m, attribute, value) {
             set_own_base(&mut m.effects.modifiers, kind, attribute, value);
         }
+        super::living::note_changed_attributes(ents, id);
     } else if let Some(p) = ents.player_mut(id) {
         set_own_base(&mut p.survival.effects.modifiers, kind, attribute, value);
     }
@@ -418,12 +419,14 @@ pub fn reset_base(
     Ok(base_of(ents, id, kind, attribute))
 }
 
-fn modifiers_mut(ents: &mut Entities, id: EntityId) -> Option<&mut Modifiers> {
-    if ents.mob(id).is_some() {
-        return ents.mob_mut(id).map(|m| &mut m.effects.modifiers);
+/// Changes the entity's own modifiers; a mob's trackers hear of it ([`super::living`]).
+fn change_modifiers(ents: &mut Entities, id: EntityId, change: impl FnOnce(&mut Modifiers)) {
+    if let Some(m) = ents.mob_mut(id) {
+        change(&mut m.effects.modifiers);
+        super::living::note_changed_attributes(ents, id);
+    } else if let Some(p) = ents.player_mut(id) {
+        change(&mut p.survival.effects.modifiers);
     }
-    ents.player_mut(id)
-        .map(|p| &mut p.survival.effects.modifiers)
 }
 
 /// Whether the player's state gives `attribute` the modifier `modifier` now.
@@ -539,9 +542,9 @@ pub fn add_transient_modifier(
     operation: Operation,
 ) -> Result<()> {
     prepare_add(ents, id, attribute, modifier)?;
-    if let Some(list) = modifiers_mut(ents, id) {
+    change_modifiers(ents, id, |list| {
         list.set(attribute, modifier, amount, operation);
-    }
+    });
     Ok(())
 }
 
@@ -571,9 +574,9 @@ pub fn add_modifier(
     {
         return Err(AttributeError::Refused);
     }
-    if let Some(list) = modifiers_mut(ents, id) {
+    change_modifiers(ents, id, |list| {
         list.set(attribute, modifier, amount, operation);
-    }
+    });
     with_instances(ents, id, attribute, base, |s| {
         save_modifier(s, attribute, base, modifier, Some((amount, operation)));
     });
@@ -613,9 +616,9 @@ pub fn remove_modifier(
     {
         return Err(AttributeError::Refused);
     }
-    if let Some(list) = modifiers_mut(ents, id) {
+    change_modifiers(ents, id, |list| {
         list.remove(attribute, modifier);
-    }
+    });
     with_instances(ents, id, attribute, base, |s| {
         save_modifier(s, attribute, base, modifier, None);
     });

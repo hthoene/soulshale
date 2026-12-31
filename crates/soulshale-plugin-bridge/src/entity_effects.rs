@@ -122,3 +122,15 @@ pub(super) fn remove_effect(
     };
     Ok(())
 }
+
+/// [`remove_effect`] of an entity in a world: a mob's trackers hear of the attributes.
+pub(super) fn remove_from(
+    entities: &mut Entities,
+    id: soulshale_world::entity::EntityId,
+    effect: Option<&str>,
+) -> Result<()> {
+    let effects = entities.effects_mut(id).ok_or(status::INVALID_ARGUMENT)?;
+    remove_effect(effects, effect)?;
+    soulshale_game::effect::note_changed_attributes(entities, id);
+    Ok(())
+}

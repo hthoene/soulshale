@@ -415,6 +415,7 @@ pub fn apply_entity_nbt(
         {
             e.set_dims(after);
         }
+        soulshale_game::effect::note_changed_attributes(entities, id);
     } else if let Some(m) = entities.minecart_mut(id) {
         soulshale_game::mob::apply_minecart(m, data);
     } else if let Some(b) = entities.boat_mut(id) {

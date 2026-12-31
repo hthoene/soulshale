@@ -80,6 +80,9 @@ impl Entities {
         let Some(pos) = self.store.get(id).map(|e| e.pos()) else {
             return;
         };
+        if let Some(noted) = &mut self.membership.noted {
+            noted.push(id);
+        }
         if let Some(m) = self.mob_mut(id) {
             match m.kind {
                 Kind::Warden => {
@@ -115,11 +118,11 @@ impl Entities {
     /// `addFreshEntity` of `id`, built and kept by the spawn event with `reason`: Paper's
     /// spawn record, and the pairing at once (`ChunkMap.addEntity`) with its state now. Whether it
     /// paired: [`Self::pair_now`] then sends it, unless a player it pairs with is out of reach (in
-    /// its own tick).
+    /// its own tick) or an effect adds it ([`Self::note_entered`]: it goes out at its place).
     #[must_use]
     pub(crate) fn added_fresh(&mut self, id: EntityId, reason: u32) -> bool {
         self.record_spawn(id, reason);
-        self.pair_added(id)
+        self.pair_added(id) && self.membership.noted.is_none()
     }
 
     /// The pairing at once of `id`, just added ([`Self::added_fresh`]).
@@ -152,6 +155,42 @@ impl Entities {
             self.membership.pending.remove(&id);
             false
         }
+    }
+
+    /// Runs `f` and returns the entities that entered in it, without those of a call inside it.
+    /// The caller sends their spawns at their place ([`Self::pair_in_place`]).
+    pub fn note_entered(&mut self, f: impl FnOnce(&mut Self)) -> Vec<EntityId> {
+        let outer = self.membership.noted.replace(Vec::new());
+        f(self);
+        std::mem::replace(&mut self.membership.noted, outer).unwrap_or_default()
+    }
+
+    /// Pairs `id`, which an effect added, for its place among the effects
+    /// ([`crate::output::Effect::Entered`]), also while the entity phase walks.
+    pub fn pair_in_place(&mut self, id: EntityId) {
+        if self.seen_by.tracks(id)
+            || self.membership.pending.contains_key(&id)
+            || !self.store.contains(id)
+        {
+            return;
+        }
+        let paused = self.pause_pairing(false);
+        // Whether anybody sees it does not matter here.
+        let _ = self.pair_added(id);
+        self.pause_pairing(paused);
+    }
+
+    /// The pairing of `id` whose spawn goes out now, `None` when nobody gets it or its viewers
+    /// have it. The caller sends the packets to the viewers.
+    pub fn take_spawn(&self, id: EntityId) -> Option<&Pairing> {
+        let pending = self.membership.pending.get(&id)?;
+        let viewers = &pending.pairing.viewers;
+        if viewers.iter().any(|&v| self.player(v).is_none())
+            || pending.sent.swap(true, Ordering::Relaxed)
+        {
+            return None;
+        }
+        Some(&pending.pairing)
     }
 
     /// `onTrackingEnd` of the entity `id` about to leave: paired at entry but not taken over
