@@ -726,19 +726,24 @@ impl Inner {
             .cloned()
     }
 
-    /// Runs `f` with a plugin, `None` for an unknown one. For calls as frequent as events: a
+    /// Runs `f` with a plugin, `None` for an unknown one ([`Self::called_plugin`]).
+    pub(crate) fn with_plugin<R>(&self, local: u32, f: impl FnOnce(&Plugin) -> R) -> Option<R> {
+        self.called_plugin(local).map(|plugin| f(&plugin))
+    }
+
+    /// A plugin to call, `None` for an unknown one. For calls as frequent as events and packets: a
     /// plugin keeps its local index for good, so the first [`CALLED`] are found without the lock
     /// and without counting a reference. Not where [`PluginHost::reload`] may put a new build in
     /// a plugin's place.
-    pub(crate) fn with_plugin<R>(&self, local: u32, f: impl FnOnce(&Plugin) -> R) -> Option<R> {
+    pub(crate) fn called_plugin(&self, local: u32) -> Option<Called<'_>> {
         let slot = self.called.get(usize::try_from(local).ok()?);
         let Some(slot) = slot.filter(|_| !self.settings.development) else {
-            return self.plugin(local).map(|p| f(&p));
+            return self.plugin(local).map(Called::Counted);
         };
         if slot.get().is_none() {
             let _ = slot.set(self.plugin(local)?);
         }
-        slot.get().map(|p| f(p))
+        slot.get().map(Called::Kept)
     }
 
     /// Whether `plugin` may register now: during `load`, or its own development reload.
@@ -776,6 +781,23 @@ impl Inner {
 
     pub(crate) fn server(&self) -> Option<&Arc<dyn ServerHost>> {
         self.server.get()
+    }
+}
+
+/// A plugin about to be called ([`Inner::called_plugin`]).
+pub(crate) enum Called<'a> {
+    Kept(&'a Arc<Plugin>),
+    Counted(Arc<Plugin>),
+}
+
+impl std::ops::Deref for Called<'_> {
+    type Target = Arc<Plugin>;
+
+    fn deref(&self) -> &Arc<Plugin> {
+        match self {
+            Called::Kept(plugin) => plugin,
+            Called::Counted(plugin) => plugin,
+        }
     }
 }
 

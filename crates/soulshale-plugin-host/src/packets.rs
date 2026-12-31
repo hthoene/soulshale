@@ -20,6 +20,7 @@
 //! disconnects that client only.
 
 use crate::lockcheck::{CheckedMutex, CheckedRwLock};
+use arc_swap::{ArcSwap, Guard};
 use soulshale_platform::time::Instant;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -236,7 +237,7 @@ fn filter_of(spec: &net::PacketSpec) -> Result<Option<memchr::memmem::Finder<'st
         .ok_or(status::INVALID_ARGUMENT)
 }
 
-type List = Arc<[Arc<Listener>]>;
+type List = Arc<Vec<Arc<Listener>>>;
 
 /// One transaction handler of a plugin.
 struct TxHandler {
@@ -488,10 +489,11 @@ impl SentCommands {
 
 /// The packet listeners of a host.
 pub(crate) struct Packets {
-    /// The listeners per state and direction ([`table`]), sorted by priority, then plugin
-    /// and age. A dispatch takes its list out of the lock, so listeners may subscribe and
-    /// unsubscribe.
+    /// The listeners per state and direction ([`table`]), by priority, plugin and age.
     tables: CheckedRwLock<[List; 10]>,
+    /// The same for the dispatch, without a lock or counter that all network threads write. It
+    /// keeps its list, so listeners may subscribe and unsubscribe.
+    current: [ArcSwap<Vec<Arc<Listener>>>; 10],
     next: AtomicU64,
     /// The server's protocol; `None` refuses listeners.
     protocol: Option<Arc<dyn PacketProtocol>>,
@@ -552,7 +554,8 @@ impl Packets {
             }));
         let guarded = rights::Guarded::new(protocol.as_deref());
         Self {
-            tables: CheckedRwLock::new("packets.tables", std::array::from_fn(|_| Arc::from([]))),
+            tables: CheckedRwLock::new("packets.tables", std::array::from_fn(|_| Arc::default())),
+            current: std::array::from_fn(|_| ArcSwap::default()),
             next: AtomicU64::new(0),
             protocol,
             ping,
@@ -918,7 +921,8 @@ impl Packets {
             return Err(status::ERROR);
         }
         // Every refusal comes before the data is taken over.
-        let Some(slot) = tables.get_mut(table(direction, state)) else {
+        let at = table(direction, state);
+        let (Some(slot), Some(current)) = (tables.get_mut(at), self.current.get(at)) else {
             return Err(status::ERROR);
         };
         let handle = self.next.fetch_add(1, Ordering::Relaxed) + 1;
@@ -940,7 +944,8 @@ impl Packets {
             .position(|l| (l.priority, l.plugin) > (spec.priority, plugin.local))
             .unwrap_or(list.len());
         list.insert(at, listener);
-        *slot = list.into();
+        *slot = Arc::new(list);
+        current.store(Arc::clone(slot));
         self.publish(&tables);
         Ok(handle)
     }
@@ -950,12 +955,13 @@ impl Packets {
         let mut removed = Vec::new();
         {
             let mut tables = self.tables.write().unwrap_or_else(PoisonError::into_inner);
-            for slot in tables.iter_mut() {
+            for (slot, current) in tables.iter_mut().zip(&self.current) {
                 let gone =
                     |l: &Listener| l.plugin == plugin && handle.is_none_or(|h| h == l.handle);
                 if slot.iter().any(|l| gone(l)) {
                     removed.extend(slot.iter().filter(|l| gone(l)).cloned());
-                    *slot = slot.iter().filter(|l| !gone(l)).cloned().collect();
+                    *slot = Arc::new(slot.iter().filter(|l| !gone(l)).cloned().collect());
+                    current.store(Arc::clone(slot));
                 }
             }
             if !removed.is_empty() {
@@ -970,12 +976,8 @@ impl Packets {
         }
     }
 
-    fn list(&self, direction: Direction, state: State) -> Option<List> {
-        self.tables
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(table(direction, state))
-            .cloned()
+    fn list(&self, direction: Direction, state: State) -> Option<Guard<List>> {
+        self.current.get(table(direction, state)).map(ArcSwap::load)
     }
 }
 
@@ -1057,9 +1059,8 @@ fn plugin_bytes(bytes: &abi::Bytes, max: usize) -> Option<&[u8]> {
     Some(unsafe { bytes.as_slice() })
 }
 
-/// What [`net::PacketOut::insert`] and [`net::PacketOut::transaction`] work on: the packets
-/// around the packet of a receiver-stage call (`None` in other calls) and the listener's
-/// plugin.
+/// What [`net::PacketOut::insert`] and [`net::PacketOut::transaction`] work on: the listener's
+/// plugin and the packets around the packet of a receiver-stage call (`None` in other calls).
 struct OutState<'a> {
     around: Option<RefCell<&'a mut Around>>,
     packets: &'a Packets,
@@ -1243,7 +1244,7 @@ impl Inner {
             if !listener.sees(current) {
                 continue;
             }
-            let Some(plugin) = self.plugin(listener.plugin) else {
+            let Some(plugin) = self.called_plugin(listener.plugin) else {
                 continue;
             };
             let child = plugin.parent.is_some();

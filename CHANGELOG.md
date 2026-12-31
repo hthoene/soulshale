@@ -139,6 +139,11 @@ version shows its section.
 
 ### Performance
 
+- **Java plugins that watch packets cost much less processor time.** Tab list plugins and plugins with
+  ProtocolLib see every packet the server sends. Passing the packets to them now takes about half the time,
+  and so does sending a colourful header and footer to all players. In our test with 100 players and 9 Java
+  plugins on 4 cores of an AMD EPYC server, the whole server needed about 37 % less processor time. The
+  plugins see the same packets in the same order as before.
 - **New chunks take about 19 % less processor time.** That was our result with `/pregen` on a small PC with a
   Ryzen 5 5560U, where the server generated about 23 % more chunks per second and needed less memory at the
   peak. Terrain, surface, ores, biomes and the place of villages are worked out with less effort. The worlds

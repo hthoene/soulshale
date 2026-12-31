@@ -749,6 +749,11 @@ impl PlayerList {
         self.lock().iter().find(|p| p.uuid == uuid).map(|p| p.world)
     }
 
+    /// Every online player with its world.
+    pub fn worlds(&self) -> Vec<(Uuid, WorldId)> {
+        self.lock().iter().map(|p| (p.uuid, p.world)).collect()
+    }
+
     /// `requestDebugSubscriptions`: the subscriptions a player asked for (bit mask).
     pub fn set_debug_subscriptions(&self, uuid: Uuid, mask: u32) {
         if let Some(player) = self.lock().iter_mut().find(|p| p.uuid == uuid) {
