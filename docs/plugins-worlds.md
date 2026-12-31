@@ -1686,12 +1686,14 @@ trims::places(world, chunks, 4, 16, |_ctx, places| {
   chunk of the rectangle that is in none of them belongs to nobody. About chunks outside the rectangle
   the answer says nothing.
 - **An error means that nothing is known. Do not remove any chunk then.** When more than 65,536 areas
-  touch the rectangle, the answer is `Limit`: ask for smaller rectangles, one after another. A world
+  touch the rectangle, the answer is `Limit`: ask for smaller rectangles, one after another. A rectangle
+  of up to 32x32 chunks never has that many, whatever the radii, so you need not go below that. A world
   that was unloaded meanwhile answers `NotFound`. A list is never cut short.
 - **`unread_players` is the number of player files that cannot be read,** for example after a disk error.
   The homes of these players are not in the list, all others are. Show the number before somebody
   confirms a removal. It counts all players of the server, not only those near the rectangle. The log
-  names the files. `raw::trim::places` cannot tell it: there only the log does.
+  names each file once, not for every rectangle, and again after the file changed or the server
+  restarted. `raw::trim::places` cannot tell the number: there only the log names the files, every time.
 - **`remove_chosen` does not look at homes.** It removes the chunks you name. Ask for the places first.
 - `PlacesIn::World` asks for the whole world. With more than about 22,000 players who have ever been
   there it can answer `Limit`, so prefer a rectangle.

@@ -251,6 +251,14 @@ fn decode_nbt(path: &Path, bytes: &[u8], compression: Compression) -> io::Result
 /// damaged (Vanilla does the same for `level.dat` and player files). An error only when neither
 /// can be read and `path` exists.
 pub fn read_gzip_nbt_or_old(path: &Path) -> io::Result<Option<Compound>> {
+    read_gzip_nbt_or_old_telling(path, || true)
+}
+
+/// [`read_gzip_nbt_or_old`] that logs the use of the old file only when `tell` says so.
+pub(crate) fn read_gzip_nbt_or_old_telling(
+    path: &Path,
+    tell: impl FnOnce() -> bool,
+) -> io::Result<Option<Compound>> {
     let err = match read_gzip_nbt(path) {
         Ok(Some(root)) => return Ok(Some(root)),
         Ok(None) => None,
@@ -259,12 +267,14 @@ pub fn read_gzip_nbt_or_old(path: &Path) -> io::Result<Option<Compound>> {
     let old = with_suffix(path, "_old");
     match read_gzip_nbt(&old) {
         Ok(Some(root)) => {
-            log::warn!(
-                "{} is {}, using {}",
-                path.display(),
-                if err.is_some() { "damaged" } else { "missing" },
-                old.display()
-            );
+            if tell() {
+                log::warn!(
+                    "{} is {}, using {}",
+                    path.display(),
+                    if err.is_some() { "damaged" } else { "missing" },
+                    old.display()
+                );
+            }
             Ok(Some(root))
         }
         _ => err.map_or(Ok(None), Err),

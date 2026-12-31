@@ -218,7 +218,8 @@ impl Frame {
     ) -> Result<TrimPlaces> {
         let world = self.operator.trim.world_of(uuid);
         let world = world.ok_or_else(|| Error::not_found("the world is not loaded any more"))?;
-        self.places_in(world, rect, protect_radius, spawn_radius, MAX_AREAS)
+        let told = &self.operator.trim.told;
+        self.places_in(world, rect, protect_radius, spawn_radius, MAX_AREAS, told)
     }
 
     /// Runs a job that changes the world; `end` has what is done so far at any time.
