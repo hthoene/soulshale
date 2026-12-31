@@ -12,6 +12,9 @@ decl! {
         /// Since 1.3. Takes how a job ended ([`TrimJobSpec::done`]), on the global owner.
         pub type TrimDoneFn =
             unsafe extern "C" fn(user: *mut c_void, ctx: Ctx, done: *const TrimDone) -> Status;
+        /// Since 1.4. Takes the places of a world ([`TrimPlacesSpec::done`]), on the global owner.
+        pub type TrimPlacesDoneFn =
+            unsafe extern "C" fn(user: *mut c_void, ctx: Ctx, done: *const TrimPlacesDone) -> Status;
     }
     consts {
         /// Why a chunk stays ([`TrimChunk::keep`], [`TrimArea::keep`]).
@@ -27,7 +30,7 @@ decl! {
             /// Near a place of players: a respawn point, last position or death location, a lit
             /// portal, a lodestone.
             PROTECTED = 4,
-            /// Near the world spawn.
+            /// Near a spawn of the world.
             SPAWN = 5,
             /// A player is near it, or it is loaded.
             PLAYER = 6,
@@ -93,6 +96,31 @@ decl! {
             pub size: u32,
             /// Runs once with the end; not when the calling plugin or the server stops before.
             pub done: TrimDoneFn,
+            /// Frees `user` after `done`, or without it.
+            pub drop: Option<DropFn>,
+            /// Passed to `done` and `drop`.
+            pub user: *mut c_void,
+        }
+        /// Since 1.4. The answer to [`Trim::begin_places`].
+        pub struct TrimPlacesDone {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// [`status::OK`], or why there are no places: [`status::NOT_FOUND`] when the world is
+            /// not loaded any more, [`status::LIMIT`] for more than 65536 areas,
+            /// [`status::WRONG_PHASE`] when the server stops. Nothing is known to be free then.
+            pub status: Status,
+            /// The reason beside `status`; empty when it is OK.
+            pub message: Str,
+            /// What [`Trim::places`] lists, all of it or, with another `status`, nothing. The
+            /// records are `size` bytes apart.
+            pub areas: Items<TrimArea>,
+        }
+        /// Since 1.4. Who gets the places of a world ([`Trim::begin_places`]).
+        pub struct TrimPlacesSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Runs once with the answer; not when the calling plugin or the server stops before.
+            pub done: TrimPlacesDoneFn,
             /// Frees `user` after `done`, or without it.
             pub drop: Option<DropFn>,
             /// Passed to `done` and `drop`.
@@ -211,7 +239,7 @@ interface! {
     /// plugin that another one hosts (WebAssembly): the world's tick may wait for the plugin's
     /// lock while they wait for the world. Servers up to 0.1.0-beta.40 could hang there.
     /// [`Trim::begin_remove_chosen`] and [`Trim::begin_restore`] do the same work without a wait,
-    /// from everywhere.
+    /// from everywhere, and since 1.4 [`Trim::begin_places`] that of [`Trim::places`].
     ///
     /// The others wait for no world since 1.3, but read and write files: a background task is the
     /// place for [`Trim::regions`], [`Trim::scan_region`] and [`Trim::poi_places`].
@@ -225,7 +253,7 @@ interface! {
     /// `bukkit:` generators stay refused. In worlds of the server's generator `pattern`
     /// (`soulshale.worlds` 1.37) the first and the last work for every plugin, [`Trim::remove`]
     /// for none.
-    pub interface Trim = "soulshale.trim" (1, 3), export soulshale_trim {
+    pub interface Trim = "soulshale.trim" (1, 4), export soulshale_trim {
         /// Facts about a world for a trim.
         fn world(plugin: PluginId, world: WorldHandle) -> TrimWorld [global];
         /// The id of the plugin generator that makes the world's chunks; empty for the
@@ -243,9 +271,14 @@ interface! {
         /// entities of players, unknown or unreadable data are kept. Changes nothing.
         fn scan_region(plugin: PluginId, world: WorldHandle, x: i32, z: i32, max_inhabited_ticks: i64) -> Each<TrimChunk> [global];
         /// The chunks that stay around places of players and the spawn: the last positions,
-        /// respawn points and death locations of the player files (`protect_radius`), the world
-        /// spawn (`spawn_radius`; in the End 0 0) and the players in the world now (the view
-        /// distance and two chunks).
+        /// respawn points and death locations of the player files (`protect_radius`), the spawns
+        /// of the world (`spawn_radius`) and the players in the world now (the view distance and
+        /// two chunks). An area is listed once.
+        ///
+        /// The spawns are the world's own ([`Worlds::spawn`](crate::worlds::Worlds::spawn)), the
+        /// server's (`/setworldspawn`) when it lies in this world, and in the End 0 0 too. Servers
+        /// up to 0.1.0-beta.44 leave out the own spawn of the Nether, the End and extra worlds:
+        /// ask [`Worlds::spawn`](crate::worlds::Worlds::spawn) there.
         fn places(plugin: PluginId, world: WorldHandle, protect_radius: i32, spawn_radius: i32) -> Each<TrimArea> [global];
         /// The chunks that stay around the lit portals and lodestones of a POI region
         /// (`protect_radius`), and POI chunks that cannot be read (radius 0).
@@ -344,6 +377,15 @@ interface! {
         /// What the plugin still has of a removed chunk (a capture, an area, a backup) must not be
         /// written into the world after an undo: its containers would be there twice.
         fn begin_restore(plugin: PluginId, world: WorldHandle, run: Str, spec: In<TrimJobSpec>) [global];
+        /// Since 1.4. [`Trim::places`] that does not wait, from any thread and callback: the server
+        /// reads the player files on a thread of its own, in turn with the jobs of
+        /// [`Trim::begin_remove_chosen`], and `spec.done` gets all areas at once, at most 65536.
+        /// They are those of that moment: a player may join or sleep elsewhere afterwards.
+        ///
+        /// Refused at once, without a call of `done` or `drop`: [`status::NOT_FOUND`] for an unknown
+        /// world; [`status::LIMIT`] when 4 jobs of the plugin wait already;
+        /// [`status::WRONG_PHASE`] while the server stops.
+        fn begin_places(plugin: PluginId, world: WorldHandle, protect_radius: i32, spawn_radius: i32, spec: In<TrimPlacesSpec>) [global];
     }
 }
 

@@ -1,5 +1,5 @@
-//! Removals and undos a plugin does not wait for (`trim.begin_remove_chosen`, `begin_restore`):
-//! one after another on a thread of the server's own, which holds no plugin's lock while it waits
+//! Removals, undos and lists of places a plugin does not wait for (`trim.begin_remove_chosen`,
+//! `begin_restore`, `begin_places`): one after another on a thread of the server's own, which holds no plugin's lock while it waits
 //! for a world. The thread is there only while there are jobs.
 
 use std::collections::VecDeque;
@@ -12,7 +12,7 @@ use soulshale_abi::trim::trim_keep;
 use soulshale_base::ChunkPos;
 use soulshale_plugin_bridge::{TrimPorts, TrimTo};
 use soulshale_plugin_host::api::{Error, Result};
-use soulshale_plugin_host::{TrimEnd, TrimReply};
+use soulshale_plugin_host::{TrimEnd, TrimPlaces, TrimPlacesReply, TrimReply};
 
 use super::{io_error, lock};
 use crate::frame::Frame;
@@ -21,7 +21,10 @@ use crate::world::WorldId;
 /// The most jobs of a plugin that wait.
 const MAX_WAITING: usize = 4;
 
-/// What a job does.
+/// The most areas [`Task::Places`] answers with: the plugin gets them in one call.
+const MAX_AREAS: usize = 1 << 16;
+
+/// What a job that changes the world does.
 pub(super) enum Work {
     /// Removes chunks, each named once.
     Remove {
@@ -51,28 +54,53 @@ impl Work {
     }
 }
 
+/// A job with who hears its end.
+pub(super) enum Task {
+    /// Changes the world.
+    Change(Work, TrimReply),
+    /// Lists the places of [`TrimPorts::places`].
+    Places {
+        /// Around the places of players.
+        protect_radius: i32,
+        /// Around the spawns.
+        spawn_radius: i32,
+        /// Gets them.
+        reply: TrimPlacesReply,
+    },
+}
+
 struct Job {
     plugin: String,
     /// The UUID of its world, which may be unloaded or loaded again before the job begins.
     uuid: String,
-    work: Work,
-    reply: TrimReply,
+    task: Task,
 }
 
 impl Job {
     /// Ends it before it changed anything: the server stops.
     fn drop_unbegun(self) {
-        (self.reply)(TrimEnd {
-            gone: true,
-            ..TrimEnd::default()
-        });
+        match self.task {
+            Task::Change(_, reply) => reply(TrimEnd {
+                gone: true,
+                ..TrimEnd::default()
+            }),
+            Task::Places { reply, .. } => reply(Err(Error::wrong_phase())),
+        }
+    }
+
+    /// The trim it names.
+    fn run(&self) -> Option<&str> {
+        match &self.task {
+            Task::Change(work, _) => work.run(),
+            Task::Places { .. } => None,
+        }
     }
 }
 
 #[derive(Default)]
 struct State {
     waiting: VecDeque<Job>,
-    /// The world of the job that runs.
+    /// The world the job that runs changes.
     running: Option<WorldId>,
     /// The thread is there and takes what waits.
     thread: bool,
@@ -86,7 +114,7 @@ impl Jobs {
     /// Whether a job runs in `world`, or one that names its trim `run` waits.
     pub(super) fn uses(&self, world: WorldId, run: &str) -> bool {
         let state = lock(&self.0);
-        state.running == Some(world) || state.waiting.iter().any(|job| job.work.run() == Some(run))
+        state.running == Some(world) || state.waiting.iter().any(|job| job.run() == Some(run))
     }
 
     /// Ends the jobs that wait. The one that runs ends by itself: its world is closed.
@@ -106,20 +134,13 @@ impl Jobs {
 }
 
 impl Frame {
-    /// Lets `plugin`'s job wait for its turn; `reply` gets its end unless this fails.
-    pub(super) fn begin_trim_job(
-        &self,
-        plugin: &str,
-        uuid: String,
-        work: Work,
-        reply: TrimReply,
-    ) -> Result<()> {
+    /// Lets `plugin`'s job wait for its turn; its reply gets the end unless this fails.
+    pub(super) fn begin_trim_job(&self, plugin: &str, uuid: String, task: Task) -> Result<()> {
         let trims = &self.operator.trim;
         let job = Job {
             plugin: plugin.to_owned(),
             uuid,
-            work,
-            reply,
+            task,
         };
         let mut state = lock(&trims.jobs.0);
         // Under the lock: what waits when the server stops is dropped under it afterwards.
@@ -130,7 +151,7 @@ impl Frame {
         if waiting >= MAX_WAITING {
             return Err(Error::new(
                 status::LIMIT,
-                "4 removals and undos of the plugin wait already",
+                "4 trim jobs of the plugin wait already",
             ));
         }
         if !state.thread {
@@ -151,19 +172,27 @@ impl Frame {
                 job.drop_unbegun();
                 continue;
             }
-            let Job {
-                plugin,
-                uuid,
-                work,
-                reply,
-            } = job;
+            let Job { plugin, uuid, task } = job;
+            let (work, reply) = match task {
+                Task::Change(work, reply) => (work, reply),
+                Task::Places {
+                    protect_radius,
+                    spawn_radius,
+                    reply,
+                } => {
+                    let list = || self.trim_places(&uuid, protect_radius, spawn_radius);
+                    let places = catch_unwind(AssertUnwindSafe(list));
+                    reply(places.unwrap_or_else(|_| Err(failed_job())));
+                    continue;
+                }
+            };
             let mut end = TrimEnd::default();
             let done = catch_unwind(AssertUnwindSafe(|| {
                 self.run_trim_job(&plugin, &uuid, work, &mut end)
             }));
             let failed = match done {
                 Ok(done) => done.err(),
-                Err(_) => Some(Error::new(status::ERROR, "the job failed in the server")),
+                Err(_) => Some(failed_job()),
             };
             if let Some(e) = failed {
                 let why = e.message().to_owned();
@@ -176,7 +205,21 @@ impl Frame {
         }
     }
 
-    /// Runs a job; `end` has what is done so far at any time.
+    /// The places of the world with this UUID, all or none.
+    fn trim_places(&self, uuid: &str, protect_radius: i32, spawn_radius: i32) -> TrimPlaces {
+        let world = self.operator.trim.world_of(uuid);
+        let world = world.ok_or_else(|| Error::not_found("the world is not loaded any more"))?;
+        let areas = self.places(world, protect_radius, spawn_radius)?;
+        if areas.len() > MAX_AREAS {
+            return Err(Error::new(
+                status::LIMIT,
+                "the world has more than 65536 places to protect",
+            ));
+        }
+        Ok(areas)
+    }
+
+    /// Runs a job that changes the world; `end` has what is done so far at any time.
     fn run_trim_job(&self, plugin: &str, uuid: &str, work: Work, end: &mut TrimEnd) -> Result<()> {
         if let Work::Remove { chunks, .. } = &work {
             end.results = vec![trim_keep::LOADED; chunks.len()];
@@ -249,6 +292,11 @@ impl Frame {
         }
         Ok(())
     }
+}
+
+/// The end of a job that panicked.
+fn failed_job() -> Error {
+    Error::new(status::ERROR, "the job failed in the server")
 }
 
 /// The places of `chunks` by region, in the order each region is first named.

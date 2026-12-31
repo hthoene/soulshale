@@ -21,11 +21,11 @@ use soulshale_abi::status;
 use soulshale_abi::trim::{
     TrimArea, TrimChunk, TrimRemoved, TrimRestored, TrimWorld, trim_format, trim_keep,
 };
-use soulshale_base::ChunkPos;
-use soulshale_base::hash::FxHashMap;
+use soulshale_base::hash::{FxHashMap, FxHashSet};
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_plugin_bridge::{StoredRun, TrimPorts, TrimTo};
-use soulshale_plugin_host::TrimReply;
 use soulshale_plugin_host::api::{Error, Result};
+use soulshale_plugin_host::{TrimPlacesReply, TrimReply};
 use soulshale_protocol::types::Uuid;
 use soulshale_storage::WorldFormat;
 use soulshale_storage::trim::run::{self as trim_run, FileRestored};
@@ -383,6 +383,24 @@ impl Frame {
         Ok(out)
     }
 
+    /// Where players may appear in the world `name`: its own spawn, the server's when it lies there,
+    /// and 0 0 of the End, whose portal comes back only with a dragon.
+    fn spawns(&self, name: &str, own: Option<BlockPos>) -> Vec<[i32; 3]> {
+        let mut out: Vec<[i32; 3]> = own.map(|p| [p.x, p.y, p.z]).into_iter().collect();
+        match name {
+            names::dimension::OVERWORLD => {
+                let spawn = self.global.systems.game.spawn();
+                let block = soulshale_base::math::floor;
+                out.push([block(spawn.x), block(spawn.y), block(spawn.z)]);
+            }
+            names::dimension::THE_END => out.push([0, 0, 0]),
+            _ => {}
+        }
+        let stored = self.global.world.level.spawn();
+        out.extend(stored.filter(|s| s.dimension == name).map(|s| s.pos));
+        out
+    }
+
     fn guard(&self, world: WorldId) -> work::Online {
         work::Online {
             frame: self.shared(),
@@ -506,8 +524,8 @@ impl TrimPorts for Frame {
     ) -> Result<Vec<TrimArea>> {
         let (target, _) = self.trim_target(world)?;
         let distances = self.global.world.dimensions.distances(world);
-        let players = work::players(self, world);
-        let (Some(players), Some((view_distance, _))) = (players, distances) else {
+        let on_owner = work::players_and_spawn(self, world);
+        let (Some((players, own_spawn)), Some((view_distance, _))) = (on_owner, distances) else {
             return Err(Error::not_found("the world is not loaded"));
         };
         let mut out = Vec::new();
@@ -516,25 +534,7 @@ impl TrimPorts for Frame {
                 out.push(area(place, protect_radius, trim_keep::PROTECTED));
             }
         }
-        let spawn = match target.name.as_str() {
-            names::dimension::OVERWORLD => {
-                let spawn = self.global.systems.game.spawn();
-                Some([
-                    soulshale_base::math::floor(spawn.x),
-                    0,
-                    soulshale_base::math::floor(spawn.z),
-                ])
-            }
-            names::dimension::THE_END => Some([0, 0, 0]),
-            name => self
-                .global
-                .world
-                .level
-                .spawn()
-                .filter(|s| s.dimension == name)
-                .map(|s| s.pos),
-        };
-        if let Some(spawn) = spawn {
+        for spawn in self.spawns(&target.name, own_spawn) {
             out.push(area(spawn, spawn_radius, trim_keep::SPAWN));
         }
         for pos in players {
@@ -546,6 +546,8 @@ impl TrimPorts for Frame {
                 keep: trim_keep::PLAYER,
             });
         }
+        let mut seen = FxHashSet::default();
+        out.retain(|a| seen.insert((a.x, a.z, a.radius, a.keep)));
         Ok(out)
     }
 
@@ -726,7 +728,7 @@ impl TrimPorts for Frame {
         }
         let (_, uuid) = self.trim_target_changeable(world, Some(plugin))?;
         let work = jobs::Work::Remove { to, chunks };
-        self.begin_trim_job(plugin, uuid, work, reply)
+        self.begin_trim_job(plugin, uuid, jobs::Task::Change(work, reply))
     }
 
     fn begin_restore(
@@ -741,7 +743,24 @@ impl TrimPorts for Frame {
         let work = jobs::Work::Restore {
             run: run.to_owned(),
         };
-        self.begin_trim_job(plugin, uuid, work, reply)
+        self.begin_trim_job(plugin, uuid, jobs::Task::Change(work, reply))
+    }
+
+    fn begin_places(
+        &self,
+        plugin: &str,
+        world: WorldId,
+        protect_radius: i32,
+        spawn_radius: i32,
+        reply: TrimPlacesReply,
+    ) -> Result<()> {
+        let (_, uuid) = self.trim_target(world)?;
+        let task = jobs::Task::Places {
+            protect_radius,
+            spawn_radius,
+            reply,
+        };
+        self.begin_trim_job(plugin, uuid, task)
     }
 
     fn restore(&self, plugin: &str, world: WorldId, run: &str, index: u32) -> Result<TrimRestored> {

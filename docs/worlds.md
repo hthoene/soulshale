@@ -638,8 +638,8 @@ nothing of players:
 - no data of plugins or mods, and every record of it is readable;
 - it is not within `protect-radius` chunks (4) of a place of players: their respawn points
   (beds, respawn anchors), last positions and death locations, lit nether portals and
-  lodestones; not within `spawn-radius` chunks (16) of the world spawn (in the End of
-  0 0); not loaded and no player within the view distance;
+  lodestones; not within `spawn-radius` chunks (16) of a spawn of the world (its own,
+  the server's when it lies there, and in the End 0 0); not loaded and no player within the view distance;
 - its records are still the ones the scan looked at: a chunk saved after the scan stays.
 
 Pregenerated chunks nobody visited are removed as well. Worlds of plugin generators are not

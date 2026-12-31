@@ -137,7 +137,7 @@ pub use settings::{Constants, Game, ServerJar, Settings};
 pub use snapshot::{GlobalSnapshot, GlobalWrite, Snapshot, SnapshotPlayer, SnapshotWorld, TextBuf};
 pub use stop::{HeldUp, StopLimits, StuckDisable};
 pub use switch::{SwitchReply, Switched, Target, TargetKind};
-pub use trim_end::{TrimEnd, TrimReply};
+pub use trim_end::{TrimEnd, TrimPlaces, TrimPlacesReply, TrimReply};
 
 /// A message for players.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1560,12 +1560,14 @@ colours of its own for that map, and the plugin sends its pixels and cursors wit
 
 ## Trimming chunks
 
-`raw::trim` (`soulshale.trim` 1.3) is the world storage side of removing barely visited
+`raw::trim` (`soulshale.trim` 1.4) is the world storage side of removing barely visited
 chunks; the trim plugin (`soulshale-trim`) is its user. A plugin never writes region
 files: `scan_region` judges the stored chunks of a region (time players spent near them, block
 entities and entities of players, unknown or unreadable data) and gives each a fingerprint of
 its records; `places` and `poi_places` name the chunks that stay around places of players, the
-spawn and online players. `remove` takes the chunks of one region with their fingerprints:
+spawns of the world and online players. The spawns are the world's own (`World::spawn`), the server's when
+`/setworldspawn` put it into this world, and 0 0 in the End. Up to 0.1.0-beta.44 `places` leaves out the
+own spawn of the Nether, the End and extra worlds: ask `World::spawn` there as well. `remove` takes the chunks of one region with their fingerprints:
 the server reads them again, keeps every chunk whose records changed since the scan or that
 the rules keep now, writes the others into the undo store (`trim/` in the server folder) and
 syncs it, and only then deletes, on the world's thread, those that are not loaded, have no
@@ -1591,9 +1593,9 @@ such calls with `WrongOwner` before anything happens:
 | an event, a command, any other callback | `WrongOwner` |
 | a WebAssembly plugin | `WrongOwner` |
 
-`trims::remove_chosen` and `trims::restore` do not wait and work from every place
-([below](#removing-chosen-chunks-without-waiting)). The other functions read or write files and never
-wait for a world. `run_remove` answers `Busy` while a removal or an undo runs in that
+`trims::remove_chosen`, `trims::restore` and `trims::places` do not wait and work from every place
+([below](#removing-chosen-chunks-without-waiting)). The other functions, also `poi_places`, read or write
+files and never wait for a world: they work everywhere too, but belong in a background task. `run_remove` answers `Busy` while a removal or an undo runs in that
 world or a waiting one names the trim.
 
 ### Removing chosen chunks
@@ -1621,7 +1623,8 @@ loaded, puts the chunk, entity and POI records into the undo store and then dele
   compare `world().free_bytes` with the size of the chunks (`scan_region`) first: the undo store is
   a full copy.
 - **Beds, last positions of offline players, lit portals and lodestones are not protected.**
-  `places` and `poi_places` name them; warn before removing them.
+  `places` (without a wait `trims::places`) and `poi_places` name them and the spawns; warn before
+  removing them.
 - **New terrain does not match its old neighbours exactly:** trees, double chests and portals can
   be cut at the border, and generated chests have new loot.
 - **The End's exit portal does not come back.** Its chunks (around 0 0) are generated without it, and
@@ -1657,7 +1660,33 @@ trims::remove_chosen(world, TrimTo::New("{}"), &[(40, 40), (41, 40)], |_ctx, end
 - **Do not write a copy of a chunk back that the plugin kept itself** when the undo already did: the
   items in its containers would then be there twice.
 
-A WebAssembly plugin gets these two with a later version of its layer.
+**Which chunks to leave alone:** since `soulshale.trim` 1.4 `trims::places` lists the same areas as
+`raw::trim::places` without a wait, also for players who are offline:
+
+```rust
+use soulshale_plugin::trims;
+
+// 4 chunks around places of players, 16 around the spawns.
+trims::places(world, 4, 16, |_ctx, places| {
+    let places = places?;
+    let free = |x: i32, z: i32| {
+        !places.iter().any(|a| (a.x - x).abs().max((a.z - z).abs()) <= a.radius)
+    };
+    soulshale_plugin::info!("chunk 40 40 is free: {}", free(40, 40));
+    Ok(())
+})?;
+```
+
+- **An error means that nothing is known.** Remove nothing then. A world with more than 65,536 areas
+  answers `Limit`, one that was unloaded meanwhile `NotFound`; a list is never cut short.
+- It waits for its turn with the removals and undos and counts as one of the plugin's four jobs.
+- It reads the player files of the server. Players whom a plugin stores elsewhere (the `player-data` slot)
+  are missing while they are offline, as in `raw::trim::places`.
+- Lit portals and lodestones are not in it: ask `raw::trim::poi_places` for each region.
+- The list is that of its moment. Ask for it right before the removal, not when the server starts.
+
+WebAssembly plugins have `begin_remove_chosen` and `begin_restore` since version 0.1.7 of their layer
+and get `begin_places` with the next one.
 
 ### Worlds of your own generator
 
