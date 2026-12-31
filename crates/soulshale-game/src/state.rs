@@ -2,6 +2,7 @@
 
 pub(crate) mod acting;
 pub(crate) mod advancements;
+pub(crate) mod around;
 pub(crate) mod block;
 pub(crate) mod callback;
 pub(crate) mod context;

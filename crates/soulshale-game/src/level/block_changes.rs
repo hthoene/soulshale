@@ -584,6 +584,11 @@ impl Level {
         }
     }
 
+    /// [`Self::has_entity_inside`] whatever the settings are.
+    pub(crate) fn may_react_inside(&self, state: BlockState) -> bool {
+        self.behaviours.get(state.block()).entity_inside.is_some()
+    }
+
     /// Whether the block of `state` reacts to entities inside it (`entityInside`).
     pub fn has_entity_inside(&self, state: BlockState) -> bool {
         self.behaviours.get(state.block()).entity_inside.is_some()

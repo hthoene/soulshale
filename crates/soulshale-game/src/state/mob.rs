@@ -228,6 +228,8 @@ pub struct MobData {
     pub follow_water_free: bool,
     /// More than `max_entity_cramming` entities were in its box at its last push. Not saved.
     pub crammed: bool,
+    /// The blocks around it, as last asked. Not saved.
+    pub(crate) around: super::around::Around,
 }
 
 /// Performance knobs of the entity tick (rules of `performance.*`). The default is Vanilla.

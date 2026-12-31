@@ -416,17 +416,22 @@ fn collides(state: BlockState, pos: BlockPos, aabb: &Aabb) -> bool {
     })
 }
 
-/// `Entity.isInWall` for an entity of `width` with eyes at `eye`.
-pub fn is_in_wall(blocks: &dyn BlockAccess, facts: &BlockFacts, eye: Vec3, width: f32) -> bool {
+/// The box around the eyes that [`is_in_wall`] asks the blocks of.
+pub(crate) fn eye_box(eye: Vec3, width: f32) -> Aabb {
     let half = f64::from(width * 0.8) / 2.0;
-    let eye_box = Aabb {
+    Aabb {
         min_x: eye.x - half,
         min_y: eye.y - 5.0e-7,
         min_z: eye.z - half,
         max_x: eye.x + half,
         max_y: eye.y + 5.0e-7,
         max_z: eye.z + half,
-    };
+    }
+}
+
+/// `Entity.isInWall` for an entity of `width` with eyes at `eye`.
+pub fn is_in_wall(blocks: &dyn BlockAccess, facts: &BlockFacts, eye: Vec3, width: f32) -> bool {
+    let eye_box = eye_box(eye, width);
     cells(eye_box).any(|pos| {
         blocks.block_state(pos).is_some_and(|state| {
             !state.is_air() && facts.is_suffocating(state) && collides(state, pos, &eye_box)

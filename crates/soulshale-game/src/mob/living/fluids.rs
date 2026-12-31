@@ -26,6 +26,14 @@ pub(super) fn update_fluids(t: &mut Tick<'_, '_>) {
     let (contact, currents) = match Game::fluid_interaction_box(t.ents, t.id, aabb) {
         // A boat keeps all fluids off it.
         None => Default::default(),
+        Some(b) if crate::mob::around::quiet(t, &aabb) => {
+            debug_assert!(
+                fluid_currents_in(t.level, t.env.facts, aabb.min_y, b, eye).0
+                    == crate::state::motion::FluidContact::default(),
+                "a fluid where a mob remembers none"
+            );
+            Default::default()
+        }
         Some(b) if pushed => fluid_currents_in(t.level, t.env.facts, aabb.min_y, b, eye),
         Some(b) => (
             fluid_contact_in(t.env.blocks, t.env.facts, aabb.min_y, b, eye),
