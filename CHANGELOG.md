@@ -75,6 +75,8 @@ version shows its section.
 
 ### Commands and data packs
 
+- **`/data get entity <player> equipment` answers `{}` for a player who holds an item but wears nothing,** as
+  in Vanilla. Before, it found nothing.
 - **Commands on players in another dimension report what they really changed.** This holds for `/clear`,
   `/effect`, `/recipe`, `/advancement`, `/damage`, `/experience set`, `/attribute`, `/item` and `/tag`.
   Before, a function or command block could be told that `/clear` found nothing although it took the
@@ -157,6 +159,8 @@ version shows its section.
 - **The console and the log show who joins and leaves,** with the text plugins gave the message. Players
   who changed their name are announced with their old name, too. Do you use a tool that reads the log? The
   line `logged in with entity id` now comes after the join message and names the world, as on Paper.
+- **An advancement that a player gets for the items they join with is announced before "joined the game" on
+  servers with plugins that listen to joins,** as on Paper. Without such plugins it comes after, as in Vanilla.
 - **Items are safer when a plugin hurts or kills a player.** In rare cases items could be doubled or lost
   that way. Now the player is hurt or dies at once in many more cases, as on Paper, also while they click in
   a menu, drop, pick up, mend or throw an item, or open a chest with loot. The open menu closes with the

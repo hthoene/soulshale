@@ -243,9 +243,21 @@ fn set_equipment(data: &mut Compound, slot: &Slot, stack: &super::keep::KeptStac
             saved.remove(key);
         }
     }
-    if saved.is_empty() {
+    if saved.is_empty() && !holds_item(data) {
         data.remove("equipment");
     }
+}
+
+/// Whether the player of `data` holds an item: it saves its `equipment` then, even empty.
+fn holds_item(data: &Compound) -> bool {
+    let Some(selected) = data.get("SelectedItemSlot").and_then(Tag::as_i64) else {
+        return false;
+    };
+    let Some(Tag::List(items)) = data.get("Inventory") else {
+        return false;
+    };
+    let slot = |item: &Tag| item.as_compound()?.get("Slot")?.as_i64();
+    items.0.iter().any(|item| slot(item) == Some(selected))
 }
 
 /// Puts the value a queued property, velocity, place or equipment write sets where the entity

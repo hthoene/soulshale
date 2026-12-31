@@ -436,6 +436,18 @@ pub(crate) fn inventory_listeners(
     settle(global, env, dimension);
 }
 
+/// `initInventoryMenu` of a player that joins: the container listener finds every filled slot
+/// of its inventory changed, and what that completes is rewarded and announced.
+pub(crate) fn init_inventory_menu(
+    global: &Global,
+    env: &mut Env<'_>,
+    dimension: &str,
+    id: EntityId,
+) {
+    soulshale_game::player::check_inventory_in(&mut *env.level, id);
+    settle_player(global, env, dimension, id);
+}
+
 /// The triggers of the connection tick: those its packets fired (Vanilla runs them as the
 /// packet arrives) and `CriteriaTriggers.LOCATION` in the players' `doTick` (every 20 ticks of
 /// a player), after it moved them. What they complete is rewarded at once, their progress

@@ -1038,8 +1038,9 @@ impl PlayerInventory {
                 equipment.insert(key, stack_to_nbt(stack));
             }
         }
-        // `LivingEntity.addAdditionalSaveData`: only equipment that is there.
-        if !equipment.is_empty() {
+        // `LivingEntity.addAdditionalSaveData` with `PlayerEquipment.isEmpty`: a held item counts,
+        // though it is saved in `Inventory` only.
+        if !equipment.is_empty() || !self.selected_item().is_empty() {
             out.insert("equipment", equipment);
         }
         let mut ender = Compound::new();
@@ -1177,5 +1178,35 @@ pub fn load_items(nbt: &Compound, items: &mut [ItemStack]) {
         if let Some(target) = usize::try_from(slot).ok().and_then(|s| items.get_mut(s)) {
             *target = crate::inventory::stack_from_nbt(c);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `PlayerEquipment.isEmpty` counts the held item: `equipment` is saved without entries then.
+    #[test]
+    fn equipment_is_saved_empty_while_an_item_is_held() {
+        let saved = |held: usize| {
+            let mut inventory = PlayerInventory::default();
+            let stone = soulshale_data::registry::ITEM
+                .id("minecraft:stone")
+                .unwrap();
+            inventory.set(3, ItemStack::new(stone, 1));
+            inventory.selected = held;
+            let mut out = Compound::new();
+            inventory.save(&mut out);
+            let loaded = PlayerInventory::load(&out);
+            assert_eq!(loaded.items, inventory.items);
+            assert!(
+                EQUIPMENT_KEYS
+                    .iter()
+                    .all(|&(_, i)| loaded.get(i).is_empty())
+            );
+            out.get("equipment").cloned()
+        };
+        assert_eq!(saved(3), Some(Tag::Compound(Compound::new())));
+        assert_eq!(saved(4), None);
     }
 }

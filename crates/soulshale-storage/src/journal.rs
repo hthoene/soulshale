@@ -676,7 +676,11 @@ impl Journal {
         let _guard = lock(&self.publishing);
         let files = PlayerFiles::new(&self.level);
         let previous = files.read_data(uuid)?.unwrap_or_default();
-        let value = |tag: &&soulshale_nbt::Tag| !matches!(tag, soulshale_nbt::Tag::List(l) if l.0.is_empty());
+        let value = |tag: &&soulshale_nbt::Tag| match tag {
+            soulshale_nbt::Tag::List(l) => !l.0.is_empty(),
+            soulshale_nbt::Tag::Compound(c) => !c.is_empty(),
+            _ => true,
+        };
         let same = [
             "Inventory",
             "equipment",
