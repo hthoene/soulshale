@@ -90,6 +90,9 @@ version shows its section.
 - **Bottom slabs and stairs keep out sky light at every height.** Before, light could shine through
   them at full strength at every 16th height (such as y 64) when the 16 blocks below held no blocks in
   the whole chunk.
+- **Players who glide into another world stop gliding where they land, as in Vanilla.** Before, a player whose
+  ender pearl pulled them into another world while they glided with an elytra stayed in the flying pose
+  there, also while walking, until they joined again.
 
 ### Commands and data packs
 

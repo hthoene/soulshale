@@ -440,6 +440,35 @@ fn a_riding_player_that_leaves_gets_off() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A gliding player still glides in the other world, as the same `ServerPlayer` does: its client
+/// keeps the flag, so without it here nothing would tell the client that the glide ended.
+#[test]
+fn a_gliding_player_glides_on_in_the_other_world() {
+    use soulshale_world::entity::EntityFlags;
+
+    let (dir, mut server) = start("travel-gliding", "");
+    let hooks = Arc::new(Teleports::default());
+    let (_inbound, end, _at) = ready(&mut server, &hooks);
+    server.run_console_command("item replace entity Traveller armor.chest with minecraft:elytra");
+    on(&mut server, WorldId(0), |w| {
+        let store = &mut w.entities_mut().store;
+        let id = store.by_uuid(UUID).unwrap();
+        let mut entity = store.get_mut(id).unwrap();
+        entity.set_flags(EntityFlags::ON_GROUND, false);
+        entity.set_flags(EntityFlags::FALL_FLYING, true);
+    });
+    server.run_console_command("execute in minecraft:the_end run tp Traveller 100 200 0");
+    server.step_until_held(end, UUID);
+    on(&mut server, end, |w| {
+        let entities = w.entities();
+        let id = entities.player_by_uuid(UUID).unwrap();
+        let flags = entities.store.get(id).unwrap().flags();
+        assert!(flags.contains(EntityFlags::FALL_FLYING));
+    });
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A departure whose target world was unloaded and another loaded into its slot meanwhile
 /// goes: the player stays in its world and no departure is left.
 #[test]
