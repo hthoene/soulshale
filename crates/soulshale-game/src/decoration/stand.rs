@@ -356,11 +356,8 @@ pub fn apply_entity_data_component(
         tag.insert("UUID", u);
     }
     crate::entity_nbt::load_persistent(ents, id, &data);
-    let (game_time, scheduled) = (ents.game_time, ents.scheduled);
-    if !super::apply_nbt(game_data, ents, id, &tag)
-        && let Some(m) = ents.mob_mut(id)
-    {
-        crate::mob::nbt::apply_mob(m, &tag, game_time, scheduled);
+    if !super::apply_nbt(game_data, ents, id, &tag) && ents.mob(id).is_some() {
+        crate::mob::nbt::apply_mob(ents, id, &tag);
         if let Some(mut e) = ents.store.get_mut(id) {
             e.mark_data_dirty();
         }

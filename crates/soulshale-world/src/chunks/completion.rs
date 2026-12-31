@@ -127,7 +127,7 @@ impl Chunks {
             return;
         }
         let tick = self.tick;
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.warm_since = tick;
         }
         self.cold_queue
@@ -140,7 +140,7 @@ impl Chunks {
         let mut thawed = Vec::new();
         self.thaw_log.take(&mut thawed);
         for pos in thawed {
-            if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            if let Some(holder) = self.holders.holder_mut(pos) {
                 holder.chunk.settle();
             }
             self.note_cold(pos);
@@ -172,7 +172,7 @@ impl Chunks {
                 continue;
             }
             let chunk = Arc::clone(chunk);
-            if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            if let Some(holder) = self.holders.holder_mut(pos) {
                 holder.packing = true;
             }
             let tx = self.done_tx.clone();
@@ -194,7 +194,7 @@ impl Chunks {
         };
         let cold = self.is_cold(pos, holder);
         let log = self.thaw_log.clone();
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         holder.packing = false;

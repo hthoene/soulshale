@@ -6,6 +6,8 @@ use crate::bits;
 use crate::container::{BlockBiomes, BlockStates, ContainerData, PalettedContainer, Strategy};
 use crate::facts::{self, BiomeId, BlockStateId};
 use crate::wire::{self, DecodeError};
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use soulshale_base::prefetch;
 
 /// Counts kept up to date on every block change, so systems can skip sections.
@@ -105,12 +107,44 @@ impl TickingPalette {
     }
 }
 
+/// Where the randomly ticking blocks and fluids of a section can be: the low 16 bits are its
+/// layers (bit `y`), the high 16 its columns in cells of 4×4 (bit `z / 4 * 4 + x / 4`). Most
+/// random picks miss both and need no look at the block, which is seldom in the cache. A set bit
+/// may be stale, a clear one never is. 0: not worked out yet; the first pick does that
+/// ([`Section::may_tick_at`]). A cache of the blocks: all sections are equal in it.
+#[derive(Debug, Default)]
+struct TickPlaces(AtomicU32);
+
+impl TickPlaces {
+    /// The bits of the block at local coordinates.
+    #[inline(always)]
+    fn bits(x: u32, y: u32, z: u32) -> u32 {
+        1 << (y & 15) | 1 << (16 + ((z & 0b1100) | (x >> 2 & 0b11)))
+    }
+}
+
+impl Clone for TickPlaces {
+    fn clone(&self) -> Self {
+        // Relaxed: the value depends on nothing but the blocks, which nobody writes meanwhile.
+        Self(AtomicU32::new(self.0.load(Ordering::Relaxed)))
+    }
+}
+
+impl PartialEq for TickPlaces {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for TickPlaces {}
+
 /// One 16×16×16 section.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     blocks: PalettedContainer<BlockStates>,
     biomes: PalettedContainer<BlockBiomes>,
     summary: SectionSummary,
+    tick_places: TickPlaces,
 }
 
 impl Section {
@@ -125,6 +159,7 @@ impl Section {
             blocks,
             biomes,
             summary,
+            tick_places: TickPlaces::default(),
         }
     }
 
@@ -153,6 +188,7 @@ impl Section {
             blocks,
             biomes,
             summary: SectionSummary::default(),
+            tick_places: TickPlaces::default(),
         };
         match section.blocks.data() {
             ContainerData::Indirect { palette, .. } => {
@@ -184,6 +220,7 @@ impl Section {
             blocks,
             biomes,
             summary: SectionSummary::default(),
+            tick_places: TickPlaces::default(),
         };
         match section.blocks.data() {
             ContainerData::Indirect { palette, .. } => {
@@ -210,6 +247,7 @@ impl Section {
             blocks,
             biomes,
             summary: SectionSummary::default(),
+            tick_places: TickPlaces::default(),
         };
         section.recalculate_summary();
         section
@@ -272,6 +310,48 @@ impl Section {
         }))
     }
 
+    /// Whether the block at local coordinates (0..16) or its fluid may tick randomly; `false` is
+    /// certain. Reads no block but in the first call for a section.
+    #[inline(always)]
+    pub fn may_tick_at(&self, x: u32, y: u32, z: u32) -> bool {
+        let mut places = self.tick_places.0.load(Ordering::Relaxed);
+        if places == 0 {
+            places = self.find_tick_places();
+        }
+        let bits = TickPlaces::bits(x, y, z);
+        places & bits == bits
+    }
+
+    /// Works out [`TickPlaces`]. Several threads may do it at once: they find the same.
+    #[cold]
+    #[inline(never)]
+    fn find_tick_places(&self) -> u32 {
+        const TICKING: u8 = facts::RANDOM_TICKING | facts::FLUID_RANDOM_TICKING;
+        let mut states = [0; 4096];
+        self.blocks.copy_to(&mut states);
+        let mut places = 0;
+        // Runs of the same state are long, so most entries repeat the one before.
+        let (mut last, mut ticks) = (states[0], facts::block_flags(states[0]) & TICKING != 0);
+        for (y, layer) in (0..).zip(states.as_chunks::<256>().0) {
+            for (z, row) in (0..).zip(layer.as_chunks::<16>().0) {
+                for (x, &state) in (0..).zip(row) {
+                    if state != last {
+                        (last, ticks) = (state, facts::block_flags(state) & TICKING != 0);
+                    }
+                    if ticks {
+                        places |= TickPlaces::bits(x, y, z);
+                    }
+                }
+            }
+        }
+        if places == 0 {
+            // Nothing ticks: any one layer without a cell says so and is not 0.
+            places = 1;
+        }
+        self.tick_places.0.store(places, Ordering::Relaxed);
+        places
+    }
+
     /// Prefetch hint for the block at local coordinates (0..16).
     #[inline(always)]
     pub fn prefetch_block(&self, x: u32, y: u32, z: u32) {
@@ -300,6 +380,12 @@ impl Section {
             if old_flags != new_flags {
                 self.summary.remove(old_flags);
                 self.summary.add(new_flags, 1);
+            }
+            let places = self.tick_places.0.get_mut();
+            if *places != 0
+                && new_flags & (facts::RANDOM_TICKING | facts::FLUID_RANDOM_TICKING) != 0
+            {
+                *places |= TickPlaces::bits(x, y, z);
             }
         }
         old
@@ -334,6 +420,7 @@ impl Section {
             );
         });
         self.summary = summary;
+        self.tick_places = TickPlaces::default();
     }
 
     /// Bytes [`write`](Self::write) appends.
@@ -384,6 +471,44 @@ mod tests {
         let mut copy = section.clone();
         copy.recalculate_summary();
         assert_eq!(copy.summary(), summary);
+    }
+
+    /// No block that ticks is ever left out, whatever was written before and after the places
+    /// were worked out, and places without one are told apart.
+    #[test]
+    fn places_of_ticking_blocks_follow_every_write() {
+        test_support::install();
+        let check = |section: &Section| {
+            for i in 0..4096u32 {
+                let (x, y, z) = (i & 15, i >> 8, i >> 4 & 15);
+                let flags = facts::block_flags(section.block(x, y, z));
+                let ticks = flags & (facts::RANDOM_TICKING | facts::FLUID_RANDOM_TICKING) != 0;
+                assert!(section.may_tick_at(x, y, z) || !ticks, "{x} {y} {z}");
+            }
+        };
+        assert_eq!(size_of::<TickPlaces>(), 4);
+        let mut section = Section::new(STONE, 0);
+        assert!(!section.may_tick_at(0, 0, 0));
+        section.set_block(5, 9, 14, TICKING);
+        assert!(section.may_tick_at(5, 9, 14));
+        assert!(!section.may_tick_at(5, 8, 14) && !section.may_tick_at(8, 9, 14));
+        let mut seed = 1u32;
+        for round in 0..3000 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let at = seed >> 12;
+            let state = [AIR, STONE, WATER, TICKING][(seed >> 28 & 3) as usize];
+            section.set_block(at & 15, at >> 4 & 15, at >> 8 & 15, state);
+            if round % 300 == 0 {
+                check(&section);
+                check(&section.clone());
+            }
+        }
+        let mut values = [STONE; 4096];
+        values[77] = TICKING;
+        section.replace_blocks(&values);
+        check(&section);
+        section.fill_blocks(TICKING);
+        check(&section);
     }
 
     #[test]

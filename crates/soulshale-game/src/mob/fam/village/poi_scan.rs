@@ -13,6 +13,17 @@ pub(super) fn poi_competitor_scan(t: &mut Tick<'_, '_>) -> bool {
     let Some(job) = global_pos(t, M::JobSite) else {
         return false;
     };
+    // Hardly ever do two hold the same one: only then the neighbours are looked at.
+    let shared = (t.ents.job_sites.at(job.pos).iter())
+        .any(|&id| id != t.id && t.ents.job_site(id) == Some(job.pos));
+    if !shared {
+        debug_assert!(
+            !(brain_ref(t).entities(M::NearestLivingEntities).iter())
+                .any(|&id| id != t.id && t.ents.job_site(id) == Some(job.pos)),
+            "a mob got a job site without Entities::note_job_site"
+        );
+        return true;
+    }
     let Some(ty) = t.ents.poi.get_type(job.pos) else {
         return true;
     };
@@ -72,5 +83,32 @@ fn prefetch(t: &Tick<'_, '_>, ids: &[EntityId]) {
     }
     for b in mobs().filter_map(|m| m.brain.as_deref()) {
         b.prefetch_memory(M::JobSite);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use soulshale_base::BlockPos;
+
+    /// A job site is known however a villager got it: loaded with it, or by `/data`.
+    #[test]
+    fn a_job_site_from_data_is_listed() {
+        let with_job = |uuid: i32| {
+            soulshale_nbt::snbt::parse_compound(&format!(
+                r#"{{id:"minecraft:villager",UUID:[I;0,0,0,{uuid}],Pos:[2.5d,1.0d,0.5d],Brain:{{memories:{{"minecraft:job_site":{{value:{{dimension:"minecraft:overworld",pos:[I;5,1,6]}}}}}}}}}}"#
+            ))
+            .unwrap()
+        };
+        let mut level = crate::level::tests::flat_level();
+        let mut plain = with_job(8);
+        plain.remove("Brain");
+        assert!(level.load_entity(with_job(7)) && level.load_entity(plain));
+        let ents = &mut level.entities;
+        let ids = [7, 8].map(|uuid| ents.store.by_uuid(uuid).unwrap());
+        let pos = BlockPos::new(5, 1, 6);
+        assert_eq!(ents.job_sites.at(pos), &ids[..1]);
+        crate::mob::apply_mob(ents, ids[1], &with_job(8));
+        assert_eq!(ents.job_site(ids[1]), Some(pos));
+        assert_eq!(ents.job_sites.at(pos), &ids);
     }
 }

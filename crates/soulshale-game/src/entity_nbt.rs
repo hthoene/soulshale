@@ -783,12 +783,7 @@ mod tests {
         tag.remove("active_effects");
         let fast = speed(&level);
         assert!(fast > 1.1);
-        crate::mob::apply_mob(
-            level.entities.mob_mut(id).unwrap(),
-            &tag,
-            0,
-            crate::activity::ScheduledActivities::default(),
-        );
+        crate::mob::apply_mob(&mut level.entities, id, &tag);
         assert!(level.entities.mob(id).unwrap().effects.is_empty());
         assert!((speed(&level) - fast).abs() < 1.0e-9);
 

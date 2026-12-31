@@ -622,6 +622,12 @@ impl Entities {
         });
     }
 
+    /// Whether any entity still sees another block at its feet ([`Self::note_replaced_feet`]).
+    #[inline]
+    pub(crate) fn any_replaced_feet(&self) -> bool {
+        !self.kinds.replaced_feet.is_empty()
+    }
+
     /// The block at `pos` the entity `id` stands in as it still sees it
     /// ([`Self::note_replaced_feet`]); `None` when it sees the present one.
     #[inline]

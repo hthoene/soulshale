@@ -75,6 +75,7 @@ pub mod presence;
 pub mod raid;
 pub mod random_sequences;
 pub mod recipe;
+mod resting;
 pub mod riding;
 mod rules;
 pub mod scoreboard;

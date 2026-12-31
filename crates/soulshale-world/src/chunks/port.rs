@@ -84,7 +84,7 @@ impl LivePort for Chunks {
         // Noted right before the chunk is handed over. Its own stored ticks, which `promote` marks
         // it for, are no change.
         if self.generated_full.last() == Some(&pos)
-            && let Some(holder) = self.holders.map_mut().get_mut(&pos)
+            && let Some(holder) = self.holders.holder_mut(pos)
         {
             holder.as_generated = true;
         }
@@ -100,7 +100,7 @@ impl LivePort for Chunks {
 
     fn merge_light(&mut self, from: &ProtoChunk) {
         let pos = from.pos;
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         let Some(current) = holder.chunk.as_mut() else {
@@ -127,7 +127,7 @@ impl LivePort for Chunks {
     }
 
     fn patch(&mut self, (pos, blocks): finished::Patch) {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         let Some(chunk) = holder.chunk.as_mut() else {
@@ -157,7 +157,7 @@ impl LivePort for Chunks {
         let Some(stored) = self.meta(pos).and_then(|chunk| start.stored_in(chunk)) else {
             return;
         };
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.touch(pos, &mut self.changed);
             if let Some(chunk) = holder.chunk.meta_mut() {
                 chunk.extra = Some(stored);
@@ -166,7 +166,7 @@ impl LivePort for Chunks {
     }
 
     fn set_light(&mut self, pos: ChunkPos, light: ChunkLight, change: Option<&LightChange>) {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         let Some(current) = holder.chunk.as_mut() else {
@@ -227,12 +227,7 @@ impl LivePort for Chunks {
     }
 
     fn drop_retrogen_noise(&mut self, pos: ChunkPos) {
-        if let Some(chunk) = self
-            .holders
-            .map_mut()
-            .get_mut(&pos)
-            .and_then(|h| h.chunk.as_mut())
-        {
+        if let Some(chunk) = self.holders.holder_mut(pos).and_then(|h| h.chunk.as_mut()) {
             Arc::make_mut(chunk).retrogen_noise_biomes = None;
         }
     }
@@ -240,8 +235,7 @@ impl LivePort for Chunks {
     fn forget_sky_sources(&mut self, pos: ChunkPos) {
         if let Some(chunk) = self
             .holders
-            .map_mut()
-            .get_mut(&pos)
+            .holder_mut(pos)
             .and_then(|h| h.chunk.as_mut())
             .filter(|chunk| chunk.chunk.sky_sources().get().is_some())
             .and_then(Arc::get_mut)

@@ -141,7 +141,9 @@ impl WorldMobs {
                     &mut self.item_scratch,
                 );
             }
-            portal::enter_portals(level, &mut *ents, id, &mut self.cx.gateways);
+            if !self.item_scratch.resting {
+                portal::enter_portals(level, &mut *ents, id, &mut self.cx.gateways);
+            }
             return;
         }
         if kind == ids::FALLING_BLOCK || kind == ids::TNT {
@@ -197,6 +199,9 @@ impl WorldMobs {
             if portal::tick_portal(level, &mut *ents, id, in_end, &mut self.cx.travel) {
                 return;
             }
+            if soulshale_game::experience_orb::tick_resting(level, ents, id) {
+                return;
+            }
             std::mem::swap(&mut *level.entities, ents);
             soulshale_game::entity_tick::tick_entity(level, id, kind);
             std::mem::swap(&mut *level.entities, ents);
@@ -243,6 +248,11 @@ impl WorldMobs {
         if !throwable
             && !think
             && portal::tick_portal(level, &mut *ents, id, in_end, &mut self.cx.travel)
+        {
+            return;
+        }
+        if mob::is_arrow_kind(kind)
+            && mob::tick_resting_arrow(level, ents, self.cx.settings.arrow_despawn_ticks, id)
         {
             return;
         }

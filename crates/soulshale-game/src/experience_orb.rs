@@ -7,6 +7,10 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+mod rest;
+
+pub use rest::{Rest, tick_resting};
+
 use crate::actions::{Game, ItemEntityActions};
 use soulshale_data::names;
 
@@ -55,6 +59,7 @@ impl ExperienceOrbData {
             fluid_tracked: false,
             stuck: Vec3::ZERO,
             supporting: crate::mob::supporting::SupportingBlock::default(),
+            rest: crate::state::motion::Rest::default(),
         }
     }
 }
@@ -391,7 +396,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         v
     };
     let mut support = data.supporting;
-    let (new_pos, below) = move_and_collide(
+    let (new_pos, below, moved_y) = move_and_collide(
         level,
         id,
         (pos, aabb, delta),
@@ -414,6 +419,8 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if on_ground && on_block == soulshale_data::block::ids::SLIME_BLOCK {
         v = crate::block::contact::slime_step_on(v);
     }
+    let walk = walk_inside(level, id, pos, new_pos, delta);
+    let quiet = walk.is_quiet();
     let InsideWalk {
         dims,
         cacti,
@@ -426,7 +433,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         water_visited,
         snowflakes,
         honey,
-    } = walk_inside(level, id, pos, new_pos, delta);
+    } = walk;
     if v.x != 0.0 || v.z != 0.0 {
         Game::snow_particles(level, new_pos, &snowflakes);
     }
@@ -499,7 +506,11 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     }
     if expired {
         level.despawn_for(id, crate::gameplay_actions::remove_cause::DESPAWN);
+        return;
     }
+    let still = quiet && !colliding && following.is_none() && rest::is_plain(on_block);
+    let fell = (fall_speed, moved_y);
+    rest::note_rest(level, id, still, (pos, fell), support, under);
 }
 
 /// `entityInside` of the bubble columns and honey blocks on the way, which change the motion of
@@ -654,7 +665,7 @@ fn move_out_of_blocks(
 }
 
 /// `Entity.move` of `delta`: the collided move, the velocity after the collisions and the
-/// block speed factor; `(new_pos, below)`.
+/// block speed factor; `(new_pos, below, the height moved)`.
 #[inline]
 /// `support`: `setOnGroundWithMovement` checks the supporting block (the orb's moves keep the
 /// ground state without a vertical motion).
@@ -664,7 +675,7 @@ fn move_and_collide(
     (pos, aabb, delta): (Vec3, Aabb, Vec3),
     (support, check): (&mut crate::mob::supporting::SupportingBlock, bool),
     v: &mut Vec3,
-) -> (Vec3, bool) {
+) -> (Vec3, bool, f64) {
     let solid = crate::block::falling::solid_boxes(level, id, aabb, delta);
     let movement = crate::block::falling::collide(&level.view(), aabb, delta, &solid);
     // `Entity.move` keeps the position when the collision left almost nothing of the motion.
@@ -711,7 +722,7 @@ fn move_and_collide(
         0.999_999,
     ));
     *v = Vec3::new(v.x * factor, v.y, v.z * factor);
-    (new_pos, below)
+    (new_pos, below, movement.y)
 }
 
 /// `EXTINGUISH` on an orb's way, with the first powder snow a burning orb melts and the first
@@ -740,6 +751,22 @@ struct InsideWalk {
     water_visited: bool,
     snowflakes: Vec<i32>,
     honey: [Option<BlockPos>; 4],
+}
+
+impl InsideWalk {
+    /// Whether no block or fluid on the way does anything to the orb.
+    fn is_quiet(&self) -> bool {
+        self.cacti == 0
+            && self.fire.is_none()
+            && self.lava == 0
+            && !self.extinguish.acts
+            && self.reacting.is_empty()
+            && self.bubbles.iter().all(Option::is_none)
+            && self.stuck.is_none()
+            && !self.water_visited
+            && self.snowflakes.is_empty()
+            && self.honey.iter().all(Option::is_none)
+    }
 }
 
 /// `applyEffectsFromBlocks`: the blocks on the way (one walk; bubble columns act at once,

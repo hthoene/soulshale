@@ -441,10 +441,22 @@ pub fn tick_tiled(
     let caps = &state.local;
     let categories = &categories;
     let timed = shared.timings.is_some();
+    let thunders = thunders(shared);
     let replies = run.map(
         Phase::Spawning,
         jobs,
         |tile, (mut spawning, mut own, left)| {
+            // The categories some close player has room for; the room only shrinks.
+            let categories: Vec<Category> = categories
+                .iter()
+                .copied()
+                .filter(|c| caps.below[c.index()] > 0 && left.values().any(|l| l[c.index()] > 0))
+                .collect();
+            if categories.is_empty() && !thunders {
+                // Nothing spawns, and nothing follows the chunks' order or the tile's random.
+                own.close.clear();
+                return (own, spawning, Vec::new(), CategoryTimes::new(timed));
+            }
             let mut random = LegacyRandom::new(tile_seed(key, time, tile, Phase::Spawning));
             // `collectSpawningChunks` of the tile, shuffled with its random.
             sort_chunks(&mut spawning);
@@ -469,7 +481,7 @@ pub fn tick_tiled(
                 nearby,
                 reach,
                 input,
-                categories,
+                categories: &categories,
             };
             attempts.run(&mut round, &own.reach, &spawning, &mut spent);
             let mobs = round.out;
@@ -482,11 +494,7 @@ pub fn tick_tiled(
         spent.add_to(level);
         spawner.tiles.insert(reply.tile, own);
         for chunk in spawning {
-            // `tickSpawningChunk`.
-            level.chunks.increment_inhabited_time(chunk);
-            if level.chunks.in_entity_ticking_range(chunk) {
-                Game::tick_thunder(level, chunk, input.thunder);
-            }
+            tick_spawning_chunk(level, chunk, input);
         }
         let mut added = Vec::with_capacity(mobs.len());
         for mut new in mobs {
@@ -544,6 +552,19 @@ impl TileAttempts<'_> {
         }
         let shared = round.level;
         let no_flags = SpawnFlags::default();
+        // The players with room for a mob, at the start: a chunk none of them is close to gets no
+        // attempt ([`Round::can_spawn_local`]).
+        let open: Vec<u32> = round
+            .left
+            .iter()
+            .filter(|(_, left)| self.categories.iter().any(|c| left[c.index()] > 0))
+            .map(|(&slot, _)| slot)
+            .collect();
+        let close = |chunk: &ChunkPos| {
+            open.iter()
+                .any(|&slot| self.nearby.is_close_for_spawning(slot, *chunk))
+        };
+        let spawning: Vec<ChunkPos> = spawning.iter().copied().filter(close).collect();
         for (i, &chunk) in spawning.iter().enumerate() {
             // The chunks ahead start loading into the cache while this one spawns.
             for (ahead, stage) in [(3, 0), (2, 3)] {

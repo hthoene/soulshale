@@ -871,7 +871,7 @@ impl Level {
             return ents.mob(id).filter(|m| m.is_alive()).map(|m| {
                 if leash.is_some() {
                     let mut m = m.clone();
-                    m.pending_leash = leash;
+                    m.pending_leash = leash.map(Box::new);
                     Game::save_mob(self.game_data(), &entity, &m)
                 } else {
                     Game::save_mob(self.game_data(), &entity, m)

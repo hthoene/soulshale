@@ -53,6 +53,8 @@ pub struct ArrowData {
     pub weapon: crate::state::cut::Tracked<Option<crate::item::ItemStack>>,
     /// `Projectile.lastDeflectedBy`.
     pub last_deflected: Option<EntityId>,
+    /// While the arrow sticks in its block ([`crate::mob::tick_resting_arrow`]).
+    pub rest: crate::state::motion::Rest,
 }
 
 /// `DATA_ARROW_COUNT_ID` and `removeArrowTime`, `DATA_STINGER_COUNT_ID` and

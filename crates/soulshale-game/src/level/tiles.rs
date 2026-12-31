@@ -586,7 +586,7 @@ impl Level {
     /// Prefetch hint for a pick a few ahead, in stages: 0 its chunk, 1 the section of a block
     /// pick or the heightmap of a precipitation pick, 2 the block. Only reads; the ticks
     /// before it may change what it reads, which only costs the cache lines.
-    fn prefetch_pick(&self, pick: Pick, stage: u8) {
+    pub(super) fn prefetch_pick(&self, pick: Pick, stage: u8) {
         let (Pick::Precipitation(pos) | Pick::Block(pos)) = pick;
         let Some(c) = self.chunks.chunk(pos.chunk()) else {
             return;
@@ -645,11 +645,15 @@ impl Level {
             let min_y = (min_section + i32::try_from(index).unwrap_or(0)) * 16;
             for _ in 0..speed {
                 let pos = super::tick::random_pos(rand_value, min_x, min_y, min_z, 15);
-                section.prefetch_block(
+                let (x, y, z) = (
                     (pos.x & 15) as u32,
                     (pos.y & 15) as u32,
                     (pos.z & 15) as u32,
                 );
+                if !section.may_tick_at(x, y, z) {
+                    continue;
+                }
+                section.prefetch_block(x, y, z);
                 drawn.push_back(Drawn::Block(section, pos));
             }
         }

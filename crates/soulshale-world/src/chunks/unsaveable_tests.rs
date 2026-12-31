@@ -96,7 +96,7 @@ pub(super) fn furnish(chunks: &mut Chunks, pos: ChunkPos) {
 /// [`furnish`] as if the generator had done it.
 fn generate_furnished(chunks: &mut Chunks, pos: ChunkPos) {
     furnish(chunks, pos);
-    let holder = chunks.holders.map_mut().get_mut(&pos).expect("loaded");
+    let holder = chunks.holders.holder_mut(pos).expect("loaded");
     holder.as_generated = true;
 }
 

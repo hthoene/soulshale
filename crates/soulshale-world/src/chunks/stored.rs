@@ -26,7 +26,7 @@ impl Chunks {
         &mut self,
         pos: ChunkPos,
     ) -> Option<&mut Vec<soulshale_chunk::slots::BlockEntityData>> {
-        let holder = self.holders.map_mut().get_mut(&pos)?;
+        let holder = self.holders.holder_mut(pos)?;
         holder.touch(pos, &mut self.changed);
         Some(&mut holder.chunk.meta_mut()?.block_entities)
     }
@@ -40,8 +40,7 @@ impl Chunks {
         }
         if let Some(c) = self
             .holders
-            .map_mut()
-            .get_mut(&pos)
+            .holder_mut(pos)
             .and_then(|h| h.chunk.meta_mut())
         {
             c.block_entities_pending = false;
@@ -157,7 +156,7 @@ impl Chunks {
     /// Replaces the stored POI of a full chunk (the game writes its POI back before saving and
     /// unloading); the chunk's POI count as changed if they differ.
     pub fn set_stored_poi(&mut self, pos: ChunkPos, poi: Option<Arc<[u8]>>) {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         if holder.chunk.meta().is_none_or(|c| c.poi == poi) {
@@ -175,7 +174,7 @@ impl Chunks {
     /// were upgraded when the chunk loaded (Vanilla's `storeChunkSections` writes the record
     /// of every chunk whose entities it loaded).
     pub fn set_stored_entities(&mut self, pos: ChunkPos, entities: Vec<Arc<[u8]>>) {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         let upgraded = std::mem::take(&mut holder.entities_upgraded);
@@ -192,7 +191,7 @@ impl Chunks {
     /// Replaces the rest of the stored data of a full chunk ([`ProtoChunk::extra`]); the chunk
     /// counts as changed.
     pub fn set_stored_extra(&mut self, pos: ChunkPos, extra: Option<Arc<[u8]>>) {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         let Some(chunk) = holder.chunk.meta_mut() else {
@@ -209,7 +208,7 @@ impl Chunks {
         if !self.meta(pos)?.upgrade_pending {
             return None;
         }
-        let chunk = self.holders.map_mut().get_mut(&pos)?.chunk.meta_mut()?;
+        let chunk = self.holders.holder_mut(pos)?.chunk.meta_mut()?;
         chunk.upgrade_pending = false;
         let extra = chunk.extra.clone();
         self.ready.changed(pos);
@@ -282,7 +281,7 @@ impl Chunks {
     /// The game told the unload of a chunk. A chunk whose unload then waits (its handlers
     /// changed blocks, so its light is computed again) is not told a second time.
     pub fn note_unload_told(&mut self, pos: ChunkPos) {
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.unload_told = true;
         }
     }
@@ -296,7 +295,7 @@ impl Chunks {
         if self.is_accessible(pos) {
             return None;
         }
-        let holder = self.holders.map_mut().get_mut(&pos)?;
+        let holder = self.holders.holder_mut(pos)?;
         if holder.unpromoted || holder.level <= FULL_LEVEL {
             return None;
         }
@@ -312,7 +311,7 @@ impl Chunks {
     pub fn close_hidden(&mut self, pos: ChunkPos, level: u8) {
         self.opened.retain(|&p| p != pos);
         self.visibility.remove(&pos);
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         holder.level = level;

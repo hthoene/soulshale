@@ -27,6 +27,7 @@ pub(crate) use far::is_far;
 pub use far::plugin_motion;
 pub use room::{no_collision, no_collision_descending, no_collision_in_context};
 mod standing;
+pub(crate) use standing::{is_cube, move_on_ground, never_collides};
 
 /// `Shapes.EPSILON`.
 const EPSILON: f64 = 1.0e-7;

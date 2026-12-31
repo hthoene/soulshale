@@ -20,18 +20,13 @@ impl Chunks {
         if (-1..=1).any(|z| (-1..=1).any(|x| ticks(x, z))) {
             self.may_start_ticking();
         }
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.unpromoted = holder.level > FULL_LEVEL;
             if holder.unpromoted {
                 return;
             }
         }
-        let Some(chunk) = self
-            .holders
-            .map_mut()
-            .get_mut(&pos)
-            .and_then(|h| h.chunk.as_mut())
-        else {
+        let Some(chunk) = self.holders.holder_mut(pos).and_then(|h| h.chunk.as_mut()) else {
             return;
         };
         let chunk = Arc::make_mut(chunk);

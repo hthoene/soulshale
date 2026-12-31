@@ -362,15 +362,25 @@ pub fn enter_portals(level: &Level, ents: &mut Entities, id: EntityId, taken: &m
         max_y: now.max_y.max(last.max_y),
         max_z: now.max_z.max(last.max_z),
     };
-    // No portal block in the sections: the reads are left out, what they do to the chunk
+    // No portal block around it or in the sections: the reads are left out, what they do to the chunk
     // cache is kept (#422).
-    let mut inside = if crate::survival::blocks::portal_may_be_in(&level.chunks.view(), swept) {
-        crate::survival::blocks::inside_portals(&LevelBlocks(level), swept)
-    } else {
-        let (min, max) = crate::survival::blocks::portal_cells(swept);
-        level.chunks.note_box_reads(min, max, true);
-        crate::survival::blocks::InsidePortals::default()
-    };
+    let quiet = ents
+        .mob(id)
+        .is_some_and(|m| crate::mob::around::still_quiet(level, m, &swept));
+    debug_assert!(
+        !quiet
+            || crate::survival::blocks::inside_portals(&LevelBlocks(level), swept)
+                == crate::survival::blocks::InsidePortals::default(),
+        "a portal where a mob remembers none"
+    );
+    let mut inside =
+        if !quiet && crate::survival::blocks::portal_may_be_in(&level.chunks.view(), swept) {
+            crate::survival::blocks::inside_portals(&LevelBlocks(level), swept)
+        } else {
+            let (min, max) = crate::survival::blocks::portal_cells(swept);
+            level.chunks.note_box_reads(min, max, true);
+            crate::survival::blocks::InsidePortals::default()
+        };
     if inside != crate::survival::blocks::InsidePortals::default() {
         crate::gameplay_actions::veto_portals_of(level, ents, id, &mut inside);
     }
@@ -566,7 +576,7 @@ pub fn teleport_through_gateway(ents: &mut Entities, id: EntityId, exit: BlockPo
 }
 
 /// Blocks of a level for [`crate::survival::blocks::inside_portals`].
-struct LevelBlocks<'a>(&'a Level);
+pub(crate) struct LevelBlocks<'a>(pub(crate) &'a Level);
 
 impl crate::state::survival::blocks::BlockAccess for LevelBlocks<'_> {
     fn block_state(&self, pos: BlockPos) -> Option<BlockState> {
