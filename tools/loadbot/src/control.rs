@@ -11,6 +11,8 @@ use soulshale_protocol::packets::play::serverbound::{
 };
 use soulshale_protocol::types::{BlockPos, Identifier, LpVec3, RawBytes, Vec3};
 
+use tokio::sync::broadcast::{Receiver, error::TryRecvError};
+
 use crate::bot::{BotResult, Conn, body, next};
 
 /// The text of a `say` line for the bot `bot`: all of it, the rest after `@<bot> `, or `None`
@@ -22,6 +24,25 @@ pub(crate) fn addressed<'a>(bot: &str, text: &'a str) -> Option<&'a str> {
             (name == bot).then_some(text)
         }
         None => Some(text),
+    }
+}
+
+/// How many `say` lines wait for a bot that has not read them.
+pub(crate) const SAY_LINES: usize = 4096;
+
+/// The next unread `say` line for the bot `bot`, of those that wait: lines can come at once
+/// (the pipe or SSH held them back), and each must reach its bot.
+pub(crate) fn next_line(say: &mut Receiver<String>, bot: &str) -> Option<String> {
+    loop {
+        match say.try_recv() {
+            Ok(line) => {
+                if let Some(text) = addressed(bot, &line) {
+                    return Some(text.to_owned());
+                }
+            }
+            Err(TryRecvError::Lagged(n)) => eprintln!("loadbot: {bot} missed {n} `say` lines"),
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return None,
+        }
     }
 }
 
@@ -437,4 +458,27 @@ pub(crate) fn chat_body(message: &str) -> Vec<u8> {
     b.extend_from_slice(&[0, 0, 0]);
     b.push(0);
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SAY_LINES, next_line};
+
+    #[test]
+    fn lines_that_come_at_once_each_reach_their_bot_in_order() {
+        let say = tokio::sync::broadcast::Sender::new(SAY_LINES);
+        let mut bots = [say.subscribe(), say.subscribe()];
+        for line in ["@bot00000 /tp @s 1 2 3", "@bot00001 /tp @s 4 5 6", "/list"] {
+            say.send(line.to_owned()).unwrap();
+        }
+        for (say, name, tp) in [
+            (0, "bot00000", "/tp @s 1 2 3"),
+            (1, "bot00001", "/tp @s 4 5 6"),
+        ] {
+            let say = &mut bots[say];
+            assert_eq!(next_line(say, name).as_deref(), Some(tp));
+            assert_eq!(next_line(say, name).as_deref(), Some("/list"));
+            assert_eq!(next_line(say, name), None);
+        }
+    }
 }
