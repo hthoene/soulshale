@@ -7,6 +7,7 @@
 )]
 
 mod harm;
+mod rest;
 
 use soulshale_base::math::floor;
 use soulshale_base::random::{LegacyRandom, RandomSource};
@@ -28,6 +29,7 @@ pub const UNLIMITED_LIFETIME: i16 = -32768;
 pub use crate::state::cut::lent_copy;
 pub use crate::state::item_entity::ItemData;
 pub use harm::{DamageVeto, Lent, Moving, hurt_by};
+pub use rest::{note_rest, tick_resting};
 
 /// One successful player pickup, including the stack for the thrower's advancement.
 #[derive(Debug)]
@@ -65,6 +67,7 @@ impl ItemData {
             supporting: None,
             ground_no_blocks: false,
             custom_name: None,
+            rest: 0,
         }
     }
 
@@ -216,6 +219,9 @@ pub struct Burn {
     /// The burning item melts this powder snow (with `mob_griefing`) or lowers this cauldron.
     pub melt_snow: Option<BlockPos>,
     pub cauldron_fire: Option<BlockPos>,
+    /// A block or fluid with an effect on items touched it, even one that did nothing to this
+    /// item now (another stack or speed may fare otherwise).
+    pub touched: bool,
 }
 
 impl Burn {
@@ -322,6 +328,16 @@ fn base_tick_fire(mut item: Moving<'_>, in_lava: bool, world: &FireWorld<'_>, bu
     item.data.fire_ticks -= 1;
 }
 
+/// Whether [`inside_blocks_fire`] treats the block `state` itself.
+fn has_effect(state: BlockState) -> bool {
+    use soulshale_data::block::ids;
+    let block = state.block();
+    block == ids::CACTUS
+        || block == ids::BUBBLE_COLUMN
+        || block == ids::POWDER_SNOW
+        || block == ids::HONEY_BLOCK
+}
+
 /// `applyEffectsFromBlocks` of an item at `pos` on the way `movement`: cobwebs and powder
 /// snow slow its next move (`makeStuckInBlock`), fire ignites and hurts it
 /// (`BaseFireBlock.entityInside`), lava ignites and hurts it (`lavaIgnite`, `lavaHurt`), water
@@ -361,6 +377,7 @@ fn inside_blocks_fire(
             .map(|v| v as &dyn Fn(&crate::survival::inside::Cell) -> bool),
         |cell| {
             let (data, v) = &mut *item.borrow_mut();
+            burn.touched |= has_effect(cell.state) || (world.reacts)(cell.state);
             if cell.state.block() == soulshale_data::block::ids::CACTUS {
                 cacti.push(cell.pos);
             } else if cell.state.block() == soulshale_data::block::ids::BUBBLE_COLUMN {
@@ -403,6 +420,7 @@ fn inside_blocks_fire(
         data.fall_distance = 0.0;
     }
     let water = inside.water_visited;
+    burn.touched |= water || inside.burns() || inside.cobweb || inside.powder_snow.is_some();
     if !inside.burns() && data.fire_ticks == 0 {
         return water;
     }
@@ -846,13 +864,14 @@ fn move_falling(
 }
 
 /// Whether the box of an entity collides with any block (`noCollision(entity, box)`
-/// negated).
+/// negated); `scratch` holds the whole shapes that overlap it then.
 pub fn collides(
     b: &Aabb,
     block: &dyn crate::mob::physics::Blocks,
     scratch: &mut Vec<Aabb>,
 ) -> bool {
-    collides_in_context(b, Some(b.min_y), block, scratch)
+    block_boxes(b, Some(b.min_y), block, scratch);
+    scratch.iter().any(|s| s.intersects(b))
 }
 
 /// [`collides`] in the collision context of an entity with its feet at `bottom`, `None` for
@@ -863,7 +882,9 @@ pub fn collides_in_context(
     block: &dyn crate::mob::physics::Blocks,
     scratch: &mut Vec<Aabb>,
 ) -> bool {
-    block_boxes(b, bottom, block, scratch);
+    scratch.clear();
+    let snow = crate::mob::physics::SnowCollision::None;
+    crate::mob::physics::block_boxes_for(block, b, scratch, None, snow, bottom);
     scratch.iter().any(|s| s.intersects(b))
 }
 
@@ -1152,6 +1173,7 @@ pub fn tick(
     // `Entity.baseTick`: the fluids, then the fire.
     let touched = fluids(body);
     let contact = touched.0;
+    burn.touched = contact.in_water() || contact.in_lava() || contact.tracked();
     let (_, splash) =
         update_fluid_interaction(data, touched, first_tick, input.fast_lava, old, &mut v);
     burn.splash_before = splash;
@@ -1404,7 +1426,7 @@ fn stuck_inside(
     scratch: &mut Vec<Aabb>,
 ) -> bool {
     let inner = body.inflate(-1.0e-7, -1.0e-7, -1.0e-7);
-    collides(&inner, block, scratch) || {
+    collides_in_context(&inner, Some(inner.min_y), block, scratch) || {
         let test = inner.inflate(1.0e-7, 1.0e-7, 1.0e-7);
         solid.iter().any(|s| s.intersects(&test))
     }

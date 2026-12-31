@@ -267,6 +267,26 @@ impl Chunks {
         }
     }
 
+    /// The blocks as they are now, for [`Chunks::unchanged_since`]; never 0.
+    #[inline]
+    pub fn change_mark(&self) -> u64 {
+        self.holders.change_mark()
+    }
+
+    /// Whether every block (and collision shape) in the box from `min` to `max` (inclusive) is
+    /// certainly as it was when [`Chunks::change_mark`] of these chunks gave `mark`; a change
+    /// close by may give `false` too.
+    #[inline]
+    pub fn unchanged_since(&self, mark: u64, min: BlockPos, max: BlockPos) -> bool {
+        self.holders.unchanged_since(mark, min, max)
+    }
+
+    /// The block at `pos` has another collision shape without a block change (a shulker box
+    /// lid): [`Chunks::unchanged_since`] counts it as one.
+    pub fn shape_changed(&mut self, pos: BlockPos) {
+        self.holders.shape_changed(pos);
+    }
+
     /// Sets a block state in a full chunk like `LevelChunk.setBlockState` (heightmaps follow,
     /// light is recomputed after the tick). Returns the previous state, `None` if nothing
     /// changed or the chunk is not loaded. No neighbour or shape updates: those are gameplay.
@@ -280,7 +300,7 @@ impl Chunks {
         if !chunk.chunk.block_changes(x, pos.y, z, state) {
             return None;
         }
-        let carry = epoch.begin();
+        let carry = epoch.begin(chunk_pos, pos.y >> 4);
         let chunk = &mut Arc::make_mut(chunk).chunk;
         let old = chunk.replace_block(x, pos.y, z, state);
         if !chunk.is_dense()
@@ -319,7 +339,7 @@ impl Chunks {
         if count == 0 {
             return Some(0);
         }
-        let holder = self.holders.map_mut().get_mut(&pos)?;
+        let holder = self.holders.holder_mut(pos)?;
         Arc::make_mut(holder.chunk.as_mut()?)
             .chunk
             .apply_section(write);
@@ -410,7 +430,7 @@ impl Chunks {
     }
 
     fn take_marks(&mut self, pos: ChunkPos) -> Vec<BlockPos> {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return Vec::new();
         };
         let Some(chunk) = holder.chunk.as_mut() else {
@@ -429,7 +449,7 @@ impl Chunks {
         pos: ChunkPos,
         f: impl FnOnce(&mut ProtoChunk) -> R,
     ) -> Option<R> {
-        let holder = self.holders.map_mut().get_mut(&pos)?;
+        let holder = self.holders.holder_mut(pos)?;
         let chunk = holder.chunk.as_mut()?;
         let result = f(Arc::make_mut(chunk));
         // Also queues it for the save rounds: a chunk only marked dirty is never queued again.

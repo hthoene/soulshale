@@ -122,8 +122,47 @@ fn cache<const TRACK: bool>() -> &'static std::thread::LocalKey<SectionCache> {
     if TRACK { &LAST_TRACKED } else { &LAST }
 }
 
+/// The low bits of a [`Holders::change_mark`] hold the epoch, the others the table's id.
+const MARK_EPOCH_BITS: u32 = 48;
+const MARK_EPOCH: u64 = (1 << MARK_EPOCH_BITS) - 1;
+
+/// The epoch of the last change by place, so work that depends on a few blocks can tell that
+/// they are as they were without reading them. Places share stamps: a table of fixed size
+/// (6 KiB), whatever the world holds.
+struct ChangeStamps {
+    /// The last change that may have been anywhere.
+    all: u64,
+    /// The last change of a chunk as a whole, by [`chunk_stamp`].
+    chunks: [u64; 256],
+    /// The last block written in a section, by [`section_stamp`].
+    sections: [u64; 512],
+}
+
+impl Default for ChangeStamps {
+    fn default() -> Self {
+        ChangeStamps {
+            all: 0,
+            chunks: [0; 256],
+            sections: [0; 512],
+        }
+    }
+}
+
+/// The place of `chunk` in [`ChangeStamps::chunks`]: chunks less than 16 apart never share one.
+#[inline]
+fn chunk_stamp(chunk: ChunkPos) -> usize {
+    ((chunk.x & 15) | ((chunk.z & 15) << 4)).cast_unsigned() as usize
+}
+
+/// The place of a section in [`ChangeStamps::sections`]: sections less than 8 apart never share
+/// one.
+#[inline]
+fn section_stamp(chunk: ChunkPos, section_y: i32) -> usize {
+    ((chunk.x & 7) | ((chunk.z & 7) << 3) | ((section_y & 7) << 6)).cast_unsigned() as usize
+}
+
 /// The holders by chunk position. Reads go through `Deref`; every mutable access goes through
-/// [`Holders::map_mut`], which moves the table to a new epoch.
+/// [`Holders::map_mut`] or [`Holders::holder_mut`], which move the table to a new epoch.
 pub(super) struct Holders {
     map: FxHashMap<ChunkPos, Holder>,
     id: u64,
@@ -137,6 +176,8 @@ pub(super) struct Holders {
     epoch: u64,
     /// The epoch [`Holders::epoch`] reports while it stands still ([`Holders::freeze_epoch`]).
     frozen: Option<u64>,
+    /// Where blocks changed last ([`Holders::unchanged_since`]).
+    stamps: Box<ChangeStamps>,
 }
 
 impl Holders {
@@ -150,6 +191,7 @@ impl Holders {
             purge: 2,
             epoch: 0,
             frozen: None,
+            stamps: Box::default(),
         }
     }
 
@@ -169,7 +211,57 @@ impl Holders {
     #[inline]
     pub(super) fn map_mut(&mut self) -> &mut FxHashMap<ChunkPos, Holder> {
         self.epoch += 1;
+        self.stamps.all = self.epoch;
         &mut self.map
+    }
+
+    /// The holder of `chunk` for changes, a new epoch like [`Holders::map_mut`]: only this chunk
+    /// may change.
+    #[inline]
+    pub(super) fn holder_mut(&mut self, chunk: ChunkPos) -> Option<&mut Holder> {
+        self.map_mut_of(chunk).get_mut(&chunk)
+    }
+
+    /// [`Holders::map_mut`] where only the blocks of `chunk` may change.
+    #[inline]
+    fn map_mut_of(&mut self, chunk: ChunkPos) -> &mut FxHashMap<ChunkPos, Holder> {
+        self.epoch += 1;
+        self.stamps.chunks[chunk_stamp(chunk)] = self.epoch;
+        &mut self.map
+    }
+
+    /// The table now, for [`Holders::unchanged_since`]: its id and epoch.
+    #[inline]
+    pub(super) fn change_mark(&self) -> u64 {
+        self.id << MARK_EPOCH_BITS | self.epoch & MARK_EPOCH
+    }
+
+    /// Whether no block in the box from `min` to `max` (inclusive) can have changed since
+    /// [`Holders::change_mark`] gave `mark` for this table, by a write, a load or an unload.
+    /// `false` may be a false alarm (another change in the same section, or in one that shares
+    /// its stamp), `true` never is.
+    #[inline]
+    pub(super) fn unchanged_since(&self, mark: u64, min: BlockPos, max: BlockPos) -> bool {
+        if (mark ^ self.id << MARK_EPOCH_BITS) & !MARK_EPOCH != 0 {
+            return false;
+        }
+        let mark = mark & MARK_EPOCH;
+        let stamps = &*self.stamps;
+        stamps.all <= mark
+            && (min.x >> 4..=max.x >> 4).all(|x| {
+                (min.z >> 4..=max.z >> 4).all(|z| {
+                    let chunk = ChunkPos::new(x, z);
+                    stamps.chunks[chunk_stamp(chunk)] <= mark
+                        && (min.y >> 4..=max.y >> 4)
+                            .all(|y| stamps.sections[section_stamp(chunk, y)] <= mark)
+                })
+            })
+    }
+
+    /// The block at `pos` has another collision shape than before without a block change.
+    pub(super) fn shape_changed(&mut self, pos: BlockPos) {
+        // Marks taken before the next change count as older too.
+        self.stamps.sections[section_stamp(pos.chunk(), pos.y >> 4)] = self.epoch + 1;
     }
 
     /// [`Holders::map_mut`] for a block write into one chunk: the epoch moves on once the write
@@ -182,6 +274,7 @@ impl Holders {
             id: self.id,
             tracked: self.tracked,
             epoch: &mut self.epoch,
+            stamps: &mut self.stamps,
         };
         (&mut self.map, epoch)
     }
@@ -189,7 +282,7 @@ impl Holders {
     /// Adds the holder of `pos` (a new epoch) and keeps the neighbour counts
     /// ([`Holder::neighbours`]) of it and of the chunks around it.
     pub(super) fn insert(&mut self, pos: ChunkPos, mut holder: Holder) -> Option<Holder> {
-        let map = self.map_mut();
+        let map = self.map_mut_of(pos);
         let old = map.remove(&pos);
         holder.neighbours = 0;
         for next in neighbours(pos) {
@@ -206,7 +299,7 @@ impl Holders {
 
     /// Removes the holder of `pos` (a new epoch), like [`Holders::insert`].
     pub(super) fn remove(&mut self, pos: ChunkPos) -> Option<Holder> {
-        let map = self.map_mut();
+        let map = self.map_mut_of(pos);
         let old = map.remove(&pos)?;
         for next in neighbours(pos) {
             if let Some(other) = map.get_mut(&next) {
@@ -444,15 +537,18 @@ pub(super) struct WriteEpoch<'a> {
     id: u64,
     tracked: u64,
     epoch: &'a mut u64,
+    stamps: &'a mut ChangeStamps,
 }
 
 impl WriteEpoch<'_> {
     /// The table is about to change: every section pointer a thread cached before is stale
-    /// from now on, but for what [`CacheCarry::keep`] keeps.
+    /// from now on, but for what [`CacheCarry::keep`] keeps. Only blocks of section `section_y`
+    /// of `chunk` change.
     #[inline]
-    pub(super) fn begin(self) -> CacheCarry {
+    pub(super) fn begin(self, chunk: ChunkPos, section_y: i32) -> CacheCarry {
         let from = *self.epoch;
         *self.epoch += 1;
+        self.stamps.sections[section_stamp(chunk, section_y)] = *self.epoch;
         CacheCarry {
             id: self.id,
             tracked: self.tracked,

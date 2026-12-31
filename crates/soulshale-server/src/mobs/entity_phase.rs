@@ -141,7 +141,9 @@ impl WorldMobs {
                     &mut self.item_scratch,
                 );
             }
-            portal::enter_portals(level, &mut *ents, id, &mut self.cx.gateways);
+            if !self.item_scratch.resting {
+                portal::enter_portals(level, &mut *ents, id, &mut self.cx.gateways);
+            }
             return;
         }
         if kind == ids::FALLING_BLOCK || kind == ids::TNT {

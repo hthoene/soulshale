@@ -84,7 +84,7 @@ impl Chunks {
     /// the chunk would have new ones beside them. They count as its first change, also for a later
     /// [`Chunks::save_from_first_change`].
     pub fn note_generated_mobs(&mut self, pos: ChunkPos) {
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.as_generated = false;
             if holder.saving == Saving::FromFirstChange {
                 holder.touch_entities(pos, &mut self.changed);
@@ -97,7 +97,7 @@ impl Chunks {
             || (self.save.encoding(pos))
                 .is_some_and(|c| c.highest_generated() == ChunkStatus::Full);
         let new = self.generated_now(pos);
-        let holder = self.holders.map_mut().get_mut(&pos)?;
+        let holder = self.holders.holder_mut(pos)?;
         if holder.saving == saving {
             return Some(true);
         }
@@ -160,7 +160,7 @@ impl Chunks {
         streams: [bool; 3],
         system: &mut system::ChunkSystem,
     ) -> bool {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return system.keep_failed(pos, streams, self);
         };
         let [blocks, entities, poi] = streams;
@@ -218,7 +218,7 @@ impl Chunks {
         pos: ChunkPos,
         system: &mut system::ChunkSystem,
     ) -> Option<Snapshot> {
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             let mut requeue = false;
             let snapshot = system.capture(pos, &mut requeue);
             if requeue {

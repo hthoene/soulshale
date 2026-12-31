@@ -1348,7 +1348,7 @@ impl Chunks {
                 self.visibility.insert(pos, new)
             }
             .unwrap_or(Visibility::Hidden);
-            if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            if let Some(holder) = self.holders.holder_mut(pos) {
                 holder.accessible = new != Visibility::Hidden;
                 if holder.accessible && std::mem::take(&mut holder.unload_told) {
                     self.reloaded.push(pos);

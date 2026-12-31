@@ -713,6 +713,8 @@ pub struct ItemScratch {
     solid: Vec<soulshale_base::Aabb>,
     near: Vec<EntityId>,
     gone: Vec<EntityId>,
+    /// The last item lay still and nothing around it changed: no portal block is at it.
+    pub resting: bool,
     /// The item whose merge and ageing wait for [`finish_item`], with its merge rate.
     tail: Option<(EntityId, u32)>,
 }
@@ -746,6 +748,7 @@ pub fn tick_item(
     };
     scratch.gone.clear();
     scratch.tail = None;
+    scratch.resting = false;
     item_entity::solid_boxes(entities, id, &mut scratch.solid);
     let friction = entities.friction(id);
     let (store, kinds) = entities.split_kinds();
@@ -794,14 +797,26 @@ pub fn tick_item(
             return burn;
         }
     }
-    let world = (
-        &view as &dyn soulshale_game::mob::Blocks,
-        &fluids as _,
-        fire,
-    );
-    let Some(ticked) = tick_data(entities, level, (id, row), input, scratch, world, &mut burn)
-    else {
-        return burn;
+    let on_fire = entity.flags().contains(EntityFlags::ON_FIRE);
+    let mut rested = None;
+    if !on_fire && data.rest != 0 && listens(entities) == (false, false) {
+        let data = entities.split_kinds().1.items.get_mut(row);
+        rested = data.and_then(|d| item_entity::tick_resting(d, &input, &scratch.solid, level));
+    }
+    scratch.resting = rested.is_some();
+    let ticked = if let Some(ticked) = rested {
+        ticked
+    } else {
+        let world = (
+            &view as &dyn soulshale_game::mob::Blocks,
+            &fluids as _,
+            fire,
+        );
+        let ticked = tick_data(entities, level, (id, row), input, scratch, world, &mut burn);
+        let Some(ticked) = ticked else {
+            return burn;
+        };
+        ticked
     };
     if ticked.discard {
         let empty = entities.item(id).is_none_or(|d| d.stack.is_empty());
@@ -918,7 +933,7 @@ fn tick_data(
     let Some(mut own) = lent_copy(entities, id) else {
         let data = entities.split_kinds().1.items.get_mut(row)?;
         let solid = &scratch.solid;
-        return Some(item_entity::tick(
+        let ticked = item_entity::tick(
             data,
             input,
             solid,
@@ -927,7 +942,9 @@ fn tick_data(
             fire,
             &mut scratch.boxes,
             burn,
-        ));
+        );
+        item_entity::note_rest(data, &input, solid, level, &ticked, burn);
+        return Some(ticked);
     };
     let ticked = {
         let (inside, damage) = listens(entities);

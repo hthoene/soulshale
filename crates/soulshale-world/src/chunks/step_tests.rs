@@ -622,7 +622,7 @@ fn a_chunk_changed_in_place_is_queued_for_saving() {
     chunks.add_ticket(pos, 30);
     settle(&mut chunks, &pool, 0..=0, 0..=0);
     chunks.changed.clear();
-    let holder = chunks.holders.map_mut().get_mut(&pos).unwrap();
+    let holder = chunks.holders.holder_mut(pos).unwrap();
     (holder.dirty, holder.entities_dirty, holder.poi_dirty) = (false, false, false);
 
     assert!(chunks.modify_chunk(pos, |_| ()).is_some());
@@ -671,7 +671,7 @@ fn changes_of_a_discarded_light_update_join_the_new_ones() {
     chunks.end_tick();
     chunks.relight.add_section(section, &changed(50), 100);
     chunks.relight.push(pos, BlockMask::position(section, 4095));
-    let holder = chunks.holders.map_mut().get_mut(&pos).unwrap();
+    let holder = chunks.holders.holder_mut(pos).unwrap();
     let chunk = Arc::make_mut(holder.chunk.as_mut().unwrap());
     chunk.chunk.light_mut().block_mut()[1].set(0, 0, 0, 7);
     for _ in 0..3 {

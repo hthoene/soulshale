@@ -47,4 +47,7 @@ pub struct ItemData {
     pub ground_no_blocks: bool,
     /// `CustomName`, encoded as the network's text component.
     pub custom_name: Option<Box<[u8]>>,
+    /// While the item lies still: the blocks its ticks were worked out for
+    /// ([`soulshale_world::chunks::Chunks::change_mark`]), else 0 (not saved).
+    pub rest: u64,
 }

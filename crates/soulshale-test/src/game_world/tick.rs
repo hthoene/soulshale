@@ -215,6 +215,9 @@ impl GameWorld {
             level.return_entities(ents);
             level.post_dismounts();
         }
+        if self.item_scratch.resting {
+            return;
+        }
         self.enter_portals(id);
     }
 

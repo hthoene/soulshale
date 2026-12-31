@@ -95,7 +95,7 @@ impl Chunks {
     /// in the [`Area`] a load waits for are not live; `false` if it is held back.
     pub(super) fn promote(&mut self, pos: ChunkPos) -> bool {
         if self.area.holds_back(pos) {
-            if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+            if let Some(holder) = self.holders.holder_mut(pos) {
                 holder.unpromoted = true;
             }
             self.area.held.insert(pos);
@@ -134,7 +134,7 @@ impl Chunks {
     fn go_live_late(&mut self, pos: ChunkPos) {
         let as_generated = self.holders.get(&pos).is_some_and(|h| h.as_generated);
         self.go_live(pos);
-        if as_generated && let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if as_generated && let Some(holder) = self.holders.holder_mut(pos) {
             holder.as_generated = true;
         }
     }

@@ -54,6 +54,7 @@ pub(crate) fn shulker_tick(level: &mut Level, pos: BlockPos, state: BlockState) 
     let (old, now) = (lid.progress_old, lid.progress);
     if now != old {
         level.block_entities.lid_moved();
+        level.chunks.shape_changed(pos);
     }
     for _ in 0..updates {
         // `doNeighborUpdates`.
