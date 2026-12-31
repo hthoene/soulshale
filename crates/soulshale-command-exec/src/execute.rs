@@ -162,7 +162,7 @@ fn selector<'a>(
 }
 
 /// `CommandSourceStack.withEntity`.
-fn with_entity(source: &CommandSource, target: &Target) -> CommandSource {
+pub(crate) fn with_entity(source: &CommandSource, target: &Target) -> CommandSource {
     let mut out = source.clone();
     out.entity = Some(Arc::new(target.source_entity()));
     out
@@ -188,7 +188,7 @@ fn located(
 }
 
 /// `withLevel(e.level).withPosition(e.position).withRotation(e.getRotationVector())`.
-fn at_entity(source: &CommandSource, target: &Target) -> Option<CommandSource> {
+pub(crate) fn at_entity(source: &CommandSource, target: &Target) -> Option<CommandSource> {
     let (pos, y_rot, x_rot) = target.place?;
     let mut out = source.clone();
     out.world = target.world;

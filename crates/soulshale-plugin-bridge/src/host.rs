@@ -123,6 +123,31 @@ impl ServerHost for Services {
         Some(self)
     }
 
+    fn player_worlds(&self, visit: &mut dyn FnMut(u128, soulshale_abi::WorldHandle)) {
+        let Some(global) = self.frame.upgrade() else {
+            return;
+        };
+        let parts = global.parts();
+        for player in parts.roster.players.snapshot() {
+            if let Some(generation) = parts.world.dimensions.generation(player.world) {
+                let index = u32::from(player.world.0);
+                visit(
+                    player.uuid.0,
+                    soulshale_abi::WorldHandle { index, generation },
+                );
+            }
+        }
+    }
+
+    fn led(
+        &self,
+        from: &soulshale_abi::commands::Sender,
+        world: soulshale_abi::WorldHandle,
+        line: &str,
+    ) -> Option<soulshale_plugin_host::Led> {
+        self.led_players(from, world, line)
+    }
+
     fn player_world(&self, player: u128) -> Option<u32> {
         let global = self.frame.upgrade()?;
         let players = global.parts().roster.players.snapshot();

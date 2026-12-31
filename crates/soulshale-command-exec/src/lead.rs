@@ -1,0 +1,110 @@
+//! Lines that go beside players first (`execute as <players> at @s …`, `execute at <players> …`),
+//! which plugins run from the middle of a world's tick.
+//!
+//! Where such a line starts does not matter: `at` replaces its world, position and rotation before
+//! anything reads them. So it needs no other world at hand when it starts in the world of the
+//! players, and in each of theirs when they are in several ([`soulshale_plugin_host::Led`]).
+
+use soulshale_command::error::CommandError;
+use soulshale_command::selector::{EntitySelector, Order};
+use soulshale_command::{Parsed, Source as _};
+
+use crate::source::CommandSource;
+use crate::syntax::{CommandId, ExecuteOp};
+use crate::{Env, Parts, access, execute, select};
+
+/// The first modifiers of a line: whom they name, and the stage after them.
+struct Lead<'a> {
+    selector: &'a EntitySelector,
+    /// `as`: the players run the rest, which begins with `at @s`.
+    runs_as: bool,
+    next: usize,
+}
+
+impl<'a> Lead<'a> {
+    fn of(parsed: &'a Parsed<CommandId>) -> Option<Self> {
+        let first = (parsed.stages.iter()).position(|s| s.modifier.is_some())?;
+        let next = first.saturating_add(1);
+        let stage = parsed.stages.get(first)?;
+        let selector = stage.args.selector("targets")?;
+        let runs_as = match stage.modifier? {
+            CommandId::Execute(ExecuteOp::At) => false,
+            CommandId::Execute(ExecuteOp::As) => {
+                let at = parsed.stages.get(next)?;
+                let itself = at
+                    .args
+                    .selector("targets")
+                    .is_some_and(|s| s.current_entity);
+                if at.modifier != Some(CommandId::Execute(ExecuteOp::At)) || !itself {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        Some(Self {
+            selector,
+            runs_as,
+            next,
+        })
+    }
+}
+
+/// The players such a line may go to: all online for a selector each world applies to its own.
+/// `None` for any other line, also one whose selector chooses among the players of all worlds
+/// (`limit`, `sort`) or finds mobs.
+pub fn players(
+    parsed: &Parsed<CommandId>,
+    source: &CommandSource,
+    global: &Parts<'_>,
+) -> Option<Vec<u128>> {
+    let selector = Lead::of(parsed)?.selector;
+    let denied = selector.uses_selector && !source.allows_selectors();
+    if denied || selector.world_limited || selector.current_entity {
+        return None;
+    }
+    let online = global.roster.players.snapshot();
+    if let Some(name) = &selector.player_name {
+        let named = access::unique_name(|| online.iter(), name, |p| &p.name, |p| p.uuid.0);
+        return Some(vec![named?.uuid.0]);
+    }
+    if let Some(uuid) = selector.uuid {
+        return online.iter().any(|p| p.uuid.0 == uuid).then(|| vec![uuid]);
+    }
+    let players = !selector.includes_entities
+        || selector.limit_to_type.as_deref() == Some(soulshale_data::names::entity_type::PLAYER);
+    let each = selector.order == Order::Arbitrary && selector.max_results == i32::MAX;
+    (players && each).then(|| online.iter().map(|p| p.uuid.0).collect())
+}
+
+/// The sources of such a line in the world of `env`, one for each of its players `reach` takes,
+/// and the stage it goes on with.
+pub fn sources(
+    parsed: &Parsed<CommandId>,
+    source: &CommandSource,
+    env: &Env<'_>,
+    reach: impl Fn(u128) -> bool,
+) -> Result<(usize, Vec<CommandSource>), CommandError> {
+    let Some(lead) = Lead::of(parsed) else {
+        return Ok((0, Vec::new()));
+    };
+    let mut found = select::optional(env, source, lead.selector)?;
+    found.retain(|t| t.entity.is_some() && t.world == env.world);
+    // Also those the selector leaves out had their turn here.
+    let mut taken: Vec<u128> = Vec::new();
+    for (id, _) in env.level.entities.all_players() {
+        let uuid = env.level.entities.store.get(id).map(|e| e.uuid());
+        taken.extend(uuid.filter(|&uuid| reach(uuid)));
+    }
+    let sources = found
+        .iter()
+        .filter(|t| taken.contains(&t.uuid))
+        .filter_map(|t| {
+            if lead.runs_as {
+                Some(execute::with_entity(source, t))
+            } else {
+                execute::at_entity(source, t)
+            }
+        });
+    Ok((lead.next, sources.collect()))
+}

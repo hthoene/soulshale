@@ -765,6 +765,34 @@ fn lent<R>(
     f: impl FnOnce(&mut dyn World) -> Result<R>,
 ) -> Result<R> {
     let worlds = ctx.worlds.as_deref_mut().ok_or_else(Error::wrong_owner)?;
+    lent_by(worlds, subject, false, f)
+}
+
+/// Runs the command line `f` on `world` with the others at hand, for a context that holds them
+/// all; `None`, with nothing run, for any other.
+pub(super) fn among_worlds<R>(
+    raw: abi::Ctx,
+    world: abi::WorldHandle,
+    f: impl FnOnce(&mut dyn World) -> Result<R>,
+) -> Option<Result<R>> {
+    let mut ran = None;
+    let _ = super::with_context(raw, |ctx| {
+        if let (None, Some(worlds)) = (&ctx.world, ctx.worlds.as_deref_mut()) {
+            ctx.plugin.writes.fetch_add(1, Ordering::Relaxed);
+            ran = Some(lent_by(worlds, &Subject::World(world), true, f));
+        }
+        Ok(())
+    });
+    ran
+}
+
+/// Runs `f` on the world of `worlds` that holds `subject`, with `among` as a command line.
+fn lent_by<R>(
+    worlds: &mut (dyn crate::GlobalWorlds + '_),
+    subject: &Subject,
+    among: bool,
+    f: impl FnOnce(&mut dyn World) -> Result<R>,
+) -> Result<R> {
     let index = match *subject {
         Subject::World(world) | Subject::Block(world, _) => world.index,
         Subject::Any => 0,
@@ -774,7 +802,7 @@ fn lent<R>(
     };
     let mut f = Some(f);
     let mut result = Err(Error::not_found("the world is not loaded"));
-    worlds.with_world(index, &mut |world| {
+    let mut run = |world: &mut dyn World| {
         world.apply_waiting();
         if let Some(f) = f.take() {
             result = if world.owns(subject) {
@@ -784,7 +812,12 @@ fn lent<R>(
             };
         }
         status::OK
-    });
+    };
+    if among {
+        worlds.with_world_among(index, &mut run);
+    } else {
+        worlds.with_world(index, &mut run);
+    }
     result
 }
 

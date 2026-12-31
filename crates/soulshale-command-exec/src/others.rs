@@ -152,6 +152,43 @@ impl LevelSlots for LeftLevels<'_> {
     }
 }
 
+/// The levels of `others` that nothing uses now: an execution inside a use of the others (a
+/// command a plugin runs from another one) has those it can borrow at hand, no others.
+pub struct FreeLevels<'e> {
+    others: OtherLevels<'e>,
+    free: Vec<bool>,
+}
+
+impl std::fmt::Debug for FreeLevels<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("FreeLevels").field(&self.free).finish()
+    }
+}
+
+impl<'e> FreeLevels<'e> {
+    pub fn of(others: OtherLevels<'e>) -> Self {
+        let free = (0..others.world_count()).map(|i| others.level(i).is_some());
+        FreeLevels {
+            others,
+            free: free.collect(),
+        }
+    }
+}
+
+impl LevelSlots for FreeLevels<'_> {
+    fn has(&self, index: usize) -> bool {
+        self.free.get(index).copied().unwrap_or(false)
+    }
+
+    fn level(&self, index: usize) -> Option<std::cell::RefMut<'_, soulshale_game::level::Level>> {
+        self.others.level(index).filter(|_| self.has(index))
+    }
+
+    fn world_count(&self) -> usize {
+        self.free.len()
+    }
+}
+
 impl LevelSlots for NoOtherLevels {
     fn has(&self, _index: usize) -> bool {
         false

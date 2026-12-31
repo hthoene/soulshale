@@ -50,6 +50,7 @@ pub mod http;
 mod interop;
 mod join_gates;
 mod last_save;
+mod led;
 mod list;
 pub mod loader;
 pub mod lockcheck;
@@ -114,6 +115,7 @@ pub use generator::{
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
+pub use led::Led;
 pub use list::{PluginEntry, PluginState};
 pub use loader::{Manifest, Threading};
 pub use manager::{

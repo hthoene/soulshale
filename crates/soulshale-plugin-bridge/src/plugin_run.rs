@@ -9,10 +9,14 @@ use soulshale_protocol::text::Component;
 
 use soulshale_command::Parsed;
 use soulshale_command_exec::engine::{self, Accumulator, Callback};
+use soulshale_command_exec::source::SourceEntity;
 use soulshale_command_exec::syntax::CommandId;
-use soulshale_command_exec::{CommandSource, Env, SourceKind, select, send_error};
+use soulshale_command_exec::{
+    CommandSource, Env, FreeLevels, OtherLevels, SourceKind, handover, lead, select, send_error,
+};
+use soulshale_game::entities::Entities;
 
-use soulshale_plugin_host::ProgramLine;
+use soulshale_plugin_host::{Led, ProgramLine};
 use soulshale_server_state::WorldId;
 
 use crate::{PluginFrame, PluginLevel};
@@ -65,34 +69,145 @@ pub enum Refused {
     Closed,
     /// Nested deeper than [`MAX_DEPTH`].
     TooDeep,
+    /// Commands wait for the world, which is not whole here.
+    NotWhole,
 }
 
-/// Runs `line` now on `world` as `sender`, with no other world at hand: what `execute in`
-/// sends elsewhere continues on that world later.
+/// Runs `line` now on `world` as `sender`, with the other worlds this thread has at hand: what
+/// `execute in` sends to any other continues there later.
 pub fn run(
     world: &mut dyn PluginLevel,
     global: &dyn PluginFrame,
     sender: &Sender,
     line: &str,
 ) -> Result<Outcome, Refused> {
-    let depth = DEPTH.get();
-    if depth >= MAX_DEPTH {
-        return Err(Refused::TooDeep);
-    }
+    let _depth = Depth::enter()?;
     // Paper's commands exist as soon as a plugin registers them: trees added since the tick
     // began join the tree now.
     add_late_plugin_commands(global);
-    let mut source = source(&*world, global, sender).ok_or(Refused::NoSender)?;
+    let mut source =
+        source(world.entities(), world.id(), global, sender).ok_or(Refused::NoSender)?;
     source.sandboxed = soulshale_plugin_host::api::calling_sandboxed();
     if let Sender::Program(program) = sender
         && !program.start()
     {
         return Err(Refused::Closed);
     }
-    DEPTH.set(depth + 1);
-    let outcome = run_as(world, global, &source, line);
-    DEPTH.set(depth);
-    Ok(outcome)
+    Ok(run_as(world, global, &source, None, line))
+}
+
+/// One more command run inside those of this thread.
+struct Depth(u32);
+
+impl Depth {
+    fn enter() -> Result<Self, Refused> {
+        let depth = DEPTH.get();
+        if depth >= MAX_DEPTH {
+            return Err(Refused::TooDeep);
+        }
+        DEPTH.set(depth + 1);
+        Ok(Self(depth))
+    }
+}
+
+impl Drop for Depth {
+    fn drop(&mut self) {
+        DEPTH.set(self.0);
+    }
+}
+
+/// The players `line` of `sender` goes to first ([`lead::players`]).
+pub fn led(
+    global: &dyn PluginFrame,
+    world: WorldId,
+    sender: &Sender,
+    line: &str,
+) -> Option<Vec<u128>> {
+    add_late_plugin_commands(global);
+    let source = absent_source(global, world, sender)?;
+    let parts = global.parts();
+    let parsed = (parts.systems.commands()).parse_command(command_of(line), &source);
+    lead::players(&parsed.ok()?, &source, &parts)
+}
+
+/// Runs `line` for the players of `led` that are in `world`. The sender may be anywhere.
+pub fn run_led(
+    world: &mut dyn PluginLevel,
+    global: &dyn PluginFrame,
+    sender: &Sender,
+    led: &Led,
+    line: &str,
+) -> Result<Outcome, Refused> {
+    let _depth = Depth::enter()?;
+    let id = world.id();
+    // What the plugin ran before may still wait for this world.
+    if global.commands_wait(id) {
+        let ports = world.ports_mut().map_err(|_| Refused::NotWhole)?;
+        ports.run_waiting_commands();
+    }
+    let sandboxed = soulshale_plugin_host::api::calling_sandboxed();
+    let source = led_source(world.entities(), id, global, sender, sandboxed);
+    let source = source.ok_or(Refused::NoSender)?;
+    Ok(run_as(world, global, &source, Some(led), line))
+}
+
+/// [`run_led`] in `world` in its turn, behind the commands that wait there.
+pub fn led_in_turn(
+    frame: &Arc<dyn PluginFrame>,
+    world: WorldId,
+    sender: Sender,
+    led: &Arc<Led>,
+    line: &str,
+) {
+    let sandboxed = soulshale_plugin_host::api::calling_sandboxed();
+    let (global, led, line) = (Arc::clone(frame), Arc::clone(led), line.to_owned());
+    handover::in_world(frame.commands(), world, move |env| {
+        let source = led_source(&env.level.entities, world, &*global, &sender, sandboxed);
+        if let Some(source) = source {
+            run_parsed(env, &*global, &source, Some(&led), &line);
+            soulshale_command_exec::scoreboard::flush(env.global);
+        }
+    });
+}
+
+/// The source of a line of `sender`, who may be anywhere, that starts in `world`.
+fn led_source(
+    entities: &Entities,
+    world: WorldId,
+    global: &dyn PluginFrame,
+    sender: &Sender,
+    sandboxed: bool,
+) -> Option<CommandSource> {
+    let mut source = absent_source(global, world, sender)?;
+    if let &Sender::Player(uuid) = sender {
+        source.entity = sender_entity(entities, world, global, uuid).map(Arc::new);
+    }
+    source.sandboxed = sandboxed;
+    Some(source)
+}
+
+/// The player `uuid` as the entity of a source, wherever it is.
+fn sender_entity(
+    entities: &Entities,
+    world: WorldId,
+    global: &dyn PluginFrame,
+    uuid: u128,
+) -> Option<SourceEntity> {
+    if let Some(id) = entities.player_by_uuid(uuid) {
+        return Some(select::local(entities, world, id)?.source_entity());
+    }
+    let kind = soulshale_data::entity::ids::PLAYER;
+    let players = &global.parts().roster.players;
+    players.with(crate::player_list::Uuid(uuid), |p| SourceEntity {
+        uuid,
+        world: p.world,
+        id: None,
+        kind,
+        name: p.name.clone(),
+        custom: None,
+        type_name: None,
+        eye_height: f64::from(kind.info().eye_height),
+    })
 }
 
 /// Whether `line` of `sender` on `world` names a known command and parses, for a line that runs
@@ -216,12 +331,11 @@ pub fn add_late_plugin_commands(global: &dyn PluginFrame) {
 }
 
 fn source(
-    world: &dyn PluginLevel,
+    entities: &Entities,
+    id: WorldId,
     global: &dyn PluginFrame,
     sender: &Sender,
 ) -> Option<CommandSource> {
-    let id = world.id();
-    let entities = world.entities();
     let at_entity = |uuid: u128| {
         let entity = entities.store.by_uuid(uuid)?;
         let e = entities.store.get(entity)?;
@@ -288,10 +402,37 @@ fn source(
     }
 }
 
+/// Runs `line` as `source`, only for the players `led` has in `world` where there is one.
 fn run_as(
     world: &mut dyn PluginLevel,
     global: &dyn PluginFrame,
     source: &CommandSource,
+    led: Option<&Led>,
+    line: &str,
+) -> Outcome {
+    let id = world.id();
+    let mut outcome = Outcome::default();
+    world.with_others(&mut |level, frame, others| {
+        // A command around this one may use some of them.
+        let free = FreeLevels::of(others);
+        let mut env = Env {
+            frame,
+            level,
+            global: &global.parts(),
+            world: id,
+            others: OtherLevels::new(&free),
+        };
+        outcome = run_parsed(&mut env, global, source, led, line);
+    });
+    outcome
+}
+
+/// [`run_as`] in the world of `env`.
+fn run_parsed(
+    env: &mut Env<'_>,
+    global: &dyn PluginFrame,
+    source: &CommandSource,
+    led: Option<&Led>,
     line: &str,
 ) -> Outcome {
     let command = command_of(line);
@@ -314,24 +455,22 @@ fn run_as(
         program.count_with(move || (successes.load(Ordering::Relaxed), sum.sum()));
     }
     let source = source.with_callback(Callback::chain(&source.callback, &callback));
-    let id = world.id();
-    let (level, frame) = world.level_and_frame();
-    let mut env = Env {
-        frame,
-        level,
-        global: &global.parts(),
-        world: id,
-        others: soulshale_command_exec::OtherLevels::none(),
-    };
     let mut engine = soulshale_command_exec::functions::new_engine(&global.parts(), source.world);
     let line = engine::Line {
         parsed: Arc::new(parsed),
         signed: None,
         prepared: None,
     };
-    let changing = soulshale_command_exec::Changing::of(&line, &source, &env);
-    engine.queue_command(line, source, Callback::Empty);
-    engine.run_then(&mut env, false, move |env, _| {
+    let changing = soulshale_command_exec::Changing::of(&line, &source, env);
+    match led.map(|led| lead::sources(&line.parsed, &source, env, |uuid| led.reach(uuid))) {
+        None => engine.queue_command(line, source, Callback::Empty),
+        Some(Ok((stage, sources))) => engine.queue_sources(line, stage, source, sources),
+        Some(Err(e)) => {
+            send_error(&source, &global.parts(), &e, command);
+            return outcome;
+        }
+    }
+    engine.run_then(env, false, move |env, _| {
         if let Some(changing) = changing {
             changing.publish(env);
         }

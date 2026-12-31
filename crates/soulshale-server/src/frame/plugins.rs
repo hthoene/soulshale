@@ -330,6 +330,10 @@ impl PluginFrame for Frame {
         .is_some()
     }
 
+    fn commands_wait(&self, world: WorldId) -> bool {
+        self.global.held_commands.waits_for(world)
+    }
+
     fn hold_idle_worlds(&self, generators: bool, f: &mut dyn FnMut()) {
         let time = self.global.world.level.game_time();
         let held = crate::world::idle::with_idle_worlds(|mut worlds| {
@@ -589,6 +593,10 @@ impl PluginPorts for ServerWorld {
 
     fn remove_fake(&mut self, player: u128) -> Result<(), soulshale_abi::Status> {
         ServerWorld::remove_fake(self, player)
+    }
+
+    fn run_waiting_commands(&mut self) {
+        ServerWorld::run_waiting_commands(self);
     }
 
     fn saved_data(&self) -> &SavedDataStore {

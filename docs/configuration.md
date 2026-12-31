@@ -732,14 +732,14 @@ As in Vanilla, `@a`, `@e` and a UUID also mean the players and mobs of other dim
 
 | Started by | What it reaches in other dimensions |
 |---|---|
-| Tick functions (`#minecraft:tick`), load functions (`#minecraft:load`), functions of `/schedule`, the console | Everything, as in Vanilla. Every selector option works, and each line sees what the lines before it did. |
-| Command blocks, commands of players, functions of advancements, commands of plugins | Not everything, see below. |
+| Tick functions (`#minecraft:tick`), load functions (`#minecraft:load`), functions of `/schedule`, the console, commands that plugins run from a task of the server (Java: `runTask`, `runTaskLater`, `runTaskTimer`) | Everything, as in Vanilla. Every selector option works, and each line sees what the lines before it did. |
+| Command blocks, commands of players, functions of advancements, commands that plugins run from an event or a command | Not everything, see below. |
 
 The commands of the second row run while the other dimensions tick, and cannot look into them:
 
 | In another dimension | What these commands do |
 |---|---|
-| Lines with `execute as @a at @s` or `execute at @a` | Leave out the players there. |
+| Lines with `execute as @a at @s` or `execute at @a` | Leave out the players there. Commands of plugins reach them, see below the table. |
 | `/tp` and `/spreadplayers` into another dimension | As in Vanilla: the rest of the function, the chain after a command block and the commands after it wait until the player or mob has arrived, at the latest at the end of the tick. The lines after it in that function or chain then reach the other dimension as well. |
 | Any other line with `execute in` | Runs at the end of the tick. The next line does not see the result yet. |
 | `tag` of players | Up to date, with the `tag` commands the same function has already run. |
@@ -750,6 +750,13 @@ The commands of the second row run while the other dimensions tick, and cannot l
 | `/enchant`, `/experience query`, `/attribute ... modifier remove` | Fail and change nothing. |
 | `/loot ... kill`, run as a player there | Drops as without an attacker: no Looting, for example. |
 | Lines that wait for the other dimension | Count as 0 successes for the plugin that ran them, also when they succeed later. |
+
+Commands that a plugin runs for players reach them in every dimension, whatever starts them, when the line begins with `execute as <player> at @s ...` or `execute at <player> ...`. `<player>` is a name, a UUID or `@a`, also with filters such as `@a[tag=vip]`. They run in the order in which the plugin runs them. There are four limits:
+
+- `@a` goes from one dimension to the next, so the order of the players can differ from Vanilla.
+- `@p`, `@r` and selectors with `limit`, `sort` or a position find only players of the dimension the command runs in.
+- After a `/tp` into another dimension from an event, the plugin's next commands still find the player at the old place. The player arrives by the end of the tick. In a task of the server the next command finds the player there.
+- Such a line inside a function leaves out players of other dimensions, as in the table.
 
 If a data pack needs one of these, let the command block or the advancement start the function with `/schedule function <name> 1t`: it then runs in the next tick and reaches everything. It runs without the player or block that started it, so mark the player with a tag first.
 

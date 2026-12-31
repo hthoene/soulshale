@@ -305,6 +305,9 @@ pub trait PluginFrame: CommandFrame {
     /// runs `f` otherwise.
     fn open_idle_worlds(&self, f: &mut dyn FnMut());
 
+    /// Whether commands wait for their turn in `world`.
+    fn commands_wait(&self, world: WorldId) -> bool;
+
     // --- Game services ---
 
     /// A player's `die(generic)` at once without a hurt (a plugin's `setHealth(0)`); false
@@ -525,6 +528,9 @@ pub trait PluginPorts: WorldPorts + PluginLevel {
     /// Lets a player of this world a plugin placed quit now
     /// ([`soulshale_plugin_host::api::FakePlayersWorld::remove_fake`]).
     fn remove_fake(&mut self, player: u128) -> Result<(), soulshale_abi::Status>;
+
+    /// Runs the commands that wait for their turn in this world now.
+    fn run_waiting_commands(&mut self);
 
     /// The dimension's saved data (`<dimension>/data/`).
     fn saved_data(&self) -> &SavedDataStore;

@@ -480,15 +480,27 @@ impl GlobalWorlds for LentWorlds<'_> {
         let Ok(index) = usize::try_from(world) else {
             return status::NOT_FOUND;
         };
-        let waited = self.global.held_commands.turns().waiting();
-        let status = self
-            .visit_world_framed(index, |world, frame| f(&mut PluginWorld(world, frame)))
-            .unwrap_or(status::NOT_FOUND);
-        // The plugin finds what its command did, also where that needs both worlds whole.
-        if !waited && self.global.held_commands.turns().waiting() {
-            self.run_held_commands();
-        }
-        status
+        self.ending_commands(|worlds| {
+            worlds
+                .visit_world_framed(index, |world, frame| f(&mut PluginWorld(world, frame)))
+                .unwrap_or(status::NOT_FOUND)
+        })
+    }
+
+    fn with_world_among(
+        &mut self,
+        world: u32,
+        f: &mut dyn FnMut(&mut dyn soulshale_plugin_host::api::World) -> Status,
+    ) -> Status {
+        let Ok(index) = usize::try_from(world) else {
+            return status::NOT_FOUND;
+        };
+        self.ending_commands(|worlds| {
+            let frame = Arc::clone(&worlds.server.frame);
+            worlds
+                .idle(|worlds| worlds.with(index, |world| f(&mut PluginWorld(world, &*frame))))
+                .unwrap_or(status::NOT_FOUND)
+        })
     }
 
     fn save_now(&mut self, world: soulshale_abi::WorldHandle, flush: bool) -> ApiResult<()> {
@@ -800,6 +812,17 @@ impl LentWorlds<'_> {
     fn is_open(&mut self, handle: soulshale_abi::WorldHandle) -> bool {
         self.handle(handle.index)
             .is_some_and(|h| h.generation == handle.generation)
+    }
+
+    /// Runs `f`, a call of a plugin, which then finds what its command did, also where that needs
+    /// both worlds whole.
+    fn ending_commands<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let waited = self.global.held_commands.turns().waiting();
+        let result = f(self);
+        if !waited && self.global.held_commands.turns().waiting() {
+            self.run_held_commands();
+        }
+        result
     }
 
     /// Runs `f` with the worlds this thread has, idle: the plugin calls of what `f` does in one

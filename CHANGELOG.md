@@ -88,6 +88,11 @@ version shows its section.
   "Teleported" came at once, but the player was still in the old dimension for the next lines. A line such
   as `execute as Ann at @s run tp @s ~ ~1 ~` then ran in the wrong place. This holds for the console, RCON,
   typed commands, command blocks and data packs, for players, mobs and ridden vehicles.
+- **Commands of plugins reach players in other dimensions.** This holds for lines such as
+  `execute as Ann at @s run ...` and `execute at Ann run ...`, also with `@a`. Before, they did nothing when
+  Ann was in another dimension than the one the line ran in. That was the case for menu and reward plugins
+  that run console commands. In a task of the server, plugin commands now reach every dimension, as commands
+  of the console do.
 - **`/spreadplayers` also moves players and mobs from other dimensions, as in Vanilla.** Before, it skipped
   them without saying so.
 - **A command that reports success on a player in another dimension is saved with that player.** Before, its
