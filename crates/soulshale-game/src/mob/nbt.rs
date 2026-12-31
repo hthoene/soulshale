@@ -428,11 +428,14 @@ pub fn load_mob(tag: &Compound, seed: i64, limits: &AttributeLimits) -> Option<L
 /// `Entity.load` on a living mob (`/data merge entity`, `/data modify entity`): the saved
 /// state is read again from `tag`; what is not saved (its random, running goals, path) stays.
 pub fn apply_mob(
-    m: &mut MobData,
+    ents: &mut crate::state::Entities,
+    id: soulshale_world::entity::EntityId,
     tag: &Compound,
-    game_time: i64,
-    scheduled: crate::mob::brain::ScheduledActivities,
 ) {
+    let (game_time, scheduled) = (ents.game_time, ents.scheduled);
+    let Some(m) = ents.mob_mut(id) else {
+        return;
+    };
     read_mob(m, tag);
     // `Villager.registerBrainGoals` of the brain the load made: the scheduled activity.
     if m.kind == Kind::Villager
@@ -443,6 +446,7 @@ pub fn apply_mob(
     }
     // `Entity.load` ends with `reapplyPosition`: the known speed starts over.
     m.last_known_pos = None;
+    ents.note_job_site(id);
 }
 
 /// The saved state of a mob (`readAdditionalSaveData` of the entity classes) from `tag`.

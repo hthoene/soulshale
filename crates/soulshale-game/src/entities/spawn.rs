@@ -1,7 +1,7 @@
 //! Adding entities of each kind to a world, with (`spawn_*`) or without (`make_*`) the
 //! announcement to the plugins.
 
-use soulshale_base::Vec3;
+use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::entity::ids;
 use soulshale_world::entity::{EntityFlags, EntityId, NetworkId, NetworkIds, NewEntity, Rotation};
 
@@ -12,6 +12,7 @@ use crate::state::entities::{FallingBlockData, PrimedTntData};
 use crate::state::experience_orb::ExperienceOrbData;
 use crate::state::item_entity::ItemData;
 use crate::state::mob::boss::special::SpecialData;
+use crate::state::mob::brain::memory::{MemValue, MemoryType};
 use crate::state::mob::projectile::ArrowData;
 use crate::state::{Entities, MobData, PlayerData};
 use soulshale_item::effect::attribute::Attribute;
@@ -157,11 +158,30 @@ impl Entities {
         if waypoint {
             self.waypoint_mobs.insert(id);
         }
+        self.note_job_site(id);
         self.by_network_id.insert(network_id, id);
         for i in 1..=parts {
             self.by_network_id.insert(network_id.wrapping_add(i), id);
         }
         id
+    }
+
+    /// Lists the job site a mob remembers: called wherever one gains that memory.
+    pub(crate) fn note_job_site(&mut self, id: EntityId) {
+        let Some(pos) = self.job_site(id) else {
+            return;
+        };
+        let mut sites = std::mem::take(&mut self.job_sites);
+        sites.add(pos, id, |id, pos| self.job_site(id) == Some(pos));
+        self.job_sites = sites;
+    }
+
+    /// Where the job site is that a mob remembers, in whichever dimension.
+    pub(crate) fn job_site(&self, id: EntityId) -> Option<BlockPos> {
+        match self.mob(id)?.brain.as_deref()?.get(MemoryType::JobSite)? {
+            MemValue::GlobalPos(g) => Some(g.pos),
+            _ => None,
+        }
     }
 
     /// Adds an arrow.

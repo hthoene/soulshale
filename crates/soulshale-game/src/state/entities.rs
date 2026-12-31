@@ -198,6 +198,8 @@ pub struct Entities {
     /// The mobs whose `waypoint_transmit_range` was updated since the last locator bar update
     /// (`onAttributeUpdated`: `trackWaypoint` remakes their connections).
     pub waypoint_retrack: FxHashSet<EntityId>,
+    /// The mobs that may hold a job site, by its position ([`Entities::note_job_site`]).
+    pub(crate) job_sites: crate::state::job_sites::JobSites,
     /// Mobs whose effects changed the synched effect data (`effectsDirty`): their invisibility
     /// and glowing flags follow after the entity tick (`ChunkMap.sendEntityChanges`, see
     /// [`crate::effect::living::update_dirty_flags`]).
