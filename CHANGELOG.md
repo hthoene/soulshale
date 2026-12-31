@@ -5,6 +5,8 @@ version shows its section.
 
 ## Unreleased
 
+- Bundles the Open Bukkit Layer 0.1.61 and the WebAssembly plugin layer 0.1.8.
+
 ### Worlds, backups and saving
 
 - **`/pregen` goes on after a crash, even right at its end.** Before, it was done for the server as soon as
@@ -169,8 +171,9 @@ version shows its section.
   as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
 - **Sounds of plugins can move along with a player or mob,** such as a spoken line or music:
   `Player::play_entity_sound`, `World::play_entity_sound` and `play_sound` of an entity (plugin ABI
-  `soulshale.players` 1.40 and `soulshale.worlds` 1.39). Before, they stayed where they started. More in
-  [the plugin guide](docs/plugins-worlds.md).
+  `soulshale.players` 1.40 and `soulshale.worlds` 1.39). Before, they stayed where they started. This also
+  works for WebAssembly plugins and for Java plugins, with `playSound(Entity, …)` of a world or a player, as
+  on Paper. More in [the plugin guide](docs/plugins-worlds.md).
 - **Dialogs of plugins appear in the player's language.** Before, they showed the internal name of a
   translated text. The same goes for map markers, server links, the question for a resource pack,
   advancements and the hints of command suggestions, also for Java plugins.
@@ -180,6 +183,8 @@ version shows its section.
 - **Sidebars of plugins update in one step.** Setting a row sends one packet with its value, text and
   number format, and none when nothing changed. New rows no longer show an internal name for a moment,
   and new teams arrive with their options at once.
+- **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and
+  plugins written for 2.3 build with it unchanged.
 - **Texts that are too long to be saved are refused.** The world format holds at most 65,535 bytes per
   text. `put_data`, `merge_nbt`, `from_snbt` and the other functions that save a text accepted longer
   ones, and after a restart they were empty; an item could lose all its plugin data. Native and
@@ -191,8 +196,6 @@ version shows its section.
   player leaves. What they change is saved more reliably.
 - **An inventory that a plugin like OpenInv shows stays correct when its player leaves.** This also holds for
   the ender chest, armor and off hand. Each item is saved exactly once, and changes made afterwards count.
-- **Editing the inventory of an offline player with OpenInv keeps the data that other plugins stored for that
-  player.** Before, this data was removed.
 - **Statistics of offline players are up to date.** Plugins read and change them through the server, also
   when another plugin stores the player data. Changes to a player who is just leaving are kept, and the
   plugin sees them at once.
