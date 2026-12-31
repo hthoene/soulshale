@@ -20,7 +20,9 @@ use soulshale_game::advancements::Grant;
 use soulshale_game::player::PacketSink;
 use soulshale_game::presence::may_see;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::api::{Caller, Error, PlayersGlobal, PlayersRead, PlayersWrite, Result};
+use soulshale_plugin_host::api::{
+    Caller, Error, LaterCall, PlayersGlobal, PlayersRead, PlayersWrite, Result,
+};
 use soulshale_protocol::packets::play::clientbound::{
     DeleteChat, DisguisedChat, LevelParticles, SetActionBarText, SetSubtitleText, SetTitleText,
     SetTitlesAnimation, SoundDirect, SoundEntityDirect, StopSound, SystemChat, TabList, Transfer,
@@ -629,7 +631,7 @@ impl PlayersGlobal for Services {
         Ok(())
     }
 
-    fn move_to(&self, _caller: &Caller<'_>, player: AbiUuid, to: &Location) -> Result<()> {
+    fn move_to(&self, caller: &Caller<'_>, player: AbiUuid, to: &Location) -> Result<()> {
         let pos = Vec3::new(to.pos.x, to.pos.y, to.pos.z);
         let finite = [pos.x, pos.y, pos.z].iter().all(|v| v.is_finite());
         if !finite || !to.yaw.is_finite() || !to.pitch.is_finite() {
@@ -651,7 +653,7 @@ impl PlayersGlobal for Services {
         }
         // The player does not leave before, and one that changed worlds first is followed.
         let frame: Arc<dyn soulshale_command_exec::CommandFrame> = self.live()?.arc();
-        frame.change_in_world(from, player, move |w| {
+        let change = move |w: &mut dyn soulshale_command_exec::WorldPorts| {
             if g.parts().world.dimensions.generation(dest) != Some(generation) {
                 return;
             }
@@ -677,7 +679,13 @@ impl PlayersGlobal for Services {
                     None,
                 );
             }
-        });
+        };
+        // The events of the teleport are the plugin's own.
+        let go = || frame.change_in_world(from, player, change);
+        match LaterCall::of(caller) {
+            Some(call) => call.run(go),
+            None => go(),
+        };
         Ok(())
     }
 

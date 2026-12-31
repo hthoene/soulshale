@@ -67,8 +67,14 @@ pub(super) fn tick_play(
         broken = play.destroy_block(pos, None);
     } else {
         player.connection.play.tick(&mut play, sink.as_ref());
-        for pos in std::mem::take(&mut player.connection.paper.breaks) {
-            play.destroy_block(pos, Some(sink.as_ref()));
+        for queued in std::mem::take(&mut player.connection.paper.breaks) {
+            let mut dig = || {
+                play.destroy_block(queued.pos, Some(sink.as_ref()));
+            };
+            match &queued.run {
+                Some(run) => run(&mut dig),
+                None => dig(),
+            }
         }
     }
     let (stood, moved) = (play.stood.take(), std::mem::take(&mut play.moved));

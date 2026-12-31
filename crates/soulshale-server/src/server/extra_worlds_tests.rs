@@ -1183,6 +1183,8 @@ mod operator_changes;
 mod global_events;
 #[path = "extra_worlds_tests/late_plugins.rs"]
 mod late_plugins;
+#[path = "extra_worlds_tests/own_later_events.rs"]
+mod own_later_events;
 #[path = "extra_worlds_tests/permission_lists.rs"]
 mod permission_lists;
 #[path = "extra_worlds_tests/plugin_limits.rs"]
