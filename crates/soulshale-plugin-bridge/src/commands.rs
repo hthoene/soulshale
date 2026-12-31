@@ -1,9 +1,11 @@
 //! `soulshale.commands` for plugins: console commands and command trees of players.
 
+use std::sync::Arc;
+
 use soulshale_abi::commands::{CommandResult, Sender, ServerCommand, sender};
 use soulshale_abi::{Str, Uuid, WorldHandle};
 use soulshale_plugin_host::api::{Caller, CommandsGlobal, CommandsWrite, Error, Result};
-use soulshale_plugin_host::{PluginHost, is_program};
+use soulshale_plugin_host::{Led, PluginHost, is_program};
 
 use soulshale_command_exec::source::AnswerError;
 use soulshale_server_state::WorldId;
@@ -198,15 +200,70 @@ fn storage_id(id: &str) -> Result<String> {
 impl CommandsWrite for PluginWorld<'_> {
     fn run(&mut self, _world: WorldHandle, from: &Sender, line: &str) -> Result<CommandResult> {
         let who = sender_of(&self.1.plugin().plugins, from)?;
-        match plugin_run::run(self.0, self.1, &who, line) {
-            Ok(outcome) => Ok(result_of(outcome)),
-            Err(Refused::NoSender) => Err(Error::not_found("the sender is not in the world")),
-            Err(Refused::Closed) => Err(Error::not_found("no such open sender")),
-            Err(Refused::TooDeep) => Err(Error::new(
-                soulshale_abi::status::ERROR,
-                "commands run from commands nest too deep",
-            )),
-        }
+        let ran = plugin_run::run(self.0, self.1, &who, line);
+        ran.map(result_of).map_err(|why| refused(&why))
+    }
+}
+
+fn refused(why: &Refused) -> Error {
+    match why {
+        Refused::NoSender => Error::not_found("the sender is not in the world"),
+        Refused::Closed => Error::not_found("no such open sender"),
+        Refused::NotWhole => Error::wrong_owner(),
+        Refused::TooDeep => Error::new(
+            soulshale_abi::status::ERROR,
+            "commands run from commands nest too deep",
+        ),
+    }
+}
+
+impl PluginWorld<'_> {
+    /// The part of the line `led` has in this world.
+    pub(super) fn led_line(
+        &mut self,
+        led: &Led,
+        from: &Sender,
+        line: &str,
+    ) -> Result<CommandResult> {
+        let who = sender_of(&self.1.plugin().plugins, from)?;
+        let ran = plugin_run::run_led(self.0, self.1, &who, led, line);
+        ran.map(result_of).map_err(|why| refused(&why))
+    }
+}
+
+impl PluginWorld<'_> {
+    /// [`Self::led_line`] in the world `at`, behind the commands that wait there.
+    pub(super) fn led_line_in(
+        &mut self,
+        at: WorldHandle,
+        led: &Arc<Led>,
+        from: &Sender,
+        line: &str,
+    ) -> Result<()> {
+        let who = sender_of(&self.1.plugin().plugins, from)?;
+        let at = WorldId(u16::try_from(at.index).map_err(|_| Error::invalid("no such world"))?);
+        plugin_run::led_in_turn(&self.0.plugin_frame(), at, who, led, line);
+        Ok(())
+    }
+}
+
+/// Lines that go to players first ([`Led`]).
+impl Services {
+    pub(super) fn led_players(&self, from: &Sender, world: WorldHandle, line: &str) -> Option<Led> {
+        let frame = self.frame.upgrade()?;
+        let parts = frame.parts();
+        let players = &parts.roster.players;
+        players.last_world(|p| u32::from(p.world.0) != world.index)?;
+        let who = sender_of(&frame.plugin().plugins, from).ok()?;
+        let id = WorldId(u16::try_from(world.index).ok()?);
+        let led = plugin_run::led(&*frame, id, &who, line)?;
+        led.iter()
+            .any(|&p| {
+                players
+                    .world_of(crate::player_list::Uuid(p))
+                    .is_some_and(|w| w != id)
+            })
+            .then(|| Led::new(led))
     }
 }
 

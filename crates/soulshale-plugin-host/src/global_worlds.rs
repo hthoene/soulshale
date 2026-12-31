@@ -38,6 +38,16 @@ pub trait GlobalWorlds {
         f: &mut dyn FnMut(&mut dyn crate::api::World) -> Status,
     ) -> Status;
 
+    /// [`GlobalWorlds::with_world`] for a command line, which has the other worlds at hand too, as
+    /// one of the console.
+    fn with_world_among(
+        &mut self,
+        world: u32,
+        f: &mut dyn FnMut(&mut dyn crate::api::World) -> Status,
+    ) -> Status {
+        self.with_world(world, f)
+    }
+
     /// Save a loaded generation, optionally waiting for its writes.
     fn save_now(
         &mut self,

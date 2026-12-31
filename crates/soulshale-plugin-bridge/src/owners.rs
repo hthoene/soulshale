@@ -148,6 +148,25 @@ pub(super) fn player_out(entities: &Entities) -> bool {
 }
 
 impl Owned for PluginWorld<'_> {
+    fn run_led(
+        &mut self,
+        led: &std::sync::Arc<soulshale_plugin_host::Led>,
+        from: &soulshale_abi::commands::Sender,
+        line: &str,
+    ) -> soulshale_plugin_host::api::Result<soulshale_abi::commands::CommandResult> {
+        self.led_line(led, from, line)
+    }
+
+    fn run_led_in(
+        &mut self,
+        at: WorldHandle,
+        led: &std::sync::Arc<soulshale_plugin_host::Led>,
+        from: &soulshale_abi::commands::Sender,
+        line: &str,
+    ) -> soulshale_plugin_host::api::Result<()> {
+        self.led_line_in(at, led, from, line)
+    }
+
     fn handle(&self) -> WorldHandle {
         handle_of(self.1, self.world_id()).unwrap_or(WorldHandle {
             index: self.world_id(),
@@ -539,6 +558,15 @@ impl Owned for LevelView<'_> {
 
     fn copies(&self, write: &mut WriteCall<'_>, carried: &mut [Carried]) -> Copies {
         crate::copies::copies(self.stacks, write, carried)
+    }
+
+    fn run_led(
+        &mut self,
+        led: &std::sync::Arc<soulshale_plugin_host::Led>,
+        from: &soulshale_abi::commands::Sender,
+        line: &str,
+    ) -> soulshale_plugin_host::api::Result<soulshale_abi::commands::CommandResult> {
+        self.standing(|level| level.run_led(led, from, line))
     }
 
     fn command_ahead(

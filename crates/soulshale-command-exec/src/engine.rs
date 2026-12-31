@@ -14,6 +14,10 @@ use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Parsed};
 use soulshale_protocol::text::Component;
 
+mod start;
+
+pub(crate) use start::go_on;
+
 use super::functions::Instantiated;
 use super::prepared::Prepared;
 use super::source::CommandSource;
@@ -1335,46 +1339,6 @@ impl Engine {
             },
         );
         Ok(())
-    }
-}
-
-/// Goes on with `line` from `stage` for `source` in an execution of its own, in the world of
-/// `env`, which is the source's. One that another execution waits for (`hold`) is part of that.
-pub(crate) fn go_on(
-    line: Line,
-    stage: usize,
-    mods: Mods,
-    source: CommandSource,
-    hold: Option<Arc<asked::Waiting>>,
-    env: &mut Env<'_>,
-) {
-    let in_turn = hold.is_none();
-    let start = move |env: &mut Env<'_>, waited| {
-        let changing = crate::Changing::of(&line, &source, env);
-        let mut engine = functions::new_engine(env.global, env.world);
-        let frame = engine.top_frame(Callback::Empty);
-        engine.queue_next(Entry {
-            frame,
-            action: Action::Build(Build {
-                line,
-                stage,
-                original: Box::new(source.clone()),
-                sources: vec![source],
-                later: None,
-                mods,
-            }),
-        });
-        engine.run_then(env, waited, move |env, _| {
-            if let Some(changing) = changing {
-                changing.publish(env);
-            }
-            drop(hold);
-        })
-    };
-    if in_turn {
-        turns::in_turn(env, start);
-    } else {
-        start(env, true);
     }
 }
 

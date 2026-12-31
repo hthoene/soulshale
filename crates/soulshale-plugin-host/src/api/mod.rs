@@ -551,6 +551,25 @@ pub trait Owned {
     ) -> Option<abi::commands::CommandResult> {
         None
     }
+    /// The part of a `commands.run` line that `led` has in this world.
+    fn run_led(
+        &mut self,
+        _led: &Arc<crate::Led>,
+        _from: &abi::commands::Sender,
+        _line: &str,
+    ) -> Result<abi::commands::CommandResult> {
+        Err(self.missing_write())
+    }
+    /// [`Self::run_led`] in the world `at` once it has its turn there.
+    fn run_led_in(
+        &mut self,
+        _at: WorldHandle,
+        _led: &Arc<crate::Led>,
+        _from: &abi::commands::Sender,
+        _line: &str,
+    ) -> Result<()> {
+        Err(self.missing_write())
+    }
 }
 
 macro_rules! super_traits {

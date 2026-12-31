@@ -21,6 +21,18 @@ pub trait ServerHost: api::Server {
     fn is_operator(&self, player: u128) -> bool;
     /// The index of an online player's world (task owners that follow a player).
     fn player_world(&self, player: u128) -> Option<u32>;
+    /// Visits the online players with their worlds.
+    fn player_worlds(&self, _visit: &mut dyn FnMut(u128, soulshale_abi::WorldHandle)) {}
+    /// The players the line `line` of `from` goes to first, when one of them is in another world
+    /// than `world`, where the line is to run ([`crate::Led`]).
+    fn led(
+        &self,
+        _from: &soulshale_abi::commands::Sender,
+        _world: soulshale_abi::WorldHandle,
+        _line: &str,
+    ) -> Option<crate::Led> {
+        None
+    }
     /// Queues a plugin's chunk request to its world (`soulshale.chunks` 1.1 `request`); the
     /// world reports it with `token` to [`crate::PluginHost::chunk_requests_done`] once it
     /// ended.

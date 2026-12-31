@@ -100,7 +100,16 @@ in the target for every command that runs after the answer, as in Vanilla.
 - Between the two parts nothing of the player is outside its world. What happens to it then counts
   as for any other departure; a save point ends the command first.
 - A command that a plugin runs from an event on a world's own thread is ended at the next of these
-  places, not before the call returns.
+  places, not before the call returns. Until then the plugin's lines find the player where it was.
+
+A plugin's line has every world at hand in an exclusive task (`GlobalWorlds::with_world_among`). In the
+middle of a tick it has only its own. One that goes to players first (`execute as <players> at @s`,
+`execute at <players>`) then runs in each world with one of them, as a plugin call on that world
+(`soulshale_plugin_host::Led`): `at` replaces the place it starts at, so the result is the same.
+
+- Each player has one turn, also when it changes worlds between two parts.
+- What waits for that world runs before the part (`run_waiting_commands`). While writes wait in the
+  event's own world, the line waits behind them: one of them may copy an item the line removes.
 
 ## What goes away
 

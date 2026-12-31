@@ -21,11 +21,12 @@ soulshale_abi::soulshale_commands!(crate::api::generate::host_interface {
     global CommandsGlobal, read CommandsRead, write CommandsWrite, host CommandsHost;
 });
 
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::status;
 
 use crate::api::{Error, HostCall, Result};
+use crate::led::Led;
 use crate::permissions::{NodeDefault, check_node};
 use crate::programs::ProgramLine;
 use crate::{Inner, Plugin};
@@ -61,7 +62,7 @@ pub(crate) fn run_or_queue(
 ) -> Result<CommandResult> {
     let from = &whole(from);
     if from.kind != sender::PROGRAM {
-        return run_in_turn(raw, world, from, line, None);
+        return run_where_players_are(raw, world, from, line);
     }
     let mut caller = None;
     super::with_context(raw, |ctx| {
@@ -84,6 +85,134 @@ pub(crate) fn run_or_queue(
     result
 }
 
+/// [`run_or_queue`] of a line of a player or the console. In the middle of a tick no other world is
+/// at hand: one that goes to players first runs where they are ([`Led`]), each part as a call of
+/// the plugin on that world.
+fn run_where_players_are(
+    raw: Ctx,
+    world: WorldHandle,
+    from: &Sender,
+    line: &str,
+) -> Result<CommandResult> {
+    let mut inner = None;
+    let mut behind = None;
+    if matches!(from.kind, sender::CONSOLE | sender::PLAYER) && crate::led::may_lead(line) {
+        super::with_context(raw, |ctx| {
+            // All worlds are at hand.
+            let all = ctx.world.is_none() && ctx.worlds.is_some();
+            inner = Inner::resolve(ctx.plugin.abi_id).filter(|_| !all);
+            let own = ctx.world.as_deref();
+            let waits = own.filter(|w| {
+                (w.write_behind()).is_some_and(super::write_behind::WriteBehind::is_pending)
+            });
+            behind = waits.map(super::Owned::handle);
+            Ok(())
+        })?;
+    }
+    let server = inner.as_ref().and_then(|(inner, _)| inner.server());
+    let led = server.and_then(|s| Some((s, Arc::new(s.led(from, world, line)?))));
+    let Some((server, led)) = led else {
+        return run_in_turn(raw, world, from, line, None);
+    };
+    if let Some(own) = behind
+        && let Some(ahead) = queue_led(raw, own, server, &led, from, line)?
+    {
+        return Ok(ahead);
+    }
+    let ended = run_parts(server.as_ref(), &led, |at| {
+        run_part(raw, at, &led, from, line)
+    });
+    ended.unwrap_or_else(|| run_in_turn(raw, world, from, line, None))
+}
+
+/// Runs the parts of a line with `part`, one world of its players after another; what they did
+/// together, `None` when nobody is there.
+fn run_parts(
+    server: &dyn crate::ServerHost,
+    led: &Led,
+    mut part: impl FnMut(WorldHandle) -> Result<CommandResult>,
+) -> Option<Result<CommandResult>> {
+    let mut ended: Option<Result<CommandResult>> = None;
+    while let Some(at) = led.next(server) {
+        ended = Some(match (ended, part(at)) {
+            (Some(Ok(all)), Ok(part)) => Ok(CommandResult {
+                known: all.known | part.known,
+                parsed: all.parsed | part.parsed,
+                successes: all.successes.saturating_add(part.successes),
+                result: all.result.saturating_add(part.result),
+            }),
+            (Some(Ok(all)), Err(_)) => Ok(all),
+            (_, part) => part,
+        });
+    }
+    ended
+}
+
+/// Lets the line come behind the writes that wait in the context's `own` world, among them lines
+/// the plugin ran before: an item one of them copies must not be gone. `None` when that world can
+/// change now, so nothing has to wait.
+fn queue_led(
+    raw: Ctx,
+    own: WorldHandle,
+    server: &Arc<dyn crate::ServerHost>,
+    led: &Arc<Led>,
+    from: &Sender,
+    line: &str,
+) -> Result<Option<CommandResult>> {
+    use super::write_behind::QueuedWrite;
+    let nobody = Arc::new(Led::new(Vec::new()));
+    super::route::count_write_or_queue(
+        raw,
+        &super::Subject::World(own),
+        |w| w.run_led(&nobody, from, line).map(|_| None),
+        |_, w| {
+            let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
+            let (server, led) = (Arc::clone(server), Arc::clone(led));
+            let (from, line) = (*from, line.to_owned());
+            let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
+                let ran = run_parts(server.as_ref(), &led, |at| {
+                    if ahead.parsed == 0 {
+                        Ok(ahead)
+                    } else if at.index == own.index {
+                        w.run_led(&led, &from, &line)
+                    } else {
+                        w.run_led_in(at, &led, &from, &line).map(|()| ahead)
+                    }
+                });
+                ran.unwrap_or(Ok(ahead)).map(drop)
+            });
+            Ok((Some(ahead), (None, Vec::new(), write)))
+        },
+    )
+}
+
+/// The part of the line `led` has in the world `at`, now or at that world's next apply point.
+fn run_part(
+    raw: Ctx,
+    at: WorldHandle,
+    led: &Arc<Led>,
+    from: &Sender,
+    line: &str,
+) -> Result<CommandResult> {
+    use super::write_behind::QueuedWrite;
+    super::route::count_write_or_queue(
+        raw,
+        &super::Subject::World(at),
+        |w| w.run_led(led, from, line),
+        |_, w| {
+            let ahead = w.command_ahead(from, line).ok_or_else(Error::wrong_owner)?;
+            let (led, from, line) = (Arc::clone(led), *from, line.to_owned());
+            let write: QueuedWrite = Box::new(move |w: &mut dyn super::World| {
+                if ahead.parsed != 0 {
+                    w.run_led(&led, &from, &line)?;
+                }
+                Ok(())
+            });
+            Ok((ahead, (None, Vec::new(), write)))
+        },
+    )
+}
+
 /// [`run_or_queue`] of a line, which is `program`'s if it is one's.
 fn run_in_turn(
     raw: Ctx,
@@ -93,6 +222,10 @@ fn run_in_turn(
     program: Option<&ProgramLine>,
 ) -> Result<CommandResult> {
     use super::write_behind::QueuedWrite;
+    let run = |w: &mut dyn super::World| CommandsWrite::run(w, world, from, line);
+    if let Some(ran) = super::route::among_worlds(raw, world, run) {
+        return ran;
+    }
     let mut answer = None;
     super::write_or_queue(
         raw,
