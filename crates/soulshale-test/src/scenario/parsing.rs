@@ -177,9 +177,7 @@ fn snapshot_dimensions(world: Option<&Value>) -> Result<Vec<(String, std::path::
             }
             Ok((
                 dimension.clone(),
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("scenarios")
-                    .join(path),
+                crate::golden::crate_dir().join("scenarios").join(path),
             ))
         })
         .collect()
