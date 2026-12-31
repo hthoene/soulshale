@@ -145,6 +145,11 @@ version shows its section.
 
 ### Performance
 
+- **Animals, monsters and villagers cost less tick time.** Mobs now remember the blocks around them until one
+  of them changes, tell faster whether they can be pushed, and find the neighbours they react to with less
+  work. On a small PC with a Ryzen 5 5560U and the default settings, an average tick got about 11 % shorter
+  with 4,000 animals in a pen, 13 % with 400 villagers and 6 % with 1,000 goats in one place. With the
+  `vanilla` profile, 1,000 pigs in a pit take about 16 % less. Mobs behave exactly as before.
 - **Java plugins that watch packets cost much less processor time.** Tab list plugins and plugins with
   ProtocolLib see every packet the server sends. Passing the packets to them now takes about half the time,
   and so does sending a colourful header and footer to all players. In our test with 100 players and 9 Java
