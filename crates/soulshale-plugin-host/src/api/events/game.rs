@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use soulshale_abi::events::{self as ev, event};
-use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Uuid, Vec3, item_stack};
+use soulshale_abi::{BlockPos, Bool, Items, ItemsMut, Str, Uuid, Vec3, item_stack};
 
 use super::convert::{Conv, ItemsSlot, NO_PLACE, from_location};
 use super::later::{BlockDrops, SignLines};
@@ -338,7 +338,8 @@ fn entity(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>)
                     kind,
                     reason: e.cause,
                     at,
-                    parent: u(e.other)
+                    parent: u(e.other),
+                    plugin: Str::new(crate::api::calling_plugin_name()),
                 }
             );
         }

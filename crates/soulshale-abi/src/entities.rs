@@ -1212,13 +1212,17 @@ interface! {
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
         fn kind(ctx: Ctx, entity: Uuid) -> Key [read(entity)];
-        /// Teleports the entity (`teleport_with` without flags); players may go to another
-        /// world, other entities only within theirs (`move_to` and `move_now` take them to
-        /// another).
+        /// Teleports the entity (`teleport_with` without flags); players may go to another world,
+        /// other entities only within theirs (`move_to` and `move_now` take them to another).
         fn teleport(ctx: Ctx, entity: Uuid, to: In<Location>) [write(entity)];
         /// Sets the entity's motion in blocks per tick; above 1024 per axis it counts as 1024.
         fn set_velocity(ctx: Ctx, entity: Uuid, velocity: Vec3) [write(entity)];
         /// Spawns an entity as `/summon` does; writes its UUID.
+        /// In an event handler the spawn often waits until the event is over. [`status::OK`] then
+        /// does not say yet that the entity stays: a handler of `ENTITY_SPAWN` can still cancel
+        /// it (at once that is [`status::INVALID_ARGUMENT`]), and no entity is left. To learn it, read
+        /// its `kind` in a task of the world a tick later: [`status::NOT_FOUND`] if refused.
+        /// The same goes for `drop_slot` (the item then stays), `spawn_prepared`, `ai.spawn_npc`.
         fn spawn(ctx: Ctx, world: WorldHandle, spec: In<SpawnSpec>) -> Uuid [write(world)];
         /// Removes an entity (not a player).
         fn remove(ctx: Ctx, entity: Uuid) [write(entity)];
@@ -1268,9 +1272,8 @@ interface! {
         /// `pos`, `yaw`, `pitch`, `forced`; an empty compound clears it); with any other key
         /// nothing changes and it answers [`status::INVALID_ARGUMENT`].
         fn merge_nbt(ctx: Ctx, entity: Uuid, snbt: Str) [write(entity)];
-        /// A persistent data value (one element); [`status::NOT_FOUND`] when there is none.
-        /// Keys are `namespace:path`; without a namespace the plugin's id. Saved with the
-        /// entity.
+        /// A persistent data value (one element); [`status::NOT_FOUND`] when there is none. Keys
+        /// are `namespace:path`; without a namespace the plugin's id. Saved with the entity.
         fn data(ctx: Ctx, entity: Uuid, key: Str) -> Each<DataValue> [read(entity)];
         /// Sets a persistent data value (at most [`data_limits::MAX_KEYS`] keys).
         fn set_data(ctx: Ctx, entity: Uuid, key: Str, value: In<DataValue>) [write(entity)];
@@ -1281,9 +1284,8 @@ interface! {
         /// The players the entity is shown to.
         fn viewers(ctx: Ctx, entity: Uuid) -> Each<Uuid> [read(entity)];
         /// Since 1.1. Gives a living entity an attribute its type does not have
-        /// (`Attributable.registerAttribute`) at the attribute's default; writes true, also
-        /// when it has the attribute already. [`status::INVALID_ARGUMENT`] for a key that is no
-        /// attribute.
+        /// (`Attributable.registerAttribute`) at the attribute's default; writes true, also when it
+        /// has the attribute already. [`status::INVALID_ARGUMENT`] for a key that is no attribute.
         fn register_attribute(ctx: Ctx, entity: Uuid, attribute: Key) -> Bool [write(entity)];
         /// Since 1.2. The entity does an action ([`entity_action`]); writes what the action
         /// says. [`status::INVALID_ARGUMENT`] for an entity the action is not for.
@@ -1311,8 +1313,7 @@ interface! {
         /// Since 1.17. `nbt` as binary NBT (an uncompressed compound with an empty name),
         /// without formatting text.
         fn nbt_bytes(ctx: Ctx, entity: Uuid) -> Bytes [read(entity)];
-        /// Since 1.17. `merge_nbt` from binary NBT (an uncompressed compound with an empty
-        /// name).
+        /// Since 1.17. `merge_nbt` from binary NBT (an uncompressed compound with an empty name).
         fn merge_nbt_bytes(ctx: Ctx, entity: Uuid, nbt: Bytes) [write(entity)];
         /// Since 1.19. Drops count items from a player's inventory slot (0 through 42) as
         /// one item entity. The slot must still match expected. A refused spawn leaves the slot
@@ -1350,13 +1351,12 @@ interface! {
         /// ones being moved between worlds) of one type ([`key::NONE`]: any), as
         /// `in_box_into` writes them.
         fn all_into(ctx: Ctx, world: WorldHandle, kind: Key, found: ItemsMut<EntityInfo>) -> u32 [read(world)];
-        /// Since 1.22. Watches the removal of `entity` (`watch` true) or stops watching it:
-        /// when it is about to leave its world (removed, dead, unloaded, moved to another
-        /// world) the server fires its `ENTITY_WORLD_CHANGE` event `REMOVE_FROM_WORLD` also
-        /// while every handler of the kind rests (`events.set_armed`), and
-        /// forgets the watch. A layer that keeps the last state of the entities it handed out
-        /// reads it then. From any thread; a player's removal is never watched. While no entity
-        /// is watched a removal costs one load.
+        /// Since 1.22. Watches the removal of `entity` (`watch` true) or stops watching it: when it
+        /// is about to leave its world (removed, dead, unloaded, moved to another world) the server
+        /// fires its `ENTITY_WORLD_CHANGE` event `REMOVE_FROM_WORLD` also while every handler of
+        /// the kind rests (`events.set_armed`), and forgets the watch. A layer that keeps the last
+        /// state of the entities it handed out reads it then. From any thread; a player's removal
+        /// is never watched. While no entity is watched a removal costs one load.
         fn watch_removal(plugin: PluginId, entity: Uuid, watch: Bool) [host];
         /// Since 1.23. Teleports the entity within its world: it gets off its vehicle (unless
         /// `flags` keep it), what rides it comes along, and its motion and theirs end except for

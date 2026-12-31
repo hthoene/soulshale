@@ -4389,6 +4389,13 @@ struct SoulEntitySpawnEvent {
      * uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
      */
     SoulUuid parent;
+    /**
+     * Since 1.111. The id of the plugin whose call adds it, also when a handler made the
+     * call and it runs after the event, or when the call only leads to it (`/summon` as a
+     * command of the plugin, the drops of a mob it kills); empty when no plugin's call
+     * does. Entities of Paper plugins have the id of the Open Bukkit Layer, `openbukkit`.
+     */
+    SoulStr plugin;
 };
 
 /**
@@ -16670,7 +16677,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 110
+#define SOUL_EVENTS_MINOR 111
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -18159,9 +18166,8 @@ struct SoulEntities {
      */
     SoulStatus (*kind)(SoulContext *ctx, SoulUuid entity, SoulKey *out);
     /**
-     * Teleports the entity (`teleport_with` without flags); players may go to another
-     * world, other entities only within theirs (`move_to` and `move_now` take them to
-     * another).
+     * Teleports the entity (`teleport_with` without flags); players may go to another world,
+     * other entities only within theirs (`move_to` and `move_now` take them to another).
      */
     SoulStatus (*teleport)(SoulContext *ctx, SoulUuid entity, const SoulLocation *to);
     /**
@@ -18170,6 +18176,11 @@ struct SoulEntities {
     SoulStatus (*set_velocity)(SoulContext *ctx, SoulUuid entity, SoulVec3 velocity);
     /**
      * Spawns an entity as `/summon` does; writes its UUID.
+     * In an event handler the spawn often waits until the event is over. `status::OK` then
+     * does not say yet that the entity stays: a handler of `ENTITY_SPAWN` can still cancel
+     * it (at once that is `status::INVALID_ARGUMENT`), and no entity is left. To learn it, read
+     * its `kind` in a task of the world a tick later: `status::NOT_FOUND` if refused.
+     * The same goes for `drop_slot` (the item then stays), `spawn_prepared`, `ai.spawn_npc`.
      */
     SoulStatus (*spawn)(SoulContext *ctx, SoulWorldHandle world, const SoulSpawnSpec *spec, SoulUuid *out);
     /**
@@ -18261,9 +18272,8 @@ struct SoulEntities {
      */
     SoulStatus (*merge_nbt)(SoulContext *ctx, SoulUuid entity, SoulStr snbt);
     /**
-     * A persistent data value (one element); `status::NOT_FOUND` when there is none.
-     * Keys are `namespace:path`; without a namespace the plugin's id. Saved with the
-     * entity.
+     * A persistent data value (one element); `status::NOT_FOUND` when there is none. Keys
+     * are `namespace:path`; without a namespace the plugin's id. Saved with the entity.
      */
     SoulStatus (*data)(SoulContext *ctx, SoulUuid entity, SoulStr key, const SoulListSink_DataValue *out);
     /**
@@ -18284,9 +18294,8 @@ struct SoulEntities {
     SoulStatus (*viewers)(SoulContext *ctx, SoulUuid entity, const SoulListSink_Uuid *out);
     /**
      * Since 1.1. Gives a living entity an attribute its type does not have
-     * (`Attributable.registerAttribute`) at the attribute's default; writes true, also
-     * when it has the attribute already. `status::INVALID_ARGUMENT` for a key that is no
-     * attribute.
+     * (`Attributable.registerAttribute`) at the attribute's default; writes true, also when it
+     * has the attribute already. `status::INVALID_ARGUMENT` for a key that is no attribute.
      */
     SoulStatus (*register_attribute)(SoulContext *ctx, SoulUuid entity, SoulKey attribute, SoulBool *out);
     /**
@@ -18330,8 +18339,7 @@ struct SoulEntities {
      */
     SoulStatus (*nbt_bytes)(SoulContext *ctx, SoulUuid entity, const SoulByteSink *out);
     /**
-     * Since 1.17. `merge_nbt` from binary NBT (an uncompressed compound with an empty
-     * name).
+     * Since 1.17. `merge_nbt` from binary NBT (an uncompressed compound with an empty name).
      */
     SoulStatus (*merge_nbt_bytes)(SoulContext *ctx, SoulUuid entity, SoulBytes nbt);
     /**
@@ -18397,13 +18405,12 @@ struct SoulEntities {
      */
     SoulStatus (*all_into)(SoulContext *ctx, SoulWorldHandle world, SoulKey kind, SoulItemsMut_EntityInfo found, uint32_t *out);
     /**
-     * Since 1.22. Watches the removal of `entity` (`watch` true) or stops watching it:
-     * when it is about to leave its world (removed, dead, unloaded, moved to another
-     * world) the server fires its `ENTITY_WORLD_CHANGE` event `REMOVE_FROM_WORLD` also
-     * while every handler of the kind rests (`events.set_armed`), and
-     * forgets the watch. A layer that keeps the last state of the entities it handed out
-     * reads it then. From any thread; a player's removal is never watched. While no entity
-     * is watched a removal costs one load.
+     * Since 1.22. Watches the removal of `entity` (`watch` true) or stops watching it: when it
+     * is about to leave its world (removed, dead, unloaded, moved to another world) the server
+     * fires its `ENTITY_WORLD_CHANGE` event `REMOVE_FROM_WORLD` also while every handler of
+     * the kind rests (`events.set_armed`), and forgets the watch. A layer that keeps the last
+     * state of the entities it handed out reads it then. From any thread; a player's removal
+     * is never watched. While no entity is watched a removal costs one load.
      */
     SoulStatus (*watch_removal)(SoulPluginId plugin, SoulUuid entity, SoulBool watch);
     /**

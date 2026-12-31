@@ -617,6 +617,29 @@ pub fn calling_plugin_id() -> Option<String> {
     calling_build().map(|build| build.id.clone())
 }
 
+/// [`calling_plugin_id`] without a copy; empty outside such a call.
+pub(crate) fn calling_plugin_name() -> &'static str {
+    calling_build().map_or("", |build| build.id.as_str())
+}
+
+/// The call of [`calling_plugin_id`], for a part of it that runs later: a command that goes on in
+/// another world.
+#[derive(Debug)]
+pub struct LaterCall(crate::context::Caller);
+
+impl LaterCall {
+    /// The call that runs now; `None` outside every call.
+    pub fn of_now() -> Option<LaterCall> {
+        crate::context::calling_callback().map(|caller| LaterCall(caller.queued()))
+    }
+
+    /// Runs `f` as a part of the call.
+    pub fn run<R>(self, f: impl FnOnce() -> R) -> R {
+        let _calling = crate::context::Calling::new(Some(self.0));
+        f()
+    }
+}
+
 /// The number of the plugin of [`calling_plugin_id`] ([`Caller::plugin_number`]); `None` outside
 /// such a call.
 pub fn calling_plugin_number() -> Option<u32> {

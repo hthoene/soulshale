@@ -1175,7 +1175,11 @@ the ABI's definition, so each new property gets one; `get(prop::X)` and `set(pro
 stay for codes the SDK does not know yet. Entity actions take an `Action` named after the
 action, with what it takes: `ctx.entity(goat).act(&Action::goat_ram().target(victim))`.
 `damage(amount, &Damage::of(kind).by(attacker))` hurts an entity as any damage does. `ctx.world(world).spawn(kind, pos, yaw, pitch, nbt)` spawns one;
-`entities_near` and `entities_in` find them.
+`entities_near` and `entities_in` find them. In an event handler `spawn` often answers `Ok(uuid)`
+before the entity is in the world: it joins after the handler, and another plugin can still refuse it
+then. Look for it one tick later with `scheduler::run_on(Owner::World(world), 1, ..)`: when
+`ctx.entity(uuid).kind()` fails, it was refused. Remove an item the entity stands for only when it is
+there.
 `leash_holder()` (`soulshale.entities` 1.34) tells what leads a mob or boat: a player, another entity
 or the knot on a fence, `None` when nothing does; `Action::leash()` ties and unties.
 

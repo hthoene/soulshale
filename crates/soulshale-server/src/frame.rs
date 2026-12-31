@@ -7,6 +7,8 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
+use soulshale_plugin_host::api::LaterCall;
+
 use crate::global::Global;
 use crate::server::ServerHandle;
 use crate::world::{ServerWorld, WorldId};
@@ -78,6 +80,12 @@ impl Frame {
         world: WorldId,
         task: impl FnOnce(&mut ServerWorld) + Send + 'static,
     ) -> bool {
+        // What it does there is still the doing of the plugin whose call it is.
+        let call = LaterCall::of_now();
+        let task = move |world: &mut ServerWorld| match call {
+            Some(call) => call.run(|| task(world)),
+            None => task(world),
+        };
         let turn = self.global.held_commands.hold(world, Box::new(task));
         // An unload runs the command or is refused; a turn already used does not hold it up.
         (self.handle.get()).is_some_and(|h| h.pass_to_world(world, Box::new(move |w| turn.run(w))))

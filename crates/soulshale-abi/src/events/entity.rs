@@ -320,6 +320,11 @@ decl! {
             /// The parent or spawner entity, [`Uuid::NIL`] for none. Since 1.75 also the player who
             /// uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
             pub parent: Uuid,
+            /// Since 1.111. The id of the plugin whose call adds it, also when a handler made the
+            /// call and it runs after the event, or when the call only leads to it (`/summon` as a
+            /// command of the plugin, the drops of a mob it kills); empty when no plugin's call
+            /// does. Entities of Paper plugins have the id of the Open Bukkit Layer, `openbukkit`.
+            pub plugin: Str,
         }
         /// Since 1.99. One entity of [`EntitiesMovedEvent`].
         pub struct EntityMoved {

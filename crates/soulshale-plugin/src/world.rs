@@ -626,6 +626,24 @@ impl<'c> WorldMut<'c> {
     }
 
     /// Spawns an entity of a type with optional SNBT; its UUID.
+    ///
+    /// In an event handler the spawn often waits until the event is over. `Ok(uuid)` then does
+    /// not mean yet that the entity stays: a handler of [`EntitySpawn`](crate::event::EntitySpawn)
+    /// can still cancel it, and no entity is left. To learn the result, look for it a tick later:
+    ///
+    /// ```no_run
+    /// # use soulshale_plugin::prelude::*;
+    /// # fn f(world: WorldHandle, uuid: Uuid) -> Result<()> {
+    /// scheduler::run_on(Owner::World(world), 1, move |ctx| {
+    ///     if ctx.entity(uuid).kind().is_err() {
+    ///         // It was refused: keep the item it stands for.
+    ///     }
+    ///     Ok(())
+    /// })?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// Outside of events a refused spawn is an `Err` at once.
     pub fn spawn(&self, kind: Key, at: Vec3, yaw: f32, pitch: f32, nbt: &str) -> Result<Uuid> {
         // SAFETY: every pointer in the record is borrowed for the call.
         unsafe {

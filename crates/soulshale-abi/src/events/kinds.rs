@@ -1157,8 +1157,9 @@ decl! {
             /// Since 1.84. The handler wants no event of its plugin's own calls: what fires on a
             /// thread while the plugin is in a call there (the spawn event of an entity it
             /// spawns) skips it without a word in the log. The other handlers get the event as
-            /// always. An event the call causes later, for example by a queued write, is not
-            /// nested and reaches the handler. Not with [`NESTED`].
+            /// always. Since 1.111 also what a call of the plugin causes that waited: a write made
+            /// in a handler that runs after the event, a command that goes on in another world;
+            /// before, such an event reached the handler. Not with [`NESTED`].
             SKIP_OWN = 2048,
             /// Since 1.110. The handler may run beside the ticks: on [`event::PLAYER_CHAT`] (no
             /// effect on other kinds), while every handler of the kind has this flag, the message

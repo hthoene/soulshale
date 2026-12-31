@@ -31,6 +31,10 @@ version shows its section.
   it does not know where that player lives. Before, only the log said so. Now plugins get the number of
   such files, so they can warn before chunks are removed. When the whole folder of the player files cannot
   be read, nothing is trimmed.
+- **Plugins can tell which plugin spawned an entity.** The spawn event names it (`soulshale.events` 1.111),
+  also when the entity joins the world only after an event. `skip_own()` now leaves out these later events
+  of a plugin's own calls, too: a protection plugin no longer refuses its own entity by mistake. The
+  description of `spawn` says how a plugin learns that its entity was refused.
 - **Plugin calls on a world that is just being made are no longer refused by mistake.** In rare cases a
   plugin's change there failed with `reason=cycle` in the log, although the world was about to be free.
 - **Plugins that handle structures no longer make chunk loads fail by mistake.** When two worlds loaded
