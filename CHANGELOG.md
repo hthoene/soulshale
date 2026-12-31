@@ -146,6 +146,9 @@ version shows its section.
 - **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
   chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
   The worlds stay the same.
+- **`/pregen` is a little faster again.** The server hands chunks between its threads less often. On the small
+  PC named above, `/pregen` needed about 2 % less processor time and generated about 2 % more chunks per
+  second, with the same memory. The worlds stay the same.
 - **Many players joining at once cost much less processor time.** The server now compresses each chunk once,
   a little more thoroughly, instead of quickly for the first player and slowly again for the next ones. The
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of

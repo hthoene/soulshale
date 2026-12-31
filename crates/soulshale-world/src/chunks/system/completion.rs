@@ -399,7 +399,8 @@ impl ChunkSystem {
                 starts,
                 weight,
             } => {
-                if status == ChunkStatus::Features {
+                // The features step may have initialised the light, too.
+                if matches!(status, ChunkStatus::Features | ChunkStatus::InitializeLight) {
                     self.decorating
                         .retain(|pos| targets.iter().all(|t| t.pos != *pos));
                 }

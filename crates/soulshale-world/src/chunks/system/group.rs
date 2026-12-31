@@ -312,6 +312,10 @@ impl ChunkSystem {
         let positions: Vec<ChunkPos> = chunks.iter().map(|c| c.pos).collect();
         let (neighbours, written, finished) =
             self.step_neighbours::<true>(&positions, next, radius, write, port);
+        let then = self.joined_step(positions[0], next).filter(|_| {
+            let joins = |&pos: &ChunkPos| self.joined_step(pos, next).is_some();
+            positions.iter().all(joins)
+        });
         let weight = (chunks.len() + written.len())
             .div_ceil(CHUNKS_PER_JOB)
             .max(1);
@@ -320,6 +324,7 @@ impl ChunkSystem {
         let queued = self.spawn_generation(
             GenerationJob {
                 next,
+                then,
                 targets: chunks,
                 neighbours,
                 unread: self.unread_by_light(&written),
