@@ -983,6 +983,8 @@ const SHARE: &str = "(% share)";
 /// The suffix of compared tail values (MSPT p99 and max of a few rare ticks): shown, but they
 /// stay out of the stopping rule, whose interval they would keep wide.
 const TAIL: &str = "(tail)";
+/// Marks the longest tick of a window without the seconds in which the host took CPU time away.
+const OUTSIDE_LOSS: &str = "without lost CPU";
 
 /// The name of a load test step: steps with the same players but other movements are told apart
 /// by the movement.
@@ -1007,6 +1009,9 @@ fn metrics(kind: &str, result: &Value) -> Vec<(String, Option<f64>)> {
             let n = step_name(s);
             out.push((format!("{n}: MSPT p50"), s["mspt"]["p50"].as_f64()));
             out.push((format!("{n}: MSPT p95"), s["mspt"]["p95"].as_f64()));
+            out.push((format!("{n}: MSPT max {TAIL}"), s["mspt"]["max"].as_f64()));
+            let name = format!("{n}: MSPT max {OUTSIDE_LOSS} {TAIL}");
+            out.push((name, max_outside_loss(&s["mspt"])));
             // Plugin scenarios (`--scenario plugin-writes`): the tail of the ticks and the
             // plugin's own time; its failed writes are a share near zero.
             let plugin = &s["plugin"];
@@ -1065,6 +1070,8 @@ fn metrics(kind: &str, result: &Value) -> Vec<(String, Option<f64>)> {
                     out.push((format!("{scenario} {server}: MSPT p95"), mspt("p95")));
                     out.push((format!("{scenario} {server}: MSPT p99 {TAIL}"), mspt("p99")));
                     out.push((format!("{scenario} {server}: MSPT max {TAIL}"), mspt("max")));
+                    let name = format!("{scenario} {server}: MSPT max {OUTSIDE_LOSS} {TAIL}");
+                    out.push((name, max_outside_loss(&r["mspt"])));
                 }
                 let steal = r["load"]["steal_percent"].as_f64();
                 out.push((format!("{scenario} {server}: steal %"), steal));
@@ -1072,6 +1079,34 @@ fn metrics(kind: &str, result: &Value) -> Vec<(String, Option<f64>)> {
         }
     }
     out
+}
+
+/// The longest tick of a window outside the seconds in which the host took CPU time away: of the
+/// whole window when there were none.
+fn max_outside_loss(mspt: &Value) -> Option<f64> {
+    match mspt.get("cpu_loss") {
+        Some(loss) => loss["max_outside"].as_f64(),
+        None => mspt["max"].as_f64(),
+    }
+}
+
+/// The windows of a side's runs in which the host took CPU time away, and all its windows.
+fn windows_with_loss(runs: &[Run], side: usize) -> (usize, usize) {
+    let (mut lost, mut all) = (0, 0);
+    for result in runs.iter().filter(|r| r.side == side).map(|r| &r.result) {
+        let steps = result["steps"].as_array().into_iter().flatten();
+        let scenarios = result["scenarios"].as_object().into_iter().flatten();
+        let results = scenarios.flat_map(|(_, s)| s["results"].as_object().into_iter().flatten());
+        let inner = results.flat_map(|(_, r)| {
+            let steps = r["steps"].as_array().into_iter().flatten();
+            steps.chain(std::iter::once(r))
+        });
+        for window in steps.chain(inner).filter(|w| w["mspt"].is_object()) {
+            all += 1;
+            lost += usize::from(window["mspt"].get("cpu_loss").is_some());
+        }
+    }
+    (lost, all)
 }
 
 fn median(v: &[f64]) -> Option<f64> {
@@ -1220,6 +1255,14 @@ fn summary(
             pct(change),
             spread(&va).map_or("-".to_owned(), |v| format!("{v:.1} %")),
             spread(&vb).map_or("-".to_owned(), |v| format!("{v:.1} %")),
+        );
+    }
+    let [(lost_a, all_a), (lost_b, all_b)] = [0, 1].map(|side| windows_with_loss(runs, side));
+    if lost_a + lost_b > 0 {
+        let _ = writeln!(
+            md,
+            "\n**The host took CPU time away** in {lost_a} of {all_a} windows of A and {lost_b} of \
+             {all_b} of B: do not judge their p99 and longest tick, use \"MSPT max {OUTSIDE_LOSS}\"."
         );
     }
     if kind == "loadtest" {

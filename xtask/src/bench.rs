@@ -836,6 +836,9 @@ fn built(
         }
         let to = session.now();
         let w = session.window(1, from, from, to)?;
+        if let Some(why) = loadtest::cpu_loss_note(&w["mspt"]) {
+            println!("   {why}");
+        }
         Ok(json!({
             "commands": sent,
             "mspt": w["mspt"],

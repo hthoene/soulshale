@@ -34,6 +34,13 @@ pub(super) fn read_monitor(out: impl std::io::Read, start: Instant, data: &Mutex
                         .push(Sample::CpuStat(t, [periods, throttled, usec]));
                 }
             }
+            Some("L") => {
+                if let [Some(stolen), Some(all)] =
+                    std::array::from_fn(|_| words.next().and_then(|w| w.parse().ok()))
+                {
+                    d.server.push(Sample::Steal(t, [stolen, all]));
+                }
+            }
             Some("T") => {
                 if let Some(ns) = words.next().and_then(|w| w.parse().ok()) {
                     d.server.push(Sample::Tick(t, ns));

@@ -2,10 +2,19 @@
 
 use serde_json::{Value, json};
 
-use super::{Collected, Sample, Target, mean, pct, round};
+use super::{Collected, Sample, Target, cpu_loss, mean, pct, round};
 
-/// The MSPT summary of `target` over the hold window `from..=to`.
+/// The MSPT summary of `target` over the hold window `from..=to`, with `cpu_loss` when the host
+/// took CPU time away during it.
 pub(super) fn mspt(d: &Collected, target: Target, from: f64, to: f64) -> Value {
+    let mut mspt = tick_times(d, target, from, to);
+    if let Some(loss) = cpu_loss::in_window(d, from, to) {
+        mspt["cpu_loss"] = loss;
+    }
+    mspt
+}
+
+fn tick_times(d: &Collected, target: Target, from: f64, to: f64) -> Value {
     let inside = |t: f64| t >= from && t <= to;
     match target {
         Target::Soulshale => {

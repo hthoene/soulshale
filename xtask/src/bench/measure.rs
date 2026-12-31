@@ -867,6 +867,10 @@ fn compact_step(step: &Value, bot_cpus: Option<f64>) -> Value {
         "errors": step["errors"],
     });
     compact["ramp_complete"] = step["ramp_complete"].clone();
+    // Only in windows that lost CPU time.
+    if let Some(loss) = step["mspt"].get("cpu_loss") {
+        compact["mspt"]["cpu_loss"] = loss.clone();
+    }
     compact
 }
 

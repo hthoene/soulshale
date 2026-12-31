@@ -247,6 +247,11 @@ the change three ways, each with its 95 % interval:
 | at equal chunk data | The same with the MiB of loaded chunk data taken out (analysis of covariance); usually the most exact from three rounds on, wide with two |
 | at equal chunk count | The same with the number of loaded chunks taken out; for changes to how chunks are stored, which the column before leaves out |
 
+On a virtual machine the host can take CPU time away for a few seconds, which makes ticks longer.
+`loadtest`, `bench` and `ab` watch this every second: a measurement window with seconds that lost
+more than 5 % of the CPU time is marked (`cpu_loss` next to its tick times), with the p99 and the
+longest tick outside those seconds. Judge the tail of such a window only by these values.
+
 RAM in summaries without the line "allocator" was measured with glibc's allocator. It is not
 comparable with newer numbers, nor with a release.
 
