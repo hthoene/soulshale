@@ -216,13 +216,14 @@ impl<'a> EntityDeathEvent<'a> {
 #[derive(Debug)]
 pub struct EntitySpawnEvent<'a> {
     raw: &'a mut abi::events::EntitySpawnEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for EntitySpawnEvent<'a> {
     type Raw = abi::events::EntitySpawnEvent;
 
-    fn wrap(raw: &'a mut abi::events::EntitySpawnEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::EntitySpawnEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -264,6 +265,14 @@ impl<'a> EntitySpawnEvent<'a> {
     ///  uses a spawn egg (`SPAWN_ITEM_USE`; for a baby from an egg used on a mob that mob).
     pub fn parent(&self) -> abi::Uuid {
         self.raw.parent
+    }
+
+    ///  Since 1.111. The id of the plugin whose call adds it, also when a handler made the
+    ///  call and it runs after the event, or when the call only leads to it (`/summon` as a
+    ///  command of the plugin, the drops of a mob it kills); empty when no plugin's call
+    ///  does. Entities of Paper plugins have the id of the Open Bukkit Layer, `openbukkit`.
+    pub fn plugin(&self) -> &'a str {
+        self.lent.str(self.raw.plugin)
     }
 }
 

@@ -27,22 +27,21 @@ impl ChunkCaptured for Fake {
     }
 }
 
-/// What a test does with an event.
-type Listener<'a> = dyn Fn(Ctx, &ev::BlocksEditedEvent) + Sync + 'a;
+/// What a test does with an event, whose record is an `E`.
+pub(super) type Listener<'a, E = ev::BlocksEditedEvent> = dyn Fn(Ctx, &E) + Sync + 'a;
 
 #[allow(
     clippy::cast_ptr_alignment,
     reason = "the header is the start of a whole record of the kind"
 )]
-extern "C" fn listener(user: *mut std::ffi::c_void, ctx: Ctx, header: *mut EventHeader) -> Status {
+pub(super) extern "C" fn listener<E>(
+    user: *mut std::ffi::c_void,
+    ctx: Ctx,
+    header: *mut EventHeader,
+) -> Status {
     // SAFETY: the test keeps the listener while it fires events, and the host lends the record
     // of the kind for the call.
-    let (listener, event) = unsafe {
-        (
-            &*user.cast::<&Listener<'_>>(),
-            &*header.cast::<ev::BlocksEditedEvent>(),
-        )
-    };
+    let (listener, event) = unsafe { (&*user.cast::<&Listener<'_, E>>(), &*header.cast::<E>()) };
     listener(ctx, event);
     status::OK
 }
@@ -71,7 +70,7 @@ impl Test {
             kind: event::BLOCKS_EDITED,
             priority: priority::NORMAL,
             flags: NESTED,
-            run: self::listener,
+            run: self::listener::<ev::BlocksEditedEvent>,
             drop: None,
             user: std::ptr::from_ref(listener).cast_mut().cast(),
         };

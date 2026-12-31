@@ -1405,6 +1405,8 @@ mod chunk_holds;
 mod chunk_waits;
 #[path = "route_tests/edits_tests.rs"]
 mod edits;
+#[path = "route_tests/own_events_tests.rs"]
+mod own_events;
 
 #[path = "route_tests/tick_time_left.rs"]
 mod tick_time_left;

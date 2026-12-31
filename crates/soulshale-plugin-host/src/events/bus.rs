@@ -786,7 +786,9 @@ fn call_handler(
     if cancelled != 0 && subscriber.flags & ev::subscribe_flag::IGNORE_CANCELLED != 0 {
         return false;
     }
-    if subscriber.flags & ev::subscribe_flag::SKIP_OWN != 0 && plugin.runs_here() {
+    if subscriber.flags & ev::subscribe_flag::SKIP_OWN != 0
+        && (plugin.runs_here() || crate::context::calling_plugin() == Some(plugin.abi_id))
+    {
         return false;
     }
     let beside = matches!(scope, Scope::Beside);
