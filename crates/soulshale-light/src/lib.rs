@@ -32,6 +32,13 @@
 //! sky sources in every row or in none, so these rules give the same levels as plain
 //! propagation, cell by cell (the light sweep's sky platforms check it). Each chunk keeps the
 //! layers Vanilla keeps (`kept`), so the chunk and light packets carry the same layers.
+//!
+//! One arrangement differs on purpose: a chunk keeps data in its lowest section above such a gap
+//! where the chunk beside it keeps none (a single block far away in the air is enough). Light does
+//! not cross there in Vanilla, so data the neighbour keeps further down can stay darker than the
+//! light beside it. That level depends on the order of the block changes: with the far block placed
+//! last, Vanilla has the light computed here (amplified light sweep, seed -7591027472538504069,
+//! area -3, -3: 776 cells of air). Light here stays a function of the blocks.
 #![forbid(unsafe_code)]
 #![allow(
     clippy::cast_possible_truncation,
