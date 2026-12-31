@@ -209,7 +209,6 @@ version shows its section.
   one,** as on Paper.
 - **Values that a plugin removes from an offline player stay removed,** such as the respawn point or a custom
   name. OpenInv can also open players whose world no longer exists.
-- **TAB keeps its order for the first players on an empty server.** In rare cases other teams replaced it.
 
 ### WebAssembly plugins
 
@@ -217,6 +216,35 @@ version shows its section.
   let texts follow a player, switch the behaviour of a mob on again and run something after the last save.
 - **Answers of plugins in Go, .NET and Java are readable in the console.** Before, translated or coloured
   answers appeared there as raw data.
+
+## 0.1.0-beta.44
+
+- Bundles the Open Bukkit Layer 0.1.60 and the WebAssembly plugin layer 0.1.7.
+
+This is a small update. It is 0.1.0-beta.43 with a fix for Java plugins and nothing else.
+
+**We recommend this update if you use TAB, DecentHolograms** or other Java plugins that work with network
+packets.
+
+- **An error in one plugin no longer stops other plugins for new players.** Before, after an error in one
+  plugin, TAB and other plugins could stop working for some of the players who joined later, until the
+  server was restarted. In our test with 100 players joining right after the start, about 18 of them were
+  missing from TAB's sorting. The log then said `event executor terminated`. Now the server logs the error
+  and the other plugins go on.
+- **What a plugin such as TAB sets up for a player who is just joining no longer gets lost in rare cases.**
+  Before, the order of the player list could be wrong for that player.
+
+**Before you update**
+
+- Make a backup of your server first.
+- Did you skip 0.1.0-beta.42? Then please read its section "Before you update" below, too.
+
+**What we tested**
+
+- 100 players joining right after the start, with 11 plugins including TAB, DecentHolograms, LuckPerms and
+  EssentialsX, and players who joined later.
+- Our tests of Java plugins with players.
+- We did not repeat the tests for speed, Bedrock and older Minecraft versions, because nothing changed there.
 
 ## 0.1.0-beta.43
 
