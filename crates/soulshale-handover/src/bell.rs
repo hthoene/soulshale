@@ -70,6 +70,8 @@ struct Waiting {
     /// The lock holder this wait waits for by a call that cannot run there
     /// ([`owner_wait_or_refuse`]).
     lock: Option<Arc<Doorbell>>,
+    /// The chunk jobs a [`Wait::ChunkLoad`] waits for ([`PollingWait::for_jobs`]), 0 for any.
+    jobs: u64,
 }
 
 /// Whom a waiting thread waits for, for the wait chains.
@@ -566,7 +568,9 @@ impl PollingWait {
     /// A [`Wait::ChunkLoad`] for the chunk jobs run with `jobs` ([`as_job`](crate::as_job)):
     /// it declines only the generator threads that run one of them, the others wait.
     pub fn for_jobs(wait: Wait, jobs: u64) -> PollingWait {
-        PollingWait(Watch::new(wait, None, None, None), jobs)
+        let mut watch = Watch::new(wait, None, None, None);
+        watch.jobs = jobs;
+        PollingWait(watch, jobs)
     }
 
     /// Before a sleep of the wait.
@@ -596,6 +600,8 @@ pub(crate) struct Watch {
     holder: Option<u64>,
     helper: Option<Arc<Doorbell>>,
     lock: Option<Arc<Doorbell>>,
+    /// See [`Waiting::jobs`].
+    jobs: u64,
     /// Counts the wait at the lock's holder.
     awaited: Option<Awaited>,
     since: Option<Instant>,
@@ -643,6 +649,7 @@ impl Watch {
                 holder,
                 helper: helper.clone(),
                 lock: None,
+                jobs: 0,
             });
         }
         Watch {
@@ -653,6 +660,7 @@ impl Watch {
             awaited: helper.as_ref().map(Awaited::new),
             helper,
             lock: None,
+            jobs: 0,
             since: None,
             reported: 0,
             outer,
@@ -678,6 +686,7 @@ impl Watch {
                 holder: self.holder,
                 helper: self.helper.clone(),
                 lock: self.lock.clone(),
+                jobs: self.jobs,
             });
             at
         });

@@ -11,7 +11,10 @@ use std::sync::mpsc;
 use soulshale_abi::events::{SubscribeSpec, event};
 use soulshale_abi::worldgen::StructureTransformer;
 use soulshale_abi::{self as abi, BlockPos, EventHeader, Status, size_of, status};
-use soulshale_handover::{Lend, Refused, Slot, Wait, as_job, end_leases, owner_wait, refused};
+use soulshale_handover::{
+    Lend, PollingWait, Refused, Slot, Wait, as_generator, as_job, end_leases, owner_wait, refused,
+};
+use soulshale_platform::time::Duration;
 
 use crate::api::events::EventsHost as _;
 use crate::api::worldgen::WorldgenHost as _;
@@ -225,6 +228,57 @@ fn a_structure_event_reaches_the_plugin_that_waits_for_the_loading_world() {
         });
         this.check(decision);
     }
+}
+
+/// Sets its flag when it drops.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// A handler reads its world, whose thread loads a chunk, while a chunk job of another world waits
+/// for the plugin: the load answers the handler, so the job asks the plugin after it instead of
+/// giving up its step.
+#[test]
+fn a_structure_event_waits_for_a_handler_that_reads_a_loading_world() {
+    let this = listener(Handler::InUse);
+    let hook = this.host.structure_hook(0);
+    let world = Slot::<Loading>::new("loading");
+    let (loads, loading) = mpsc::channel();
+    let done = AtomicBool::new(false);
+    let decision = std::thread::scope(|scope| {
+        let (world, done) = (&world, &done);
+        // Also when an assertion below fails, so the owner ends too.
+        let over = Over(done);
+        scope.spawn(move || {
+            let _owned = world.own();
+            let mut load = PollingWait::for_jobs(Wait::ChunkLoad, 1);
+            load.serve();
+            loads.send(()).expect("the handler waits for it");
+            // It gets no core for a while, longer than the job takes to look who waits for whom.
+            std::thread::sleep(Duration::from_millis(100));
+            while !done.load(Ordering::SeqCst) {
+                world.hold_for_generators(&mut 0, true, || load.serve());
+                std::thread::yield_now();
+            }
+        });
+        loading.recv().expect("the world loads");
+        let mut job = None;
+        this.call(|| {
+            job = Some(scope.spawn(move || as_job(2, || place(&hook))));
+            let got = as_job(1, || as_generator(|| world.call(true, |_, _| ())));
+            end_leases();
+            assert_eq!(got.err(), None);
+        });
+        let decision = job.expect("the call ran").join();
+        drop(over);
+        decision
+    });
+    assert_eq!(decision.expect("the job ended"), Made::Skip);
+    assert_eq!(this.asked.load(Ordering::SeqCst), 1);
 }
 
 /// The one world of a server that turns a plugin on or off.

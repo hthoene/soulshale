@@ -4,7 +4,7 @@
 //! The holder may wait for chunks of another world than the job's: that world's jobs may be queued
 //! behind this one.
 
-use super::{Target, bell, lend};
+use super::{Request, Target, bell, lend};
 use crate::bell::Doorbell;
 use crate::sync::{Arc, Ordering, lock};
 use crate::{Wait, Waker};
@@ -12,20 +12,31 @@ use crate::{Wait, Waker};
 /// The longest chain of waits looked at: longer ones, and cycles, end in their own way.
 const LONGEST: usize = 16;
 
-/// Whether the thread of `from` waits for chunks, itself or through the waits of others.
+/// Whether the thread of `from` waits for chunks, itself or through the waits of others. A chunk
+/// load answers the generator code that asks for its world, so that request ends without the
+/// chunk.
 fn waits_for_chunks(from: &Arc<Doorbell>) -> bool {
     let mut at = Arc::clone(from);
+    let mut asked: Option<Arc<Request>> = None;
     for _ in 0..LONGEST {
         let Some(waiting) = lock(&at.waiting).clone() else {
             return false;
         };
+        let request = asked.take();
         let next = match waiting.target {
             Some(Target::Thread(bell)) => Some(bell),
             Some(Target::Lent(request)) if request.between_calls() => None,
             Some(Target::Lent(request)) => Some(Arc::clone(&request.caller)),
             Some(Target::Taken(gate)) => gate.taker().map(|r| Arc::clone(&r.caller)),
-            Some(Target::World(request)) => request.core.holder_or_owner(),
-            None if matches!(waiting.wait, Wait::ChunkLoad | Wait::ChunkRequest) => return true,
+            Some(Target::World(request)) => {
+                let owner = request.core.holder_or_owner();
+                asked = Some(request);
+                owner
+            }
+            None if waiting.wait == Wait::ChunkLoad => {
+                return !request.is_some_and(|r| r.is_answered_in_load(waiting.jobs));
+            }
+            None if waiting.wait == Wait::ChunkRequest => return true,
             None => waiting.helper.or(waiting.lock),
         };
         match next {
