@@ -359,15 +359,19 @@ mod tests {
         use super::*;
 
         const DIR: &str = "SOULSHALE_TEST_CONSOLE_DIR";
+        /// Of about 1 KB each: more than a pipe and the queue hold together.
         const LINES: usize = 20_000;
+        /// More than a pipe holds, but all fit the queue: a reader the machine puts aside may fall
+        /// behind, and a full queue leaves lines out.
+        const LINES_READ: usize = 5_000;
 
-        /// The child: logs more than a pipe and the queue hold together, then ends like the server.
-        fn log_and_end(dir: &Path) -> ! {
+        /// The child: logs `lines` lines, then ends like the server.
+        fn log_and_end(dir: &Path, lines: usize) -> ! {
             crate::logger::init();
             crate::logger::start_console();
             crate::logger::start_file(dir, 0);
             let text = "x".repeat(1000);
-            for i in 0..LINES {
+            for i in 0..lines {
                 log::info!("{i} {text}");
             }
             log::logger().flush();
@@ -399,7 +403,7 @@ mod tests {
         #[test]
         fn a_console_nobody_reads_stops_neither_the_log_nor_the_end() {
             if let Some(dir) = std::env::var_os(DIR) {
-                log_and_end(Path::new(&dir));
+                log_and_end(Path::new(&dir), LINES);
             }
             let (mut child, dir) =
                 child("a_console_nobody_reads_stops_neither_the_log_nor_the_end");
@@ -424,7 +428,7 @@ mod tests {
         #[test]
         fn a_console_that_is_read_gets_every_line_before_the_end() {
             if let Some(dir) = std::env::var_os(DIR) {
-                log_and_end(Path::new(&dir));
+                log_and_end(Path::new(&dir), LINES_READ);
             }
             let (mut child, dir) = child("a_console_that_is_read_gets_every_line_before_the_end");
             let mut text = String::new();
@@ -432,7 +436,7 @@ mod tests {
             stderr.read_to_string(&mut text).unwrap();
             assert!(child.wait().unwrap().success());
             let _ = std::fs::remove_dir_all(&dir);
-            assert!(numbers(&text).into_iter().eq(0..LINES));
+            assert!(numbers(&text).into_iter().eq(0..LINES_READ));
         }
     }
 }
