@@ -56,6 +56,9 @@ version shows its section.
   mob it first hissed at has died, and it still explodes when its target leaves the game.
 - **Animals with an armor stand or mannequin on their back walk on by themselves, as in Vanilla.** The
   sound of a horse that rears by itself has the right pitch.
+- **Drops of a dying mob or player appear before the death is shown, as in Vanilla.** Changed attributes of
+  mobs now also reach players while the game is stopped with `/tick freeze`. A dying mob no longer holds
+  or wears what it dropped, and killing a mob no longer adds a point to the score on the death screen.
 - **Speed and spawn bonuses of mobs count as in Vanilla.** The faster pace of endermen, zombified piglins,
   baby zombies and others now adds up correctly with Speed and Slowness. `/attribute` and plugins see the
   right base values, and horses, wolves and pandas keep their follow range bonus after a restart.

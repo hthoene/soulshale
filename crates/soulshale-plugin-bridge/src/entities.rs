@@ -923,10 +923,7 @@ impl EntitiesWrite for PluginWorld<'_> {
     fn remove_effect(&mut self, entity: Uuid, effect: Key) -> Result<()> {
         let entities = self.0.entities_mut();
         let id = player_props::any_entity(entities, entity.to_u128()).map_err(err)?;
-        let effects = entities
-            .effects_mut(id)
-            .ok_or_else(|| err(soulshale_abi::status::INVALID_ARGUMENT))?;
-        entity_effects::remove_effect(effects, opt_name(effect)?).map_err(err)
+        entity_effects::remove_from(entities, id, opt_name(effect)?).map_err(err)
     }
 
     fn merge_nbt(&mut self, entity: Uuid, snbt: &str) -> Result<()> {
@@ -1074,20 +1071,14 @@ impl EntitiesWrite for LevelView<'_> {
 
     fn remove_effect(&mut self, entity: Uuid, effect: Key) -> Result<()> {
         let uuid = entity.to_u128();
-        let effects = if self.lent_play(uuid).is_some() {
-            &mut self
-                .acting_player(uuid)?
-                .survival_mut()
-                .ok_or_else(Error::wrong_owner)?
-                .effects
-        } else {
-            let entities = self.event_entities()?;
-            let id = player_props::any_entity(entities, uuid).map_err(err)?;
-            entities
-                .effects_mut(id)
-                .ok_or_else(|| err(soulshale_abi::status::INVALID_ARGUMENT))?
-        };
-        entity_effects::remove_effect(effects, opt_name(effect)?).map_err(err)
+        if self.lent_play(uuid).is_some() {
+            let survival = self.acting_player(uuid)?.survival_mut();
+            let effects = &mut survival.ok_or_else(Error::wrong_owner)?.effects;
+            return entity_effects::remove_effect(effects, opt_name(effect)?).map_err(err);
+        }
+        let entities = self.event_entities()?;
+        let id = player_props::any_entity(entities, uuid).map_err(err)?;
+        entity_effects::remove_from(entities, id, opt_name(effect)?).map_err(err)
     }
 
     fn touch_attribute(&mut self, entity: Uuid, attribute: Key) -> Result<()> {

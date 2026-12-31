@@ -10,8 +10,12 @@ use soulshale_world::entity::EntityId;
 
 use crate::global::Global;
 
+/// What effects added to the world: the effect's index and the entity, in order.
+pub(super) type Added = Vec<(usize, EntityId)>;
+
 /// The item entities of [`Effect::DropItem`]s (`addFreshEntity`) and the experience orbs of
-/// [`Effect::Experience`]s. `random` is the level random.
+/// [`Effect::Experience`]s. `random` is the level random. Returns what each effect added, by the
+/// effect's index.
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub(super) fn spawn_drops(
     seeds: &soulshale_game::seeds::Seeds,
@@ -22,8 +26,21 @@ pub(super) fn spawn_drops(
     random: &mut LegacyRandom,
     global: &Global,
     frame: &std::sync::Arc<crate::frame::Frame>,
-) {
-    for effect in effects {
+) -> Added {
+    let mut added = Added::new();
+    for (i, effect) in effects.iter().enumerate() {
+        if matches!(
+            effect,
+            Effect::DropItem { .. }
+                | Effect::Experience { .. }
+                | Effect::SpawnMob { .. }
+                | Effect::RespawnShoulder { .. }
+        ) {
+            let entered = entities.note_entered(|entities| {
+                spawn_drop(seeds, effect, entities, level, network_ids, random);
+            });
+            added.extend(entered.into_iter().map(|id| (i, id)));
+        }
         if let Effect::PearlsVanish(uuid) = *effect
             && level
                 .map_or_else(|| global.world.level.values(), |level| &level.values)
@@ -44,83 +61,6 @@ pub(super) fn spawn_drops(
         {
             let rocket = **rocket;
             frame.run_in_world(world, move |w| w.rocket_from_elsewhere(rocket));
-        }
-        award_experience(seeds, effect, entities, level, network_ids, random);
-        if let Effect::SpawnMob {
-            kind,
-            pos,
-            y_rot,
-            velocity,
-        } = effect
-            && let Some(kind) = soulshale_game::mob::Kind::of(*kind)
-        {
-            let (uuid, seed) = soulshale_game::experience_orb::with_entity_random(seeds, |r| {
-                (soulshale_game::seeds::random_uuid(r), r.next_long())
-            });
-            let rot = soulshale_world::entity::Rotation {
-                y_rot: *y_rot,
-                x_rot: 0.0,
-                y_head_rot: *y_rot,
-            };
-            let data = soulshale_game::mob::MobData::new(kind, seed);
-            let id =
-                soulshale_game::mob::spawn(level, entities, network_ids, uuid, *pos, rot, data);
-            if let Some(mut e) = entities.store.get_mut(id) {
-                e.set_velocity(*velocity);
-            }
-            entities.spawned(level, id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
-        }
-        if let Effect::RespawnShoulder { tag, pos, owner } = effect {
-            // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
-            let seed =
-                soulshale_game::experience_orb::with_entity_random(seeds, RandomSource::next_long);
-            if let Some(mut loaded) = soulshale_game::mob::load_mob(tag, seed, &entities.limits) {
-                loaded.data.owner = Some(*owner);
-                let id = soulshale_game::mob::spawn(
-                    level,
-                    entities,
-                    network_ids,
-                    loaded.uuid,
-                    *pos,
-                    loaded.rot,
-                    loaded.data,
-                );
-                if let Some(mut e) = entities.store.get_mut(id) {
-                    e.set_velocity(loaded.velocity);
-                }
-            }
-        }
-        if let Effect::DropItem {
-            dropper,
-            uuid,
-            random: item_random,
-            pos,
-            velocity,
-            y_rot,
-            pickup_delay,
-            stack,
-        } = effect
-        {
-            let id = entities.spawn_item(
-                level,
-                network_ids.next(),
-                *uuid,
-                *pos,
-                *velocity,
-                *y_rot,
-                soulshale_game::item_entity::ItemData::new(
-                    stack.clone(),
-                    *pickup_delay,
-                    None,
-                    *item_random,
-                ),
-            );
-            if let Some(dropper) = *dropper
-                && !drop_event(entities, level, (id, *uuid), dropper, stack)
-            {
-                continue;
-            }
-            entities.spawned(level, id, soulshale_abi::events::spawn_reason::DEFAULT, 0);
         }
         if let Effect::DyingPose(id) = *effect {
             soulshale_game::gameplay_actions::pose_changed(
@@ -148,6 +88,94 @@ pub(super) fn spawn_drops(
         if let Effect::DyingVelocity { player, velocity } = *effect {
             soulshale_game::survival::dying_velocity(level, entities, player, velocity);
         }
+    }
+    added
+}
+
+/// What the effect adds to the world: an item entity, experience orbs or a mob.
+fn spawn_drop(
+    seeds: &soulshale_game::seeds::Seeds,
+    effect: &Effect,
+    entities: &mut Entities,
+    level: Option<&Level>,
+    network_ids: &soulshale_world::entity::NetworkIds,
+    random: &mut LegacyRandom,
+) {
+    award_experience(seeds, effect, entities, level, network_ids, random);
+    if let Effect::SpawnMob {
+        kind,
+        pos,
+        y_rot,
+        velocity,
+    } = effect
+        && let Some(kind) = soulshale_game::mob::Kind::of(*kind)
+    {
+        let (uuid, seed) = soulshale_game::experience_orb::with_entity_random(seeds, |r| {
+            (soulshale_game::seeds::random_uuid(r), r.next_long())
+        });
+        let rot = soulshale_world::entity::Rotation {
+            y_rot: *y_rot,
+            x_rot: 0.0,
+            y_head_rot: *y_rot,
+        };
+        let data = soulshale_game::mob::MobData::new(kind, seed);
+        let id = soulshale_game::mob::spawn(level, entities, network_ids, uuid, *pos, rot, data);
+        if let Some(mut e) = entities.store.get_mut(id) {
+            e.set_velocity(*velocity);
+        }
+        entities.spawned(level, id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
+    }
+    if let Effect::RespawnShoulder { tag, pos, owner } = effect {
+        // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
+        let seed =
+            soulshale_game::experience_orb::with_entity_random(seeds, RandomSource::next_long);
+        if let Some(mut loaded) = soulshale_game::mob::load_mob(tag, seed, &entities.limits) {
+            loaded.data.owner = Some(*owner);
+            let id = soulshale_game::mob::spawn(
+                level,
+                entities,
+                network_ids,
+                loaded.uuid,
+                *pos,
+                loaded.rot,
+                loaded.data,
+            );
+            if let Some(mut e) = entities.store.get_mut(id) {
+                e.set_velocity(loaded.velocity);
+            }
+        }
+    }
+    if let Effect::DropItem {
+        dropper,
+        uuid,
+        random: item_random,
+        pos,
+        velocity,
+        y_rot,
+        pickup_delay,
+        stack,
+    } = effect
+    {
+        let id = entities.spawn_item(
+            level,
+            network_ids.next(),
+            *uuid,
+            *pos,
+            *velocity,
+            *y_rot,
+            soulshale_game::item_entity::ItemData::new(
+                stack.clone(),
+                *pickup_delay,
+                None,
+                *item_random,
+            ),
+        );
+        if let Some(dropper) = *dropper
+            && !drop_event(entities, level, (id, *uuid), dropper, stack)
+        {
+            return;
+        }
+        entities.spawned(level, id, soulshale_abi::events::spawn_reason::DEFAULT, 0);
     }
 }
 

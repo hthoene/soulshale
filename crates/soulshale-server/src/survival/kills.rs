@@ -70,36 +70,57 @@ fn player_death(level: &Level, effect: &Effect) -> bool {
 /// `spawn` of the effects after [`award_now`], in parts: each player's death takes its place
 /// after its drops, as `ServerPlayer.die` counts the death (`DEATH_COUNT`), awards
 /// `ENTITY_KILLED_BY` and the killer's `awardKillScore` after `dropAllDeathLoot`. The deaths
-/// leave `effects`, so the delivery does not count them again.
+/// leave `effects`, so the delivery does not count them again. `spawn` returns what the effects
+/// added: each gets its [`Effect::Entered`] behind its effect.
 pub(super) fn spawn_with_deaths(
     level: &mut Level,
     global: &Global,
     frame: &Arc<crate::frame::Frame>,
     dimension: &str,
     effects: &mut Vec<Effect>,
-    mut spawn: impl FnMut(&mut Level, &[Effect]),
+    mut spawn: impl FnMut(&mut Level, &[Effect]) -> super::drops::Added,
 ) {
     let deaths: Vec<usize> = (0..effects.len())
         .filter(|&i| player_death(level, &effects[i]))
         .collect();
     if deaths.is_empty() {
-        spawn(level, effects);
+        let added = spawn(level, effects);
+        place_added(effects, &added, &[]);
         return;
     }
-    let mut start = 0;
-    for &i in &deaths {
-        if start < i {
-            spawn(level, &effects[start..i]);
+    let (mut start, mut added) = (0, super::drops::Added::new());
+    let mut part = |level: &mut Level, effects: &[Effect], start: usize, end: usize| {
+        if start < end {
+            let new = spawn(level, &effects[start..end]);
+            added.extend(new.into_iter().map(|(i, id)| (start + i, id)));
         }
+    };
+    for &i in &deaths {
+        part(level, effects, start, i);
         player_died(level, global, frame, dimension, &effects[i]);
         start = i + 1;
     }
-    if start < effects.len() {
-        spawn(level, &effects[start..]);
+    part(level, effects, start, effects.len());
+    place_added(effects, &added, &deaths);
+}
+
+/// Puts an [`Effect::Entered`] behind each effect that added an entity and takes the effects at
+/// `gone` out; both lists are in the order of `effects`.
+fn place_added(effects: &mut Vec<Effect>, added: &[(usize, EntityId)], gone: &[usize]) {
+    if added.is_empty() && gone.is_empty() {
+        return;
     }
-    for &i in deaths.iter().rev() {
-        effects.remove(i);
+    let (mut added, mut gone) = (added.iter().peekable(), gone.iter().peekable());
+    let mut placed = Vec::with_capacity(effects.len() + added.len());
+    for (i, effect) in effects.drain(..).enumerate() {
+        if gone.next_if(|&&g| g == i).is_none() {
+            placed.push(effect);
+        }
+        while let Some(&(_, id)) = added.next_if(|&&(at, _)| at == i) {
+            placed.push(Effect::Entered(id));
+        }
     }
+    *effects = placed;
 }
 
 /// [`spawn_with_deaths`] of a player's death: its menu closes for the plugins, its death count,

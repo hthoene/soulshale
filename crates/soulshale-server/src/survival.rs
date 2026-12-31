@@ -824,21 +824,15 @@ impl WorldSurvival {
         level.output().dragon_events.append(&mut cx.dragon_events);
         // Most uses that only look (the filters of a hit) leave no effect.
         if !out.is_empty() {
-            // To the trackers with the world's next delivery.
-            level.tracking_effects.extend(out.extract_if(.., |e| {
-                matches!(
-                    e,
-                    Effect::Tracking { .. } | Effect::Damage { .. } | Effect::TrackingAt { .. }
-                )
-            }));
+            let waiting = level.tracking_effects.len();
             kills::award_now(level, global, frame, dimension, out);
             let seeds = level.seeds.clone();
             let deliver = |level: &mut Level, part: &[Effect]| {
                 if part.iter().all(|e| matches!(e, Effect::GameEvent { .. })) {
-                    return;
+                    return drops::Added::new();
                 }
                 let mut random = level.lend_random();
-                level.with_spawn_world(|entities, level, network_ids| {
+                let added = level.with_spawn_world(|entities, level, network_ids| {
                     deliver_simple(
                         &seeds,
                         part,
@@ -848,11 +842,27 @@ impl WorldSurvival {
                         &mut random,
                         global,
                         frame,
-                    );
+                        true,
+                    )
                 });
                 level.restore_random(random);
+                added
             };
             kills::spawn_with_deaths(level, global, frame, dimension, out, deliver);
+            // The packets of the hit go out in order with the world's next delivery, before what
+            // the handlers of the spawns left there.
+            let tracked = out.extract_if(.., |e| {
+                matches!(
+                    e,
+                    Effect::Tracking { .. }
+                        | Effect::Damage { .. }
+                        | Effect::TrackingAt { .. }
+                        | Effect::Nearby { .. }
+                        | Effect::Entered(_)
+                )
+            });
+            let at = waiting.min(level.tracking_effects.len());
+            level.tracking_effects.splice(at..at, tracked);
             for effect in out.iter() {
                 if let Effect::GameEvent {
                     event,
@@ -939,7 +949,7 @@ impl WorldSurvival {
         let deliver = |world: &mut Level, part: &[Effect]| {
             let mut random = world.lend_random();
             let seeds = world.seeds.clone();
-            world.with_spawn_world(|entities, level, network_ids| {
+            let added = world.with_spawn_world(|entities, level, network_ids| {
                 deliver_simple(
                     &seeds,
                     part,
@@ -949,9 +959,11 @@ impl WorldSurvival {
                     &mut random,
                     global,
                     frame,
-                );
+                    false,
+                )
             });
             world.restore_random(random);
+            added
         };
         kills::spawn_with_deaths(world, global, frame, dimension, out, deliver);
     }

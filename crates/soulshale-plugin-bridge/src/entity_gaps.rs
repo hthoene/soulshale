@@ -473,6 +473,7 @@ fn write(ents: &mut Entities, entity: u128, p: u32, v: &Value) -> Result<()> {
         if !plugin_state::set(m, f, on) {
             return Err(status::INVALID_ARGUMENT);
         }
+        soulshale_game::effect::note_changed_attributes(ents, id);
         return dirty(ents, id);
     }
     match p {

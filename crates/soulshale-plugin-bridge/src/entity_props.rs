@@ -1039,6 +1039,7 @@ pub(super) fn set_live_mob(
             }
         }
     }
+    soulshale_game::effect::note_changed_attributes(entities, id);
     if data_changed && let Some(mut e) = entities.store.get_mut(id) {
         e.mark_data_dirty();
     }

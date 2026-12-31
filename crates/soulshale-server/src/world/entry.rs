@@ -104,8 +104,9 @@ impl EntityCallbacks for PairAtOnce {
 }
 
 impl ServerWorld {
-    /// Before the tracker pairs: what was sent about ghosts (entities paired at entry that
-    /// left again) goes out, then their spawns and removals. Returns the entities whose spawn
+    /// Before the tracker pairs: what happened so far goes out (a hit, then the drops of the
+    /// death), also what was sent about ghosts (entities paired at entry that left again), then
+    /// the ghosts' spawns and removals. Returns the entities whose spawn
     /// went out when they entered, for the tracker to adopt; it pairs the others itself from
     /// the change log.
     pub(super) fn take_over_entries(
@@ -113,8 +114,7 @@ impl ServerWorld {
         global: &crate::global::Global,
         frame: &std::sync::Arc<crate::frame::Frame>,
     ) -> Vec<(EntityId, Pairing)> {
-        if self.level.entities.has_ghosts() {
-            // Their tracking effects before their removal.
+        if self.level.entities.has_ghosts() || self.survival.unsettled(&self.level) {
             self.survival.deliver(&mut self.level, global, frame);
         }
         let pending = self.level.entities.take_pending();

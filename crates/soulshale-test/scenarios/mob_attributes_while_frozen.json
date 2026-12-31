@@ -1,0 +1,120 @@
+{
+  "description": "Attributes a command changes on mobs that do not tick (/tick freeze) reach the client with the tracker's next update (ServerEntity.sendDirtyEntityData), once: base values, modifiers, several changes before one update, a change in the tick of the unfreeze.",
+  "tier": "fast",
+  "dimensions": true,
+  "client_view": true,
+  "client_combat": true,
+  "time": 6000,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -50,
+      15
+    ]
+  ],
+  "ticks": 30,
+  "setup": [
+    {
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        0
+      ],
+      "to": [
+        15,
+        -61,
+        15
+      ],
+      "block": "minecraft:stone"
+    }
+  ],
+  "entities": [
+    {
+      "name": "alex",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        8.5,
+        -60.0,
+        2.5
+      ],
+      "rot": [
+        0.0,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 3.5 -60 9.5 {NoAI:1b,Tags:[\"a\"]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 6.5 -60 9.5 {NoAI:1b,Tags:[\"b\"]}"
+    },
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "summon minecraft:cow 9.5 -60 9.5 {NoAI:1b,Tags:[\"c\"]}"
+    },
+    {
+      "tick": 8,
+      "op": "command",
+      "command": "tick freeze"
+    },
+    {
+      "tick": 10,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.3"
+    },
+    {
+      "tick": 11,
+      "op": "command",
+      "command": "attribute @e[tag=b,limit=1] minecraft:scale modifier add minecraft:t 0.5 add_value"
+    },
+    {
+      "tick": 14,
+      "op": "command",
+      "command": "attribute @e[tag=c,limit=1] minecraft:movement_speed base set 0.32"
+    },
+    {
+      "tick": 15,
+      "op": "command",
+      "command": "attribute @e[tag=c,limit=1] minecraft:movement_speed base set 0.33"
+    },
+    {
+      "tick": 19,
+      "op": "command",
+      "command": "attribute @e[tag=b,limit=1] minecraft:scale modifier remove minecraft:t"
+    },
+    {
+      "tick": 20,
+      "op": "command",
+      "command": "attribute @e[tag=a,limit=1] minecraft:movement_speed base set 0.4"
+    },
+    {
+      "tick": 22,
+      "op": "command",
+      "command": "tick unfreeze"
+    },
+    {
+      "tick": 22,
+      "op": "command",
+      "command": "attribute @e[tag=c,limit=1] minecraft:movement_speed base set 0.34"
+    }
+  ],
+  "client_attributes": true,
+  "client_packets": true
+}
