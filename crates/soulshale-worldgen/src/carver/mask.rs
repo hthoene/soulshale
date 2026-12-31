@@ -52,6 +52,20 @@ impl CarvingMask {
         self.words[index / 64] |= 1 << (index % 64);
     }
 
+    /// [`carve`](Self::carve) for the blocks above each other from `from_y` on whose bit in
+    /// `rows` is set (those within the range of Ys).
+    #[inline]
+    pub(super) fn carve_rows(&mut self, x: i32, from_y: i32, z: i32, rows: u64) {
+        let index = self.index(x, from_y, z);
+        let (word, shift) = (index / 64, index % 64);
+        self.words[word] |= rows << shift;
+        // What goes over the end of the word; two shifts, as one by 64 is none.
+        let rest = rows >> 1 >> (63 - shift);
+        if rest != 0 {
+            self.words[word + 1] |= rest;
+        }
+    }
+
     /// Whether a block is carved (`x`, `z` chunk-relative); `false` outside the Y range.
     pub fn get(&self, x: i32, y: i32, z: i32) -> bool {
         if !(0..16).contains(&x) || !(0..16).contains(&z) || y < self.min_y || y > self.max_y {

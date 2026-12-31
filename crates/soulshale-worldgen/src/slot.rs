@@ -707,17 +707,8 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
             .iter()
             .find(|k| usize::from(k.id()) == id)?;
         let heights = proto.exact_final_heightmap(kind)?;
-        let mut map = Heightmap::new(height);
-        for z in 0..16 {
-            for x in 0..16 {
-                map.set(
-                    x,
-                    z,
-                    (heights[(x + z * 16) as usize] - proto.min_y()).cast_unsigned(),
-                );
-            }
-        }
-        Some(map)
+        let heights = heights.map(|y| (y - proto.min_y()).cast_unsigned());
+        Some(Heightmap::from_heights(height, &heights))
     });
     let (sections, dense) = proto.take_parts();
     let (min_section, light) = (chunk.chunk.min_section(), chunk.chunk.light().clone());

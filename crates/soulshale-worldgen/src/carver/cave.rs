@@ -7,7 +7,7 @@ use soulshale_base::math::{cos, sin};
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
 use super::providers::{FloatProvider, HeightProvider, IntProvider, WorldGenerationContext};
-use super::{Cuts, RANGE, Skip, block_x, block_z, probability};
+use super::{Cuts, RANGE, Skip, Start, block_x, block_z, probability};
 use crate::Error;
 
 /// `CaveWorldCarver` with its configuration (`cave` carver type).
@@ -55,13 +55,15 @@ impl CaveCarver {
         })
     }
 
-    /// `carve(context, random, chunkPos, sourceChunkPos, output)`: the ellipsoids go to `cuts`.
-    pub(super) fn carve<R: RandomSource>(
+    /// `carve(context, random, chunkPos, sourceChunkPos, output)` up to the rooms and tunnels,
+    /// which go to `out` instead of being carved ([`Self::walk`]): none of them draws from
+    /// `random`.
+    pub(super) fn starts<R: RandomSource>(
         &self,
         context: &WorldGenerationContext,
         random: &mut R,
         source: ChunkPos,
-        cuts: &mut impl Cuts,
+        out: &mut impl FnMut(Start),
     ) {
         let max_distance = (RANGE * 2 - 1) << 4;
         let cave_count = self.count.sample(random);
@@ -76,16 +78,31 @@ impl CaveCarver {
             let start_vertical_radius_multiplier =
                 f64::from(self.start_vertical_radius_multiplier.sample(random));
             let floor_level = f64::from(self.floor_level.sample(random));
-            let tunnel = Tunnel {
-                horizontal_radius_multiplier,
-                vertical_radius_multiplier,
-                floor_level,
+            let room = Start {
+                seed: 0,
+                x,
+                y,
+                z,
+                thickness: 0.0,
+                horizontal_rotation: 0.0,
+                vertical_rotation: 0.0,
+                distance: 0,
+                y_scale: 0.0,
+                tunnel: Tunnel {
+                    horizontal_radius_multiplier,
+                    vertical_radius_multiplier,
+                    floor_level,
+                },
             };
             let mut tunnels = 1;
             if random.next_int_bounded(4) == 0 {
                 let y_scale = f64::from(self.room_vertical_radius_multiplier.sample(random));
                 let thickness = 1.0 + random.next_float() * 6.0;
-                tunnel.create_room(x, y, z, thickness, y_scale, cuts);
+                out(Start {
+                    thickness,
+                    y_scale,
+                    ..room
+                });
                 tunnels += random.next_int_bounded(4);
             }
             for _ in 0..tunnels {
@@ -93,21 +110,44 @@ impl CaveCarver {
                 let vertical_rotation = (random.next_float() - 0.5) / 4.0;
                 let thickness = self.thickness(random);
                 let distance = max_distance - random.next_int_bounded(max_distance / 4);
-                tunnel.create_tunnel(
-                    random.next_long(),
-                    x,
-                    y,
-                    z,
+                out(Start {
+                    seed: random.next_long(),
                     thickness,
                     horizontal_rotation,
                     vertical_rotation,
-                    0,
                     distance,
-                    start_vertical_radius_multiplier,
-                    cuts,
-                );
+                    y_scale: start_vertical_radius_multiplier,
+                    ..room
+                });
             }
         }
+    }
+
+    /// `createRoom` or `createTunnel` from `start`: the ellipsoids go to `cuts`.
+    pub(super) fn walk(start: &Start, cuts: &mut impl Cuts) {
+        let Start { x, y, z, .. } = *start;
+        if start.distance == 0 {
+            return (start.tunnel).create_room(x, y, z, start.thickness, start.y_scale, cuts);
+        }
+        start.tunnel.create_tunnel(
+            start.seed,
+            x,
+            y,
+            z,
+            start.thickness,
+            start.horizontal_rotation,
+            start.vertical_rotation,
+            0,
+            start.distance,
+            start.y_scale,
+            cuts,
+        );
+    }
+
+    /// The greatest horizontal radius of an ellipsoid of `start`, branches included.
+    pub(super) fn widest(start: &Start) -> f64 {
+        let thickness = f64::from(start.thickness.abs().max(1.0));
+        (1.5 + thickness) * start.tunnel.horizontal_radius_multiplier.abs()
     }
 
     /// `getThickness(random)`.
@@ -121,7 +161,8 @@ impl CaveCarver {
 }
 
 /// The per-cave constants of `createRoom`/`createTunnel`.
-struct Tunnel {
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Tunnel {
     horizontal_radius_multiplier: f64,
     vertical_radius_multiplier: f64,
     floor_level: f64,

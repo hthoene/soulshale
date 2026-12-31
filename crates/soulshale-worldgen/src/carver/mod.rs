@@ -12,13 +12,14 @@
 mod canyon;
 mod cave;
 mod mask;
+mod plan;
 pub mod providers;
 
 use soulshale_base::jcast;
 use soulshale_data::names;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::ops::RangeInclusive;
+use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
 use serde_json::Value;
 use soulshale_base::ChunkPos;
 use soulshale_base::math::floor;
@@ -28,7 +29,7 @@ use soulshale_base::random::{
 use soulshale_chunk::slots::{CarverRule, FeatureFactors};
 use soulshale_data::registry::{HolderSetRef, qualify};
 use soulshale_datapack::LoadedPacks;
-use soulshale_platform::thread::lock_briefly;
+use wide::f64x4;
 
 use crate::Error;
 use crate::feature::MAX_FEATURE_FACTORS;
@@ -37,6 +38,7 @@ use crate::random::WorldgenRandom;
 pub use canyon::{CanyonCarver, CanyonShape};
 pub use cave::CaveCarver;
 pub use mask::CarvingMask;
+pub use plan::CarverPlans;
 pub use providers::WorldGenerationContext;
 
 /// `WorldCarver.getRange()`: how many chunks a carver started in one chunk may reach.
@@ -92,22 +94,62 @@ impl WorldCarver {
         source: ChunkPos,
         output: &mut CarvingMask,
     ) {
-        self.carve_into(context, random, source, &mut Direct { chunk, output });
+        let mut cuts = Direct { chunk, output };
+        self.starts(context, random, source, &mut |start| {
+            self.walk(context, &start, &mut cuts);
+        });
     }
 
-    /// `carve` with the ellipsoids going to `cuts`.
-    fn carve_into<R: RandomSource>(
+    /// `carve` with the rooms, tunnels and canyons only started: [`Self::walk`] carves them, in
+    /// any order, as each has a random of its own.
+    fn starts<R: RandomSource>(
         &self,
         context: &WorldGenerationContext,
         random: &mut R,
         source: ChunkPos,
-        cuts: &mut impl Cuts,
+        out: &mut impl FnMut(Start),
     ) {
         match self {
-            Self::Cave(c) => c.carve(context, random, source, cuts),
-            Self::Canyon(c) => c.carve(context, random, source, cuts),
+            Self::Cave(c) => c.starts(context, random, source, out),
+            Self::Canyon(c) => c.starts(context, random, source, out),
         }
     }
+
+    /// The ellipsoids of `start`, which this carver started.
+    fn walk(&self, context: &WorldGenerationContext, start: &Start, cuts: &mut impl Cuts) {
+        match self {
+            Self::Cave(_) => CaveCarver::walk(start, cuts),
+            Self::Canyon(c) => c.walk(context, start, cuts),
+        }
+    }
+
+    /// How many blocks along X or Z the walk of `start` can cut at most from where it starts.
+    fn reach(&self, start: &Start) -> f64 {
+        let widest = match self {
+            Self::Cave(_) => CaveCarver::widest(start),
+            Self::Canyon(c) => c.widest(start),
+        };
+        // Each step goes at most one block, a room starts one block aside.
+        f64::from(start.distance.max(0)) + widest + 2.0
+    }
+}
+
+/// Where a room (without a `distance`), tunnel or canyon starts: all its walk depends on.
+#[derive(Clone, Copy, Debug)]
+struct Start {
+    /// The seed of its own random.
+    seed: i64,
+    x: f64,
+    y: f64,
+    z: f64,
+    thickness: f32,
+    horizontal_rotation: f32,
+    vertical_rotation: f32,
+    /// Its steps.
+    distance: i32,
+    y_scale: f64,
+    /// The constants of its cave.
+    tunnel: cave::Tunnel,
 }
 
 /// How a carver decides to leave a block of an ellipsoid alone (`shouldSkip`).
@@ -122,26 +164,8 @@ enum Skip<'a> {
     },
 }
 
-impl Skip<'_> {
-    #[inline]
-    fn skip(&self, xd: f64, yd: f64, zd: f64, y: i32) -> bool {
-        match *self {
-            Self::Cave { floor_level } => yd <= floor_level || xd * xd + yd * yd + zd * zd >= 1.0,
-            Self::Canyon {
-                width_factor_per_height,
-                min_gen_y,
-            } => {
-                let y_index = y - min_gen_y;
-                (xd * xd + zd * zd) * f64::from(width_factor_per_height[jcast::index(y_index - 1)])
-                    + yd * yd / 6.0
-                    >= 1.0
-            }
-        }
-    }
-}
-
 /// Where a carver's ellipsoids go: carved into a chunk's mask at once ([`Direct`]), or
-/// recorded for every chunk the carver may reach ([`CarverPlan`]).
+/// recorded for every chunk they may reach ([`plan`]).
 trait Cuts {
     /// A room: `carveEllipsoid` without a reach test.
     fn room(&mut self, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64, skip: Skip<'_>);
@@ -177,16 +201,7 @@ struct Direct<'a> {
 
 impl Cuts for Direct<'_> {
     fn room(&mut self, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64, skip: Skip<'_>) {
-        carve_ellipsoid(
-            self.chunk,
-            x,
-            y,
-            z,
-            horizontal,
-            vertical,
-            self.output,
-            |xd, yd, zd, y| skip.skip(xd, yd, zd, y),
-        );
+        carve_ellipsoid(self.chunk, x, y, z, horizontal, vertical, self.output, skip);
     }
 
     fn step(
@@ -206,270 +221,6 @@ impl Cuts for Direct<'_> {
         true
     }
 }
-
-/// One recorded ellipsoid of a [`CarverPlan`].
-#[derive(Clone, Copy, Debug)]
-struct Cut {
-    x: f64,
-    y: f64,
-    z: f64,
-    horizontal: f64,
-    vertical: f64,
-    /// Its step in the tunnel.
-    step: i32,
-    /// Index of its [`Bore`].
-    bore: u32,
-}
-
-/// What the steps of a tunnel have in common; a room is a tunnel of its own.
-#[derive(Clone, Copy, Debug)]
-struct Bore {
-    /// The rest of the reach test before each step: steps, thickness. `None` for a room.
-    reach: Option<(i32, f32)>,
-    /// Index past the last cut of the tunnel and its branches: where a chunk the tunnel
-    /// cannot reach goes on.
-    end: u32,
-    /// `Some(floor_level)` for caves; otherwise the canyon's width factors (`widths[index]`).
-    floor_level: Option<f64>,
-    widths: u32,
-}
-
-/// The ellipsoids the carvers started in one chunk cut, in order, independent of the chunk
-/// they are carved into: the carvers draw the same randoms for every target chunk, which only
-/// decides where each tunnel stops (`canReach`) and which blocks it marks.
-#[derive(Debug, Default)]
-pub struct CarverPlan {
-    cuts: Vec<Cut>,
-    bores: Vec<Bore>,
-    widths: Vec<Vec<f32>>,
-    min_gen_y: i32,
-    /// The number of cuts when the last tunnel started ([`Cuts::mark`]).
-    tunnel_start: usize,
-}
-
-impl CarverPlan {
-    /// The bore of a tunnel or room that starts with the next cut.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a plan holds far fewer than 2^32 cuts and canyons"
-    )]
-    fn open(&mut self, reach: Option<(i32, f32)>, skip: Skip<'_>) {
-        let mut bore = Bore {
-            reach,
-            end: self.cuts.len() as u32 + 1,
-            floor_level: None,
-            widths: 0,
-        };
-        match skip {
-            Skip::Cave { floor_level } => bore.floor_level = Some(floor_level),
-            Skip::Canyon {
-                width_factor_per_height,
-                min_gen_y,
-            } => {
-                bore.widths = self.widths.len() as u32;
-                self.widths.push(width_factor_per_height.to_vec());
-                self.min_gen_y = min_gen_y;
-            }
-        }
-        self.bores.push(bore);
-    }
-
-    /// Adds a cut of the bore opened last.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a plan holds far fewer than 2^32 tunnels"
-    )]
-    fn push(&mut self, step: i32, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64) {
-        self.cuts.push(Cut {
-            x,
-            y,
-            z,
-            horizontal,
-            vertical,
-            step,
-            bore: self.bores.len() as u32 - 1,
-        });
-    }
-
-    /// Carves the plan into the mask of `chunk`, as the carvers would.
-    fn apply(&self, chunk: ChunkPos, output: &mut CarvingMask) {
-        let mut index = 0;
-        while let Some(cut) = self.cuts.get(index) {
-            let bore = &self.bores[cut.bore as usize];
-            if let Some((steps, thickness)) = bore.reach
-                && !can_reach(chunk, cut.x, cut.z, cut.step, steps, thickness)
-            {
-                index = bore.end as usize;
-                continue;
-            }
-            let skip = match bore.floor_level {
-                Some(floor_level) => Skip::Cave { floor_level },
-                None => Skip::Canyon {
-                    width_factor_per_height: &self.widths[bore.widths as usize],
-                    min_gen_y: self.min_gen_y,
-                },
-            };
-            carve_ellipsoid(
-                chunk,
-                cut.x,
-                cut.y,
-                cut.z,
-                cut.horizontal,
-                cut.vertical,
-                output,
-                |xd, yd, zd, y| skip.skip(xd, yd, zd, y),
-            );
-            index += 1;
-        }
-    }
-}
-
-impl Cuts for CarverPlan {
-    fn room(&mut self, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64, skip: Skip<'_>) {
-        self.open(None, skip);
-        self.push(0, x, y, z, horizontal, vertical);
-    }
-
-    fn step(
-        &mut self,
-        (step, steps, thickness): (i32, i32, f32),
-        x: f64,
-        y: f64,
-        z: f64,
-        horizontal: f64,
-        vertical: f64,
-        skip: Skip<'_>,
-    ) -> bool {
-        if self.cuts.len() == self.tunnel_start {
-            self.open(Some((steps, thickness)), skip);
-        }
-        self.push(step, x, y, z, horizontal, vertical);
-        true
-    }
-
-    fn mark(&mut self) -> usize {
-        self.tunnel_start = self.cuts.len();
-        self.tunnel_start
-    }
-
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a plan holds far fewer than 2^32 cuts"
-    )]
-    fn close(&mut self, start: usize, own_end: usize) {
-        if start < own_end {
-            let bore = self.cuts[start].bore as usize;
-            self.bores[bore].end = self.cuts.len() as u32;
-        }
-    }
-}
-
-/// The [`CarverPlan`]s of a generator's source chunks, shared by the chunks they reach (each
-/// source is carved into the 17 × 17 chunks around it). One cache serves one seed and one
-/// generation context.
-#[derive(Debug, Default)]
-pub struct CarverPlans {
-    plans: Mutex<PlanCache>,
-    /// How often the carvers start ([`Self::set_rules`]); the plans follow them.
-    rules: CarverRules,
-}
-
-/// The plans by packed source position, per carver list (the list comes from a biome lookup
-/// that may differ between target chunks in rare ties), in two generations: a plan is made or
-/// used in the young one, which becomes the old one once it is full, and the old one goes. So
-/// the plans several workers use stay, however far apart they carve.
-#[derive(Debug, Default)]
-pub(crate) struct PlanCache {
-    young: FxHashMap<i64, Vec<PlanEntry>>,
-    old: FxHashMap<i64, Vec<PlanEntry>>,
-    /// The cuts of the young generation.
-    cuts: usize,
-}
-
-impl PlanCache {
-    /// Most cuts of a generation (about 3 MiB).
-    const MAX_CUTS: usize = 1 << 16;
-
-    /// The entry of the source `key` with `carvers`.
-    fn get(&mut self, key: i64, carvers: &[CarverId]) -> Option<&PlanEntry> {
-        if !self.young.contains_key(&key) {
-            for (ids, plan) in self.old.remove(&key)? {
-                self.put(key, ids, plan);
-            }
-        }
-        let entries = self.young.get(&key)?;
-        entries.iter().find(|(ids, _)| **ids == *carvers)
-    }
-
-    fn put(&mut self, key: i64, carvers: Box<[CarverId]>, plan: Option<Arc<CarverPlan>>) {
-        let cuts = plan.as_ref().map_or(0, |plan| plan.cuts.len());
-        if self.cuts + cuts > Self::MAX_CUTS {
-            self.old = std::mem::take(&mut self.young);
-            self.cuts = 0;
-        }
-        self.cuts += cuts;
-        self.young.entry(key).or_default().push((carvers, plan));
-    }
-}
-
-impl CarverPlans {
-    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, PlanCache> {
-        self.plans.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Plans with `rules` from now on (dropping the plans made before).
-    pub fn set_rules(&mut self, rules: CarverRules) {
-        self.rules = rules;
-        self.clear();
-    }
-
-    /// Drops every cached plan (and the map's memory): they are recomputed from their source
-    /// position when needed again.
-    pub fn clear(&self) {
-        *self.lock() = PlanCache::default();
-    }
-
-    /// The plan of `source` with `carvers`; `None` if it depends on more than the source (a
-    /// carver drew a Gaussian, whose cache `WorldgenRandom` keeps across sources).
-    #[allow(
-        clippy::cast_possible_wrap,
-        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
-    )]
-    fn get(
-        &self,
-        registry: &CarverRegistry,
-        carvers: &[CarverId],
-        seed: i64,
-        source: ChunkPos,
-        context: &WorldGenerationContext,
-    ) -> Option<Arc<CarverPlan>> {
-        let key = source.as_long();
-        if let Some(mut cache) = lock_briefly(&self.plans)
-            && let Some((_, plan)) = cache.get(key, carvers)
-        {
-            return plan.clone();
-        }
-        let mut random = CarverRandom::new();
-        let mut plan = CarverPlan::default();
-        let factors = self.rules.factors(source, carvers);
-        for (index, &id) in carvers.iter().enumerate() {
-            let carver = registry.get(id);
-            random.set_large_feature_seed(seed.wrapping_add(index as i64), source.x, source.z);
-            if carver.is_start_chunk(&mut random, self.rules.scale(id, &factors)) {
-                carver.carve_into(context, &mut random, source, &mut plan);
-            }
-        }
-        plan.cuts.shrink_to_fit();
-        let plan = (!random.drew_gaussian).then(|| Arc::new(plan));
-        if let Some(mut cache) = lock_briefly(&self.plans) {
-            cache.put(key, carvers.into(), plan.clone());
-        }
-        plan
-    }
-}
-
-/// A carver list with the plan it gives at one source.
-type PlanEntry = (Box<[CarverId]>, Option<Arc<CarverPlan>>);
 
 /// The greatest scale of a [`CarverRule`].
 pub const MAX_CARVER_SCALE: f32 = 64.0;
@@ -720,8 +471,7 @@ impl CarverRegistry {
 /// uncached biome resolver (`getBiomeGenerationSettingsForCarver`). The mask spans
 /// `min_gen_y + 1 ..= min_gen_y + gen_depth - 8` (a chunk that is not being upgraded).
 ///
-/// With `plans`, each source's ellipsoids come from its shared [`CarverPlan`] where it has one,
-/// and the carvers start as the plans' [`CarverRules`] say; without, as in Vanilla.
+/// With `plans`, what each source cuts comes from the plan the chunks around share, and the carvers start as the plans' [`CarverRules`] say; without, as in Vanilla.
 pub fn carve_chunk<'a>(
     registry: &CarverRegistry,
     biome_carvers: &dyn Fn(ChunkPos) -> &'a [CarverId],
@@ -740,36 +490,14 @@ pub fn carve_chunk<'a>(
             context,
         );
     };
-    let around = (-SOURCE_RANGE..=SOURCE_RANGE)
-        .flat_map(|dx| (-SOURCE_RANGE..=SOURCE_RANGE).map(move |dz| (dx, dz)))
-        .map(|(dx, dz)| ChunkPos::new(chunk.x + dx, chunk.z + dz));
-    // Those known already with a single lock: the workers share it.
-    let known: Vec<_> = match lock_briefly(&plans.plans) {
-        Some(mut cache) => around
-            .clone()
-            .map(|source| {
-                let entry = cache.get(source.as_long(), biome_carvers(source));
-                entry.map(|(_, plan)| plan.clone())
-            })
-            .collect(),
-        None => Vec::new(),
-    };
-    let mut known = known.into_iter();
-    let sources = around.map(|source| {
-        let plan = known.next().flatten();
-        plan.unwrap_or_else(|| plans.get(registry, biome_carvers(source), seed, source, context))
-    });
-    let Some(sources) = sources.collect::<Option<Vec<_>>>() else {
-        // A source whose plan depends on the carvers before it: the whole chunk the way
-        // Vanilla carves it.
-        let rules = &plans.rules;
-        return carve_unplanned(registry, rules, biome_carvers, seed, chunk, context);
-    };
-    let mut mask = new_mask(context);
-    for plan in &sources {
-        plan.apply(chunk, &mut mask);
-    }
-    mask
+    plans
+        .carve(registry, biome_carvers, seed, chunk, context)
+        .unwrap_or_else(|| {
+            // A source whose plan depends on the carvers before it: the whole chunk the way
+            // Vanilla carves it.
+            let rules = plans.rules();
+            carve_unplanned(registry, rules, biome_carvers, seed, chunk, context)
+        })
 }
 
 /// An empty mask over the carvable heights of `context`.
@@ -967,7 +695,10 @@ fn probability(json: &Value) -> Result<f32, Error> {
 }
 
 /// `WorldCarver.carveEllipsoid(…)`: marks the blocks of `chunk` inside an ellipsoid unless
-/// `skip(xd, yd, zd, y)` says otherwise.
+/// `skip` says otherwise.
+///
+/// Up to 64 blocks of a column are tested at once, as the bits of a word: what the test takes
+/// from their height alone is the same in every column.
 #[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
 fn carve_ellipsoid(
     chunk: ChunkPos,
@@ -977,7 +708,7 @@ fn carve_ellipsoid(
     horizontal_radius: f64,
     vertical_radius: f64,
     output: &mut CarvingMask,
-    skip: impl Fn(f64, f64, f64, i32) -> bool,
+    skip: Skip<'_>,
 ) {
     let center_x = f64::from(block_x(chunk, 8));
     let center_z = f64::from(block_z(chunk, 8));
@@ -993,28 +724,105 @@ fn carve_ellipsoid(
     let max_y = (floor(y + vertical_radius) + 1).min(output.max_y());
     let min_z_index = (floor(z - horizontal_radius) - chunk_min_z - 1).max(0);
     let max_z_index = (floor(z + horizontal_radius) - chunk_min_z).min(15);
-    for x_index in min_x_index..=max_x_index {
-        let world_x = block_x(chunk, x_index);
-        let xd = (f64::from(world_x) + 0.5 - x) / horizontal_radius;
-        for z_index in min_z_index..=max_z_index {
-            let world_z = block_z(chunk, z_index);
-            let zd = (f64::from(world_z) + 0.5 - z) / horizontal_radius;
-            #[allow(
-                clippy::neg_cmp_op_on_partial_ord,
-                reason = "`!(xd * xd + zd * zd >= 1.0)`: NaN carves on, like Java"
-            )]
-            let inside = !(xd * xd + zd * zd >= 1.0);
-            if inside {
-                let mut world_y = max_y;
-                while world_y > min_y {
-                    let yd = (f64::from(world_y) - 0.5 - y) / vertical_radius;
-                    if !skip(xd, yd, zd, world_y) {
-                        output.carve(x_index, world_y, z_index);
-                    }
-                    world_y -= 1;
+    if min_x_index > max_x_index || min_z_index > max_z_index {
+        return;
+    }
+    // The squared distance along Z per column.
+    let mut across = [0.0; 16];
+    for z_index in min_z_index..=max_z_index {
+        let zd = (f64::from(block_z(chunk, z_index)) + 0.5 - z) / horizontal_radius;
+        across[jcast::index(z_index)] = zd * zd;
+    }
+    // Vanilla goes from `max_y` down to the block above `min_y`.
+    let mut from_y = min_y + 1;
+    while from_y <= max_y {
+        let rows = Rows::new(from_y..=max_y.min(from_y + 63), y, vertical_radius, skip);
+        for x_index in min_x_index..=max_x_index {
+            let xd = (f64::from(block_x(chunk, x_index)) + 0.5 - x) / horizontal_radius;
+            for z_index in min_z_index..=max_z_index {
+                let distance = xd * xd + across[jcast::index(z_index)];
+                #[allow(
+                    clippy::neg_cmp_op_on_partial_ord,
+                    reason = "`!(xd * xd + zd * zd >= 1.0)`: NaN carves on, like Java"
+                )]
+                let inside = !(distance >= 1.0);
+                if inside {
+                    let zd_squared = across[jcast::index(z_index)];
+                    output.carve_rows(x_index, from_y, z_index, rows.carved(xd * xd, zd_squared));
                 }
             }
         }
+        from_y += 64;
+    }
+}
+
+/// Up to 64 blocks above each other in an ellipsoid: what `shouldSkip` takes from their height.
+struct Rows {
+    /// The squared vertical distance (a cave), or a sixth of it (a canyon).
+    vertical: [f64x4; 16],
+    /// The width factor of a canyon.
+    width: Option<[f64x4; 16]>,
+    /// The blocks the height alone does not leave alone.
+    open: u64,
+    /// The vectors in use.
+    used: usize,
+}
+
+impl Rows {
+    fn new(ys: RangeInclusive<i32>, y: f64, vertical_radius: f64, skip: Skip<'_>) -> Self {
+        let (from_y, count) = (*ys.start(), jcast::index(ys.end() - ys.start() + 1));
+        let mut vertical = [[0.0; 4]; 16];
+        let mut width = [[0.0; 4]; 16];
+        let mut open = 0;
+        for (row, world_y) in ys.enumerate() {
+            let yd = (f64::from(world_y) - 0.5 - y) / vertical_radius;
+            let (value, skipped) = match skip {
+                Skip::Cave { floor_level } => (yd * yd, yd <= floor_level),
+                Skip::Canyon {
+                    width_factor_per_height,
+                    min_gen_y,
+                } => {
+                    let index = jcast::index(world_y - min_gen_y - 1);
+                    width[row / 4][row % 4] = f64::from(width_factor_per_height[index]);
+                    (yd * yd / 6.0, false)
+                }
+            };
+            vertical[row / 4][row % 4] = value;
+            open |= u64::from(!skipped) << row;
+        }
+        debug_assert!((1..=64).contains(&count), "rows from {from_y}");
+        Self {
+            vertical: vertical.map(f64x4::new),
+            width: matches!(skip, Skip::Canyon { .. }).then(|| width.map(f64x4::new)),
+            open,
+            used: count.div_ceil(4),
+        }
+    }
+
+    /// The blocks to carve of the column with these squared distances along X and Z, the lowest
+    /// one in the lowest bit.
+    #[inline]
+    fn carved(&self, x_squared: f64, z_squared: f64) -> u64 {
+        let one = f64x4::splat(1.0);
+        let mut skipped = 0;
+        let vertical = self.vertical[..self.used].iter().enumerate();
+        match &self.width {
+            None => {
+                let (xx, zz) = (f64x4::splat(x_squared), f64x4::splat(z_squared));
+                for (i, &yy) in vertical {
+                    let outside = (xx + yy + zz).simd_ge(one);
+                    skipped |= u64::from(outside.to_bitmask()) << (4 * i);
+                }
+            }
+            Some(width) => {
+                let distance = f64x4::splat(x_squared + z_squared);
+                for (i, &yy) in vertical {
+                    let outside = (distance * width[i] + yy).simd_ge(one);
+                    skipped |= u64::from(outside.to_bitmask()) << (4 * i);
+                }
+            }
+        }
+        self.open & !skipped
     }
 }
 

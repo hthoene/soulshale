@@ -154,6 +154,10 @@ version shows its section.
   Ryzen 5 5560U, where the server generated about 23 % more chunks per second and needed less memory at the
   peak. Terrain, surface, ores, biomes and the place of villages are worked out with less effort. The worlds
   stay the same, block for block.
+- **Caves, plants and snow of new chunks take less work.** A cave that reaches many chunks is now worked out
+  once instead of anew for almost every one of them, and the server no longer searches for a place for cave
+  plants or snow where their biome is not near. `/pregen` took about 4 % less processor time per chunk in our
+  test on the small PC with a Ryzen 5 5560U. The worlds stay the same, block for block.
 - **`/pregen` needs less processor time for light.** The light of a new chunk is now computed once, when the
   chunks around it are ready, instead of several times. Where players are, chunks appear as early as before.
   The worlds stay the same.

@@ -15,6 +15,7 @@ pub mod kinds;
 pub mod mobs;
 pub mod placement;
 pub mod predicate;
+mod reach;
 pub mod region;
 pub mod sorter;
 pub mod state_provider;
@@ -40,6 +41,7 @@ use soulshale_data::registry::{HolderSetRef, qualify};
 
 pub use placement::{PlacementContext, PlacementModifier};
 pub use predicate::BlockPredicate;
+use reach::{FilterReach, NearBiomes, Passable};
 pub use region::WorldGenRegion;
 pub use state_provider::BlockStateProvider;
 
@@ -164,6 +166,7 @@ pub struct PlacedFeature {
     pub name: Option<String>,
     pub feature: FeatureId,
     pub placement: Vec<PlacementModifier>,
+    reach: Option<FilterReach>,
 }
 
 /// Every feature and placed feature of a dimension, parsed once.
@@ -399,6 +402,7 @@ impl<'a> FeatureParser<'a> {
         Ok(PlacedFeature {
             name,
             feature,
+            reach: FilterReach::of(&placement),
             placement,
         })
     }
@@ -682,16 +686,18 @@ pub fn place_placed(
     origin: BlockPos,
     top_feature: Option<PlacedFeatureId>,
 ) -> bool {
-    place_filtered(ctx, id, origin, top_feature, &mut || true)
+    place_filtered(ctx, id, origin, top_feature, None, &mut || true)
 }
 
 /// [`place_placed`], placing the feature only at the resulting positions `keep` accepts (asked
-/// once per position, in order).
+/// once per position, in order). `passable` tells where the feature passes its biome filter, if
+/// that is known.
 fn place_filtered(
     ctx: &mut FeatureContext<'_, '_>,
     id: PlacedFeatureId,
     origin: BlockPos,
     top_feature: Option<PlacedFeatureId>,
+    passable: Option<&Passable>,
     keep: &mut dyn FnMut() -> bool,
 ) -> bool {
     let env = ctx.env;
@@ -704,6 +710,9 @@ fn place_filtered(
     let mut stack: Vec<(BlockPos, usize)> = vec![(origin, 0)];
     let mut modified = Vec::new();
     while let Some((pos, index)) = stack.pop() {
+        if passable.is_some_and(|passable| passable.is_futile(index, pos)) {
+            continue;
+        }
         modified.clear();
         {
             let placement_ctx = PlacementContext {
@@ -1060,33 +1069,10 @@ impl FeatureSet {
             seed => DecorationRandom::new(0).set_decoration_seed(seed, origin_x, origin_z),
         };
 
-        // `collectBiomesInPalette` of the 3×3 chunks: the palettes of their per-block biome
-        // sections; a chunk without them (its generation state came from storage) gives its
-        // noise biomes instead.
-        let mut possible: Vec<BiomeId> = Vec::new();
-        let mut add = |biome: BiomeId| {
-            if self.possible_biomes.contains(&biome) && !possible.contains(&biome) {
-                possible.push(biome);
-            }
-        };
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let chunk = level.chunk(BlockPos::new(origin_x + dx * 16, 0, origin_z + dz * 16));
-                if let Some(biomes) = chunk.palette_biomes() {
-                    for &biome in biomes {
-                        add(biome);
-                    }
-                    continue;
-                }
-                for section in chunk.biome_sections() {
-                    section.biomes().for_each_count(|biome, count| {
-                        if count > 0 {
-                            add(biome);
-                        }
-                    });
-                }
-            }
-        }
+        let near = NearBiomes::of(level);
+        let possible: Vec<BiomeId> = (near.possible().iter().copied())
+            .filter(|biome| self.possible_biomes.contains(biome))
+            .collect();
 
         // The per-chunk factors of the feature rules, asked once the first feature needs them.
         let mut factors = [1.0; MAX_FEATURE_FACTORS as usize];
@@ -1141,11 +1127,23 @@ impl FeatureSet {
                         scale.at(&factors)
                     }
                 };
+                let passable = near.with_feature(&self.env.parsed, id, ctx.level);
+                if passable.nowhere() {
+                    continue;
+                }
                 let placed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if scale == 1.0 {
-                        place_placed(&mut ctx, id, origin, Some(id));
+                        place_filtered(
+                            &mut ctx,
+                            id,
+                            origin,
+                            Some(id),
+                            Some(&passable),
+                            &mut || true,
+                        );
                     } else {
-                        place_scaled(&mut ctx, id, origin, scale, feature_seed, index, step);
+                        let seed = (feature_seed, index, step);
+                        place_scaled(&mut ctx, id, origin, scale, seed, &passable);
                     }
                 }));
                 if let Err(payload) = placed {
@@ -1177,13 +1175,12 @@ fn place_scaled(
     id: PlacedFeatureId,
     origin: BlockPos,
     scale: f32,
-    feature_seed: i64,
-    index: i32,
-    step: usize,
+    (feature_seed, index, step): (i64, i32, usize),
+    passable: &Passable,
 ) {
     let runs = scale.trunc();
     for _ in 0..jcast::f2i(runs) {
-        place_placed(ctx, id, origin, Some(id));
+        place_filtered(ctx, id, origin, Some(id), Some(passable), &mut || true);
     }
     let rest = scale - runs;
     if rest > 0.0 {
@@ -1193,7 +1190,8 @@ fn place_scaled(
             .wrapping_add(10_000 * i64::from(jcast::len(step)))
             ^ 0x5EED_F0E5_7A11_0C47;
         let mut draws = XoroshiroRandom::new(seed);
-        place_filtered(ctx, id, origin, Some(id), &mut || draws.next_float() < rest);
+        let mut keep = || draws.next_float() < rest;
+        place_filtered(ctx, id, origin, Some(id), Some(passable), &mut keep);
     }
 }
 
