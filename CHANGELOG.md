@@ -192,7 +192,8 @@ version shows its section.
   and new teams arrive with their options at once.
 - **Plugins can ask which chunks belong to players without waiting** (`trims::places`, plugin ABI
   `soulshale.trim` 1.4): beds, deaths and last positions, also of offline players, and the spawns of the
-  world. It works from a command or an event; WebAssembly plugins get it with the next version of their
+  world. A plugin asks for a rectangle of chunks or the whole world; a rectangle also works in worlds
+  with very many players. It works from a command or an event; WebAssembly plugins get it with the next version of their
   layer. More in
   [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and

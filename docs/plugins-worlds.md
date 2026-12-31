@@ -1661,13 +1661,15 @@ trims::remove_chosen(world, TrimTo::New("{}"), &[(40, 40), (41, 40)], |_ctx, end
   items in its containers would then be there twice.
 
 **Which chunks to leave alone:** since `soulshale.trim` 1.4 `trims::places` lists the same areas as
-`raw::trim::places` without a wait, also for players who are offline:
+`raw::trim::places` without a wait, also for players who are offline. Name the rectangle of chunks
+you want to remove from:
 
 ```rust
-use soulshale_plugin::trims;
+use soulshale_plugin::trims::{self, PlacesIn};
 
+let chunks = PlacesIn::Chunks { min: (32, 32), max: (63, 63) };
 // 4 chunks around places of players, 16 around the spawns.
-trims::places(world, 4, 16, |_ctx, places| {
+trims::places(world, chunks, 4, 16, |_ctx, places| {
     let places = places?;
     let free = |x: i32, z: i32| {
         !places.iter().any(|a| (a.x - x).abs().max((a.z - z).abs()) <= a.radius)
@@ -1677,8 +1679,16 @@ trims::places(world, 4, 16, |_ctx, places| {
 })?;
 ```
 
-- **An error means that nothing is known.** Remove nothing then. A world with more than 65,536 areas
-  answers `Limit`, one that was unloaded meanwhile `NotFound`; a list is never cut short.
+- You get every area with at least one chunk in the rectangle, also when the bed itself is outside. A
+  chunk of the rectangle that is in none of them belongs to nobody. About chunks outside the rectangle
+  the answer says nothing.
+- **An error means that nothing is known. Do not remove any chunk then.** When more than 65,536 areas
+  touch the rectangle, the answer is `Limit`: ask for smaller rectangles, one after another. A world
+  that was unloaded meanwhile answers `NotFound`. A list is never cut short.
+- `PlacesIn::World` asks for the whole world. With more than about 22,000 players who have ever been
+  there it can answer `Limit`, so prefer a rectangle.
+- In C the rectangle is `min_x`, `min_z`, `max_x` and `max_z` of `SoulTrimPlacesSpec`, both corners
+  included.
 - It waits for its turn with the removals and undos and counts as one of the plugin's four jobs.
 - It reads the player files of the server. Players whom a plugin stores elsewhere (the `player-data` slot)
   are missing while they are offline, as in `raw::trim::places`.

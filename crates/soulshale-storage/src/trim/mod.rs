@@ -27,6 +27,7 @@ pub mod trash;
 pub mod watch;
 
 use soulshale_data::names;
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use soulshale_nbt::Tag;
@@ -80,13 +81,16 @@ fn place(tag: Option<&Tag>) -> Option<(String, [i32; 3])> {
     }
 }
 
-/// The places of every player file of the world in `level_dir` in `dimension`: the last
-/// position, the respawn point (bed, anchor) and the last death location.
-pub fn player_places(level_dir: &Path, dimension: &str) -> Vec<[i32; 3]> {
-    let mut out = Vec::new();
+/// Gives `each` the places of every player file of the world in `level_dir` in `dimension`, until it
+/// breaks: the last position, the respawn point (bed, anchor) and the last death location.
+pub fn player_places(
+    level_dir: &Path,
+    dimension: &str,
+    mut each: impl FnMut([i32; 3]) -> ControlFlow<()>,
+) -> ControlFlow<()> {
     let dir = level_dir.join("players").join("data");
     let Ok(entries) = soulshale_platform::fs::read_dir(&dir) else {
-        return out;
+        return ControlFlow::Continue(());
     };
     for entry in entries.filter_map(Result::ok) {
         let path = entry.path();
@@ -112,7 +116,7 @@ pub fn player_places(level_dir: &Path, dimension: &str) -> Vec<[i32; 3]> {
                 Tag::Double(v) => floor_block(*v),
                 _ => 0,
             };
-            out.push([block(x), block(y), block(z)]);
+            each([block(x), block(y), block(z)])?;
         }
         let mut places = vec![
             place(root.get("respawn")),
@@ -133,9 +137,9 @@ pub fn player_places(level_dir: &Path, dimension: &str) -> Vec<[i32; 3]> {
         }
         for (d, pos) in places.into_iter().flatten() {
             if d == dimension {
-                out.push(pos);
+                each(pos)?;
             }
         }
     }
-    out
+    ControlFlow::Continue(())
 }
