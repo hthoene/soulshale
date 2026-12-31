@@ -224,7 +224,8 @@
 //! - Client players may start with `"inventory": [[slot, item, count], ...]` (Vanilla
 //!   `Inventory` indices: 0–8 hotbar, 9–35 main, 36–39 armor, 40 off hand; a fourth value is
 //!   the damage of a worn item), a `"food"`
-//!   level, `"saturation"`, `"exhaustion"` and `"food_timer"`, `"health"` and `"container_counter"` (the id of the last opened menu).
+//!   level, `"saturation"`, `"exhaustion"` and `"food_timer"`, the counters `"tick_count"`, `"air"`,
+//!   `"fire_ticks"` and `"ticks_frozen"`, `"health"` and `"container_counter"` (the id of the last opened menu).
 //! - `packet`: the Vanilla packet name (play state, serverbound), `data`: its body in hex
 //!   without the packet id. With `target`, the leading VarInt of the body (the entity id of
 //!   `attack`, `interact`, `player_command`, `pick_item_from_entity`) is replaced by the
@@ -696,6 +697,12 @@ pub struct EntitySpec {
     pub saturation: Option<f32>,
     pub exhaustion: Option<f32>,
     pub food_timer: Option<i32>,
+    /// The counters that time its freezing, drowning and burning at the start (`tickCount`,
+    /// `getAirSupply`, `getRemainingFireTicks`, `getTicksFrozen`).
+    pub tick_count: Option<i32>,
+    pub air: Option<i32>,
+    pub fire_ticks: Option<i32>,
+    pub ticks_frozen: Option<i32>,
     /// The player's health at the start (`"health"`, `setHealth`).
     pub health: Option<f32>,
     /// The id of the player's last opened menu at the start (`"container_counter"`,
@@ -733,8 +740,25 @@ impl EntitySpec {
         }
     }
 
-    /// Sets the player's start stacks, food, menu counter and health (`setHealth`: clamped);
-    /// whether the health changed (its entity data is then dirty).
+    /// The start values of the player's counters; whether its air changed (its entity data is
+    /// then dirty, the frozen ticks are synced by the player's tick).
+    pub(crate) fn set_counters(&self, p: &mut soulshale_game::player::PlayerData) -> bool {
+        let s = &mut p.survival;
+        if let Some(ticks) = self.tick_count {
+            s.tick_count = ticks;
+        }
+        if let Some(ticks) = self.fire_ticks {
+            s.fire_ticks = ticks;
+        }
+        if let Some(ticks) = self.ticks_frozen {
+            s.ticks_frozen = ticks;
+        }
+        self.air
+            .is_some_and(|air| std::mem::replace(&mut s.air, air) != air)
+    }
+
+    /// Sets the player's start stacks, food, counters and health (`setHealth`: clamped);
+    /// whether the air or health changed (its entity data is then dirty).
     pub(crate) fn set_start_state(
         &self,
         p: &mut soulshale_game::player::PlayerData,
@@ -749,16 +773,17 @@ impl EntitySpec {
             p.survival.food.food_level = food;
         }
         self.set_food_data(p);
+        let air_changed = self.set_counters(p);
         if let Some(counter) = self.container_counter {
             p.inventory.container_counter = counter;
         }
         let Some(health) = self.health else {
-            return Ok(false);
+            return Ok(air_changed);
         };
         let health = health.clamp(0.0, p.survival.max_health());
         let changed = health != p.survival.health;
         p.survival.health = health;
-        Ok(changed)
+        Ok(changed || air_changed)
     }
 
     /// Whether the entity is a player.
@@ -1194,6 +1219,10 @@ fn dig(dig: Option<&Value>) -> Result<Option<soulshale_game::player::DigState>, 
     }))
 }
 
+fn int(v: &Value, key: &str) -> Option<i32> {
+    i32::try_from(v.get(key)?.as_i64()?).ok()
+}
+
 fn entity(v: &Value) -> Result<EntitySpec, String> {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     let kind = s("type").ok_or("an entity needs a type")?;
@@ -1252,10 +1281,11 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
             .and_then(|f| i32::try_from(f).ok()),
         saturation: v.get("saturation").and_then(Value::as_f64).map(jcast::d2f),
         exhaustion: v.get("exhaustion").and_then(Value::as_f64).map(jcast::d2f),
-        food_timer: v
-            .get("food_timer")
-            .and_then(Value::as_i64)
-            .and_then(|t| i32::try_from(t).ok()),
+        food_timer: int(v, "food_timer"),
+        tick_count: int(v, "tick_count"),
+        air: int(v, "air"),
+        fire_ticks: int(v, "fire_ticks"),
+        ticks_frozen: int(v, "ticks_frozen"),
         health: v.get("health").and_then(Value::as_f64).map(jcast::d2f),
         container_counter: match v.get("container_counter").map(Value::as_i64) {
             Some(Some(c @ 0..=100)) => i32::try_from(c).ok(),

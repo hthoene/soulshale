@@ -342,6 +342,18 @@ final class ScenarioEntities {
       setField(net.minecraft.world.food.FoodData.class, player.getFoodData(), "tickTimer",
           spec.get("food_timer").getAsInt());
     }
+    if (spec.has("tick_count")) {
+      player.tickCount = spec.get("tick_count").getAsInt();
+    }
+    if (spec.has("air")) {
+      player.setAirSupply(spec.get("air").getAsInt());
+    }
+    if (spec.has("fire_ticks")) {
+      player.setRemainingFireTicks(spec.get("fire_ticks").getAsInt());
+    }
+    if (spec.has("ticks_frozen")) {
+      player.setTicksFrozen(spec.get("ticks_frozen").getAsInt());
+    }
     if (spec.has("health")) {
       player.setHealth(spec.get("health").getAsFloat());
     }
@@ -417,6 +429,10 @@ final class ScenarioEntities {
           (float) field(net.minecraft.world.food.FoodData.class, p.getFoodData(), "exhaustionLevel"));
       state.addProperty("food_timer",
           (int) field(net.minecraft.world.food.FoodData.class, p.getFoodData(), "tickTimer"));
+      state.addProperty("tick_count", p.tickCount);
+      state.addProperty("air", p.getAirSupply());
+      state.addProperty("fire_ticks", p.getRemainingFireTicks());
+      state.addProperty("ticks_frozen", p.getTicksFrozen());
       state.addProperty("health", p.getHealth());
       state.addProperty("container_counter", (int) field(ServerPlayer.class, p, "containerCounter"));
       JsonArray inventory = new JsonArray();

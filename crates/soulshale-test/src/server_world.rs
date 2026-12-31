@@ -620,7 +620,7 @@ impl ServerWorld {
                     fall_flying: false,
                 })
         });
-        let mut health_changed = false;
+        let mut data_changed = false;
         if let Some(p) = overworld.entities.player_mut(id) {
             spec.resume_dig(p);
             // A client player moves by its packets.
@@ -632,7 +632,7 @@ impl ServerWorld {
             soulshale_game::player::set_game_mode(p, mode, false, || {});
             p.previous_game_mode = (mode != soulshale_config::GameMode::Creative)
                 .then_some(soulshale_config::GameMode::Creative);
-            health_changed = spec.set_start_state(p)?;
+            data_changed = spec.set_start_state(p)?;
             if let Some(Some(mut body)) = body {
                 let (pos, y_rot, x_rot) = (body.pos, body.y_rot, body.x_rot);
                 p.connection
@@ -648,7 +648,7 @@ impl ServerWorld {
                 p.survival.random = LegacyRandom::from_state(state);
             }
         }
-        if health_changed && let Some(mut e) = overworld.entities.store.get_mut(id) {
+        if data_changed && let Some(mut e) = overworld.entities.store.get_mut(id) {
             e.mark_data_dirty();
         }
         // `getChunkSource().move(player)` after the recorder's `snapTo`: the view and the

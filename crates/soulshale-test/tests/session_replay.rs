@@ -537,17 +537,17 @@ fn checkpoint_container_counter_reaches_the_scenario_and_old_states_start_at_zer
     assert_eq!(counter, None);
 }
 
-/// Tools break and players heal as in the session: a worn item's damage and the food data reach
-/// the player.
+/// Tools break, players heal and freeze as in the session: a worn item's damage, the food data and
+/// the counters reach the player.
 #[test]
-fn checkpoint_wear_and_food_data_reach_the_scenario() {
+fn checkpoint_wear_food_data_and_counters_reach_the_scenario() {
     use soulshale_test::session::{Start, scenario_from};
     let dir = std::env::temp_dir().join(format!("soulshale-wear-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("world")).unwrap();
     std::fs::write(dir.join("meta.json"), r#"{"seed":1}"#).unwrap();
     std::fs::write(
         dir.join("state.json"),
-        r#"{"players":[{"name":"p0","pos":[8.5,-59,8.5],"rot":[0,0],"game_mode":"survival","food":18,"saturation":2.5,"exhaustion":3.25,"food_timer":7,"inventory":[[0,"minecraft:wooden_pickaxe",1,41],[1,"minecraft:stone",3]]}]}"#,
+        r#"{"players":[{"name":"p0","pos":[8.5,-59,8.5],"rot":[0,0],"game_mode":"survival","food":18,"saturation":2.5,"exhaustion":3.25,"food_timer":7,"tick_count":812,"air":120,"fire_ticks":33,"ticks_frozen":140,"inventory":[[0,"minecraft:wooden_pickaxe",1,41],[1,"minecraft:stone",3]]}]}"#,
     )
     .unwrap();
     std::fs::write(
@@ -563,6 +563,10 @@ fn checkpoint_wear_and_food_data_reach_the_scenario() {
     assert_eq!(player.saturation, Some(2.5));
     assert_eq!(player.exhaustion, Some(3.25));
     assert_eq!(player.food_timer, Some(7));
+    assert_eq!(player.tick_count, Some(812));
+    assert_eq!(player.air, Some(120));
+    assert_eq!(player.fire_ticks, Some(33));
+    assert_eq!(player.ticks_frozen, Some(140));
     let damage: Vec<i32> = player.inventory.iter().map(|s| s.damage).collect();
     assert_eq!(damage, [41, 0]);
 }

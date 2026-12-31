@@ -394,6 +394,10 @@ fn check_respawn(setup: &Path) {
     assert_eq!(state["players"][0]["pos"], respawn["pos"]);
     assert_eq!(state["players"][0]["health"], 20.0);
     assert_eq!(state["players"][0]["container_counter"], 0);
+    assert_eq!(state["players"][0]["air"], 300);
+    for counter in ["tick_count", "fire_ticks", "ticks_frozen"] {
+        assert!(state["players"][0][counter].is_i64(), "{counter}: {state}");
+    }
 }
 
 #[test]
