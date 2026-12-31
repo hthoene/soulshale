@@ -236,8 +236,15 @@ fn rcon_sees_commands_in_other_dimensions() {
                 crate::commands::RconOutput::new("127.0.0.1:25575".to_owned(), 0),
                 Box::new(move |text| *sink.lock().unwrap() = Some(text)),
             );
-            let text = out.lock().unwrap().take();
-            text.unwrap_or_else(|| panic!("{name}: `{line}` answered at once"))
+            // The answer of a line that waited for another world comes from a thread.
+            let deadline = Instant::now() + WAIT;
+            loop {
+                if let Some(text) = out.lock().unwrap().take() {
+                    return text;
+                }
+                assert!(Instant::now() < deadline, "{name}: `{line}` answers");
+                soulshale_platform::thread::sleep(Duration::from_millis(1));
+            }
         };
         let uuid = 0x4730;
         let _inbound = server.join_unread("Traveller", uuid, None, 2);

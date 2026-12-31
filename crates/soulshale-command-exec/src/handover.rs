@@ -19,7 +19,9 @@ use soulshale_nbt::Tag;
 use crate::engine::{self, Line, Mods, handle_error};
 use crate::source::CommandSource;
 use crate::syntax::{CommandId, DataOp, ExecuteOp, ItemOp, LootSource, LootTool, ModifySource};
-use crate::{CommandFrame, Env, WorldId, data, data_cmd, functions, items, loot_cmd, select};
+use crate::{
+    CommandFrame, Env, WorldId, asked, data, data_cmd, functions, items, loot_cmd, select, teleport,
+};
 
 /// What a command read of an entity or a command storage before it ran in its own world.
 #[derive(Debug)]
@@ -179,6 +181,8 @@ struct Trip {
     mods: Mods,
     source: CommandSource,
     parts: Vec<Part>,
+    /// The execution it left goes on once it ended there.
+    hold: Option<Arc<asked::Waiting>>,
     /// The worlds it went to so far.
     hops: u8,
 }
@@ -229,7 +233,14 @@ impl Trip {
         if !self.parts.is_empty() {
             self.source.read = Some(Arc::new(together(self.parts)));
         }
-        engine::go_on(self.line, self.stage, self.mods, self.source, env);
+        engine::go_on(
+            self.line,
+            self.stage,
+            self.mods,
+            self.source,
+            self.hold,
+            env,
+        );
     }
 }
 
@@ -246,22 +257,26 @@ fn together(parts: Vec<Part>) -> Read {
     Read::Items(Ok(stacks))
 }
 
-/// Queues `f` as an execution on `world`, without other worlds at hand; false when the server or
-/// the world is gone.
+/// Queues `f` as an execution on `world`, with the other worlds the thread that runs it has at
+/// hand; false when the server or the world is gone.
 pub fn in_world(
     frame: &dyn CommandFrame,
     world: WorldId,
     f: impl FnOnce(&mut Env<'_>) + Send + 'static,
 ) -> bool {
     frame.run_in_world(world, move |w| {
-        let (level, frame) = w.level_and_frame();
-        let global = frame.parts();
-        f(&mut Env {
-            frame,
-            level,
-            global: &global,
-            world,
-            others: crate::OtherLevels::none(),
+        let mut f = Some(f);
+        w.with_others(&mut |level, frame, others| {
+            if let Some(f) = f.take() {
+                let global = &frame.parts();
+                f(&mut Env {
+                    level,
+                    global,
+                    frame,
+                    world,
+                    others,
+                });
+            }
         });
     })
 }
@@ -312,6 +327,7 @@ pub(crate) fn read_away(
         mods,
         source,
         parts,
+        hold: None,
         hops: 0,
     };
     trip.read(env);
@@ -323,12 +339,14 @@ pub(crate) fn read_away(
 /// stay in this execution when that world is at hand ([`Env::at`], Vanilla's order). The
 /// others continue there: the rest of the line from `stage` runs on that world's thread in an
 /// execution of its own, without waiting, as cross-world work does. Their results still reach
-/// `execute store` through their callbacks; a `return` there ends only that execution.
+/// `execute store` through their callbacks; a `return` there ends only that execution. One that
+/// teleports is waited for (`waiting`): the next line finds whom it moved.
 pub(crate) fn forward_remote(
     sources: Vec<CommandSource>,
     line: &Line,
     stage: usize,
     mods: Mods,
+    waiting: &mut Option<Arc<asked::Waiting>>,
     env: &mut Env<'_>,
 ) -> Vec<CommandSource> {
     if sources.iter().all(|s| env.has(s.world)) {
@@ -351,6 +369,8 @@ pub(crate) fn forward_remote(
     let left = line.parsed.stages.get(stage..).unwrap_or_default();
     let wanted = Wanted::of(&line.parsed).filter(|w| w.settled(left));
     let kills = matches!(Wanted::of(&line.parsed), Some(Wanted::Victim(_)));
+    let hold = teleport::teleports(line.parsed.command)
+        .then(|| Arc::clone(waiting.get_or_insert_with(|| asked::Waiting::of(env))));
     for mut source in remote {
         if kills {
             source.killer = loot_cmd::killer(&source, env);
@@ -381,6 +401,7 @@ pub(crate) fn forward_remote(
             mods,
             source,
             parts,
+            hold: hold.clone(),
             hops: 0,
         };
         trip.read(env);

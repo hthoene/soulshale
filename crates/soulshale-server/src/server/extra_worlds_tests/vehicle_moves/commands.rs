@@ -227,23 +227,28 @@ fn a_vehicle_teleported_during_a_save_or_stop_is_stored_once() {
             let world = handle(&scene.server.services(), world);
             let mut worlds = lent::LentWorlds::new(&mut scene.server);
             worlds.lend();
-            worlds.save_now(world, true).unwrap();
+            let saved = worlds.save_now(world, true);
             drop(worlds);
             assert!(scene.server.global.world.level.writer().barrier());
+            saved
         };
         let check = |scene: &Scene, when: &str| {
             let image = killed(&scene.dir, "image");
             assert_eq!(stored(&image, toml, home), [1, 1, 1, 5], "{name}, {when}");
             let _ = fs::remove_dir_all(&image);
         };
-        save(&mut scene, HOME);
-        scene.hold_far();
+        save(&mut scene, HOME).unwrap();
         scene.tp_to_nether();
-        save(&mut scene, saved);
-        check(&scene, "it waits");
-        scene.arrive();
+        assert_eq!(scene.count(HOME)[..2], [0, 0], "{name}");
         check(&scene, "it arrived");
-        save(&mut scene, saved);
+        // Its chunk is not loaded yet: a save that cannot store it there says so.
+        let _ = save(&mut scene, saved);
+        check(&scene, "one world is saved before the chunk loads");
+        scene.hold_far();
+        let far = soulshale_base::ChunkPos::new(250, 0);
+        let loaded = |s: &mut Server| on(s, NETHER, |w| w.level().entities_loaded(far));
+        assert!(step_until(&mut scene.server, loaded));
+        save(&mut scene, saved).unwrap();
         check(&scene, "one world is saved");
         // Back, and the server stops before or while it goes.
         let back = format!("execute in minecraft:overworld run tp {THE_BOAT} 8.5 100 8.5");

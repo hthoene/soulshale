@@ -1,0 +1,33 @@
+{
+  "description": "Lines right after a teleport into another dimension find the player or mob there: in one tick from the console, in functions run at once and by /schedule, with a mob, to another entity, and after /spreadplayers of a player from another dimension. A second player keeps the chunks of the Nether ticking.",
+  "dimensions": true,
+  "datapack": "teleports",
+  "feedback": true,
+  "dimension": "minecraft:the_nether",
+  "rules": {"spawn_monsters": "false"},
+  "region": [[-2, 0, -2], [5, 10, 5]],
+  "views": [{"dimension": "minecraft:overworld", "region": [[2, -61, 2], [10, -57, 10]]}],
+  "ticks": 32,
+  "entities": [{"name": "steve", "type": "minecraft:player", "pos": [8.5, -60.0, 8.5], "rot": [0, 0]}, {"name": "alex", "type": "minecraft:player", "pos": [7.5, -60.0, 8.5], "rot": [0, 0]}],
+  "actions": [
+    {"tick": 1, "op": "command", "command": "execute in minecraft:the_nether run tp alex 6.5 4.0 6.5"},
+    {"tick": 3, "op": "command", "command": "execute in minecraft:the_nether run tp steve 1.5 4.0 1.5"},
+    {"tick": 3, "op": "command", "command": "execute as steve at @s if dimension minecraft:the_nether run setblock ~2 ~ ~ minecraft:gold_block"},
+    {"tick": 3, "op": "command", "command": "execute as steve at @s if dimension minecraft:overworld run setblock ~2 ~ ~ minecraft:iron_block"},
+    {"tick": 3, "op": "command", "command": "execute as steve at @s run tp @s ~ ~ ~1"},
+    {"tick": 6, "op": "command", "command": "function soulshale_test:comes"},
+    {"tick": 9, "op": "command", "command": "function soulshale_test:goes"},
+    {"tick": 12, "op": "command", "command": "function soulshale_test:comes"},
+    {"tick": 15, "op": "command", "command": "schedule function soulshale_test:goes 1t"},
+    {"tick": 19, "op": "command", "command": "schedule function soulshale_test:comes 1t"},
+    {"tick": 23, "op": "command", "command": "summon minecraft:pig 6.5 -60.0 6.5 {Tags:[\"p\"],NoAI:1b}"},
+    {"tick": 24, "op": "command", "command": "execute in minecraft:the_nether run tp @e[tag=p] 3.5 4.0 3.5"},
+    {"tick": 24, "op": "command", "command": "execute as @e[tag=p] at @s if dimension minecraft:the_nether run setblock ~ ~3 ~ minecraft:gold_block"},
+    {"tick": 24, "op": "command", "command": "tp steve @e[tag=p,limit=1]"},
+    {"tick": 24, "op": "command", "command": "execute as steve at @s run setblock ~ ~4 ~ minecraft:gold_block"},
+    {"tick": 27, "op": "command", "command": "execute in minecraft:overworld run tp steve 8.5 -60.0 8.5"},
+    {"tick": 27, "op": "command", "command": "execute in minecraft:the_nether run spreadplayers 0.5 0.5 0 1 false steve"},
+    {"tick": 27, "op": "command", "command": "execute as steve at @s if dimension minecraft:the_nether run setblock 4 6 4 minecraft:gold_block"},
+    {"tick": 27, "op": "command", "command": "execute as steve at @s run tp @s 0.5 ~ 0.5"}
+  ]
+}

@@ -1057,6 +1057,7 @@ impl Server {
         self.global.ticking.worlds_ended();
         let outboxes = outboxes.into_iter().flatten();
         outboxes.for_each(|(target, op)| self.run_in_world(target, op));
+        self.end_waiting_commands();
         self.travel_step();
     }
 

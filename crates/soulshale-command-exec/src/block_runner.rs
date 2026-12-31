@@ -134,6 +134,7 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
                 soulshale_game::block::command_facing(level, block),
             );
             let minecart = run.entity.map(|_| sender.1);
+            let lent = Arc::clone(&self.lent);
             move |env: &mut Env<'_>| {
                 use soulshale_game::block::CommandOwner;
                 let owner = match minecart {
@@ -144,7 +145,10 @@ impl soulshale_game::block::CommandRunner for BlockCommands {
                     },
                 };
                 let outcome = outcome(&successes, &output, false);
-                soulshale_game::block::command_ended_later(env.level, owner, ran, outcome);
+                // The rest of the chain reaches the worlds this command reached.
+                lent.with(&env.others, || {
+                    soulshale_game::block::command_ended_later(env.level, owner, ran, outcome);
+                });
             }
         };
         // The other worlds are the command's while it runs: nothing else reaches them

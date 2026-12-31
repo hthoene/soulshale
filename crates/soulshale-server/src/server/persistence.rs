@@ -107,7 +107,8 @@ impl LentWorlds<'_> {
     /// Runs the commands that wait for their turn in another world, in their order: a save point
     /// that cannot wait for them has what they change too, like what their callers changed.
     /// So do the data pack functions, which come after the commands of the players' input. What
-    /// handlers of a command's events changed in its world is there before the next one.
+    /// handlers of a command's events changed in its world is there before the next one. Whom a
+    /// command sent into another world arrives before the lines after it.
     pub(in crate::server) fn run_held_commands(&mut self) {
         if !self.lent_all || !self.server.crashed.is_empty() {
             return;
@@ -121,13 +122,16 @@ impl LentWorlds<'_> {
             if ran >= most && !global.held_commands.turns().waiting() {
                 return;
             }
-            let Some((world, command)) = global.held_commands.take_first() else {
+            if let Some((world, command)) = global.held_commands.take_first() {
+                self.idle(|worlds| {
+                    worlds.with(world.index(), |w| {
+                        command(w);
+                        w.apply_waiting_writes(&global);
+                    });
+                });
+            } else if !global.departures.pending() || !self.travel(true) {
                 return;
-            };
-            self.visit_world(world.index(), |w| {
-                command(w);
-                w.apply_waiting_writes(&global);
-            });
+            }
         }
     }
 

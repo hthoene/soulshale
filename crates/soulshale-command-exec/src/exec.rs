@@ -24,7 +24,10 @@ use super::select::Target;
 use super::source::CommandSource;
 use crate::Parts;
 use crate::WorldId;
+use crate::asked::Reply;
 use crate::player_list::Uuid;
+
+pub use crate::teleport::move_to_world;
 
 /// The protocol's game mode as the configuration's.
 pub fn config_game_mode(mode: ArgGameMode) -> GameMode {
@@ -229,7 +232,7 @@ pub fn in_spawnable_bounds(pos: Vec3) -> bool {
 
 /// `TeleportCommand.performTeleport` for an entity in this world. Players fire the plugins'
 /// teleport event with `cause` (`soulshale_abi::events::teleport_cause`): cancelled, they stay; a
-/// destination in another world sends them there.
+/// destination in another world sends them there, `hold` waiting for it.
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn teleport_local(
     level: &mut soulshale_game::level::Level,
@@ -241,6 +244,7 @@ pub fn teleport_local(
     y_rot: f32,
     x_rot: f32,
     cause: u32,
+    hold: Option<&Reply>,
 ) -> Result<(), CommandError> {
     if !in_spawnable_bounds(pos) {
         return Err(CommandError::new(
@@ -270,6 +274,7 @@ pub fn teleport_local(
                 Some((place.yaw, place.pitch)),
                 0,
                 None,
+                hold,
             );
             return Ok(());
         }
@@ -577,7 +582,7 @@ fn apply_teleport(
 }
 
 /// `%f` of `String.format(Locale.ROOT, ...)`.
-fn format_double(v: f64) -> String {
+pub(crate) fn format_double(v: f64) -> String {
     format!("{v:.6}")
 }
 
@@ -647,299 +652,6 @@ pub fn resolve_rotation(source: &CommandSource, rotation: &Coordinates) -> (f32,
         ),
         Coordinates::Local(_) => (0.0, 0.0),
     }
-}
-
-/// `TeleportCommand.getRelatives`.
-fn relatives(coordinates: &Coordinates, rotation: Option<&Coordinates>) -> i32 {
-    use soulshale_protocol::packets::play::clientbound::relative;
-    let mut bits = 0;
-    if let Coordinates::World([x, y, z]) = coordinates {
-        for (c, pos, delta) in [
-            (x, relative::X, relative::DELTA_X),
-            (y, relative::Y, relative::DELTA_Y),
-            (z, relative::Z, relative::DELTA_Z),
-        ] {
-            if c.relative {
-                bits |= pos | delta;
-            }
-        }
-    }
-    match rotation {
-        None => bits |= relative::Y_ROT | relative::X_ROT,
-        Some(Coordinates::World([x_rot, y_rot, _])) => {
-            if y_rot.relative {
-                bits |= relative::Y_ROT;
-            }
-            if x_rot.relative {
-                bits |= relative::X_ROT;
-            }
-        }
-        Some(Coordinates::Local(_)) => {}
-    }
-    bits
-}
-
-/// `TeleportCommand.teleportToEntity` / `teleportToPos`. The destination is in the source's
-/// world, or the destination entity's. Targets in another world move there on their world's
-/// thread (players travel like through a portal); a destination entity of another world is
-/// looked up on its thread, and the feedback follows from there.
-pub fn teleport(
-    source: &CommandSource,
-    env: &mut super::Env<'_>,
-    targets: Vec<Target>,
-    destination: &Destination,
-) -> Result<i32, CommandError> {
-    let global = env.global;
-    let count = i32::try_from(targets.len()).unwrap_or(i32::MAX);
-    match &destination {
-        Destination::Entity(to) => {
-            // Like Vanilla's feedback supplier: a silent source never builds the message.
-            let message = (!source.silent).then(|| match targets.as_slice() {
-                [one] => Component::translatable(
-                    "commands.teleport.success.entity.single",
-                    vec![one.display(global), to.display(global)],
-                ),
-                _ => Component::translatable_args(
-                    "commands.teleport.success.entity.multiple",
-                    vec![Arg::Int(count), Arg::from(to.display(global))],
-                ),
-            });
-            let Some((pos, y_rot, x_rot)) = to.place else {
-                // The destination is in another world: its place is read there.
-                teleport_to_remote(env, source, targets, to, message);
-                return Ok(count);
-            };
-            for target in &targets {
-                if target.entity.is_some() {
-                    teleport_local(
-                        env.level,
-                        global,
-                        env.frame,
-                        target,
-                        pos,
-                        0,
-                        y_rot,
-                        x_rot,
-                        soulshale_abi::events::teleport_cause::COMMAND,
-                    )?;
-                } else {
-                    if !in_spawnable_bounds(pos) {
-                        return Err(CommandError::new(
-                            "commands.teleport.invalidPosition",
-                            vec![],
-                        ));
-                    }
-                    let world = env.world;
-                    if !move_now(env, target, world, pos, Some((y_rot, x_rot)), 0) {
-                        move_to_world(
-                            global,
-                            env.frame,
-                            target,
-                            world,
-                            pos,
-                            Some((y_rot, x_rot)),
-                            0,
-                            Some(soulshale_abi::events::teleport_cause::COMMAND),
-                        );
-                    }
-                }
-            }
-            if let Some(message) = message {
-                source.send_success(global, message, true);
-            }
-        }
-        Destination::Position {
-            coordinates,
-            rotation,
-        } => {
-            let pos = resolve_position(source, coordinates);
-            let rot = rotation.as_ref().map(|r| match r {
-                Coordinates::World([x, y, _]) => (
-                    y.get(f64::from(source.rot.0)) as f32,
-                    x.get(f64::from(source.rot.1)) as f32,
-                ),
-                Coordinates::Local(_) => source.rot,
-            });
-            let bits = relatives(coordinates, rotation.as_ref());
-            for target in &targets {
-                if target.entity.is_none() {
-                    if !in_spawnable_bounds(pos) {
-                        return Err(CommandError::new(
-                            "commands.teleport.invalidPosition",
-                            vec![],
-                        ));
-                    }
-                    if !move_now(env, target, source.world, pos, rot, bits) {
-                        move_to_world(
-                            global,
-                            env.frame,
-                            target,
-                            source.world,
-                            pos,
-                            rot,
-                            bits,
-                            Some(soulshale_abi::events::teleport_cause::COMMAND),
-                        );
-                    }
-                    continue;
-                }
-                let (y_rot, x_rot) = match rot {
-                    Some(r) => r,
-                    None => target.place.map_or((0.0, 0.0), |(_, y, x)| (y, x)),
-                };
-                teleport_local(
-                    env.level,
-                    global,
-                    env.frame,
-                    target,
-                    pos,
-                    bits,
-                    y_rot,
-                    x_rot,
-                    soulshale_abi::events::teleport_cause::COMMAND,
-                )?;
-            }
-            if source.silent {
-                return Ok(count);
-            }
-            let coords = [pos.x, pos.y, pos.z].map(|v| Arg::String(format_double(v)));
-            let message = if let [one] = targets.as_slice() {
-                let mut args = vec![Arg::from(one.display(global))];
-                args.extend(coords);
-                Component::translatable_args("commands.teleport.success.location.single", args)
-            } else {
-                let mut args = vec![Arg::Int(count)];
-                args.extend(coords);
-                Component::translatable_args("commands.teleport.success.location.multiple", args)
-            };
-            source.send_success(global, message, true);
-        }
-    }
-    Ok(count)
-}
-
-/// `tp` to an entity of another world: its place is looked up on that world's thread, the
-/// targets move there and the feedback (`message`) follows from there.
-fn teleport_to_remote(
-    env: &mut super::Env<'_>,
-    source: &CommandSource,
-    targets: Vec<Target>,
-    to: &Target,
-    message: Option<Component>,
-) {
-    let (uuid, world, source) = (to.uuid, to.world, source.clone());
-    super::entities_cmd::on_level(env, world, move |level, global, frame, _| {
-        let Some(place) = super::select::find_uuid(&level.entities, uuid)
-            .and_then(|id| level.entities.store.get(id))
-            .map(|e| (e.pos(), e.rot()))
-        else {
-            source.send_failure(
-                global,
-                Component::translatable("commands.teleport.invalidPosition", vec![]),
-            );
-            return;
-        };
-        let (pos, rot) = place;
-        if !in_spawnable_bounds(pos) {
-            source.send_failure(
-                global,
-                Component::translatable("commands.teleport.invalidPosition", vec![]),
-            );
-            return;
-        }
-        for target in &targets {
-            move_to_world(
-                global,
-                frame,
-                target,
-                world,
-                pos,
-                Some((rot.y_rot, rot.x_rot)),
-                0,
-                Some(soulshale_abi::events::teleport_cause::COMMAND),
-            );
-        }
-        if let Some(message) = message {
-            source.send_success(global, message, true);
-        }
-    });
-}
-
-/// Moves a target of another world than the command's to `world` at once
-/// (`Entity.teleportTo(level, ...)`), when it is not a player, nothing rides it and both levels
-/// are at hand: whether it did.
-fn move_now(
-    env: &mut super::Env<'_>,
-    target: &Target,
-    world: WorldId,
-    pos: Vec3,
-    rotation: Option<(f32, f32)>,
-    relatives: i32,
-) -> bool {
-    // The destination must take the entity once it left its world: a level in use now (the
-    // command runs inside a plugin call on it) moves it on the destination's thread instead.
-    // What rides it needs both worlds whole (`move_to_world`).
-    let free = !target.is_player() && target.world != world && !super::select::ridden(env, target);
-    if !free || env.in_level(world, |_| ()).is_none() {
-        return false;
-    }
-    let frame = env.frame;
-    let taken = env.in_level(target.world, |level| {
-        let id = super::select::find_uuid(&level.entities, target.uuid)?;
-        let rot = level.entities.store.get(id).map(|e| e.rot())?;
-        let (y_rot, x_rot) = rotation.unwrap_or((rot.y_rot, rot.x_rot));
-        frame.take_entity(
-            level,
-            id,
-            pos,
-            wrap_degrees_f(y_rot),
-            wrap_degrees_f(x_rot),
-            relatives,
-        )
-    });
-    let Some(taken) = taken else {
-        return false;
-    };
-    let mut nbt = taken;
-    if nbt.is_some() {
-        env.in_level(world, |level| {
-            if let Some(nbt) = nbt.take() {
-                frame.load_moved(level, nbt);
-            }
-        });
-    }
-    // Never lost: should the destination be in use after all, it takes the entity on its thread.
-    if let Some(nbt) = nbt {
-        frame.run_in_world(world, move |w| {
-            let frame = w.frame().arc();
-            frame.load_moved(w.level_mut(), nbt);
-        });
-    }
-    true
-}
-
-/// Moves a target of another world than the command's to `world` on the target's world
-/// thread (`Entity.teleportTo(level, ...)`). A player fires the plugins' teleport event with
-/// `cause` there (`None`: it already did). `relatives`: the axes along which it keeps its motion.
-#[allow(clippy::too_many_arguments, reason = "the parts of one teleport")]
-pub fn move_to_world(
-    global: &Parts<'_>,
-    frame: &dyn crate::CommandFrame,
-    target: &Target,
-    world: WorldId,
-    pos: Vec3,
-    rotation: Option<(f32, f32)>,
-    relatives: i32,
-    cause: Option<u32>,
-) {
-    let dims = global.world.dimensions.clone();
-    let generation = dims.generation(world);
-    let uuid = target.uuid;
-    frame.run_in_world(target.world, move |w| {
-        if dims.is_loaded(world) && dims.generation(world) == generation {
-            w.teleport_to_world(uuid, world, pos, rotation, relatives, cause);
-        }
-    });
 }
 
 /// The world of a plugin's world index, if there is one.

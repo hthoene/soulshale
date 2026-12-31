@@ -10,6 +10,7 @@ use crate::player_list::Uuid;
 use landing::Landing;
 use placement::{containing, size, valid_destination};
 use soulshale_base::{BlockPos, Vec3};
+use soulshale_command_exec::asked::Reply;
 use soulshale_data::names::dimension::{THE_END, THE_NETHER};
 use soulshale_game::mob;
 use soulshale_game::portal::{self, ExitSearch, PortalKind, TravelRequest};
@@ -643,7 +644,7 @@ impl ServerWorld {
     /// chunks there are loaded. `rotation` `None` keeps the entity's own. The motion is
     /// dropped except along the delta axes (`~`) of `relatives`, for riders too. A player fires the
     /// plugins' teleport event with `cause` first (`None`: it already did); a handler may send it
-    /// elsewhere, another world too.
+    /// elsewhere, another world too. A command that waits for it has `hold`.
     #[allow(
         clippy::too_many_arguments,
         reason = "shared state and frame are separate parameters"
@@ -658,6 +659,7 @@ impl ServerWorld {
         rotation: Option<(f32, f32)>,
         relatives: i32,
         cause: Option<u32>,
+        hold: Option<Reply>,
     ) {
         let entities = &mut self.level.entities;
         let Some(id) = crate::commands::find_uuid(entities, uuid) else {
@@ -723,6 +725,7 @@ impl ServerWorld {
                 },
             };
             let departure = self.departure(id, target, route).drop_motion();
+            let departure = departure.held(hold);
             self.depart(global, departure);
             return;
         }
@@ -730,6 +733,7 @@ impl ServerWorld {
             let route = Route::Passenger(Landing::of_plugin(pos, (y_rot, x_rot), relatives));
             let cause = cause.unwrap_or(soulshale_abi::events::teleport_cause::COMMAND);
             let departure = self.vehicle_departure(id, target, route).by_command(cause);
+            let departure = departure.held(hold);
             self.add_departure(departure);
             return;
         }
@@ -742,10 +746,17 @@ impl ServerWorld {
             .writer()
             .journal()
             .map(|j| j.travelling(self.id.0, target.0));
-        frame.run_in_world(target, move |world: &mut ServerWorld| {
+        let waited = hold.is_some();
+        let arrive = move |world: &mut ServerWorld| {
             Self::load_moved(&mut world.level, nbt);
             drop(transit);
-        });
+            drop(hold);
+        };
+        if waited {
+            frame.run_held(target, arrive);
+        } else {
+            frame.run_in_world(target, arrive);
+        }
     }
 
     /// `entities.move_to`: the entity `uuid` (not a player) goes to `target` with what rides it
@@ -819,11 +830,8 @@ impl ServerWorld {
         level: &mut soulshale_game::level::Level,
         nbt: soulshale_nbt::Compound,
     ) {
-        if level.load_entity(nbt) {
-            // The entity just loaded is the last one.
-            if let Some(id) = level.entities.store.last_row() {
-                level.travelled(id);
-            }
+        if let Some(id) = level.load_travelled_entity(nbt) {
+            level.travelled(id);
         }
     }
 

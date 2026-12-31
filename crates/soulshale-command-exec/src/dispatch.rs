@@ -14,7 +14,7 @@ use super::exec::{self, Destination, Profile, config_game_mode, format_list};
 use super::select::{self, Target};
 use super::source::CommandSource;
 use super::survival;
-use super::{Env, SignedArguments, soulshale_help};
+use super::{Env, SignedArguments, asked, soulshale_help};
 use soulshale_game::survival::Rule;
 use soulshale_plugin_host::CommandEnd;
 
@@ -554,6 +554,9 @@ fn execute_other(
             super::world_cmd::default_game_mode(&parsed.args, source, env)
         }
         CommandId::SpreadPlayers => {
+            if let Some(arrived) = asked::arrived(source) {
+                return arrived.report(source, global);
+            }
             let targets = targets(env, source, selector_arg(parsed, "targets")?, false)?;
             super::world_cmd::spread_players(&targets, &parsed.args, source, env)
         }
@@ -603,6 +606,10 @@ fn teleport(
     env: &mut Env<'_>,
     parsed: &Parsed<CommandId>,
 ) -> Result<i32, CommandError> {
+    if let Some(arrived) = asked::arrived(source) {
+        look_at(env, source, arrived.looking(), parsed)?;
+        return arrived.report(source, env.global);
+    }
     let victims = match parsed.command {
         CommandId::TeleportToLocation | CommandId::TeleportToEntity => {
             vec![self_target(env, source)?]
@@ -626,8 +633,11 @@ fn teleport(
             rotation: parsed.args.coordinates("rotation").copied(),
         },
     };
-    let count = exec::teleport(source, env, victims, &destination)?;
+    let count = super::teleport::teleport(source, env, &victims, &destination)?;
     look_at(env, source, &local, parsed)?;
+    if let Some(hold) = asked::reply(source) {
+        hold.look_later(victims.into_iter().filter(|t| t.entity.is_none()));
+    }
     Ok(count)
 }
 

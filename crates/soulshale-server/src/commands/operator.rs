@@ -305,6 +305,7 @@ fn teleport_to_entity(
             rot.y_rot,
             rot.x_rot,
             soulshale_abi::events::teleport_cause::SPECTATE,
+            None,
         );
         return;
     }
@@ -333,6 +334,7 @@ fn teleport_to_entity(
                 Some((rot.y_rot, rot.x_rot)),
                 0,
                 Some(soulshale_abi::events::teleport_cause::SPECTATE),
+                None,
             );
         });
     }

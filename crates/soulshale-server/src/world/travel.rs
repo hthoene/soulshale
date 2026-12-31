@@ -47,6 +47,7 @@ mod departure;
 mod refused;
 mod riders;
 pub(crate) mod step;
+mod waited;
 pub(crate) use refused::Returning;
 pub(crate) use step::{Departure, Departures, TravelArea};
 

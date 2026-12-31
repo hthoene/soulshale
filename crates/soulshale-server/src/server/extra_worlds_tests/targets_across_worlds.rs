@@ -28,7 +28,7 @@ item replace entity @a hotbar.1 with minecraft:air";
 const INNER: &str = "$scoreboard players add inner t $(n)
 return 5
 scoreboard players add wrong t 1";
-/// Each line sees what the one before did, also in another world. The player arrives after them.
+/// Each line sees what the one before did, also in another world: the player is there at once.
 const IN_TURN: &str = "execute as @a at @s run item replace block 0 101 0 container.1 from entity @s hotbar.0
 execute in minecraft:overworld run tp Visitor 12 120 12
 item replace entity @a hotbar.0 with minecraft:air
@@ -198,7 +198,7 @@ fn lines(name: &str, parallel: bool) {
     scheduled(&mut server, "t:in_turn");
     step_until_there(&mut server, HOME);
     let gone = ["home player: 1 diamond", "home player: 5 oak_log"];
-    let more = ["far chest: 1 diamond", "far chest: 5 oak_log"];
+    let more = ["far chest: 1 diamond", "home chest: 5 oak_log"];
     assert_eq!(
         state(&mut server),
         expected(&gone, &more),

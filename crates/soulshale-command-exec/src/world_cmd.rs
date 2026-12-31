@@ -29,7 +29,7 @@ use super::blocks_cmd::{missing, this_world};
 use super::border_cmd::java_fixed;
 use super::select::{self, Target};
 use super::source::{CommandSource, SourceKind};
-use super::{Env, exec};
+use super::{Env, asked, exec, teleport};
 use crate::Parts;
 use crate::WorldId;
 use crate::player_list::CompassTarget;
@@ -760,6 +760,7 @@ pub fn spread_players(
         (cx, cz),
     )?;
     // `setPlayerPositions`.
+    let hold = asked::reply(source);
     let mut total = 0.0;
     let mut next = 0usize;
     let mut assigned: Vec<(Option<String>, usize)> = Vec::new();
@@ -784,7 +785,7 @@ pub fn spread_players(
             f64::from(spot.spawn_y(env.level, max_height)),
             f64::from(soulshale_base::math::floor(spot.z)) + 0.5,
         );
-        move_entity(env, target, pos)?;
+        move_entity(env, target, pos, hold.as_ref())?;
         let closest = spots
             .iter()
             .enumerate()
@@ -804,41 +805,30 @@ pub fn spread_players(
         "commands.spreadplayers.success.entities"
     };
     let positions = i32::try_from(spots.len()).unwrap_or(i32::MAX);
-    source.send_success(
-        env.global,
-        Component::translatable_args(
-            key,
-            vec![
-                Arg::Int(positions),
-                Arg::Float(cx),
-                Arg::Float(cz),
-                Arg::String(java_fixed(distance, 2)),
-            ],
-        ),
-        true,
+    let message = Component::translatable_args(
+        key,
+        vec![
+            Arg::Int(positions),
+            Arg::Float(cx),
+            Arg::Float(cz),
+            Arg::String(java_fixed(distance, 2)),
+        ],
     );
+    asked::moved(source, env.global, message);
     Ok(positions)
 }
 
 /// `Entity.teleportTo` with the entity's rotation.
-fn move_entity(env: &mut Env<'_>, target: &Target, pos: Vec3) -> Result<(), CommandError> {
-    let Some(id) = target.entity else {
-        return Ok(());
+fn move_entity(
+    env: &mut Env<'_>,
+    target: &Target,
+    pos: Vec3,
+    hold: Option<&asked::Reply>,
+) -> Result<(), CommandError> {
+    let id = target.entity.filter(|_| !target.is_player());
+    let Some(id) = id else {
+        return teleport::go(env, target, env.world, pos, None, 0, hold);
     };
-    if env.level.entities.player(id).is_some() {
-        let (y_rot, x_rot) = target.place.map_or((0.0, 0.0), |(_, y, x)| (y, x));
-        return exec::teleport_local(
-            env.level,
-            env.global,
-            env.frame,
-            target,
-            pos,
-            0,
-            y_rot,
-            x_rot,
-            soulshale_abi::events::teleport_cause::COMMAND,
-        );
-    }
     if let Some(rot) = env.level.entities.store.get(id).map(|e| e.rot()) {
         exec::teleport_entity(env.level, id, pos, rot.y_rot, rot.x_rot, 0, false);
     }

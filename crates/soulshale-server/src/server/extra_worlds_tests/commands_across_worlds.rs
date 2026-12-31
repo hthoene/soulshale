@@ -17,6 +17,7 @@ mod leaves_across_worlds;
 mod payments_across_worlds;
 mod selectors_across_worlds;
 mod targets_across_worlds;
+mod teleports_across_worlds;
 mod turns_across_worlds;
 
 const TABLE: &str = r#"{"type":"minecraft:generic","pools":[{"rolls":1,"entries":[
