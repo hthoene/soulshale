@@ -47,7 +47,7 @@ plugin and as a [WebAssembly plugin](#webassembly-plugins), from the same code.
 1. Install [Rust](https://rustup.rs), [git](https://git-scm.com) and the tool:
 
    ```sh
-   cargo install --locked --git https://github.com/hthoene/soulshale-wasm --tag v0.1.7 soulshale-wasm-pack
+   cargo install --locked --git https://github.com/hthoene/soulshale-wasm --tag v0.1.8 soulshale-wasm-pack
    ```
 
    `--tag` names the tool that fits this Soulshale version. When you update your server, run the
