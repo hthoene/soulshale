@@ -557,9 +557,7 @@ fn effect_data(out: &mut Vec<u8>, fx: &crate::effect::ActiveEffects, all: bool) 
             fx.encode_particles(o);
         });
     }
-    // `areAllEffectsAmbient` of no effects is true, but the data starts false and is only set
-    // while effects are active.
-    let ambient = !fx.is_empty() && fx.all_ambient();
+    let ambient = fx.ambience();
     if all || ambient {
         item(out, data_id::EFFECT_AMBIENCE, serializer::BOOLEAN, |o| {
             o.push(u8::from(ambient));

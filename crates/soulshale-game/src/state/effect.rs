@@ -51,9 +51,10 @@ pub(crate) mod active {
     /// Effects hold no stacks.
     impl crate::state::cut::CutState for ActiveEffects {}
 
-    /// A digest of the synched effect data that never makes two effect sets differ.
+    /// A digest of the synched effect data and the ambience in it, which never make two effect
+    /// sets differ.
     #[derive(Clone, Copy, Debug, Default)]
-    pub(crate) struct SyncedDigest(pub(crate) u64);
+    pub(crate) struct SyncedDigest(pub(crate) u64, pub(crate) bool);
 
     /// A change counter that never makes two effect sets differ.
     #[derive(Clone, Copy, Debug, Default)]
