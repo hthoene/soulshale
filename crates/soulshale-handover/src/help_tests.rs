@@ -2,12 +2,12 @@
 //! that end without the lock.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{HelpLock, Log, spawn};
 use crate::{
-    Refused, Slot, Wait, end_leases, offer_help, owner_wait, owner_wait_or_refuse, thread_token,
-    waker,
+    Refused, Slot, Wait, as_steady, end_leases, offer_help, owner_wait, owner_wait_or_refuse,
+    thread_token, waker,
 };
 
 /// A thread that holds a plugin's lock waits for world B and lends its own world A meanwhile
@@ -275,6 +275,73 @@ fn a_call_handed_to_a_lender_uses_the_idle_lent_world() {
             assert_eq!(world, ["borrower", "handed call", "borrower again"]);
         }
     }
+}
+
+/// As above, but the lent world is a steady caller's and another thread hands over the call: it
+/// changes nothing between what the caller read and its write.
+#[test]
+#[cfg_attr(miri, ignore = "depends on times")]
+fn a_call_handed_to_a_lender_leaves_a_steady_caller_its_world() {
+    let slot = Arc::new(Slot::<Log>::new("a"));
+    let round = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let holder = waker();
+    let caller = {
+        let (slot, round) = (Arc::clone(&slot), Arc::clone(&round));
+        spawn(move || {
+            let (mut kept, mut changed) = (0, 0);
+            for _ in 0..300 {
+                as_steady(|| {
+                    let asked = soulshale_platform::time::now();
+                    let read = slot.call(false, |w, _| w.len()).expect("lent");
+                    round.fetch_add(1, Ordering::Release);
+                    let start = soulshale_platform::time::now();
+                    while start.elapsed() < std::time::Duration::from_micros(80) {}
+                    let now = slot.call(true, |w, _| w.len()).expect("lent");
+                    // Not when the system put a thread aside meanwhile.
+                    if asked.elapsed() < crate::lend::STEADY_LEASE {
+                        kept += 1;
+                        changed += usize::from(read != now);
+                    }
+                });
+            }
+            (kept, changed)
+        })
+    };
+    let other = {
+        let (slot, done) = (Arc::clone(&slot), Arc::clone(&done));
+        spawn(move || {
+            let mut seen = 0;
+            while !caller.is_finished() {
+                let now = round.load(Ordering::Acquire);
+                if now == seen {
+                    std::thread::yield_now();
+                    continue;
+                }
+                seen = now;
+                let mut handed = None;
+                offer_help(&holder, || None::<()>, &mut || {
+                    handed = Some(slot.call(false, |w, _| w.push("handed call")));
+                    true
+                });
+                assert_eq!(handed, Some(Ok(())));
+            }
+            done.store(true, Ordering::Release);
+            holder.wake();
+            caller.join().expect("caller")
+        })
+    };
+    let mut world = Vec::new();
+    slot.hold(&mut world, true, || {
+        owner_wait(Wait::PluginLock, || {
+            (done.load(Ordering::Acquire) || other.is_finished()).then_some(())
+        });
+    });
+    let (kept, changed) = other.join().expect("the other thread");
+    assert!(
+        kept > 0 && changed == 0,
+        "{changed} of {kept} changed in between"
+    );
 }
 
 /// A plugin's command holds the plugin's lock and has its world open; a thread that took the
