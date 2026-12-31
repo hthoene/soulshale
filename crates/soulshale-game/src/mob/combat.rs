@@ -541,11 +541,14 @@ fn invulnerable_to(
         .cause
         .and_then(|c| ents.player(c))
         .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
+    let reflected_fireball =
+        m.kind == Kind::Ghast && super::fam::illager::ghast::is_reflected_fireball(ents, source);
     m.removed
         || super::entity_nbt::is_invulnerable(ents, target)
             && !types.is(kind, tag::BYPASSES_INVULNERABILITY)
             && !creative
         || types.is(kind, tag::IS_FIRE)
+            && !reflected_fireball
             && (e.kind().info().fire_immune
                 || m.effects
                     .has(soulshale_item::effect::MobEffect::FIRE_RESISTANCE))
