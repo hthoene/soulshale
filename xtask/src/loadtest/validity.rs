@@ -1,4 +1,4 @@
-//! Whether a ramp step measured the server or the load bots.
+//! Whether a ramp step measured the server at the work it was meant to do.
 
 use serde_json::Value;
 
@@ -6,8 +6,8 @@ use serde_json::Value;
 /// players: what a step then measures is the load generator.
 pub(crate) const BOTS_SATURATED_PERCENT: f64 = 90.0;
 
-/// Why a ramp step measured the load bots instead of the server, `None` when it is a valid
-/// measurement: fewer than 95 % of its bots were online, or the bots used (almost) all of their
+/// Why a ramp step is no comparable measurement of the server, `None` when it is one: the world
+/// around the bots was not loaded in time ([`super::whole_view`]), fewer than 95 % of its bots were online, or the bots used (almost) all of their
 /// `bot_cpus` CPUs while it was measured (they then read, answer and move late, which shows as
 /// server MSPT). Such a step is never compared nor counted as the server's capacity. Works on
 /// raw steps of [`super::ramp`] and on the compact steps of the published results (`invalid` kept).
@@ -19,6 +19,15 @@ pub(crate) fn step_invalid(step: &Value, bot_cpus: Option<f64>) -> Option<String
     let players = step["players"].as_u64().unwrap_or(0);
     if players.saturating_mul(100) < target.saturating_mul(95) {
         return Some(format!("only {players} of {target} bots online"));
+    }
+    if step["whole_view"] == false {
+        let chunks = |v: &Value| v.as_f64().map(|n| format!(", {n} chunks were there"));
+        return Some(format!(
+            "the bots did not get all their chunks in time{}",
+            chunks(&step["chunks_in_view"])
+                .or_else(|| chunks(&step["bots"]["chunks_in_view"]))
+                .unwrap_or_default()
+        ));
     }
     if let Some(why) = step["bots_saturated"].as_str() {
         return Some(why.to_owned());

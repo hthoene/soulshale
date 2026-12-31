@@ -873,11 +873,17 @@ pub(super) fn probe(
             .near_checked
             .fetch_add(((2 * NEAR + 1) * (2 * NEAR + 1)) as u64, Ordering::Relaxed);
         let (mut checked, mut missing) = (0, 0);
+        let mut there = Vec::new();
         for dz in -st.view..=st.view {
             for dx in -st.view..=st.view {
                 if dx * dx + dz * dz <= st.view * st.view {
                     checked += 1;
-                    missing += u64::from(!st.loaded.contains_key(&(cx + dx, cz + dz)));
+                    let chunk = (cx + dx, cz + dz);
+                    if !st.loaded.contains_key(&chunk) {
+                        missing += 1;
+                    } else if st.movement.flies() {
+                        there.push(chunk);
+                    }
                 }
             }
         }
@@ -887,6 +893,11 @@ pub(super) fn probe(
         bot.metrics
             .view_checked
             .fetch_add(checked, Ordering::Relaxed);
+        if !there.is_empty()
+            && let Ok(mut views) = bot.metrics.view_chunks.lock()
+        {
+            views.insert(bot.index, (Instant::now(), there));
+        }
     }
     let mut b = body(ids::play::serverbound::PING_REQUEST);
     i64::try_from(micros_since(st.started))

@@ -319,6 +319,13 @@ and monsters. The mix matters: code that never ran is compiled for size.
   compiled as usual. A profile never changes what the server does.
 - **Without a profile:** the 32-bit binaries, macOS x86_64 (built on aarch64), `libsoulshale`, the
   proxy, the web bundle, the dev builds and `docker build`.
+- **Players in new terrain are measured with the world loaded:** in the steps `spread:<radius>`
+  and `random` of `bench spread`, `bench dense`, `loadtest` and `ab`, the window starts only after
+  every bot has stopped flying and has all the chunks of its view (at most 10 minutes; `--settle`
+  comes after it). A window that starts earlier makes the server that loads faster look slower. Each
+  step records `whole_view_s`, the chunks in view, and for Soulshale the loaded chunks and
+  entities. A step without its whole view is marked and never compared. Flights measure loading on
+  purpose and do not wait.
 - **Measurements stay comparable:** `cargo xtask bench`, `loadtest`, `ab`, the nightly benchmarks
   and `cargo xtask size` build without a profile, before and after. Only the `[release]` entries of
   `size-baseline.toml` are sizes with one. A published binary is therefore somewhat faster than

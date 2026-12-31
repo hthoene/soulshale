@@ -58,6 +58,7 @@ mod mspt;
 mod plugins;
 mod target_run;
 mod validity;
+mod whole_view;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
@@ -141,6 +142,9 @@ pub(crate) struct Options {
     pub(crate) hold: Duration,
     /// Wait between reaching a step and its measurement window.
     pub(crate) settle: Duration,
+    /// Before it settles, a step whose bots come to rest or stay in one area waits until each
+    /// has every chunk of its view ([`whole_view`]).
+    pub(crate) whole_view: bool,
     pub(crate) join_rate: f64,
     pub(crate) chat_interval: f64,
     /// The bots' chat turns also send `/list` and plugin messages on `bench:ping`.
@@ -192,6 +196,7 @@ fn parse(args: &[&str]) -> Result<Options> {
         tick_samples: false,
         hold: Duration::from_secs(60),
         settle: Duration::ZERO,
+        whole_view: true,
         join_rate: 20.0,
         chat_interval: 0.0,
         chat_mix: false,
@@ -824,6 +829,13 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         let ramp_start = session.now();
         let ramp_complete = session.wait_online(n)?;
         let ramp_end = session.now();
+        let waits = o.whole_view && whole_view::comes_to_rest(spec);
+        let whole = if waits {
+            let max = whole_view::WHOLE_VIEW_MAX;
+            session.wait_view(n, ramp_end, max, spec == "random")?
+        } else {
+            None
+        };
         std::thread::sleep(o.settle);
         let chunks_start = chunk_work::now(&session.host, session.target, session.now());
         let plugin_start = bukkit::session_stats(o, session);
@@ -853,6 +865,10 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         step["command"] = command_latency(&session.host, session.target);
         step["movement"] = json!(spec);
         step["ramp_complete"] = json!(ramp_complete);
+        if waits {
+            step["whole_view"] = json!(whole.is_some());
+            step["whole_view_s"] = round(whole);
+        }
         step["ramp_s"] = round(Some(ramp_end - ramp_start));
         // The most bots online at any time of the step: what a step that broke off reached
         // (its hold window may have none left).
@@ -1083,6 +1099,7 @@ fn aggregate(
             "out_kbps_per_bot": round(bot_rate("bytes_out", true).map(|v| v / 1e3)),
             "packets_in_per_bot": round(bot_rate("packets_in", true)),
             "cpu_percent": round(bot_rate("cpu_ticks", false)),
+            "chunks_in_view": last["chunks_in_view"],
             "chunks_per_s": round(bot_rate("chunks", false)),
             "chunks_per_s_per_bot": round(bot_rate("chunks", true)),
             "chunks_forgotten_per_s": round(bot_rate("chunks_forgotten", false)),
@@ -1261,10 +1278,10 @@ fn gate(host: &str, run: &Value, planned: &[(u64, String)]) -> Result<Vec<String
     let empty = Vec::new();
     let bot_cpus = run["hardware"]["bots"]["cpus"].as_f64();
     for step in run["steps"].as_array().unwrap_or(&empty) {
-        // A step that measured the load bots is no result of the server: not compared, said.
+        // A step without a valid measurement of the server is not compared, and said.
         if let Some(why) = step_invalid(step, bot_cpus) {
             println!(
-                "   WARNING {server} at {} players: not compared, it measured the load bots: {why}",
+                "   WARNING {server} at {} players: not compared: {why}",
                 step["target"]
             );
             continue;
