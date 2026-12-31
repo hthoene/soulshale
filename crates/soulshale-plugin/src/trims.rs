@@ -118,6 +118,16 @@ pub enum PlacesIn {
     },
 }
 
+/// The places of a world to keep ([`places`]).
+#[derive(Clone, Debug)]
+pub struct TrimPlaces {
+    /// Every area with a chunk in the rectangle asked for.
+    pub areas: Vec<TrimArea>,
+    /// Player files that cannot be read, whatever the rectangle. The homes of these players are not
+    /// in `areas`: tell the number to who decides before chunks are removed. The log names the files.
+    pub unread_players: u32,
+}
+
 /// Lists the chunks of `world` that should stay: around the last positions, respawn points and death
 /// locations of all players, also those offline (`protect_radius`), around the spawns of the world
 /// (`spawn_radius`) and around the players there now. `done` gets every area with a chunk in `chunks`,
@@ -134,7 +144,7 @@ pub fn places(
     chunks: PlacesIn,
     protect_radius: i32,
     spawn_radius: i32,
-    done: impl FnOnce(&Ctx<'_>, Result<Vec<TrimArea>>) -> Result<()> + Send + 'static,
+    done: impl FnOnce(&Ctx<'_>, Result<TrimPlaces>) -> Result<()> + Send + 'static,
 ) -> Result<()> {
     let (min, max) = match chunks {
         PlacesIn::World => ((i32::MIN, i32::MIN), (i32::MAX, i32::MAX)),
@@ -156,7 +166,7 @@ pub fn places(
     user.settle(asked)
 }
 
-type PlacesDone = Box<dyn FnOnce(&Ctx<'_>, Result<Vec<TrimArea>>) -> Result<()> + Send>;
+type PlacesDone = Box<dyn FnOnce(&Ctx<'_>, Result<TrimPlaces>) -> Result<()> + Send>;
 type PlacesUser = Mutex<Option<PlacesDone>>;
 
 unsafe extern "C" fn run_places(
@@ -174,7 +184,10 @@ unsafe extern "C" fn run_places(
         // SAFETY: the list and the message are valid for the call.
         let (message, areas) = unsafe { (str(end.message), raw::records(end.areas)) };
         let places = if end.status == status::OK {
-            Ok(areas.copied().collect())
+            Ok(TrimPlaces {
+                areas: areas.copied().collect(),
+                unread_players: end.unread_players,
+            })
         } else {
             Err(Error::new(ErrorCode::from_status(end.status), message))
         };

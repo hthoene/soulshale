@@ -125,7 +125,7 @@ fn begin_places(kept: Arc<()>) -> Result<()> {
     trims::places(HOME, PlacesIn::World, 1, 1, move |_, places| {
         drop(kept);
         let mut lists = PLACES.lock().unwrap();
-        lists.push(places.map(|p| p.len()).map_err(|e| e.code()));
+        lists.push(places.map(|p| p.areas.len()).map_err(|e| e.code()));
         Ok(())
     })
 }

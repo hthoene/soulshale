@@ -8,6 +8,7 @@ use soulshale_base::ChunkPos;
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_plugin_bridge::{PlacesRect, TrimPorts, TrimTo};
 use soulshale_plugin_host::GlobalWorlds as _;
+use soulshale_plugin_host::TrimPlaces;
 use soulshale_plugin_host::api::{ChunksWrite, WorldsRead, WorldsWrite};
 
 use super::chosen_chunks::{EDITOR, HOME, aside, let_go};
@@ -47,6 +48,10 @@ fn offline_player(dir: &Path, uuid: &str, dimension: &str) {
 
 /// What `begin_places` answers.
 fn begun(server: &mut Server, world: WorldId, rect: PlacesRect) -> Vec<TrimArea> {
+    answered(server, world, rect).areas
+}
+
+fn answered(server: &mut Server, world: WorldId, rect: PlacesRect) -> TrimPlaces {
     let (tx, rx) = channel();
     let reply = Box::new(move |places| tx.send(places).unwrap_or_default());
     let frame = Arc::clone(server.frame());
@@ -162,6 +167,24 @@ fn a_trim_leaves_the_spawn_of_every_world() {
         assert!(after.contains(&SPAWN), "{name}: the spawn stays");
         assert!(!after.contains(&FREE), "{name}: the rest goes");
     }
+    // Two files that cannot be read are counted, wherever one asks, and hide nobody else's places. Of
+    // a player whose file was being replaced in a crash the older one counts.
+    let folder = dir.join("world/players/data");
+    let file = |number: u8, end: &str| {
+        folder.join(format!("00000000-0000-0000-0000-00000000000{number}.{end}"))
+    };
+    fs::write(file(7, "dat"), b"no player").unwrap();
+    fs::write(file(8, "dat"), b"").unwrap();
+    fs::rename(file(0, "dat"), file(0, "dat_old")).unwrap();
+    let whole = answered(&mut server, HOME, PlacesRect::WORLD);
+    assert_eq!((whole.unread_players, whole.areas.len()), (2, 3));
+    let far = PlacesRect {
+        min: ChunkPos::new(500, 500),
+        max: ChunkPos::new(500, 500),
+    };
+    let far = answered(&mut server, HOME, far);
+    assert_eq!((far.unread_players, far.areas.len()), (2, 0));
+
     // The server's spawn in another world is a place beside that world's own one.
     server.run_console_command("execute in minecraft:the_nether run setworldspawn 16 70 -16");
     server.step_once();

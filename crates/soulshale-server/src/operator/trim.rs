@@ -521,6 +521,7 @@ impl TrimPorts for Frame {
             spawn_radius,
             usize::MAX,
         )
+        .map(|places| places.areas)
     }
 
     fn poi_places(

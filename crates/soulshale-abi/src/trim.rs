@@ -115,6 +115,11 @@ decl! {
             /// What [`Trim::places`] lists and touches the rectangle, all of it or, with another
             /// `status`, nothing: the list is never cut short. The records are `size` bytes apart.
             pub areas: Items<TrimArea>,
+            /// Player files of the server that cannot be read, whatever the rectangle: the respawn
+            /// points, last positions and death locations of these players are missing in `areas`, so
+            /// a chunk in no area may be somebody's home. Tell it to who decides before chunks are
+            /// removed; the log names the files. 0 with another `status`.
+            pub unread_players: u32,
         }
         /// Since 1.4. Which places of a world to list and who gets them ([`Trim::begin_places`]).
         /// The rectangle is in chunks, its corners belong to it; `i32::MIN` and `i32::MAX` in both
@@ -290,6 +295,10 @@ interface! {
         /// server's (`/setworldspawn`) when it lies in this world, and in the End 0 0 too. Servers
         /// up to 0.1.0-beta.44 leave out the own spawn of the Nether, the End and extra worlds:
         /// ask [`Worlds::spawn`](crate::worlds::Worlds::spawn) there.
+        ///
+        /// The places of a player whose file cannot be read are missing. Only the log of the server
+        /// tells it here; [`Trim::begin_places`] answers with their number
+        /// ([`TrimPlacesDone::unread_players`]).
         fn places(plugin: PluginId, world: WorldHandle, protect_radius: i32, spawn_radius: i32) -> Each<TrimArea> [global];
         /// The chunks that stay around the lit portals and lodestones of a POI region
         /// (`protect_radius`), and POI chunks that cannot be read (radius 0).

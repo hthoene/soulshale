@@ -1672,9 +1672,12 @@ let chunks = PlacesIn::Chunks { min: (32, 32), max: (63, 63) };
 trims::places(world, chunks, 4, 16, |_ctx, places| {
     let places = places?;
     let free = |x: i32, z: i32| {
-        !places.iter().any(|a| (a.x - x).abs().max((a.z - z).abs()) <= a.radius)
+        !places.areas.iter().any(|a| (a.x - x).abs().max((a.z - z).abs()) <= a.radius)
     };
     soulshale_plugin::info!("chunk 40 40 is free: {}", free(40, 40));
+    if places.unread_players > 0 {
+        soulshale_plugin::warn!("The homes of {} players are not known", places.unread_players);
+    }
     Ok(())
 })?;
 ```
@@ -1685,6 +1688,11 @@ trims::places(world, chunks, 4, 16, |_ctx, places| {
 - **An error means that nothing is known. Do not remove any chunk then.** When more than 65,536 areas
   touch the rectangle, the answer is `Limit`: ask for smaller rectangles, one after another. A world
   that was unloaded meanwhile answers `NotFound`. A list is never cut short.
+- **`unread_players` is the number of player files that cannot be read,** for example after a disk error.
+  The homes of these players are not in the list, all others are. Show the number before somebody
+  confirms a removal. It counts all players of the server, not only those near the rectangle. The log
+  names the files. `raw::trim::places` cannot tell it: there only the log does.
+- **`remove_chosen` does not look at homes.** It removes the chunks you name. Ask for the places first.
 - `PlacesIn::World` asks for the whole world. With more than about 22,000 players who have ever been
   there it can answer `Limit`, so prefer a rectangle.
 - In C the rectangle is `min_x`, `min_z`, `max_x` and `max_z` of `SoulTrimPlacesSpec`, both corners
