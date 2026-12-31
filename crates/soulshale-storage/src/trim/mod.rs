@@ -27,6 +27,7 @@ pub mod trash;
 pub mod watch;
 
 use soulshale_data::names;
+use std::io;
 use std::ops::ControlFlow;
 use std::path::Path;
 
@@ -82,26 +83,39 @@ fn place(tag: Option<&Tag>) -> Option<(String, [i32; 3])> {
 }
 
 /// Gives `each` the places of every player file of the world in `level_dir` in `dimension`, until it
-/// breaks: the last position, the respawn point (bed, anchor) and the last death location.
+/// breaks: the last position, the respawn point (bed, anchor) and the last death location. Goes on
+/// with the number of player files that cannot be read, whose places are not known.
+///
+/// # Errors
+/// When the folder of the player files cannot be read: then no place is known.
 pub fn player_places(
     level_dir: &Path,
     dimension: &str,
     mut each: impl FnMut([i32; 3]) -> ControlFlow<()>,
-) -> ControlFlow<()> {
+) -> io::Result<ControlFlow<(), u32>> {
     let dir = level_dir.join("players").join("data");
-    let Ok(entries) = soulshale_platform::fs::read_dir(&dir) else {
-        return ControlFlow::Continue(());
+    let entries = match soulshale_platform::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(ControlFlow::Continue(0)),
+        Err(e) => return Err(e),
     };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.extension().is_none_or(|e| e != "dat") {
-            continue;
+    let mut unread = 0;
+    for entry in entries {
+        let mut path = entry?.path();
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("dat") => {}
+            // A crash while the file was replaced leaves only this one.
+            Some("dat_old") if !path.with_extension("dat").exists() => {
+                path.set_extension("dat");
+            }
+            _ => continue,
         }
         let Ok(Some(root)) = crate::files::read_gzip_nbt_or_old(&path) else {
             log::warn!(
                 "Trim: cannot read {}; its places are not known",
                 path.display()
             );
+            unread = u32::saturating_add(unread, 1);
             continue;
         };
         let player_dimension = root
@@ -116,7 +130,9 @@ pub fn player_places(
                 Tag::Double(v) => floor_block(*v),
                 _ => 0,
             };
-            each([block(x), block(y), block(z)])?;
+            if each([block(x), block(y), block(z)]).is_break() {
+                return Ok(ControlFlow::Break(()));
+            }
         }
         let mut places = vec![
             place(root.get("respawn")),
@@ -136,10 +152,10 @@ pub fn player_places(
             places.push(Some((d.to_owned(), [int(x), int(y), int(z)])));
         }
         for (d, pos) in places.into_iter().flatten() {
-            if d == dimension {
-                each(pos)?;
+            if d == dimension && each(pos).is_break() {
+                return Ok(ControlFlow::Break(()));
             }
         }
     }
-    ControlFlow::Continue(())
+    Ok(ControlFlow::Continue(unread))
 }

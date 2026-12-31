@@ -32,11 +32,12 @@ struct TrimJobSpec size=32 align=8
   done: TrimDoneFn @8
   drop: Option<DropFn> @16
   user: *mutc_void @24
-struct TrimPlacesDone size=40 align=8
+struct TrimPlacesDone size=48 align=8
   size: u32 @0
   status: Status @4
   message: Str @8
   areas: Items<TrimArea> @24
+  unread_players: u32 @40
 struct TrimPlacesSpec size=48 align=8
   size: u32 @0
   done: TrimPlacesDoneFn @8

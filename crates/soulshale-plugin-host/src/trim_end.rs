@@ -58,25 +58,32 @@ impl End for TrimEnd {
     }
 }
 
-/// The answer to `trim.begin_places`: all areas in its rectangle, or why there are none.
-pub type TrimPlaces = Result<Vec<TrimArea>>;
+/// The answer to `trim.begin_places` ([`TrimPlacesDone`]).
+#[derive(Clone, Debug, Default)]
+pub struct TrimPlaces {
+    /// All areas in its rectangle.
+    pub areas: Vec<TrimArea>,
+    /// Player files that cannot be read; their places are missing.
+    pub unread_players: u32,
+}
 
-/// Gets the answer to `trim.begin_places`, on any thread.
-pub type TrimPlacesReply = Box<dyn FnOnce(TrimPlaces) + Send>;
+/// Gets the answer to `trim.begin_places`, or why there is none, on any thread.
+pub type TrimPlacesReply = Box<dyn FnOnce(Result<TrimPlaces>) + Send>;
 
-impl End for TrimPlaces {
+impl End for Result<TrimPlaces> {
     type Done = TrimPlacesDoneFn;
 
     unsafe fn give(&self, done: TrimPlacesDoneFn, user: *mut c_void, ctx: abi::Ctx) -> Status {
-        let (status, message, areas) = match self {
-            Ok(areas) => (status::OK, "", areas.as_slice()),
-            Err(e) => (e.code, e.message(), &[][..]),
+        let (status, message, areas, unread_players) = match self {
+            Ok(p) => (status::OK, "", p.areas.as_slice(), p.unread_players),
+            Err(e) => (e.code, e.message(), &[][..], 0),
         };
         let end = TrimPlacesDone {
             size: abi::size_of::<TrimPlacesDone>(),
             status,
             message: Str::new(message),
             areas: Items::new(areas),
+            unread_players,
         };
         // SAFETY: the plugin's function with its data (the caller's promise); the record lives for
         // the call.

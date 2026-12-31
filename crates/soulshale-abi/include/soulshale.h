@@ -15113,6 +15113,13 @@ struct SoulTrimPlacesDone {
      * `status`, nothing: the list is never cut short. The records are `size` bytes apart.
      */
     SoulItems_TrimArea areas;
+    /**
+     * Player files of the server that cannot be read, whatever the rectangle: the respawn
+     * points, last positions and death locations of these players are missing in `areas`, so
+     * a chunk in no area may be somebody's home. Tell it to who decides before chunks are
+     * removed; the log names the files. 0 with another `status`.
+     */
+    uint32_t unread_players;
 };
 
 /**
@@ -21735,6 +21742,10 @@ struct SoulTrim {
      * server's (`/setworldspawn`) when it lies in this world, and in the End 0 0 too. Servers
      * up to 0.1.0-beta.44 leave out the own spawn of the Nether, the End and extra worlds:
      * ask `Worlds::spawn` there.
+     *
+     * The places of a player whose file cannot be read are missing. Only the log of the server
+     * tells it here; `Trim::begin_places` answers with their number
+     * (`TrimPlacesDone::unread_players`).
      */
     SoulStatus (*places)(SoulPluginId plugin, SoulWorldHandle world, int32_t protect_radius, int32_t spawn_radius, const SoulListSink_TrimArea *out);
     /**

@@ -215,7 +215,7 @@ impl Frame {
         rect: PlacesRect,
         protect_radius: i32,
         spawn_radius: i32,
-    ) -> TrimPlaces {
+    ) -> Result<TrimPlaces> {
         let world = self.operator.trim.world_of(uuid);
         let world = world.ok_or_else(|| Error::not_found("the world is not loaded any more"))?;
         self.places_in(world, rect, protect_radius, spawn_radius, MAX_AREAS)

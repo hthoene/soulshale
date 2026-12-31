@@ -7,6 +7,7 @@ use soulshale_abi::status;
 use soulshale_abi::trim::{TrimArea, trim_keep};
 use soulshale_base::hash::FxHashSet;
 use soulshale_plugin_bridge::PlacesRect;
+use soulshale_plugin_host::TrimPlaces;
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_storage::trim;
 
@@ -66,7 +67,7 @@ impl Frame {
         protect_radius: i32,
         spawn_radius: i32,
         limit: usize,
-    ) -> Result<Vec<TrimArea>> {
+    ) -> Result<TrimPlaces> {
         let (target, _) = self.trim_target(world)?;
         let distances = self.global.world.dimensions.distances(world);
         let on_owner = work::players_and_spawn(self, world);
@@ -74,12 +75,18 @@ impl Frame {
             return Err(Error::not_found("the world is not loaded"));
         };
         let mut areas = Areas::new(rect, limit);
+        let of_players = match self.operator.trim.level_dir.get() {
+            Some(level_dir) => trim::player_places(level_dir, &target.name, |place| {
+                areas.add(area(place, protect_radius, trim_keep::PROTECTED))
+            })
+            .map_err(|e| {
+                let why = format!("the folder of the player files cannot be read: {e}");
+                Error::new(status::ERROR, why)
+            })?,
+            None => ControlFlow::Continue(0),
+        };
         let add_all = || {
-            if let Some(level_dir) = self.operator.trim.level_dir.get() {
-                trim::player_places(level_dir, &target.name, |place| {
-                    areas.add(area(place, protect_radius, trim_keep::PROTECTED))
-                })?;
-            }
+            let unread_players = of_players?;
             for spawn in self.spawns(&target.name, own_spawn) {
                 areas.add(area(spawn, spawn_radius, trim_keep::SPAWN))?;
             }
@@ -92,15 +99,18 @@ impl Frame {
                     keep: trim_keep::PLAYER,
                 })?;
             }
-            ControlFlow::Continue(())
+            ControlFlow::Continue(unread_players)
         };
-        if add_all().is_break() {
+        let ControlFlow::Continue(unread_players) = add_all() else {
             return Err(Error::new(
                 status::LIMIT,
                 "more than 65536 places to protect touch the rectangle; ask for a smaller one",
             ));
-        }
-        Ok(areas.list)
+        };
+        Ok(TrimPlaces {
+            areas: areas.list,
+            unread_players,
+        })
     }
 }
 
