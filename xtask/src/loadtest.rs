@@ -38,6 +38,7 @@ use serde_json::{Value, json};
 use crate::Result;
 pub(crate) use bukkit::Bukkit;
 pub(crate) use cpu_loss::note as cpu_loss_note;
+pub(crate) use hardware::{count_cpus, hardware, set_bot_cpus};
 pub(crate) use load::{load_sample, load_window};
 pub(crate) use lock::{LOCK_HELD, Lock, overview as lock_overview};
 use plugins::{library_file, package_name, stage_plugin};
@@ -49,6 +50,7 @@ mod bukkit;
 mod charts;
 mod chunk_work;
 mod cpu_loss;
+mod hardware;
 mod load;
 mod lock;
 mod monitor;
@@ -387,7 +389,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
 
     let _lock = Lock::take(&host, &format!("xtask loadtest from {}", root.display()))?;
     install(&host, "loadbot", &bin_dir.join("loadbot"))?;
-    let hw = hardware(&host)?;
+    let mut hw = hardware(&host)?;
     println!(
         "   hardware: {}; limits {}",
         hw["baseline"].as_str().unwrap_or("?"),
@@ -410,6 +412,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
             Ok(())
         };
         let limits = reset.and_then(|()| bench_json(&host, &["limit", target.name(), &o.limits]));
+        if let Ok(limits) = &limits {
+            set_bot_cpus(&mut hw, &limits["bot_cpu_list"]);
+        }
         let result = prepare_and_ramp(&host, target, &o, &limits, &plugins, with_plugins, &bin_dir);
         stop_target(&host, target, &o, &plugins, with_plugins);
         let steps = match result {
@@ -1387,29 +1392,6 @@ pub(crate) fn bench_json(host: &str, args: &[&str]) -> Result<Value> {
 
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
-}
-
-/// The benchmark server's hardware (`soulshale-bench hw`), the CPUs the bots run on, and the
-/// `baseline`: what must stay the same for results to be compared.
-pub(crate) fn hardware(host: &str) -> Result<Value> {
-    let mut hw = bench_json(host, &["hw"])?;
-    let gib = |v: &Value| (v.as_f64().unwrap_or(0.0) / 1024.0).round();
-    hw["baseline"] = json!(format!(
-        "{}, {} CPUs and {} GiB RAM (host: {} CPUs, {} GiB)",
-        hw["cpu_model"].as_str().unwrap_or("?"),
-        hw["cpus"],
-        gib(&hw["mem_mib"]),
-        hw["host_cpus"],
-        gib(&hw["host_mem_mib"]),
-    ));
-    let bot_cpus = hw["bot_cpu_list"].as_str().unwrap_or_default().to_owned();
-    hw["bots"] = json!({
-        "cpu_model": hw["cpu_model"],
-        "cpus": bot_cpus.split(',').filter(|c| !c.is_empty()).count(),
-        "cpu_list": bot_cpus,
-        "same_machine": true,
-    });
-    Ok(hw)
 }
 
 pub(crate) fn ssh(host: &str, command: &str) -> Result<()> {
