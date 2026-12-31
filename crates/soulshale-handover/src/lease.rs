@@ -16,11 +16,11 @@
 //! world's thread waits for them more often.
 
 use super::{
-    Duration, Frame, IDLE, IN_CALL, Ordering, REVOKED, Request, Served, lease_state, lease_word,
-    local, registered, withdraws,
+    Arc, Duration, Frame, IDLE, IN_CALL, Ordering, REVOKED, Request, Served, lease_state,
+    lease_word, local, now, registered, withdraws,
 };
-use crate::IDLE_LEASE;
-use crate::bell;
+use crate::bell::{self, Check, Hop, Target};
+use crate::{IDLE_LEASE, Wait};
 
 /// How long the world of a steady caller may sit idle: longer than a plugin takes to look at a
 /// stack it read, also in code that runs for the first time.
@@ -276,11 +276,47 @@ fn end_lend(frame: &Frame, request: &Request, word: u64, revoke: bool) -> bool {
 
 /// Takes the world of `frame` back for a call of this thread on it, which runs inside the wait of
 /// the lend (a call handed to this thread); whether the frame is free now. Not from a caller that
-/// uses the world: that call may itself wait for the end of the one handed over.
+/// uses the world: that call may itself wait for the end of the one handed over. A steady caller
+/// keeps the world through its pause here too: what it read stays so until it writes.
 pub(super) fn take_back(frame: &Frame) -> bool {
     let Some(request) = frame.lent.borrow().clone() else {
         return false;
     };
-    let word = request.lease.load(Ordering::Acquire);
-    lease_state(word) != IN_CALL && end_lend(frame, &request, word, true)
+    if !request.is_steady() {
+        let word = request.lease.load(Ordering::Acquire);
+        return lease_state(word) != IN_CALL && end_lend(frame, &request, word, true);
+    }
+    let me = bell::bell();
+    let started = now();
+    bell::wait_for(
+        Wait::Lent,
+        Some(Target::Lent(Arc::clone(&request))),
+        None,
+        || {
+            let word = request.lease.load(Ordering::Acquire);
+            let over = now().duration_since(started) >= request.turn();
+            if lease_state(word) == IN_CALL {
+                if over {
+                    request.recalled.store(true, Ordering::Relaxed);
+                }
+                // Its call may go on only after this one: refused.
+                return match bell::way_to(&request.caller, me.rank) {
+                    Some(way) if way.last == Hop::Thread => Check::Done(false),
+                    _ => Check::Sleep(bell::LOOK_AGAIN),
+                };
+            }
+            // An offer it did not take yet goes back at once.
+            if lease_state(word) == IDLE
+                && word >> 2 != 0
+                && let Some(left) = request.stays(word).filter(|_| !over)
+            {
+                return Check::Sleep(left);
+            }
+            if end_lend(frame, &request, word, true) {
+                Check::Done(true)
+            } else {
+                Check::Sleep(Duration::ZERO)
+            }
+        },
+    )
 }

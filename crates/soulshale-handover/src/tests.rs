@@ -1,7 +1,6 @@
 //! The handover with real threads: safe points, leases, and the wait cycles that must not
 //! hang (A ↔ B, a chain, a lock wait, a generator join).
 
-use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -167,16 +166,15 @@ fn keeps_the_world(calls: Calls) {
         spawn(move || {
             let (mut kept, mut changed) = (0, 0);
             for _ in 0..200 {
-                let start = Cell::new(soulshale_platform::time::now());
+                // Before the first call: the times the world stays for may run from its start.
+                let asked = soulshale_platform::time::now();
                 let think = || {
-                    start.set(soulshale_platform::time::now());
-                    while start.get().elapsed()
-                        < soulshale_platform::time::Duration::from_micros(40)
-                    {}
+                    let start = soulshale_platform::time::now();
+                    while start.elapsed() < soulshale_platform::time::Duration::from_micros(40) {}
                 };
                 let (read, now) = calls(&slot, |w, whole| (w.len(), whole), &think);
                 // Not when the system put a thread aside meanwhile.
-                if read.1 && start.get().elapsed() < crate::lend::STEADY_LEASE {
+                if read.1 && asked.elapsed() < crate::lend::STEADY_LEASE {
                     kept += 1;
                     changed += usize::from(read != now);
                 }

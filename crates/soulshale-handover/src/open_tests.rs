@@ -82,12 +82,14 @@ fn a_steady_caller_leaves_worlds_open_for_a_moment() {
             let (mut kept, mut changed) = (0, 0);
             for _ in 0..200 {
                 as_steady(|| {
+                    // Before the first call: the times the world stays for may run from its start.
+                    let asked = soulshale_platform::time::now();
                     let read = slot.call(false, |w, _| w.len()).expect("lent");
                     let start = soulshale_platform::time::now();
                     while start.elapsed() < std::time::Duration::from_micros(40) {}
                     let now = slot.call(true, |w, _| w.len()).expect("lent");
                     // Not when the system put a thread aside meanwhile.
-                    if start.elapsed() < crate::lend::STEADY_LEASE {
+                    if asked.elapsed() < crate::lend::STEADY_LEASE {
                         kept += 1;
                         changed += usize::from(read != now);
                     }
