@@ -80,7 +80,7 @@ pub(crate) struct Passing(Arc<Time>);
 
 impl Passing {
     pub(crate) fn pass(&self, time: Duration) {
-        let nanos = u64::try_from(time.as_nanos()).expect("a short time");
+        let nanos = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
         self.0.passed.fetch_add(nanos, Ordering::SeqCst);
     }
 
