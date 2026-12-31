@@ -5,7 +5,7 @@ version shows its section.
 
 ## Unreleased
 
-- Bundles the Open Bukkit Layer 0.1.61 and the WebAssembly plugin layer 0.1.8.
+- Bundles the Open Bukkit Layer 0.1.61 and the WebAssembly plugin layer 0.1.9.
 
 ### Worlds, backups and saving
 
