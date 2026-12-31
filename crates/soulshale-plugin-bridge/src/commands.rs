@@ -320,4 +320,16 @@ impl LevelView<'_> {
         let who = sender_of(&frame.plugin().plugins, from).ok()?;
         plugin_run::parses(&*frame, world, &who, line).map(result_of)
     }
+
+    /// Whether such a line concerns no player of another world but one it names
+    /// ([`soulshale_plugin_host::api::Owned::command_stays`]).
+    pub(super) fn stays(&self, from: &Sender, line: &str) -> bool {
+        let frame = self.stacks.frame.get().and_then(std::sync::Weak::upgrade);
+        let world = u16::try_from(self.id).map(WorldId);
+        let (Some(frame), Ok(world)) = (frame, world) else {
+            return false;
+        };
+        let who = sender_of(&frame.plugin().plugins, from);
+        who.is_ok_and(|who| plugin_run::stays(&*frame, world, &who, line))
+    }
 }

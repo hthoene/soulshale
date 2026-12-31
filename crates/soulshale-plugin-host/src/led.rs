@@ -1,5 +1,6 @@
-//! A command line of a plugin that goes to players first (`execute as <player> at @s …`), run in
-//! the worlds they are in: from the middle of a tick it reaches no other world else.
+//! A command line of a plugin that goes to players first (`execute as <player> at @s …`) or changes
+//! one it names (`clear <player>`), run in the worlds they are in: from the middle of a tick it
+//! reaches no other world else, or only after what the plugin writes there next.
 
 use std::sync::PoisonError;
 
@@ -8,12 +9,29 @@ use soulshale_abi::WorldHandle;
 use crate::ServerHost;
 use crate::lockcheck::CheckedMutex;
 
+/// The commands of such lines.
+const LEADING: [&str; 12] = [
+    "execute",
+    "attribute",
+    "clear",
+    "effect",
+    "enchant",
+    "experience",
+    "gamemode",
+    "give",
+    "item",
+    "kill",
+    "recipe",
+    "xp",
+];
+
 /// Whether `line` may be one: told from its text, so that others cost nothing.
 pub(crate) fn may_lead(line: &str) -> bool {
     let line = line.trim_start();
     let line = line.strip_prefix('/').unwrap_or(line);
     let line = line.strip_prefix("minecraft:").unwrap_or(line);
-    line.starts_with("execute ")
+    line.split_once(' ')
+        .is_some_and(|(command, _)| LEADING.contains(&command))
 }
 
 /// Where a player is with the line.
@@ -71,14 +89,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_lines_of_execute_may_lead() {
+    fn only_lines_to_players_may_lead() {
         for line in [
             "execute as Ann at @s run x",
             " /minecraft:execute at Ann run x",
+            "clear Ann",
         ] {
             assert!(may_lead(line), "{line}");
         }
-        for line in ["give Ann stone", "executes", "say execute as Ann", ""] {
+        for line in [
+            "tp Ann 0 0 0",
+            "executes",
+            "clear",
+            "say execute as Ann",
+            "",
+        ] {
             assert!(!may_lead(line), "{line}");
         }
     }

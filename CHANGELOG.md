@@ -93,6 +93,11 @@ version shows its section.
   Ann was in another dimension than the one the line ran in. That was the case for menu and reward plugins
   that run console commands. In a task of the server, plugin commands now reach every dimension, as commands
   of the console do.
+- **Items a plugin gives right after `/clear` stay, also in another dimension.** A plugin could run
+  `clear Ann` in an event and give her new items at once. When Ann was in another dimension, the command
+  took the new items as well. Now the commands of a plugin and its own changes to a player there take
+  effect in the order the plugin makes them. This also holds for `/give`, `/item`, `/effect`,
+  `/experience` and other commands on a player.
 - **`/spreadplayers` also moves players and mobs from other dimensions, as in Vanilla.** Before, it skipped
   them without saying so.
 - **A command that reports success on a player in another dimension is saved with that player.** Before, its

@@ -139,6 +139,11 @@ impl ServerHost for Services {
         }
     }
 
+    fn commands_wait(&self, index: u32) -> bool {
+        let id = u16::try_from(index).map(soulshale_server_state::WorldId);
+        id.is_ok_and(|id| self.frame.upgrade().is_some_and(|f| f.commands_wait(id)))
+    }
+
     fn led(
         &self,
         from: &soulshale_abi::commands::Sender,

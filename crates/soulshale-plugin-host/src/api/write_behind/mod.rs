@@ -124,6 +124,9 @@ struct PluginWrites {
     overlay: overlay::Overlay,
     /// Entities a queued spawn adds: writes to them wait for the spawn.
     drafts: rustc_hash::FxHashSet<u128>,
+    /// Whether a command line that may concern players of other worlds waits
+    /// ([`WriteBehind::lines_wait`]).
+    lines: bool,
     /// What has to be put back into the world before the first of the writes applies, with the
     /// player it is of ([`WriteBehind::push_first`]).
     first: Vec<(u128, QueuedWrite)>,
@@ -147,6 +150,7 @@ impl PluginWrites {
     fn settled(&mut self) {
         self.overlay.clear();
         self.drafts.clear();
+        self.lines = false;
         self.slots.clear();
         self.too_late.clear();
         self.carries = false;
@@ -528,6 +532,17 @@ impl WriteBehind {
     /// Notes an entity a queued spawn adds (its draft): writes to it wait for the spawn.
     pub fn add_draft(&self, entity: Uuid) {
         self.lock().drafts.insert(entity.to_u128());
+    }
+
+    /// Notes that the write about to be queued is a command line that may concern players of other
+    /// worlds.
+    pub(crate) fn add_line(&self) {
+        self.lock().lines = true;
+    }
+
+    /// Whether such a line waits: one that goes to a player of another world comes after it.
+    pub(crate) fn lines_wait(&self) -> bool {
+        self.is_pending() && self.lock().lines
     }
 
     /// Whether `subject` is an entity a queued spawn adds.

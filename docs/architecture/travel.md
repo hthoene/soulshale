@@ -108,8 +108,18 @@ middle of a tick it has only its own. One that goes to players first (`execute a
 (`soulshale_plugin_host::Led`): `at` replaces the place it starts at, so the result is the same.
 
 - Each player has one turn, also when it changes worlds between two parts.
-- What waits for that world runs before the part (`run_waiting_commands`). While writes wait in the
-  event's own world, the line waits behind them: one of them may copy an item the line removes.
+- What waits for that world runs before the part (`run_waiting_commands`). While a line that may
+  concern players of other worlds waits in the event's own world, the line waits behind it: that one
+  may copy an item the line removes. Speech, sounds, blocks and lines for one named player do not
+  hold it up (`lead::stays`).
+
+A line that only changes one player it names (`clear Ann`, `give Ann …`, `effect give Ann …`) runs in
+the world of that player the same way. So the plugin's own writes to the player after it (`addItem`)
+find what it left, and those before it are done.
+
+What any other line of a callback leaves for another world (`clear @a`, a function) runs before the
+callback's next call there (`route::lines_first`). It cannot when the line itself waits in the event's
+own world, or when that other world is not lent whole now.
 
 ## What goes away
 

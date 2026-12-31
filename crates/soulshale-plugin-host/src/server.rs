@@ -23,6 +23,10 @@ pub trait ServerHost: api::Server {
     fn player_world(&self, player: u128) -> Option<u32>;
     /// Visits the online players with their worlds.
     fn player_worlds(&self, _visit: &mut dyn FnMut(u128, soulshale_abi::WorldHandle)) {}
+    /// Whether what commands of other worlds left for the world `index` waits for its turn there.
+    fn commands_wait(&self, _index: u32) -> bool {
+        false
+    }
     /// The players the line `line` of `from` goes to first, when one of them is in another world
     /// than `world`, where the line is to run ([`crate::Led`]).
     fn led(
