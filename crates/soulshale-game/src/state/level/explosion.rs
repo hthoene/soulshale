@@ -100,6 +100,11 @@ pub(crate) struct Scratch {
     pub(crate) cube: CubeBuffers,
 }
 
+/// Knockback for the client that moves what an explosion pushed: the controlling player, the
+/// pushed entity (the player or its vehicle) and the impulse
+/// (`ClientboundAddEntityMotionPacket`).
+pub type ExplosionPush = (EntityId, EntityId, Vec3);
+
 /// An explosion for the clients (`ClientboundExplodePacket`), sent to players within 64 blocks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExplosionEvent {
@@ -111,10 +116,8 @@ pub struct ExplosionEvent {
     pub block_count: i32,
     /// `isSmall()`: the small particle instead of the emitter.
     pub small: bool,
-    /// Knockback for the clients that move what it pushed: the controlling player, the
-    /// pushed entity (the player or its vehicle) and the impulse
-    /// (`ClientboundAddEntityMotionPacket`).
-    pub hit_players: Vec<(EntityId, EntityId, Vec3)>,
+    /// The pushes that go out with the explosion.
+    pub hit_players: Vec<ExplosionPush>,
     /// The burst sound of a wind charge (gust particles, no block particles); `None` for
     /// normal explosions.
     pub wind_sound: Option<&'static str>,

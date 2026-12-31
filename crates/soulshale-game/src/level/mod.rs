@@ -117,7 +117,7 @@ pub use block_entity::{
 };
 pub use border::{MAX_CENTER_COORDINATE, MAX_SIZE, Settings, WorldBorder, initialize_packet};
 pub use explosion::{
-    BlockInteraction, BlockResistance, ExplosionEvent, ExplosionHurt, ExplosionStyle,
+    BlockInteraction, BlockResistance, ExplosionEvent, ExplosionHurt, ExplosionPush, ExplosionStyle,
 };
 pub use fluid_shapes::FluidShapes;
 pub use forced::{

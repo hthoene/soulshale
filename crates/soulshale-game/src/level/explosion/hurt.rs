@@ -5,7 +5,7 @@ use crate::contact_blocks::{BlockFacts, fluid_contact};
 use soulshale_data::names;
 
 use super::super::Level;
-use super::{ExplosionEvent, ExplosionHurt, ExplosionStyle, Shapes};
+use super::{ExplosionEvent, ExplosionHurt, ExplosionPush, ExplosionStyle, Shapes};
 use crate::state::level::explosion::{Blast, Reach, Struck};
 use soulshale_base::math::{floor, frac, lerp};
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -129,11 +129,7 @@ impl Level {
 
     /// `hurtEntities`: queues the damage of the living entities in range and pushes the
     /// entities away; players get their knockback with the explosion packet instead.
-    pub(super) fn hurt_entities(
-        &mut self,
-        reach: Reach,
-        hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
-    ) {
+    pub(super) fn hurt_entities(&mut self, reach: Reach, hit_players: &mut Vec<ExplosionPush>) {
         let Reach {
             blast,
             mut shapes,
@@ -174,6 +170,15 @@ impl Level {
     /// Whether entities of the last explosion wait for [`Self::next_explosion_hurt`].
     pub fn explosion_walks(&self) -> bool {
         self.blast_walk.is_some()
+    }
+
+    /// Moves the pushes for the clients out of the explosions that wait
+    /// ([`ExplosionEvent::hit_players`]), to send each at its entity's turn. What nobody takes
+    /// goes out with its explosion.
+    pub fn take_explosion_pushes(&mut self) -> std::collections::VecDeque<ExplosionPush> {
+        let walk = self.blast_walk.as_mut().map(|w| &mut w.event);
+        let waiting = self.output.explosions.iter_mut().chain(walk);
+        waiting.flat_map(|e| e.hit_players.drain(..)).collect()
     }
 
     /// `hurtEntities` one entity after the other (`blast_walk`): pushes the
@@ -413,7 +418,7 @@ impl Level {
         &mut self,
         blast: &Blast,
         struck: &Struck,
-        hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
+        hit_players: &mut Vec<ExplosionPush>,
     ) {
         let Struck {
             id,
@@ -598,7 +603,7 @@ impl Level {
         blast: &Blast,
         id: EntityId,
         (power, knockback): (f64, Vec3),
-        hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
+        hit_players: &mut Vec<ExplosionPush>,
     ) {
         let Blast {
             source,

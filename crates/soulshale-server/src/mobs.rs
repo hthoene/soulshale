@@ -35,6 +35,7 @@ use crate::spawn_speed::{PlayerSpeeds, live_players};
 /// The End's dimension key.
 const END_DIMENSION: &str = names::dimension::THE_END;
 use crate::survival::{WorldBlocks, WorldSurvival, raining_at};
+use crate::world_updates::explosion_push;
 
 /// Block access without blocks, for effects applied after a tick.
 struct NoBlocks;
@@ -1062,6 +1063,12 @@ impl WorldMobs {
         let values = std::sync::Arc::clone(&level.values);
         let mut hurts = std::mem::take(&mut level.output().explosion_hurts).into_iter();
         let mut falling = std::mem::take(&mut level.output().falling_hurts);
+        // Each player's push goes out after its damage; one entity after the other they come with
+        // `next_explosion_hurts`.
+        let mut pushes = level.take_explosion_pushes();
+        if level.explosion_walks() {
+            send_pushes(survival, level, &mut pushes);
+        }
         let no_blocks = NoBlocks;
         let raining = |_| false;
         let mut no_gateway = |_| false;
@@ -1098,6 +1105,11 @@ impl WorldMobs {
             for hurt in hurts.by_ref() {
                 let first = env.out.len();
                 hurt.apply(level, &mut ents, &mut env, &mut self.cx);
+                if let Some(at) = pushes.iter().position(|p| p.1 == hurt.target)
+                    && let Some(push) = pushes.remove(at)
+                {
+                    env.out.extend(explosion_push(&ents, &push));
+                }
                 // Award the orbs before the next victim draws entity seeds for its drops.
                 if env
                     .out
@@ -1117,8 +1129,12 @@ impl WorldMobs {
             survival.settle(level, global, frame);
             if hurts.len() == 0 {
                 hurts = self.next_explosion_hurts(level).into_iter();
+                pushes = level.take_explosion_pushes();
+                send_pushes(survival, level, &mut pushes);
             }
         }
+        // Of what took no damage.
+        send_pushes(survival, level, &mut pushes);
         // What the victims dropped (`dropAllDeathLoot`: items and experience orbs) comes
         // before the blocks' drops of `interactWithBlocks`.
         survival.deliver(level, global, frame);
@@ -1403,4 +1419,17 @@ fn join_team_of(level: &Level, global: &Global, entity: EntityId, summoned: Enti
     if global.systems.game.scoreboard().join_team(&new, &team) {
         crate::scoreboard::flush(&global.parts());
     }
+}
+
+/// Queues the pushes of an explosion for their players.
+fn send_pushes(
+    survival: &mut WorldSurvival,
+    level: &Level,
+    pushes: &mut std::collections::VecDeque<soulshale_game::level::ExplosionPush>,
+) {
+    let entities = &level.entities;
+    let packets = pushes.drain(..);
+    survival
+        .effects
+        .extend(packets.filter_map(|p| explosion_push(entities, &p)));
 }

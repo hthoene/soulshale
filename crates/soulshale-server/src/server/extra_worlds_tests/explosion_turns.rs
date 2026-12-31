@@ -8,9 +8,17 @@ use soulshale_abi::{Uuid, Vec3};
 use soulshale_plugin::event::Event as _;
 use soulshale_plugin::{Concurrent, ConcurrentPlugin, Ctx, Damage, Key, Load, event};
 
+use super::super::chat_beside_ticks_tests::Client;
 use super::super::travel::on;
 use super::super::*;
 use soulshale_plugin_host::GlobalWorlds as _;
+use soulshale_protocol::Inbound;
+use soulshale_protocol::Packet as _;
+use soulshale_protocol::codec::{Decode as _, Reader};
+use soulshale_protocol::ids::play::clientbound as ids;
+use soulshale_protocol::packets::play::clientbound::AddEntityMotion;
+use soulshale_protocol::packets::play::serverbound::PlayerLoaded;
+use soulshale_protocol::sets::ServerboundPlay;
 
 const PLAIN: u128 = 1;
 /// Its damage is cancelled.
@@ -40,6 +48,13 @@ const BESIDE: [[u128; 2]; 2] = [[21, 22], [23, 24]];
 /// As [`HURT`], by two commands of a function.
 const BY_COMMAND: [u128; 2] = [25, 26];
 const ASIDE: [[u128; 2]; 2] = [[27, 28], [29, 30]];
+/// The player; its push becomes [`PUSH`].
+const PLAYER: u128 = 0x52;
+const PUSH: Vec3 = Vec3 {
+    x: 0.5,
+    y: 0.25,
+    z: 0.0,
+};
 /// Stands in [`SEEN`] for the blocks of an explosion.
 const BLOCKS: u128 = 18;
 
@@ -98,6 +113,11 @@ impl ConcurrentPlugin for Meddler {
             .nested()
             .handle(|_, _, e| {
                 SEEN.lock().unwrap().push((false, e.entity().to_u128()));
+                if e.entity().to_u128() == PLAYER {
+                    let mut to = e.to();
+                    to.pos = PUSH;
+                    e.set_to(to);
+                }
                 SOURCES.lock().unwrap().push(e.other().to_u128());
                 Ok(())
             })?;
@@ -145,8 +165,10 @@ fn each_entity_of_an_explosion_is_hurt_and_pushed_before_the_next() {
     let both: String = BY_COMMAND.iter().map(damage).collect();
     fs::write(functions.join("both.mcfunction"), both).unwrap();
     let mut server = start_in(&dir, "");
-    let player = 0x52;
-    let _inbound = server.join_unread("Watcher", player, None, 2);
+    let player = PLAYER;
+    let client = Arc::new(Client::default());
+    let sink = Arc::clone(&client) as Arc<dyn soulshale_game::player::PacketSink>;
+    let inbound = server.join_unread("Watcher", player, Some(sink), 2);
     server.step_until_held(WorldId(0), player);
     let host = server.global.plugin.plugins.clone();
     let manifest = "id = \"meddler\"\nname = \"meddler\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"meddler\"\n";
@@ -244,6 +266,13 @@ fn each_entity_of_an_explosion_is_hurt_and_pushed_before_the_next() {
     }
     explosions_of_a_handler_come_one_by_one(&mut server, player);
     explosions_of_a_function_come_one_by_one(&mut server, player);
+    let loaded = ServerboundPlay::PlayerLoaded(PlayerLoaded);
+    assert!(inbound.try_send(Inbound {
+        seq: 0,
+        packet: loaded
+    }));
+    server.step_once();
+    a_changed_push_reaches_the_client_once(&mut server, &client);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -337,4 +366,40 @@ fn crystal(source: u128, near: [u128; 2]) -> Vec<((bool, u128), u128)> {
         vec![((false, BLOCKS), source)],
     ]
     .concat()
+}
+
+/// The player's client gets the push a plugin changed once, after the damage and before the
+/// explosion.
+fn a_changed_push_reaches_the_client_once(server: &mut Server, client: &Client) {
+    let id = on(server, WorldId(0), |w| {
+        let level = w.level_mut();
+        let id = level.entities.player_by_uuid(PLAYER).unwrap();
+        let player = level.entities.store.get(id).unwrap();
+        let (at, id) = (player.pos(), player.network_id().0);
+        let center = soulshale_base::Vec3::new(at.x + 1.0, at.y + 0.5, at.z);
+        let keep = soulshale_gamedata::explosion::BlockInteraction::Keep;
+        level.explode(None, None, center, 2.0, keep);
+        id
+    });
+    client.0.lock().unwrap().clear();
+    server.step_once();
+    server.step_once();
+    let packets = client.0.lock().unwrap();
+    let mut got = Vec::new();
+    for body in packets.iter() {
+        let mut r = Reader::new(body);
+        let kind = r.varint().unwrap();
+        if kind == ids::DAMAGE_EVENT && r.varint().unwrap() == id {
+            got.push("damage");
+        } else if kind == AddEntityMotion::ID {
+            let p = AddEntityMotion::decode(&mut r).unwrap();
+            let v = p.impulse.0;
+            assert_eq!(p.entity_id, id);
+            assert!((v.x - PUSH.x).abs() + (v.y - PUSH.y).abs() + v.z.abs() < 1.0e-3);
+            got.push("push");
+        } else if kind == ids::EXPLODE {
+            got.push("explode");
+        }
+    }
+    assert_eq!(got, ["damage", "push", "explode"]);
 }
