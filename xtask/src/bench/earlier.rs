@@ -53,6 +53,26 @@ const METHOD_CHANGES: &[MethodChange] = &[
                slowest ticks (p95). Soulshale's numbers from before and after this date cannot be \
                compared directly",
     },
+    MethodChange {
+        since: "20261231T180000Z",
+        scenarios: &["spread"],
+        servers: &["soulshale", "soulshale-paper", "paper", "vanilla"],
+        note: "Before, every server was measured 30 seconds after the players joined, while it was \
+               still loading the world. A server that loaded faster had more of the world to run \
+               and looked slower. Now the measurement starts when all the chunks around the players \
+               are loaded, so every server runs the same world. Numbers from before and after this \
+               date cannot be compared",
+    },
+    MethodChange {
+        since: "20261231T180000Z",
+        scenarios: &["dense"],
+        servers: &["paper", "vanilla"],
+        note: "Before, Vanilla and PaperMC were measured with the first players while they were \
+               still loading the world around them. Now the measurement starts when every player has \
+               all the chunks around it. Their numbers from before and after this date cannot be \
+               compared directly. Soulshale had the chunks in time before too, so its numbers stay \
+               comparable",
+    },
 ];
 
 /// How a value was measured: when, and the allocator of Soulshale's program.
@@ -378,6 +398,11 @@ fn runs_of_another_method_are_no_base() {
     assert!(method_change("farm", "paper", old, new).is_none());
     assert!(method_change("flight", "soulshale", old, new).is_none());
     assert!(method_change("farm", "soulshale", new, way("20261223T020005Z")).is_none());
+    // The world is loaded before the window for every server; Soulshale's was before in `dense`.
+    let (old, new) = (way("20261231T035444Z"), way("20270101T020000Z"));
+    assert!(method_change("spread", "paper", old, new).is_some());
+    assert!(method_change("dense", "paper", old, new).is_some());
+    assert!(method_change("dense", "soulshale", old, new).is_none());
     for c in METHOD_CHANGES {
         for name in c.scenarios {
             assert!(super::SCENARIOS.iter().any(|s| s.name == *name), "{name}");

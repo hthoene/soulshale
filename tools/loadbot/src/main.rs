@@ -385,6 +385,9 @@ pub const ORDER_NEAR: i32 = 3;
 /// out of order.
 pub const ORDER_SLACK: f64 = 2.0;
 
+/// When a bot was probed and the chunks it had within its view distance.
+type View = (Instant, Vec<(i32, i32)>);
+
 /// Counters shared by all bots; the reporter turns them into one JSON line per second.
 #[derive(Debug, Default)]
 pub struct Metrics {
@@ -415,6 +418,9 @@ pub struct Metrics {
     /// which `view_missing` did not grow means every bot had its whole view.
     pub view_checked: AtomicU64,
     pub view_missing: AtomicU64,
+    /// The chunks each flying bot had within its view distance at its last probe, by the bot's
+    /// index: together the part of the world the server holds for its players.
+    pub view_chunks: Mutex<HashMap<u64, View>>,
     pub bytes_in: AtomicU64,
     pub bytes_out: AtomicU64,
     pub packets_in: AtomicU64,
@@ -494,6 +500,18 @@ impl Metrics {
         }
     }
 
+    /// How many different chunks the bots have in view together; bots that are gone (no probe for
+    /// two intervals) do not count. `None` without probes of flying bots.
+    fn chunks_in_view(&self) -> Option<usize> {
+        let mut views = self.view_chunks.lock().ok()?;
+        views.retain(|_, (at, _)| at.elapsed() < 2 * bot::PROBE_INTERVAL);
+        let mut all: Vec<(i32, i32)> = views.values().flat_map(|(_, v)| v).copied().collect();
+        drop(views);
+        all.sort_unstable();
+        all.dedup();
+        (!all.is_empty()).then_some(all.len())
+    }
+
     /// One report: cumulative counters, the samples since the last report and the CPU time
     /// of this process (clock ticks), so a saturated bot host can be detected.
     fn report(&self, start: Instant, target: u64) -> serde_json::Value {
@@ -554,6 +572,7 @@ impl Metrics {
         report["hop_first_ms"] = take(&self.hop_first_ms).into();
         report["hop_view_ms"] = take(&self.hop_view_ms).into();
         report["to_ms"] = take(&self.to_ms).into();
+        report["chunks_in_view"] = self.chunks_in_view().into();
         if let Ok(tps) = self.said_tps.lock()
             && !tps.is_empty()
         {

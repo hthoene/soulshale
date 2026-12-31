@@ -471,32 +471,7 @@ fn details(name: &str, sc: &Value) -> String {
             .is_some_and(|o| o.values().any(|r| r["steps"].is_array())) =>
         {
             let rows = step_rows(sc, &servers);
-            table(
-                &[
-                    "Server",
-                    "Players",
-                    "MSPT p50",
-                    "p95",
-                    "p99",
-                    "max",
-                    "RSS MiB",
-                    "RSS per player KiB",
-                    "CPU %",
-                    "Out KB/s per player",
-                    "Join: ramp s / p95 ms",
-                    "RTT p95 ms",
-                    "Chunks/s per bot",
-                    "Speed reached blocks/s",
-                    "Waiting %",
-                    "Server CPU ms per chunk",
-                    "Full view p95 ms",
-                    "Chunk wait p50 / p95 ms",
-                    "Chunks missed %",
-                    "Holes near players %",
-                    "Teleports",
-                ],
-                rows,
-            );
+            table(&STEP_COLUMNS, rows);
         }
         _ => table(
             &[
@@ -676,6 +651,33 @@ fn save_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// The columns of a load table ([`step_rows`]).
+const STEP_COLUMNS: [&str; 23] = [
+    "Server",
+    "Players",
+    "MSPT p50",
+    "p95",
+    "p99",
+    "max",
+    "RSS MiB",
+    "RSS per player KiB",
+    "CPU %",
+    "Out KB/s per player",
+    "Join: ramp s / p95 ms",
+    "RTT p95 ms",
+    "Chunks/s per bot",
+    "Speed reached blocks/s",
+    "Waiting %",
+    "Server CPU ms per chunk",
+    "Full view p95 ms",
+    "Chunk wait p50 / p95 ms",
+    "Chunks missed %",
+    "Holes near players %",
+    "Teleports",
+    "World loaded after s",
+    "Chunks in view / loaded (Soulshale) / entities",
+];
+
 /// The rows of a load table: one per step of each server.
 fn step_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
     servers
@@ -685,7 +687,7 @@ fn step_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
             let steps = r["steps"].as_array().cloned().unwrap_or_default();
             if steps.is_empty() {
                 let mut row = vec![format!("{}{}", display(id), status(r))];
-                row.extend(std::iter::repeat_n("–".to_owned(), 20));
+                row.extend(std::iter::repeat_n("–".to_owned(), 22));
                 return vec![row];
             }
             steps
@@ -701,7 +703,7 @@ fn step_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
                         format!("{}{}", display(id), status(r)),
                         match st["invalid"].as_str() {
                             Some(why) => format!(
-                                "{} / {} ⚠ not a server measurement: {why}",
+                                "{} / {} ⚠ not compared: {why}",
                                 st["players"], st["target"]
                             ),
                             None => format!("{} / {}", st["players"], st["target"]),
@@ -729,6 +731,13 @@ fn step_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
                         num(&st["chunks_missed_percent"]),
                         num(&st["near_missing_percent"]),
                         num(&st["teleports"]),
+                        num(&st["whole_view_s"]),
+                        format!(
+                            "{} / {} / {}",
+                            num(&st["chunks_in_view"]),
+                            num(&st["loaded_chunks"]),
+                            num(&st["entities"])
+                        ),
                     ]
                 })
                 .collect()

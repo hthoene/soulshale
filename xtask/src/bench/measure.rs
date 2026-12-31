@@ -370,7 +370,12 @@ fn run_one(ctx: &mut Ctx, scenario: &Scenario, server: &str) -> Result<Value> {
             steps,
             settle,
             hold,
-        } => players(ctx, server, target, profile, steps, *settle, *hold),
+            whole_view,
+        } => {
+            let mut o = options(steps, *settle, *hold);
+            o.whole_view = *whole_view;
+            players(ctx, server, target, profile, &o)
+        }
         Kind::Built { setup, cycle } => built(ctx, server, target, *setup, *cycle),
         Kind::Pregen => pregen(ctx, target),
         Kind::Save => save(ctx, server, target),
@@ -685,6 +690,7 @@ pub(super) fn options(steps: &[Step], settle: u64, hold: u64) -> Options {
         tick_samples: false,
         hold: Duration::from_secs(hold),
         settle: Duration::from_secs(settle),
+        whole_view: false,
         join_rate: 20.0,
         chat_interval: 0.0,
         chat_mix: false,
@@ -707,12 +713,10 @@ fn players(
     server: &str,
     target: Target,
     profile: Option<&str>,
-    steps: &[Step],
-    settle: u64,
-    hold: u64,
+    o: &Options,
 ) -> Result<Value> {
     fresh_start(ctx, server, target, profile)?;
-    if steps.iter().any(|s| fast_movement(s.1))
+    if o.movements.iter().any(|m| fast_movement(m))
         && !matches!(target, Target::Velocity | Target::SoulshaleProxy)
     {
         // Fast flight is not a cheat here: no server teleports the bots back. A server
@@ -723,9 +727,8 @@ fn players(
             &["gamerule player_movement_check false".to_owned()],
         )?;
     }
-    let o = options(steps, settle, hold);
-    let mut session = Session::open(&ctx.host, target, &o, &[])?;
-    let measured = loadtest::ramp(&o, &mut session);
+    let mut session = Session::open(&ctx.host, target, o, &[])?;
+    let measured = loadtest::ramp(o, &mut session);
     session.close();
     let measured = measured?;
     let last = measured.last().cloned().unwrap_or_default();
@@ -803,8 +806,8 @@ fn generator_limit(step: &Value, bot_cpus: Option<f64>) -> Option<String> {
         .then(|| format!("the load bots used {busiest:.0} % of their {cpus} CPUs"))
 }
 
-/// The step metrics kept in the published results; `invalid` says why the step measured the
-/// load bots instead of the server ([`loadtest::step_invalid`]).
+/// The step metrics kept in the published results; `invalid` says why the step is no comparable
+/// measurement of the server ([`loadtest::step_invalid`]).
 fn compact_step(step: &Value, bot_cpus: Option<f64>) -> Value {
     let pick = |path: &[&str]| {
         let mut v = step;
@@ -874,6 +877,15 @@ fn compact_step(step: &Value, bot_cpus: Option<f64>) -> Value {
         "errors": step["errors"],
     });
     compact["ramp_complete"] = step["ramp_complete"].clone();
+    // The world the step was measured with: how long its bots waited for it, the different
+    // chunks they have in view (every server) and what the server holds (Soulshale tells).
+    if !step["whole_view"].is_null() {
+        compact["whole_view"] = step["whole_view"].clone();
+        compact["whole_view_s"] = step["whole_view_s"].clone();
+        compact["chunks_in_view"] = pick(&["bots", "chunks_in_view"]);
+        compact["loaded_chunks"] = pick(&["server", "loaded", "chunks"]);
+        compact["entities"] = pick(&["server", "loaded", "entities"]);
+    }
     // Only in windows that lost CPU time.
     if let Some(loss) = step["mspt"].get("cpu_loss") {
         compact["mspt"]["cpu_loss"] = loss.clone();

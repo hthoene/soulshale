@@ -53,7 +53,7 @@ const FLIGHT_Y: f64 = 300.0;
 /// Climb or descent towards the cruise altitude in blocks per tick.
 const CLIMB_SPEED: f64 = 5.0;
 /// Seconds between latency probes (`ping_request`).
-const PROBE_INTERVAL: Duration = Duration::from_secs(5);
+pub const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 /// Chunks around the bot that count as "near" for the holes metric: a square of
 /// (2 * NEAR + 1)² chunks.
 const NEAR: i32 = 2;

@@ -30,11 +30,12 @@ pub(super) struct Reading {
     loaded: Loaded,
 }
 
-/// The loaded chunks of all worlds: their number and the MiB of their data (`None`: the server
+/// The loaded chunks of all worlds: their number, the entities in them and the MiB of their data (`None`: the server
 /// did not say).
 #[derive(Debug, Default, PartialEq)]
 struct Loaded {
     chunks: Option<f64>,
+    entities: Option<f64>,
     data_mib: Option<f64>,
 }
 
@@ -82,6 +83,11 @@ fn parse(lines: &str) -> Option<(ChunkWork, Loaded)> {
                 .split_once(" chunks")
                 .and_then(|(n, _)| number(n))
                 .map(|n| n as f64);
+            loaded.entities = total
+                .split_once(" · ")
+                .and_then(|(_, rest)| rest.split_once(" entities"))
+                .and_then(|(n, _)| number(n))
+                .map(|n| n as f64);
         } else if let Some(work) = parse_chunk_work(line) {
             last = Some((work, std::mem::take(&mut loaded)));
         }
@@ -125,6 +131,7 @@ pub(super) fn loaded(readings: [&Reading; 2], rss_at: impl Fn(f64) -> Option<f64
     json!({
         "rss_mib": round(Some(rss)),
         "chunks": round(Some(chunks)),
+        "entities": round(of(&|r| r.loaded.entities)),
         "chunk_data_mib": round(Some(data)),
     })
 }
@@ -187,6 +194,7 @@ mod tests {
         let loaded = |text: &str| parse(text).map(|(_, loaded)| loaded);
         let both = Loaded {
             chunks: Some(17_820.0),
+            entities: Some(838.0),
             data_mib: Some(318.5),
         };
         assert_eq!(loaded(&first), Some(both));

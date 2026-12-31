@@ -94,6 +94,9 @@ enum Kind {
         steps: &'static [Step],
         settle: u64,
         hold: u64,
+        /// Every step waits until each bot has all chunks of its view before it settles
+        /// ([`loadtest::Options::whole_view`]).
+        whole_view: bool,
     },
     /// One observer bot; console commands build a contraption, optional commands repeat
     /// every `period` seconds during the measurement.
@@ -397,6 +400,7 @@ const SCENARIOS: &[Scenario] = &[
             steps: &[(100, "random", None), (500, "random", None)],
             settle: 10,
             hold: 50,
+            whole_view: false,
         },
     },
     Scenario {
@@ -423,6 +427,7 @@ const SCENARIOS: &[Scenario] = &[
             ],
             settle: 10,
             hold: 50,
+            whole_view: false,
         },
     },
     Scenario {
@@ -461,13 +466,18 @@ const SCENARIOS: &[Scenario] = &[
             ],
             settle: 10,
             hold: 50,
+            whole_view: false,
         },
     },
     Scenario {
         name: "spread",
         title: "Players spread out",
         what: "Bots fly to random points within 1 500 blocks of the spawn and stay there: \
-               every player has its own chunks.",
+               every player has its own chunks. The measurement starts when the world is loaded: \
+               every bot has reached its point and has all the chunks it can see (then 15 s of \
+               rest, then 50 s measured). So every server is measured with the same world in \
+               memory, and a server that loads chunks faster has no disadvantage. A server that \
+               has not loaded the world after 10 minutes is marked and not compared.",
         servers: WORLD_SERVERS,
         headline: ("MSPT p95 at 500 players", "ms", Better::Lower),
         kind: Kind::Players {
@@ -476,8 +486,9 @@ const SCENARIOS: &[Scenario] = &[
                 (250, "spread:1500", None),
                 (500, "spread:1500", None),
             ],
-            settle: 30,
+            settle: 15,
             hold: 50,
+            whole_view: true,
         },
     },
     Scenario {
@@ -494,13 +505,14 @@ const SCENARIOS: &[Scenario] = &[
             ],
             settle: 0,
             hold: 10,
+            whole_view: false,
         },
     },
     Scenario {
         name: "dense",
         title: "Many players close together",
-        what: "Bots walk randomly within 48 blocks of the spawn, 60 s per step (measured over \
-               the last 50 s), up to 2 500: the load bots' 2 CPUs of the benchmark machine \
+        what: "Bots walk randomly within 48 blocks of the spawn, up to 2 500. Each step is \
+               measured for 50 s, 10 s after every bot got all the chunks it can see: the load bots' 2 CPUs of the benchmark machine \
                reach no more (at 3 000 they used 183 %, at 5 000 only about 3 500 got online). A \
                server that stops answering or drops the bots ends its ramp there. A step with \
                fewer than 95 % of the bots online or the bots at 90 % of their CPUs measured the \
@@ -521,6 +533,7 @@ const SCENARIOS: &[Scenario] = &[
             ],
             settle: 10,
             hold: 50,
+            whole_view: true,
         },
     },
 ];
@@ -884,7 +897,7 @@ fn save(ctx: &mut Ctx, server: &str, target: Target) -> Result<Value> {
         let flown = session.window(20, from, from, session.now())?;
         session.bot("movement still")?;
         let stopped = session.now();
-        let settled = whole_view(&session, stopped)?;
+        let settled = session.whole_view(20, stopped, SAVE_SETTLE_MAX)?;
         let regex = match target {
             Target::Paper | Target::Vanilla => "-",
             // Soulshale logs the translation key of console messages.
@@ -934,34 +947,6 @@ fn save(ctx: &mut Ctx, server: &str, target: Target) -> Result<Value> {
     })();
     session.close();
     result
-}
-
-/// Seconds from `since` until a loadbot report shows that no bot missed a chunk of its view
-/// through a whole probe interval (`view_missing` unchanged while `view_checked` grew), or
-/// `None` after [`SAVE_SETTLE_MAX`].
-fn whole_view(session: &Session, since: f64) -> Result<Option<f64>> {
-    // Longer than the loadbot's probe interval (5 s): every bot probed in between.
-    const SPAN: f64 = 6.0;
-    let count = |r: &Value, key: &str| r[key].as_u64().unwrap_or(0);
-    while session.now() - since < SAVE_SETTLE_MAX.as_secs_f64() {
-        std::thread::sleep(Duration::from_secs(1));
-        let d = session.data.lock().map_err(|_| "poisoned")?;
-        let Some((t1, last)) = d.bots.last() else {
-            continue;
-        };
-        let earlier = d
-            .bots
-            .iter()
-            .rev()
-            .find(|(t, _)| *t >= since && *t <= t1 - SPAN);
-        if let Some((_, first)) = earlier
-            && count(last, "view_checked") > count(first, "view_checked")
-            && count(last, "view_missing") == count(first, "view_missing")
-        {
-            return Ok(Some(t1 - since));
-        }
-    }
-    Ok(None)
 }
 
 fn pregen(ctx: &mut Ctx, target: Target) -> Result<Value> {
@@ -1208,7 +1193,9 @@ fn headline(scenario: &Scenario, r: &Value) -> Value {
                     .reduce(f64::max)
             })
             .map_or(Value::Null, |v| json!(v)),
-        "spread" => step(500).map_or(Value::Null, |s| s["mspt"]["p95"].clone()),
+        "spread" => step(500)
+            .filter(|s| s["whole_view"] != false)
+            .map_or(Value::Null, |s| s["mspt"]["p95"].clone()),
         "join-storm" if storm_invalid(r, None).is_some() => Value::Null,
         "join-storm" => step(2000).map_or(Value::Null, |s| s["ramp_s"].clone()),
         "dense" => {
