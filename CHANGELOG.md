@@ -114,6 +114,7 @@ version shows its section.
   a little more thoroughly, instead of quickly for the first player and slowly again for the next ones. The
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
   their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
+  A player in fast flight still gets new chunks as quickly as before.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900

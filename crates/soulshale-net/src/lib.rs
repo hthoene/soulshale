@@ -111,8 +111,8 @@ pub(crate) struct Shared {
     pub(crate) auth_permits: Semaphore,
     /// RSA decryptions of older clients' logins running at once (on blocking threads).
     pub(crate) rsa_permits: Semaphore,
-    /// [`compression::slow_permits`].
-    pub(crate) slow_compression: Arc<Semaphore>,
+    /// What the network threads compress.
+    pub(crate) compression: Arc<compression::Threads>,
     pub(crate) logins: std::sync::mpsc::SyncSender<LoginCheck>,
     pub(crate) joins: std::sync::mpsc::SyncSender<Joined>,
     /// Wakes the server thread after a login or join arrived ([`Network::set_arrival_waker`]).
@@ -520,7 +520,7 @@ impl Network {
             },
             auth_permits: Semaphore::new(config.max_concurrent_auth.max(1)),
             rsa_permits: Semaphore::new(config.io_threads.max(1)),
-            slow_compression: compression::slow_permits(config.io_threads),
+            compression: compression::Threads::new(config.io_threads),
             logins,
             joins,
             arrival_waker: std::sync::OnceLock::new(),
@@ -834,7 +834,7 @@ fn open_tcp(
             auto: shared
                 .config
                 .auto_compression
-                .then(|| Arc::clone(&shared.slow_compression)),
+                .then(|| Arc::clone(&shared.compression)),
         },
         out.sent_log(),
         tap,
