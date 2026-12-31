@@ -314,7 +314,7 @@ impl Chunks {
 
     /// Marks the stored entities of a loaded chunk live or not (`ChunkLoadStatus`).
     pub fn set_entities_loaded(&mut self, pos: ChunkPos, loaded: bool) {
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.entities_loaded = loaded;
             self.ticking_epoch += 1;
         }
@@ -430,7 +430,7 @@ impl Chunks {
             self.revisits.level_changed(pos, old, new, MAX_LEVEL, tick);
         }
         let unload_at = self.unload_at();
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             system.apply_level(pos, ticket, old, new, self);
             return;
         };

@@ -122,6 +122,62 @@ impl Shapes {
         shape_clips(level.block(pos), pos, from, to, bottom)
     }
 
+    /// Whether no block between `min` and `max` (the corners of a box) has a collision shape, so
+    /// nothing in the box clips a line. `false` also where that is not known: outside the cube,
+    /// or when the box spans chunks some lines through it may not read.
+    fn is_open(&mut self, level: &Level, min: Vec3, max: Vec3) -> bool {
+        // Lines are walked from 1.0E-7 of their length before one end to as much after the other.
+        const MARGIN: f64 = 1.0e-5;
+        let cells = |grow: f64| {
+            let lo = BlockPos::containing(min.x - grow, min.y - grow, min.z - grow);
+            (
+                lo,
+                BlockPos::containing(max.x + grow, max.y + grow, max.z + grow),
+            )
+        };
+        let (lo, hi) = cells(MARGIN);
+        let from = [lo.x - self.min.x, lo.y - self.min.y, lo.z - self.min.z];
+        let to = [hi.x - self.min.x, hi.y - self.min.y, hi.z - self.min.z];
+        if from.iter().any(|&c| c < 0) || to.iter().any(|&c| c >= self.side) {
+            return false;
+        }
+        // Reading a block keeps its chunk's ticket: only chunks the lines read as well, which
+        // are those of both ends.
+        let chunks = |(lo, hi): (BlockPos, BlockPos)| (lo.chunk(), hi.chunk());
+        let (a, b) = chunks((lo, hi));
+        if (a.x != b.x && a.z != b.z) || (a, b) != chunks(cells(0.0)) {
+            return false;
+        }
+        let side = self.side;
+        for y in from[1]..=to[1] {
+            for z in from[2]..=to[2] {
+                let row = (y * side + z) * side;
+                let (start, end) = ((row + from[0]) as usize, (row + to[0]) as usize);
+                let Some(states) = self.states.get_mut(start..=end) else {
+                    return false;
+                };
+                if states.iter().all(|&s| s == Self::EMPTY) {
+                    continue;
+                }
+                for (x, state) in (lo.x..).zip(states) {
+                    if *state == Self::UNKNOWN {
+                        let at = BlockPos::new(x, self.min.y + y, self.min.z + z);
+                        let block = level.block(at);
+                        *state = if block.collision_shape().is_empty() {
+                            Self::EMPTY
+                        } else {
+                            block.0
+                        };
+                    }
+                    if *state != Self::EMPTY {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// [`Shapes::clips`] of a block not read yet.
     #[cold]
     #[inline(never)]
@@ -1153,6 +1209,8 @@ fn java_hash_set_order(positions: &mut [BlockPos]) {
 
 #[cfg(test)]
 mod tests {
+    use soulshale_base::Aabb;
+
     use super::*;
 
     #[test]
@@ -1217,6 +1275,48 @@ mod tests {
                 assert_eq!(level.random, after);
             }
         }
+    }
+
+    /// The exposure of random boxes between scattered blocks is the share of free rays counted
+    /// one by one, whether or not the space around them is open.
+    #[test]
+    fn exposure_matches_single_rays() {
+        let mut level = crate::level::tests::flat_level();
+        let mut random = soulshale_base::random::LegacyRandom::new(3002);
+        let mut next = |lo: f64, hi: f64| lo + random.next_double() * (hi - lo);
+        let blocks = [ids::STONE, ids::OAK_FENCE, ids::STONE_SLAB, ids::TNT];
+        for i in 0..40 {
+            let pos = BlockPos::containing(next(0.0, 16.0), next(2.0, 14.0), next(0.0, 16.0));
+            level.set_block(pos, blocks[i % 4].default_state(), update::CLIENTS);
+        }
+        let (mut open, mut closed) = (0, 0);
+        for _ in 0..4000 {
+            let center = Vec3::new(next(5.0, 11.0), next(2.0, 12.0), next(5.0, 11.0));
+            let low = Vec3::new(
+                center.x + next(-6.0, 6.0),
+                center.y + next(-6.0, 6.0),
+                center.z + next(-6.0, 6.0),
+            );
+            let (width, height) = (next(0.1, 2.0), next(0.1, 3.0));
+            let bb = Aabb::new(
+                low.x,
+                low.y,
+                low.z,
+                low.x + width,
+                low.y + height,
+                low.z + width,
+            );
+            let mut shapes = Shapes::new(center, 4.0, Vec::new());
+            let seen = level.seen_percent(&mut shapes, center, bb);
+            let rays = level.count_rays(&mut shapes, center, bb);
+            assert_eq!(seen.to_bits(), rays.to_bits(), "{center:?} {bb:?}");
+            if seen == 1.0 {
+                open += 1;
+            } else {
+                closed += 1;
+            }
+        }
+        assert!(open > 500 && closed > 500, "{open} open, {closed} closed");
     }
 
     /// Two explosions at one centre in one tick: the first destroys the glass between the

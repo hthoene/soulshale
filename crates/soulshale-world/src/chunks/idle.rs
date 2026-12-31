@@ -74,7 +74,7 @@ impl Chunks {
     /// are not saved. `false` while a ticket keeps it; `true` for a chunk that is not loaded.
     pub fn request_unload(&mut self, pos: ChunkPos, save: bool) -> bool {
         let at = self.tick + 2;
-        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+        let Some(holder) = self.holders.holder_mut(pos) else {
             return self
                 .system
                 .as_mut()
@@ -99,7 +99,7 @@ impl Chunks {
     /// [`Chunks::take_reloaded`].
     pub fn hold_unload(&mut self, pos: ChunkPos, ticks: u64) {
         let until = self.tick + ticks;
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             holder.unload_held = holder.unload_held.max(until);
         }
     }
@@ -124,7 +124,7 @@ impl Chunks {
     pub(super) fn any_held(&mut self, ready: &[ChunkPos]) -> bool {
         let mut any = false;
         for pos in ready {
-            if let Some(holder) = self.holders.map_mut().get_mut(pos)
+            if let Some(holder) = self.holders.holder_mut(*pos)
                 && holder.unload_held > self.tick
             {
                 holder.unload_told = true;
@@ -252,7 +252,7 @@ impl Chunks {
     /// Runs `f` on the chunk at `pos` if it is unpacked and nothing else holds it (no job,
     /// no snapshot).
     fn with_unshared(&mut self, pos: ChunkPos, f: impl FnOnce(&mut soulshale_chunk::ProtoChunk)) {
-        if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
+        if let Some(holder) = self.holders.holder_mut(pos) {
             if let Slot::Live(chunk) = &mut holder.chunk
                 && let Some(chunk) = Arc::get_mut(chunk)
             {
