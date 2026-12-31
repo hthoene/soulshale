@@ -371,7 +371,10 @@ impl MaterialSystem {
                 let starting_height = tops[x + z * 16];
                 let surface_biome = chunk_biomes.get(block_x, starting_height, block_z);
                 runs.clear();
+                // What the rules need not write again.
+                let mut solid_block = columns.solid_block;
                 if Some(surface_biome) == self.eroded_badlands {
+                    solid_block = None;
                     // Its pillars are solid blocks the noise does not have.
                     self.eroded_badlands_extension(chunk, block_x, block_z, starting_height);
                     runs_of_blocks(chunk, block_x, block_z, &mut runs);
@@ -404,18 +407,20 @@ impl MaterialSystem {
                                     water_height,
                                     y,
                                 );
-                                let state = context.try_apply(block_x, y, block_z);
-                                let bottom = context.same_down_to().max(run.bottom);
-                                if let Some(state) = state {
-                                    let blocks = Run {
-                                        bottom,
-                                        top: y,
-                                        ..*run
-                                    };
-                                    set_rule_blocks(
-                                        chunk, terrain, block_x, block_z, blocks, state,
-                                    );
-                                }
+                                let at = (block_x, y, block_z);
+                                let bottom =
+                                    context.apply_run(at, run.bottom, |bottom, top, state| {
+                                        let blocks = Run {
+                                            bottom,
+                                            top,
+                                            ..*run
+                                        };
+                                        if Some(state) != solid_block {
+                                            set_rule_blocks(
+                                                chunk, terrain, block_x, block_z, blocks, state,
+                                            );
+                                        }
+                                    });
                                 y = bottom - 1;
                             }
                             stone_above_depth += run.top - run.bottom + 1;

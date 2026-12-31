@@ -12,7 +12,7 @@ use soulshale_base::jcast;
 use soulshale_chunk::{BiomeId, Section};
 
 use super::condition::BiomeSet;
-use super::rule::FoldedRules;
+use super::rule::{FoldedRules, GradientColumns};
 use super::system::{MaterialSystem, OreVeinFns};
 use crate::anchor::{VerticalAnchor, WorldGenerationContext};
 use crate::biome::BiomeRegistry;
@@ -184,7 +184,8 @@ pub(super) struct MaterialRuleContext<'a> {
     ore_densities: Vec<OreBuffers>,
     /// Per noise slot: its values around the current position.
     noise_values: Vec<SlotNoise>,
-    last_update_xz: u64,
+    pub(super) last_update_xz: u64,
+    pub(super) gradient_columns: GradientColumns,
     pub(super) block_x: i32,
     pub(super) block_z: i32,
     pub(super) surface_gradient_x: i32,
@@ -435,6 +436,7 @@ impl<'a> MaterialRuleContext<'a> {
                 })
                 .collect(),
             last_update_xz: 0,
+            gradient_columns: [None; 2],
             block_x: 0,
             block_z: 0,
             surface_gradient_x: 0,

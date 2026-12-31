@@ -319,6 +319,7 @@ impl TerrainGenerator {
         }
         ctx.end_cells();
         chunk.finish_noise(columns, solid);
+        columns.solid_block = Some(solid);
         true
     }
 

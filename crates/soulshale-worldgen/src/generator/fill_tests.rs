@@ -219,7 +219,10 @@ fn cells_give_the_blocks_of_the_whole_volume() {
             };
             let beard = (x == 0).then(|| Arc::new(beard) as Arc<dyn ContextSampler>);
             let (mut a, a_columns) = terrain(&generator, pos, beard.clone(), false);
-            let (mut b, b_columns) = terrain(&generator, pos, beard, true);
+            let (mut b, mut b_columns) = terrain(&generator, pos, beard, true);
+            // (Filled by blocks, it is not known.)
+            assert_eq!(b_columns.solid_block, None);
+            b_columns.solid_block = a_columns.solid_block;
             assert!(
                 a_columns == b_columns,
                 "round {round}, chunk {pos:?}: columns"
