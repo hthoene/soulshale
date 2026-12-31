@@ -174,6 +174,11 @@ version shows its section.
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
   their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
   A player in fast flight still gets new chunks as quickly as before.
+- **Flying over land that was generated before takes less processor time.** The server finds out with less
+  effort which parts of a chunk hold blocks and light when it loads, saves, lights and sends the chunk. In
+  our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
+  processor time with 10 players in fast flight, about 6 % less with 50, and about 4 % less where chunks
+  had to be lit again. Chunks arrive as quickly as before, and they are the same.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900
