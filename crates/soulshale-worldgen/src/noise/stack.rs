@@ -43,6 +43,11 @@ pub(super) trait Octave {
     fn get_lanes(&self, points: &PointLanes) -> [f32; POINT_LANES] {
         points.each(|x, y, z| self.get(x, y, z))
     }
+    /// The octave for the eight-lane kernel, if it runs there ([`super::columns`]).
+    #[cfg(target_arch = "x86_64")]
+    fn lanes(&self) -> Option<super::columns::LaneOctave<'_>> {
+        None
+    }
     /// `get(x, y)`.
     fn get2(&self, x: f64, y: f64) -> f32;
     /// `addToVolume(buffer, volume, xzScale, yScale, amplitude)`.
@@ -105,6 +110,46 @@ impl<N: Octave> NoiseStack<N> {
     }
 }
 
+impl<N: Octave> NoiseStack<N> {
+    /// `add_to_volume` of all layers together on a CPU with AVX2; `false`, with nothing done,
+    /// where that does not work.
+    #[cfg(target_arch = "x86_64")]
+    fn add_lanes(
+        &self,
+        buffer: &mut [f32],
+        volume: &DensityVolume,
+        scale: (f64, f64),
+        amplitude: f32,
+        mask: Option<&[bool]>,
+    ) -> bool {
+        let Some(avx2) = super::lanes::avx2() else {
+            return false;
+        };
+        if self
+            .layers
+            .iter()
+            .any(|layer| layer.noise.lanes().is_none())
+        {
+            return false;
+        }
+        let layers = self.layers.iter();
+        let layers = layers.filter_map(|layer| Some((layer, layer.noise.lanes()?)));
+        super::columns::add_stack(avx2, layers, buffer, volume, scale, amplitude, mask)
+    }
+
+    #[cfg(not(target_arch = "x86_64"))]
+    fn add_lanes(
+        &self,
+        _: &mut [f32],
+        _: &DensityVolume,
+        _: (f64, f64),
+        _: f32,
+        _: Option<&[bool]>,
+    ) -> bool {
+        false
+    }
+}
+
 impl<N: Octave> Octave for NoiseStack<N> {
     fn range(&self) -> Interval {
         self.range
@@ -153,6 +198,9 @@ impl<N: Octave> Octave for NoiseStack<N> {
         y_scale: f64,
         amplitude: f32,
     ) {
+        if self.add_lanes(buffer, volume, (xz_scale, y_scale), amplitude, None) {
+            return;
+        }
         for layer in &self.layers {
             let f = layer.frequency;
             layer.noise.add_to_volume(
@@ -174,6 +222,9 @@ impl<N: Octave> Octave for NoiseStack<N> {
         amplitude: f32,
         mask: &[bool],
     ) {
+        if self.add_lanes(buffer, volume, (xz_scale, y_scale), amplitude, Some(mask)) {
+            return;
+        }
         for layer in &self.layers {
             let f = layer.frequency;
             layer.noise.add_to_volume_masked(

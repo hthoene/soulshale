@@ -11,6 +11,8 @@
 //! batched [`Noise::add_to_volume`] loops run monomorphised inside.
 
 mod blended;
+#[cfg(target_arch = "x86_64")]
+mod columns;
 mod gradient;
 pub(crate) mod lanes;
 mod normal;

@@ -25,8 +25,32 @@ pub(super) const GRADIENT: [[f32; 3]; 16] = [
     [0.0, -1.0, -1.0],
 ];
 
+/// The gradients by the numbers [`GradientNoise::pairs`] holds: number 0 is no gradient of
+/// Vanilla's, all its components are zero.
+pub(super) const PAIR_GRADIENT: [[f32; 3]; 16] = {
+    let mut gradients = [[0.0; 3]; 16];
+    let mut i = 0;
+    while i < 12 {
+        gradients[i + 1] = GRADIENT[i];
+        i += 1;
+    }
+    gradients
+};
+
+/// The number of `GRADIENT[permutation & 15]` in [`PAIR_GRADIENT`]: the last four gradients
+/// repeat others.
+const fn gradient_number(permutation: u32) -> u32 {
+    match permutation & 15 {
+        12 => 1,
+        13 => 10,
+        14 => 2,
+        15 => 12,
+        index => index + 1,
+    }
+}
+
 /// `ROUND_OFF`: coordinates are wrapped into one period of this size.
-const ROUND_OFF: f64 = 33_554_432.0;
+pub(super) const ROUND_OFF: f64 = 33_554_432.0;
 /// `HALF_ROUND_OFF = Math.nextDown(1.6777216E7)`.
 pub(super) const HALF_ROUND_OFF: f64 = 16_777_216.0_f64.next_down();
 
@@ -34,8 +58,8 @@ pub(super) const HALF_ROUND_OFF: f64 = 16_777_216.0_f64.next_down();
 #[derive(Clone, Debug)]
 pub(super) struct GradientNoise {
     pub perms: [u8; 256],
-    /// Per index `i`: `perms[i]`, `perms[i + 1]` and the gradient indices of both (`& 15`), one
-    /// byte each from the lowest. Perlin noise always reads the permutations of `i` and
+    /// Per index `i`: `perms[i]`, `perms[i + 1]` and the numbers of the gradients of both
+    /// ([`PAIR_GRADIENT`]), one byte each from the lowest. Perlin noise always reads the permutations of `i` and
     /// `i + 1` together, so one entry answers both (see [`Pair`]).
     pub pairs: [u32; 256],
     pub offset_x: f64,
@@ -64,7 +88,7 @@ impl GradientNoise {
         let mut pairs = [0_u32; 256];
         for (i, pair) in pairs.iter_mut().enumerate() {
             let (a, b) = (u32::from(perms[i]), u32::from(perms[(i + 1) & 0xFF]));
-            *pair = a | (b << 8) | ((a & 15) << 16) | ((b & 15) << 24);
+            *pair = a | (b << 8) | (gradient_number(a) << 16) | (gradient_number(b) << 24);
         }
         Self {
             perms,
@@ -109,13 +133,13 @@ impl Pair {
     /// `permuteToGrad(x)`.
     #[inline(always)]
     pub fn first_grad(self) -> &'static [f32; 3] {
-        &GRADIENT[((self.0 >> 16) & 15) as usize]
+        &PAIR_GRADIENT[((self.0 >> 16) & 15) as usize]
     }
 
     /// `permuteToGrad(x + 1)`.
     #[inline(always)]
     pub fn second_grad(self) -> &'static [f32; 3] {
-        &GRADIENT[((self.0 >> 24) & 15) as usize]
+        &PAIR_GRADIENT[((self.0 >> 24) & 15) as usize]
     }
 }
 
