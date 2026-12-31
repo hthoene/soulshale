@@ -434,6 +434,39 @@ fn say(conn: &mut Conn, st: &mut PlayState, text: &str) -> BotResult<()> {
     crate::control::say(conn, text, &mut st.sequence, &mut st.screen)
 }
 
+/// The bot's position and look of this tick, as far as the game client would send them.
+fn send_move(st: &mut PlayState, conn: &mut Conn, (x, y, z): (f64, f64, f64)) -> BotResult<()> {
+    let (y_rot, x_rot) = (st.yaw.rem_euclid(360.0) as f32, st.pattern.pitch());
+    let flags = MoveFlags {
+        on_ground: matches!(st.movement, Movement::Random | Movement::Survival),
+        horizontal_collision: false,
+    };
+    // Like the game client, which sends its look only when it changed (`LocalPlayer.sendPosition`):
+    // anti-cheat plugins flag the same look sent twice.
+    let turned = st.look.replace((y_rot, x_rot)) != Some((y_rot, x_rot));
+    if !sends_position(&mut st.sent, (x, y, z)) {
+        if turned {
+            conn.queue(&MovePlayerRot {
+                y_rot,
+                x_rot,
+                flags,
+            })?;
+        }
+    } else if !turned {
+        conn.queue(&MovePlayerPos { x, y, z, flags })?;
+    } else {
+        conn.queue(&MovePlayerPosRot {
+            x,
+            y,
+            z,
+            y_rot,
+            x_rot,
+            flags,
+        })?;
+    }
+    Ok(())
+}
+
 /// One tick: the view's wanted chunks, a new movement mode, the move and the chat.
 pub(super) async fn tick_moves(
     st: &mut PlayState,
@@ -552,39 +585,7 @@ pub(super) async fn tick_moves(
     }
     let rad = st.yaw.to_radians();
     step_position(st, bot, (x, y, z), speed, rad);
-    let (y_rot, x_rot) = (st.yaw.rem_euclid(360.0) as f32, st.pattern.pitch());
-    let flags = MoveFlags {
-        on_ground: matches!(st.movement, Movement::Random | Movement::Survival),
-        horizontal_collision: false,
-    };
-    // Like the game client, which sends its look only when it changed (`LocalPlayer.sendPosition`):
-    // anti-cheat plugins flag the same look sent twice.
-    let turned = st.look.replace((y_rot, x_rot)) != Some((y_rot, x_rot));
-    if !sends_position(&mut st.sent, (*x, *y, *z)) {
-        if turned {
-            conn.queue(&MovePlayerRot {
-                y_rot,
-                x_rot,
-                flags,
-            })?;
-        }
-    } else if !turned {
-        conn.queue(&MovePlayerPos {
-            x: *x,
-            y: *y,
-            z: *z,
-            flags,
-        })?;
-    } else {
-        conn.queue(&MovePlayerPosRot {
-            x: *x,
-            y: *y,
-            z: *z,
-            y_rot,
-            x_rot,
-            flags,
-        })?;
-    }
+    send_move(st, conn, (*x, *y, *z))?;
     conn.queue(&ClientTickEnd)?;
     if let Some(every) = st.chat_every
         && tokio::time::Instant::now() >= st.next_chat
