@@ -919,6 +919,10 @@ impl ServerWorld {
             && entity
                 .flags()
                 .contains(soulshale_world::entity::EntityFlags::SPRINTING);
+        let gliding = !matches!(route, Route::Respawn { .. })
+            && entity
+                .flags()
+                .contains(soulshale_world::entity::EntityFlags::FALL_FLYING);
         let pose = Some((entity.pose(), entity.dims())).filter(|(pose, _)| {
             // A pose a plugin fixed stays also through a respawn.
             entity
@@ -961,6 +965,7 @@ impl ServerWorld {
             y_rot: rot.y_rot,
             x_rot: rot.x_rot,
             sprinting,
+            gliding,
             pose,
             route,
             asked: false,

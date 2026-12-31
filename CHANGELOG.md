@@ -292,6 +292,9 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
   joins, as on Paper.
 - **Bedrock players keep getting chunks on a slow connection.** After their connection had been busy several
   times, they could get no more chunks until they rejoined.
+- **Players who glide into another world stop gliding where they land, as in Vanilla.** Before, a player whose
+  ender pearl pulled them into another world while they glided with an elytra stayed in the flying pose
+  there, also while walking, until they joined again.
 
 ### Fixed: commands and data packs
 

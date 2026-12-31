@@ -101,6 +101,9 @@ pub(crate) struct Traveller {
     y_rot: f32,
     x_rot: f32,
     sprinting: bool,
+    /// Whether it glides (`Entity.isFallFlying`): the client keeps the flag it was sent, so the
+    /// player keeps it too and `updateFallFlying` ends the glide where it lands.
+    gliding: bool,
     /// Its pose and size, which stay until its next tick (`ServerPlayer.teleport` keeps the
     /// player); none after a respawn, whose player is new, and for a sleeper, who woke.
     pose: Option<(Pose, Dimensions)>,
