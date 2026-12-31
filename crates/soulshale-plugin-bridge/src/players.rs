@@ -657,7 +657,7 @@ impl PlayersGlobal for Services {
             }
             let frame = w.frame().arc();
             if dest != w.id() {
-                w.teleport_to_world(player, dest, pos, Some(rotation), 0, Some(cause));
+                w.teleport_to_world(player, dest, pos, Some(rotation), 0, Some(cause), None);
                 return;
             }
             let entities = w.entities();
@@ -674,6 +674,7 @@ impl PlayersGlobal for Services {
                     rotation.0,
                     rotation.1,
                     cause,
+                    None,
                 );
             }
         });

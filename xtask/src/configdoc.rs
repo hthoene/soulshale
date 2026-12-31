@@ -58,7 +58,8 @@ The commands of the second row run while the other dimensions tick, and cannot l
 | In another dimension | What these commands do |
 |---|---|
 | Lines with `execute as @a at @s` or `execute at @a` | Leave out the players there. |
-| `execute in` | Runs at the end of the tick. The next line does not see the result yet. |
+| `/tp` and `/spreadplayers` into another dimension | As in Vanilla: the rest of the function, the chain after a command block and the commands after it wait until the player or mob has arrived, at the latest at the end of the tick. The lines after it in that function or chain then reach the other dimension as well. |
+| Any other line with `execute in` | Runs at the end of the tick. The next line does not see the result yet. |
 | `tag` of players | Up to date, with the `tag` commands the same function has already run. |
 | `level`, `x_rotation` and `y_rotation` of players | As at the end of the last tick. |
 | `nbt`, `predicate` and `advancements` of players | The player never matches, also not with `nbt=!{...}`. |

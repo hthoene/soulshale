@@ -5,8 +5,8 @@
 //! waits is not at its end: until then those that would start in any world wait too, and start in
 //! their order. Two that already run in different worlds are not kept apart.
 //!
-//! Commands of plugins and of whoever has every world at hand (the console, tick functions) do not
-//! wait: their results are due at once.
+//! Commands of plugins and the console do not wait behind others: their results are due at once.
+//! The thread that has every world at hand ends those that wait before it goes on.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -112,7 +112,7 @@ pub(crate) fn in_turn(
     start: impl FnOnce(&mut Env<'_>, bool) -> bool + Send + 'static,
 ) -> bool {
     let turns = env.frame.turns();
-    if turns.waiting() && RUNNING.get() == 0 && !env.has_all() {
+    if turns.waiting() && RUNNING.get() == 0 {
         let mut later = turns.later.lock().unwrap_or_else(PoisonError::into_inner);
         if turns.waiting() {
             let start = move |env: &mut Env<'_>| {

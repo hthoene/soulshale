@@ -142,8 +142,15 @@ pub(super) fn rcon(server: &mut Server, line: &str) -> String {
         crate::commands::RconOutput::new("127.0.0.1:25575".to_owned(), 0),
         Box::new(move |text| *sink.lock().unwrap() = Some(text)),
     );
-    let text = out.lock().unwrap().take();
-    text.unwrap_or_else(|| panic!("`{line}` answered at once"))
+    // The answer of a line that waited for another world comes from a thread.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(text) = out.lock().unwrap().take() {
+            return text;
+        }
+        assert!(Instant::now() < deadline, "`{line}` answers");
+        soulshale_platform::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 fn world_named(server: &Server, name: &str) -> WorldId {

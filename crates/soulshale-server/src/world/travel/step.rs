@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use soulshale_abi::events::event;
 use soulshale_base::hash::FxHashSet;
 use soulshale_base::{ChunkPos, Vec3};
+use soulshale_command_exec::asked::Reply;
 use soulshale_config::GameMode;
 use soulshale_game::menu::remote::park;
 use soulshale_world::chunks::{FULL_LEVEL, TicketId};
@@ -85,6 +86,9 @@ pub(crate) struct Departure {
     /// The cause of the teleport events when `route` does not tell it any more: a handler sent
     /// the vehicle elsewhere.
     cause: Option<u32>,
+    /// The command that waits for it goes on once this is dropped. Vanilla's commands wait for
+    /// no chunks: neither does it.
+    hold: Option<Reply>,
     _pending: Pending,
 }
 
@@ -118,6 +122,17 @@ impl Departure {
         self.together = false;
         self.cause = Some(cause);
         self
+    }
+
+    /// The command that `hold`s waits for it.
+    pub(super) fn held(mut self, hold: Option<Reply>) -> Self {
+        self.hold = hold;
+        self
+    }
+
+    /// Whether a command waits for it.
+    pub(crate) fn is_held(&self) -> bool {
+        self.hold.is_some()
     }
 
     /// The motion is dropped on arrival.
@@ -266,6 +281,7 @@ impl ServerWorld {
             asked: false,
             chosen: None,
             cause: None,
+            hold: None,
             _pending: Pending::new(&self.frame.global.departures),
         }
     }
@@ -316,9 +332,12 @@ impl ServerWorld {
             .any(|v| self.departures.iter().any(|d| d.vehicle && d.id == v))
     }
 
-    /// Takes the departures for the server's travel step.
-    pub(crate) fn take_departures(&mut self) -> Vec<Departure> {
-        std::mem::take(&mut self.departures)
+    /// Takes the departures for the server's travel step, or only those a command waits for
+    /// (`held`).
+    pub(crate) fn take_departures(&mut self, held: bool) -> Vec<Departure> {
+        self.departures
+            .extract_if(.., |d| !held || d.is_held())
+            .collect()
     }
 
     /// Gives back a departure that still waits, unless a newer one of the same player came
@@ -450,6 +469,9 @@ impl ServerWorld {
     /// Whether the area `route` needs here is full; else its ticket is asked for (once per
     /// departure, kept while the step asks for it every tick).
     fn prepared(&mut self, departure: &mut Departure, source: WorldId) -> bool {
+        if departure.is_held() {
+            return true;
+        }
         let uuid = departure.uuid;
         let route = &mut departure.route;
         if let Route::NetherPortal { scaled, approx, .. } = route {

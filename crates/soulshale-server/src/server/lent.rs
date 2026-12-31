@@ -347,7 +347,7 @@ impl Server {
     /// exists.
     pub(super) fn travel_step(&mut self) {
         if self.global.departures.pending() {
-            LentWorlds::new(self).travel();
+            LentWorlds::new(self).travel(false);
         }
     }
 
@@ -480,8 +480,15 @@ impl GlobalWorlds for LentWorlds<'_> {
         let Ok(index) = usize::try_from(world) else {
             return status::NOT_FOUND;
         };
-        self.visit_world_framed(index, |world, frame| f(&mut PluginWorld(world, frame)))
-            .unwrap_or(status::NOT_FOUND)
+        let waited = self.global.held_commands.turns().waiting();
+        let status = self
+            .visit_world_framed(index, |world, frame| f(&mut PluginWorld(world, frame)))
+            .unwrap_or(status::NOT_FOUND);
+        // The plugin finds what its command did, also where that needs both worlds whole.
+        if !waited && self.global.held_commands.turns().waiting() {
+            self.run_held_commands();
+        }
+        status
     }
 
     fn save_now(&mut self, world: soulshale_abi::WorldHandle, flush: bool) -> ApiResult<()> {
@@ -839,8 +846,9 @@ impl LentWorlds<'_> {
 
     /// The hand-over steps of the departures waiting in every world
     /// ([`crate::world::travel::step`]): each with its two worlds at hand and the other worlds
-    /// idle meanwhile, so the plugin calls of the step's events reach every world.
-    pub(super) fn travel(&mut self) {
+    /// idle meanwhile, so the plugin calls of the step's events reach every world. With `held` only
+    /// those a command waits for. Whether there were any.
+    pub(super) fn travel(&mut self, held: bool) -> bool {
         use crate::world::travel::step::{Pair, step};
         self.lend();
         let global = Arc::clone(&self.global);
@@ -856,9 +864,14 @@ impl LentWorlds<'_> {
         );
         let mut waiting: Vec<Vec<crate::world::travel::Departure>> = worlds
             .iter_mut()
-            .map(|w| w.as_mut().map(|w| w.take_departures()).unwrap_or_default())
+            .map(|w| {
+                w.as_mut()
+                    .map(|w| w.take_departures(held))
+                    .unwrap_or_default()
+            })
             .collect();
         drop(worlds);
+        let any = waiting.iter().any(|d| !d.is_empty());
         for (source, departures) in waiting.iter_mut().enumerate() {
             let mut left: std::collections::VecDeque<_> = std::mem::take(departures).into();
             while let Some(departure) = left.pop_front() {
@@ -904,6 +917,7 @@ impl LentWorlds<'_> {
                 }
             }
         }
+        any
     }
 
     /// The remote menus' turn in the common phase; nothing while there are none.

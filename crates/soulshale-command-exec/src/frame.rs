@@ -512,6 +512,16 @@ pub trait LevelPorts {
     /// The world's game state to change, with the frame next to it.
     fn level_and_frame(&mut self) -> (&mut Level, &dyn CommandFrame);
 
+    /// Runs `f` with [`Self::level_and_frame`] and the levels of the other worlds this thread has
+    /// at hand.
+    fn with_others(
+        &mut self,
+        f: &mut dyn FnMut(&mut Level, &dyn CommandFrame, crate::OtherLevels<'_>),
+    ) {
+        let (level, frame) = self.level_and_frame();
+        f(level, frame, crate::OtherLevels::none());
+    }
+
     /// The world's entities.
     fn entities(&self) -> &Entities {
         &self.level().entities
@@ -541,7 +551,9 @@ pub trait WorldPorts: LevelPorts {
 
     /// `Entity.teleportTo` of the entity or player `uuid` of this world to `world`;
     /// `relatives`: the delta axes along which it keeps its motion; `cause`: the plugins'
-    /// teleport cause for a player (`None`: it fired already).
+    /// teleport cause for a player (`None`: it fired already). With `hold` a command waits for
+    /// it: it goes at the next halt, to chunks not loaded yet too.
+    #[allow(clippy::too_many_arguments, reason = "the parts of one teleport")]
     fn teleport_to_world(
         &mut self,
         uuid: u128,
@@ -550,6 +562,7 @@ pub trait WorldPorts: LevelPorts {
         rotation: Option<(f32, f32)>,
         relatives: i32,
         cause: Option<u32>,
+        hold: Option<crate::asked::Reply>,
     );
 
     /// `entities.move_to`: the entity `uuid` of this world (not a player) goes to `world` with

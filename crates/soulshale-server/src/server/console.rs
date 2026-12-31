@@ -179,7 +179,6 @@ impl Server {
                         std::iter::once(None).chain(rest.iter_mut().map(Option::as_mut)),
                     );
                     run(overworld, &others);
-                    return;
                 }
             }
             Worlds::Parallel(_) => {
@@ -188,7 +187,6 @@ impl Server {
                 lent.lend();
                 if let Some((overworld, others)) = lent.overworld_and_others() {
                     run(overworld, &others);
-                    return;
                 }
             }
         }
@@ -198,5 +196,7 @@ impl Server {
                 Box::new(move |w: &mut ServerWorld| task(w, &crate::commands::NoOtherLevels)),
             );
         }
+        // Its result is due at once.
+        self.end_waiting_commands();
     }
 }

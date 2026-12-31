@@ -80,6 +80,12 @@ version shows its section.
   Before, a function or command block could be told that `/clear` found nothing although it took the
   items. Now the rest of the function waits for the real result, and what comes after it keeps its order.
   More in [Commands and other dimensions](docs/configuration.md#commands-and-other-dimensions).
+- **After `/tp` into another dimension, the next command finds the player there, as in Vanilla.** Before,
+  "Teleported" came at once, but the player was still in the old dimension for the next lines. A line such
+  as `execute as Ann at @s run tp @s ~ ~1 ~` then ran in the wrong place. This holds for the console, RCON,
+  typed commands, command blocks and data packs, for players, mobs and ridden vehicles.
+- **`/spreadplayers` also moves players and mobs from other dimensions, as in Vanilla.** Before, it skipped
+  them without saying so.
 - **A command that reports success on a player in another dimension is saved with that player.** Before, its
   change could get lost in rare cases.
 - **Data packs control mob spawning and the daily routine of villagers, as in Vanilla.** Spawn settings of

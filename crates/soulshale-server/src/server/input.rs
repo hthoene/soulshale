@@ -160,6 +160,9 @@ impl LentWorlds<'_> {
             self.run_joint(index);
             self.input_part(index, outbox, ServerWorld::shared_input_rest);
             self.run_joint(index);
+            if self.global.held_commands.turns().waiting() {
+                self.run_held_commands();
+            }
         }
     }
 

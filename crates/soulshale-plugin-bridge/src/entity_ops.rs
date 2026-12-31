@@ -102,6 +102,7 @@ pub(super) fn teleport(
         Some((to.yaw, to.pitch)),
         0,
         Some(soulshale_abi::events::teleport_cause::PLUGIN),
+        None,
     );
     Ok(())
 }

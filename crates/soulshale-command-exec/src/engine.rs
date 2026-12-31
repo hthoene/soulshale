@@ -561,7 +561,7 @@ impl Engine {
                         return;
                     }
                     index = index.saturating_add(1);
-                    if !self.new_top.is_empty() {
+                    if !self.new_top.is_empty() || self.waiting.is_some() {
                         // The line queued function calls or waits: the rest of the function
                         // follows.
                         if index < function.lines.len() {
@@ -684,7 +684,8 @@ impl Engine {
     ) -> Option<(Vec<CommandSource>, Mods)> {
         let parsed = &line.parsed;
         loop {
-            sources = handover::forward_remote(sources, line, stage, mods, env);
+            let waiting = &mut self.waiting;
+            sources = handover::forward_remote(sources, line, stage, mods, waiting, env);
             let Some(st) = parsed.stages.get(stage) else {
                 break;
             };
@@ -890,22 +891,24 @@ impl Engine {
         // Ordinary commands have no access to this queue. Their continuations
         // would always run immediately, in source order, up to the quota.
         let mut sources = sources.into_iter();
-        while let Some(source) = sources.next() {
+        while self.waiting.is_none()
+            && let Some(source) = sources.next()
+        {
             self.run_one(line, &source, mods, frame, env);
-            if self.waiting.is_some() {
-                let (line, sources) = (line.clone(), sources.collect());
-                return self.queue(
-                    frame,
-                    Action::Execute {
-                        line,
-                        sources,
-                        mods,
-                    },
-                );
-            }
             if self.quota <= 0 {
-                break;
+                return;
             }
+        }
+        if sources.len() > 0 {
+            let (line, sources) = (line.clone(), sources.collect());
+            self.queue(
+                frame,
+                Action::Execute {
+                    line,
+                    sources,
+                    mods,
+                },
+            );
         }
     }
 
@@ -1336,15 +1339,17 @@ impl Engine {
 }
 
 /// Goes on with `line` from `stage` for `source` in an execution of its own, in the world of
-/// `env`, which is the source's.
+/// `env`, which is the source's. One that another execution waits for (`hold`) is part of that.
 pub(crate) fn go_on(
     line: Line,
     stage: usize,
     mods: Mods,
     source: CommandSource,
+    hold: Option<Arc<asked::Waiting>>,
     env: &mut Env<'_>,
 ) {
-    turns::in_turn(env, move |env, waited| {
+    let in_turn = hold.is_none();
+    let start = move |env: &mut Env<'_>, waited| {
         let changing = crate::Changing::of(&line, &source, env);
         let mut engine = functions::new_engine(env.global, env.world);
         let frame = engine.top_frame(Callback::Empty);
@@ -1363,8 +1368,14 @@ pub(crate) fn go_on(
             if let Some(changing) = changing {
                 changing.publish(env);
             }
+            drop(hold);
         })
-    });
+    };
+    if in_turn {
+        turns::in_turn(env, start);
+    } else {
+        start(env, true);
+    }
 }
 
 /// Whether neither a modifier of the line nor its command works on the queue other than by

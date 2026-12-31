@@ -388,6 +388,7 @@ impl ServerWorld {
         let started = self.tick_network_in(ctx);
         self.tick_actions(ctx);
         self.plugin_phase_end(ctx);
+        self.end_waiting_commands(ctx);
         started
     }
 
@@ -445,6 +446,7 @@ impl ServerWorld {
         if ctx.runs_normally {
             // Command blocks run here: `execute in` continues in the other world at once.
             ctx.lend_other_levels(&self.lent, || self.level.run_scheduled_ticks());
+            self.end_waiting_commands(ctx);
             lap!(self, BlockTicks);
             // `raids.tick`.
             self.mobs.tick_raids(
@@ -478,6 +480,7 @@ impl ServerWorld {
                     others,
                 );
             });
+            self.end_waiting_commands(ctx);
             lap!(self, Functions);
         }
         self.send_time_sync(ctx);
@@ -499,6 +502,7 @@ impl ServerWorld {
                         others,
                     );
                 });
+                self.end_waiting_commands(ctx);
             }
             lap!(self, WorldState);
         }

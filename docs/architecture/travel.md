@@ -26,13 +26,15 @@ world) reaches the world it is in, like any other player's.
    there) go to the source as a task.
 2. **Wait** (target): the area of the route gets a ticket. Meanwhile the player is ticked,
    saved, tracked and reachable in the source like any player, except that it enters no
-   portal (no `EntityPortalEnterEvent`: Vanilla's teleport takes no time).
+   portal (no `EntityPortalEnterEvent`: Vanilla's teleport takes no time). The departure of a
+   command does not wait (see "Commands").
 3. **Hand-over step**, with both worlds at hand (`&mut` source and target):
    - *Where it runs:* a respawn, and a pearl's owner, where `TickContext::in_world` reaches the
      target (sequential dimensions: at once in the requesting tick); a departure within one
-     world at once; everything else (portals, commands, parallel dimensions, waits for chunks)
-     in the server's travel step after the world phase's outboxes and in the global phase after
-     its tasks (commands, plugin tasks between ticks). The step lends the
+     world at once; one a command waits for where that command is ended ("Commands");
+     everything else (portals, parallel dimensions, waits for chunks) in the server's travel
+     step after the world phase's outboxes and in the global phase after its tasks (plugin
+     tasks between ticks). The step lends the
      pair like `LentWorlds::move_player_now` and `tick_menus` (`pair_and_idle`, other worlds
      idle). It runs only while a departure exists (the counter in `Global`, no lending
      otherwise).
@@ -75,6 +77,31 @@ world) reaches the world it is in, like any other player's.
 `move_player_now` (a plugin task with both worlds lent) is a call of the same step after its
 synchronous chunk loads.
 
+## Commands
+
+`/tp` and `/spreadplayers` into another world hold for the next line too: who was teleported is
+in the target for every command that runs after the answer, as in Vanilla.
+
+- A command that may send somebody into another world asks first (`asked.rs`,
+  `teleport::may_send_away`): it runs without its message, its execution waits, and everyone on
+  the way carries a hold on it (`Departure::hold`, or the task that brings a single entity). The
+  last hold that goes, also by an abort, a quit or an unloaded world, lets the execution go on
+  with "Teleported" and the next line. Executions that would start meanwhile follow it
+  (`turns.rs`). A line that goes on in another world than its execution (`execute in ... run
+  tp`) is waited for the same way (`handover.rs`, `Trip::hold`).
+- A held departure waits for no chunks: Vanilla's commands load none either. So the wait ends as
+  soon as the two worlds are at hand, and no execution waits longer than that.
+- `LentWorlds::run_held_commands` ends the waiting executions and their departures: after each
+  line of the console and of RCON, after the joint input of a world, after the world phase, before
+  a tick, before a save point, a stop, an unload and a leave, and after a plugin's call on a lent
+  world. Inside a tick with the other worlds at hand `ServerWorld::end_waiting_commands` does it:
+  after the data pack functions, and with sequential dimensions after the input and the command
+  blocks.
+- Between the two parts nothing of the player is outside its world. What happens to it then counts
+  as for any other departure; a save point ends the command first.
+- A command that a plugin runs from an event on a world's own thread is ended at the next of these
+  places, not before the call returns.
+
 ## What goes away
 
 `ServerWorld::arrivals`, `Waiting`, `HandOver`, `Route::Back` with `send_back`/`place_back`,
@@ -91,7 +118,8 @@ those riding its passengers) are taken and placed together. A plugin's teleport 
 (`entities.move_now`) takes and places the stack the same way, at once with both worlds lent;
 what rides a passenger comes along too and rides it again. `entities.move_to` queues the same as a
 `Departure` (`Route::Passenger`), without an exclusive task: it holds the entity's id and nothing else.
-`/tp` of a ridden entity into another world is such a departure too (`Departure::by_command`).
+`/tp` of a ridden entity into another world is such a departure too (`Departure::by_command`),
+held by its command.
 
 Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
 

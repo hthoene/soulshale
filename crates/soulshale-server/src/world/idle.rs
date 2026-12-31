@@ -153,6 +153,20 @@ fn registered<R>(f: impl FnOnce(&IdleWorlds<'_>) -> R) -> Option<R> {
     registered_in(&REGISTERED, |idle: Option<&IdleWorlds<'_>>| idle.map(f))
 }
 
+/// Runs `f` with the levels of the worlds this thread has at hand besides the one it works on
+/// ([`LentOthers`]).
+pub(crate) fn with_other_levels<R>(
+    global: &Global,
+    f: impl FnOnce(soulshale_command_exec::OtherLevels<'_>) -> R,
+) -> R {
+    registered_in(&REGISTERED, |idle: Option<&IdleWorlds<'_>>| match idle {
+        Some(idle) => f(soulshale_command_exec::OtherLevels::new(&LentOthers(
+            idle, global,
+        ))),
+        None => f(soulshale_command_exec::OtherLevels::none()),
+    })
+}
+
 /// Runs `f` on world `index` when this thread ticks another world now and `index` waits for
 /// its turn, loaded and not in use ([`IdleWorlds::with`]); `None` otherwise.
 pub(crate) fn with_idle_world<R>(index: usize, f: impl FnOnce(&mut ServerWorld) -> R) -> Option<R> {

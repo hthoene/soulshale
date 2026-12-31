@@ -52,6 +52,7 @@ pub mod survival;
 pub mod syntax;
 pub mod system_cmd;
 pub mod teams;
+mod teleport;
 pub mod text;
 pub mod tracker;
 pub mod turns;
@@ -324,6 +325,12 @@ pub struct NoOtherLevels;
 impl LevelSource for NoOtherLevels {
     fn with_levels(&self, f: &mut dyn FnMut(OtherLevels<'_>)) {
         f(OtherLevels::none());
+    }
+}
+
+impl LevelSource for OtherLevels<'_> {
+    fn with_levels(&self, f: &mut dyn FnMut(OtherLevels<'_>)) {
+        f(*self);
     }
 }
 
