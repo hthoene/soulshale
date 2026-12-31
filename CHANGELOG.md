@@ -173,6 +173,10 @@ version shows its section.
   start, when that work is slowest. In our test with 100 players and 11 Java plugins, 16 ticks took longer
   than a quarter of a second before and 4 do now. Players still join in the order they came, and at least
   one in every tick.
+- **Players on the server notice less when many others join at once.** Preparing the chunks for joining
+  players could keep the network threads busy for a long time, and what everybody else sent or did waited
+  for it. The connections now take turns every 2 milliseconds. In our test with 100 players and 11 Java
+  plugins, an answer of the server took up to 8 ticks before and takes at most 3 now.
 
 ### Fixes
 

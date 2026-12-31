@@ -345,3 +345,113 @@ fn large_items_shown_at_once_keep_the_connection() {
     let (out, _rx, _queued) = Outbound::new(8 << 20, 1, None, false);
     assert!((0..20).any(|entity| !out.send_body(frame(entity))));
 }
+
+/// A listener that takes its time with every packet.
+struct Slow;
+
+impl Interceptor for Slow {
+    fn broadcast(&self, _: State, _: i32, _: &[u8]) -> Verdict<Vec<u8>> {
+        Verdict::Pass
+    }
+    fn clientbound(&self, _: Peer, _: State, _: i32, _: &[u8]) -> Verdict<Vec<u8>> {
+        std::thread::sleep(Duration::from_millis(1));
+        Verdict::Pass
+    }
+    fn serverbound(&self, _: Peer, _: State, _: i32, _: &[u8]) -> Verdict<Vec<u8>> {
+        Verdict::Pass
+    }
+}
+
+/// While a writer has many packets that take long, the other connections of its thread have their
+/// turns; the packets arrive complete and in order.
+#[test]
+fn a_long_queue_leaves_turns_to_other_connections() {
+    const PACKETS: u8 = 100;
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        panic!("runtime");
+    };
+    let ran = rt.block_on(async {
+        let listener = soulshale_platform::net::listen(([127, 0, 0, 1], 0).into()).await?;
+        let mut client =
+            soulshale_platform::net::TcpStream::connect(listener.local_addr()?).await?;
+        let (socket, _) = listener.accept().await?;
+        let (_read, write) = socket.into_split();
+        let tap = Arc::new(PacketTap::new());
+        tap.install(Arc::new(Slow));
+        let mut mask = Mask::default();
+        mask.set(Stage::Receiver, State::Play, 4);
+        tap.store(&mask);
+        let limits = crate::limits::ConnectionLimits::new(1, 1);
+        let guard = crate::limits::ConnectionLimiter::with_limits(limits)
+            .admit([127, 0, 0, 1].into())
+            .ok_or(std::io::ErrorKind::Other)?;
+        let (out, rx, queued) = Outbound::new(8 << 20, 1, None, false);
+        out.control(Out::State(State::Play));
+        for n in 0..PACKETS {
+            assert!(out.send_body(vec![4, n]));
+        }
+        let hold = Hold {
+            slot: guard.slot(),
+            write_timeout: Duration::from_secs(5),
+            degrade: false,
+        };
+        let levels = compression::Levels {
+            base: 6,
+            auto: None,
+        };
+        let log = out.sent_log();
+        let writer = tcp_writer(write, rx, queued, levels, log, tap, Peer::default(), hold);
+        tokio::spawn(writer);
+        let turns = Arc::new(AtomicUsize::new(0));
+        let other = Arc::clone(&turns);
+        tokio::spawn(async move {
+            loop {
+                other.fetch_add(1, Ordering::Relaxed);
+                tokio::task::yield_now().await;
+            }
+        });
+        // Each frame: its length, the id and the number.
+        let mut got = vec![0; usize::from(PACKETS) * 3];
+        tokio::io::AsyncReadExt::read_exact(&mut client, &mut got).await?;
+        let want: Vec<u8> = (0..PACKETS).flat_map(|n| [2, 4, n]).collect();
+        assert_eq!(got, want);
+        Ok::<_, std::io::Error>(turns.load(Ordering::Relaxed))
+    });
+    assert!(
+        ran.is_ok_and(|turns| turns >= 20),
+        "the writer kept its thread"
+    );
+}
+
+/// A writer sends what it has when its turn is over, but no part of a batch of chunks.
+#[test]
+fn a_turn_does_not_end_inside_a_batch_of_chunks() {
+    use soulshale_protocol::packets::play::clientbound::{ChunkBatchFinished, ChunkBatchStart};
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().build() else {
+        panic!("runtime");
+    };
+    rt.block_on(async {
+        let long_ago = |turn: &mut Turn| {
+            turn.began = turn
+                .began
+                .checked_sub(super::turn::TURN)
+                .unwrap_or(turn.began);
+        };
+        let body = |id: i32| Out::Body(vec![u8::try_from(id).unwrap_or(u8::MAX)]);
+        let mut turn = Turn::new();
+        turn.note(&body(ChunkBatchStart::ID));
+        long_ago(&mut turn);
+        assert!(turn.goes_on().await);
+        turn.note(&body(ChunkBatchFinished::ID));
+        assert!(
+            !turn.goes_on().await,
+            "sent as soon as the batch is complete"
+        );
+        turn.begin();
+        long_ago(&mut turn);
+        assert!(!turn.goes_on().await);
+    });
+}

@@ -12,6 +12,7 @@ use crate::urgent::Urgent;
 
 mod session;
 mod tick_gate;
+mod turn;
 pub(crate) use session::Session;
 use soulshale_base::log_limit::LogLimit;
 use soulshale_multiversion::ClientboundHalf;
@@ -28,6 +29,7 @@ use std::time::Duration;
 pub use tick_gate::TickGate;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Notify, mpsc};
+use turn::Turn;
 
 /// A message to a connection's writer.
 #[derive(Debug)]
@@ -1189,8 +1191,9 @@ pub(crate) async fn tcp_writer(
     };
     let mut tap = OutTap::new(tap, peer);
     let mut open = true;
-    // A full buffer was written with messages left in the queue.
+    // The buffer was written with messages left in the queue: it was full or the turn over.
     let mut more = false;
+    let mut turn = Turn::new();
     let mut detach = None;
     // The buffers hold memory from a write since the last release.
     let mut holds = true;
@@ -1219,10 +1222,12 @@ pub(crate) async fn tcp_writer(
             break;
         };
         let ms = sent.now_ms();
+        turn.begin();
         let mut next = Some(first);
         more = false;
         while let Some(msg) = next.take() {
             let consumed = msg.queued();
+            turn.note(&msg);
             let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut wire.codec);
             let consumed = early
                 .iter()
@@ -1250,7 +1255,7 @@ pub(crate) async fn tcp_writer(
             if !open {
                 break;
             }
-            if wire.buf.len() < 256 * 1024 {
+            if turn.goes_on().await && wire.buf.len() < 256 * 1024 {
                 next = rx.try_recv().ok();
             } else {
                 more = true;
@@ -1305,6 +1310,9 @@ pub(crate) async fn tcp_writer(
         }
         wire.encoder.trim(IDLE_BUFFER_MAX);
         rx.buffers.write.store(wire.heap_bytes(), Ordering::Relaxed);
+        if turn.over {
+            tokio::task::yield_now().await;
+        }
     }
     // A failed write leaves the stream in an unknown state: it ends instead.
     if let Some(to) = detach.filter(|_| rx.cause.text.get().is_none()) {
