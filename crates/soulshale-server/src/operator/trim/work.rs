@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_storage::trim::run::{Change, Owned};
@@ -45,8 +45,7 @@ pub(super) fn players_and_spawn(
     if !queued {
         return None;
     }
-    let deadline = soulshale_platform::time::now() + super::OWNER_WAIT;
-    answer_until(&rx, frame, Some(deadline))
+    answer_within(&rx, frame, super::OWNER_WAIT)
 }
 
 /// Whether a player of `players` is within `margin` chunks of `pos`.
@@ -143,21 +142,18 @@ fn unload_step(w: &mut ServerWorld, chunks: Vec<(usize, ChunkPos)>) -> Unloading
 /// Waits for what a task on the world's owner answers; `None` if it never will or the server
 /// stops: the world may not run tasks any more then.
 fn answer<T>(rx: &mpsc::Receiver<T>, frame: &Frame) -> Option<T> {
-    answer_until(rx, frame, None)
+    answer_within(rx, frame, Duration::MAX)
 }
 
-/// [`answer`], but `None` also after `deadline`.
-fn answer_until<T>(rx: &mpsc::Receiver<T>, frame: &Frame, deadline: Option<Instant>) -> Option<T> {
+/// [`answer`], but `None` also after `limit`.
+fn answer_within<T>(rx: &mpsc::Receiver<T>, frame: &Frame, limit: Duration) -> Option<T> {
+    let since = soulshale_platform::time::now();
     loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(answer) => return Some(answer),
             Err(mpsc::RecvTimeoutError::Disconnected) => return None,
             Err(mpsc::RecvTimeoutError::Timeout) if frame.operator.trim.stopping() => return None,
-            Err(mpsc::RecvTimeoutError::Timeout)
-                if deadline.is_some_and(|at| soulshale_platform::time::now() >= at) =>
-            {
-                return None;
-            }
+            Err(mpsc::RecvTimeoutError::Timeout) if since.elapsed() >= limit => return None,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }

@@ -120,7 +120,7 @@ static PLACES: Mutex<Vec<std::result::Result<usize, ErrorCode>>> = Mutex::new(Ve
 /// Asks for the places; `kept` is freed with the function.
 fn begin_places(kept: Arc<()>) -> Result<()> {
     trims::places(HOME, 1, 1, move |_, places| {
-        let _kept = &kept;
+        drop(kept);
         let mut lists = PLACES.lock().unwrap();
         lists.push(places.map(|p| p.len()).map_err(|e| e.code()));
         Ok(())

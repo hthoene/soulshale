@@ -145,12 +145,11 @@ unsafe extern "C" fn run_places(
         else {
             return status::INVALID_ARGUMENT;
         };
+        // SAFETY: the list and the message are valid for the call.
+        let (message, areas) = unsafe { (str(end.message), raw::records(end.areas)) };
         let places = if end.status == status::OK {
-            // SAFETY: the list is valid for the call.
-            Ok(unsafe { raw::records(end.areas) }.copied().collect())
+            Ok(areas.copied().collect())
         } else {
-            // SAFETY: as above.
-            let message = unsafe { str(end.message) };
             Err(Error::new(ErrorCode::from_status(end.status), message))
         };
         let done = done.lock().unwrap_or_else(PoisonError::into_inner).take();
