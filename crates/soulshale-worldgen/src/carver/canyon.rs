@@ -6,8 +6,9 @@ use soulshale_base::jcast;
 use soulshale_base::math::{cos, sin};
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
+use super::cave::Tunnel;
 use super::providers::{FloatProvider, HeightProvider, WorldGenerationContext, random_between};
-use super::{Cuts, RANGE, Skip, block_x, block_z, probability};
+use super::{Cuts, RANGE, Skip, Start, block_x, block_z, probability};
 use crate::Error;
 use crate::anchor::codec_int;
 
@@ -70,13 +71,14 @@ impl CanyonCarver {
         })
     }
 
-    /// `carve(context, random, chunkPos, sourceChunkPos, output)`: the ellipsoids go to `cuts`.
-    pub(super) fn carve<R: RandomSource>(
+    /// `carve(context, random, chunkPos, sourceChunkPos, output)` up to `doCarve`
+    /// ([`Self::walk`]), whose arguments go to `out`: it does not draw from `random`.
+    pub(super) fn starts<R: RandomSource>(
         &self,
         context: &WorldGenerationContext,
         random: &mut R,
         source: ChunkPos,
-        cuts: &mut impl Cuts,
+        out: &mut impl FnMut(Start),
     ) {
         let max_distance = (RANGE * 2 - 1) * 16;
         let x = f64::from(block_x(source, random.next_int_bounded(16)));
@@ -88,20 +90,48 @@ impl CanyonCarver {
         let thickness = self.shape.thickness.sample(random);
         let distance =
             jcast::f2i(jcast::i2f(max_distance) * self.shape.distance_factor.sample(random));
-        self.do_carve(
-            context,
-            random.next_long(),
+        out(Start {
+            seed: random.next_long(),
             x,
-            f64::from(y),
+            y: f64::from(y),
             z,
             thickness,
             horizontal_rotation,
             vertical_rotation,
-            0,
             distance,
             y_scale,
+            tunnel: Tunnel::default(),
+        });
+    }
+
+    /// `doCarve` from `start`: the ellipsoids go to `cuts`.
+    pub(super) fn walk(
+        &self,
+        context: &WorldGenerationContext,
+        start: &Start,
+        cuts: &mut impl Cuts,
+    ) {
+        self.do_carve(
+            context,
+            start.seed,
+            start.x,
+            start.y,
+            start.z,
+            start.thickness,
+            start.horizontal_rotation,
+            start.vertical_rotation,
+            0,
+            start.distance,
+            start.y_scale,
             cuts,
         );
+    }
+
+    /// The greatest horizontal radius of an ellipsoid of `start`.
+    pub(super) fn widest(&self, start: &Start) -> f64 {
+        let factor = &self.shape.horizontal_radius_factor;
+        let factor = factor.min().abs().max(factor.max().abs());
+        (1.5 + f64::from(start.thickness.abs())) * f64::from(factor)
     }
 
     /// `doCarve(…)`.

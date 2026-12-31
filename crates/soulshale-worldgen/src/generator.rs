@@ -220,6 +220,9 @@ pub struct TerrainGenerator {
     verify_count: AtomicU32,
     /// Carvers per biome id.
     biome_carvers: Vec<Vec<CarverId>>,
+    /// The carvers of every biome of `biome_source` when all have the same, as in Vanilla's
+    /// dimensions: then a chunk's carvers need no biome.
+    common_carvers: Option<Vec<CarverId>>,
     /// Climates of the columns the carvers look up their biomes at.
     carver_climates: ClimateCache,
     uncarvable: BlockSet,
@@ -359,6 +362,10 @@ impl TerrainGenerator {
             .iter()
             .map(|b| carvers.ids(&b.carvers).map_err(|e| b.error(e)))
             .collect::<Result<Vec<_>, Error>>()?;
+        let mut lists = possible_biomes.iter().map(|&b| &biome_carvers[usize::from(b)]);
+        let common_carvers = (lists.next())
+            .filter(|first| lists.all(|list| list == *first))
+            .cloned();
 
         let mut compiler = DensityCompiler::new(&random_state).replacing(&settings.replaced);
         let router = &settings.router;
@@ -485,6 +492,7 @@ impl TerrainGenerator {
                 .unwrap_or(0),
             verify_count: AtomicU32::new(0),
             biome_carvers,
+            common_carvers,
             carver_climates: ClimateCache::new(),
             uncarvable: BlockSet::from_tag(packs, soulshale_data::tags::block::UNCARVABLE.name()),
             blend_blocks: crate::blending::BlendBlocks::new(packs),
@@ -1336,7 +1344,8 @@ impl TerrainGenerator {
 
     /// `generateCarvingMask`: the carving mask of the carvers of the 17 × 17 chunks around
     /// `chunk`, `None` if it is empty. Each source chunk's carvers come from the biome of an
-    /// uncached resolver at its corner, queried in Vanilla's loop order.
+    /// uncached resolver at its corner, queried in Vanilla's loop order, unless all biomes have
+    /// the same.
     fn carving_mask(
         &self,
         chunk: &ProtoChunk,
@@ -1346,12 +1355,14 @@ impl TerrainGenerator {
         let pos = chunk.pos();
         let context =
             WorldGenerationContext::for_settings(&self.settings, chunk.min_y(), chunk.height());
-        let mut resolver = self
-            .biome_source
-            .create_uncached_resolver(&self.program, &self.climate);
         let side = (2 * RANGE + 1) as usize;
-        let mut source_carvers: Vec<&[CarverId]> = Vec::with_capacity(side * side);
-        if let Some(custom) = self.custom_biomes() {
+        let custom = self.custom_biomes();
+        let common = self.common_carvers.as_deref().filter(|_| custom.is_none());
+        if common.is_some_and(<[_]>::is_empty) {
+            return None;
+        }
+        let mut source_carvers: Vec<&[CarverId]> = Vec::new();
+        if let Some(custom) = custom {
             let quarts: Vec<[i32; 3]> = (-RANGE..=RANGE)
                 .flat_map(|dx| {
                     (-RANGE..=RANGE).map(move |dz| [(pos.x + dx) << 2, 0, (pos.z + dz) << 2])
@@ -1364,7 +1375,11 @@ impl TerrainGenerator {
                     .get(usize::from(b))
                     .map_or(&[][..], |c| &c[..])
             }));
-        } else {
+        } else if common.is_none() {
+            source_carvers.reserve(side * side);
+            let mut resolver = self
+                .biome_source
+                .create_uncached_resolver(&self.program, &self.climate);
             for dx in -RANGE..=RANGE {
                 for dz in -RANGE..=RANGE {
                     let biome = resolver.noise_biome_at_zero(
@@ -1377,6 +1392,9 @@ impl TerrainGenerator {
             }
         }
         let lookup = |source: ChunkPos| {
+            if let Some(common) = common {
+                return common;
+            }
             let dx = jcast::index(source.x - pos.x + RANGE);
             let dz = jcast::index(source.z - pos.z + RANGE);
             source_carvers[dx * side + dz]
