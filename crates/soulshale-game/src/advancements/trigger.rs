@@ -516,6 +516,55 @@ impl<'a> TriggerContext<'a> {
     }
 }
 
+/// What a [`World`] around another `world` passes on unchanged.
+macro_rules! pass_on {
+    () => {
+        fn dimension(&self) -> &str {
+            self.world.dimension()
+        }
+        fn biome(&self, pos: BlockPos) -> Option<String> {
+            self.world.biome(pos)
+        }
+        fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
+            self.world.in_tag(registry, tag, id)
+        }
+        fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
+            self.world.tags()
+        }
+        fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
+            self.world.structure_at(pos, structures)
+        }
+        fn block_entity_nbt(&self, pos: BlockPos) -> Option<soulshale_nbt::Compound> {
+            self.world.block_entity_nbt(pos)
+        }
+        fn block_components(&self, pos: BlockPos) -> Option<Vec<(u16, Box<[u8]>)>> {
+            self.world.block_components(pos)
+        }
+        fn smokey(&self, pos: BlockPos) -> bool {
+            self.world.smokey(pos)
+        }
+        fn light(&self, pos: BlockPos) -> i32 {
+            self.world.light(pos)
+        }
+        fn can_see_sky(&self, pos: BlockPos) -> bool {
+            self.world.can_see_sky(pos)
+        }
+        fn looking_at(&self) -> Option<&EntityView<'static>> {
+            self.world.looking_at()
+        }
+        fn team_of(&self, holder: &str) -> Option<String> {
+            self.world.team_of(holder)
+        }
+        fn loot_condition(
+            &self,
+            condition: &serde_json::Value,
+            origin: Option<soulshale_base::Vec3>,
+        ) -> bool {
+            self.world.loot_condition(condition, origin)
+        }
+    };
+}
+
 /// The world with the block at `pos` as it was when a location trigger fired.
 struct BlockAt<'a> {
     world: &'a dyn World,
@@ -524,9 +573,7 @@ struct BlockAt<'a> {
 }
 
 impl World for BlockAt<'_> {
-    fn dimension(&self) -> &str {
-        self.world.dimension()
-    }
+    pass_on!();
     fn block(&self, pos: BlockPos) -> Option<BlockState> {
         if pos == self.pos {
             Some(self.state)
@@ -534,50 +581,10 @@ impl World for BlockAt<'_> {
             self.world.block(pos)
         }
     }
-    fn biome(&self, pos: BlockPos) -> Option<String> {
-        self.world.biome(pos)
-    }
-    fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
-        self.world.in_tag(registry, tag, id)
-    }
-    fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
-        self.world.tags()
-    }
-    fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
-        self.world.structure_at(pos, structures)
-    }
-    fn block_entity_nbt(&self, pos: BlockPos) -> Option<soulshale_nbt::Compound> {
-        self.world.block_entity_nbt(pos)
-    }
-    fn block_components(&self, pos: BlockPos) -> Option<Vec<(u16, Box<[u8]>)>> {
-        self.world.block_components(pos)
-    }
-    fn smokey(&self, pos: BlockPos) -> bool {
-        self.world.smokey(pos)
-    }
-    fn light(&self, pos: BlockPos) -> i32 {
-        self.world.light(pos)
-    }
-    fn can_see_sky(&self, pos: BlockPos) -> bool {
-        self.world.can_see_sky(pos)
-    }
     fn progress(
         &self,
     ) -> Option<&dyn soulshale_gamedata::advancements::predicate::AdvancementProgress> {
         self.world.progress()
-    }
-    fn looking_at(&self) -> Option<&EntityView<'static>> {
-        self.world.looking_at()
-    }
-    fn team_of(&self, holder: &str) -> Option<String> {
-        self.world.team_of(holder)
-    }
-    fn loot_condition(
-        &self,
-        condition: &serde_json::Value,
-        origin: Option<soulshale_base::Vec3>,
-    ) -> bool {
-        self.world.loot_condition(condition, origin)
     }
 }
 
@@ -594,56 +601,14 @@ impl std::fmt::Debug for WithProgress<'_> {
 }
 
 impl World for WithProgress<'_> {
-    fn dimension(&self) -> &str {
-        self.world.dimension()
-    }
+    pass_on!();
     fn block(&self, pos: BlockPos) -> Option<BlockState> {
         self.world.block(pos)
-    }
-    fn biome(&self, pos: BlockPos) -> Option<String> {
-        self.world.biome(pos)
-    }
-    fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
-        self.world.in_tag(registry, tag, id)
-    }
-    fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
-        self.world.tags()
-    }
-    fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
-        self.world.structure_at(pos, structures)
-    }
-    fn block_entity_nbt(&self, pos: BlockPos) -> Option<soulshale_nbt::Compound> {
-        self.world.block_entity_nbt(pos)
-    }
-    fn block_components(&self, pos: BlockPos) -> Option<Vec<(u16, Box<[u8]>)>> {
-        self.world.block_components(pos)
-    }
-    fn smokey(&self, pos: BlockPos) -> bool {
-        self.world.smokey(pos)
-    }
-    fn light(&self, pos: BlockPos) -> i32 {
-        self.world.light(pos)
-    }
-    fn can_see_sky(&self, pos: BlockPos) -> bool {
-        self.world.can_see_sky(pos)
     }
     fn progress(
         &self,
     ) -> Option<&dyn soulshale_gamedata::advancements::predicate::AdvancementProgress> {
         Some(self.progress)
-    }
-    fn looking_at(&self) -> Option<&EntityView<'static>> {
-        self.world.looking_at()
-    }
-    fn team_of(&self, holder: &str) -> Option<String> {
-        self.world.team_of(holder)
-    }
-    fn loot_condition(
-        &self,
-        condition: &serde_json::Value,
-        origin: Option<soulshale_base::Vec3>,
-    ) -> bool {
-        self.world.loot_condition(condition, origin)
     }
 }
 
