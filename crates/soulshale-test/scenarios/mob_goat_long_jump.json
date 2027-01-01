@@ -1,0 +1,195 @@
+{
+ "description": "Goats long jump out of their pens (LongJumpToRandomPos, LongJumpMidJump): in the jump pose they are 0.7 of their size with the eye height to match, which their head pitch and landing follow, and they grow back on the ground (fudgePositionAfterSizeChange). One is a baby, one dies in its jump.",
+ "tier": "fast",
+ "time": 6000,
+ "region": [
+  [
+   0,
+   -61,
+   0
+  ],
+  [
+   31,
+   -53,
+   31
+  ]
+ ],
+ "ticks": 220,
+ "setup": [
+  {
+   "op": "fill",
+   "from": [
+    2,
+    -60,
+    2
+   ],
+   "to": [
+    9,
+    -59,
+    9
+   ],
+   "block": "minecraft:oak_fence"
+  },
+  {
+   "op": "fill",
+   "from": [
+    3,
+    -60,
+    3
+   ],
+   "to": [
+    8,
+    -59,
+    8
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "fill",
+   "from": [
+    18,
+    -60,
+    2
+   ],
+   "to": [
+    25,
+    -59,
+    9
+   ],
+   "block": "minecraft:oak_fence"
+  },
+  {
+   "op": "fill",
+   "from": [
+    19,
+    -60,
+    3
+   ],
+   "to": [
+    24,
+    -59,
+    8
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "fill",
+   "from": [
+    2,
+    -60,
+    18
+   ],
+   "to": [
+    9,
+    -59,
+    25
+   ],
+   "block": "minecraft:oak_fence"
+  },
+  {
+   "op": "fill",
+   "from": [
+    3,
+    -60,
+    19
+   ],
+   "to": [
+    8,
+    -59,
+    24
+   ],
+   "block": "minecraft:air"
+  },
+  {
+   "op": "fill",
+   "from": [
+    18,
+    -60,
+    18
+   ],
+   "to": [
+    25,
+    -59,
+    25
+   ],
+   "block": "minecraft:oak_fence"
+  },
+  {
+   "op": "fill",
+   "from": [
+    19,
+    -60,
+    19
+   ],
+   "to": [
+    24,
+    -59,
+    24
+   ],
+   "block": "minecraft:air"
+  }
+ ],
+ "entities": [
+  {
+   "name": "goat",
+   "type": "minecraft:goat",
+   "pos": [
+    5.5,
+    -60.0,
+    5.5
+   ],
+   "seed": 21,
+   "finalize": false
+  },
+  {
+   "name": "baby",
+   "type": "minecraft:goat",
+   "pos": [
+    21.5,
+    -60.0,
+    5.5
+   ],
+   "seed": 22,
+   "finalize": false
+  },
+  {
+   "name": "screamer",
+   "type": "minecraft:goat",
+   "pos": [
+    5.5,
+    -60.0,
+    21.5
+   ],
+   "seed": 23,
+   "finalize": false
+  },
+  {
+   "name": "victim",
+   "type": "minecraft:goat",
+   "pos": [
+    21.5,
+    -60.0,
+    21.5
+   ],
+   "seed": 24,
+   "finalize": false
+  }
+ ],
+ "actions": [
+  {
+   "tick": 1,
+   "op": "command",
+   "command": "data merge entity @e[type=minecraft:goat,x=21.5,y=-60,z=5.5,distance=..0.9,limit=1,sort=nearest] {Age:-24000}"
+  },
+  {
+   "tick": 1,
+   "op": "command",
+   "command": "data merge entity @e[type=minecraft:goat,x=5.5,y=-60,z=21.5,distance=..0.9,limit=1,sort=nearest] {IsScreamingGoat:1b}"
+  },
+  {
+   "tick": 62,
+   "op": "command",
+   "command": "kill @e[type=minecraft:goat,x=17.3,y=-59.7,z=24.8,distance=..2]"
+  }
+ ]
+}

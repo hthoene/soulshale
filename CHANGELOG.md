@@ -104,6 +104,10 @@ version shows its section.
 - **Bottom slabs and stairs keep out sky light at every height.** Before, light could shine through
   them at full strength at every 16th height (such as y 64) when the 16 blocks below held no blocks in
   the whole chunk.
+- **Goats no longer hurt themselves with their long jumps,** and goats and frogs take less damage from
+  every fall, as in Vanilla. A goat is smaller while it jumps, and a sniffer is lower while it digs;
+  before, the sniffer became taller.
+- Animals that grow up next to a wall are moved to where they have room, as in Vanilla.
 
 ### Commands and data packs
 
