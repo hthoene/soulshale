@@ -54,6 +54,8 @@ pub fn all() -> Vec<Scene> {
         vehicles(),
         projectiles(),
         players(),
+        decorations(),
+        commands(),
     ]
 }
 
@@ -715,6 +717,142 @@ fn players() -> Scene {
         work(&mut s, &name, i, (x, z));
     }
     s.setup("effect give @a minecraft:regeneration infinite 2");
+    s
+}
+
+/// A spawn with armor stands, displays, signs and framed maps that mostly rest, and what
+/// disturbs them: animals, arrows, blocks that go, pistons, water, explosions and commands.
+fn decorations() -> Scene {
+    const STANDS: [&str; 6] = [
+        "{}",
+        "{NoGravity:1b,ShowArms:1b,Tags:[\"held\"]}",
+        "{Small:1b,equipment:{head:{id:\"carved_pumpkin\",count:1}}}",
+        "{Marker:1b,CustomNameVisible:1b,CustomName:\"Shop\"}",
+        "{NoGravity:1b,Invisible:1b,Invulnerable:1b}",
+        "{NoBasePlate:1b,equipment:{feet:{id:\"iron_boots\",count:1},\
+         mainhand:{id:\"stick\",count:1}}}",
+    ];
+    let mut s = Scene::new("decorations", 3000, 64);
+    for i in 0..300 {
+        let (x, z) = (2 + i % 20 * 3, 2 + i / 20 * 2);
+        let kind = STANDS[jcast::index(i % 6)];
+        // Some fall first, some stand in the air.
+        let y = Y + if i % 7 == 3 { 4 } else { 0 };
+        s.setup(format!("summon armor_stand {x}.5 {y} {z}.5 {kind}"));
+    }
+    s.fill([2, 40, 61, 40], 4, "stone");
+    for i in 0..240 {
+        let (x, y) = (2 + i % 60, Y + i / 60);
+        s.setup(format!(
+            "summon item_frame {x} {y} 41 {{Facing:3b,Item:{{id:\"filled_map\",count:1,\
+             components:{{map_id:{}}}}}}}",
+            i % 8
+        ));
+        s.setup(format!("setblock {x} {y} 39 oak_wall_sign[facing=north]"));
+    }
+    for i in 0..120 {
+        let (x, z) = (2 + i % 30 * 2, 44 + i / 30 * 2);
+        let kind = [
+            "block_display ~ ~ ~ {block_state:{Name:\"stone\"}}",
+            "item_display ~ ~ ~ {item:{id:\"diamond\",count:1}}",
+            "text_display ~ ~ ~ {text:\"Spawn\",billboard:\"center\"}",
+        ][jcast::index(i % 3)];
+        s.setup(format!(
+            "execute positioned {x}.5 {} {z}.5 run summon {kind}",
+            Y + 1
+        ));
+    }
+    s.crowd(&["cow", "chicken", "pig", "sheep"], 24, [4, 4, 58, 30]);
+    s.player(
+        "visitor",
+        31.5,
+        34.5,
+        &json!([[0, "minecraft:filled_map", 1]]),
+    );
+    // One thing after another happens somewhere between the stands.
+    for (n, tick) in (200..3000).step_by(40).enumerate() {
+        let n = i32::try_from(n).unwrap_or(0);
+        let (x, z) = (2 + n * 7 % 20 * 3, 2 + n * 3 % 15 * 2);
+        let near = format!("@e[type=armor_stand,limit=1,sort=nearest,x={x},y={Y},z={z}]");
+        let line = match n % 14 {
+            0 => format!("setblock {x} {} {z} air", Y - 1),
+            1 => format!("setblock {x} {Y} {z} water"),
+            2 => format!("summon arrow {x}.5 {} {z}.5", Y + 3),
+            3 => format!("tp {near} ~ ~2 ~"),
+            4 => format!("setblock {x} {Y} {z} stone"),
+            5 => format!("data merge entity {near} {{Motion:[0.3d,0.4d,0.0d]}}"),
+            6 => format!("effect give {near} levitation 2 0"),
+            7 => format!("summon tnt {x} {Y} {z} {{fuse:5}}"),
+            8 => format!("data merge entity {near} {{NoGravity:0b}}"),
+            9 => format!("damage {near} 1 player_attack by visitor"),
+            10 => format!("setblock {x} {Y} {z} lava"),
+            11 => format!("item replace entity {near} armor.head with diamond_helmet"),
+            12 => format!("summon minecart {x}.5 {Y} {z}.5"),
+            _ => format!("fill {x} {Y} {z} {x} {Y} {z} cobweb"),
+        };
+        s.command(tick, line);
+    }
+    s
+}
+
+/// What data packs run every tick: scores, selectors, conditions, data, effects and texts for
+/// twelve players and the animals around them, and repeating command blocks.
+fn commands() -> Scene {
+    const EVERY_TICK: [&str; 16] = [
+        "scoreboard players add @a clock 1",
+        "execute as @a[scores={clock=40..}] run scoreboard players set @s clock 0",
+        "execute as @a at @s if block ~ ~-1 ~ grass_block run scoreboard players add @s grass 1",
+        "execute as @e[type=cow] at @s if entity @a[distance=..12] run tag @s add seen",
+        "tag @e[type=cow,tag=seen,limit=3,sort=random] remove seen",
+        "execute as @a store result score @s health run data get entity @s Health",
+        "execute as @a at @s run particle flame ~ ~2 ~ 0.1 0.1 0.1 0 1",
+        "title @a[scores={clock=1}] actionbar {score:{name:\"@s\",objective:\"grass\"}}",
+        "execute if score p0 grass > p1 grass run scoreboard players operation p1 grass += p0 clock",
+        "data modify storage test:scene last set from entity @e[type=pig,limit=1,sort=nearest] Pos",
+        "execute store result storage test:scene count int 1 if entity @e[type=!player]",
+        "effect give @a[scores={clock=20}] speed 1 0 true",
+        "execute as @a[team=red] at @s unless entity @a[team=blue,distance=..5] run tag @s add free",
+        "tp @e[type=armor_stand,limit=1] ~ ~ ~ ~5 ~",
+        "execute as @e[type=pig] at @s run tp @s ^ ^ ^0.05",
+        "execute as @a[nbt={OnGround:1b},limit=4] run scoreboard players add total ground 1",
+    ];
+    let mut s = Scene::new("data-pack-commands", 1200, 48);
+    s.crowd(&["cow", "pig", "sheep"], 60, [2, 2, 44, 44]);
+    s.setup(format!("summon armor_stand 24.5 {Y} 24.5"));
+    for objective in ["clock", "grass", "ground"] {
+        s.setup(format!("scoreboard objectives add {objective} dummy"));
+    }
+    s.setup("scoreboard objectives add health dummy");
+    s.setup("scoreboard objectives setdisplay sidebar grass");
+    s.setup("team add red");
+    s.setup("team add blue");
+    for i in 0..12 {
+        let at = |n: i32| f64::from(6 + n * 11) + 0.5;
+        s.player(&format!("p{i}"), at(i % 4), at(i / 4), &json!([]));
+        let team = if i % 2 == 0 { "red" } else { "blue" };
+        s.setup(format!("team join {team} p{i}"));
+    }
+    for i in 0..40 {
+        let (x, z) = (2 + i % 20 * 2, 46 - i / 20 * 2);
+        s.setup(format!(
+            "setblock {x} {Y} {z} repeating_command_block{{auto:1b,\
+             Command:\"execute if entity @a[x={x},y={Y},z={z},distance=..{}]\"}}",
+            5 + i
+        ));
+    }
+    for tick in 5..s.ticks() {
+        for line in EVERY_TICK {
+            s.command(tick, line);
+        }
+        if tick % 100 == 0 {
+            s.command(tick, "give @a bread 3");
+            s.command(tick, "clear @a bread 2");
+            s.command(
+                tick,
+                "tellraw @a [{text:\"Round \"},{selector:\"@a[team=red]\"}]",
+            );
+        }
+    }
     s
 }
 
