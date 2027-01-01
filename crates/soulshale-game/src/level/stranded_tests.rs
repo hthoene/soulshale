@@ -24,7 +24,7 @@ const DAMAGED: &[u8] = b"damaged";
 
 /// What a world leaves behind: a record is the number of a chunk kept here.
 #[derive(Default)]
-struct Disk {
+pub(crate) struct Disk {
     store: Arc<MemoryStore>,
     kept: Mutex<Vec<ProtoChunk>>,
     repaired: AtomicBool,
@@ -102,7 +102,7 @@ fn is_damaged(disk: &Disk) -> bool {
 }
 
 /// A start of the server.
-fn start(disk: &Arc<Disk>) -> Level {
+pub(crate) fn start(disk: &Arc<Disk>) -> Level {
     level_stored(
         Behaviours::vanilla(),
         |info| Arc::new(FlatGenerator::classic(info)),
