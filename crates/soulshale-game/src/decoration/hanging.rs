@@ -941,9 +941,9 @@ pub fn tick_framed_map(level: &Level, ents: &mut Entities, env: &Env<'_>, id: En
             continue;
         };
         let inv = &player.inventory;
-        let has_map = (0..=crate::inventory::OFFHAND)
-            .chain(36..40)
-            .any(|i| crate::map::map_id(inv.get(i)) == Some(map));
+        let holds = |s: &ItemStack| crate::map::map_id(s) == Some(map);
+        let has_map =
+            inv.items.iter().any(holds) || inv.armor.iter().any(holds) || holds(&inv.offhand);
         let carrier = crate::map::Carrier {
             uuid,
             name: player.profile.name.clone(),
