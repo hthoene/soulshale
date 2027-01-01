@@ -92,7 +92,7 @@ fn a_world_unloads_and_its_folder_goes_while_its_chunks_are_written() {
             // Its records wait in the journal for the next joint save.
             worlds.save_now(gone, false).unwrap();
             drop(worlds);
-            server.start_pre_rounds();
+            server.start_pre_rounds(true);
             for _ in 0..3 {
                 server.step_once();
             }

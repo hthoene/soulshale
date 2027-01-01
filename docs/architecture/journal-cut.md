@@ -109,10 +109,24 @@ read them (`ProtoChunk::wg_heightmaps`).
 The save round of a `save-all flush` ends with such a cut. It leaves the full chunks to the cut that
 have a scheduled tick about to run (`Chunks::ticks_soon`): the tick changes them, and the cut would
 write them a second time. They stay unsaved until then; should the cut fail, the next round takes them
-(`SavePipeline::for_cut`). Without the journal no cut follows, and the round takes every chunk.
+(`SavePipeline::for_later`). Without the journal no cut follows, and the round takes every chunk.
 
 `save-all flush` goes from one step to the next between the ticks (`ServerMsg::Soon`,
 `Chunks::save_between_ticks`). The cut of an autosave stays in a tick.
+
+## Chunks that keep changing
+
+The save rounds before a cut (`start_pre_rounds`, below) capture the changed chunks from the time left
+in the ticks. A chunk with a redstone clock, flowing water or a working hopper in it changes again after
+each of them. So each round but the last before the cut passes over a chunk that was already captured
+since the previous cut (`Chunks::waits_for_last`): it stays unsaved in `SavePipeline::for_later`, and the
+last round, one second before the cut, takes it. The cut captures what changed in that second, as without
+this rule. Nothing is on the disk later for it: what the rounds write is in the open group of the journal,
+which counts only once the cut publishes it. The chunk's first capture is in that group, so a cut is due.
+
+At most 512 chunks wait in a world; more are captured in every round. If the ticks leave the last round
+no time, the cut captures the waiting ones, about a millisecond for 512. A save somebody waits for
+(autosave, `save-all`) passes over none.
 
 ## Record rounds
 

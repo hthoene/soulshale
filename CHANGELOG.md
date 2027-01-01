@@ -29,6 +29,10 @@ version shows its section.
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
   area. Chunks in which water or lava still flows are written once instead of twice, and saving a chunk also
   needs a little less processor time.
+- **Saving in the background needs less processor time and writes less to the disk.** The server saves every
+  30 seconds. Chunks that change all the time, for example with redstone clocks, flowing water or working
+  hoppers, were written up to eight times for each of these saves. Now it is usually two or three times.
+  After a crash nothing more is missing than before.
 - **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
   stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
   This no longer happens to newly generated chunks.

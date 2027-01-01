@@ -254,6 +254,9 @@ struct SaveRound {
     prompt: bool,
     /// A joint save point follows the round ([`super::Chunks::save_with_light`]).
     cut_follows: bool,
+    /// More rounds follow before the next joint save point
+    /// ([`super::Chunks::start_save_round_full_first`]).
+    more_follow: bool,
     /// Somebody waits for the round, which takes no more of the ticks for it
     /// ([`super::Chunks::await_save_round`]).
     awaited: bool,
@@ -305,9 +308,12 @@ pub(super) struct SavePipeline {
     saved: Option<Vec<ChunkPos>>,
     /// The running save round.
     round: Option<SaveRound>,
-    /// Chunks a round left to the joint save point after it ([`SaveRound::cut_follows`]). They
-    /// are still unsaved: should the point fail, the next round takes them.
-    for_cut: Vec<ChunkPos>,
+    /// Chunks a round left to the joint save point after it ([`SaveRound::cut_follows`]) or to
+    /// the last round before one ([`SaveRound::more_follow`]). They are still unsaved: the next
+    /// round or point takes them, whichever comes first.
+    for_later: Vec<ChunkPos>,
+    /// Number of the next joint save point, from 1.
+    next_cut: u32,
     /// Number of the last commit started.
     commits: u64,
     pub(super) finished: u64,
@@ -361,7 +367,8 @@ impl SavePipeline {
             round_jobs: 0,
             saved: None,
             round: None,
-            for_cut: Vec::new(),
+            for_later: Vec::new(),
+            next_cut: 1,
             commits: 0,
             finished: 0,
             confirmed: 0,
@@ -670,7 +677,8 @@ impl SavePipeline {
         then: Option<SavedCallback>,
     ) -> Vec<Snapshot> {
         let round = self.round.get_or_insert_with(SaveRound::default);
-        round.pending.extend(self.for_cut.drain(..));
+        round.more_follow = false;
+        round.pending.extend(self.for_later.drain(..));
         round.pending.extend(changed);
         round.waiters.extend(then);
         round.unloads = None;
@@ -678,18 +686,23 @@ impl SavePipeline {
     }
 
     /// [`SavePipeline::start_round`] whose `first` chunks are captured ahead of those the
-    /// running round still holds.
+    /// running round still holds; `last`: no more rounds follow before the joint save point.
     pub(super) fn start_round_first(
         &mut self,
-        first: Vec<ChunkPos>,
+        mut first: Vec<ChunkPos>,
         rest: impl IntoIterator<Item = ChunkPos>,
+        last: bool,
     ) -> Vec<Snapshot> {
-        let round = self.round.get_or_insert_with(SaveRound::default);
+        let round = self.round.get_or_insert_with(|| SaveRound {
+            more_follow: true,
+            ..SaveRound::default()
+        });
+        round.more_follow &= !last;
+        first.append(&mut self.for_later);
         for pos in first.into_iter().rev() {
             round.pending.push_front(pos);
         }
         round.pending.extend(rest);
-        round.pending.extend(self.for_cut.drain(..));
         round.unloads = None;
         std::mem::take(&mut self.unsaved_unloaded)
     }
@@ -724,6 +737,21 @@ impl SavePipeline {
         self.round.as_ref().is_some_and(|r| r.cut_follows)
     }
 
+    /// Whether the running round is ahead of a joint save point and not the last one before it.
+    pub(super) fn more_rounds_follow(&self) -> bool {
+        self.round.as_ref().is_some_and(|r| r.more_follow)
+    }
+
+    /// Number of the joint save point that what is captured now belongs to.
+    pub(super) fn next_cut(&self) -> u32 {
+        self.next_cut
+    }
+
+    /// A joint save point captured its chunks: later captures belong to the one after it.
+    pub(super) fn cut_taken(&mut self) {
+        self.next_cut = self.next_cut.wrapping_add(1);
+    }
+
     /// Starts (`true`) or ends the running round's wait for light.
     pub(super) fn await_light(&mut self, wait: bool) {
         if let Some(round) = &mut self.round {
@@ -737,20 +765,20 @@ impl SavePipeline {
         self.round.as_ref().is_some_and(|r| r.light)
     }
 
-    /// Leaves a chunk taken by [`SavePipeline::next_in_round`] to the joint save point that
-    /// follows the round.
-    pub(super) fn leave_to_cut(&mut self, pos: ChunkPos) {
-        self.for_cut.push(pos);
+    /// Leaves a chunk taken by [`SavePipeline::next_in_round`] to the next round or joint save
+    /// point.
+    pub(super) fn leave_for_later(&mut self, pos: ChunkPos) {
+        self.for_later.push(pos);
     }
 
-    /// How many chunks wait for the joint save point after their round.
-    pub(super) fn left_to_cut(&self) -> usize {
-        self.for_cut.len()
+    /// How many chunks their round left for later.
+    pub(super) fn waiting(&self) -> usize {
+        self.for_later.len()
     }
 
-    /// Every chunk of the running round still to capture, and those left to a joint save point.
+    /// Every chunk of the running round still to capture, and those left for later.
     pub(super) fn take_round(&mut self) -> Vec<ChunkPos> {
-        let mut chunks = std::mem::take(&mut self.for_cut);
+        let mut chunks = std::mem::take(&mut self.for_later);
         if let Some(round) = &mut self.round {
             chunks.extend(round.pending.drain(..));
         }
