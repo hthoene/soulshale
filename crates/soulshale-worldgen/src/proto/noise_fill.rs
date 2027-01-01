@@ -62,6 +62,9 @@ impl ProtoChunk {
             return;
         };
         let heights = Arc::make_mut(&mut self.heightmaps);
+        let mut set = |kind: HeightmapKind, column: usize, height| {
+            heights[kind.id() as usize][column] = height;
+        };
         for column in 0..256 {
             let states = &mut dense.states[column * dense.height..][..dense.height];
             let (mut surface, mut floor) = (min_y, min_y);
@@ -75,8 +78,8 @@ impl ProtoChunk {
                     states[rows].fill(solid.0);
                 }
             }
-            heights[HeightmapKind::WorldSurfaceWg.id() as usize][column] = surface;
-            heights[HeightmapKind::OceanFloorWg.id() as usize][column] = floor;
+            set(HeightmapKind::WorldSurfaceWg, column, surface);
+            set(HeightmapKind::OceanFloorWg, column, floor);
             let words = columns.solid(column).iter().zip(columns.fluid(column));
             for (sections, (solid, fluid)) in dense.non_air.chunks_mut(4).zip(words) {
                 let mut filled = solid | fluid;
