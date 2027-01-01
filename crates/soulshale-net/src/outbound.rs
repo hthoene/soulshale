@@ -10,6 +10,7 @@ use crate::oversized::{self, Oversized};
 use crate::sent_log::SentLog;
 use crate::urgent::Urgent;
 
+mod group;
 mod session;
 mod tick_gate;
 mod turn;
@@ -451,16 +452,6 @@ impl Outbound {
         self.push(Out::Shared(Arc::clone(packet)), packet.len())
     }
 
-    /// Queues shared packets that belong together as one message. Large ones go one by one, as
-    /// their frames depend on the connection.
-    pub fn send_group(&self, group: &Arc<SharedGroup>) -> bool {
-        let packets = group.packets();
-        if packets.iter().any(|p| p.len() >= compression::MIN_BYTES) {
-            return packets.iter().all(|p| self.send_shared(p));
-        }
-        self.push(Out::Group(Arc::clone(group)), group.bytes())
-    }
-
     pub(crate) fn control(&self, msg: Out) -> bool {
         if let Out::Compression(t) = msg {
             let t = usize::try_from(t).unwrap_or(NO_COMPRESSION);
@@ -534,7 +525,7 @@ impl Outbound {
 #[derive(Debug)]
 pub(crate) struct OutReceiver {
     rx: mpsc::UnboundedReceiver<Queued>,
-    /// The packets of a group that go one by one ([`Self::split`]), before what is queued.
+    /// The packets of a group that go one by one ([`Self::apart`]), before what is queued.
     split: VecDeque<Out>,
     /// The writer's part of the connection's buffers.
     buffers: Arc<Buffers>,
@@ -550,14 +541,6 @@ pub(crate) struct OutReceiver {
 }
 
 impl OutReceiver {
-    /// Hands out the packets of `group` next, one by one: the listeners of the packet tap and a
-    /// virtual client see single packets.
-    fn split(&mut self, group: &SharedGroup) {
-        let packets = group.packets().iter();
-        self.split
-            .extend(packets.map(|p| Out::Shared(Arc::clone(p))));
-    }
-
     /// The message to write of `queued`, if any: none for the end of a session and for the
     /// messages of ended sessions.
     fn admit(&mut self, queued: Queued) -> Option<Out> {
@@ -919,24 +902,6 @@ impl Wire {
             .saturating_add(self.encoder.heap_bytes())
     }
 
-    /// Appends the packets of a group: their joined frames, or one by one for a client of an older
-    /// version and where they cannot be joined. Returns false when the connection is to close.
-    fn write_group(&mut self, group: &SharedGroup) -> bool {
-        if self.adapter.is_none() {
-            let threshold = self.encoder.threshold();
-            let codec = &mut self.codec;
-            let joined = group.joined(threshold, |body, out| {
-                encode_frame(body, threshold, codec, out).is_ok()
-            });
-            if let Some(frames) = joined {
-                self.encoder.frame(frames, &mut self.buf);
-                return true;
-            }
-        }
-        let mut packets = group.packets().iter();
-        packets.all(|p| self.write(Out::Shared(Arc::clone(p))))
-    }
-
     /// Appends a message to the write buffer. Returns false when the connection is to close.
     fn write(&mut self, msg: Out) -> bool {
         // A batch into an empty buffer is taken over; anything else gets the usual room.
@@ -1269,13 +1234,7 @@ pub(crate) async fn tcp_writer(
         let mut next = Some(first);
         more = false;
         while let Some(msg) = next.take() {
-            if let Out::Group(group) = &msg
-                && tap.tap.active(Direction::Clientbound)
-            {
-                rx.split(group);
-                next = rx.try_recv().ok();
-                continue;
-            }
+            let msg = rx.apart(msg, tap.tap.active(Direction::Clientbound));
             let consumed = msg.queued();
             turn.note(&msg);
             let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut wire.codec);
@@ -1392,10 +1351,7 @@ pub(crate) async fn virtual_writer(
     let mut tap = OutTap::new(tap, peer);
     let mut codec = Codec::default();
     'messages: while let Some(msg) = rx.recv().await {
-        if let Out::Group(group) = &msg {
-            rx.split(group);
-            continue;
-        }
+        let msg = rx.apart(msg, true);
         queued.fetch_sub(msg.queued(), Ordering::Relaxed);
         let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut codec);
         let early = early.into_iter().map(|body| {

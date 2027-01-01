@@ -276,7 +276,7 @@ fn inventory_criteria_by_item_miss_none() {
             let by_item = set.inventory_criteria().possible(&stack, listed);
             assert_eq!(
                 by_item == possible,
-                !std::ptr::eq(listed, &none) || !tagged(&stack)
+                !std::ptr::eq(listed, &raw const none) || !tagged(&stack)
             );
         }
         possible.retain(|&(a, c)| meets(a, c));
