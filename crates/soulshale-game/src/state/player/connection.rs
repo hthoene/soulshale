@@ -152,8 +152,8 @@ pub struct RecordedPlay {
     /// Anonymous session name, retained across travel and respawns.
     pub name: String,
     pub packets: Vec<ServerboundPlay>,
-    /// Damage type and health lost before clamping to zero.
-    pub damage: Vec<(String, f32)>,
+    /// Damage type, health lost before clamping to zero and the type key of the mob that caused it.
+    pub damage: Vec<(String, f32, Option<&'static str>)>,
 }
 
 /// A player's connection: packet queues and per-connection protocol state.

@@ -162,6 +162,8 @@ pub(super) struct Tally {
     pub(super) recorder_errors: u64,
     /// Replays whose players did not follow their recorded moves (`soulshale_test::follow`).
     pub(super) strays: u64,
+    /// Replays that lack the mob that killed a player in the recording, equal on both sides.
+    pub(super) missing_mob: u64,
     /// Scenarios whose build does not do what it expects in Vanilla (`soulshale_test::expect`).
     pub(super) build_errors: u64,
     /// Distinct divergences not registered in `scenarios/divergences/`.
@@ -227,7 +229,7 @@ pub(super) fn verdict(
     if tally.ran == 0 {
         return (missing, "FAILED: no scenario ran".to_owned());
     }
-    if tally.same + tally.diverged == 0 {
+    if tally.same + tally.diverged + tally.missing_mob == 0 {
         return (
             missing,
             format!(
@@ -272,11 +274,18 @@ pub(super) fn summary_head(
     elapsed: std::time::Duration,
     verdict: &str,
 ) -> String {
+    let missing_mob = match tally.missing_mob {
+        0 => String::new(),
+        n => format!(
+            "{n} replay(s) not comparable: a mob the replay cannot have killed a player in the \
+             recording.\n\n"
+        ),
+    };
     format!(
         "# Parity fuzz{}\n\n{ran} scenarios (seeds from {}, profiles {}), {} equal, {} \
          invalid (Vanilla rejected them), {} not recorded (recorder failed), {} not compared \
          (the replay strays), {} not compared (the build does not work in Vanilla), {distinct} \
-         distinct divergences, {:.0} s.\n\n{} {}\n\n\
+         distinct divergences, {:.0} s.\n\n{missing_mob}{} {}\n\n\
          **{verdict}**\n\n",
         if args.fluids.is_some() {
             " (fluids, #372)"
@@ -310,6 +319,7 @@ mod tests {
             generated_invalid: 0,
             recorder_errors: 0,
             strays: 0,
+            missing_mob: 0,
             build_errors: 0,
             unregistered: 0,
         }
@@ -342,6 +352,12 @@ mod tests {
             ..tally(5, 0, 0, 0)
         };
         assert_eq!(verdict(&strays, 0, 0, true).0, 3, "a replay strays");
+        let missing_mob = Tally {
+            ran: 1,
+            missing_mob: 1,
+            ..Tally::default()
+        };
+        assert_eq!(verdict(&missing_mob, 0, 0, true).0, 0, "a mob is missing");
         let broken = Tally {
             build_errors: 1,
             ..tally(4, 0, 0, 0)

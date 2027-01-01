@@ -2,6 +2,7 @@
 //! stray from the session, a build that does not do what it expects.
 
 use serde_json::Value;
+use soulshale_test::follow::Mismatch;
 use soulshale_test::trace::Trace;
 
 use super::{Args, Outcome};
@@ -35,33 +36,66 @@ pub(super) fn works(args: &Args, name: &str, text: &str, expected: &Trace) -> Op
     (!report.works()).then(|| report.failures.join("; "))
 }
 
-/// Where a replayed player of the scenario `text` stops following its recorded moves in
-/// Vanilla's trace `expected`.
-pub(super) fn stray(text: &str, expected: &Trace) -> Option<(u32, String)> {
+/// Where Vanilla's trace `expected` of the scenario `text` stops being the recorded session.
+pub(super) fn stray(text: &str, expected: &Trace) -> Option<Mismatch> {
     let scenario: Value = serde_json::from_str(text).ok()?;
-    let moves = soulshale_test::follow::stray(&scenario, expected).map(|s| (s.tick, s.to_string()));
+    let moves = soulshale_test::follow::stray(&scenario, expected).map(|s| Mismatch {
+        tick: s.tick,
+        text: s.to_string(),
+        missing_mob: false,
+    });
     moves
         .into_iter()
         .chain(soulshale_test::follow::encounter_mismatch(
             &scenario, expected,
         ))
-        .min_by_key(|s| s.0)
+        .min_by_key(|s| s.tick)
 }
 
 /// `outcome` for a replay whose player strays: a divergence or a Soulshale failure before the
-/// stray stays, anything after it compares a session that did not happen.
-pub(super) fn with_stray(outcome: Outcome, stray: Option<(u32, String)>) -> Outcome {
+/// stray stays, anything after it compares a session that did not happen. Where only the mob
+/// that killed the player is missing, every divergence stays: a death that only one side has
+/// must show.
+pub(super) fn with_stray(outcome: Outcome, stray: Option<Mismatch>) -> Outcome {
     let Some(stray) = stray else {
         return outcome;
     };
-    let before = match &outcome {
-        Outcome::Diverges(t, ..) => *t < stray.0,
+    let stays = match &outcome {
+        Outcome::Diverges(t, ..) => stray.missing_mob || *t < stray.tick,
         Outcome::SoulshaleError(_) => true,
         _ => false,
     };
-    if before {
+    if stays {
         outcome
+    } else if stray.missing_mob {
+        Outcome::MissingMob(stray.text)
     } else {
-        Outcome::Strays(stray.1)
+        Outcome::Strays(stray.text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_mob_hides_no_divergence() {
+        let stray = |missing_mob| {
+            Some(Mismatch {
+                tick: 9,
+                text: String::new(),
+                missing_mob,
+            })
+        };
+        let diverges = |tick| Outcome::Diverges(tick, String::new(), Vec::new());
+        let result = |outcome, missing_mob| with_stray(outcome, stray(missing_mob));
+        assert!(matches!(
+            result(Outcome::Same, true),
+            Outcome::MissingMob(_)
+        ));
+        assert!(matches!(result(diverges(9), true), Outcome::Diverges(..)));
+        assert!(matches!(result(diverges(20), true), Outcome::Diverges(..)));
+        assert!(matches!(result(diverges(20), false), Outcome::Strays(_)));
+        assert!(matches!(result(Outcome::Same, false), Outcome::Strays(_)));
     }
 }

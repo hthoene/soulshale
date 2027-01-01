@@ -63,7 +63,8 @@
 //! diverges after a resync says so. One JSON line per replayed scenario goes to
 //! `<out>/sessions.jsonl` (`session`, `scenario`, `segment`, `start`, `end`, `resyncs`,
 //! `result`: equal, diverges, vanilla-error, soulshale-error, bedrock-only, not-comparable
-//! (it starts at an untracked change) or version-mismatch (recorded under another Minecraft
+//! (it starts at an untracked change), missing-mob (a mob the replay cannot have killed a
+//! player, [`soulshale_test::follow::Mismatch`]) or version-mismatch (recorded under another Minecraft
 //! version without a registered adapter, [`soulshale_test::recorded_version`]; not replayed,
 //! the run fails), `divergence_tick`, `signature`, `text`, `diff`: the first
 //! lines of the divergence, `bedrock_players`, `not_comparable`: the ticks it leaves out from
@@ -116,7 +117,6 @@ use soulshale_test::fuzz;
 use soulshale_test::recorded_version::Check;
 use soulshale_test::runner;
 use soulshale_test::scenario::Scenario;
-use soulshale_test::session::NotComparable;
 use soulshale_test::trace::Trace;
 use soulshale_test::vanilla_cache::VanillaCache;
 use soulshale_test::world::Execution;
@@ -128,12 +128,14 @@ mod checks;
 mod determinism;
 mod progress;
 mod recorder;
+mod session_results;
 mod skipped;
 mod stall;
 mod verdict;
 
 use checks::{stray, with_stray, works};
 use recorder::{Recorders, record_vanilla, vanilla_trace};
+use session_results::{not_comparable_line, session_line, session_table, session_text};
 use verdict::{Tally, summary_head, verdict};
 
 /// Differences kept per result.
@@ -404,6 +406,9 @@ enum Outcome {
     /// A replayed player did not follow its recorded moves in Vanilla
     /// ([`soulshale_test::follow`]): the replay is no longer the session.
     Strays(String),
+    /// A mob that the replay cannot have killed a player in the recording; both sides agree that
+    /// it lives ([`soulshale_test::follow::Mismatch::missing_mob`]).
+    MissingMob(String),
     /// The scenario's build does not do what it `expect`s in Vanilla
     /// ([`soulshale_test::expect`]): a broken test, not a Soulshale bug.
     BuildFails(String),
@@ -1045,115 +1050,6 @@ fn queue_session(
     }
 }
 
-/// The result text of the session segment `segment` (`marks`: the session's marks).
-fn session_text(outcome: &Outcome, segment: &Segment, marks: Option<&String>) -> String {
-    // Ticks from the session's start.
-    let offset = segment.start.tick;
-    let mut result = match &outcome {
-        Outcome::Same => "replays equal".to_owned(),
-        Outcome::VanillaError(e) => {
-            format!("Vanilla rejects it: {}", e.lines().next().unwrap_or(""))
-        }
-        Outcome::RecorderError(e) => {
-            format!(
-                "not compared, the Vanilla recorder failed: {}",
-                e.lines().next().unwrap_or("")
-            )
-        }
-        Outcome::Diverges(t, sig, _) => {
-            format!("diverges at tick {}: {sig}", offset + u64::from(*t))
-        }
-        Outcome::SoulshaleError(e) => {
-            format!("Soulshale fails: {}", e.lines().next().unwrap_or(""))
-        }
-        Outcome::Strays(e) => format!("not compared, the replay strays: {e}"),
-        Outcome::BuildFails(e) => format!("not compared, the build does not work in Vanilla: {e}"),
-    };
-    if segment.resyncs > 0 {
-        result = format!(
-            "after resync {} at tick {offset}: {result}",
-            segment.resyncs
-        );
-    }
-    if let Some(marks) = marks {
-        result = format!("{result} ({marks})");
-    }
-    if !segment.bedrock.is_empty() {
-        result = format!(
-            "{result} (Bedrock players not compared: {})",
-            segment.bedrock.join(", ")
-        );
-    }
-    if let Some(nc) = &segment.not_comparable {
-        // Ticks from the session's start count from 1.
-        result = format!(
-            "{result} (not compared from tick {} for {} ticks, changed outside the recording: {})",
-            nc.tick + 1,
-            nc.ticks,
-            nc.what
-        );
-    }
-    result
-}
-
-/// The `sessions.jsonl` line of a segment that starts at an untracked change.
-fn not_comparable_line(name: &str, segment: &Segment, text: &str) -> String {
-    serde_json::json!({
-        "session": segment.dir.display().to_string(),
-        "scenario": name,
-        "segment": segment.index,
-        "start": segment.start.tick,
-        "end": segment.end,
-        "resyncs": 0,
-        "result": "not-comparable",
-        "divergence_tick": null,
-        "signature": null,
-        "text": text,
-        "bedrock_players": segment.bedrock,
-        "not_comparable": segment.not_comparable.as_ref().map(NotComparable::json),
-    })
-    .to_string()
-}
-
-/// The lines of a divergence's diff in its `sessions.jsonl` line.
-const SESSION_DIFF_LINES: usize = 8;
-
-/// The `sessions.jsonl` line (without the newline) of the session segment `segment`.
-fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) -> String {
-    let offset = segment.start.tick;
-    let (kind, tick, signature, diff) = match &outcome {
-        Outcome::Same => ("equal", None, None, &[][..]),
-        // A replay that strays did not run as the session did: readers count it as failed.
-        Outcome::VanillaError(_) | Outcome::Strays(_) | Outcome::BuildFails(_) => {
-            ("vanilla-error", None, None, &[][..])
-        }
-        Outcome::RecorderError(_) => ("recorder-error", None, None, &[][..]),
-        Outcome::Diverges(t, _, diff) => (
-            "diverges",
-            Some(offset + u64::from(*t)),
-            verdict::finding_key(name, outcome),
-            &diff[..diff.len().min(SESSION_DIFF_LINES)],
-        ),
-        Outcome::SoulshaleError(_) => ("soulshale-error", None, outcome.signature(), &[][..]),
-    };
-    serde_json::json!({
-        "session": segment.dir.display().to_string(),
-        "scenario": name,
-        "segment": segment.index,
-        "start": segment.start.tick,
-        "end": segment.end,
-        "resyncs": segment.resyncs,
-        "result": kind,
-        "divergence_tick": tick,
-        "signature": signature,
-        "text": result,
-        "diff": diff,
-        "bedrock_players": segment.bedrock,
-        "not_comparable": segment.not_comparable.as_ref().map(NotComparable::json),
-    })
-    .to_string()
-}
-
 /// Counts and prints the outcome of the scenario `name`.
 fn count_outcome(name: &str, outcome: &Outcome, tally: &mut Tally, equal: &mut Vec<String>) {
     tally.ran += 1;
@@ -1193,6 +1089,10 @@ fn count_outcome(name: &str, outcome: &Outcome, tally: &mut Tally, equal: &mut V
         Outcome::Strays(e) => {
             tally.strays += 1;
             println!("{name}: not compared, the replay strays: {e}");
+        }
+        Outcome::MissingMob(e) => {
+            tally.missing_mob += 1;
+            println!("{name}: not comparable: {e}");
         }
         Outcome::BuildFails(e) => {
             tally.build_errors += 1;
@@ -1446,18 +1346,6 @@ fn main() -> std::process::ExitCode {
         eprintln!("parity-fuzz: {verdict}");
     }
     std::process::ExitCode::from(status)
-}
-
-/// The table of the replayed sessions (if any) in the summary.
-fn session_table(summary: &mut String, sessions: &[(String, String)]) {
-    if !sessions.is_empty() {
-        summary.push_str("| session | result |\n|---|---|\n");
-        for (name, result) in sessions {
-            let result = result.replace('|', "\\|");
-            let _ = writeln!(summary, "| {name} | {result} |");
-        }
-        summary.push('\n');
-    }
 }
 
 fn writeln_summary(
