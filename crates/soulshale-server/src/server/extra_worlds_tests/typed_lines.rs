@@ -213,7 +213,9 @@ fn plugins_hear_whether_a_console_line_was_typed() {
     assert_eq!(typed(server, "runs"), (vec![NOT, NOT], heard.clone()));
     assert_eq!(typed(server, "queues"), (vec![NOT], of_task));
     let sandboxed = told(server, |server| {
-        server.handle().plugin_console("who".to_owned(), true);
+        server
+            .handle()
+            .plugin_console("who".to_owned(), true, "test");
     });
     assert_eq!(sandboxed, (vec![NOT], heard_none), "WebAssembly plugin");
     assert_eq!(typed(server, "program"), (vec![NOT, NOT], heard.clone()));

@@ -628,6 +628,8 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
 | Whitelist: add, remove | `server::add_to_whitelist`, `OfflinePlayer::set_whitelisted` | |
 | Whitelist: switch on or off | `server::set_whitelist_on`, `server::whitelist_on` | |
 | Operators: add, remove | `server::add_operator`, `OfflinePlayer::set_op` | |
+| Operators: read and set the level | `server::operator_of`, `server::set_operator` | |
+| Whole lists with names | `server::operators`, `server::whitelist`, `server::bans` | `server::ip_bans` |
 
 - A ban ends by itself: from its end on the player can join without anybody lifting it. The server
   keeps the end in whole seconds, rounded up, in `banned-players.json` and `banned-ips.json`, as
@@ -639,6 +641,20 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
 - `event::BanChange` (`soulshale.events` 1.103) tells every ban that is added, changed or lifted, by a
   command or a plugin, with the player or the address, the reason, who banned and the end. It comes
   after the change and cannot be cancelled. There is none when a ban runs out: `expires` tells when.
+- The whole lists (`soulshale.server` 1.22) have every entry with its name as in the file, also of players
+  who never joined; bans that are over are left out. They hold IP addresses of players: keep those out of
+  logs.
+- `server::set_operator` takes a level from 1 to 4 and whether the player may join a full server
+  (`bypassesPlayerLimit`), also for offline players. What an online player may do follows at once.
+  `add_operator` and `set_op` give a new operator `op-permission-level`.
+- `event::OperatorChange` (`soulshale.events` 1.113) tells every change of an operator with the level before
+  and after it. It comes after the change and cannot be cancelled.
+- `by()` of `OperatorChange`, `BanChange`, `WhitelistChange` and `WhitelistSwitch` tells who did it since
+  `soulshale.events` 1.113 (`WhitelistSwitch` is `WhitelistToggle` with this; use one of the two), also when a ban is lifted: a value of `changed_by` for a player (`by_player()`),
+  the console, RCON, a plugin (`by_plugin()`) or unknown, such as a command block. A plugin that keeps the
+  lists of several servers the same leaves out its own changes with `by_plugin()`.
+- There is no event when the server reads a file again (`/whitelist reload`, `reload_whitelist`), as nobody
+  can tell who changed the file. Read the whole lists then.
 - `OfflinePlayer::is_whitelisted` answers as Vanilla: also `true` for operators, and for everybody while
   the whitelist is off. Who is on the list tells `OfflinePlayer::whitelisted`.
 - `OfflinePlayer::may_join` answers for an absent player too. It does not cover bans of IP addresses,
@@ -648,7 +664,9 @@ fn ban_for_an_hour(player: Uuid, name: &str, now: i64) -> Result<()> {
   whitelisted any more. `access_write` in `raw::server` changes only the list and kicks nobody;
   `event::BanChange` comes for it too.
 - In C and other languages: `expires` and `source` of `AccessEntry`, `soulshale.server` 1.17. A smaller
-  record is a ban for good by `Server`. `created` (1.18) is the date of the ban; 0 means now.
+  record is a ban for good by `Server`. `created` (1.18) is the date of the ban; 0 means now. `level` and
+  `bypasses_player_limit` (1.22) are those of an operator; level 0 means `op-permission-level`.
+  `access_entries` (1.22) gives a whole list as such records.
 
 ## Profiles and skins
 

@@ -494,6 +494,7 @@ static SoulStatus conf_cb_TrimPlacesDoneFn(void *user, SoulContext *ctx, const S
 
 /* List sinks. */
 static void conf_push_Aabb(void *state, const SoulAabb *item) { conf_pushed(state, item); }
+static void conf_push_AccessEntry(void *state, const SoulAccessEntry *item) { conf_pushed(state, item); }
 static void conf_push_ActiveEffect(void *state, const SoulActiveEffect *item) { conf_pushed(state, item); }
 static void conf_push_AdvancementInfo(void *state, const SoulAdvancementInfo *item) { conf_pushed(state, item); }
 static void conf_push_ApiInfo(void *state, const SoulApiInfo *item) { conf_pushed(state, item); }
@@ -686,6 +687,8 @@ static void conf_fill_AccessEntry(ConfCall *c, SoulAccessEntry *r) {
     r->expires = (int64_t)conf_int(c, sizeof(int64_t));
     r->source = conf_str(c);
     r->created = (int64_t)conf_int(c, sizeof(int64_t));
+    r->level = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    r->bypasses_player_limit = conf_bool(c);
 }
 static void conf_fill_ActionSpec(ConfCall *c, SoulActionSpec *r) {
     memset(r, 0, sizeof *r);
@@ -4121,6 +4124,15 @@ static SoulStatus conf_call_Server_start_lag(ConfCall *c, const void *table) {
     uint64_t *out = &o.v;
     conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
     return conf_done(c, t->start_lag(c->plugin, a1, out));
+}
+
+static SoulStatus conf_call_Server_access_entries(ConfCall *c, const void *table) {
+    const SoulServer *t = (const SoulServer *)table;
+    uint32_t a1;
+    a1 = (uint32_t)conf_uint(c, sizeof(uint32_t));
+    SoulListSink_AccessEntry sink = {(uint32_t)sizeof sink, c, conf_push_AccessEntry};
+    const SoulListSink_AccessEntry *out = &sink;
+    return conf_done(c, t->access_entries(c->plugin, a1, out));
 }
 
 static SoulStatus conf_call_Entities_location(ConfCall *c, const void *table) {
@@ -10750,6 +10762,7 @@ static const ConfFunction conf_functions[] = {
     {7, "show_on_console", offsetof(SoulServer, show_on_console), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Server_show_on_console},
     {7, "report", offsetof(SoulServer, report), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_OUT, conf_call_Server_report},
     {7, "start_lag", offsetof(SoulServer, start_lag), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, 0, conf_call_Server_start_lag},
+    {7, "access_entries", offsetof(SoulServer, access_entries), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Server_access_entries},
     {8, "location", offsetof(SoulEntities, location), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_location},
     {8, "kind", offsetof(SoulEntities, kind), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX, conf_call_Entities_kind},
     {8, "teleport", offsetof(SoulEntities, teleport), CONF_TIER_COMMON, CONF_OWNER_WRITE, CONF_F_CTX, conf_call_Entities_teleport},

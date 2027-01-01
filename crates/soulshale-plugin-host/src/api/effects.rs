@@ -591,6 +591,7 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
             "next_entity_id",
             "frozen_ticks_to_run",
             "ban_entries",
+            "access_entries",
             "utc_offset",
             "uptime",
             "pause_when_empty",

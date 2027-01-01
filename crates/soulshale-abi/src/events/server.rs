@@ -174,6 +174,21 @@ decl! {
             /// Whether the whitelist turns on.
             pub on: Bool,
         }
+        /// `WHITELIST_SWITCH`. Since 1.113.
+        pub struct WhitelistSwitchEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// Whether the whitelist turns on.
+            pub on: Bool,
+            /// Who changes it: one of [`changed_by`].
+            pub by: u32,
+            /// The player behind it with `changed_by::PLAYER`, else nil.
+            pub by_player: Uuid,
+            /// The id of the plugin whose call changes it, also when it runs the command
+            /// as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+            /// `openbukkit`.
+            pub by_plugin: Str,
+        }
         /// `WHITELIST_CHANGE`. Since 1.78.
         pub struct WhitelistChangeEvent {
             /// Header; cancellable.
@@ -184,6 +199,14 @@ decl! {
             pub name: Str,
             /// Whether it is added (else removed).
             pub add: Bool,
+            /// Since 1.113. Who changes it: one of [`changed_by`].
+            pub by: u32,
+            /// Since 1.113. The player behind it with `changed_by::PLAYER`, else nil.
+            pub by_player: Uuid,
+            /// Since 1.113. The id of the plugin whose call changes it, also when it runs the command
+            /// as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+            /// `openbukkit`.
+            pub by_plugin: Str,
         }
         /// A console line of [`ServerLogEvent::lines`]. Since 1.96.
         pub struct LogLine {
@@ -242,6 +265,38 @@ decl! {
             pub source: Str,
             /// When it ends, in milliseconds since the Unix epoch; 0: never.
             pub expires: i64,
+            /// Since 1.113. Who added, changed or lifted it: one of [`changed_by`].
+            /// `source` is only the text the ban keeps.
+            pub by: u32,
+            /// Since 1.113. The player behind it with `changed_by::PLAYER`, else nil.
+            pub by_player: Uuid,
+            /// Since 1.113. The id of the plugin whose call changes it, also when it runs the command
+            /// as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+            /// `openbukkit`.
+            pub by_plugin: Str,
+        }
+        /// `OPERATOR_CHANGE`. Since 1.113.
+        pub struct OperatorChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The permission level the entry in `ops.json` has now; -1: no operator any more.
+            pub level: i32,
+            /// The player.
+            pub player: Uuid,
+            /// Its name as in the list.
+            pub name: Str,
+            /// The level it had before; -1: it was no operator.
+            pub previous_level: i32,
+            /// Whether it may join a full server now (`bypassesPlayerLimit`).
+            pub bypasses_player_limit: Bool,
+            /// Who changes it: one of [`changed_by`].
+            pub by: u32,
+            /// The player behind it with `changed_by::PLAYER`, else nil.
+            pub by_player: Uuid,
+            /// The id of the plugin whose call changes it, also when it runs the command
+            /// as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+            /// `openbukkit`.
+            pub by_plugin: Str,
         }
         /// `REPORT_FINISH`. Since 1.103.
         pub struct ReportEvent {

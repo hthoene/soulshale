@@ -335,6 +335,8 @@ pub struct CommandSource {
     pub silent: bool,
     /// A plugin of a hosting layer's sandbox runs the line, now or later: it manages no plugins.
     pub sandboxed: bool,
+    /// The id of the plugin whose console line it is, which ran after the call that made it.
+    pub plugin: Option<Arc<str>>,
     /// Gets the result of the command (`execute store`, function results).
     pub callback: Callback,
     /// The tags or modifier ids of the entities a completion request selects, found on the
@@ -824,6 +826,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             silent: false,
             sandboxed: false,
+            plugin: None,
             callback: Callback::Empty,
             targets: None,
             read: None,

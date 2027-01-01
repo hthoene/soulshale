@@ -290,7 +290,9 @@ fn a_plugin_turns_others_off_under_the_rules_of_the_command() {
 
     let mut turn = |id, on| {
         *ASKS.lock().unwrap() = (id, on);
-        server.handle().plugin_console("turn".to_owned(), false);
+        server
+            .handle()
+            .plugin_console("turn".to_owned(), false, "test");
         for _ in 0..4 {
             server.step_once();
         }

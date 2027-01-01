@@ -266,11 +266,13 @@ typedef struct SoulPluginStateEvent SoulPluginStateEvent;
 typedef struct SoulPluginApiEvent SoulPluginApiEvent;
 typedef struct SoulHandlersEvent SoulHandlersEvent;
 typedef struct SoulWhitelistToggleEvent SoulWhitelistToggleEvent;
+typedef struct SoulWhitelistSwitchEvent SoulWhitelistSwitchEvent;
 typedef struct SoulWhitelistChangeEvent SoulWhitelistChangeEvent;
 typedef struct SoulLogLine SoulLogLine;
 typedef struct SoulServerLogEvent SoulServerLogEvent;
 typedef struct SoulPlayersSavedEvent SoulPlayersSavedEvent;
 typedef struct SoulBanChangeEvent SoulBanChangeEvent;
+typedef struct SoulOperatorChangeEvent SoulOperatorChangeEvent;
 typedef struct SoulReportEvent SoulReportEvent;
 typedef struct SoulReloadEvent SoulReloadEvent;
 typedef struct SoulReloadFinishEvent SoulReloadFinishEvent;
@@ -725,6 +727,9 @@ typedef struct SoulItemsMut_u8 { uint8_t *ptr; size_t len; } SoulItemsMut_u8;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_Aabb { uint32_t size; void *state; void (*push)(void *state, const SoulAabb *item); } SoulListSink_Aabb;
+
+/** Receives a list one element after another. */
+typedef struct SoulListSink_AccessEntry { uint32_t size; void *state; void (*push)(void *state, const SoulAccessEntry *item); } SoulListSink_AccessEntry;
 
 /** Receives a list one element after another. */
 typedef struct SoulListSink_ActiveEffect { uint32_t size; void *state; void (*push)(void *state, const SoulActiveEffect *item); } SoulListSink_ActiveEffect;
@@ -9467,6 +9472,34 @@ struct SoulWhitelistToggleEvent {
 };
 
 /**
+ * `WHITELIST_SWITCH`. Since 1.113.
+ */
+struct SoulWhitelistSwitchEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * Whether the whitelist turns on.
+     */
+    SoulBool on;
+    /**
+     * Who changes it: one of `changed_by`.
+     */
+    uint32_t by;
+    /**
+     * The player behind it with `changed_by::PLAYER`, else nil.
+     */
+    SoulUuid by_player;
+    /**
+     * The id of the plugin whose call changes it, also when it runs the command
+     * as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+     * `openbukkit`.
+     */
+    SoulStr by_plugin;
+};
+
+/**
  * `WHITELIST_CHANGE`. Since 1.78.
  */
 struct SoulWhitelistChangeEvent {
@@ -9486,6 +9519,20 @@ struct SoulWhitelistChangeEvent {
      * Whether it is added (else removed).
      */
     SoulBool add;
+    /**
+     * Since 1.113. Who changes it: one of `changed_by`.
+     */
+    uint32_t by;
+    /**
+     * Since 1.113. The player behind it with `changed_by::PLAYER`, else nil.
+     */
+    SoulUuid by_player;
+    /**
+     * Since 1.113. The id of the plugin whose call changes it, also when it runs the command
+     * as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+     * `openbukkit`.
+     */
+    SoulStr by_plugin;
 };
 
 /**
@@ -9596,6 +9643,65 @@ struct SoulBanChangeEvent {
      * When it ends, in milliseconds since the Unix epoch; 0: never.
      */
     int64_t expires;
+    /**
+     * Since 1.113. Who added, changed or lifted it: one of `changed_by`.
+     * `source` is only the text the ban keeps.
+     */
+    uint32_t by;
+    /**
+     * Since 1.113. The player behind it with `changed_by::PLAYER`, else nil.
+     */
+    SoulUuid by_player;
+    /**
+     * Since 1.113. The id of the plugin whose call changes it, also when it runs the command
+     * as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+     * `openbukkit`.
+     */
+    SoulStr by_plugin;
+};
+
+/**
+ * `OPERATOR_CHANGE`. Since 1.113.
+ */
+struct SoulOperatorChangeEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SoulEventHeader header;
+    /**
+     * The permission level the entry in `ops.json` has now; -1: no operator any more.
+     */
+    int32_t level;
+    /**
+     * The player.
+     */
+    SoulUuid player;
+    /**
+     * Its name as in the list.
+     */
+    SoulStr name;
+    /**
+     * The level it had before; -1: it was no operator.
+     */
+    int32_t previous_level;
+    /**
+     * Whether it may join a full server now (`bypassesPlayerLimit`).
+     */
+    SoulBool bypasses_player_limit;
+    /**
+     * Who changes it: one of `changed_by`.
+     */
+    uint32_t by;
+    /**
+     * The player behind it with `changed_by::PLAYER`, else nil.
+     */
+    SoulUuid by_player;
+    /**
+     * The id of the plugin whose call changes it, also when it runs the command
+     * as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+     * `openbukkit`.
+     */
+    SoulStr by_plugin;
 };
 
 /**
@@ -11080,7 +11186,7 @@ struct SoulPlannedRestart {
 };
 
 /**
- * An entry of an access list (`access_set`).
+ * An entry of an access list (`access_set`, `access_entries`).
  */
 struct SoulAccessEntry {
     /**
@@ -11122,6 +11228,19 @@ struct SoulAccessEntry {
      * keeps its date.
      */
     int64_t created;
+    /**
+     * Since 1.22 (a smaller record has none). The permission level of an `OPERATOR`. To set
+     * it, also for one that is an operator already or offline: 1 to 4. 0: a new operator
+     * gets `op-permission-level`, one that is an operator already stays as it is.
+     * `status::INVALID_ARGUMENT` for more than 4. `access_entries` may write 0 for an
+     * entry somebody wrote into `ops.json` by hand: an operator without any rights.
+     */
+    uint32_t level;
+    /**
+     * Since 1.22 (a smaller record has none). Whether an `OPERATOR` may join a full server
+     * (`bypassesPlayerLimit`). Set together with `level`, ignored while that is 0.
+     */
+    SoulBool bypasses_player_limit;
 };
 
 /**
@@ -16686,7 +16805,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 112
+#define SOUL_EVENTS_MINOR 113
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -17857,7 +17976,7 @@ struct SoulBossBars {
 /* Tier: core. */
 #define SOUL_SERVER_NAME "soulshale.server"
 #define SOUL_SERVER_MAJOR 1
-#define SOUL_SERVER_MINOR 21
+#define SOUL_SERVER_MINOR 22
 struct SoulServer {
     uint32_t size;
     uint16_t major;
@@ -18077,7 +18196,7 @@ struct SoulServer {
     /**
      * Since 1.13. As `Server::access_set`, but only the list changes: nobody is kicked
      * for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
-     * `WHITELIST_CHANGE` fires. `BAN_CHANGE` does (since events 1.103).
+     * `WHITELIST_CHANGE` fires. `BAN_CHANGE` does (since events 1.103), `OPERATOR_CHANGE` too.
      */
     SoulStatus (*access_write)(SoulPluginId plugin, const SoulAccessEntry *entry, SoulBool add);
     /**
@@ -18153,6 +18272,16 @@ struct SoulServer {
      */
     /* Tier: extension. */
     SoulStatus (*start_lag)(SoulPluginId plugin, uint32_t seconds, uint64_t *out);
+    /**
+     * Since 1.22. The entries of an access list (not `WHITELIST_ON`) as they are in it, in its
+     * order, also of players who never joined; bans that are over are left out. Each has what
+     * its list keeps: `player` and `name` (`IP_BAN`: the address in `name`), a ban `reason`,
+     * `expires`, `source` and `created`, an operator `level` and `bypasses_player_limit`; the
+     * rest is zero. Admins of the proxy in front are not in the list of operators.
+     * `status::INVALID_ARGUMENT` for another list. The lists hold IP addresses of players:
+     * do not log them.
+     */
+    SoulStatus (*access_entries)(SoulPluginId plugin, uint32_t list, const SoulListSink_AccessEntry *out);
 };
 
 /**
@@ -23015,7 +23144,19 @@ struct SoulInterop {
 #define SOUL_EVENT_REPORT_FINISH 2580u
 #define SOUL_EVENT_RESOURCES_RELOAD_FINISH 2581u
 #define SOUL_EVENT_ECONOMY_PAYMENTS_SAVED 2582u
+#define SOUL_EVENT_OPERATOR_CHANGE 2583u
+#define SOUL_EVENT_WHITELIST_SWITCH 2584u
 #define SOUL_EVENT_FIRST_CUSTOM 65536u
+
+/**
+ * Since 1.113. Who changes the whitelist, a ban or an operator
+ * (`BanChangeEvent::by`).
+ */
+#define SOUL_CHANGED_BY_UNKNOWN 0u
+#define SOUL_CHANGED_BY_PLAYER 1u
+#define SOUL_CHANGED_BY_CONSOLE 2u
+#define SOUL_CHANGED_BY_RCON 3u
+#define SOUL_CHANGED_BY_PLUGIN 4u
 
 /**
  * Flags of `SubscribeSpec::flags`.

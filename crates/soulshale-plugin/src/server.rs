@@ -244,11 +244,17 @@ impl Ban {
 
 /// Adds a player to an access list or removes it (`access_set`). An empty name: the one the
 /// server knows.
-pub(crate) fn set_access(
+pub(crate) fn set_access(list: u32, who: (Uuid, &str), on: bool, ban: &Ban) -> Result<()> {
+    set_entry(list, who, on, ban, (0, false))
+}
+
+/// [`set_access`] with the level of an operator and whether it may join a full server.
+fn set_entry(
     list: u32,
     (player, name): (Uuid, &str),
     on: bool,
     ban: &Ban,
+    (level, bypasses_player_limit): (u32, bool),
 ) -> Result<()> {
     let known = if name.is_empty() && player != Uuid::NIL {
         OfflinePlayer::of(player).name()?
@@ -268,6 +274,8 @@ pub(crate) fn set_access(
         expires: ban.expires.unwrap_or(0),
         source: Str::new(&ban.source),
         created: ban.created.unwrap_or(0),
+        level,
+        bypasses_player_limit: bypasses_player_limit.into(),
     };
     // SAFETY: every pointer in the record is borrowed for the call.
     unsafe { raw::server::access_set(&entry, on) }
@@ -373,9 +381,136 @@ pub fn add_to_whitelist(player: Uuid, name: &str) -> Result<()> {
     )
 }
 
-/// Makes a player an operator. `name` as for [`ban`].
+/// Makes a player an operator with `op-permission-level`; one that is an operator already stays as
+/// it is. `name` as for [`ban`].
 pub fn add_operator(player: Uuid, name: &str) -> Result<()> {
     set_access(access_list::OPERATOR, (player, name), true, &Ban::default())
+}
+
+/// Makes a player an operator of `level` (1 to 4), or gives one that is an operator already this
+/// level, online or not. `bypasses_player_limit`: it may join a full server. `name` as for [`ban`].
+/// What an online player may do follows at once. [`OfflinePlayer::set_op`] takes it away.
+///
+/// # Errors
+/// [`ErrorCode::InvalidArgument`] for another level.
+pub fn set_operator(
+    player: Uuid,
+    name: &str,
+    level: u32,
+    bypasses_player_limit: bool,
+) -> Result<()> {
+    // The record's 0 is `op-permission-level`.
+    if level == 0 {
+        return Err(ErrorCode::InvalidArgument.into());
+    }
+    set_entry(
+        access_list::OPERATOR,
+        (player, name),
+        true,
+        &Ban::default(),
+        (level, bypasses_player_limit),
+    )
+}
+
+/// An operator as in `ops.json` ([`operators`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Operator {
+    /// The player.
+    pub player: Uuid,
+    /// Its name as the list has it.
+    pub name: String,
+    /// Its permission level, 1 to 4; 0 only for an entry somebody wrote into the file by hand.
+    pub level: u32,
+    /// Whether it may join a full server.
+    pub bypasses_player_limit: bool,
+}
+
+/// A player on the whitelist ([`whitelist`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Whitelisted {
+    /// The player.
+    pub player: Uuid,
+    /// Its name as the list has it.
+    pub name: String,
+}
+
+/// A banned player ([`bans`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BannedPlayer {
+    /// The player.
+    pub player: Uuid,
+    /// Its name as the list has it.
+    pub name: String,
+    /// The ban; [`ban`] takes it as it is.
+    pub ban: Ban,
+}
+
+/// A banned IP address ([`ip_bans`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BannedIp {
+    /// The address.
+    pub ip: String,
+    /// The ban; [`ban_ip`] takes it as it is.
+    pub ban: Ban,
+}
+
+fn entries<T>(list: u32, of: impl Fn(&AccessEntry) -> T) -> Result<Vec<T>> {
+    let mut found = Vec::new();
+    raw::server::access_entries(list, &mut |entry| found.push(of(entry)))?;
+    Ok(found)
+}
+
+fn ban_in(entry: &AccessEntry) -> Ban {
+    Ban {
+        reason: string(entry.reason),
+        expires: Some(entry.expires).filter(|end| *end != 0),
+        source: string(entry.source),
+        created: Some(entry.created).filter(|made| *made != 0),
+    }
+}
+
+/// The operators with their names and levels, also those who never joined. Admins of the proxy in
+/// front are not in this list. From any thread, as [`whitelist`], [`bans`] and [`ip_bans`]; since
+/// `soulshale.server` 1.22.
+pub fn operators() -> Result<Vec<Operator>> {
+    entries(access_list::OPERATOR, |e| Operator {
+        player: e.player,
+        name: string(e.name),
+        level: e.level,
+        bypasses_player_limit: e.bypasses_player_limit != 0,
+    })
+}
+
+/// The entry of a player in the list of operators, online or not; `None` when it is none.
+pub fn operator_of(player: Uuid) -> Result<Option<Operator>> {
+    Ok(operators()?.into_iter().find(|o| o.player == player))
+}
+
+/// The players on the whitelist with their names, also those who never joined, whether it is on or
+/// not.
+pub fn whitelist() -> Result<Vec<Whitelisted>> {
+    entries(access_list::WHITELIST, |e| Whitelisted {
+        player: e.player,
+        name: string(e.name),
+    })
+}
+
+/// The banned players with their bans, without bans that are over.
+pub fn bans() -> Result<Vec<BannedPlayer>> {
+    entries(access_list::BAN, |e| BannedPlayer {
+        player: e.player,
+        name: string(e.name),
+        ban: ban_in(e),
+    })
+}
+
+/// The banned IP addresses with their bans, without bans that are over. Addresses are personal
+/// data of players: keep them out of logs.
+pub fn ip_bans() -> Result<Vec<BannedIp>> {
+    entries(access_list::IP_BAN, |e| BannedIp {
+        ip: string(e.name),
+        ban: ban_in(e),
+    })
 }
 
 /// Bans an IP address, whose players are kicked, and replaces an earlier ban of it.

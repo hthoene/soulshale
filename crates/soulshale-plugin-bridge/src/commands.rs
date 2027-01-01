@@ -21,7 +21,7 @@ impl CommandsGlobal for Services {
         let frame = self.live()?;
         log::debug!("[{}] runs the console command: {line}", caller.id());
         let sandboxed = caller.limited() || soulshale_plugin_host::api::calling_sandboxed();
-        if frame.console(line.to_owned(), sandboxed) {
+        if frame.console(line.to_owned(), sandboxed, caller.id()) {
             Ok(())
         } else {
             Err(Error::wrong_phase())

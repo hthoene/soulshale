@@ -31,6 +31,7 @@ pub mod gametest;
 pub mod handover;
 pub mod items;
 pub mod lead;
+pub mod lists;
 pub mod locate;
 pub mod loot_cmd;
 pub mod nbt_ops;
@@ -1161,12 +1162,14 @@ pub fn install_command_runner(
 }
 
 /// Who a console command comes from; the default is a scheduled task or a plugin.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ConsoleRun {
     /// [`CommandSource::attended`].
     pub attended: bool,
     /// [`CommandSource::sandboxed`].
     pub sandboxed: bool,
+    /// [`CommandSource::plugin`].
+    pub plugin: Option<Arc<str>>,
 }
 
 impl ConsoleRun {
@@ -1174,7 +1177,7 @@ impl ConsoleRun {
     pub fn typed() -> ConsoleRun {
         ConsoleRun {
             attended: true,
-            sandboxed: false,
+            ..ConsoleRun::default()
         }
     }
 }
@@ -1362,6 +1365,7 @@ fn run_server_command_at(
     );
     source.attended = attended;
     source.sandboxed = by.sandboxed || replaced;
+    source.plugin = by.plugin;
     source.feedback = feedback;
     if let Some(out) = &source.feedback {
         source.callback = engine::Callback::Record(Arc::clone(out));

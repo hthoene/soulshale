@@ -706,6 +706,23 @@ impl<'a> WhitelistChangeEvent<'a> {
     pub fn add(&self) -> bool {
         self.raw.add != 0
     }
+
+    ///  Since 1.113. Who changes it: one of `changed_by`.
+    pub fn by(&self) -> u32 {
+        self.raw.by
+    }
+
+    ///  Since 1.113. The player behind it with `changed_by::PLAYER`, else nil.
+    pub fn by_player(&self) -> abi::Uuid {
+        self.raw.by_player
+    }
+
+    ///  Since 1.113. The id of the plugin whose call changes it, also when it runs the command
+    ///  as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+    ///  `openbukkit`.
+    pub fn by_plugin(&self) -> &'a str {
+        self.lent.str(self.raw.by_plugin)
+    }
 }
 
 ///  `SERVER_LOG`. Since 1.96.
@@ -856,6 +873,24 @@ impl<'a> BanChangeEvent<'a> {
     pub fn expires(&self) -> Option<i64> {
         Some(self.raw.expires).filter(|end| *end != 0)
     }
+
+    ///  Since 1.113. Who added, changed or lifted it: one of `changed_by`.
+    ///  `source` is only the text the ban keeps.
+    pub fn by(&self) -> u32 {
+        self.raw.by
+    }
+
+    ///  Since 1.113. The player behind it with `changed_by::PLAYER`, else nil.
+    pub fn by_player(&self) -> abi::Uuid {
+        self.raw.by_player
+    }
+
+    ///  Since 1.113. The id of the plugin whose call changes it, also when it runs the command
+    ///  as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+    ///  `openbukkit`.
+    pub fn by_plugin(&self) -> &'a str {
+        self.lent.str(self.raw.by_plugin)
+    }
 }
 
 ///  `REPORT_FINISH`. Since 1.103.
@@ -996,5 +1031,133 @@ impl<'a> PaymentsSavedEvent<'a> {
     ///  The numbers of the payments, each once.
     pub fn payments(&self) -> &'a [abi::Uuid] {
         self.lent.items(self.raw.payments)
+    }
+}
+
+///  `OPERATOR_CHANGE`. Since 1.113.
+///
+/// The record of [`OperatorChange`](super::super::OperatorChange).
+#[derive(Debug)]
+pub struct OperatorChangeEvent<'a> {
+    raw: &'a mut abi::events::OperatorChangeEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for OperatorChangeEvent<'a> {
+    type Raw = abi::events::OperatorChangeEvent;
+
+    fn wrap(raw: &'a mut abi::events::OperatorChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> OperatorChangeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::OperatorChangeEvent {
+        self.raw
+    }
+
+    ///  The permission level the entry in `ops.json` has now; -1: no operator any more.
+    pub fn level(&self) -> i32 {
+        self.raw.level
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  Its name as in the list.
+    pub fn name(&self) -> &'a str {
+        self.lent.str(self.raw.name)
+    }
+
+    ///  The level it had before; -1: it was no operator.
+    pub fn previous_level(&self) -> i32 {
+        self.raw.previous_level
+    }
+
+    ///  Whether it may join a full server now (`bypassesPlayerLimit`).
+    pub fn bypasses_player_limit(&self) -> bool {
+        self.raw.bypasses_player_limit != 0
+    }
+
+    ///  Who changes it: one of `changed_by`.
+    pub fn by(&self) -> u32 {
+        self.raw.by
+    }
+
+    ///  The player behind it with `changed_by::PLAYER`, else nil.
+    pub fn by_player(&self) -> abi::Uuid {
+        self.raw.by_player
+    }
+
+    ///  The id of the plugin whose call changes it, also when it runs the command
+    ///  as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+    ///  `openbukkit`.
+    pub fn by_plugin(&self) -> &'a str {
+        self.lent.str(self.raw.by_plugin)
+    }
+}
+
+///  `WHITELIST_SWITCH`. Since 1.113.
+///
+/// The record of [`WhitelistSwitch`](super::super::WhitelistSwitch).
+#[derive(Debug)]
+pub struct WhitelistSwitchEvent<'a> {
+    raw: &'a mut abi::events::WhitelistSwitchEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for WhitelistSwitchEvent<'a> {
+    type Raw = abi::events::WhitelistSwitchEvent;
+
+    fn wrap(raw: &'a mut abi::events::WhitelistSwitchEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> WhitelistSwitchEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::WhitelistSwitchEvent {
+        self.raw
+    }
+
+    ///  Whether the whitelist turns on.
+    pub fn on(&self) -> bool {
+        self.raw.on != 0
+    }
+
+    ///  Who changes it: one of `changed_by`.
+    pub fn by(&self) -> u32 {
+        self.raw.by
+    }
+
+    ///  The player behind it with `changed_by::PLAYER`, else nil.
+    pub fn by_player(&self) -> abi::Uuid {
+        self.raw.by_player
+    }
+
+    ///  The id of the plugin whose call changes it, also when it runs the command
+    ///  as a player; empty for none. Paper plugins have the id of the Open Bukkit Layer,
+    ///  `openbukkit`.
+    pub fn by_plugin(&self) -> &'a str {
+        self.lent.str(self.raw.by_plugin)
     }
 }

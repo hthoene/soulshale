@@ -10,6 +10,7 @@ use soulshale_abi::server::{
 use soulshale_abi::{Str, Uuid as AbiUuid, WorldHandle, status};
 use soulshale_command_exec::bans::{self, BanChange};
 use soulshale_command_exec::exec;
+use soulshale_command_exec::lists::{ChangedBy, Operator, change_operator};
 use soulshale_plugin_host::Text;
 use soulshale_plugin_host::api::{Caller, Error, Result, ServerGlobal};
 use soulshale_protocol::text::Component;
@@ -54,36 +55,56 @@ fn ban_from(entry: &AccessEntry) -> Result<Ban> {
         let expires = Ban::expiry(entry.expires);
         ban.expires = Some(expires.ok_or_else(|| Error::invalid("no time a ban can end"))?);
     }
-    // The record of server 1.17 ends before `created`.
-    if (entry.size as usize) >= size_of::<AccessEntry>() && entry.created != 0 {
+    // The record of server 1.17 ends before `created`, that of 1.21 before `level`.
+    if (entry.size as usize) >= offset_of!(AccessEntry, level) && entry.created != 0 {
         let created = Ban::expiry(entry.created);
         ban.created = created.ok_or_else(|| Error::invalid("no time a ban can be made"))?;
     }
     Ok(ban)
 }
 
+/// The level an entry gives an operator and whether it may join a full server; `None`: the record
+/// of server 1.21 and older, which ends before `level`, or no level.
+fn rank_from(entry: &AccessEntry) -> Result<Option<(u8, bool)>> {
+    if (entry.size as usize) < size_of::<AccessEntry>() || entry.level == 0 {
+        return Ok(None);
+    }
+    let level = u8::try_from(entry.level).ok().filter(|l| *l <= 4);
+    let level = level.ok_or_else(|| Error::invalid("an operator's level is 1 to 4"))?;
+    Ok(Some((level, entry.bypasses_player_limit != 0)))
+}
+
 /// Adds an entry to an access list or removes it; whether the list changed. `quiet`: nobody is
 /// kicked and the whitelist's events are not fired.
 fn access_set(
     global: &std::sync::Arc<dyn PluginFrame>,
+    by: &ChangedBy,
     entry: &AccessEntry,
     add: bool,
     quiet: bool,
 ) -> Result<bool> {
     let access = &global.parts().roster.access;
     let main = soulshale_server_state::WorldId(0);
-    let change_bans = |change| bans::change_bans(access, &**global, (main, None), change);
+    let change_bans = |change| bans::change_bans(access, &**global, (main, None), by, change);
     let (list, player) = (entry.list, entry.player.to_u128());
     let name = super::field_str(entry, entry.name)?;
     let changed = match (list, add) {
-        (access_list::OPERATOR, true) => access.op(player, name),
-        (access_list::OPERATOR, false) => access.deop(player),
+        (access_list::OPERATOR, add) => {
+            let change = if add {
+                Operator::Set(rank_from(entry)?)
+            } else {
+                Operator::Remove
+            };
+            let (parts, place) = (global.parts(), (main, None));
+            change_operator(&parts, &**global, place, by, (player, name), change)
+        }
         (access_list::WHITELIST, true) if quiet => access.whitelist_add(player, name),
         (access_list::WHITELIST, false) if quiet => access.whitelist_remove(player),
         (access_list::WHITELIST, add) => exec::change_whitelist(
             &global.parts(),
             &**global,
             (main, None),
+            by,
             (player, name),
             add,
         ),
@@ -136,15 +157,12 @@ fn access_set(
             if quiet {
                 access.set_whitelist_enabled(on);
             } else {
-                exec::switch_whitelist(&global.parts(), &**global, (main, None), on);
+                exec::switch_whitelist(&global.parts(), &**global, (main, None), by, on);
             }
             changed
         }
         _ => return Err(Error::invalid("unknown access list")),
     };
-    if list == access_list::OPERATOR && changed {
-        soulshale_command_exec::permissions_changed(&global.parts(), &**global, player);
-    }
     let unlisted = if add {
         access_list::WHITELIST_ON
     } else {
@@ -156,9 +174,43 @@ fn access_set(
     Ok(changed)
 }
 
+/// The entry of a list with nothing but whom it is about.
+fn listed(list: u32, player: Uuid, name: &str) -> AccessEntry {
+    AccessEntry {
+        size: soulshale_abi::size_of::<AccessEntry>(),
+        list,
+        player: AbiUuid::from_u128(player.0),
+        name: Str::new(name),
+        reason: Str::new(""),
+        expires: 0,
+        source: Str::new(""),
+        created: 0,
+        level: 0,
+        bypasses_player_limit: 0,
+    }
+}
+
+/// An entry of a ban list with its ban.
+fn banned(entry: AccessEntry, ban: &Ban) -> AccessEntry {
+    AccessEntry {
+        reason: Str::new(ban.reason.as_deref().unwrap_or_default()),
+        expires: ban.expires_millis().unwrap_or(0),
+        source: Str::new(&ban.source),
+        created: ban.created_millis().unwrap_or(0),
+        ..entry
+    }
+}
+
 impl Services {
-    fn change_access(&self, entry: &AccessEntry, add: bool, quiet: bool) -> Result<()> {
-        access_set(&self.live()?, entry, add, quiet).map(drop)
+    fn change_access(
+        &self,
+        caller: Caller<'_>,
+        entry: &AccessEntry,
+        add: bool,
+        quiet: bool,
+    ) -> Result<()> {
+        let by = ChangedBy::caller(caller);
+        access_set(&self.live()?, &by, entry, add, quiet).map(drop)
     }
 }
 
@@ -224,12 +276,12 @@ impl ServerGlobal for Services {
         Ok(())
     }
 
-    fn access_set(&self, _caller: &Caller<'_>, entry: &AccessEntry, add: bool) -> Result<()> {
-        self.change_access(entry, add, false)
+    fn access_set(&self, caller: &Caller<'_>, entry: &AccessEntry, add: bool) -> Result<()> {
+        self.change_access(*caller, entry, add, false)
     }
 
-    fn access_write(&self, _caller: &Caller<'_>, entry: &AccessEntry, add: bool) -> Result<()> {
-        self.change_access(entry, add, true)
+    fn access_write(&self, caller: &Caller<'_>, entry: &AccessEntry, add: bool) -> Result<()> {
+        self.change_access(*caller, entry, add, true)
     }
 
     fn access_get(
@@ -285,6 +337,44 @@ impl ServerGlobal for Services {
         let entries = self.live()?.parts().roster.access.ban_entries(ip);
         for entry in entries {
             out(&Str::new(&entry.to_string()));
+        }
+        Ok(())
+    }
+
+    fn access_entries(
+        &self,
+        _caller: &Caller<'_>,
+        list: u32,
+        out: &mut dyn FnMut(&AccessEntry),
+    ) -> Result<()> {
+        let global = self.live()?;
+        let access = &global.parts().roster.access;
+        match list {
+            access_list::OPERATOR => {
+                for o in access.ops() {
+                    out(&AccessEntry {
+                        level: o.level.into(),
+                        bypasses_player_limit: o.bypasses_player_limit.into(),
+                        ..listed(list, o.uuid, &o.name)
+                    });
+                }
+            }
+            access_list::WHITELIST => {
+                for w in access.whitelist() {
+                    out(&listed(list, w.uuid, &w.name));
+                }
+            }
+            access_list::BAN => {
+                for b in access.bans().iter().filter(|b| !b.ban.expired()) {
+                    out(&banned(listed(list, b.uuid, &b.name), &b.ban));
+                }
+            }
+            access_list::IP_BAN => {
+                for b in access.ip_bans().iter().filter(|b| !b.ban.expired()) {
+                    out(&banned(listed(list, Uuid(0), &b.ip), &b.ban));
+                }
+            }
+            _ => return Err(Error::invalid("the list has no entries")),
         }
         Ok(())
     }
