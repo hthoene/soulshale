@@ -14,6 +14,7 @@ mod dense;
 mod groups;
 mod send;
 mod square;
+mod told;
 mod visible;
 
 use std::sync::{Mutex, PoisonError};
@@ -35,6 +36,7 @@ use crowd::Crowd;
 use dense::Dense;
 use groups::{Groups, Lite, fill_lite, in_candidate_order};
 use square::{cell_of, move_square, remove_from, remove_unordered};
+use told::ToldSets;
 use visible::is_visible;
 
 /// `ServerEntity`: movements below this squared distance are not sent.
@@ -1062,6 +1064,7 @@ fn collect_rechecks(
         |slots, out| {
             let mut candidates = Vec::new();
             let mut distances = Vec::new();
+            let mut told = ToldSets::default();
             for &slot in slots {
                 let Some(Some(state)) = viewers.get(slot as usize) else {
                     continue;
@@ -1082,6 +1085,7 @@ fn collect_rechecks(
                         stamp,
                         state,
                         slot,
+                        &mut told,
                         &mut candidates,
                         &mut distances,
                         out,
@@ -1261,6 +1265,7 @@ fn viewer_changes(
     stamp: u32,
     state: &ViewerState,
     slot: u32,
+    told: &mut ToldSets,
     candidates: &mut Vec<u32>,
     distances: &mut Vec<f64>,
     out: &mut Vec<Recheck>,
@@ -1269,11 +1274,13 @@ fn viewer_changes(
         return;
     };
     dense::candidates(
+        input,
         tracked,
         by_chunk,
         dense,
         state,
         (square, radius),
+        told,
         candidates,
     );
     let core = input.entities.columns();

@@ -702,6 +702,7 @@ fn bed_entry_syncs_the_head_immediately_for_both_players() {
             chunk_pending: &|_, _| false,
             moved_viewers: &[],
             shown: &|_, _| None,
+            each_shown: &|_, _, _| true,
             update_scale: 1,
             threads: 1,
             fork: &inline_fork,

@@ -68,6 +68,18 @@ impl ServerWorld {
         entities.player(viewer)?.connection.presence.told(uuid)
     }
 
+    /// [`soulshale_world::tracking::TrackerInput::each_shown`]: everything [`Self::shown`] says.
+    pub(super) fn each_shown(
+        entities: soulshale_game::entities::TrackerView<'_>,
+        viewer: soulshale_world::entity::EntityId,
+        most: usize,
+        each: &mut dyn FnMut(u128, bool),
+    ) -> bool {
+        entities
+            .player(viewer)
+            .is_none_or(|p| p.connection.presence.each_told(most, each))
+    }
+
     /// Bukkit's `hideEntity`: `viewer` stops seeing `entity` now (`TrackedEntity.removePlayer`),
     /// nothing of it goes out to that player any more.
     pub(crate) fn stop_showing(&mut self, viewer: EntityId, entity: EntityId) {
@@ -175,6 +187,7 @@ impl ServerWorld {
             chunk_pending: &|player, chunk| WorldPlayers::chunk_pending(entities, player, chunk),
             moved_viewers: &self.moved_viewers,
             shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
+            each_shown: &|viewer, most, each| Self::each_shown(entities, viewer, most, each),
             update_scale: self.overload.scale,
             threads: compute.phase_threads(),
             fork: &|n, job| compute.for_each(n, job),
@@ -204,6 +217,7 @@ impl ServerWorld {
             chunk_pending: &|player, chunk| WorldPlayers::chunk_pending(entities, player, chunk),
             moved_viewers: &[],
             shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
+            each_shown: &|viewer, most, each| Self::each_shown(entities, viewer, most, each),
             update_scale: self.overload.scale,
             threads: compute.phase_threads(),
             fork: &|n, job| compute.for_each(n, job),
@@ -277,6 +291,7 @@ impl ServerWorld {
                 },
                 moved_viewers: &[],
                 shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
+                each_shown: &|viewer, most, each| Self::each_shown(entities, viewer, most, each),
                 update_scale: self.overload.scale,
                 threads: compute.phase_threads(),
                 fork: &|n, job| compute.for_each(n, job),

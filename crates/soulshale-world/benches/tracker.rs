@@ -93,6 +93,7 @@ fn bench_with(
             chunk_pending: &pending,
             moved_viewers: moved,
             shown: &|_, _| None,
+            each_shown: &|_, _, _| true,
             update_scale: 1,
             threads: 1,
             fork: &inline_fork,

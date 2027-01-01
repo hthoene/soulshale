@@ -4,7 +4,9 @@
 //! check of a player that walks or looks around finds what it found last tick. The entities of
 //! such a chunk have the bounds of what [`super::is_visible`] reads of them here. A viewer that
 //! has all of them in or out of sight and already sees all or none of them passes over the chunk
-//! as a whole. Every other chunk is checked entity by entity, in the same order as without this.
+//! as a whole. What plugins told the viewer to see or not ([`super::told`]) changes what it is
+//! expected to see of them. Every other chunk is checked entity by entity, in the same order as
+//! without this.
 
 use std::ops::Range;
 
@@ -13,12 +15,17 @@ use soulshale_base::ChunkPos;
 
 use super::groups::{Lite, Targets, Viewers, sight};
 use super::square::{for_square, in_square};
-use super::{Tracked, ViewerState, index};
+use super::told::{Told, ToldSets};
+use super::{Target, Tracked, ViewerState, index};
+use crate::entity::EntityFlags;
+use crate::tracking::TrackerInput;
 
-/// Entities of one chunk with the same range.
+/// Entities of one chunk with the same range and default visibility.
 #[derive(Debug)]
 struct Group {
     bounds: Targets,
+    /// Only who is told to see them does ([`EntityFlags::HIDDEN_BY_DEFAULT`]).
+    hidden: bool,
     /// Its members in [`Dense::words`].
     words: Range<usize>,
     members: u32,
@@ -107,16 +114,16 @@ impl Dense {
         }
         let first = self.groups.len();
         for (at, &i) in list.iter().enumerate() {
-            let mut bounds = Targets::of(&record(i)?.target);
+            let (mut bounds, hidden) = bounds_of(&record(i)?.target);
             let known = &self.groups[first..];
-            if known.iter().any(|g| g.bounds.same_range(&bounds)) {
+            if (known.iter()).any(|g| g.hidden == hidden && g.bounds.same_range(&bounds)) {
                 continue;
             }
             let start = self.words.len();
             let mut members = 0;
             for &i in &list[at..] {
-                let one = Targets::of(&record(i)?.target);
-                if !one.same_range(&bounds) {
+                let (one, one_hidden) = bounds_of(&record(i)?.target);
+                if one_hidden != hidden || !one.same_range(&bounds) {
                     continue;
                 }
                 bounds.join(one);
@@ -132,6 +139,7 @@ impl Dense {
             }
             self.groups.push(Group {
                 bounds,
+                hidden,
                 words: start..self.words.len(),
                 members,
             });
@@ -141,61 +149,102 @@ impl Dense {
 
     /// How many entities of `chunk` the viewer sees if no pair of them changes for certain.
     #[inline]
-    pub(super) fn unchanged(
+    fn unchanged(
         &self,
         chunk: i64,
         viewer: &Viewers,
+        told: Told<'_>,
         state: &ViewerState,
     ) -> Option<u32> {
         let mut count = 0;
         for group in &self.groups[self.chunks.get(&chunk)?.clone()] {
-            let visible = sight(viewer, &group.bounds)?;
+            let near = sight(viewer, &group.bounds)?;
             let words = &self.words[group.words.clone()];
-            let expected = if visible { u64::MAX } else { 0 };
-            let differs = words.iter().fold(0, |differs, &(word, bits)| {
-                differs | ((state.viewing.word(word as usize) ^ expected) & bits)
-            });
-            if visible {
-                count += group.members;
+            // The members it sees are all or none, or those of `all` that it is not told
+            // otherwise.
+            let (all, otherwise) = match told {
+                _ if !near => (false, None),
+                Told::Nothing => (!group.hidden, None),
+                Told::These(sets) if group.hidden => (false, Some(&sets.seen)),
+                Told::These(sets) => (true, Some(&sets.unseen)),
+                Told::TooMuch => return None,
+            };
+            let expected = if all { u64::MAX } else { 0 };
+            let differs = if let Some(otherwise) = otherwise {
+                let mut differs = 0;
+                for &(word, bits) in words {
+                    let other = otherwise.word(word as usize);
+                    differs |= (state.viewing.word(word as usize) ^ expected ^ other) & bits;
+                    let other = other & bits;
+                    if other != 0 && all {
+                        count -= other.count_ones().cast_signed();
+                    } else if other != 0 {
+                        count += other.count_ones().cast_signed();
+                    }
+                }
+                differs
+            } else {
+                words.iter().fold(0, |differs, &(word, bits)| {
+                    differs | ((state.viewing.word(word as usize) ^ expected) & bits)
+                })
+            };
+            if all {
+                count += group.members.cast_signed();
             }
             // Nobody sees itself: that may be the one pair that differs.
             if differs != 0 {
-                if !visible {
-                    return None;
-                }
                 let own = index(state.entity);
-                let others = |word| {
-                    if word == own / 64 {
+                let only_own = words.iter().all(|&(word, bits)| {
+                    let other = otherwise.map_or(0, |set| set.word(word as usize));
+                    let others = if word == own / 64 {
                         !(1 << (own % 64))
                     } else {
                         u64::MAX
-                    }
-                };
-                if !words.iter().all(|&(word, bits)| {
-                    !state.viewing.word(word as usize) & bits & others(word) == 0
-                }) {
+                    };
+                    (state.viewing.word(word as usize) ^ expected ^ other) & bits & others == 0
+                });
+                if !only_own {
                     return None;
                 }
                 count -= 1;
             }
         }
-        Some(count)
+        u32::try_from(count).ok()
     }
+}
+
+/// The bounds of an entity for those who may see it, and whether it is hidden by default.
+fn bounds_of(target: &Target) -> (Targets, bool) {
+    let mut target = *target;
+    let hidden = target.flags.contains(EntityFlags::HIDDEN_BY_DEFAULT);
+    target.flags.set(EntityFlags::HIDDEN_BY_DEFAULT, false);
+    (Targets::of(&target), hidden)
 }
 
 /// The entities a moved viewer is checked against, in Vanilla's candidate order: those in its
 /// square (the centre and the radius), then those it sees outside of it. Leaves out the chunks
 /// of `dense` in which nothing changes.
 pub(super) fn candidates(
+    input: &TrackerInput<'_>,
     tracked: &[Option<Tracked>],
     by_chunk: &FxHashMap<i64, Vec<u32>>,
     dense: Option<&Dense>,
     state: &ViewerState,
     (square, radius): (ChunkPos, i32),
+    told: &mut ToldSets,
     out: &mut Vec<u32>,
 ) {
     out.clear();
-    let viewer = Viewers::of(state);
+    let told = dense.map_or(Told::Nothing, |_| {
+        told.of(input, state, || {
+            let mut near = 0;
+            for_square(square, radius, |chunk| {
+                near += by_chunk.get(&chunk.as_long()).map_or(0, Vec::len);
+            });
+            near
+        })
+    });
+    let viewer = Viewers::of(state, true);
     // How many of the entities it sees are in the square.
     let mut inside = 0;
     for_square(square, radius, |chunk| {
@@ -204,7 +253,7 @@ pub(super) fn candidates(
             return;
         };
         if let Some(dense) = dense.filter(|dense| list.len() >= dense.from)
-            && let Some(seen) = dense.unchanged(key, &viewer, state)
+            && let Some(seen) = dense.unchanged(key, &viewer, told, state)
         {
             inside += seen;
             return;

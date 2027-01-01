@@ -198,6 +198,12 @@ impl EntityStore {
         self.by_uuid.get(&uuid).copied()
     }
 
+    /// Whether [`Self::by_uuid`] names every entity: no two have the same UUID.
+    #[inline]
+    pub fn uuids_differ(&self) -> bool {
+        self.duplicate_uuids == 0 && self.detached.is_none()
+    }
+
     /// Retire the ticking mob's UUID immediately while its tick still needs the columns.
     pub fn detach_ticking_mob(&mut self, id: EntityId) {
         if self.detached.is_none()
