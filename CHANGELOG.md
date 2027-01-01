@@ -173,7 +173,9 @@ version shows its section.
   measured this on a small PC with a Ryzen 5 5560U and the default settings, where the players fought, built,
   threw potions and changed armour. An average tick got about 19 % shorter with 100 players and about 13 %
   with 250. With 500 players, the server reached about 17 instead of 11 ticks per second. It needs about as
-  much memory as before. Players get the same packets in the same order.
+  much memory as before. Players get the same packets in the same order. Sounds, particles and block effects
+  of a tick now go to each player together as well, which makes an average tick with 500 such players about
+  another 4 % shorter.
 - **Hoppers with nothing to do cost much less.** The server now looks around a resting hopper again only when
   a block, a container or an item near it changes, and hoppers switched off by redstone rest as well. On a
   small PC with a Ryzen 5 5560U and the default settings, an average tick with 9,216 resting hoppers took
