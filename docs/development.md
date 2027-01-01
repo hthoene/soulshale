@@ -248,6 +248,12 @@ the change three ways, each with its 95 % interval:
 | at equal chunk data | The same with the MiB of loaded chunk data taken out (analysis of covariance); usually the most exact from three rounds on, wide with two |
 | at equal chunk count | The same with the number of loaded chunks taken out; for changes to how chunks are stored, which the column before leaves out |
 
+`cargo xtask loadtest --bedrock 100` (or `--bedrock 25%`) makes bots Bedrock players; it also works after
+the `--` of `ab`. They know the movements `random`, `still`, `straight` and `spread`. Steps with `random` and
+`spread` also show what a join costs until every bot has all the chunks of its view: processor time and KB
+per player, and the highest RSS until then. Let Bedrock bots join slowly (`--join-rate 6`): they
+decompress everything they get, and bots that are too busy to answer get their data twice.
+
 On a virtual machine the host can take CPU time away for a few seconds, which makes ticks longer.
 `loadtest`, `bench` and `ab` watch this every second: a measurement window with seconds that lost
 more than 5 % of the CPU time is marked (`cpu_loss` next to its tick times), with the p99 and the

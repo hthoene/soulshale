@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::{
     Options, PLAYERS, PLUGINS, RULES_DROPIN, Session, StagedPlugin, Target, bench_cmd, clear_rules,
-    deploy_or_restart, folia_threads, install_plugins, ramp, ssh,
+    deploy_or_restart, install_plugins, ramp, ssh,
 };
 use crate::Result;
 
@@ -55,6 +55,17 @@ pub(super) fn prepare_and_ramp(
             session.close();
             steps
         })
+}
+
+/// Folia's tick threads (`threaded-regions.threads`): half the CPUs of the hardware profile,
+/// the other half for chunk workers, network and GC (its own default is 1 on 4 CPUs).
+fn folia_threads(limits: &Result<Value>) -> u64 {
+    let cpus = limits
+        .as_ref()
+        .ok()
+        .and_then(|l| l["cpus"].as_u64())
+        .unwrap_or(4);
+    (cpus / 2).max(1)
 }
 
 /// Stops `target` and removes what the run put on the host.
@@ -112,6 +123,9 @@ pub(super) fn run_settings(
     run["settings"]["settle_s"] = json!(o.settle.as_secs_f64());
     if o.movements.iter().any(|m| m != "random") {
         run["settings"]["movement"] = json!(o.movements);
+    }
+    if let Some(players) = &o.bedrock {
+        run["settings"]["bedrock"] = json!(players);
     }
     if target == Target::Folia {
         run["settings"]["folia_tick_threads"] = json!(folia_threads(limits));

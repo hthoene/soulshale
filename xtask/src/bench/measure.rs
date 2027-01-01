@@ -702,6 +702,7 @@ pub(super) fn options(steps: &[Step], settle: u64, hold: u64) -> Options {
         binary: None,
         plugins: Vec::new(),
         bukkit: loadtest::Bukkit::default(),
+        bedrock: None,
         fresh_players: false,
         fresh_world: false,
         rules: Vec::new(),

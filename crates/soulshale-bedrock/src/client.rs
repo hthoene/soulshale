@@ -42,6 +42,7 @@ pub struct Client {
     codec: Codec,
     version: &'static Version,
     inbox: VecDeque<(u32, Vec<u8>)>,
+    bytes: (u64, u64),
     /// The resource packs of the server, downloaded during the login.
     pub packs: Vec<Vec<u8>>,
 }
@@ -64,7 +65,19 @@ impl Client {
         gamertag: &str,
         version: &'static Version,
     ) -> Result<Self, String> {
-        let socket = soulshale_platform::net::bind_udp(SocketAddr::from(([0, 0, 0, 0], 0)))
+        let any = SocketAddr::from(([0, 0, 0, 0], 0));
+        Self::connect_from(any, server, xuid, gamertag, version).await
+    }
+
+    /// [`Client::connect_as`] from the local address `local`.
+    pub async fn connect_from(
+        local: SocketAddr,
+        server: SocketAddr,
+        xuid: &str,
+        gamertag: &str,
+        version: &'static Version,
+    ) -> Result<Self, String> {
+        let socket = soulshale_platform::net::bind_udp(local)
             .await
             .map_err(|e| e.to_string())?;
         let mtu: u16 = 1400;
@@ -74,11 +87,7 @@ impl Client {
         req1.extend_from_slice(&raknet::MAGIC);
         req1.push(raknet::PROTOCOL);
         req1.resize(usize::from(mtu).saturating_sub(raknet::UDP_OVERHEAD), 0);
-        socket
-            .send_to(&req1, server)
-            .await
-            .map_err(|e| e.to_string())?;
-        let reply1 = recv_raw(&socket, raknet::id::OPEN_CONNECTION_REPLY_1).await?;
+        let reply1 = ask(&socket, server, &req1, raknet::id::OPEN_CONNECTION_REPLY_1).await?;
         let mut r = Reader::new(reply1.get(1..).unwrap_or_default());
         r.take(16 + 8).map_err(|e| e.to_string())?;
         let security = r.bool().map_err(|e| e.to_string())?;
@@ -96,11 +105,7 @@ impl Client {
         raknet::write_address(&mut req2, server);
         req2.extend_from_slice(&mtu.to_be_bytes());
         req2.extend_from_slice(&guid.to_be_bytes());
-        socket
-            .send_to(&req2, server)
-            .await
-            .map_err(|e| e.to_string())?;
-        recv_raw(&socket, raknet::id::OPEN_CONNECTION_REPLY_2).await?;
+        ask(&socket, server, &req2, raknet::id::OPEN_CONNECTION_REPLY_2).await?;
 
         let now = soulshale_platform::time::now();
         let mut rak = RakConn::new(server, mtu, LIMITS, now);
@@ -124,6 +129,7 @@ impl Client {
             codec: Codec::new(0, 6, 8 << 20, 4096),
             version,
             inbox: VecDeque::new(),
+            bytes: (0, 0),
             packs: Vec::new(),
         };
         client
@@ -211,6 +217,11 @@ impl Client {
         self.version
     }
 
+    /// Bytes of the datagrams received and sent since the RakNet handshake.
+    pub fn bytes(&self) -> (u64, u64) {
+        self.bytes
+    }
+
     /// Sends one packet.
     #[allow(
         clippy::unused_async,
@@ -227,8 +238,9 @@ impl Client {
     }
 
     fn flush(&mut self) {
-        let (socket, server) = (&self.socket, self.server);
+        let (socket, server, sent) = (&self.socket, self.server, &mut self.bytes.1);
         self.rak.flush(soulshale_platform::time::now(), |d| {
+            *sent = sent.saturating_add(u64::try_from(d.len()).unwrap_or(0));
             let _ = socket.try_send_to(d, server);
         });
     }
@@ -250,6 +262,8 @@ impl Client {
             let wait = left.min(Duration::from_millis(10));
             match tokio::time::timeout(wait, self.socket.recv_from(&mut buf)).await {
                 Ok(Ok((n, _))) => {
+                    let got = u64::try_from(n).unwrap_or(0);
+                    self.bytes.0 = self.bytes.0.saturating_add(got);
                     let received = self
                         .rak
                         .receive(
@@ -338,18 +352,33 @@ fn pack_response(code: u32) -> Vec<u8> {
     out
 }
 
-async fn recv_raw(socket: &UdpSocket, kind: u8) -> Result<Vec<u8>, String> {
+/// Sends a handshake request until the answer `kind` comes, like the game: datagrams get lost.
+async fn ask(
+    socket: &UdpSocket,
+    server: SocketAddr,
+    request: &[u8],
+    kind: u8,
+) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; 2048];
-    loop {
-        let (n, _) = tokio::time::timeout(Duration::from_secs(5), socket.recv_from(&mut buf))
+    for _ in 0..10 {
+        socket
+            .send_to(request, server)
             .await
-            .map_err(|_| "RakNet handshake timed out".to_owned())?
             .map_err(|e| e.to_string())?;
-        let data = buf.get(..n).unwrap_or_default();
-        if data.first() == Some(&kind) {
-            return Ok(data.to_vec());
+        let answer = async {
+            loop {
+                let (n, _) = socket.recv_from(&mut buf).await?;
+                if buf.first() == Some(&kind) {
+                    return std::io::Result::Ok(n);
+                }
+            }
+        };
+        if let Ok(n) = tokio::time::timeout(Duration::from_millis(500), answer).await {
+            let n = n.map_err(|e| e.to_string())?;
+            return Ok(buf.get(..n).unwrap_or_default().to_vec());
         }
     }
+    err("RakNet handshake timed out")
 }
 
 /// Reads `start_game`'s leading fields: unique id and eye position.
@@ -374,6 +403,27 @@ pub fn chat(source: &str, message: &str) -> Vec<u8> {
     io::write_str(&mut out, "");
     io::write_str(&mut out, "");
     out.push(0);
+    out
+}
+
+/// Reads the chunk position of a `level_chunk`.
+pub fn read_level_chunk(body: &[u8]) -> Option<(i32, i32)> {
+    let mut r = Reader::new(body);
+    Some((r.vari32().ok()?, r.vari32().ok()?))
+}
+
+/// Encodes `request_chunk_radius`.
+pub fn request_chunk_radius(radius: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    io::write_vari32(&mut out, i32::from(radius));
+    out.push(radius);
+    out
+}
+
+/// Encodes `set_local_player_as_initialized` of the player with this runtime id.
+pub fn initialized(runtime: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    io::write_varu64(&mut out, runtime);
     out
 }
 

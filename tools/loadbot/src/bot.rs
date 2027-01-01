@@ -33,6 +33,7 @@ use tokio::sync::{OwnedSemaphorePermit, broadcast, watch};
 
 use crate::{Cheat, ChunkMap, Config, Metrics, Movement};
 
+pub mod bedrock;
 pub mod first_join;
 mod io;
 pub mod older;
@@ -121,6 +122,12 @@ pub async fn run(
     say: broadcast::Receiver<String>,
     permit: OwnedSemaphorePermit,
 ) {
+    if config
+        .bedrock
+        .is_some_and(|players| players.contains(index))
+    {
+        return bedrock::run(index, config, metrics, movement, permit).await;
+    }
     let mut bot = Bot {
         index,
         movement,

@@ -413,7 +413,7 @@ pub const USAGE: &str = "usage:
                        [--join-rate <per s>] [--chat <s>] [--chat-mix]
                        [--view-distance <n>] [--release] [--no-deploy] [--no-gate]
                        [--limits 4c8g|10c8g|3c6g|2c4g|1c1g] [--rule <key>=<value>]...
-                       [--fresh-players] [--fresh-world] [--binary <file>]
+                       [--fresh-players] [--fresh-world] [--binary <file>] [--bedrock <n>|<n>%]
                        [--plugin <dir> [--plugin-set <toml line>]...]...
                        [--bukkit <jar>]... [--layer <dir>] [--scenario plugin-writes]
       Scaling benchmark: tools/loadbot bots against soulshale@30901 (deployed from this
@@ -445,6 +445,9 @@ pub const USAGE: &str = "usage:
       check). --rule sets a rule of soulshale.toml for
       the Soulshale instance of this run (e.g. performance.parallel-chunk-ticks.enabled=true);
       such runs are experiments: no regression check, not kept as a baseline.
+      --bedrock makes the first n bots, or n % of them, Bedrock players (the movements random,
+      still, straight and spread); it sets the rules they need. Steps with random and spread
+      also report what a join costs until every bot has its view: server CPU ms and KB per player.
       --binary deploys that server binary instead of building one (before/after comparisons).
       --plugin installs a plugin folder on soulshale@30901 for the run and removes it
       afterwards: plugin.toml, the library it names (from the folder, or built from the
