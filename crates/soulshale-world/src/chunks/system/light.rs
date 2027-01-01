@@ -159,7 +159,7 @@ impl ChunkSystem {
                 !holder.busy
                     && holder
                         .chunk
-                        .as_ref()
+                        .meta()
                         .is_some_and(|c| c.status >= ChunkStatus::InitializeLight)
             }
             None => port.full(pos).is_some(),
@@ -179,7 +179,7 @@ impl ChunkSystem {
     /// Whether the light step of the chunk at `pos` ran: lit below full here, or full.
     fn light_done(&self, pos: ChunkPos, port: &impl LivePort) -> bool {
         match self.protos.get(&pos) {
-            Some(holder) => holder.chunk.as_ref().is_some_and(|c| c.light_on),
+            Some(holder) => holder.chunk.meta().is_some_and(|c| c.light_on),
             None => port.full(pos).is_some(),
         }
     }
@@ -336,7 +336,7 @@ impl ChunkSystem {
             let keeps = match self.protos.get(&pos) {
                 Some(holder) => holder
                     .chunk
-                    .as_ref()
+                    .meta()
                     .is_some_and(|c| c.chunk.sky_sources().get().is_some()),
                 None => true,
             };
@@ -455,7 +455,7 @@ impl ChunkSystem {
             // Light steps further away only add light their own blocks give (`Lit`).
             let busy = |pos: ChunkPos| {
                 let holder = self.protos.get(&pos);
-                holder.is_some_and(|h| h.chunk.is_some() && h.busy)
+                holder.is_some_and(|h| !h.chunk.is_empty() && h.busy)
             };
             // The chunks two away tell which layers those beside a whole chunk keep.
             let busy =
@@ -471,7 +471,7 @@ impl ChunkSystem {
             }
             for pos in around(center) {
                 let chunk = match self.protos.get(&pos) {
-                    Some(holder) => holder.chunk.clone(),
+                    Some(holder) => holder.chunk.as_ref().cloned(),
                     None => port.snapshot(pos),
                 };
                 if let Some(chunk) = chunk
@@ -630,7 +630,10 @@ impl ChunkSystem {
                 .ok()
                 .map(|index| &read[index]);
             let (exists, now) = if let Some(holder) = self.protos.get(pos) {
-                (true, holder.chunk.clone().filter(|_| !holder.busy))
+                (
+                    true,
+                    holder.chunk.as_ref().filter(|_| !holder.busy).cloned(),
+                )
             } else {
                 let now = port.snapshot(*pos);
                 (now.is_some(), now)
@@ -696,7 +699,7 @@ impl ChunkSystem {
         let mut around: FxHashMap<ChunkPos, LightChange> = FxHashMap::default();
         for (pos, mut light) in light {
             let current = match self.protos.get(&pos) {
-                Some(holder) => holder.chunk.clone(),
+                Some(holder) => holder.chunk.as_ref().cloned(),
                 None => port.snapshot(pos),
             };
             let Some(current) = current else {

@@ -7,6 +7,7 @@ use soulshale_base::BlockPos;
 use soulshale_chunk::Heightmaps;
 use soulshale_nbt::{Compound, Tag};
 
+use super::heights::narrow;
 use super::{FINAL, HeightmapKind, ProtoChunk};
 
 impl ProtoChunk {
@@ -23,7 +24,7 @@ impl ProtoChunk {
             };
             let heights = &mut Arc::make_mut(&mut self.heightmaps)[usize::from(kind.id())];
             for (height, column) in heights.iter_mut().zip(0u32..) {
-                *height = self.min_y + map.get(column & 15, column >> 4).cast_signed();
+                *height = narrow(self.min_y + map.get(column & 15, column >> 4).cast_signed());
             }
         }
         self.final_heightmaps_exact = complete;

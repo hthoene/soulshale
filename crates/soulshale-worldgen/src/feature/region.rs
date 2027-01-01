@@ -810,7 +810,7 @@ impl<'a> WorldGenRegion<'a> {
                 }
                 for z in z0..=z1 {
                     let row = local(z) * 16;
-                    if heights[row + x0..=row + x1].iter().any(|&h| y <= h) {
+                    if (heights[row + x0..=row + x1].iter()).any(|&h| y <= i32::from(h)) {
                         return true;
                     }
                 }
@@ -825,7 +825,7 @@ impl<'a> WorldGenRegion<'a> {
         &self,
         kind: HeightmapKind,
         slot: usize,
-        heights: &[i32; 256],
+        heights: &[i16; 256],
     ) -> Option<(i32, i32)> {
         if kind != HeightmapKind::OceanFloorWg || !self.chunks[slot].terrain_done() {
             return None;
@@ -835,6 +835,7 @@ impl<'a> WorldGenRegion<'a> {
             return Some(bounds);
         }
         let bounds = (heights.iter()).fold((i32::MAX, i32::MIN), |(lowest, highest), &height| {
+            let height = i32::from(height);
             (lowest.min(height), highest.max(height))
         });
         known.set(Some(bounds));

@@ -42,7 +42,7 @@ impl ChunkSystem {
         };
         // The holder keeps the current version for readers; the job works on a copy
         // (sections are shared until written).
-        let Some(target) = holder.chunk.as_deref().cloned() else {
+        let Some(target) = holder.chunk.as_mut().map(|c| ProtoChunk::clone(c)) else {
             return;
         };
         holder.busy = true;
@@ -188,7 +188,7 @@ impl ChunkSystem {
             _ => return None,
         };
         let holder = self.protos.get(&pos)?;
-        let chunk = holder.chunk.as_ref()?;
+        let chunk = holder.chunk.meta()?;
         (required_status(holder.level) >= Some(then)
             && !chunk.biome_retrogen
             && chunk.retrogen.is_none())
@@ -300,7 +300,7 @@ impl ChunkSystem {
             let keeps = match self.protos.get(&at) {
                 Some(holder) => holder
                     .chunk
-                    .as_ref()
+                    .meta()
                     .is_some_and(|c| c.retrogen_noise_biomes.is_some()),
                 None => port
                     .snapshot(at)
@@ -311,7 +311,7 @@ impl ChunkSystem {
                     && self
                         .protos
                         .get(&other)
-                        .and_then(|h| h.chunk.as_ref())
+                        .and_then(|h| h.chunk.meta())
                         .is_some_and(|c| c.biome_retrogen)
             };
             if !keeps || around(at).any(waits) {
@@ -367,7 +367,7 @@ impl ChunkSystem {
             {
                 debug_assert!(
                     match self.protos.get(&other) {
-                        Some(holder) => holder.chunk.clone(),
+                        Some(holder) => holder.chunk.as_ref().cloned(),
                         None => port.snapshot(other),
                     }
                     .is_some_and(|chunk| chunk.without_starts),

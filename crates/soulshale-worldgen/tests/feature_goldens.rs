@@ -652,6 +652,19 @@ fn slot_decoration_matches_vanilla() {
             packed.pack_blocks();
             proto.set_dense(None);
             proto.set_sections(packed.sections().to_vec());
+            // The ticks and marks are in the chunk alone.
+            for tick in &chunk.block_ticks {
+                let block = soulshale_data::block::BlockId(tick.kind);
+                let ticks = proto.block_ticks_mut();
+                ticks.schedule(block, tick.pos, tick.priority);
+            }
+            for tick in &chunk.fluid_ticks {
+                let ticks = proto.fluid_ticks_mut();
+                ticks.schedule(tick.kind, tick.pos, tick.priority);
+            }
+            for pos in &chunk.post_processing {
+                proto.mark_post_processing(pos.x, pos.y, pos.z);
+            }
             Snapshot::of(&proto).diff(
                 &Snapshot::from_golden(&list(&area["chunks"])[index]),
                 proto.pos(),

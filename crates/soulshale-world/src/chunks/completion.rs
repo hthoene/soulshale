@@ -82,24 +82,20 @@ impl Chunks {
                     .encoded((token, round, bytes), chunks, errors, &mut self.dead, whole);
                 self.keep_failed(failed, system);
             }
-            Done::Packed { chunk, packing } => self.apply_packed(chunk, packing),
+            Done::Packed(packed) => self.apply_packed(packed),
         }
     }
 
     // --- Cold chunks (#298) --------------------------------------------------------------
 
-    /// Whether a chunk is cold: full and accessible, but neither its holder nor its simulation
-    /// level lets it tick (the border rings, everything outside the simulation distance). In
-    /// the circle shape ([`PlayerArea::Circle`]) also a full chunk that is no longer
-    /// accessible but stays loaded (the lit ring around the view, and the chunks the
-    /// generation of a chunk nearby keeps): where a moving circle meets the chunks entering
-    /// it, the chunks leaving it stay that way until those are generated.
+    /// Whether a chunk is cold: full, but neither its holder nor its simulation level lets it tick
+    /// (the border rings, everything outside the simulation distance). Also one that is no longer
+    /// accessible but stays loaded: in the ring around the view that only light reads, and where
+    /// the generation of a chunk nearby keeps it.
     pub(super) fn is_cold(&self, pos: ChunkPos, holder: &Holder) -> bool {
-        if holder.level > FULL_LEVEL {
-            return holder.level <= MAX_LEVEL
-                && matches!(self.settings.player_area, PlayerArea::Circle { .. });
-        }
-        holder.level > BLOCK_TICKING_LEVEL || self.simulation.level(pos) > BLOCK_TICKING_LEVEL
+        holder.level <= MAX_LEVEL
+            && (holder.level > BLOCK_TICKING_LEVEL
+                || self.simulation.level(pos) > BLOCK_TICKING_LEVEL)
     }
 
     /// The chunks whose simulation level stopped letting them tick since the last tick.
@@ -130,30 +126,29 @@ impl Chunks {
         if let Some(holder) = self.holders.holder_mut(pos) {
             holder.warm_since = tick;
         }
-        self.cold_queue
+        self.cold
+            .due
             .push_back((tick + self.settings.cold_after, pos));
     }
 
     /// Makes the chunks read since they were packed live again, and starts the jobs that pack
-    /// the chunks cold for long enough.
+    /// the chunks cold for long enough; the system's too.
     pub(super) fn run_cold(&mut self) {
+        let Some(codec) = self.settings.cold_chunks else {
+            return;
+        };
+        if let Some(system) = &mut self.system {
+            system.run_cold(codec, self.tick);
+        }
         let mut thawed = Vec::new();
-        self.thaw_log.take(&mut thawed);
+        self.cold.thawed.take(&mut thawed);
         for pos in thawed {
             if let Some(holder) = self.holders.holder_mut(pos) {
                 holder.chunk.settle();
             }
             self.note_cold(pos);
         }
-        let Some(codec) = self.settings.cold_chunks else {
-            self.cold_queue.clear();
-            return;
-        };
-        while let Some(&(due, pos)) = self.cold_queue.front() {
-            if due > self.tick {
-                break;
-            }
-            self.cold_queue.pop_front();
+        while let Some(pos) = self.cold.next(self.tick) {
             let Some(holder) = self.holders.get(&pos) else {
                 continue;
             };
@@ -163,12 +158,12 @@ impl Chunks {
             {
                 continue;
             }
-            let Some(chunk) = holder.chunk.live().filter(|_| !holder.chunk.is_cold()) else {
+            let Slot::Live(chunk) = &holder.chunk else {
                 continue;
             };
             if Arc::strong_count(chunk) > 1 {
                 // A job or a save holds it: try again in a second.
-                self.cold_queue.push_back((self.tick + 20, pos));
+                self.cold.due.push_back((self.tick + 20, pos));
                 continue;
             }
             let chunk = Arc::clone(chunk);
@@ -178,32 +173,26 @@ impl Chunks {
             let tx = self.done_tx.clone();
             self.slots.executor.spawn(
                 job_priority(MAX_LEVEL + 1, MAX_LEVEL + 1, 0),
-                Box::new(move || {
-                    let packing = chunk.chunk.pack_cold(codec);
-                    tx.send(Done::Packed { chunk, packing });
-                }),
+                Box::new(move || tx.send(Done::Packed(cold::pack(chunk, codec)))),
             );
         }
     }
 
     /// Packs a chunk with what its job made, if it is still cold and unchanged.
-    pub(super) fn apply_packed(&mut self, chunk: Arc<ProtoChunk>, packing: Option<ColdPacking>) {
-        let pos = chunk.pos;
+    pub(super) fn apply_packed(&mut self, packed: cold::Packed) {
+        let pos = packed.chunk.pos;
         let Some(holder) = self.holders.get(&pos) else {
             return;
         };
         let cold = self.is_cold(pos, holder);
-        let log = self.thaw_log.clone();
         let Some(holder) = self.holders.holder_mut(pos) else {
             return;
         };
         holder.packing = false;
-        let Some(packing) = packing.filter(|_| cold) else {
-            return;
-        };
-        if !holder.chunk.freeze(chunk, packing, &log) {
+        if cold && !holder.chunk.freeze(packed, &self.cold.thawed) {
             // Changed or shared meanwhile: it is packed again later.
-            self.cold_queue
+            self.cold
+                .due
                 .push_back((self.tick + self.settings.cold_after, pos));
         }
     }

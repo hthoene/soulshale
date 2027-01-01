@@ -1,5 +1,6 @@
-//! The chunk of a holder, live or cold (#298): a loaded chunk that does not tick is packed
-//! ([`ColdPacking`]) after it has been cold for a while and unpacked on the next access.
+//! The chunk of a holder, live or cold (#298): a loaded chunk that does not tick, or whose
+//! generation goes no further, is packed ([`ColdPacking`]) after it has been cold for a while and
+//! unpacked on the next access.
 //!
 //! A read through `&self` ([`Slot::as_ref`]) unpacks into a copy that lives until the next
 //! tick ([`Slot::settle`] makes it the live chunk again); a write ([`Slot::as_mut`]) unpacks
@@ -7,10 +8,11 @@
 //! runtime reads about the chunk to schedule it ([`Slot::status`]) or to store its entities,
 //! POI and block entities ([`Slot::meta`], [`Slot::meta_mut`]) never unpacks it.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use soulshale_base::ChunkPos;
-use soulshale_chunk::{ColdPacking, ProtoChunk};
+use soulshale_chunk::{ColdCodec, ColdPacking, ProtoChunk};
 
 /// The chunks unpacked since the runtime last looked.
 #[derive(Clone, Debug, Default)]
@@ -27,6 +29,48 @@ impl ThawLog {
     /// Moves the logged chunks into `out`.
     pub(super) fn take(&self, out: &mut Vec<ChunkPos>) {
         out.append(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+/// The chunks of one owner (the world, the chunk system) that are packed soon or were.
+#[derive(Debug, Default)]
+pub(super) struct ColdQueue {
+    /// Chunks that may be packed from a tick on, in tick order.
+    pub(super) due: VecDeque<(u64, ChunkPos)>,
+    /// The cold chunks unpacked since the last tick.
+    pub(super) thawed: ThawLog,
+}
+
+impl ColdQueue {
+    /// The next chunk that may be packed at `tick`.
+    pub(super) fn next(&mut self, tick: u64) -> Option<ChunkPos> {
+        let (_, pos) = self.due.pop_front_if(|(due, _)| *due <= tick)?;
+        Some(pos)
+    }
+}
+
+/// What a job made of a chunk ([`pack`]).
+pub(super) struct Packed {
+    /// The chunk as it was.
+    pub(super) chunk: Arc<ProtoChunk>,
+    /// Its blocks were dense: the same chunk with the blocks in its sections.
+    sections: Option<Box<ProtoChunk>>,
+    /// `None`: too little to gain.
+    packing: Option<ColdPacking>,
+}
+
+/// Packs a chunk for [`Slot::freeze`], on a worker.
+pub(super) fn pack(chunk: Arc<ProtoChunk>, codec: ColdCodec) -> Packed {
+    let sections = chunk.chunk.is_dense().then(|| {
+        let mut sections = Box::new(ProtoChunk::clone(&chunk));
+        sections.chunk.pack_blocks();
+        sections
+    });
+    let packing = sections.as_deref().unwrap_or(&chunk).chunk.pack_cold(codec);
+    Packed {
+        chunk,
+        sections,
+        packing,
     }
 }
 
@@ -89,6 +133,21 @@ impl Slot {
         match self {
             Slot::Live(chunk) => Some(chunk),
             _ => None,
+        }
+    }
+
+    /// Whether there is no chunk yet.
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        matches!(self, Slot::Empty)
+    }
+
+    /// Puts `chunk` in; the one it replaces, unless that was packed.
+    pub(super) fn replace(&mut self, chunk: Arc<ProtoChunk>) -> Option<Arc<ProtoChunk>> {
+        match std::mem::replace(self, Slot::Live(chunk)) {
+            Slot::Live(old) => Some(old),
+            Slot::Empty => None,
+            Slot::Cold(cold) => cold.thawed.into_inner(),
         }
     }
 
@@ -201,15 +260,17 @@ impl Slot {
         false
     }
 
-    /// Packs the live chunk with `packing` (made from this chunk as it is,
-    /// [`soulshale_chunk::Chunk::pack_cold`]) when nothing else holds it; returns whether it
-    /// did. `chunk` is the chunk the packing was made from, which must still be the live one.
-    pub(super) fn freeze(
-        &mut self,
-        chunk: Arc<ProtoChunk>,
-        packing: ColdPacking,
-        log: &ThawLog,
-    ) -> bool {
+    /// Packs the live chunk with what its job made when nothing else holds it and it is still the
+    /// one the job had; returns `false` if it is to be tried again later.
+    pub(super) fn freeze(&mut self, packed: Packed, log: &ThawLog) -> bool {
+        let Packed {
+            chunk,
+            sections,
+            packing,
+        } = packed;
+        let Some(packing) = packing else {
+            return true;
+        };
         if !matches!(self, Slot::Live(live) if Arc::ptr_eq(live, &chunk)) {
             return false;
         }
@@ -225,6 +286,9 @@ impl Slot {
                 return false;
             }
         };
+        if let Some(sections) = sections {
+            shell = *sections;
+        }
         shell.chunk.strip_cold(&packing);
         *self = Slot::Cold(Box::new(Cold {
             shell,

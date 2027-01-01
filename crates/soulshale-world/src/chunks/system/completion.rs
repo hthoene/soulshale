@@ -11,6 +11,7 @@ use soulshale_chunk::slots::{ChangedStart, Decoded, RecordMeta, StoreResult, Too
 use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::{ChunkSystem, LivePort, ProtoHolder};
+use crate::chunks::cold::{self, Slot};
 use crate::chunks::order::{NOT_URGENT, WANTED, job_priority, urgency};
 use crate::chunks::relight_queue::Relight;
 use crate::chunks::{LoadedRecords, MAX_LEVEL, finished, guard};
@@ -68,6 +69,8 @@ pub(in crate::chunks) enum SystemDone {
         /// The structure starts it changed before it was given up.
         starts: Vec<ChangedStart>,
     },
+    /// A cold chunk was packed.
+    Packed(cold::Packed),
     /// A light update: what it was for per chunk, the chunks it read and the new light.
     Relit {
         changes: Vec<(ChunkPos, Relight)>,
@@ -257,7 +260,7 @@ impl ChunkSystem {
         }
         let full = chunk.status == ChunkStatus::Full;
         self.reached.note(&chunk);
-        holder.chunk = Some(Arc::new(chunk));
+        holder.chunk = Slot::Live(Arc::new(chunk));
         holder.job_done();
         holder.saved.entities_stored = entities_stored;
         holder.light_read = lit || relit;
@@ -310,7 +313,7 @@ impl ChunkSystem {
         }
         let chunk = ProtoChunk::empty(pos, &self.info);
         if let Some(holder) = self.protos.get_mut(&pos) {
-            holder.chunk = Some(Arc::new(chunk));
+            holder.chunk = Slot::Live(Arc::new(chunk));
             holder.job_done();
             holder.refused = true;
             self.wake(pos, port);
@@ -356,7 +359,7 @@ impl ChunkSystem {
                 if unread.contains(&pos)
                     && let Some(holder) = self.protos.get(&pos)
                     && holder.light_read
-                    && let Some(old) = &holder.chunk
+                    && let Some(old) = holder.chunk.as_ref()
                 {
                     let light = &*self.slots.light;
                     relight.push((pos, finished::light_changes(light, old, &chunk)));
@@ -507,6 +510,7 @@ impl ChunkSystem {
                 }
                 self.store_starts(starts, port);
             }
+            SystemDone::Packed(packed) => self.apply_packed(packed, port.tick()),
             SystemDone::Relit {
                 changes,
                 read,

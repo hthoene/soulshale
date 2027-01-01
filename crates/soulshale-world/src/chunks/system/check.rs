@@ -9,6 +9,7 @@ use soulshale_chunk::slots::{Priority, RecordKey, StoreOp};
 use super::reached;
 use super::{ChunkSystem, LivePort, PendingLoad, ProtoHolder};
 use crate::chunks::MAX_LEVEL;
+use crate::chunks::cold::Slot;
 use crate::chunks::guard;
 use crate::chunks::levels::required_status;
 use crate::chunks::order::WANTED;
@@ -182,6 +183,7 @@ impl ChunkSystem {
             if !reserved {
                 port.set_generation_ticket(pos, None);
             }
+            self.note_cold(pos, port.tick());
             return Check::Done;
         };
         if reserved && next != ChunkStatus::Features {
@@ -382,7 +384,7 @@ impl ChunkSystem {
                     full = false;
                 }
                 self.reached.note(&encoding);
-                holder.chunk = Some(encoding);
+                holder.chunk = Slot::Live(encoding);
                 holder.saved.entities_stored = true;
                 holder.touch(pos, port);
                 holder.touch_entities(pos, port);

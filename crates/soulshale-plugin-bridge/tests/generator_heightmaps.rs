@@ -230,7 +230,9 @@ impl ChunkGenerator for Checked {
                     let min_y = target.chunk.min_y();
                     let count = (0u32..)
                         .zip(state.heights(kind))
-                        .filter(|&(c, h)| h - min_y != expected.get(c & 15, c >> 4).cast_signed())
+                        .filter(|&(c, &h)| {
+                            i32::from(h) - min_y != expected.get(c & 15, c >> 4).cast_signed()
+                        })
                         .count();
                     if count > 0 {
                         let at = target.pos;
