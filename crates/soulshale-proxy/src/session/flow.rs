@@ -132,10 +132,10 @@ impl Session {
                     match packet_id(&self.scratch) {
                         Ok(C_PLAY_ACK) => return true,
                         // Remembered for the next server, too.
-                        Ok(id @ (C_PLAY_INFO | C_PLAY_PAYLOAD)) => {
-                            if self.client_packet(id).is_err() {
-                                return false;
-                            }
+                        Ok(id @ (C_PLAY_INFO | C_PLAY_PAYLOAD))
+                            if self.client_packet(id).is_err() =>
+                        {
+                            return false;
                         }
                         _ => {}
                     }
