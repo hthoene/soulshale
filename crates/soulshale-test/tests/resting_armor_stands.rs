@@ -8,8 +8,8 @@
     reason = "tests may unwrap, index and do unchecked arithmetic on the values they build"
 )]
 
-use soulshale_base::BlockPos;
 use soulshale_base::random::{LegacyRandom, RandomSource};
+use soulshale_base::{BlockPos, jcast};
 use soulshale_test::game_world::GameWorld;
 use soulshale_test::scenario::Scenario;
 use soulshale_test::world::ScenarioWorld;
@@ -126,7 +126,7 @@ fn change(random: &mut LegacyRandom) -> String {
         "{attributes:[{id:\"minecraft:gravity\",base:0.04d}]}",
     ];
     let mut at = |bound: i32| random.next_int_bounded(bound);
-    let mut pick = |from: &[&'static str]| from[usize::try_from(at(from.len() as i32)).unwrap()];
+    let mut pick = |from: &[&'static str]| from[jcast::index(at(jcast::len(from.len())))];
     let (block, stand, write) = (pick(&BLOCKS), pick(&STANDS), pick(&WRITES));
     let (x, y, z) = (at(SIDE), FLOOR + at(4), at(SIDE));
     let (fx, fz) = (at(100), at(100));

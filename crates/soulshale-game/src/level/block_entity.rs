@@ -898,11 +898,7 @@ impl Level {
     #[inline]
     fn tick_ticker<T: Timer>(&mut self, timer: &mut T, pos: BlockPos, id: u32) -> bool {
         let ticker = match self.block_entities.entry(pos) {
-            Some(entry) if entry.ticker == Some(id) => match &entry.entity {
-                // Its tick only watches who edits it.
-                BlockEntity::Sign(sign) if sign.editor.is_none() => return true,
-                entity => ticker_of(entity),
-            },
+            Some(entry) if entry.ticker == Some(id) => runtime::ticker_now(&entry.entity),
             _ => return false,
         };
         let Some(ticker) = ticker else {

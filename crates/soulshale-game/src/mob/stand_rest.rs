@@ -6,7 +6,7 @@
 //! like), so every tick at rest asks for all of it ([`is_calm`]): with these values a whole tick
 //! ends with the same ones.
 
-use soulshale_base::Vec3;
+use soulshale_base::{Vec3, jcast};
 use soulshale_data::block::ids as blocks;
 use soulshale_data::entity::ids;
 use soulshale_world::entity::{EntityFlags, EntityId, KindSet};
@@ -26,7 +26,7 @@ const MINECARTS: KindSet = KindSet::of(&[ids::MINECART]);
 /// The downward speed of a stand on the ground after each tick: the fall the ground stopped starts
 /// again (`LivingEntity.travelInAir`).
 fn falling(m: &MobData) -> f64 {
-    let drag = super::living::modified_friction(0.98, m.attrs.air_drag_modifier as f32);
+    let drag = super::living::modified_friction(0.98, jcast::d2f(m.attrs.air_drag_modifier));
     (0.0 - m.attrs.gravity) * f64::from(drag)
 }
 
@@ -50,7 +50,7 @@ fn wears_nothing_special(m: &MobData) -> bool {
 /// Whether all timers of the stand ran out and nothing acts on it.
 fn is_idle(m: &MobData) -> bool {
     m.health > 0.0
-        && m.health <= m.attrs.max_health as f32
+        && m.health <= jcast::d2f(m.attrs.max_health)
         && !(m.dead || m.removed || m.jumping)
         && !(m.in_powder_snow || m.was_in_powder_snow)
         && m.air == crate::mob_kind::default_max_air(ids::ARMOR_STAND)
