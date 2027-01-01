@@ -129,9 +129,8 @@ impl Chunks {
         let min = pos.offset(-reach, 0, -reach).chunk();
         let max = pos.offset(reach, 0, reach).chunk();
         self.reads_are_pure()
-            && (min.z..=max.z).all(|z| {
-                (min.x..=max.x).all(|x| self.holders.stamped(ChunkPos::new(x, z)))
-            })
+            && (min.z..=max.z)
+                .all(|z| (min.x..=max.x).all(|x| self.holders.stamped(ChunkPos::new(x, z))))
     }
 
     /// What [`Chunks::block`] at every one of `positions` does besides reading: it keeps the
