@@ -33,7 +33,7 @@ fn reach(body: Aabb) -> (BlockPos, BlockPos) {
 }
 
 /// Whether the world border is near enough to `pos` to be in the way.
-fn near_border(level: &Level, pos: Vec3) -> bool {
+pub(crate) fn near_border(level: &Level, pos: Vec3) -> bool {
     let near = 0.5;
     level
         .border

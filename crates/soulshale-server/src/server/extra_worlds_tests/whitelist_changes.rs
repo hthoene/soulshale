@@ -17,6 +17,14 @@ static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Whether the plugin refuses changes of who is on the whitelist.
 static REFUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Who the events say changed a list, and for an operator its levels.
+static BY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn told_by(what: &str, by: u32, player: Uuid, plugin: &str) {
+    let line = format!("{what} by {by} {} '{plugin}'", player.to_u128());
+    BY.lock().unwrap().push(line);
+}
+
 fn heard(what: String) {
     HEARD.lock().unwrap().push(what);
 }
@@ -32,6 +40,13 @@ impl Plugin for Hears {
                 heard(format!("toggle {} was {was}", e.on()));
                 Ok(())
             })?;
+        load.on::<event::WhitelistSwitch>()
+            .nested()
+            .handle(|_, _, e| {
+                let what = format!("switch {}", e.on());
+                told_by(&what, e.by(), e.by_player(), e.by_plugin());
+                Ok(())
+            })?;
         load.on::<event::WhitelistChange>()
             .nested()
             .handle(|_, ctx, e| {
@@ -42,6 +57,7 @@ impl Plugin for Hears {
                 }
                 let listed = raw::server::access_get(access_list::WHITELIST, e.player(), "")?;
                 heard(format!("{} {} was {listed}", e.name(), e.add()));
+                told_by("whitelist", e.by(), e.by_player(), e.by_plugin());
                 if REFUSE.load(std::sync::atomic::Ordering::Relaxed) {
                     e.cancel();
                 }
@@ -55,8 +71,17 @@ impl Plugin for Hears {
                 e.source(),
                 e.expires()
             ));
+            told_by("ban", e.by(), e.by_player(), e.by_plugin());
             Ok(())
         })?;
+        load.on::<event::OperatorChange>()
+            .nested()
+            .handle(|_, _, e| {
+                let (was, is) = (e.previous_level(), e.level());
+                let what = format!("{} {was}>{is} {}", e.name(), e.bypasses_player_limit());
+                told_by(&what, e.by(), e.by_player(), e.by_plugin());
+                Ok(())
+            })?;
         load.on::<event::PlayerKick>()
             .nested()
             .handle(|_, ctx, e| {
@@ -89,6 +114,8 @@ fn entry_of(list: u32, player: u128, name: &str) -> AccessEntry {
         expires: 0,
         source: soulshale_abi::Str::new(""),
         created: 0,
+        level: 0,
+        bypasses_player_limit: 0,
     }
 }
 
@@ -243,6 +270,14 @@ fn bans_end_by_themselves_and_read_back_after_a_restart() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The SDK's functions for the lists, one after the other on the same lists.
+fn the_sdk_handles_the_lists(server: &mut Server) {
+    the_sdk_bans_and_lists_by_name(server);
+    the_sdk_reads_the_lists_in_full(server);
+    the_sdk_tells_who_may_join(server);
+    the_events_tell_who_changed_a_list(server);
+}
+
 /// The SDK's functions, with the names of players who were never here.
 fn the_sdk_bans_and_lists_by_name(server: &mut Server) {
     server.fire_global(|_| {
@@ -334,6 +369,111 @@ fn bans_are_told_once(server: &mut Server) {
     server.fire_global(|_| sdk::pardon_ip("2001:db8::7").unwrap());
     let lifted = "ban false 2001:db8::7 'bot' by Alex until None";
     assert_eq!(told(server), [lifted]);
+}
+
+/// The lists in full, with who never joined, and an operator's level.
+fn the_sdk_reads_the_lists_in_full(server: &mut Server) {
+    use soulshale_plugin::OfflinePlayer;
+    use soulshale_plugin::server::{self as sdk, Ban};
+    let (emil, carl) = (Uuid::from_u128(11), Uuid::from_u128(9));
+    server.fire_global(|_| {
+        let operator = || sdk::operator_of(emil).unwrap().unwrap();
+        assert_eq!((&*operator().name, operator().level), ("Emil", 4));
+        sdk::set_operator(emil, "", 2, true).unwrap();
+        for level in [0, 5] {
+            assert!(sdk::set_operator(emil, "", level, true).is_err());
+        }
+        sdk::add_operator(emil, "Emil").unwrap();
+        raw::server::reload_whitelist().unwrap();
+        let expected = sdk::Operator {
+            player: emil,
+            name: "Emil".to_owned(),
+            level: 2,
+            bypasses_player_limit: true,
+        };
+        assert_eq!(operator(), expected);
+        let listed = sdk::whitelist().unwrap();
+        assert!(listed.iter().any(|w| w.name == "Dora"));
+        let bans = sdk::bans().unwrap();
+        let ban = bans.iter().find(|b| b.player == carl).unwrap();
+        assert_eq!(ban.name, "Carl");
+        assert_eq!(Some(&ban.ban), sdk::ban_of(carl).unwrap().as_ref());
+        let address = Ban::new("bot").made(1_500_000_000_000).by("Alex");
+        sdk::ban_ip("2001:DB8::9", &address).unwrap();
+        let addresses = sdk::ip_bans().unwrap();
+        let entry = addresses.iter().find(|b| b.ip == "2001:db8::9").unwrap();
+        assert_eq!(entry.ban, address);
+        sdk::pardon_ip("2001:db8::9").unwrap();
+        OfflinePlayer::of(emil).set_op(false).unwrap();
+        assert_eq!(sdk::operator_of(emil).unwrap(), None);
+    });
+}
+
+/// Every event of a list names who changed it, and an operator's its levels.
+fn the_events_tell_who_changed_a_list(server: &mut Server) {
+    use soulshale_abi::events::changed_by::{CONSOLE, PLAYER, PLUGIN, RCON, UNKNOWN};
+    use soulshale_plugin::OfflinePlayer;
+    use soulshale_plugin::server as sdk;
+    let check = |server: &mut Server, way: &str, expected: &[String]| {
+        for _ in 0..3 {
+            server.step_once();
+        }
+        let told = std::mem::take(&mut *BY.lock().unwrap());
+        assert_eq!(told, expected, "{way}");
+    };
+    BY.lock().unwrap().clear();
+    let console = format!("by {CONSOLE} 0 ''");
+    for (line, what) in [
+        ("op Bob", "Bob -1>4 false"),
+        ("whitelist add Zoe", "whitelist"),
+        ("whitelist off", "switch false"),
+        ("ban-ip 10.0.0.3", "ban"),
+        ("pardon-ip 10.0.0.3", "ban"),
+    ] {
+        server.run_console_command(line);
+        check(server, line, &[format!("{what} {console}")]);
+    }
+
+    server.run_remote_command(
+        "ban Zoe".to_owned(),
+        crate::commands::RconOutput::new("127.0.0.1:25575".to_owned(), 0),
+        Box::new(|_| {}),
+    );
+    check(server, "RCON", &[format!("ban by {RCON} 0 ''")]);
+
+    super::travel::on(server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(2).unwrap();
+        let connection = &mut w.entities_mut().player_mut(id).unwrap().connection;
+        connection.chat.requests = vec![soulshale_game::player::ChatRequest::Command {
+            command: "pardon Zoe".to_owned(),
+            signed: None,
+        }];
+    });
+    check(server, "a player", &[format!("ban by {PLAYER} 2 ''")]);
+
+    let plugin = format!("by {PLUGIN} 0 'hears'");
+    let bob = Uuid::from_u128(2);
+    server.fire_global(|_| {
+        sdk::set_operator(bob, "", 3, true).unwrap();
+        sdk::set_operator(bob, "", 3, true).unwrap();
+        soulshale_plugin::run_console("whitelist on").unwrap();
+    });
+    let expected = [
+        format!("Bob 4>3 true {plugin}"),
+        format!("switch true {plugin}"),
+    ];
+    check(server, "a plugin", &expected);
+    server.fire_global(|_| OfflinePlayer::of(bob).set_op(false).unwrap());
+    check(server, "set_op", &[format!("Bob 3>-1 false {plugin}")]);
+
+    let (services, caller) = (server.services(), Caller::server());
+    let entry = entry_of(access_list::OPERATOR, 2, "Bob");
+    ServerGlobal::access_write(&services, &caller, &entry, true).unwrap();
+    let unknown = format!("Bob -1>4 false by {UNKNOWN} 0 ''");
+    check(server, "the server", &[unknown]);
+    // A file read again tells nobody.
+    server.run_console_command("whitelist reload");
+    check(server, "/whitelist reload", &[]);
 }
 
 /// `OfflinePlayer::may_join` answers what the login decides.
@@ -511,8 +651,7 @@ fn only_commands_and_access_set_kick_who_is_not_whitelisted() {
     let spam = format!("kick {} true", kick_cause::SPAM);
     assert!(heard.contains(&spam), "{heard:?}");
 
-    the_sdk_bans_and_lists_by_name(&mut server);
-    the_sdk_tells_who_may_join(&mut server);
+    the_sdk_handles_the_lists(&mut server);
 
     set(server_setting::MAX_PLAYERS, 7).unwrap();
     set(server_setting::IDLE_TIMEOUT, -5).unwrap();

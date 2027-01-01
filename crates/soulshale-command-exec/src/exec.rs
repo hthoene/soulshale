@@ -20,6 +20,7 @@ use soulshale_protocol::text::{Arg, ClickEvent, Color, Component, HoverEvent, Na
 use soulshale_world::entity::{EntityFlags, Rotation};
 
 use super::Env;
+use super::lists::{ChangedBy, Operator, change_operator};
 use super::select::Target;
 use super::source::CommandSource;
 use crate::Parts;
@@ -875,18 +876,26 @@ pub struct Profile {
     pub name: String,
 }
 
+/// [`change_operator`] for a command.
+fn operator(source: &CommandSource, env: &mut Env<'_>, p: &Profile, change: Operator) -> bool {
+    let (global, frame) = (env.global, env.frame);
+    let mut level = env.level_mut(source.world);
+    let place = (source.world, level.as_deref_mut());
+    let by = ChangedBy::command(source);
+    change_operator(global, frame, place, &by, (p.uuid, &p.name), change)
+}
+
 /// `OpCommand.opPlayers`.
 pub fn op(
     source: &CommandSource,
-    global: &Parts<'_>,
-    frame: &dyn crate::CommandFrame,
+    env: &mut Env<'_>,
     profiles: &[Profile],
 ) -> Result<i32, CommandError> {
+    let global = env.global;
     let mut count = 0;
     for p in profiles {
-        if global.roster.access.op(p.uuid, &p.name) {
+        if operator(source, env, p, Operator::Set(None)) {
             count += 1;
-            super::permissions_changed(global, frame, p.uuid);
             source.send_success(
                 global,
                 Component::translatable_args(
@@ -906,15 +915,14 @@ pub fn op(
 /// `DeOpCommand.deopPlayers`.
 pub fn deop(
     source: &CommandSource,
-    global: &Parts<'_>,
-    frame: &dyn crate::CommandFrame,
+    env: &mut Env<'_>,
     profiles: &[Profile],
 ) -> Result<i32, CommandError> {
+    let global = env.global;
     let mut count = 0;
     for p in profiles {
-        if global.roster.access.deop(p.uuid) {
+        if operator(source, env, p, Operator::Remove) {
             count += 1;
-            super::permissions_changed(global, frame, p.uuid);
             source.send_success(
                 global,
                 Component::translatable_args(
@@ -959,20 +967,27 @@ pub fn kick_unlisted(
 }
 
 /// `DedicatedServer.setUsingWhitelist` with Paper's `WhitelistToggleEvent` before it
-/// (`WHITELIST_TOGGLE`); `level`: that of `world` when the caller has it at hand.
+/// (`WHITELIST_TOGGLE`, and `WHITELIST_SWITCH` with who does it); `level`: that of `world` when the caller has it at hand.
 pub fn switch_whitelist(
     global: &Parts<'_>,
     frame: &dyn crate::CommandFrame,
-    (world, level): (crate::WorldId, Option<&mut Level>),
+    (world, mut level): (crate::WorldId, Option<&mut Level>),
+    by: &ChangedBy,
     on: bool,
 ) {
+    use soulshale_abi::events::event::{WHITELIST_SWITCH, WHITELIST_TOGGLE};
     use soulshale_game::hooks::{Event, EventKind};
-    if frame.wants_event(soulshale_abi::events::event::WHITELIST_TOGGLE) {
-        let mut event = Event {
-            value: i64::from(on),
-            ..Event::new(EventKind::WhitelistToggle)
-        };
-        frame.fire_event(world, level, &mut event);
+    for (wanted, kind) in [
+        (WHITELIST_TOGGLE, EventKind::WhitelistToggle),
+        (WHITELIST_SWITCH, EventKind::WhitelistSwitch),
+    ] {
+        if frame.wants_event(wanted) {
+            let mut event = Event {
+                value: i64::from(on),
+                ..by.event(kind)
+            };
+            frame.fire_event(world, level.as_deref_mut(), &mut event);
+        }
     }
     global.roster.access.set_whitelist_enabled(on);
 }
@@ -994,7 +1009,8 @@ pub fn whitelist_switch(
     }
     let frame = env.frame;
     let mut level = env.level_mut(source.world);
-    switch_whitelist(global, frame, (source.world, level.as_deref_mut()), on);
+    let place = (source.world, level.as_deref_mut());
+    switch_whitelist(global, frame, place, &ChangedBy::command(source), on);
     drop(level);
     let key = if on {
         "commands.whitelist.enabled"
@@ -1040,6 +1056,7 @@ pub fn change_whitelist(
     global: &Parts<'_>,
     frame: &dyn crate::CommandFrame,
     (world, level): (crate::WorldId, Option<&mut Level>),
+    by: &ChangedBy,
     (player, name): (u128, &str),
     add: bool,
 ) -> bool {
@@ -1049,7 +1066,7 @@ pub fn change_whitelist(
             entity: player,
             text: name.to_owned(),
             value: i64::from(add),
-            ..Event::new(EventKind::WhitelistChange)
+            ..by.event(EventKind::WhitelistChange)
         };
         frame.fire_event(world, level, &mut event);
         if event.cancelled {
@@ -1073,13 +1090,14 @@ pub fn whitelist_change(
     let global = env.global;
     let mut count = 0;
     let listed = global.roster.access.whitelisted();
+    let by = ChangedBy::command(source);
     for p in profiles {
         if listed.contains(&p.uuid) != add {
             // As on Paper, the command reports the change also when a plugin refused it.
             let frame = env.frame;
             let mut level = env.level_mut(source.world);
             let place = (source.world, level.as_deref_mut());
-            change_whitelist(global, frame, place, (p.uuid, &p.name), add);
+            change_whitelist(global, frame, place, &by, (p.uuid, &p.name), add);
             drop(level);
             count += 1;
             let key = if add {

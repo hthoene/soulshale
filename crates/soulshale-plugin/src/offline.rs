@@ -277,7 +277,8 @@ impl OfflinePlayer {
         self.on(access_list::OPERATOR)
     }
 
-    /// Makes it an operator (level 4) or takes that away.
+    /// Makes it an operator with `op-permission-level` or takes that away. With a level:
+    /// [`server::set_operator`].
     pub fn set_op(self, op: bool) -> Result<()> {
         self.set_on(access_list::OPERATOR, op, "")
     }
@@ -320,17 +321,17 @@ impl OfflinePlayer {
         self.set_on(access_list::BAN, false, "")
     }
 
-    /// The operators.
+    /// The operators. With their names and levels: [`server::operators`].
     pub fn operators() -> Result<Vec<OfflinePlayer>> {
         OfflinePlayer::access_members(access_list::OPERATOR)
     }
 
-    /// The players on the whitelist.
+    /// The players on the whitelist. With their names: [`server::whitelist`].
     pub fn whitelisted() -> Result<Vec<OfflinePlayer>> {
         OfflinePlayer::access_members(access_list::WHITELIST)
     }
 
-    /// The banned players.
+    /// The banned players. With their names and bans: [`server::bans`].
     pub fn banned() -> Result<Vec<OfflinePlayer>> {
         OfflinePlayer::access_members(access_list::BAN)
     }

@@ -427,9 +427,19 @@ fn acted(kind: u32) -> bool {
             | event::SERVER_BACKUP_FINISH
             | event::SERVER_RESTART_SCHEDULE
             | event::SERVER_RESTART_CANCEL
-            | event::WHITELIST_CHANGE
+    ) || lists_changed(kind)
+}
+
+/// Whether the event `kind` tells of a change of an access list, which only commands and plugins
+/// make.
+fn lists_changed(kind: u32) -> bool {
+    matches!(
+        kind,
+        event::WHITELIST_CHANGE
             | event::BAN_CHANGE
+            | event::OPERATOR_CHANGE
             | event::WHITELIST_TOGGLE
+            | event::WHITELIST_SWITCH
     )
 }
 

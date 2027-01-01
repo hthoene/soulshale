@@ -18,6 +18,9 @@ pub struct Around {
     pub(crate) open: bool,
     /// The lowest layer is all full cubes, and nothing collides above it.
     pub(crate) flat: bool,
+    /// An armor stand's last whole tick with these blocks did nothing
+    /// ([`crate::mob::stand_rest`]).
+    pub(crate) still: bool,
 }
 
 impl Around {

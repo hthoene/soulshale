@@ -120,6 +120,11 @@ impl ModCount {
 }
 
 impl ActiveEffects {
+    /// Whether there is no effect and nothing left to do from one.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.list.is_empty() && self.deferred.is_empty() && self.events.is_empty() && !self.dirty
+    }
+
     /// Whether no effect is active.
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()

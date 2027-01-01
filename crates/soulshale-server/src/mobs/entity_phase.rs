@@ -256,6 +256,9 @@ impl WorldMobs {
         {
             return;
         }
+        if kind == ids::ARMOR_STAND && !think && mob::tick_resting_stand(level, ents, id) {
+            return;
+        }
         if kind == ids::VILLAGER && !think {
             let now = survival.tick_time.unwrap_or_else(|| level.game_time());
             mob::prepare_villager_beds(level, ents, id, now);

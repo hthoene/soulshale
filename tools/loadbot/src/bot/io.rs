@@ -5,11 +5,12 @@ use std::sync::atomic::Ordering;
 
 use soulshale_protocol::codec::Reader;
 use soulshale_protocol::compress::Codec;
-use soulshale_protocol::frame::{FrameDecoder, FrameEncoder};
+use soulshale_protocol::frame::{FrameDecoder, FrameEncoder, encode_body};
 use soulshale_protocol::{Packet, State, ids};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
+use super::older::Older;
 use super::{BotResult, Conn};
 use crate::Metrics;
 
@@ -38,6 +39,8 @@ pub(super) struct Inflater {
     /// The area whose chunks' heightmaps the bot reads (the ground it walks on, see
     /// [`GroundArea::wants`]): of the other chunks only the position is inflated.
     pub(super) ground: GroundArea,
+    /// The id of chunk packets in an older version ([`super::older`]).
+    pub(super) chunk_id: Option<i32>,
 }
 
 /// Around which point and how far the bot reads the ground of the chunks.
@@ -81,7 +84,10 @@ impl Inflater {
             {
                 let mut n = usize::try_from(stream.total_out()).unwrap_or(0);
                 let mut r = Reader::new(self.head.get(..n).unwrap_or_default());
-                if r.varint().ok() == Some(ids::play::clientbound::LEVEL_CHUNK_WITH_LIGHT) {
+                let chunk = self
+                    .chunk_id
+                    .unwrap_or(ids::play::clientbound::LEVEL_CHUNK_WITH_LIGHT);
+                if r.varint().ok() == Some(chunk) {
                     if let (Ok(x), Ok(z)) = (r.i32(), r.i32())
                         && n == CHUNK_PEEK
                         && self.ground.wants((x, z))
@@ -112,6 +118,15 @@ impl Inflater {
 pub(super) struct IdSet([u64; 4]);
 
 impl IdSet {
+    /// The ids of this set in an older version.
+    pub(super) fn of_older(&self, older: &Older) -> Self {
+        let old: Vec<i32> = (0..256)
+            .filter(|&id| self.contains(id as usize))
+            .filter_map(|id| older.play_id(id))
+            .collect();
+        Self::of(&old)
+    }
+
     pub(super) const fn of(ids: &[i32]) -> Self {
         let mut bits = [0u64; 4];
         let mut i = 0;
@@ -190,10 +205,14 @@ impl Conn {
             metrics,
             view: crate::views::ClientView::default(),
             later: Vec::new(),
+            older: None,
         }
     }
 
     pub(crate) fn queue<P: Packet>(&mut self, packet: &P) -> BotResult<()> {
+        if self.older.is_some() {
+            return self.queue_body(&encode_body(packet));
+        }
         self.encoder
             .packet(packet, &mut self.out)
             .map_err(|e| format!("encode {}: {e}", P::NAME))?;
@@ -201,7 +220,16 @@ impl Conn {
         Ok(())
     }
 
+    /// Queues a packet of the newest version. A version that lacks it does not send it.
     pub(crate) fn queue_body(&mut self, body: &[u8]) -> BotResult<()> {
+        let older = match &self.older {
+            Some((older, state)) => match older.serverbound(*state, body) {
+                Some(body) => Some(body),
+                None => return Ok(()),
+            },
+            None => None,
+        };
+        let body = older.as_deref().unwrap_or(body);
         self.encoder
             .body(body, &mut self.out)
             .map_err(|e| format!("encode: {e}"))?;

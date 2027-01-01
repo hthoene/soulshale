@@ -841,6 +841,12 @@ impl PlayerList {
         }
     }
 
+    /// What `of` takes from each player, in the order of the list. `of` runs under the list's lock:
+    /// it must not ask the list.
+    pub fn map<T>(&self, of: impl FnMut(&PlayerEntry) -> T) -> Vec<T> {
+        self.lock().iter().map(of).collect()
+    }
+
     /// A copy of the list.
     pub fn snapshot(&self) -> Vec<PlayerEntry> {
         self.lock().clone()

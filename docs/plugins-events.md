@@ -21,7 +21,10 @@ load.on::<event::BlockBreak>()
 - **Priority**: lower runs first (`Priority::LOWEST` ... `Priority::HIGHEST`, any `i32`);
   `Priority::MONITOR` runs last and must not change the event.
 - **Cancelling**: `e.cancel()` and `e.set_cancelled(false)` on cancellable kinds;
-  `ignore_cancelled()` skips events a handler before cancelled.
+  `ignore_cancelled()` skips events a handler before cancelled. On an event that can never be cancelled,
+  such as `PlayerJoin`, both have no effect; since SDK 2.4.0 the compiler warns there and names what to
+  use instead, where there is something. Where one record serves several kinds and only some can be
+  cancelled, the kind's documentation says so, without a warning.
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
   `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`,
   `e.set_item(..)` of a hopper's move). Item stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.
@@ -73,9 +76,11 @@ also why that failed with `event::WorldLoadFailed` and `event::WorldUnloadFailed
 the end of a world's copy with `event::WorldSnapshotFinish`, pregeneration) and the server's
 operator tools (restarts, backups, since events 1.89 also why one failed with
 `event::ServerBackupFinish`, since 1.74 the whitelist
-turned on or off with `event::WhitelistToggle`, since 1.78 who is put on it or taken off with the
+turned on or off with `event::WhitelistToggle` (since 1.113 also `event::WhitelistSwitch`, which tells
+who did it), since 1.78 who is put on it or taken off with the
 cancellable `event::WhitelistChange`, since 1.103 bans with `event::BanChange` and the end of a lag or
-profile measurement with `event::ReportFinish`;
+profile measurement with `event::ReportFinish`, since 1.113 operators with `event::OperatorChange` and
+[who changed a list](plugins-items.md#bans-whitelist-and-operators);
 they can also be used through `soulshale.server` 1.2) and the [voice chat plugin](voice.md)
 (`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13; the plugin
 fires them with `events.fire_voice`, 1.33). Events 1.30

@@ -1173,8 +1173,10 @@ pub(super) const WORLDLESS: &[u32] = &[
     ev::event::PLUGIN_ENABLE,
     ev::event::PLUGIN_DISABLE,
     ev::event::WHITELIST_TOGGLE,
+    ev::event::WHITELIST_SWITCH,
     ev::event::WHITELIST_CHANGE,
     ev::event::BAN_CHANGE,
+    ev::event::OPERATOR_CHANGE,
     // Of the server, fired by the global owner.
     ev::event::RESOURCES_RELOADED,
     ev::event::RESOURCES_RELOAD_FINISH,

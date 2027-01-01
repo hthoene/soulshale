@@ -288,6 +288,72 @@ fn borrows(f: &FieldLayout) -> bool {
         || ty.starts_with("ItemsMut<")
 }
 
+/// The documentation of a record's header in lower case; empty for a struct that is no event.
+fn header_doc(s: &StructLayout) -> String {
+    s.fields
+        .iter()
+        .filter(|f| f.name == "header")
+        .flat_map(|f| f.docs)
+        .map(|line| line.trim().to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether cancelling does nothing for every kind of a record: its header says so.
+fn never_cancellable(s: &StructLayout) -> bool {
+    let doc = header_doc(s);
+    doc.contains("not cancellable)") || doc.contains("`cancelled` is unused")
+}
+
+/// What to cancel in place of an event that cannot be cancelled, where there is such an event.
+const INSTEAD: [(&str, &str); 11] = [
+    ("PlayerJoinEvent", "PlayerLogin"),
+    ("PlayersMovedEvent", "PlayerMove"),
+    ("PlayersCarriedEvent", "VehicleSteer"),
+    ("VehicleMoveEvent", "VehicleSteer"),
+    ("InputEvent", "PlayerMove"),
+    ("AdvancementEvent", "PlayerAdvancementCriterion"),
+    ("EntityDeathEvent", "EntityDying"),
+    ("EntityItemEvent", "ItemDamage"),
+    ("BreakProgressEvent", "BlockBreak"),
+    ("CraftPrepareEvent", "CraftItem"),
+    ("PhysicsBatchEvent", "BlockPhysics"),
+];
+
+/// `cancel` and `set_cancelled` of a record that cannot be cancelled: they hide those of
+/// `Event`, do the same and warn. The warning names another event to cancel, or the setters.
+fn deprecated_cancel(out: &mut String, s: &StructLayout) {
+    let mut note = "no effect: this event cannot be cancelled".to_owned();
+    if let Some((_, kind)) = INSTEAD.iter().find(|(record, _)| *record == s.name) {
+        let _ = write!(note, "; cancel `event::{kind}` instead");
+    } else {
+        let mut methods = String::new();
+        for f in s.fields {
+            field(&mut methods, s.name, f);
+        }
+        let setters: Vec<String> = methods
+            .split("pub fn ")
+            .filter(|f| f.starts_with("set_"))
+            .filter_map(|f| Some(format!("`{}`", f.split_once('(')?.0)))
+            .collect();
+        if !setters.is_empty() {
+            let _ = write!(note, "; change it with {}", setters.join(", "));
+        }
+    }
+    let _ = writeln!(out, "impl {}<'_> {{", s.name);
+    for (method, arg, pass) in [
+        ("cancel", "", ""),
+        ("set_cancelled", ", cancelled: bool", ", cancelled"),
+    ] {
+        let _ = writeln!(
+            out,
+            "    /// Has no effect: this event cannot be cancelled.\n    #[deprecated(since = \"2.4.0\", note = \"{note}\")]\n    pub fn {method}(&mut self{arg}) {{\n        Event::{method}(self{pass});\n    }}\n"
+        );
+    }
+    out.pop();
+    out.push_str("}\n\n");
+}
+
 fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
     let lent = s.fields.iter().any(borrows);
     doc(out, "", s.docs);
@@ -455,6 +521,17 @@ fn render() -> Vec<(String, String)> {
         }
         files.push((format!("records/{file}.rs"), finish(out)));
     }
+    module.push_str("mod not_cancellable;\n");
+    let mut out = String::from(HEADER);
+    out.push_str("//! `cancel` of the events that cannot be cancelled: it warns.\n\n#![allow(clippy::wildcard_imports, reason = \"records of all areas\")]\n\nuse super::*;\nuse crate::event::Event;\n\n");
+    for name in by_file.iter().flat_map(|(_, records)| records) {
+        for s in LAYOUT.structs.iter().filter(|s| s.name == name) {
+            if never_cancellable(s) {
+                deprecated_cancel(&mut out, s);
+            }
+        }
+    }
+    files.push(("records/not_cancellable.rs".to_owned(), finish(out)));
     module.push('\n');
     for (file, _) in &by_file {
         let _ = writeln!(module, "pub use {file}::*;");
@@ -486,6 +563,57 @@ fn event_views_are_current() {
             current == text,
             "{} is out of date: SOULSHALE_BLESS=1 cargo test -p soulshale-plugin --test generated",
             path.display()
+        );
+    }
+}
+
+/// `cancel` is deprecated on exactly the records the ABI calls not cancellable.
+#[test]
+fn cancel_is_deprecated_where_it_has_no_effect() {
+    let records = || {
+        let header = |s: &&StructLayout| s.fields.iter().any(|f| f.name == "header");
+        LAYOUT.structs.iter().filter(header)
+    };
+    for s in records() {
+        assert!(
+            header_doc(s).contains("cancel"),
+            "the header of {} does not say whether it is cancellable",
+            s.name
+        );
+    }
+    let expected: BTreeSet<&str> = records()
+        .filter(|s| never_cancellable(s))
+        .map(|s| s.name)
+        .collect();
+    assert!(expected.contains("PlayerJoinEvent"));
+    assert!(!expected.contains("CommandMessageEvent"));
+
+    let (_, text) = render()
+        .into_iter()
+        .find(|(path, _)| path == "records/not_cancellable.rs")
+        .unwrap();
+    let mut deprecated = BTreeSet::new();
+    for part in text.split("\nimpl ").skip(1) {
+        let name = part.split('<').next().unwrap().to_owned();
+        assert_eq!(part.matches("#[deprecated(").count(), 2, "{name}");
+        deprecated.insert(name);
+    }
+    assert!(
+        expected
+            .iter()
+            .copied()
+            .eq(deprecated.iter().map(String::as_str)),
+        "not cancellable: {expected:?}\ndeprecated: {deprecated:?}"
+    );
+
+    let kinds = kinds();
+    for (record, instead) in INSTEAD {
+        assert!(expected.contains(record), "{record} can be cancelled");
+        let kind = kinds.iter().find(|(name, _, _)| camel(name) == instead);
+        let (_, other, _) = kind.unwrap_or_else(|| panic!("no event {instead}"));
+        assert!(
+            !expected.contains(other.as_str()),
+            "{instead} cannot be cancelled"
         );
     }
 }

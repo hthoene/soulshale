@@ -4,7 +4,11 @@
 //! loadbot --host <host> --port <port> [--address <host>] [--join-rate <per s>] [--join-concurrency <n>]
 //!         [--source-ips <n>] [--radius <blocks>] [--chat-interval <s>] [--chat-mix] [--view-distance <chunks>]
 //!         [--prefix <name>] [--seed <n>] [--movement <spec>] [--check] [--first-join <s>]
+//!         [--versions <v,v,...>]
 //! ```
+//!
+//! `--versions 1.20.1,1.21.4,26.4.1`: the bots speak these Minecraft versions in turns (below
+//! 26.4 through the server's multi-version layer; they join, move and load chunks).
 //!
 //! Movement (`--movement`, see [`Movement::parse`]): `random` walks at walking speed within
 //! the radius around the point where the mode started; `straight:<speed>[:<turn s>]` flies
@@ -158,6 +162,8 @@ pub struct Config {
     pub movement: Movement,
     /// Print received chat, titles, tab list and kicks (`--log-chat`).
     pub log_chat: bool,
+    /// The versions the bots speak in turns (`--versions`; empty: the newest).
+    pub versions: Vec<Option<Arc<bot::older::Older>>>,
 }
 
 /// How the bots move once they are in the world.
@@ -632,6 +638,7 @@ fn parse_args() -> Result<(Config, Mode), String> {
         seed: 1,
         movement: Movement::Random,
         log_chat: false,
+        versions: Vec::new(),
     };
     let mut mode = Mode::Bots;
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -654,6 +661,7 @@ fn parse_args() -> Result<(Config, Mode), String> {
             "--prefix" => config.prefix.clone_from(value()?),
             "--seed" => config.seed = value()?.parse().map_err(|e| bad(&e))?,
             "--movement" => config.movement = Movement::parse(value()?)?,
+            "--versions" => config.versions = bot::older::parse(value()?)?,
             "--log-chat" => config.log_chat = true,
             "--chat-mix" => config.chat_mix = true,
             "--check" => mode = Mode::Check,

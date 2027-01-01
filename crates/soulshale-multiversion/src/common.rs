@@ -586,6 +586,9 @@ pub(crate) fn commands(t: &Tables, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Res
     const REDIRECT: u8 = 8;
     const CUSTOM_SUGGESTIONS: u8 = 0x10;
     const RESTRICTED: u8 = 0x20;
+    // Every node of a large tree: the table is looked up and the buffer made only once.
+    let parsers = (t.remap)("minecraft:command_argument_type");
+    let mut props = Vec::new();
     let n = io::len(r, 1 << 20, 2)?;
     io::write_len(out, n);
     for _ in 0..n {
@@ -614,7 +617,7 @@ pub(crate) fn commands(t: &Tables, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Res
                     .and_then(|i| t.new_command_argument_types.get(i))
                     .copied()
                     .ok_or(Error::Invalid("argument type"))?;
-                let mut props = Vec::new();
+                props.clear();
                 parser_properties(name, r, &mut props)?;
                 let known = looked_up_registry(name, &props)
                     .is_none_or(|registry| knows_registry(t, registry));
@@ -623,10 +626,8 @@ pub(crate) fn commands(t: &Tables, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Res
                     name,
                     "minecraft:loot_table" | "minecraft:loot_predicate" | "minecraft:loot_modifier"
                 );
-                if let Some(old) = t
-                    .older("minecraft:command_argument_type", id)
-                    .filter(|_| known)
-                {
+                let older = parsers.map_or(Some(id), |parsers| parsers.older(id));
+                if let Some(old) = older.filter(|_| known) {
                     write_varint(out, old);
                     out.extend_from_slice(&props);
                 } else {

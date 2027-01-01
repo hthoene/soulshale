@@ -123,6 +123,17 @@ pub(crate) fn to_newest(registry: &str, protocol: i32, id: i32) -> Option<u16> {
     u16::try_from(id).ok()
 }
 
+/// [`crate::packet_ids`].
+pub(crate) fn packet_ids(protocol: i32, state: State, clientbound: bool) -> Vec<Option<i32>> {
+    (0..=255)
+        .map(|newest| {
+            steps_above(protocol)
+                .rev()
+                .try_fold(newest, |id, t| packets(t, state, clientbound)?.older(id))
+        })
+        .collect()
+}
+
 /// Opens both halves of a step for one connection.
 pub(crate) fn open(t: &'static Tables) -> (Box<dyn ClientboundStep>, Box<dyn ServerboundStep>) {
     let shared = Arc::new(Mutex::new(Registries::default()));
@@ -223,6 +234,105 @@ struct DayClock {
     game: i64,
     day: i64,
     ticking: bool,
+}
+
+/// Whether a step below the newest ones may change more of play packet `kind` than its id: in
+/// any version, so the list needs no version checks.
+fn rewritten(kind: Cb) -> bool {
+    matches!(
+        kind,
+        Cb::AddEntity
+            | Cb::AddExperienceOrb
+            | Cb::AddPlayer
+            | Cb::AwardStats
+            | Cb::BlockEntityData
+            | Cb::BlockEvent
+            | Cb::BlockUpdate
+            | Cb::BossEvent
+            | Cb::ChangeDifficulty
+            | Cb::ChunkBatchFinished
+            | Cb::ChunkBatchStart
+            | Cb::ChunksBiomes
+            | Cb::CommandSuggestions
+            | Cb::Commands
+            | Cb::ContainerClose
+            | Cb::ContainerSetContent
+            | Cb::ContainerSetData
+            | Cb::ContainerSetSlot
+            | Cb::Cooldown
+            | Cb::CustomPayload
+            | Cb::DamageEvent
+            | Cb::Disconnect
+            | Cb::DisguisedChat
+            | Cb::EntityPositionSync
+            | Cb::Explode
+            | Cb::FinishConfiguration
+            | Cb::ForgetLevelChunk
+            | Cb::GameEvent
+            | Cb::HorseScreenOpen
+            | Cb::KeepAlive
+            | Cb::LevelChunkWithLight
+            | Cb::LevelEvent
+            | Cb::LevelParticles
+            | Cb::Login
+            | Cb::MapItemData
+            | Cb::MerchantOffers
+            | Cb::MountScreenOpen
+            | Cb::MoveMinecartAlongTrack
+            | Cb::MoveVehicle
+            | Cb::OpenScreen
+            | Cb::Ping
+            | Cb::PlaceGhostRecipe
+            | Cb::PlayerChat
+            | Cb::PlayerCombatKill
+            | Cb::PlayerInfoUpdate
+            | Cb::PlayerPosition
+            | Cb::PlayerRotation
+            | Cb::ProjectilePower
+            | Cb::Recipe
+            | Cb::RecipeBookAdd
+            | Cb::RecipeBookRemove
+            | Cb::RecipeBookSettings
+            | Cb::RegistryData
+            | Cb::RemoveMobEffect
+            | Cb::ResetScore
+            | Cb::ResourcePack
+            | Cb::ResourcePackPop
+            | Cb::ResourcePackPush
+            | Cb::Respawn
+            | Cb::SectionBlocksUpdate
+            | Cb::SelectKnownPacks
+            | Cb::ServerData
+            | Cb::SetActionBarText
+            | Cb::SetCarriedItem
+            | Cb::SetCursorItem
+            | Cb::SetDefaultSpawnPosition
+            | Cb::SetDisplayObjective
+            | Cb::SetEntityData
+            | Cb::SetEntityMotion
+            | Cb::SetEquipment
+            | Cb::SetHeldSlot
+            | Cb::SetObjective
+            | Cb::SetPlayerInventory
+            | Cb::SetPlayerTeam
+            | Cb::SetScore
+            | Cb::SetSubtitleText
+            | Cb::SetTime
+            | Cb::SetTitleText
+            | Cb::Sound
+            | Cb::SoundEntity
+            | Cb::StartConfiguration
+            | Cb::SystemChat
+            | Cb::TabList
+            | Cb::TagQuery
+            | Cb::TeleportEntity
+            | Cb::UpdateAdvancements
+            | Cb::UpdateAttributes
+            | Cb::UpdateEnabledFeatures
+            | Cb::UpdateMobEffect
+            | Cb::UpdateRecipes
+            | Cb::UpdateTags
+    )
 }
 
 impl ClientboundStep for Clientbound {
@@ -345,6 +455,14 @@ impl ClientboundStep for Clientbound {
                         | Cb::ContainerSetData
                 ) | None
             )
+    }
+
+    fn plain(&self, id: i32) -> Option<i32> {
+        let kind = self.t.clientbound(State::Play, id)?;
+        if rewritten(kind) || changed(self.t, State::Play, true).contains(&id) {
+            return None;
+        }
+        packets(self.t, State::Play, true)?.older(id)
     }
 
     fn entity_type_older(&self, new: i32) -> Option<i32> {

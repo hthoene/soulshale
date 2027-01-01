@@ -274,6 +274,8 @@ impl GameWorld {
         let mut ents = std::mem::take(&mut self.level.entities);
         let rested = if kind == ids::EXPERIENCE_ORB {
             soulshale_game::experience_orb::tick_resting(&self.level, &mut ents, id)
+        } else if kind == ids::ARMOR_STAND {
+            mob::tick_resting_stand(&self.level, &mut ents, id)
         } else {
             let despawn = self.mobs.settings.arrow_despawn_ticks;
             mob::is_arrow_kind(kind) && mob::tick_resting_arrow(&self.level, &mut ents, despawn, id)

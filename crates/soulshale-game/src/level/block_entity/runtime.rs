@@ -4,8 +4,17 @@
 //! viewers of a chest. Soulshale loads a fresh block entity and takes those fields over from the
 //! one it replaces.
 
-use super::BlockEntity;
+use super::{BlockEntity, TickerFn, ticker_of};
 use soulshale_nbt::Compound;
+
+/// The ticker `entity` needs in this tick: a sign's only watches who edits it.
+#[inline]
+pub(super) fn ticker_now(entity: &BlockEntity) -> Option<TickerFn> {
+    match entity {
+        BlockEntity::Sign(sign) if sign.editor.is_none() => None,
+        _ => ticker_of(entity),
+    }
+}
 
 /// Paper's records of a container's loot stay unless the data brings a loot table.
 pub(super) fn keep_loot(old: &BlockEntity, new: &mut BlockEntity) {

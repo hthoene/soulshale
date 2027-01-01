@@ -139,6 +139,31 @@ impl Container {
         })
     }
 
+    /// Every entry as stored, in Java's order: palette indices, or global ids without a palette.
+    fn raw(&self) -> [u16; ENTRIES] {
+        let mut out = [0u16; ENTRIES];
+        if self.bits > 0 {
+            let mask = 1u64.wrapping_shl(self.bits).wrapping_sub(1);
+            for (entries, &word) in out.chunks_mut(self.per_word.max(1)).zip(&self.words) {
+                let mut rest = word;
+                for entry in entries {
+                    *entry = u16::try_from(rest & mask).unwrap_or(0);
+                    rest = rest.wrapping_shr(self.bits);
+                }
+            }
+        }
+        out
+    }
+
+    /// The global id of an entry of [`Container::raw`].
+    #[inline]
+    fn entry(&self, raw: u16) -> u32 {
+        if self.palette.is_empty() {
+            return u32::from(raw);
+        }
+        self.palette.get(usize::from(raw)).copied().unwrap_or(0)
+    }
+
     /// Value at index `i` (a global id).
     #[inline]
     fn get(&self, i: usize) -> u32 {
@@ -382,24 +407,59 @@ fn java_varint(r: &mut Reader<'_>) -> Result<u32> {
     Err(Error::VarInt)
 }
 
-/// Writes one Bedrock palette storage for 4096 values given by `value(bedrock_index)`.
-fn write_storage(out: &mut Vec<u8>, value: impl Fn(usize) -> u32) {
+/// Writes one Bedrock palette storage with `value` of each Java palette entry: the values in
+/// Bedrock's order, the palette in the order they first appear in it. `raw`: the container's
+/// entries ([`Container::raw`]).
+fn write_storage(
+    out: &mut Vec<u8>,
+    c: &Container,
+    raw: &[u16; ENTRIES],
+    value: impl Fn(u32) -> u32,
+) {
+    const NEW: u16 = u16::MAX;
+    if let Some(single) = c.single() {
+        return write_single(out, value(single));
+    }
     let mut palette: Vec<u32> = Vec::new();
+    // Java palette index -> index in `palette`, filled as the entries appear.
+    let mut known = [NEW; 256];
     let mut indices = [0u16; ENTRIES];
     let mut last = (u32::MAX, 0u16);
+    let mut add = |v: u32| {
+        let p = palette.iter().position(|&e| e == v).unwrap_or_else(|| {
+            palette.push(v);
+            palette.len().saturating_sub(1)
+        });
+        u16::try_from(p).unwrap_or(0)
+    };
     for (i, slot) in indices.iter_mut().enumerate() {
-        let v = value(i);
-        if v != last.0 {
-            let p = if let Some(p) = palette.iter().position(|&e| e == v) {
-                p
-            } else {
-                palette.push(v);
-                palette.len().saturating_sub(1)
-            };
-            last = (v, u16::try_from(p).unwrap_or(0));
-        }
-        *slot = last.1;
+        let entry = raw.get(java_index(i)).copied().unwrap_or(0);
+        *slot = match known.get_mut(usize::from(entry)) {
+            Some(index) if !c.palette.is_empty() => {
+                if *index == NEW {
+                    *index = add(value(c.entry(entry)));
+                }
+                *index
+            }
+            _ => {
+                let v = value(c.entry(entry));
+                if v != last.0 {
+                    last = (v, add(v));
+                }
+                last.1
+            }
+        };
     }
+    write_indices(out, &indices, &palette);
+}
+
+/// Writes a palette storage of one value.
+fn write_single(out: &mut Vec<u8>, value: u32) {
+    write_indices(out, &[0; ENTRIES], &[value]);
+}
+
+/// Writes a palette storage: the `palette` index of each entry, then the palette.
+fn write_indices(out: &mut Vec<u8>, indices: &[u16; ENTRIES], palette: &[u32]) {
     let bits: u32 = match palette.len() {
         0 | 1 => 0,
         2 => 1,
@@ -420,16 +480,16 @@ fn write_storage(out: &mut Vec<u8>, value: impl Fn(usize) -> u32) {
         return;
     }
     let per_word = usize::try_from(32u32.checked_div(bits).unwrap_or(1)).unwrap_or(1);
+    out.reserve(ENTRIES.div_ceil(per_word).saturating_mul(4));
     for chunk in indices.chunks(per_word) {
-        let mut word = 0u32;
-        for (j, &idx) in chunk.iter().enumerate() {
-            let shift = u32::try_from(j).unwrap_or(0).saturating_mul(bits);
-            word |= u32::from(idx).wrapping_shl(shift);
-        }
+        // The first entry ends up in the lowest bits.
+        let word = chunk.iter().rev().fold(0u32, |word, &index| {
+            word.wrapping_shl(bits) | u32::from(index)
+        });
         out.extend_from_slice(&word.to_le_bytes());
     }
     io::write_vari32(out, i32::try_from(palette.len()).unwrap_or(0));
-    for v in palette {
+    for &v in palette {
         io::write_vari32(out, i32::try_from(v).unwrap_or(0));
     }
 }
@@ -462,30 +522,24 @@ fn translate_section(
 ) -> Translated {
     let mut sub_chunk = Vec::new();
     sub_chunk.push(9);
-    let single = blocks.single().map(|s| map.entry(s));
-    let wet = match single {
-        Some(e) => e & WATERLOGGED != 0,
-        None => {
-            blocks
-                .palette
-                .iter()
-                .any(|&s| map.entry(s) & WATERLOGGED != 0)
-                || (blocks.palette.is_empty()
-                    && (0..ENTRIES).any(|i| map.entry(blocks.get(i)) & WATERLOGGED != 0))
-        }
+    let raw = blocks.raw();
+    let wet = {
+        let wet = |state| map.entry(state) & WATERLOGGED != 0;
+        blocks.palette.iter().any(|&s| wet(s))
+            || (blocks.palette.is_empty() && raw.iter().any(|&s| wet(u32::from(s))))
     };
     sub_chunk.push(if wet { 2 } else { 1 });
     sub_chunk.push(i8::try_from(y).map_or(0, |v| v.to_le_bytes()[0]));
-    let empty = single.is_some_and(|e| u32::from(e & !WATERLOGGED) == map.air) && !wet;
-    match single {
-        Some(e) => write_storage(&mut sub_chunk, |_| u32::from(e & !WATERLOGGED)),
-        None => write_storage(&mut sub_chunk, |i| {
-            u32::from(map.entry(blocks.get(java_index(i))) & !WATERLOGGED)
-        }),
-    }
+    let empty = blocks
+        .single()
+        .is_some_and(|s| u32::from(map.entry(s) & !WATERLOGGED) == map.air)
+        && !wet;
+    write_storage(&mut sub_chunk, blocks, &raw, |s| {
+        u32::from(map.entry(s) & !WATERLOGGED)
+    });
     if wet {
-        write_storage(&mut sub_chunk, |i| {
-            if map.entry(blocks.get(java_index(i))) & WATERLOGGED != 0 {
+        write_storage(&mut sub_chunk, blocks, &raw, |s| {
+            if map.entry(s) & WATERLOGGED != 0 {
                 map.water
             } else {
                 map.air
@@ -493,10 +547,7 @@ fn translate_section(
         });
     }
     let mut biome_out = Vec::new();
-    match biomes.single() {
-        Some(b) => write_storage(&mut biome_out, |_| table.get(b)),
-        None => write_storage(&mut biome_out, |i| table.get(biomes.get(java_index(i)))),
-    }
+    write_storage(&mut biome_out, biomes, &biomes.raw(), |b| table.get(b));
     Translated {
         sub_chunk,
         biomes: biome_out,
@@ -665,7 +716,7 @@ pub fn translate(
                 .bedrock_min_section
                 .saturating_add(i32::try_from(i).unwrap_or(0));
             payload.extend_from_slice(&[9, 1, i8::try_from(y).map_or(0, |v| v.to_le_bytes()[0])]);
-            write_storage(&mut payload, |_| map.air);
+            write_single(&mut payload, map.air);
         }
     }
     let mut previous: Option<&[u8]> = None;
@@ -679,7 +730,7 @@ pub fn translate(
             }
             (None, Some(_)) => payload.push(0xff),
             (None, None) => {
-                write_storage(&mut payload, |_| 1);
+                write_single(&mut payload, 1);
             }
         }
     }
@@ -1043,6 +1094,63 @@ mod tests {
             .body,
             out
         );
+    }
+
+    /// The storage is the one of a writer that looks at every value on its own, for every
+    /// number of bits, entries past the palette and palettes with equal values.
+    #[test]
+    fn storages_equal_a_plain_writer() {
+        let plain = |c: &Container, value: &dyn Fn(u32) -> u32| {
+            let mut palette = Vec::new();
+            let mut indices = [0u16; ENTRIES];
+            for (i, slot) in indices.iter_mut().enumerate() {
+                let v = value(c.get(java_index(i)));
+                let at = palette.iter().position(|&p| p == v).unwrap_or_else(|| {
+                    palette.push(v);
+                    palette.len() - 1
+                });
+                *slot = u16::try_from(at).unwrap();
+            }
+            let mut out = Vec::new();
+            write_indices(&mut out, &indices, &palette);
+            out
+        };
+        let mut seed = 7u64;
+        let mut random = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for bits in [0, 1, 2, 3, 4, 5, 6, 7, 8, GLOBAL_BLOCK_BITS] {
+            let entries = (bits <= 8).then(|| (1u64 << bits) - u64::from(bits > 2));
+            let palette = (0..entries.unwrap_or(0))
+                .map(|_| u32::try_from(random() % 300).unwrap())
+                .collect();
+            let per_word = usize::try_from(64u32.checked_div(bits).unwrap_or(64)).unwrap();
+            let words = if bits == 0 {
+                0
+            } else {
+                ENTRIES.div_ceil(per_word)
+            };
+            let c = Container {
+                palette,
+                bits,
+                per_word,
+                words: (0..words).map(|_| random()).collect(),
+            };
+            let values: [&dyn Fn(u32) -> u32; 3] = [&|v| v, &|v| v / 7, &|_| 3];
+            for value in values {
+                let mut out = Vec::new();
+                write_storage(&mut out, &c, &c.raw(), value);
+                assert!(out == plain(&c, value), "{bits} bits");
+                let values: Vec<u32> = (0..ENTRIES).map(|i| value(c.get(java_index(i)))).collect();
+                assert!(
+                    read_storage(&mut Reader::new(&out)) == values,
+                    "{bits} bits"
+                );
+            }
+        }
     }
 
     #[test]

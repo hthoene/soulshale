@@ -337,3 +337,9 @@ pub fn status_json(json: &str, protocol: i32) -> String {
     let current = format!("\"protocol\":{}", soulshale_protocol::PROTOCOL_VERSION);
     json.replacen(&current, &format!("\"protocol\":{protocol}"), 1)
 }
+
+/// The packet ids of the server's version in the supported version of `protocol`, by id (`None`:
+/// it lacks the packet), for tools that speak an older version.
+pub fn packet_ids(protocol: i32, state: State, clientbound: bool) -> Vec<Option<i32>> {
+    step::packet_ids(protocol, state, clientbound)
+}

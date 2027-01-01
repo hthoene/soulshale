@@ -154,6 +154,14 @@ version shows its section.
 
 ### Performance
 
+- **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
+  rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
+  skipped, and framed maps look for their map in the inventories of players with less work. On a small PC with
+  a Ryzen 5 5560U, 50 players and the default settings, an average tick got about 50 % shorter with 2,000
+  armor stands and about 12 % with 1,536 framed maps and 3,072 signs. They behave exactly as before.
+- **Commands that select players cost less on full servers.** A command with `@a` or `@p` no
+  longer copies the whole player list. With a data pack that shows each of 100 players their own action bar
+  every tick, an average tick got about 23 % shorter on the same small PC.
 - **Animals, monsters and villagers cost less tick time.** Mobs now remember the blocks around them until one
   of them changes, tell faster whether they can be pushed, and find the neighbours they react to with less
   work. On a small PC with a Ryzen 5 5560U and the default settings, an average tick got about 11 % shorter
@@ -187,6 +195,14 @@ version shows its section.
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
   their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
   A player in fast flight still gets new chunks as quickly as before.
+- **Players with an older Minecraft version cost less.** The server now leaves out the steps of the translation
+  that do not change a packet, and it keeps a chunk for them only once in memory. In our test with 100 players
+  on 4 cores of an AMD EPYC server, the whole server needed about 20 % less processor time with players on
+  1.21.4 and about 30 % less with players on 1.20.1 while they walked. With a mix of four versions it was about
+  20 % less, and the server needed about 20 % less memory. The players get the same packets as before.
+- **New chunks for Bedrock players take less work.** The server converts the blocks of a chunk for them with
+  less effort. In our test with Bedrock players in fast flight on 4 cores of an AMD EPYC server, the Bedrock
+  part of the server needed about 16 % less processor time. The players get the same packets as before.
 - **Flying over land that was generated before takes less processor time.** The server finds out with less
   effort which parts of a chunk hold blocks and light when it loads, saves, lights and sends the chunk. In
   our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
@@ -304,6 +320,13 @@ version shows its section.
 - **Plugins can forbid that animals follow a player with food.** The target event has the new reason
   `TEMPT` (plugin ABI `soulshale.events` 1.109). Java plugins get `EntityTargetLivingEntityEvent` with
   `TEMPT`, as on Paper.
+- **Plugins can read the operators, the whitelist and the bans in full,** with names and levels, also of
+  players who never joined (`server::operators`, `whitelist`, `bans`, `ip_bans`). `server::set_operator` sets
+  the level of an operator, online or not (plugin ABI `soulshale.server` 1.22). Events now tell who changed a
+  list: a player, the console, RCON or a plugin; for turning the whitelist on or off the new `WhitelistSwitch`
+  does. `OperatorChange` is new, too, and tells when an operator is added,
+  removed or gets another level (`soulshale.events` 1.113). WebAssembly plugins get all this with the next
+  version of their layer. More in [the plugin guide](docs/plugins-items.md#bans-whitelist-and-operators).
 - **Plugins can stop the messages of `/me`, `/say`, `/msg` and `/teammsg`,** also when `/execute`, a function
   or a command block runs them. A mute plugin cancels `CommandMessage`, and nobody gets the message (plugin
   ABI `soulshale.events` 1.112). Before, cancelling had no effect. For Java plugins nothing changes. More in
@@ -332,6 +355,9 @@ version shows its section.
   [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and
   plugins written for 2.3 build with it unchanged.
+- **The Rust SDK warns when a plugin cancels an event that cannot be cancelled,** such as `PlayerJoin` or
+  `EntityDrops`. Cancelling these never had an effect. The warning appears while you build the plugin and
+  names what to use instead, where there is something. The plugin still builds.
 - **An answer of another plugin that cannot be read no longer looks like a call that did not happen.** When a
   field of the answer is missing or of another type, `Data::get` and `Data::to` of the Rust SDK 2.4.0 now end
   with `Unclear` instead of `InvalidArgument`. So a plugin does not pay a second time by mistake. Does your
