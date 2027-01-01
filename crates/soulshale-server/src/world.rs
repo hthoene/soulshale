@@ -690,7 +690,7 @@ impl ServerWorld {
     pub(crate) fn pump_chunks(&mut self) {
         let started =
             (self.profiling && self.profile.is_some()).then(soulshale_platform::time::now);
-        self.pump_and_send();
+        while self.pump_and_send() {}
         self.save_between_ticks();
         if let Some(started) = started
             && let Some(profile) = self.profile.as_deref_mut()
@@ -702,14 +702,16 @@ impl ServerWorld {
         }
     }
 
-    /// [`ServerWorld::pump_chunks`] without its time measurement.
-    fn pump_and_send(&mut self) {
+    /// One pass of [`ServerWorld::pump_chunks`]. Whether another one follows at once: with plugins'
+    /// chunk requests open, chunks took new levels, which let the next steps start or chunks go
+    /// live.
+    fn pump_and_send(&mut self) -> bool {
         self.level.chunks.pump();
         self.level.chunks.take_due(&mut self.due_between);
         let pregen = self.pregen.is_some();
         let requests = !self.plugin_tickets.requests.is_empty();
         if self.due_between.is_empty() && !pregen && !requests {
-            return;
+            return false;
         }
         if self
             .between_until
@@ -717,7 +719,7 @@ impl ServerWorld {
         {
             // The next tick takes them.
             self.due_between.clear();
-            return;
+            return false;
         }
         let entities = &self.level.entities;
         let waiting = &mut self.waiting_players;
@@ -760,6 +762,7 @@ impl ServerWorld {
             }
             self.packets.mark_sent(&mut self.level.chunks);
         }
+        let mut again = false;
         if pregen || requests {
             let promoted = std::mem::take(&mut self.due_between);
             let mut changed = pregen && crate::operator::pregen::between_ticks(self, &promoted);
@@ -767,15 +770,20 @@ impl ServerWorld {
                 let frame = Arc::clone(&self.frame);
                 changed |= crate::plugins::between_ticks(self, &*frame, &promoted);
             }
-            if changed {
+            // The generation of a requested chunk needs the levels of the chunks around it, too.
+            again = requests && (changed || self.level.chunks.levels_wait());
+            if changed || again {
                 // The moved tickets take effect and their first steps start now.
                 self.level.apply_tickets_between_ticks();
-                self.level.chunks.pump();
+                if !again {
+                    self.level.chunks.pump();
+                }
             }
             self.due_between = promoted;
         }
         self.due_between.clear();
         self.waiting_players.clear();
+        again
     }
 
     /// The dimension key, e.g. `minecraft:overworld`.

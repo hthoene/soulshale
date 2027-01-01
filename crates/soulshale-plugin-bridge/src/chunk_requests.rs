@@ -831,8 +831,8 @@ mod tests {
         assert!(!requests.admit(chunks), "only once");
         chunks.apply_tickets_between_ticks();
         let mut due = Vec::new();
+        let mut levels = 0;
         for _ in 0..64 {
-            // Jobs finish between ticks only.
             pool.run_all();
             chunks.pump();
             chunks.take_due(&mut due);
@@ -840,9 +840,13 @@ mod tests {
             if !due.is_empty() {
                 break;
             }
-            assert!(!chunks.is_full(pos), "not in a tick");
-            chunks.tick();
+            // No tick comes: the chunks its generation needs take their levels here, too.
+            if chunks.levels_wait() {
+                levels += 1;
+                chunks.apply_tickets_between_ticks();
+            }
         }
+        assert!(levels > 0, "its generation needs the chunks around it");
         assert_eq!(due, [pos], "the requested chunk is ready between ticks");
         assert!(chunks.promote_between_ticks(&due));
         requests.finish_promoted(chunks, &due);
