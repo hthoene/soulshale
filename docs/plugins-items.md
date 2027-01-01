@@ -603,7 +603,8 @@ fn take_over(player: Uuid, saved: &Saved) -> Result<()> {
 - **A world that does not exist here:** the player appears at the spawn of the overworld.
 
 When a server stops, [`server::after_last_save`](plugins-concepts.md#after-the-last-save) tells when all
-players are on disk and may join elsewhere. This needs `soulshale.players` 1.39 and
+players are on disk and may join elsewhere. There you can still read each player's final state with the
+functions above, for example to write it to a shared database (`soulshale.lifecycle` 1.5). The rest needs `soulshale.players` 1.39 and
 `soulshale.lifecycle` 1.4.
 
 ## Bans, whitelist and operators

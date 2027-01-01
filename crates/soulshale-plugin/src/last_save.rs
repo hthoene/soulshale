@@ -50,7 +50,17 @@ type User = Mutex<Option<Done>>;
 /// Ask in `load`, `enable` or later, also in `disable`. The plugin is disabled when `done` runs, so
 /// `done` brings what it needs with it. It runs on a thread of its own and may block, for a database
 /// for example. All plugins together have 10 seconds; then the server ends, also in the middle of
-/// the work. Of the server's functions only the log works.
+/// the work.
+///
+/// Of the server's functions only the log works, and since `soulshale.lifecycle` 1.5 these three
+/// reads: [`OfflinePlayer::saved_data`](crate::OfflinePlayer::saved_data),
+/// [`saved_statistics`](crate::OfflinePlayer::saved_statistics) and
+/// [`saved_advancements`](crate::OfflinePlayer::saved_advancements). They give what the last save
+/// left on disk, also of the players who were online until the stop. All others answer
+/// [`ErrorCode::Disabled`](crate::ErrorCode::Disabled), as these do on an older server. When
+/// [`LastSave::saved`] is `false`, they are an error for every player, never an older state. When a
+/// plugin stores the players, they answer
+/// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported): ask that plugin's store.
 ///
 /// `done` does not run when the process crashes or is killed, when this plugin's `disable` did not
 /// run to its end, or when it is turned off before. So the next start has to do what is left. Since

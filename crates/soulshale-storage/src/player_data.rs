@@ -21,7 +21,7 @@ use soulshale_data::names;
 use std::io;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_nbt::{Compound, List, Tag};
@@ -32,12 +32,14 @@ mod bounded;
 mod files;
 #[cfg(test)]
 mod kill_tests;
+mod last;
 mod offline;
 mod waiting;
 
 pub use bounded::Bounded;
 pub(crate) use files::waiting_path;
 pub use files::{PlayerFiles, PlayerFilesProvider};
+pub use last::NoLastState;
 pub use offline::{WholeRecord, check_json};
 use waiting::{Aside, Change, Covers, Merger};
 
@@ -173,6 +175,11 @@ pub trait PlayerRecordStore: Send + Sync {
     }
     /// The server stops: called once after the last write is done. Default: nothing.
     fn close(&self) {}
+    /// Whether the store still reads after [`close`](Self::close), and then only what the last
+    /// write left: never an older version, and without changing a record. Default: no.
+    fn reads_when_closed(&self) -> bool {
+        false
+    }
 }
 
 /// The error of a record that exists but cannot be decoded, of which its store has kept a copy
@@ -250,6 +257,8 @@ pub struct PlayerDataStore {
     /// Players whose data could not be read and the log says so
     /// ([`log_unreadable`](Self::log_unreadable)), until a read succeeds.
     logged: Arc<Mutex<FxHashSet<u128>>>,
+    /// Whether everything is saved, once the store is closed ([`close`](Self::close)).
+    closed: Arc<OnceLock<bool>>,
 }
 
 /// The online sessions' last player saves before recovery-only writes, including absence.
@@ -375,6 +384,7 @@ impl PlayerDataStore {
             unreadable: Arc::default(),
             ended: Arc::default(),
             logged: Arc::default(),
+            closed: Arc::default(),
         }
     }
 
@@ -418,8 +428,12 @@ impl PlayerDataStore {
     }
 
     /// Loads a player's data, upgraded to the current version. `Ok(None)` if the player has
-    /// none; a damaged record is an error.
+    /// none; a damaged record is an error. After [`close`](Self::close): its last state, or
+    /// [`NoLastState`].
     pub fn load(&self, uuid: u128) -> io::Result<Option<PlayerData>> {
+        if let Some(saved) = self.closed.get() {
+            return self.load_last(*saved, uuid);
+        }
         self.wait_for_writes(uuid);
         self.merge_waiting(uuid)?;
         let read = read_previous(self.merger.records.as_ref(), &self.merger.unsaved, uuid)?;
@@ -877,8 +891,12 @@ impl PlayerDataStore {
         }
     }
 
-    /// Reads a player's JSON record, after its queued writes; `Ok(None)` if it has none.
+    /// Reads a player's JSON record, after its queued writes; `Ok(None)` if it has none. After
+    /// [`close`](Self::close) as [`load`](Self::load).
     pub fn load_json(&self, kind: JsonFile, uuid: u128) -> io::Result<Option<String>> {
+        if let Some(saved) = self.closed.get() {
+            return self.load_last_json(*saved, kind, uuid);
+        }
         self.wait_for_writes(uuid);
         self.read_json(kind, uuid)
     }
@@ -928,12 +946,14 @@ impl PlayerDataStore {
     }
 
     /// The server stops: waits for the queued writes, then closes the store. Called once, after
-    /// the players and worlds are saved.
-    pub fn close(&self) {
+    /// the players and worlds are saved; `saved`: whether all of them are. From then on reads
+    /// wait for nothing and give the last state or none.
+    pub fn close(&self, saved: bool) {
         if let Some(writer) = &self.merger.writer {
             writer.flush();
         }
         self.merger.records.close();
+        let _ = self.closed.set(saved);
     }
 }
 
