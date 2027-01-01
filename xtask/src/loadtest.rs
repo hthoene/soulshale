@@ -51,6 +51,7 @@ mod charts;
 mod chunk_work;
 mod cpu_loss;
 mod hardware;
+mod joins;
 mod load;
 mod lock;
 mod monitor;
@@ -164,6 +165,8 @@ pub(crate) struct Options {
     pub(crate) plugins: Vec<PluginSpec>,
     /// Bukkit plugins (and a layer build) installed on `soulshale@30901` for the run.
     pub(crate) bukkit: bukkit::Bukkit,
+    /// Which bots are Bedrock players (the load bot's `--bedrock`).
+    pub(crate) bedrock: Option<String>,
     /// Delete the saved players of `soulshale@30901` first, so the bots start at the spawn.
     pub(crate) fresh_players: bool,
     /// Delete the server's world first (`soulshale-bench reset`): a new world, the shared seed.
@@ -208,6 +211,7 @@ fn parse(args: &[&str]) -> Result<Options> {
         binary: None,
         plugins: Vec::new(),
         bukkit: bukkit::Bukkit::default(),
+        bedrock: None,
         fresh_players: false,
         fresh_world: false,
         rules: Vec::new(),
@@ -260,6 +264,7 @@ fn parse(args: &[&str]) -> Result<Options> {
             }
             "--release" => o.profile = "release",
             "--limits" => value()?.clone_into(&mut o.limits),
+            "--bedrock" => o.bedrock = Some(value()?.to_owned()),
             "--fresh-players" => o.fresh_players = true,
             "--fresh-world" => o.fresh_world = true,
             "--binary" => o.binary = Some(PathBuf::from(value()?)),
@@ -299,6 +304,7 @@ fn parse(args: &[&str]) -> Result<Options> {
     }
     let rules = o.bukkit.check()?;
     o.rules.splice(0..0, rules);
+    joins::bedrock_rules(&mut o)?;
     if o.steps.is_empty() || o.steps.windows(2).any(|w| w[0] > w[1]) {
         return Err("--steps must not decrease".into());
     }
@@ -376,11 +382,11 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let mut specs = o.movements.clone();
     specs.dedup();
     for spec in &specs {
-        crate::devenv::run(Command::new(bin_dir.join("loadbot")).args([
-            "--movement",
-            spec,
-            "--check",
-        ]))?;
+        crate::devenv::run(
+            Command::new(bin_dir.join("loadbot"))
+                .args(["--movement", spec, "--check"])
+                .args(joins::bedrock_args(&o)),
+        )?;
     }
     let commit = git(root, &["rev-parse", "--short=12", "HEAD"])?;
     let dirty = !git(root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty();
@@ -515,17 +521,6 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     } else {
         Err(failures.join("\n"))
     }
-}
-
-/// Folia's tick threads (`threaded-regions.threads`): half the CPUs of the hardware profile,
-/// the other half for chunk workers, network and GC (its own default is 1 on 4 CPUs).
-fn folia_threads(limits: &Result<Value>) -> u64 {
-    let cpus = limits
-        .as_ref()
-        .ok()
-        .and_then(|l| l["cpus"].as_u64())
-        .unwrap_or(4);
-    (cpus / 2).max(1)
 }
 
 /// `cargo xtask loadtest report <run.json>...`: the Markdown table and chart of earlier runs,
@@ -747,6 +742,7 @@ impl Session {
                 &o.view_distance.to_string(),
             ])
             .args(o.chat_mix.then_some("--chat-mix"))
+            .args(joins::bedrock_args(o))
             .args(extra)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -868,6 +864,9 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         if waits {
             step["whole_view"] = json!(whole.is_some());
             step["whole_view_s"] = round(whole);
+            let loaded = whole.map(|s| ramp_end + s);
+            let d = session.data.lock().map_err(|_| "poisoned")?;
+            step["join"] = loaded.map_or(Value::Null, |at| joins::cost(&d, ramp_start, at));
         }
         step["ramp_s"] = round(Some(ramp_end - ramp_start));
         // The most bots online at any time of the step: what a step that broke off reached

@@ -73,8 +73,30 @@ impl Codec {
 
     /// Appends the zlib stream of `data` to `out`.
     pub fn compress(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        self.with_compressor(|compressor| compress_with(compressor, data, out))
+    }
+
+    /// Appends the raw DEFLATE stream of `data` (without zlib's header and checksum) to `out`.
+    pub fn deflate(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        self.with_compressor(|compressor| {
+            let start = out.len();
+            let bound = compressor.deflate_compress_bound(data.len());
+            out.resize(start.saturating_add(bound), 0);
+            let target = out.get_mut(start..).unwrap_or_default();
+            let written = compressor.deflate_compress(data, target);
+            out.truncate(start.saturating_add(*written.as_ref().unwrap_or(&0)));
+            written.map_err(|_| Error::BadFrame("compression failed"))?;
+            Ok(())
+        })
+    }
+
+    /// Runs `work` with the compressor of this codec or of the thread.
+    fn with_compressor(
+        &mut self,
+        work: impl FnOnce(&mut libdeflater::Compressor) -> Result<()>,
+    ) -> Result<()> {
         if let Some(compressor) = &mut self.own {
-            return compress_with(compressor, data, out);
+            return work(compressor);
         }
         COMPRESSORS.with(|compressors| {
             let mut compressors = compressors.borrow_mut();
@@ -86,11 +108,8 @@ impl Codec {
                 compressors.push((self.level, libdeflater::Compressor::new(level)));
                 compressors.len().saturating_sub(1)
             };
-            let compressor = &mut compressors
-                .get_mut(index)
-                .ok_or(Error::BadFrame("compress"))?
-                .1;
-            compress_with(compressor, data, out)
+            let compressor = compressors.get_mut(index);
+            work(&mut compressor.ok_or(Error::BadFrame("compress"))?.1)
         })
     }
 

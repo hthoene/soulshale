@@ -4,11 +4,15 @@
 //! loadbot --host <host> --port <port> [--address <host>] [--join-rate <per s>] [--join-concurrency <n>]
 //!         [--source-ips <n>] [--radius <blocks>] [--chat-interval <s>] [--chat-mix] [--view-distance <chunks>]
 //!         [--prefix <name>] [--seed <n>] [--movement <spec>] [--check] [--first-join <s>]
-//!         [--versions <v,v,...>]
+//!         [--versions <v,v,...>] [--bedrock <n>|<n>%]
 //! ```
 //!
 //! `--versions 1.20.1,1.21.4,26.4.1`: the bots speak these Minecraft versions in turns (below
 //! 26.4 through the server's multi-version layer; they join, move and load chunks).
+//!
+//! `--bedrock 30` makes the first 30 bots Bedrock players, `--bedrock 25%` every fourth one: they
+//! join on the UDP port of the same number (`bedrock.port`, `bedrock.online-mode` off) and know
+//! the movements `random`, `still`, `straight` and `spread` (see [`bot::bedrock`]).
 //!
 //! Movement (`--movement`, see [`Movement::parse`]): `random` walks at walking speed within
 //! the radius around the point where the mode started; `straight:<speed>[:<turn s>]` flies
@@ -165,6 +169,8 @@ pub struct Config {
     pub log_chat: bool,
     /// The versions the bots speak in turns (`--versions`; empty: the newest).
     pub versions: Vec<Option<Arc<bot::older::Older>>>,
+    /// The bots that are Bedrock players (`--bedrock`).
+    pub bedrock: Option<bot::bedrock::Players>,
 }
 
 /// How the bots move once they are in the world.
@@ -643,6 +649,7 @@ fn parse_args() -> Result<(Config, Mode), String> {
         movement: Movement::Random,
         log_chat: false,
         versions: Vec::new(),
+        bedrock: None,
     };
     let mut mode = Mode::Bots;
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -666,6 +673,7 @@ fn parse_args() -> Result<(Config, Mode), String> {
             "--seed" => config.seed = value()?.parse().map_err(|e| bad(&e))?,
             "--movement" => config.movement = Movement::parse(value()?)?,
             "--versions" => config.versions = bot::older::parse(value()?)?,
+            "--bedrock" => config.bedrock = Some(bot::bedrock::Players::parse(value()?)?),
             "--log-chat" => config.log_chat = true,
             "--chat-mix" => config.chat_mix = true,
             "--check" => mode = Mode::Check,
@@ -681,6 +689,9 @@ fn parse_args() -> Result<(Config, Mode), String> {
         return Err("--prefix must be at most 10 characters, --join-rate and \
                     --join-concurrency positive"
             .into());
+    }
+    if config.bedrock.is_some() && !bot::bedrock::knows(config.movement) {
+        return Err("--bedrock: these bots know random, still, straight and spread".into());
     }
     Ok((config, mode))
 }
@@ -750,6 +761,9 @@ fn main() {
                 Err(e) => eprintln!("loadbot: target: {e}"),
             },
             ["movement", spec] => match Movement::parse(spec) {
+                Ok(m) if config.bedrock.is_some() && !bot::bedrock::knows(m) => {
+                    eprintln!("loadbot: the Bedrock bots do not know movement {spec:?}");
+                }
                 Ok(m) => {
                     let _ = movement_tx.send(m);
                 }

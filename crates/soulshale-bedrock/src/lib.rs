@@ -59,6 +59,7 @@ mod properties;
 mod raknet;
 mod recipes;
 mod session;
+mod shared_batch;
 mod skin;
 mod skin_cache;
 mod text;
@@ -443,6 +444,7 @@ impl Frontend {
         let forms = Arc::new(forms::FormRegistry::default());
         let shared = Arc::new(session::Shared {
             cache: chunk::ChunkCache::new(config.chunk_cache_sections),
+            batches: Arc::default(),
             pending: login_places(&config),
             offered: places(
                 MAX_OFFERED,

@@ -1098,6 +1098,17 @@ fn metrics(kind: &str, result: &Value) -> Vec<(String, Option<f64>)> {
                 let failed = plugin["failed_percent"].as_f64();
                 out.push((format!("{n}: plugin writes failed {SHARE}"), failed));
             }
+            // Steps that wait for the whole view of their bots.
+            if s["join"].is_object() {
+                for (label, value) in [
+                    ("CPU ms per join", &s["join"]["cpu_ms"]),
+                    ("KB per join", &s["join"]["kb"]),
+                    ("RSS MiB peak while joining", &s["join"]["peak_rss_mib"]),
+                    ("first chunk ms p50", &s["bots"]["join_ms_p50"]),
+                ] {
+                    out.push((format!("{n}: {label}"), value.as_f64()));
+                }
+            }
             let chunks = s["bots"]["chunks_per_s"].as_f64();
             out.push((format!("{n}: chunks/s"), chunks));
             out.push((format!("{n}: RSS MiB"), s["server"]["rss_mib"].as_f64()));

@@ -240,6 +240,11 @@ version shows its section.
   back after it has sent many chunks to a Bedrock player. In our test with 100 Bedrock players in
   fast flight on the small PC with a Ryzen 5 5560U, limited to 4 cores, the server needed about 20 % less
   memory.
+- **Bedrock players who join cost about half the processor time.** Chunks, item lists, recipes and skins that
+  several Bedrock players get are now compressed once for all of them, no longer for each player again. In our
+  test with 100 Bedrock players who joined at the same place on an AMD EPYC server, the whole server needed
+  about 48 % less processor time per join. The server also needed a little less memory, and the players
+  got the same packets with about as many bytes. Bedrock players who are far apart from each other save less.
 - **Flying over land that was generated before takes less processor time.** The server finds out with less
   effort which parts of a chunk hold blocks and light when it loads, saves, lights and sends the chunk. In
   our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
