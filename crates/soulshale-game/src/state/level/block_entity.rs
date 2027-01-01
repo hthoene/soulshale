@@ -1,5 +1,6 @@
 use crate::item::ItemStack;
 use crate::state::block::bell::Bell;
+use crate::state::block::hopper::sleep::{RestId, Rests};
 use crate::state::block::lectern::Lectern;
 use crate::state::block::piston::moving::MovingPiston;
 use crate::state::block::sculk::SculkSensor;
@@ -142,6 +143,54 @@ pub(crate) struct Kept {
     pub(crate) foreign: Compound,
 }
 
+/// A ticker: it is live while the entry at its position still holds its id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Ticker {
+    pub(crate) pos: BlockPos,
+    pub(crate) id: u32,
+    /// What the hopper there waits for, if it sleeps.
+    pub(crate) rest: Option<RestId>,
+}
+
+/// The [`BlockEntities::change_seq`] of the last change by place, so that a sleeping hopper can
+/// tell that the block entities it reads are as they were without looking them up. Places share
+/// stamps: a table of fixed size (8 KiB).
+#[derive(Debug)]
+pub(crate) struct EntityStamps(Box<[u64; 1024]>);
+
+impl Default for EntityStamps {
+    fn default() -> Self {
+        EntityStamps(Box::new([0; 1024]))
+    }
+}
+
+impl EntityStamps {
+    /// The place of `pos`: blocks next to each other never share one.
+    #[inline]
+    fn index(pos: BlockPos) -> usize {
+        let [x, y, z] = [pos.x, pos.y, pos.z].map(i32::cast_unsigned);
+        let mixed = x
+            .wrapping_add(z.wrapping_mul(37))
+            .wrapping_add(y.wrapping_mul(411));
+        (mixed % 1024) as usize
+    }
+
+    /// The block entity at `pos` is changed, added or removed: the change's number, one more
+    /// than `seq`.
+    #[inline]
+    pub(crate) fn change(&mut self, pos: BlockPos, seq: &mut u64) -> u64 {
+        *seq += 1;
+        self.0[Self::index(pos)] = *seq;
+        *seq
+    }
+
+    /// Whether the block entity at `pos` may have changed after `seq`. `false` is certain.
+    #[inline]
+    pub(crate) fn changed_since(&self, pos: BlockPos, seq: u64) -> bool {
+        self.0[Self::index(pos)] > seq
+    }
+}
+
 /// The block entities of a level, per chunk.
 #[derive(Debug, Default)]
 pub struct BlockEntities {
@@ -149,9 +198,8 @@ pub struct BlockEntities {
     /// Chunks whose block entities changed in a way the stored list does not show yet
     /// (removed or added ones); written back on save.
     pub(crate) touched: FxHashSet<ChunkPos>,
-    /// `blockEntityTickers`: positions and slot ids in tick order; a slot is live while the
-    /// entry at its position still holds its id.
-    pub(crate) tickers: Vec<(BlockPos, u32)>,
+    /// `blockEntityTickers` in tick order.
+    pub(crate) tickers: Vec<Ticker>,
     /// `pendingBlockEntityTickers`.
     pub(crate) pending: Vec<(BlockPos, u32)>,
     /// Where [`Self::pending`] stood when chunks were held back from ticking (`order.rs`).
@@ -176,6 +224,10 @@ pub struct BlockEntities {
     /// Bumped by every mutable access to a block entity and every replacement: sleeping
     /// hoppers wake when a block entity they depend on has a newer [`Entry::changed`].
     pub(crate) change_seq: u64,
+    /// Where block entities changed last.
+    pub(crate) stamps: EntityStamps,
+    /// What the sleeping hoppers wait for.
+    pub(crate) rests: Rests,
     /// The [`Self::change_seq`] when each chunk's block entities were last written into its
     /// stored list: a cut writes the chunks with a newer change ([`crate::level::cut`]).
     pub(crate) written_seq: FxHashMap<ChunkPos, u64>,

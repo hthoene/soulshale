@@ -20,7 +20,7 @@ use soulshale_nbt::{Compound, Tag};
 use super::Level;
 use super::game_event::Listener;
 use super::tiles::Fork;
-use super::timings::{BlockCost, Timer, Untimed};
+use super::timings::Untimed;
 use crate::block::bell::Bell;
 use crate::block::lectern::Lectern;
 use crate::block::sculk::SculkSensor;
@@ -120,8 +120,7 @@ impl BlockEntities {
     #[inline]
     pub fn get_mut(&mut self, pos: BlockPos) -> Option<&mut BlockEntity> {
         let entry = self.chunks.get_mut(&pos.chunk())?.get_mut(&pos)?;
-        self.change_seq += 1;
-        entry.changed = self.change_seq;
+        entry.changed = self.stamps.change(pos, &mut self.change_seq);
         Some(&mut entry.entity)
     }
 
@@ -144,8 +143,7 @@ impl BlockEntities {
             .get_mut(&pos.chunk())
             .and_then(|chunk| chunk.get_mut(&pos))
         {
-            self.change_seq += 1;
-            entry.changed = self.change_seq;
+            entry.changed = self.stamps.change(pos, &mut self.change_seq);
         }
     }
 
@@ -222,8 +220,7 @@ impl BlockEntities {
             }
         };
         let new_listener = listener_of(pos, &entity);
-        self.change_seq += 1;
-        let changed = self.change_seq;
+        let changed = self.stamps.change(pos, &mut self.change_seq);
         let gateway = matches!(entity, BlockEntity::EndGateway(_));
         let moving = matches!(entity, BlockEntity::MovingPiston(_));
         let old = entries.insert(
@@ -269,6 +266,7 @@ impl BlockEntities {
         let chunk = pos.chunk();
         let entries = self.chunks.get_mut(&chunk)?;
         let removed = entries.remove(&pos)?;
+        self.stamps.change(pos, &mut self.change_seq);
         self.ticker_deaths += usize::from(removed.ticker.is_some());
         if entries.is_empty() {
             self.chunks.remove(&chunk);
@@ -387,7 +385,8 @@ impl BlockEntities {
     /// counted).
     pub fn memory_bytes(&self) -> usize {
         self.len() * (size_of::<Entry>() + size_of::<BlockPos>() + 8)
-            + self.tickers.capacity() * size_of::<(BlockPos, u32)>()
+            + self.tickers.capacity() * size_of::<crate::state::level::block_entity::Ticker>()
+            + self.rests.memory_bytes()
     }
 
     /// The block entities of a chunk.
@@ -412,6 +411,7 @@ impl BlockEntities {
     fn remove_chunk(&mut self, chunk: ChunkPos) {
         if let Some(entries) = self.chunks.remove(&chunk) {
             for (pos, entry) in entries {
+                self.stamps.change(pos, &mut self.change_seq);
                 match entry.entity {
                     BlockEntity::EndGateway(_) => self.gateways -= 1,
                     BlockEntity::MovingPiston(_) => self.moving_pistons -= 1,
@@ -853,76 +853,6 @@ impl Level {
             None => self.tick_block_entities_with(&mut Untimed),
         }
     }
-
-    /// The pass, with the chunk of each ticker asked once per run of tickers in it
-    /// ([`pass::ChunkMemo`]): tickers of a chunk that does not tick are passed over without
-    /// looking up their slot, so a dead one among them leaves the list only once its chunk
-    /// ticks, unloads or the dead slots add up ([`BlockEntities::ticker_deaths`]). It never
-    /// runs, so the tickers that run, their order and their checks are Vanilla's.
-    fn tick_block_entities_with<T: Timer>(&mut self, timer: &mut T) {
-        let store = &mut self.block_entities;
-        let pending = std::mem::take(&mut store.pending);
-        store.tickers.extend(pending);
-        let sweep = store.ticker_deaths > store.tickers.len() / 16 + 64;
-        if sweep {
-            store.ticker_deaths = 0;
-        }
-        let mut memo = pass::ChunkMemo::default();
-        let mut ahead = pass::Ahead::default();
-        let mut index = 0;
-        let mut kept = 0;
-        while index < self.block_entities.tickers.len() {
-            let (pos, id) = self.block_entities.tickers[index];
-            ahead.prefetch(self, index);
-            index += 1;
-            let keep = match memo.of(self, pos.chunk()) {
-                pass::Chunk::Gone => false,
-                pass::Chunk::Idle if !sweep => true,
-                pass::Chunk::Idle => self
-                    .block_entities
-                    .entry(pos)
-                    .is_some_and(|entry| entry.ticker == Some(id)),
-                pass::Chunk::Ticks => self.tick_ticker(timer, pos, id),
-            };
-            if keep {
-                self.block_entities.tickers[kept] = (pos, id);
-                kept += 1;
-            }
-        }
-        self.block_entities.tickers.truncate(kept);
-    }
-
-    /// One ticker `(pos, id)` in a block ticking chunk: it runs if its slot is live, it is
-    /// inside the world border and its block fits its block entity. Returns whether it stays
-    /// in the list (its slot is live).
-    #[inline]
-    fn tick_ticker<T: Timer>(&mut self, timer: &mut T, pos: BlockPos, id: u32) -> bool {
-        let ticker = match self.block_entities.entry(pos) {
-            Some(entry) if entry.ticker == Some(id) => runtime::ticker_now(&entry.entity),
-            _ => return false,
-        };
-        let Some(ticker) = ticker else {
-            return true;
-        };
-        // `LevelChunk.isTicking`: inside the world border (the chunk ticks).
-        if !self.border.is_block_within_bounds(pos) {
-            return true;
-        }
-        let state = self.block(pos);
-        if self
-            .block_entities
-            .get(pos)
-            .is_some_and(|entity| is_valid(entity, state))
-        {
-            let mark = timer.start();
-            ticker(self, pos, state);
-            timer.record(pos, mark, || {
-                BlockCost::BlockEntity(state.block().info().block_entity)
-            });
-            self.plugin_safe_point();
-        }
-        true
-    }
 }
 
 // --- Persistence -----------------------------------------------------------------------------
@@ -999,6 +929,7 @@ impl Level {
             let Some(mut entity) = load(self.game_data(), state, nbt) else {
                 return false;
             };
+            crate::block::hopper::sleep::settle(self, pos);
             let live = self.block_entities.get(pos);
             if let Some(live) = live {
                 runtime::keep(live, &mut entity, nbt);
