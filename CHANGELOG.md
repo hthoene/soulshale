@@ -258,6 +258,13 @@ version shows its section.
   the server no longer checks every line of sight one by one. In our test with TNT chains on the small PC with
   a Ryzen 5 5560U, a tick took about 11 % less time and the slowest ticks about 28 % less. Damage, knockback
   and broken blocks stay the same.
+- **Worlds need less memory.** Light and blocks of loaded chunks now fill the memory they get instead of
+  leaving a fifth of it unused, and a chunk keeps its empty parts only once. On 4 cores of an AMD EPYC
+  server, `/pregen` needed about 11 % less memory at its peak (612 instead of 693 MiB). For the same
+  number of loaded chunks, the whole server needed about 4 % less with 100 players and about 9 % less with 5
+  players in fast flight at view distance 32. We measured no loss of speed.
+- **`/soulshale memory` explains more.** A new line, "Allocator gaps", shows memory that is reserved but not
+  used at the moment. Before, it was part of "Other".
 
 ### Proxy
 
