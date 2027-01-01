@@ -1016,6 +1016,7 @@ dependencies = [
  "rsa",
  "serde_json",
  "soulshale-data",
+ "soulshale-multiversion",
  "soulshale-platform",
  "soulshale-protocol",
  "tokio",

@@ -123,6 +123,17 @@ pub(crate) fn to_newest(registry: &str, protocol: i32, id: i32) -> Option<u16> {
     u16::try_from(id).ok()
 }
 
+/// [`crate::packet_ids`].
+pub(crate) fn packet_ids(protocol: i32, state: State, clientbound: bool) -> Vec<Option<i32>> {
+    (0..=255)
+        .map(|newest| {
+            steps_above(protocol)
+                .rev()
+                .try_fold(newest, |id, t| packets(t, state, clientbound)?.older(id))
+        })
+        .collect()
+}
+
 /// Opens both halves of a step for one connection.
 pub(crate) fn open(t: &'static Tables) -> (Box<dyn ClientboundStep>, Box<dyn ServerboundStep>) {
     let shared = Arc::new(Mutex::new(Registries::default()));
