@@ -677,10 +677,8 @@ pub(crate) fn recorder(
 ) -> Result<(String, PathBuf)> {
     if name == "." {
         println!("== building the recorder of this checkout");
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-        let mut cmd = Command::new(cargo);
-        cmd.current_dir(root)
-            .env("CARGO_TARGET_DIR", root.join("target"));
+        let mut cmd = crate::devenv::cargo(root);
+        cmd.env("CARGO_TARGET_DIR", root.join("target"));
         crate::devenv::run(cmd.args(RECORDER_BUILD))?;
         let built = root.join("target/release-fast/same");
         let file = dir.join(format!("recorder-{label}"));
@@ -766,16 +764,21 @@ fn side(
     })
 }
 
-/// Takes the server of `commit` from the machine's store of finished programs, where the command
-/// `soulshale-bin` offers one: it builds each commit once for every checkout, with the same cargo
-/// arguments as [`build_args`]. False without it, or when it has none to give.
+/// Takes the server or the recorder of `commit` from the machine's store of finished programs,
+/// where the command `soulshale-bin` offers one: it builds each commit once for every checkout,
+/// with the same cargo arguments as [`build_args`] and [`RECORDER_BUILD`]. False without it, or
+/// when it has none to give.
 fn kept(root: &Path, commit: &str, dest: &Path, target: Target) -> bool {
-    let Target::Server(profile) = target else {
-        return false;
+    let program = match target {
+        Target::Server(profile) => ["soulshale", "--profile", profile],
+        Target::Recorder => ["recorder", "--profile", "release-fast"],
+        Target::Micro(_) => return false,
     };
     let status = Command::new("soulshale-bin")
         .current_dir(root)
-        .args(["get", commit, "soulshale", "--profile", profile, "--to"])
+        .args(["get", commit])
+        .args(program)
+        .arg("--to")
         .arg(dest)
         .stdin(Stdio::null())
         .status();
@@ -830,10 +833,8 @@ fn build(root: &Path, commit: &str, dest: &Path, target: Target) -> Result<()> {
             return Ok(());
         }
     };
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     crate::devenv::run(
-        Command::new(cargo)
-            .current_dir(&tree)
+        crate::devenv::cargo(&tree)
             .env_remove("CARGO_TARGET_DIR")
             .args(args),
     )?;

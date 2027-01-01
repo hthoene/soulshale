@@ -173,17 +173,15 @@ fn base_worktree(root: &Path, dir: &Path, sha: &str) -> Result<PathBuf> {
 /// Builds the test binary in `tree` and returns its path and package directory; `own_target`
 /// builds in the tree's own `target/` (the base worktree) instead of `CARGO_TARGET_DIR`.
 fn build(tree: &Path, o: &Options, own_target: bool) -> Result<(PathBuf, PathBuf)> {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let mut cmd = Command::new(cargo);
-    cmd.current_dir(tree)
-        .args([
-            "test",
-            "--no-run",
-            "--message-format=json-render-diagnostics",
-        ])
-        .args(["--profile", &o.profile, "-p", &o.package])
-        .args(&o.target)
-        .stderr(Stdio::inherit());
+    let mut cmd = crate::devenv::cargo(tree);
+    cmd.args([
+        "test",
+        "--no-run",
+        "--message-format=json-render-diagnostics",
+    ])
+    .args(["--profile", &o.profile, "-p", &o.package])
+    .args(&o.target)
+    .stderr(Stdio::inherit());
     if own_target {
         cmd.env_remove("CARGO_TARGET_DIR");
     }
