@@ -226,6 +226,10 @@ version shows its section.
   plugins on two servers with 4 cores each, the longest tick got about 24 % shorter on average (44 to 34 ms),
   and the server used about 80 MiB more memory. It gives that back when nobody has been online for a minute.
   `max-heap` stays the limit, and a `heap-free` you set yourself always counts.
+- **Plugins that watch packets leave less garbage behind.** Each packet that plugins such as TAB or ProtocolLib
+  look at now needs fewer Java objects. In our tests with 100 players and 11 Java plugins on two servers with
+  4 cores each, Java stopped to clean up about 30 % less often, and the server used about 70 MiB less memory.
+  The plugins see the same packets in the same order as before.
 - **New chunks take about 19 % less processor time.** That was our result with `/pregen` on a small PC with a
   Ryzen 5 5560U, where the server generated about 23 % more chunks per second and needed less memory at the
   peak. Terrain, surface, ores, biomes and the place of villages are worked out with less effort. The worlds
