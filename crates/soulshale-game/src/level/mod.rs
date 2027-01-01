@@ -57,7 +57,7 @@ mod block_changes;
 mod block_level;
 mod stranded;
 #[cfg(test)]
-mod stranded_tests;
+pub(crate) mod stranded_tests;
 mod travelled;
 mod unloaded;
 #[cfg(test)]

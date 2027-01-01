@@ -13,6 +13,9 @@ use crate::item::ItemStack;
 use crate::level::tests::flat_level;
 use crate::level::{BlockEntity, Level, update};
 
+mod chunks;
+mod edits;
+
 /// The hopper (facing down), the blocks below and above it, and the block east of it.
 const HOPPER: BlockPos = BlockPos::new(4, -59, 4);
 const BELOW: BlockPos = BlockPos::new(4, -60, 4);
@@ -45,9 +48,21 @@ impl Twin {
 
     /// One tick of time and block entities, then both worlds must agree.
     fn tick(&mut self) {
-        for level in &mut self.0 {
+        self.tick_with(|level| {
             level.tick_time();
             level.tick_block_entities();
+        });
+    }
+
+    /// One tick with scheduled ticks, block events (pistons) and entities, then both worlds must
+    /// agree.
+    fn tick_all(&mut self) {
+        self.tick_with(crate::level::tests::tick);
+    }
+
+    fn tick_with(&mut self, tick: impl Fn(&mut Level)) {
+        for level in &mut self.0 {
+            tick(level);
             for pos in [HOPPER, BELOW, ABOVE, EAST] {
                 settle(level, pos);
             }
@@ -407,123 +422,66 @@ fn loaded_data_wakes() {
     assert_eq!(count(&twin.0[0], BELOW), 2);
 }
 
-/// Random blocks, signals, contents, data and entities around hoppers of every direction at the
-/// corner of four chunks: every tick, the world with sleeping hoppers is the one without.
+/// Random blocks, signals, contents, data, entities, pistons, `/clone`, `/fill` and structures
+/// around hoppers of every direction at the corner of four chunks: every tick, the world with
+/// sleeping hoppers is the one without. At the end no item comes or goes by itself.
 #[test]
 fn random_changes_are_noticed_at_once() {
-    use soulshale_base::random::{LegacyRandom, RandomSource};
-    use soulshale_data::block::property::CHEST_TYPE;
-    use soulshale_data::block::values::ChestType;
+    use soulshale_base::random::LegacyRandom;
 
-    const SIZE: [i32; 3] = [6, 4, 6];
-    let corner = BlockPos::new(13, -60, 13);
-    let cells: Vec<BlockPos> = (0..SIZE[1])
-        .flat_map(|y| (0..SIZE[2]).flat_map(move |z| (0..SIZE[0]).map(move |x| (x, y, z))))
-        .map(|(x, y, z)| BlockPos::new(corner.x + x, corner.y + y, corner.z + z))
-        .collect();
-    let kinds = [
-        ids::AIR,
-        ids::AIR,
-        ids::STONE,
-        ids::CHEST,
-        ids::CHEST,
-        ids::BARREL,
-        ids::COMPOSTER,
-        ids::FURNACE,
-        ids::DROPPER,
-        ids::CAMPFIRE,
-        ids::REDSTONE_BLOCK,
-    ];
-    let goods = [
-        items::STONE,
-        items::COAL,
-        items::BONE_MEAL,
-        items::IRON_SWORD,
-    ];
+    let area = edits::Area::new();
     let mut twin = Twin::new();
     let mut r = LegacyRandom::new(3036);
-    let (mut slept, mut moved, mut before) = (0, 0, 0);
+    let (mut slept, mut moved, mut pushed, mut before) = (0, 0, 0, 0);
     for tick in 0..2500 {
         // Calm times in between let hoppers fall asleep.
-        let changes = if tick % 50 < 20 {
-            r.next_int_bounded(4)
-        } else {
-            0
-        };
-        for _ in 0..changes {
-            let mut any =
-                |n: usize| usize::try_from(r.next_int_bounded(i32::try_from(n).unwrap())).unwrap();
-            let pos = cells[any(cells.len())];
-            let item = goods[any(goods.len())];
-            let (slot, kind, turn) = (any(5), any(kinds.len()), any(5));
-            match any(12) {
-                0..=2 => twin.apply(|l| {
-                    let facing = [
-                        Direction::Down,
-                        Direction::North,
-                        Direction::South,
-                        Direction::West,
-                        Direction::East,
-                    ][turn];
-                    let state = ids::HOPPER.default_state().set(FACING, facing);
-                    l.set_block(pos, state, update::ALL);
-                }),
-                3 | 4 => twin.apply(|l| place(l, pos, kinds[kind])),
-                5 => twin.apply(|l| {
-                    // A double chest along X.
-                    let half = |kind| ids::CHEST.default_state().set(CHEST_TYPE, kind);
-                    let other = BlockPos::new(pos.x + 1, pos.y, pos.z);
-                    l.set_block(pos, half(ChestType::Left), update::CLIENTS);
-                    l.set_block(other, half(ChestType::Right), update::CLIENTS);
-                }),
-                6 | 7 => twin.apply(|l| put(l, pos, slot, item, 3)),
-                8 => twin.apply(|l| put(l, pos, slot, items::AIR, 0)),
-                9 => twin.apply(|l| {
-                    let (x, y, z) = (pos.x, pos.y, pos.z);
-                    load(
-                        l,
-                        &format!(
-                            "{{id:\"minecraft:item\",Pos:[{x}.5d,{y}.1d,{z}.5d],\
-                             UUID:[I;{tick},1,2,3],Item:{{id:\"minecraft:stone\",count:2}}}}"
-                        ),
-                    );
-                }),
-                10 => twin.apply(|l| {
-                    let (x, y, z) = (pos.x, pos.y, pos.z);
-                    load(
-                        l,
-                        &format!(
-                            "{{id:\"minecraft:chest_minecart\",Pos:[{x}.5d,{y}.0d,{z}.5d],\
-                             UUID:[I;{tick},4,5,6],Items:[{{Slot:0b,id:\"minecraft:coal\",count:2}}]}}"
-                        ),
-                    );
-                }),
-                _ => {
-                    let to = cells[any(cells.len())];
-                    let to = Vec3::new(f64::from(to.x) + 0.5, f64::from(to.y), f64::from(to.z) + 0.5);
-                    twin.apply(|l| move_one(l, to));
-                }
-            }
+        if tick % 50 < 20 {
+            area.change(&mut twin, &mut r, 4);
         }
-        twin.tick();
-        for &pos in &cells {
-            twin.apply_mut(|l| settle(l, pos));
-            let [sleeping, awake] = &twin.0;
-            assert_eq!(sleeping.block(pos), awake.block(pos), "tick {tick} {pos:?}");
-            assert_eq!(
-                sleeping.block_entity(pos),
-                awake.block_entity(pos),
-                "tick {tick} {pos:?}"
-            );
+        if tick % 500 == 45 {
+            twin.apply(|l| l.save(true));
         }
-        let now: i32 = cells.iter().map(|&p| hopper_count(&twin.0[0], p)).sum();
+        twin.tick_all();
+        area.agrees(&mut twin, tick);
+        let now = area.hopper_items(&twin.0[0]);
         moved += i32::from(now != before);
         before = now;
-        let asleep = |p: &&BlockPos| matches!(twin.0[0].block_entity(**p), Some(BlockEntity::Hopper(h)) if h.sleep.is_asleep());
-        // The hopper of every twin lies outside the cells.
-        let all = cells.iter().filter(asleep).count() + usize::from(twin.asleep());
+        let all = area.asleep(&twin);
         assert_eq!(twin.0[0].block_entities.rests.live(), all, "tick {tick}");
         slept += all;
+        pushed += usize::from(all > 0 && twin.0[0].block_entities.has_moving_pistons());
     }
-    assert!(slept > 8_000 && moved > 200, "{slept} {moved}");
+    assert!(
+        slept > 8_000 && moved > 200 && pushed > 50,
+        "{slept} {moved} {pushed}"
+    );
+
+    // From here on only signals and pistons change, and nothing uses items up.
+    twin.apply(|l| area.clear_consumers(l));
+    let total = count_all(&twin.0[0]);
+    assert!(total > 100, "{total}");
+    for tick in 0..600 {
+        if tick % 40 < 10 {
+            area.switch(&mut twin, &mut r);
+        }
+        twin.tick_all();
+        area.agrees(&mut twin, tick);
+        assert_eq!(count_all(&twin.0[0]), total, "tick {tick}");
+    }
+}
+
+/// The items of every block entity and entity of the world.
+fn count_all(level: &Level) -> i32 {
+    let blocks: i32 = level
+        .block_entities
+        .per_chunk()
+        .flat_map(|(chunk, _)| level.block_entities.in_chunk(chunk))
+        .map(|(pos, _)| count(level, pos))
+        .sum();
+    let held = level.entities.store.ids().map(|id| {
+        let lies = level.entities.item(id).map_or(0, |d| d.stack.count);
+        let slots = level.entities.container_items(id);
+        lies + slots.map_or(0, |s| s.iter().map(|s| s.count).sum())
+    });
+    blocks + held.sum::<i32>()
 }
