@@ -317,9 +317,9 @@ version shows its section.
   the small PC with a Ryzen 5 5560U, a tick took about 4 % less time, with the same memory. The game stays
   exactly the same.
 - **Mobs and items in large loaded worlds cost a little less.** The server now notices better that nothing
-  changed around a mob or a lying item, also when very many chunks are loaded, and has the data of the next
-  mobs ready earlier. With 100 players far apart and about 20,600 mobs, animals and items, a tick took about
-  4 % less time in our test on a small PC with a Ryzen 5 5560U. Nothing changes in the game.
+  changed around a mob or a lying item, also when very many chunks are loaded. With 100 players far apart and
+  about 20,600 mobs, animals and items, a tick took about 1.5 % less time in our test on a small PC with a
+  Ryzen 5 5560U. Nothing changes in the game.
 - **An empty server does less work.** The End now rests like other worlds while nobody is in it. Before, its
   dragon fight woke the server's threads in every tick. With the default settings, the threads of an empty
   server now wake up about a quarter less often, which saves processor time. The dragon fight goes on exactly

@@ -783,7 +783,6 @@ impl WorldMobs {
         while let Some(step) = walk.next(level.game_data(), &mut ents, &mut cursor) {
             match step {
                 Walk::Tick { id, .. } => {
-                    self.activation.prefetch_ahead(level, &ents, &cursor);
                     let queued = self.cx.travel.len();
                     let actions = self.cx.actions.len();
                     self.tick_one(level, &mut run, &mut ents, id);

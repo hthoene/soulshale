@@ -1149,6 +1149,7 @@ impl TickWalk {
                         return Some(Walk::StopRiding(id));
                     }
                     self.stack.push(Step::Passengers(id));
+                    crate::mob::activation::prefetch_ahead(ents, id);
                     return Some(Walk::Tick {
                         id,
                         passenger: false,

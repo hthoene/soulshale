@@ -583,13 +583,6 @@ impl Level {
         }
     }
 
-    /// Prefetch hint for the block at `pos`, in the stages 0 to 2 one after the other: each reads
-    /// what the one before it started loading.
-    #[inline]
-    pub(crate) fn prefetch_block(&self, pos: BlockPos, stage: u8) {
-        self.prefetch_pick(Pick::Block(pos), stage);
-    }
-
     /// Prefetch hint for a pick a few ahead, in stages: 0 its chunk, 1 the section of a block
     /// pick or the heightmap of a precipitation pick, 2 the block. Only reads; the ticks
     /// before it may change what it reads, which only costs the cache lines.
