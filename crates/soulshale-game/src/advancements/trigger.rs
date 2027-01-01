@@ -540,6 +540,9 @@ impl World for BlockAt<'_> {
     fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
         self.world.in_tag(registry, tag, id)
     }
+    fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
+        self.world.tags()
+    }
     fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
         self.world.structure_at(pos, structures)
     }
@@ -602,6 +605,9 @@ impl World for WithProgress<'_> {
     }
     fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
         self.world.in_tag(registry, tag, id)
+    }
+    fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
+        self.world.tags()
     }
     fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
         self.world.structure_at(pos, structures)

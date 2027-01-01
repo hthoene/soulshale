@@ -44,7 +44,7 @@ struct LevelWorld<'a> {
     /// The level's entities (they may be taken out of it meanwhile).
     entities: &'a soulshale_game::entities::Entities,
     dimension: &'a str,
-    tags: &'a RegistryTags,
+    tags: &'a std::sync::Arc<RegistryTags>,
     biomes: &'a [String],
     /// The structure data of the chunks the predicates looked at.
     structures: &'a RefCell<StructureIndex>,
@@ -78,6 +78,10 @@ impl World for LevelWorld<'_> {
             .get(registry)
             .and_then(|t| t.get(tag))
             .is_some_and(|e| e.iter().any(|e| e == id))
+    }
+
+    fn tags(&self) -> Option<&std::sync::Arc<RegistryTags>> {
+        Some(self.tags)
     }
 
     fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
@@ -681,7 +685,7 @@ const PLAYERS_PER_PART: usize = 64;
 struct Checks<'a> {
     global: &'a Global,
     dimension: &'a str,
-    tags: &'a RegistryTags,
+    tags: &'a std::sync::Arc<RegistryTags>,
     biomes: &'a [String],
     spectators: &'a [EntityId],
 }

@@ -200,6 +200,39 @@ fn vanilla_advancements_through_scripted_events() {
     village_events(game_data, &mut run, at);
 }
 
+/// [`Overworld`] with its tags at hand ([`World::tags`]).
+struct Listed<'a>(Overworld<'a>, std::sync::Arc<soulshale_datapack::Tags>);
+
+impl Listed<'_> {
+    fn of(tags: &Tags) -> Listed<'_> {
+        let mut all = soulshale_datapack::Tags::new();
+        for ((registry, tag), entries) in &tags.0 {
+            let entries = entries.iter().cloned().collect();
+            let registry = all.entry(registry.clone()).or_default();
+            registry.insert(tag.clone(), entries);
+        }
+        Listed(Overworld(tags), std::sync::Arc::new(all))
+    }
+}
+
+impl World for Listed<'_> {
+    fn dimension(&self) -> &str {
+        self.0.dimension()
+    }
+    fn block(&self, _: BlockPos) -> Option<BlockState> {
+        None
+    }
+    fn biome(&self, _: BlockPos) -> Option<String> {
+        None
+    }
+    fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
+        self.0.in_tag(registry, tag, id)
+    }
+    fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
+        Some(&self.1)
+    }
+}
+
 /// The criteria looked up by the changed item are those a test of every criterion finds.
 #[test]
 fn inventory_criteria_by_item_miss_none() {
@@ -207,9 +240,19 @@ fn inventory_criteria_by_item_miss_none() {
     let set = Advancements::load(&json_files(&pack.join("data/minecraft/advancement")));
     let tags = Tags::load(&pack);
     let world = Overworld(&tags);
+    let listed = Listed::of(&tags);
+    let no_tags = Tags(HashMap::new());
+    let none = Listed::of(&no_tags);
     let player = EntityView::new("minecraft:player", Vec3::ZERO);
     let inventory = PlayerInventory::default();
     let ctx = TriggerContext::new(&world, &player, &inventory);
+    // Whether a criterion asks for a tag the item is in.
+    let tagged = |stack: &ItemStack| {
+        let name = registry::ITEM.name(stack.item).unwrap_or_default();
+        let by_tag = &set.inventory_criteria().by_tag;
+        let asked = |tag: &str| world.in_tag("minecraft:item", tag, name);
+        !stack.is_empty() && by_tag.iter().any(|(tag, _)| asked(tag))
+    };
     let mut found = 0;
     let items = (0u16..).take_while(|&i| registry::ITEM.name(i).is_some());
     for stack in items
@@ -228,6 +271,14 @@ fn inventory_criteria_by_item_miss_none() {
             .filter(|&(a, c)| meets(a, c))
             .collect();
         let mut possible = set.inventory_criteria().possible(&stack, &world);
+        // By the items of the tags, also after other tags ([`World::tags`]).
+        for listed in [&listed, &none, &listed] {
+            let by_item = set.inventory_criteria().possible(&stack, listed);
+            assert_eq!(
+                by_item == possible,
+                !std::ptr::eq(listed, &none) || !tagged(&stack)
+            );
+        }
         possible.retain(|&(a, c)| meets(a, c));
         assert_eq!(possible, all, "{stack:?}");
         found += all.len();
