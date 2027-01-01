@@ -162,26 +162,21 @@ pub(crate) fn without(c: &Compound, names: &[&str]) -> Compound {
 
 /// Vanilla's chunks decode and encode back to the same NBT: blocks, biomes, light (also an
 /// all-zero block light array), stored heightmaps, block entities, ticks and every tag that
-/// is not decoded. Proto chunks keep only the heightmaps of a live chunk.
+/// is not decoded.
 #[test]
 fn vanilla_chunks_encode_back_the_same() {
     let chunks = golden();
     let codec = codec(&chunks);
     for (pos, bytes, root) in &chunks {
         let chunk = codec.read_bytes(*pos, bytes).unwrap().value;
-        let full = chunk.status == ChunkStatus::Full;
-        if full {
+        if chunk.status == ChunkStatus::Full {
             // Heightmaps are taken from the file: priming with the test's empty block facts
             // would give other heights.
             let mut primed = chunk.chunk.clone();
             primed.prime_heightmaps();
             assert_ne!(primed.heightmaps(), chunk.chunk.heightmaps());
         }
-        let ignored: &[&str] = if full {
-            &["DataVersion"]
-        } else {
-            &["DataVersion", "Heightmaps"]
-        };
+        let ignored = &["DataVersion"];
         let written = codec.write(&chunk).unwrap();
         let mut diffs = Vec::new();
         diff(

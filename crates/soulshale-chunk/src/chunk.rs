@@ -223,6 +223,11 @@ impl Chunk {
             }
         }
         chunk.prime(|kind| prime[usize::from(kind.id())]);
+        for kind in [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg] {
+            chunk
+                .heightmaps
+                .keep(kind, stored[usize::from(kind.id())].take());
+        }
         chunk
     }
 

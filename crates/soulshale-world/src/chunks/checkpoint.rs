@@ -363,12 +363,11 @@ impl Chunks {
         let mut captured = Vec::with_capacity(pending.len());
         self.with_system(|system, world| {
             for pos in pending {
-                captured.extend(world.capture(pos, system));
+                captured.extend(world.capture_joint(pos, system));
             }
         });
         self.save.submit(&captured, true);
         self.wait_until(|chunks, _| chunks.save.is_idle());
-        // Busy generation jobs requeue proto chunks. They have no live inventory.
         self.save.finish_cut(self.tick);
     }
 
@@ -378,26 +377,29 @@ impl Chunks {
     }
 
     /// [`Chunks::capture_group`] without waiting for the encoding, on a tick: the chunks are
-    /// captured and their jobs queued before generation. Chunks still being generated hold
-    /// nothing players left (their blocks, entities and POI come from generation alone):
-    /// they stay changed and [`Chunks::finish_group`] leaves them to a save round after the
-    /// cut, so the tick does not pack their dense blocks. The caller then holds the
+    /// captured and their jobs queued before generation. Chunks being generated that the seed
+    /// alone makes again (without features yet, [`system::ProtoHolder::unsaved_reproducible`])
+    /// stay changed, and [`Chunks::finish_group`] leaves them to a save round after the cut. Those
+    /// with features belong to the cut: they and the chunks around wrote into each other, and
+    /// after a crash nothing would write that again. The caller then holds the
     /// [`SaveFence`] until the writer took the records and calls [`Chunks::finish_group`].
     /// `fork` runs the check for chunks still being generated on several threads.
     pub fn begin_group(&mut self, fork: &Fork<'_>) {
         self.wait_for_fence();
-        let pending = self.save.take_round();
-        let generating = match &self.system {
-            Some(system) => generation_only(&system.protos, &pending, fork),
+        // The wait applied steps: what they changed belongs to the same moment.
+        let mut pending = self.save.take_round();
+        pending.append(&mut self.changed);
+        let made_again = match &self.system {
+            Some(system) => reproducible(&system.protos, &pending, fork),
             None => vec![false; pending.len()],
         };
         let mut captured = Vec::with_capacity(pending.len());
         self.with_system(|system, world| {
-            for (pos, generating) in pending.into_iter().zip(generating) {
-                if generating {
+            for (pos, made_again) in pending.into_iter().zip(made_again) {
+                if made_again {
                     world.changed.push(pos);
                 } else {
-                    captured.extend(world.capture(pos, system));
+                    captured.extend(world.capture_joint(pos, system));
                 }
             }
         });
@@ -576,12 +578,12 @@ const PROMPT_TIME: Duration = Duration::from_millis(5);
 /// (about a third of a millisecond).
 const PROMPT_CHUNKS: usize = 256;
 
-/// Chunks per job of [`generation_only`].
+/// Chunks per job of [`reproducible`].
 const GENERATION_PART: usize = 2048;
 
-/// Whether each of `pending` is a chunk still being generated with nothing else unsaved
-/// ([`system::ProtoHolder::unsaved_generation`]), worked out on `fork`'s threads.
-fn generation_only(
+/// Whether the seed alone makes what is unsaved of each of `pending` again
+/// ([`system::ProtoHolder::unsaved_reproducible`]), worked out on `fork`'s threads.
+fn reproducible(
     protos: &FxHashMap<ChunkPos, system::ProtoHolder>,
     pending: &[ChunkPos],
     fork: &Fork<'_>,
@@ -599,7 +601,7 @@ fn generation_only(
             .map(|pos| {
                 protos
                     .get(pos)
-                    .is_some_and(system::ProtoHolder::unsaved_generation)
+                    .is_some_and(system::ProtoHolder::unsaved_reproducible)
             })
             .collect();
         *parts[i]

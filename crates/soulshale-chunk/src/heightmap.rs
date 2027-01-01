@@ -192,6 +192,11 @@ impl Heightmaps {
         self.maps[usize::from(kind.id())].as_mut()
     }
 
+    /// Keeps `map` as the heightmap of a type, or none.
+    pub(crate) fn keep(&mut self, kind: HeightmapKind, map: Option<Heightmap>) {
+        self.maps[usize::from(kind.id())] = map;
+    }
+
     /// Kept heightmaps in id order.
     pub fn iter(&self) -> impl Iterator<Item = (HeightmapKind, &Heightmap)> {
         HeightmapKind::ALL

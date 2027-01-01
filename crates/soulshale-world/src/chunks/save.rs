@@ -200,12 +200,36 @@ impl Chunks {
         pos: ChunkPos,
         system: &mut system::ChunkSystem,
     ) -> Option<Snapshot> {
+        self.capture_at(pos, false, system)
+    }
+
+    /// [`Chunks::capture`] for a joint save point, which captures every changed chunk at the same
+    /// moment: also while a job works on it, as it is without the job.
+    pub(super) fn capture_joint(
+        &mut self,
+        pos: ChunkPos,
+        system: &mut system::ChunkSystem,
+    ) -> Option<Snapshot> {
+        self.capture_at(pos, true, system)
+    }
+
+    fn capture_at(
+        &mut self,
+        pos: ChunkPos,
+        joint: bool,
+        system: &mut system::ChunkSystem,
+    ) -> Option<Snapshot> {
         self.light_left &= !self.relight.is_empty() || !system.relighting.is_empty();
-        let mut snapshot = self.capture_as_it_is(pos, system)?;
-        if self.light_left && snapshot.blocks && system.relight_reaches(pos, &self.relight) {
+        let mut snapshot = self.capture_as_it_is(pos, joint, system)?;
+        // After a crash nothing would do the light updates a joint save point finds waiting.
+        let light_left = joint || self.light_left;
+        if light_left && snapshot.blocks && system.relight_reaches(pos, &self.relight) {
             // Its sections are shared: the copy is small.
             let mut unlit = ProtoChunk::clone(&snapshot.chunk);
             unlit.light_on = false;
+            if unlit.status == ChunkStatus::InitializeLight {
+                unlit.status = ChunkStatus::Features;
+            }
             snapshot.chunk = Arc::new(unlit);
             // Saved again with its light, if the world goes on.
             system.note_unsaved(pos, self);
@@ -216,11 +240,12 @@ impl Chunks {
     fn capture_as_it_is(
         &mut self,
         pos: ChunkPos,
+        joint: bool,
         system: &mut system::ChunkSystem,
     ) -> Option<Snapshot> {
         let Some(holder) = self.holders.holder_mut(pos) else {
             let mut requeue = false;
-            let snapshot = system.capture(pos, &mut requeue);
+            let snapshot = system.capture(pos, joint, &mut requeue);
             if requeue {
                 self.changed.push(pos);
             }

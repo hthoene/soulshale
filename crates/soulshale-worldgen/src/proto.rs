@@ -12,8 +12,8 @@ use std::sync::{Arc, OnceLock};
 use rustc_hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::{
-    BiomeId, Biomes, BlockBiomes, Chunk, ChunkLight, DenseBlocks, DensePool, HeightmapKind,
-    PalettedContainer, Section, biome_zoom::ChunkBiomeZoom, facts,
+    BiomeId, Biomes, BlockBiomes, Chunk, ChunkLight, DenseBlocks, DensePool, Heightmap,
+    HeightmapKind, PalettedContainer, Section, biome_zoom::ChunkBiomeZoom, facts,
 };
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_nbt::Compound;
@@ -789,15 +789,47 @@ impl ProtoChunk {
         old
     }
 
-    /// A chunk past the terrain stage from storage: Vanilla saves only the final heightmaps then
-    /// (`ChunkStatus.heightmapsAfter`), so its `ProtoChunk.getHeight` primes a world generation
-    /// heightmap from the blocks at its first use and keeps it (block changes update only the
+    /// A chunk past the terrain stage from storage whose record has no world generation
+    /// heightmaps ([`Self::restore_wg_heightmaps`]): Vanilla's `ProtoChunk.getHeight` primes such
+    /// a heightmap from the blocks at its first use and keeps it (block changes update only the
     /// final ones). Features placed in the meantime count, the trees before the grass of the
     /// same decoration (#499).
     pub fn defer_wg_heightmaps(&mut self) {
         if self.terrain_done {
             self.lazy_wg = Some(Box::default());
         }
+    }
+
+    /// A chunk past the terrain stage from storage whose world generation heightmaps were stored
+    /// (`SerializableChunkData` writes and reads every heightmap a chunk has): it goes on as if it
+    /// had stayed in memory.
+    pub(crate) fn restore_wg_heightmaps(&mut self, maps: [&Heightmap; 2]) {
+        self.lazy_wg = None;
+        for (kind, map) in [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg]
+            .into_iter()
+            .zip(maps)
+        {
+            let heights = &mut self.heightmaps[usize::from(kind.id())];
+            for (height, column) in heights.iter_mut().zip(0u32..) {
+                *height = self.min_y + map.get(column & 15, column >> 4).cast_signed();
+            }
+        }
+    }
+
+    /// The world generation heightmaps to store with a chunk past the terrain stage; `None`
+    /// while they are [deferred](Self::defer_wg_heightmaps). `height` is the chunk's: between the
+    /// steps its sections are not here.
+    pub(crate) fn stored_wg_heightmaps(&self, height: u32) -> Option<[Heightmap; 2]> {
+        let known = |lazy: &[OnceLock<_>; 2]| lazy.iter().all(|map| map.get().is_some());
+        if !self.terrain_done || !self.lazy_wg.as_deref().is_none_or(known) {
+            return None;
+        }
+        Some(
+            [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg].map(|kind| {
+                let heights = self.heights(kind).map(|y| (y - self.min_y).cast_unsigned());
+                Heightmap::from_heights(height, &heights)
+            }),
+        )
     }
 
     /// A chunk past the terrain stage from storage that Vanilla loads at an earlier status (a
@@ -1420,7 +1452,7 @@ mod tests {
     use crate::blocks::default_state;
     use crate::test_support::packs;
 
-    /// A chunk past the terrain stage from storage primes `WORLD_SURFACE_WG` at its first use
+    /// A chunk past the terrain stage stored without `WORLD_SURFACE_WG` primes it at its first use
     /// and keeps it, like Vanilla's `ProtoChunk.getHeight` (#499): a block placed before counts,
     /// one placed after does not.
     #[test]
@@ -1439,5 +1471,30 @@ mod tests {
         assert_eq!(stored.height_at(WgHeightmap::WorldSurface, 0, 0), 70);
         stored.set_block(0, 80, 0, stone);
         assert_eq!(stored.height_at(WgHeightmap::WorldSurface, 0, 0), 70);
+    }
+
+    /// With the world generation heightmaps stored beside it (a server that stopped or crashed
+    /// while the chunks around were not decorated yet), a chunk goes on with the heights of its
+    /// terrain, whatever was placed in it since.
+    #[test]
+    fn stored_world_generation_heightmaps_are_kept() {
+        let _ = packs();
+        let stone = default_state("minecraft:stone");
+        let mut chunk = ProtoChunk::new(ChunkPos::new(0, 0), -64, 384, 0);
+        for y in -64..64 {
+            chunk.set_block(0, y, 0, stone);
+        }
+        chunk.finish_terrain();
+        chunk.set_block(0, 70, 0, stone);
+        let sections = chunk.take_sections();
+        let maps = chunk.stored_wg_heightmaps(384).expect("known");
+        let mut stored = ProtoChunk::from_sections(ChunkPos::new(0, 0), -64, sections, true);
+        stored.defer_wg_heightmaps();
+        assert!(stored.stored_wg_heightmaps(384).is_none(), "not known");
+        stored.restore_wg_heightmaps([&maps[0], &maps[1]]);
+        for map in [WgHeightmap::WorldSurface, WgHeightmap::OceanFloor] {
+            assert_eq!(stored.height_at(map, 0, 0), 63);
+            assert_eq!(stored.height_at(map, 5, 5), -65);
+        }
     }
 }

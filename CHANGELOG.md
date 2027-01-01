@@ -13,12 +13,17 @@ version shows its section.
   the last chunk was generated. A crash before the next save lost chunks, and nothing generated them
   again. Now it goes on after the restart until every chunk is saved, and says when that is so. This also
   holds when several worlds were being generated.
+- **New land looks right after a crash.** When the server crashed while it generated land, for example during
+  a `/pregen` or while players explored, trees and other things could be missing or cut off where the saved
+  land met the land generated after the restart, and some blocks, biomes and light there were different from
+  Vanilla. Now the land is the same as without the crash. This needs no change to existing worlds; places
+  where this already happened stay as they are.
 - **A save is reported as done only once chunks that unloaded earlier are written, too.** Before, this could
   come too soon on servers where a plugin stores the players or the chunks. After a crash right then, such
   chunks could be missing or older than the rest. A chunk that a plugin's storage could not write is now
   tried again with the next save.
 - **`/save-all flush` after generating many chunks is faster.** While nobody is online, the server now saves
-  a running `/pregen` every 2,048 chunks and a large `/forceload` as soon as it is done, not only every
+  a running `/pregen` every 4,096 chunks and a large `/forceload` as soon as it is done, not only every
   30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
