@@ -548,6 +548,8 @@ const SCENARIOS: &[Scenario] = &[
     everyday::ACTION_BARS,
     everyday::SIDEBAR,
     everyday::PACK_EXECUTE,
+    everyday::INVENTORY_COMMANDS,
+    everyday::NBT_SELECTORS,
     everyday::COMMAND_BLOCKS,
     everyday::RESTING_HOPPERS,
     everyday::ITEM_SORTER,

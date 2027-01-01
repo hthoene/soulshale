@@ -295,6 +295,8 @@ median, p95 and the longest tick, the CPU and the RAM of the server.
 | `everyday-action-bars` | Many plugins and data packs send each player an own action bar in every tick. |
 | `everyday-sidebar` | Scoreboards, team suffixes and boss bars change all the time on most servers and cost network threads, not only the tick. |
 | `everyday-pack-execute` | Large data packs run hundreds of `execute` commands per tick. |
+| `everyday-inventory-commands` | Packs that count, take and give items for every player were the most expensive scene of all when they were first measured. |
+| `everyday-nbt-selectors` | Selectors with `nbt=` have to read whole entities; packs use them in every tick. |
 | `everyday-command-blocks` | Adventure maps and lobbies use repeating and chain command blocks, a path of their own beside functions. |
 | `everyday-resting-hoppers` | Most hoppers of a base have nothing to do. `hoppers` measures only busy ones. |
 | `everyday-item-sorter` | The storage hall players really build: filters, comparators and chests, a part at work and the rest waiting. |
