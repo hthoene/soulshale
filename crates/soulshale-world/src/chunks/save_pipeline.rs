@@ -252,6 +252,8 @@ struct SaveRound {
     /// Somebody waits for the round (`save-all flush`): it takes more of each tick, and its
     /// encode jobs run before generation.
     prompt: bool,
+    /// A joint save point follows the round ([`super::Chunks::save_with_light`]).
+    cut_follows: bool,
     /// Somebody waits for the round, which takes no more of the ticks for it
     /// ([`super::Chunks::await_save_round`]).
     awaited: bool,
@@ -303,6 +305,9 @@ pub(super) struct SavePipeline {
     saved: Option<Vec<ChunkPos>>,
     /// The running save round.
     round: Option<SaveRound>,
+    /// Chunks a round left to the joint save point after it ([`SaveRound::cut_follows`]). They
+    /// are still unsaved: should the point fail, the next round takes them.
+    for_cut: Vec<ChunkPos>,
     /// Number of the last commit started.
     commits: u64,
     pub(super) finished: u64,
@@ -356,6 +361,7 @@ impl SavePipeline {
             round_jobs: 0,
             saved: None,
             round: None,
+            for_cut: Vec::new(),
             commits: 0,
             finished: 0,
             confirmed: 0,
@@ -664,6 +670,7 @@ impl SavePipeline {
         then: Option<SavedCallback>,
     ) -> Vec<Snapshot> {
         let round = self.round.get_or_insert_with(SaveRound::default);
+        round.pending.extend(self.for_cut.drain(..));
         round.pending.extend(changed);
         round.waiters.extend(then);
         round.unloads = None;
@@ -682,6 +689,7 @@ impl SavePipeline {
             round.pending.push_front(pos);
         }
         round.pending.extend(rest);
+        round.pending.extend(self.for_cut.drain(..));
         round.unloads = None;
         std::mem::take(&mut self.unsaved_unloaded)
     }
@@ -698,9 +706,10 @@ impl SavePipeline {
         }
     }
 
-    /// Lets the running round end soon ([`SaveRound::prompt`]).
-    pub(super) fn hurry(&mut self) {
+    /// Lets the running round end soon ([`SaveRound::prompt`]); `cut_follows`: see there.
+    pub(super) fn hurry(&mut self, cut_follows: bool) {
         if let Some(round) = &mut self.round {
+            round.cut_follows = cut_follows;
             round.prompt = true;
         }
     }
@@ -708,6 +717,11 @@ impl SavePipeline {
     /// Whether somebody waits for the running round.
     pub(super) fn prompt(&self) -> bool {
         self.round.as_ref().is_some_and(|r| r.prompt)
+    }
+
+    /// Whether a joint save point follows the running round.
+    pub(super) fn cut_follows(&self) -> bool {
+        self.round.as_ref().is_some_and(|r| r.cut_follows)
     }
 
     /// Starts (`true`) or ends the running round's wait for light.
@@ -723,12 +737,24 @@ impl SavePipeline {
         self.round.as_ref().is_some_and(|r| r.light)
     }
 
-    /// Every chunk of the running round still to capture.
+    /// Leaves a chunk taken by [`SavePipeline::next_in_round`] to the joint save point that
+    /// follows the round.
+    pub(super) fn leave_to_cut(&mut self, pos: ChunkPos) {
+        self.for_cut.push(pos);
+    }
+
+    /// How many chunks wait for the joint save point after their round.
+    pub(super) fn left_to_cut(&self) -> usize {
+        self.for_cut.len()
+    }
+
+    /// Every chunk of the running round still to capture, and those left to a joint save point.
     pub(super) fn take_round(&mut self) -> Vec<ChunkPos> {
-        self.round
-            .as_mut()
-            .map(|r| r.pending.drain(..).collect())
-            .unwrap_or_default()
+        let mut chunks = std::mem::take(&mut self.for_cut);
+        if let Some(round) = &mut self.round {
+            chunks.extend(round.pending.drain(..));
+        }
+        chunks
     }
 
     /// Runs `then` with the running save round's result, at once if none runs.

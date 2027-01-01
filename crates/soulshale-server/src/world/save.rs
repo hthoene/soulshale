@@ -35,7 +35,9 @@ impl ServerWorld {
         }
         self.save(false, skip_chunks, full || flush);
         if flush && !skip_chunks {
-            self.level.chunks.save_with_light();
+            // With the journal the joint cut follows once every world's round is done.
+            let cut_follows = self.frame.global.world.level.writer().journal().is_some();
+            self.level.chunks.save_with_light(cut_follows);
             self.save_between_ticks();
         }
     }

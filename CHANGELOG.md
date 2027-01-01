@@ -27,7 +27,8 @@ version shows its section.
   30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
-  area. Saving a chunk also needs a little less processor time.
+  area. Chunks in which water or lava still flows are written once instead of twice, and saving a chunk also
+  needs a little less processor time.
 - **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
   stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
   This no longer happens to newly generated chunks.

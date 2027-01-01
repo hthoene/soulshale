@@ -213,7 +213,7 @@ fn saved_chunks_have_the_new_light() {
             world.chunks.save_all(true);
             assert_eq!(world.chunks.relights().discarded, 0);
         } else {
-            world.chunks.save_with_light();
+            world.chunks.save_with_light(false);
             let (done, saved) = std::sync::mpsc::channel();
             let then = move |ok| done.send(ok).unwrap();
             world.chunks.when_saved(Box::new(then));
