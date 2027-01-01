@@ -39,6 +39,10 @@ struct Merge {
 const MARK_EVERY: u32 = 32;
 /// Marks kept: together they reach back further than the sent log does.
 const MARKS: usize = 6;
+#[expect(
+    clippy::as_conversions,
+    reason = "`usize::try_from` is not const; the value is small"
+)]
 const _: () = assert!(MARK_EVERY as usize * (MARKS - 1) >= SLOTS);
 
 /// The packets of the open run, and where some of its last ones begin: the sent log keeps only
@@ -58,7 +62,7 @@ impl Marks {
     fn add(&mut self, packets: u32, len: usize) {
         let marked = self.at.get(self.last).map_or(0, |mark| mark.0);
         if self.packets.wrapping_sub(marked) >= MARK_EVERY {
-            self.last = (self.last + 1) % MARKS;
+            self.last = self.last.wrapping_add(1) % MARKS;
             if let Some(mark) = self.at.get_mut(self.last) {
                 *mark = (self.packets, u32::try_from(len).unwrap_or(u32::MAX));
             }

@@ -73,7 +73,8 @@ fn gathered_events_are_the_same_packets_in_order() {
     server.run_console_command("fill 0 90 0 9 99 0 stone");
     server.step_once();
     server.step_once();
-    (together.events(), single.events());
+    together.events();
+    single.events();
     // 100 broken blocks: more than go together at once.
     for y in 90..100 {
         for x in 0..10 {

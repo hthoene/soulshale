@@ -109,7 +109,7 @@ impl<'a> Gathered<'a> {
                 own.frames
                     .extend_from_slice(self.frames.get(start..end).unwrap_or_default());
                 own.events.push(index);
-                own.packets += 1;
+                own.packets = own.packets.saturating_add(1);
                 if own.packets >= TOGETHER {
                     own.send(self, sink);
                 }
