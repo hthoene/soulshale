@@ -16,6 +16,7 @@ use soulshale_protocol::packets::play::clientbound::{
 use soulshale_protocol::text::{Arg, ClickEvent, Component, HoverEvent};
 use soulshale_protocol::types::Nbt;
 
+use super::dispatch::{ChatCommand, chat_message};
 use super::select::{self, Target};
 use super::source::CommandSource;
 use super::tracker::Tracker;
@@ -65,7 +66,8 @@ pub fn run(
         CommandId::TellRaw => tellraw(parsed, source, env),
         CommandId::Title(op) => title(op, parsed, source, env),
         CommandId::Me => {
-            let message = super::dispatch::chat_message(env, source, parsed, signed, "action")?;
+            let argument = ("action", ChatCommand::Me);
+            let message = chat_message(env, source, parsed, signed, argument)?;
             let Some(message) = message else {
                 return Ok(0);
             };
@@ -213,7 +215,8 @@ fn team_msg(
         (team, receivers)
     };
     if !receivers.is_empty() {
-        let message = super::dispatch::chat_message(env, source, parsed, signed, "message")?;
+        let argument = ("message", ChatCommand::TeamMsg(&receivers));
+        let message = chat_message(env, source, parsed, signed, argument)?;
         let Some(message) = message else {
             return Ok(0);
         };

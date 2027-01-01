@@ -9132,7 +9132,8 @@ struct SoulBlockCommandEvent {
 };
 
 /**
- * `COMMAND_MESSAGE`. Since 1.55.
+ * `COMMAND_MESSAGE`. Since 1.55. Once for each command that runs, however many players get
+ * the message.
  */
 struct SoulCommandMessageEvent {
     /**
@@ -9155,6 +9156,27 @@ struct SoulCommandMessageEvent {
      * Replaces the message.
      */
     const SoulTextOut *message_out;
+    /**
+     * Since 1.114. Which command the message is from: one of `message_command`. It is the
+     * command that sends it, also when `/execute`, a function, a command block or a plugin
+     * runs it or it was typed under another name. Read it only when the header's size
+     * covers it.
+     */
+    uint32_t command_kind;
+    /**
+     * Since 1.114. Who gets the message: one of `message_recipients`. Read it only when
+     * the header's size covers it.
+     */
+    uint32_t recipients_kind;
+    /**
+     * Since 1.114. The players who get the message with `message_recipients::PLAYERS`, each
+     * once, in the order it is sent to them; else empty. `/msg`: the chosen players in the
+     * order of the selector; the sender, who sees "You whisper to ..." for each of them, is
+     * only in it when chosen too. `/teammsg`: the online members of the team in the order
+     * of the player list, with the sender when it is a player. Read it only when the
+     * header's size covers it.
+     */
+    SoulItems_Uuid recipients;
 };
 
 /**
@@ -16805,7 +16827,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 113
+#define SOUL_EVENTS_MINOR 114
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -23857,6 +23879,24 @@ struct SoulInterop {
  */
 #define SOUL_COMMAND_SENDER_CONSOLE 0u
 #define SOUL_COMMAND_SENDER_RCON 1u
+
+/**
+ * Since 1.114. Which command a message is from (`CommandMessageEvent::command_kind`).
+ * More can follow: treat a value you do not know like `UNKNOWN`.
+ */
+#define SOUL_MESSAGE_COMMAND_UNKNOWN 0u
+#define SOUL_MESSAGE_COMMAND_EMOTE 1u
+#define SOUL_MESSAGE_COMMAND_SAY 2u
+#define SOUL_MESSAGE_COMMAND_TEAM_MESSAGE 3u
+#define SOUL_MESSAGE_COMMAND_PRIVATE_MESSAGE 4u
+
+/**
+ * Since 1.114. Who gets a message (`CommandMessageEvent::recipients_kind`). More can
+ * follow: treat a value you do not know like `UNKNOWN`.
+ */
+#define SOUL_MESSAGE_RECIPIENTS_UNKNOWN 0u
+#define SOUL_MESSAGE_RECIPIENTS_EVERYONE 1u
+#define SOUL_MESSAGE_RECIPIENTS_PLAYERS 2u
 
 /**
  * What reloaded the server's data packs (`ReloadEvent::cause`, `ReloadFinishEvent::cause`).

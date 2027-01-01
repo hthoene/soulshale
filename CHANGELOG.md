@@ -433,6 +433,10 @@ version shows its section.
   or a command block runs them. A mute plugin cancels `CommandMessage`, and nobody gets the message (plugin
   ABI `soulshale.events` 1.112). Before, cancelling had no effect. For Java plugins nothing changes. More in
   [the plugin guide](docs/plugins-events.md#messages-of-commands).
+- **Plugins can tell `/me`, `/say`, `/teammsg` and `/msg` apart.** `CommandMessage` has the command and who
+  gets the message: everyone, or the players of a private or team message (`command()` and `sent_to()`,
+  plugin ABI `soulshale.events` 1.114). More in
+  [the plugin guide](docs/plugins-events.md#messages-of-commands).
 - **Texts that a plugin shows above a player can follow the player**, also when the plugin sends them only
   as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
 - **Sounds of plugins can move along with a player or mob,** such as a spoken line or music:

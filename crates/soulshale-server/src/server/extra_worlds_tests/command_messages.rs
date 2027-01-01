@@ -10,9 +10,20 @@ use super::*;
 
 struct Mute;
 
+/// The commands and recipients `Mute` saw.
+static SEEN: Mutex<Vec<(event::MessageCommand, Option<Vec<u128>>)>> = Mutex::new(Vec::new());
+
 impl Plugin for Mute {
     fn load(load: &mut Load<Self>) -> Result<Self> {
         load.on::<event::CommandMessage>().handle(|_, _, e| {
+            let to = match e.sent_to() {
+                event::MessageRecipients::Everyone => None,
+                event::MessageRecipients::Players(to) => {
+                    Some(to.iter().map(|u| u.to_u128()).collect())
+                }
+                other => panic!("{other:?}"),
+            };
+            SEEN.lock().unwrap().push((e.command(), to));
             if e.message().contains("stop") {
                 e.cancel();
             } else if e.message().contains("swap") {
@@ -132,6 +143,48 @@ fn a_plugin_stops_the_messages_of_commands() {
         let board = server.global.systems.game.scoreboard();
         assert_eq!(board.score(text, "n").unwrap().value, result, "{text}");
     }
+    the_event_names_command_and_recipients(&dir, &mut server, &alex);
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Alex and Bea are in one team; the commands run as Alex.
+fn the_event_names_command_and_recipients(
+    dir: &std::path::Path,
+    server: &mut Server,
+    alex: &InboundSender,
+) {
+    use event::MessageCommand::{Emote, PrivateMessage, Say, TeamMessage};
+    const ALEX: u128 = 0x3027;
+    const BEA: u128 = 0x3028;
+    let functions = dir.join("world/datapacks/messages/data/test/function");
+    fs::create_dir_all(&functions).unwrap();
+    let meta = r#"{"pack":{"description":"","min_format":1,"max_format":9999}}"#;
+    fs::write(dir.join("world/datapacks/messages/pack.mcmeta"), meta).unwrap();
+    let cases = [
+        ("me hi", Emote, None),
+        ("say hi", Say, None),
+        ("teammsg hi", TeamMessage, Some(vec![ALEX, BEA])),
+        ("tm hi", TeamMessage, Some(vec![ALEX, BEA])),
+        ("msg Bea hi", PrivateMessage, Some(vec![BEA])),
+        ("tell Alex hi", PrivateMessage, Some(vec![ALEX])),
+        ("w @a hi", PrivateMessage, Some(vec![ALEX, BEA])),
+    ];
+    for (i, (command, _, _)) in cases.iter().enumerate() {
+        fs::write(functions.join(format!("f{i}.mcfunction")), command).unwrap();
+    }
+    server.run_console_command("reload");
+    for _ in 0..200 {
+        server.step_once();
+    }
+    SEEN.lock().unwrap().clear();
+    for (i, (command, kind, to)) in cases.into_iter().enumerate() {
+        types(server, alex, command.to_owned());
+        server.run_console_command(&format!("execute as Alex run {command}"));
+        server.run_console_command(&format!("execute as Alex run function test:f{i}"));
+        server.step_once();
+        // One event for each of the three, however many get the message.
+        let seen = std::mem::take(&mut *SEEN.lock().unwrap());
+        assert_eq!(seen, vec![(kind, to); 3], "{command}");
+    }
 }

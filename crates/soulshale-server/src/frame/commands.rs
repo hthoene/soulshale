@@ -252,12 +252,11 @@ impl CommandFrame for Frame {
     fn command_message(
         &self,
         (level, world): (&mut Level, WorldId),
-        player: Option<u128>,
-        message: &Component,
+        message: &soulshale_command_exec::SentMessage<'_>,
     ) -> soulshale_command_exec::CommandMessage {
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
         let mut view = hooks.level_view(level);
-        crate::plugins::command_message(self, &mut view, player, message)
+        crate::plugins::command_message(self, &mut view, message)
     }
 
     fn player_command(

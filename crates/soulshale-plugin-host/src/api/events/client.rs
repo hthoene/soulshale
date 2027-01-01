@@ -24,10 +24,11 @@
 //! - `UNKNOWN_COMMAND`: `entity` the player (0 for the console), `key` the command, `text` the
 //!   message as JSON (a changed one goes back as the text).
 //! - `COMMAND_MESSAGE`: `entity` the player (0 for anything else), `text` the message as JSON (a
-//!   changed one goes back as the text).
+//!   changed one goes back as the text), `cause` the `message_command`, `flags` the
+//!   `message_recipients`, `entities` the listed recipients.
 
 use soulshale_abi::events::{self as ev, event};
-use soulshale_abi::{Str, Uuid, Vec3};
+use soulshale_abi::{Items, Str, Uuid, Vec3};
 
 use super::convert::{Conv, from_location};
 use crate::commands::typed_code;
@@ -65,6 +66,7 @@ fn command_message(
     conv: &mut Conv,
     h: Handlers<'_>,
 ) {
+    let recipients: Vec<Uuid> = e.entities.iter().map(|&id| Uuid::from_u128(id)).collect();
     record!(
         h,
         c,
@@ -72,7 +74,10 @@ fn command_message(
         ev::CommandMessageEvent {
             player: Uuid::from_u128(e.entity),
             message: Str::new(e.text),
-            message_out: text.out()
+            message_out: text.out(),
+            command_kind: e.cause,
+            recipients_kind: e.flags,
+            recipients: Items::new(&recipients)
         },
         later | r,
         _ | {

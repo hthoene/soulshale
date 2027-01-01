@@ -50,6 +50,19 @@ pub enum UnknownCommand {
     Plugin(Box<Component>),
 }
 
+/// A message a command is about to send, for the plugins (`COMMAND_MESSAGE`).
+#[derive(Clone, Copy, Debug)]
+pub struct SentMessage<'a> {
+    /// The player the command runs as.
+    pub player: Option<u128>,
+    /// The message with its selectors resolved.
+    pub message: &'a Component,
+    /// Which command it is, one of `message_command`.
+    pub command: u32,
+    /// The players who get it, in the order of the delivery; `None` for everyone.
+    pub recipients: Option<&'a [u128]>,
+}
+
 /// What becomes of the message a command sends (`COMMAND_MESSAGE`).
 #[derive(Debug)]
 pub enum CommandMessage {
@@ -261,13 +274,12 @@ pub trait CommandFrame: Send + Sync + 'static {
         Some((Cow::Borrowed(command), false))
     }
 
-    /// Paper's `AsyncChatCommandDecorateEvent` of the `message` a command sends as `player`, in the
-    /// world the command runs in, which the handlers read: what the plugins made of it.
+    /// Paper's `AsyncChatCommandDecorateEvent` of a `message` a command sends, in the world the
+    /// command runs in, which the handlers read: what the plugins made of it.
     fn command_message(
         &self,
         _at: (&mut Level, WorldId),
-        _player: Option<u128>,
-        _message: &Component,
+        _message: &SentMessage<'_>,
     ) -> CommandMessage {
         CommandMessage::Kept
     }
