@@ -154,6 +154,10 @@ version shows its section.
 
 ### Performance
 
+- **Hoppers with nothing to do cost much less.** The server now looks around a resting hopper again only when
+  a block, a container or an item near it changes, and hoppers switched off by redstone rest as well. On a
+  small PC with a Ryzen 5 5560U and the default settings, an average tick with 9,216 resting hoppers took
+  1.8 instead of 6.1 ms, with the same memory. Hoppers still move every item in the same tick as before.
 - **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
   rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
   skipped, and framed maps look for their map in the inventories of players with less work. On a small PC with
