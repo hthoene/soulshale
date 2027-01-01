@@ -72,6 +72,11 @@ const PRE_LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// sends one as soon as it has the answer).
 const OFFER_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// Plain bytes after which a batch goes out: chunks that arrive together fill several.
+const BATCH: usize = 256 << 10;
+/// Largest batch buffer a session keeps for its next packets.
+const KEPT_BATCH: usize = 32 << 10;
+
 /// State shared by all sessions of one frontend.
 pub(crate) struct Shared {
     pub config: BedrockConfig,
@@ -252,7 +257,8 @@ struct World {
     listed: FxHashSet<u128>,
     /// The Java skins of listed players, NPCs and mannequins (loaded or loading).
     skins: FxHashMap<u128, crate::skin::Texture>,
-    batch_ack_due: bool,
+    /// Chunk batches the client got and the server has no answer for yet.
+    batch_acks_due: u32,
     sneaking: bool,
     /// The client sprints (its last start or stop).
     sprinting: bool,
@@ -676,8 +682,7 @@ impl Session {
         self.sent_ids.push(packet);
         self.dump_packet(crate::dump::CLIENTBOUND, packet, body);
         batch::push_packet(&mut self.batch, packet, body);
-        if self.batch.len() >= self.shared.config.max_batch_size {
-            // One translation step must not build an unbounded batch.
+        if self.batch.len() >= self.shared.config.max_batch_size.min(BATCH) {
             self.flush_batch();
         }
     }
@@ -695,8 +700,12 @@ impl Session {
         if self.batch.is_empty() {
             return;
         }
-        let payload = self.codec.encode(&self.batch);
-        self.batch.clear();
+        let mut batch = std::mem::take(&mut self.batch);
+        let payload = self.codec.encode(&batch);
+        if batch.capacity() <= KEPT_BATCH {
+            batch.clear();
+            self.batch = batch;
+        }
         self.send_batch(&payload);
     }
 
@@ -894,18 +903,7 @@ impl Session {
         self.expire_gestures(now);
         self.tick_fuses(now);
         self.expire_dances();
-        // Chunk flow control: acknowledge a batch once RakNet has sent most of it. The rate is
-        // the most Java grants (a fast Java client's): the backlog check paces slow links.
-        let backlog_ok = backlog < self.shared.config.chunk_backlog;
-        if let Some(w) = &mut self.world
-            && w.batch_ack_due
-            && backlog_ok
-        {
-            w.batch_ack_due = false;
-            self.java_send(&psb::ChunkBatchReceived {
-                desired_chunks_per_tick: 64.0,
-            });
-        }
+        self.confirm_chunks(backlog);
     }
 
     // ---- Bedrock input ------------------------------------------------------------------
@@ -1036,7 +1034,7 @@ impl Session {
             names: FxHashMap::default(),
             listed: FxHashSet::default(),
             skins: FxHashMap::default(),
-            batch_ack_due: false,
+            batch_acks_due: 0,
             sneaking: false,
             sprinting: false,
             sprint_stopped: false,

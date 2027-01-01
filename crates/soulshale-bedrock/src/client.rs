@@ -20,6 +20,19 @@ pub use crate::packets::AuthInput;
 pub use crate::packets::id as packet_id;
 pub use crate::packets::input as input_flag;
 
+/// A client trusts the server it chose, and the game's own client has no such limits: lost
+/// datagrams leave many split messages open at once.
+const LIMITS: raknet::Limits = raknet::Limits {
+    max_message: 64 << 20,
+    max_split_parts: 1 << 16,
+    max_concurrent_splits: 1 << 16,
+    max_out_of_order: 1 << 16,
+    max_buffered: 256 << 20,
+    max_datagrams_per_second: u32::MAX,
+    reliable_window: 1 << 16,
+    max_send_queue: 32 << 20,
+};
+
 /// A connected client.
 #[derive(Debug)]
 pub struct Client {
@@ -90,7 +103,7 @@ impl Client {
         recv_raw(&socket, raknet::id::OPEN_CONNECTION_REPLY_2).await?;
 
         let now = soulshale_platform::time::now();
-        let mut rak = RakConn::new(server, mtu, raknet::Limits::default(), now);
+        let mut rak = RakConn::new(server, mtu, LIMITS, now);
         let mut request = vec![raknet::id::CONNECTION_REQUEST];
         request.extend_from_slice(&guid.to_be_bytes());
         request.extend_from_slice(&0i64.to_be_bytes());
