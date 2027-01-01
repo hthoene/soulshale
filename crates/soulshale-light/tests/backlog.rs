@@ -383,7 +383,7 @@ fn a_save_with_light_has_the_light_of_a_large_edit() {
     let store = Arc::new(MemoryStore::default());
     let mut world = World::open(Arc::clone(&store) as Arc<dyn ChunkStore>);
     world.edit();
-    world.chunks.save_with_light();
+    world.chunks.save_with_light(false);
     let (done, saved) = std::sync::mpsc::channel();
     let then = move |ok| done.send(ok).unwrap();
     world.chunks.when_saved(Box::new(then));
@@ -412,7 +412,7 @@ fn a_chunk_changed_while_the_save_waits_for_light_is_saved_again() {
     let store = Arc::new(MemoryStore::default());
     let mut world = World::open(Arc::clone(&store) as Arc<dyn ChunkStore>);
     world.edit();
-    world.chunks.save_with_light();
+    world.chunks.save_with_light(false);
     let (done, saved) = std::sync::mpsc::channel();
     let then = move |ok| done.send(ok).unwrap();
     world.chunks.when_saved(Box::new(then));

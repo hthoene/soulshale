@@ -450,6 +450,15 @@ impl LevelTicks {
         changed
     }
 
+    /// Whether a chunk has a tick due at `time` or earlier. Its stored ticks count until the chunk
+    /// starts ticking: then they are scheduled ([`Self::unpack`]).
+    pub(crate) fn due_by(&self, chunk: ChunkPos, time: i64) -> bool {
+        self.containers.get(&chunk).is_some_and(|ticks| {
+            !ticks.pending.is_empty()
+                || (ticks.queue.peek()).is_some_and(|Reverse(next)| next.trigger <= time)
+        })
+    }
+
     /// The ticks scheduled in a chunk, unordered (observation, e.g. parity traces).
     pub fn ticks_in(&self, chunk: ChunkPos) -> impl Iterator<Item = ScheduledTick> + '_ {
         self.containers
