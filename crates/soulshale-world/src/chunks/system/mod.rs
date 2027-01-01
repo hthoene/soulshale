@@ -12,6 +12,7 @@
 //! chunks that became full. The world calls the system at fixed points of its tick; the port
 //! it passes is the world itself, so the order of every effect is the one of a single owner.
 mod check;
+mod cold_edge;
 mod completion;
 mod group;
 mod job;
@@ -32,6 +33,7 @@ use soulshale_chunk::light::{ChunkLight, LightNibbles};
 use soulshale_chunk::slots::{ChangedStart, CompletionTarget, Token, WorldInfo};
 use soulshale_chunk::{BlockStateId, ChunkStatus, ProtoChunk};
 
+use super::cold::{self, ColdQueue, Slot};
 use super::levels::required_status;
 use super::order::{SOON, WANTED, urgency};
 use super::relight_queue::RelightQueue;
@@ -141,8 +143,12 @@ impl SaveState {
 /// One chunk of the system: loading or generating, below full.
 #[derive(Debug, Default)]
 pub(super) struct ProtoHolder {
-    /// The chunk; `None` while it loads.
-    pub(super) chunk: Option<Arc<ProtoChunk>>,
+    /// The chunk; empty while it loads, packed while it is cold ([`ChunkSystem::note_cold`]).
+    pub(super) chunk: Slot,
+    /// The tick from which it counts as cold: its generation stopped or it was unpacked.
+    pub(super) warm_since: u64,
+    /// A job packs it.
+    pub(super) packing: bool,
     pub(super) level: u8,
     /// A job writes this chunk (load, generation step).
     pub(super) busy: bool,
@@ -201,7 +207,7 @@ pub(super) struct ProtoHolder {
 impl ProtoHolder {
     #[inline]
     pub(super) fn status(&self) -> Option<ChunkStatus> {
-        self.chunk.as_ref().map(|c| c.status)
+        self.chunk.meta().map(|c| c.status)
     }
 
     /// Whether the next step runs inline on the world thread (spawn and full): it needs no
@@ -467,6 +473,8 @@ pub(super) struct ChunkSystem {
     recent_unloads: RecentUnloads,
     /// The chunks refused on load that were reported (once each).
     refused: FxHashSet<ChunkPos>,
+    /// The chunks below full packed soon or unpacked.
+    cold: ColdQueue,
     /// Chunk versions the system let go, freed by a job ([`ChunkSystem::free_dead`]).
     dead: Dead,
 }
@@ -529,6 +537,7 @@ impl ChunkSystem {
             waste: ChunkWaste::default(),
             recent_unloads: RecentUnloads::default(),
             refused: FxHashSet::default(),
+            cold: ColdQueue::default(),
             dead: Dead::default(),
         }
     }
@@ -556,10 +565,10 @@ impl ChunkSystem {
 
     /// Hands a chunk that became full to the world; `false` if there is none.
     fn hand_over(&mut self, pos: ChunkPos, port: &mut impl LivePort) -> bool {
-        let Some(holder) = self.protos.remove(&pos) else {
+        let Some(mut holder) = self.protos.remove(&pos) else {
             return false;
         };
-        let Some(chunk) = holder.chunk else {
+        let Some(chunk) = holder.chunk.take() else {
             return false;
         };
         debug_assert_eq!(chunk.status, ChunkStatus::Full);
@@ -704,7 +713,7 @@ impl ChunkSystem {
             holder.unload_at = Some(port.unload_at());
             self.unload_candidates.insert(pos);
             // A queued load nobody needs any more is dropped before IO and decoding.
-            if holder.chunk.is_none()
+            if holder.chunk.is_empty()
                 && let Some(token) = holder.loading
             {
                 self.slots.store.cancel(token);
@@ -736,6 +745,7 @@ impl ChunkSystem {
             self.enqueue(pos, port);
         } else if new > old && required_status(new) != required_status(old) {
             self.features_dropped(pos, port);
+            self.note_cold(pos, port.tick());
         }
     }
 
@@ -1001,7 +1011,7 @@ impl ChunkSystem {
     /// Marks a loaded chunk, here or in the world, for another save with its light.
     pub(super) fn note_unsaved(&mut self, pos: ChunkPos, port: &mut impl LivePort) {
         match self.protos.get_mut(&pos) {
-            Some(holder) if holder.chunk.is_some() => holder.touch(pos, port),
+            Some(holder) if !holder.chunk.is_empty() => holder.touch(pos, port),
             Some(_) => {}
             None => port.touch_light(pos),
         }
@@ -1015,7 +1025,7 @@ impl ChunkSystem {
         [blocks, entities, poi]: [bool; 3],
         port: &mut impl LivePort,
     ) -> bool {
-        let Some(holder) = self.protos.get_mut(&pos).filter(|h| h.chunk.is_some()) else {
+        let Some(holder) = self.protos.get_mut(&pos).filter(|h| !h.chunk.is_empty()) else {
             return false;
         };
         if blocks {
@@ -1058,7 +1068,7 @@ impl ChunkSystem {
     pub(super) fn structure_chunk(&self, pos: ChunkPos) -> Option<&ProtoChunk> {
         self.protos
             .get(&pos)
-            .and_then(|h| h.chunk.as_deref())
+            .and_then(|h| h.chunk.meta())
             .filter(|c| c.status >= ChunkStatus::StructureStarts)
     }
 
@@ -1086,9 +1096,7 @@ impl ChunkSystem {
             .values()
             .map(|h| {
                 size_of::<ProtoHolder>()
-                    + h.chunk
-                        .as_ref()
-                        .map_or(0, |c| size_of::<ProtoChunk>() + c.chunk.heap_bytes())
+                    + h.chunk.heap_bytes()
                     + h.stored_light
                         .as_ref()
                         .map_or(0, |l| size_of::<ChunkLight>() + l.heap_bytes())
@@ -1100,8 +1108,7 @@ impl ChunkSystem {
     pub(super) fn carried_memory_bytes(&self) -> (usize, usize) {
         self.protos
             .values()
-            .filter_map(|h| h.chunk.as_ref())
-            .map(|c| (c.stored_heap_bytes(), c.generation_heap_bytes()))
+            .map(|h| h.chunk.carried_heap_bytes())
             .fold((0, 0), |(s, g), (hs, hg)| (s + hs, g + hg))
     }
 
@@ -1117,16 +1124,17 @@ impl ChunkSystem {
         out.extend(
             self.protos
                 .iter()
-                .filter(|(_, h)| h.chunk.as_ref().is_some_and(|c| c.chunk.is_dense()))
+                .filter(|(_, h)| matches!(&h.chunk, Slot::Live(c) if c.chunk.is_dense()))
                 .map(|(pos, _)| *pos),
         );
     }
 
-    /// Runs `f` on the chunk at `pos` below full if nothing else holds it.
+    /// Runs `f` on the chunk at `pos` below full if it is unpacked and nothing else holds it.
     pub(super) fn with_unshared(&mut self, pos: ChunkPos, f: impl FnOnce(&mut ProtoChunk)) {
         if let Some(holder) = self.protos.get_mut(&pos)
             && !holder.busy
-            && let Some(chunk) = holder.chunk.as_mut().and_then(Arc::get_mut)
+            && let Slot::Live(chunk) = &mut holder.chunk
+            && let Some(chunk) = Arc::get_mut(chunk)
         {
             f(chunk);
         }

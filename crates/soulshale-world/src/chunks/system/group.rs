@@ -27,7 +27,7 @@
 
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
-use soulshale_chunk::ChunkStatus;
+use soulshale_chunk::{ChunkStatus, ProtoChunk};
 
 use super::step::GenerationJob;
 use super::{ChunkSystem, LivePort};
@@ -143,7 +143,7 @@ impl ChunkSystem {
                 && holder.relit_from.is_none()
                 && holder
                     .chunk
-                    .as_ref()
+                    .meta()
                     .is_some_and(|c| !c.biome_retrogen && c.retrogen.is_none())
                 && port.pregen().is_some_and(|levels| {
                     levels.level(pos) <= crate::chunks::FULL_LEVEL + next.reach()
@@ -297,7 +297,7 @@ impl ChunkSystem {
             let Some(holder) = self.protos.get_mut(&pos) else {
                 continue;
             };
-            let Some(chunk) = holder.chunk.as_deref().cloned() else {
+            let Some(chunk) = holder.chunk.as_mut().map(|c| ProtoChunk::clone(c)) else {
                 continue;
             };
             holder.busy = true;
