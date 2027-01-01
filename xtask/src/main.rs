@@ -448,6 +448,9 @@ pub const USAGE: &str = "usage:
       --bedrock makes the first n bots, or n % of them, Bedrock players (the movements random,
       still, straight and spread); it sets the rules they need. Steps with random and spread
       also report what a join costs until every bot has its view: server CPU ms and KB per player.
+      --movement brawl builds a platform (use --fresh-world) and hands out weapons, armour and
+      food: many players who fight, build and use items in one place; also reports the CPU ms per
+      tick of each server thread and the mean RSS.
       --binary deploys that server binary instead of building one (before/after comparisons).
       --plugin installs a plugin folder on soulshale@30901 for the run and removes it
       afterwards: plugin.toml, the library it names (from the folder, or built from the
