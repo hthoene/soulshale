@@ -761,6 +761,35 @@ fn client_info(view_distance: i8) -> ClientInfo {
     }
 }
 
+/// An entity that came into view.
+fn seen_entity(e: &AddEntity) -> Action {
+    // Living: types with attributes; mobs are those except players.
+    let t = usize::try_from(e.entity_type)
+        .ok()
+        .and_then(|t| ENTITY_TYPES.get(t));
+    let living = t.is_some_and(|t| !t.attributes.is_empty());
+    let player = t.is_some_and(|t| t.name == "minecraft:player");
+    let p = &e.position;
+    Action::Entity(
+        e.entity_id,
+        Seen {
+            pos: [p.x, p.y, p.z],
+            mob: living && !player,
+            player,
+            height: t.map_or(0.0, |t| f64::from(t.height)),
+        },
+    )
+}
+
+/// The reason of a play disconnect, "?" when it cannot be read.
+fn disconnect(r: &mut Reader<'_>) -> Action {
+    use soulshale_protocol::packets::play::clientbound::Disconnect;
+    match Disconnect::decode(r) {
+        Ok(d) => Action::Disconnect(d.reason.plain(), d.reason.to_json_string()),
+        Err(_) => Action::Disconnect("?".to_owned(), "?".to_owned()),
+    }
+}
+
 /// A packet body starting with its id.
 pub(crate) fn body(id: i32) -> Vec<u8> {
     let mut b = Vec::with_capacity(16);
@@ -1020,25 +1049,7 @@ impl Conn {
                 }
                 id::SET_HEALTH => Action::Health(r.f32()?),
                 id::RESPAWN => Action::Respawned,
-                id::ADD_ENTITY if entities => {
-                    let e = AddEntity::decode(&mut r)?;
-                    // Living: types with attributes; mobs are those except players.
-                    let t = usize::try_from(e.entity_type)
-                        .ok()
-                        .and_then(|t| ENTITY_TYPES.get(t));
-                    let living = t.is_some_and(|t| !t.attributes.is_empty());
-                    let player = t.is_some_and(|t| t.name == "minecraft:player");
-                    let p = e.position;
-                    Action::Entity(
-                        e.entity_id,
-                        Seen {
-                            pos: [p.x, p.y, p.z],
-                            mob: living && !player,
-                            player,
-                            height: t.map_or(0.0, |t| f64::from(t.height)),
-                        },
-                    )
-                }
+                id::ADD_ENTITY if entities => seen_entity(&AddEntity::decode(&mut r)?),
                 id::MOVE_ENTITY_POS if entities => {
                     let m = MoveEntityPos::decode(&mut r)?;
                     Action::EntityMoved(m.entity_id, delta_blocks(&m.delta))
@@ -1119,13 +1130,7 @@ impl Conn {
                 id::REMOVE_ENTITIES if entities => {
                     Action::EntitiesRemoved(RemoveEntities::decode(&mut r)?.ids.0)
                 }
-                id::DISCONNECT => {
-                    match soulshale_protocol::packets::play::clientbound::Disconnect::decode(&mut r)
-                    {
-                        Ok(d) => Action::Disconnect(d.reason.plain(), d.reason.to_json_string()),
-                        Err(_) => Action::Disconnect("?".to_owned(), "?".to_owned()),
-                    }
-                }
+                id::DISCONNECT => disconnect(&mut r),
                 _ => continue,
             };
             actions.push(action);

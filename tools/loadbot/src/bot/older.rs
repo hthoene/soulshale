@@ -165,11 +165,11 @@ impl Older {
 
     /// The ground from the heightmaps of a chunk packet after its position.
     pub(super) fn ground(&self, r: &mut Reader<'_>) -> Option<Ground> {
+        // A long array (12) with this name; the longer names start with it, the length differs.
+        const KEY: &[u8] = b"\x0c\x00\x0fMOTION_BLOCKING";
         if self.protocol >= V1_21_5 {
             return super::read_ground(r);
         }
-        // A long array (12) with this name; the longer names start with it, the length differs.
-        const KEY: &[u8] = b"\x0c\x00\x0fMOTION_BLOCKING";
         let nbt = r.take_rest();
         let at = nbt.windows(KEY.len()).position(|w| w == KEY)?;
         let mut r = Reader::new(nbt.get(at + KEY.len()..)?);
