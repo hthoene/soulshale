@@ -13,12 +13,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
+mod recordings;
+
+use recordings::{Key, Recordings};
+
 use crate::{Result, ab, run_dirs};
 
 const USAGE: &str = "usage: cargo xtask same <A> <B> [<scene>...] [--profile <name,...>] \
-                     [--threads <n>] [--jobs <n>] [--runs <n>] [--scenarios]";
+                     [--threads <n>] [--jobs <n>] [--runs <n>] [--scenarios] [--fresh]";
 /// Differences shown per part of the state.
 const SHOWN: usize = 3;
+/// The names of the runs that differed in the last comparison of this checkout.
+const DIFFERENT: &str = "target/same/different";
 /// Characters of a value shown before and after its first difference.
 const CONTEXT: (usize, usize) = (60, 140);
 
@@ -27,9 +33,10 @@ struct Options<'a> {
     names: Vec<&'a str>,
     profiles: Vec<&'a str>,
     threads: usize,
-    jobs: usize,
+    jobs: Option<usize>,
     runs: usize,
     scenarios: bool,
+    fresh: bool,
 }
 
 /// One pair of runs: a scenario file and the profile, if it is not the file's own.
@@ -38,6 +45,8 @@ struct Job {
     name: String,
     file: PathBuf,
     profile: Option<String>,
+    /// A runs again although its recording is there, and has to repeat it.
+    control: bool,
 }
 
 /// What both sides share.
@@ -48,6 +57,8 @@ struct Pair {
     threads: usize,
     root: PathBuf,
     out: PathBuf,
+    /// The recordings of A, when they may be used.
+    recordings: Option<Recordings>,
 }
 
 pub fn run(root: &Path, args: &[&str]) -> Result<()> {
@@ -67,6 +78,11 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
              revisions with the same `soulshale_test::same::FORMAT`"
         ));
     }
+    let recordings = if reusable(root, &o, [&recorder_a, &recorder_b])? {
+        Some(Recordings::of(root, &recorder_a, &format, o.threads)?)
+    } else {
+        None
+    };
     let pair = Pair {
         recorders: [recorder_a, recorder_b],
         names: [name_a, name_b],
@@ -79,20 +95,30 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         threads: o.threads,
         root: root.to_owned(),
         out,
+        recordings,
     };
-    let jobs = jobs(root, &o, &pair)?;
+    let mut jobs = jobs(root, &o, &pair)?;
+    let recorded = plan(root, &pair, &mut jobs);
+    // A run whose side A is recorded takes one process instead of two.
+    let cpus = std::thread::available_parallelism().map_or(4, usize::from);
+    let share = if recorded == jobs.len() {
+        cpus
+    } else {
+        cpus / 2
+    };
+    let at_once = o.jobs.unwrap_or(share).max(1);
     println!(
-        "== A {} against B {}: {} runs, {} threads each, {} at a time",
+        "== A {} against B {}: {} runs, {} threads each, {at_once} at a time; {recorded} of A \
+         are recorded",
         pair.names[0],
         pair.names[1],
         jobs.len(),
         o.threads,
-        o.jobs
     );
     let next = AtomicUsize::new(0);
     let different = Mutex::new(Vec::new());
     std::thread::scope(|s| {
-        for _ in 0..o.jobs {
+        for _ in 0..at_once {
             s.spawn(|| {
                 while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let started = Instant::now();
@@ -116,6 +142,11 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner);
     let minutes = started.elapsed().as_secs_f64() / 60.0;
+    if let Some(recordings) = &pair.recordings {
+        recordings.sweep();
+    }
+    // The next comparison here starts with these.
+    let _ = std::fs::write(root.join(DIFFERENT), different.join("\n"));
     if different.is_empty() {
         println!("== all {} runs are the same ({minutes:.1} min)", jobs.len());
         let _ = std::fs::remove_dir_all(&pair.out);
@@ -131,16 +162,53 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     ))
 }
 
+/// Whether recordings of A count: A is a revision, not a file or this checkout, and the
+/// comparison does not ask whether runs repeat themselves (one recorder on both sides, `--runs`).
+fn reusable(root: &Path, o: &Options<'_>, recorders: [&PathBuf; 2]) -> Result<bool> {
+    let a = o.sides[0];
+    if o.fresh || o.runs > 1 || a == "." || root.join(a).is_file() || Path::new(a).is_file() {
+        return Ok(false);
+    }
+    let [a, b] = recorders.map(|r| std::fs::read(r).map_err(|e| format!("{}: {e}", r.display())));
+    Ok(a? != b?)
+}
+
+/// Orders the runs: those that differed last time first, so that a difference shows early, then
+/// the longest, so that none is left alone at the end. The shortest recorded one becomes the
+/// control of the recordings. Returns how many are recorded.
+fn plan(root: &Path, pair: &Pair, jobs: &mut [Job]) -> usize {
+    let last = std::fs::read_to_string(root.join(DIFFERENT)).unwrap_or_default();
+    let ticks = |job: &Job| {
+        let json = std::fs::read(&job.file).ok()?;
+        let json: serde_json::Value = serde_json::from_slice(&json).ok()?;
+        json.get("ticks")?.as_u64()
+    };
+    jobs.sort_by_cached_key(|job| {
+        let differed = last.lines().any(|name| name == job.name);
+        std::cmp::Reverse((differed, ticks(job)))
+    });
+    let Some(recordings) = &pair.recordings else {
+        return 0;
+    };
+    let recorded: Vec<usize> = (0..jobs.len())
+        .filter(|&i| recordings.has(&jobs[i]))
+        .collect();
+    if let Some(&shortest) = recorded.last() {
+        jobs[shortest].control = true;
+    }
+    recorded.len()
+}
+
 fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
-    let cpus = std::thread::available_parallelism().map_or(4, usize::from);
     let mut o = Options {
         sides: ["", ""],
         names: Vec::new(),
         profiles: vec!["vanilla", "balanced"],
         threads: 4,
-        jobs: (cpus / 2).max(1),
+        jobs: None,
         runs: 1,
         scenarios: false,
+        fresh: false,
     };
     let mut names = Vec::new();
     let mut it = args.iter().copied();
@@ -158,9 +226,10 @@ fn parse<'a>(args: &[&'a str]) -> Result<Options<'a>> {
         match arg {
             "--profile" => o.profiles = value()?.split(',').collect(),
             "--threads" => o.threads = number(value()?)?,
-            "--jobs" => o.jobs = number(value()?)?,
+            "--jobs" => o.jobs = Some(number(value()?)?),
             "--runs" => o.runs = number(value()?)?,
             "--scenarios" => o.scenarios = true,
+            "--fresh" => o.fresh = true,
             _ if arg.starts_with("--") => return Err(USAGE.to_owned()),
             _ => names.push(arg),
         }
@@ -189,6 +258,7 @@ fn jobs(root: &Path, o: &Options<'_>, pair: &Pair) -> Result<Vec<Job>> {
                     name: name.into_owned(),
                     file: file.clone(),
                     profile: None,
+                    control: false,
                 });
             }
         }
@@ -215,6 +285,7 @@ fn jobs(root: &Path, o: &Options<'_>, pair: &Pair) -> Result<Vec<Job>> {
                     name: format!("{scene} ({profile})"),
                     file: pair.out.join(format!("{scene}.json")),
                     profile: Some((*profile).to_owned()),
+                    control: false,
                 });
             }
         }
@@ -293,14 +364,89 @@ impl Drop for Recorder {
     }
 }
 
-/// Runs both sides and returns the number of equal ticks, or what the first difference is.
+/// The lines of side A: a running recorder, or its recording.
+enum SideA {
+    Runs(Recorder),
+    Recorded(std::vec::IntoIter<String>),
+}
+
+impl SideA {
+    fn next(&mut self, name: &str) -> Result<Option<String>> {
+        match self {
+            Self::Runs(recorder) => recorder.next(name),
+            Self::Recorded(lines) => Ok(lines.next()),
+        }
+    }
+}
+
+/// Compares one run of both sides and returns the number of equal ticks, or what the first
+/// difference is. Side A is its recording if there is one; a new complete run of A is recorded.
 fn compare(pair: &Pair, job: &Job) -> Result<usize> {
-    let mut a = Recorder::start(pair, 0, job, None)?;
+    let Some(recordings) = &pair.recordings else {
+        let a = SideA::Runs(Recorder::start(pair, 0, job, None)?);
+        return compare_with(pair, job, a, None);
+    };
+    let key = recordings.key(job)?;
+    let Some(recorded) = recordings.load(&key)? else {
+        let a = SideA::Runs(Recorder::start(pair, 0, job, None)?);
+        let mut lines = Vec::new();
+        let ticks = compare_with(pair, job, a, Some(&mut lines))?;
+        if let Err(e) = recordings.save(&key, &lines) {
+            println!("not recorded: {e}");
+        }
+        return Ok(ticks);
+    };
+    if job.control {
+        repeats(pair, job, recordings, &key, &recorded)?;
+    }
+    let result = compare_with(pair, job, SideA::Recorded(recorded.into_iter()), None);
+    if result.is_err() {
+        // Should it be the recording that is wrong, the next comparison makes a new one.
+        recordings.forget(&key);
+    }
+    result
+}
+
+/// The control of the recordings: A runs again and gives the recorded lines.
+fn repeats(
+    pair: &Pair,
+    job: &Job,
+    recordings: &Recordings,
+    key: &Key,
+    recorded: &[String],
+) -> Result<()> {
+    let mut run = Recorder::start(pair, 0, job, None)?;
+    let mut lines = Vec::new();
+    while let Some(line) = run.next(&pair.names[0])? {
+        lines.push(line);
+    }
+    if lines == recorded {
+        return Ok(());
+    }
+    recordings.forget(key);
+    Err(format!(
+        "{} does not repeat its recording: compare again with --fresh",
+        pair.names[0]
+    ))
+}
+
+/// Compares `a` with a run of side B; `kept` gets the lines both gave.
+fn compare_with(
+    pair: &Pair,
+    job: &Job,
+    mut a: SideA,
+    mut kept: Option<&mut Vec<String>>,
+) -> Result<usize> {
     let mut b = Recorder::start(pair, 1, job, None)?;
     let mut ticks = 0;
     loop {
         match (a.next(&pair.names[0])?, b.next(&pair.names[1])?) {
-            (Some(a), Some(b)) if a == b => ticks += 1,
+            (Some(a), Some(b)) if a == b => {
+                ticks += 1;
+                if let Some(kept) = &mut kept {
+                    kept.push(a);
+                }
+            }
             (None, None) if ticks > 0 => return Ok(ticks - 1),
             (None, None) => return Err("no tick was recorded".to_owned()),
             (Some(line_a), Some(line_b)) => {

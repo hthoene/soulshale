@@ -530,9 +530,24 @@ the scene, the tick, what differs and both values; the whole state of that tick 
 | `<scene>...` | Only these scenes (`crates/soulshale-test/src/same/scenes.rs`) |
 | `--profile <name,...>` | Profiles to run every scene in (default `vanilla,balanced`) |
 | `--threads <n>` | Threads of the tick phases (default 4) |
-| `--jobs <n>` | Scenes at a time (default half of the CPUs) |
+| `--jobs <n>` | Scenes at a time (default half of the CPUs, all of them when every run of A is recorded) |
 | `--runs <n>` | Every scene n times |
 | `--scenarios` | The parity scenarios of this checkout instead of the scenes, each with its own profile; `<scene>` is then a part of their names |
+| `--fresh` | Run A again although it is recorded |
+
+The scenes that differed in the last comparison of this checkout run first, then the longest.
+
+A complete run of A is recorded in `<cache>/same-recordings/` (see [Vanilla data](#vanilla-data)
+for `<cache>`), and the next comparison with the same base revision runs only B. A recording counts
+only for the same recorder program, scene file, data packs, snapshots, profile, threads and
+`SOULSHALE_*` variables; a damaged one is an error that names the file. In every comparison that
+uses recordings, A runs the shortest recorded scene again and has to repeat it. `--runs` and the
+comparison of a revision with itself ask whether runs repeat themselves and always run both sides;
+a file or `.` as A is never recorded. The recordings used last stay, up to 1 GiB
+(`SOULSHALE_RECORDINGS_MB`).
+
+Where the command `soulshale-bin` offers recorders, each commit's recorder is built once for all
+checkouts of the machine.
 
 Compared in every dimension and loaded chunk: blocks, light, scheduled ticks in the order they
 run, block entities, entities in the order they tick (position, motion, saved data, goals, path,

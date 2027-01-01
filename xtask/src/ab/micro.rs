@@ -122,10 +122,8 @@ impl Args {
 
     /// Builds the bench binary in `tree` (its own target directory) and returns its path.
     pub(super) fn build_local(&self, tree: &Path) -> Result<PathBuf> {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-        let mut cmd = Command::new(cargo);
-        cmd.current_dir(tree)
-            .env_remove("CARGO_TARGET_DIR")
+        let mut cmd = crate::devenv::cargo(tree);
+        cmd.env_remove("CARGO_TARGET_DIR")
             .args(self.cargo_args())
             .stderr(Stdio::inherit());
         let out = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;
