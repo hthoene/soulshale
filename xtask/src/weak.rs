@@ -37,8 +37,14 @@ const SEED: &str = "-578941029922802438";
 /// terrain, so they do not depend on the world.
 const FARM: (i32, i32, i32) = (320, 240, 320);
 const REDSTONE: (i32, i32, i32) = (-384, 240, 320);
-/// Length of the phase profile (`/soulshale profile`) taken in the middle of the run.
-const PROFILE_SECONDS: u64 = 120;
+/// Length of the phase profile (`/soulshale profile`) taken under the same load after the
+/// measured window: the running profiler itself costs tick time.
+const PROFILE_SECONDS: u64 = 30;
+/// How long the report of the profile may take after its end, e.g. on a server behind with ticks.
+const PROFILE_GRACE_SECONDS: f64 = 60.0;
+/// How the window is measured, in `result.json`: 2 = without the profiler. Results without it
+/// had a profile of two minutes inside the window and cannot be compared with these.
+const METHOD: u32 = 2;
 /// Chunks a watcher receives after its teleport before the builds start (most of its view).
 const WATCHER_CHUNKS: u64 = 300;
 /// Seconds between `/give` rounds that keep the survival bots supplied with blocks.
@@ -305,12 +311,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         start,
     };
     let result = run.measure(&o, &dir, &loadbot, &bot_cpus);
-    let mapped_max_kib = run.data.lock().map_or(0, |d| d.mapped_max_kib);
-    let cgroup = run
-        .pid
-        .map_or(Value::Null, |pid| cgroup_memory(pid, mapped_max_kib));
     run.stop();
     let mut result = result?;
+    result["method"] = json!(METHOD);
     result["commit"] = json!(commit);
     result["date"] = json!(stamp);
     result["settings"] = json!({
@@ -328,7 +331,6 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
             "view_distance": g.view_distance,
         })).collect::<Vec<_>>(),
     });
-    result["cgroup"] = cgroup;
     let file = out.join("result.json");
     let text = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
     crate::write(&file, &text)?;
@@ -702,10 +704,6 @@ impl Run {
         let from = self.now();
         let to = from + o.minutes * 60.0;
         let mut next_give = from + GIVE_EVERY as f64;
-        // The phase profile of two minutes in the middle of the run (written under the server
-        // directory).
-        let mut profile_at =
-            Some(from + (o.minutes * 60.0 - PROFILE_SECONDS as f64).max(0.0) / 2.0);
         let mut minutes = Vec::new();
         let mut minute_start = from;
         while self.now() < to {
@@ -716,10 +714,6 @@ impl Run {
                     "note": format!("the server exited during the run: {status}"),
                     "minutes": minutes,
                 }));
-            }
-            if profile_at.is_some_and(|t| self.now() >= t) {
-                profile_at = None;
-                self.console(&[format!("soulshale profile {PROFILE_SECONDS}")])?;
             }
             if self.now() >= next_give {
                 next_give += GIVE_EVERY as f64;
@@ -753,13 +747,6 @@ impl Run {
         result["watcher_view_s"] = round(Some(setup_s));
         result["idle"] = idle;
         result["minutes"] = json!(minutes);
-        let profiles: Vec<String> = std::fs::read_dir(dir.join("profiles"))
-            .map(|d| {
-                d.filter_map(|e| Some(e.ok()?.path().display().to_string()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        result["profiles"] = json!(profiles);
         println!(
             "== {} min: MSPT mean {} p50 {} p95 {} p99 {} max {} ms, TPS {}, ticks over 50 ms {}, \
              RSS max {} MiB, CPU {} % (tick {} ms/tick, compute {} %), chunks {}/s, chunk wait \
@@ -790,7 +777,40 @@ impl Run {
             result["status"] = json!("failed");
             result["note"] = json!(format!("memory gate: {}", gate.join("; ")));
         }
+        let mapped_max_kib = self.data.lock().map_or(0, |d| d.mapped_max_kib);
+        result["cgroup"] = cgroup_memory(pid, mapped_max_kib);
+        // Last: nothing above may contain the profiler.
+        self.phase_profile(dir, &mut result)?;
         Ok(result)
+    }
+
+    /// The phase profile of the running load into `result` (the report is written under the
+    /// server directory `dir`).
+    fn phase_profile(&mut self, dir: &Path, result: &mut Value) -> Result<()> {
+        self.console(&[format!("soulshale profile {PROFILE_SECONDS}")])?;
+        let deadline = self.now() + PROFILE_SECONDS as f64 + PROFILE_GRACE_SECONDS;
+        let mut profiles: Vec<String> = Vec::new();
+        while profiles.is_empty() && self.now() < deadline {
+            std::thread::sleep(Duration::from_secs(1));
+            if let Ok(Some(status)) = self.server.try_wait() {
+                result["status"] = json!("failed");
+                result["note"] = json!(format!(
+                    "the server exited during the phase profile: {status}"
+                ));
+                break;
+            }
+            profiles = std::fs::read_dir(dir.join("profiles"))
+                .map(|d| {
+                    d.filter_map(|e| Some(e.ok()?.path().display().to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+        if profiles.is_empty() {
+            eprintln!("warning: no phase profile");
+        }
+        result["profiles"] = json!(profiles);
+        Ok(())
     }
 
     /// The overworld's view distance changes into `result`, the memory line, and what failed of

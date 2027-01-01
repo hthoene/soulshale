@@ -484,8 +484,8 @@ pub const USAGE: &str = "usage:
       redstone contraption (93 observer clocks); --small: a small survival server instead (one
       explorer, two survival players, no farm, no redstone). Measures --minutes (default 20): MSPT
       p50/p95/p99/max, TPS, RSS (per minute too), CPU, chunks/s and chunk wait of the bots.
-      Writes target/loadtest-weak/<time>/result.json and server.log (with the phase profile
-      of two minutes in the middle under server/profiles/). --prebuilt <dir> builds nothing:
+      Writes target/loadtest-weak/<time>/result.json and server.log (with a phase profile
+      of 30 seconds, taken after the measured minutes, under server/profiles/). --prebuilt <dir> builds nothing:
       it runs <dir>/soulshale (or --binary) and <dir>/loadbot, results under
       <dir>/loadtest-weak/ (a machine without the checkout). Memory gate: the run fails when
       the overworld's view distance never reached --expect-view-distance (memory pressure,
