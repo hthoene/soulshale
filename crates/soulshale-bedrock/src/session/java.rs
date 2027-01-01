@@ -358,7 +358,7 @@ mod tests {
         let mut s = session();
         s.phase = crate::session::Phase::Playing;
         for _ in 0..40 {
-            s.send(crate::packets::id::LEVEL_CHUNK, &[0; 30_000]);
+            s.send(crate::packets::id::LEVEL_CHUNK, &vec![0; 30_000]);
             assert!(s.batch.len() < 300_000);
         }
         s.flush_batch();
