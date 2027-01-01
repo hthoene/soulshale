@@ -82,16 +82,18 @@ pub(crate) fn spawn_item(
         return;
     }
     let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-    env.out.push(crate::output::Effect::DropItem {
-        dropper,
-        random: item_random,
-        uuid,
-        pos,
-        velocity,
-        y_rot,
-        pickup_delay: 10,
-        stack,
-    });
+    env.out.push(crate::output::Effect::DropItem(Box::new(
+        crate::output::ItemDrop {
+            dropper,
+            random: item_random,
+            uuid,
+            pos,
+            velocity,
+            y_rot,
+            pickup_delay: 10,
+            stack,
+        },
+    )));
 }
 
 /// Whether the decor entities of `kind` tick (block-attached entities check their support).

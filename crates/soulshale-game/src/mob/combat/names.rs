@@ -99,6 +99,14 @@ pub(crate) fn custom_named_item(stack: &crate::item::ItemStack) -> Option<Compon
 
 /// The names of a damage source's entities for the death message of a player.
 pub fn source_names(ents: &Entities, env: &Env<'_>, source: &DamageSource) -> SourceNames {
+    // Damage of the world itself (the void, a plugin's hit without an entity) names nobody.
+    if source.cause.is_none()
+        && source.direct.is_none()
+        && source.responsible_player.is_none()
+        && source.remote.is_none()
+    {
+        return SourceNames::default();
+    }
     let name = |id: Option<EntityId>| id.and_then(|id| attacker_name(ents, env, id));
     let network_id = |id: Option<EntityId>| id.and_then(|id| ents.known_network_id(id));
     let uuid = |id: Option<EntityId>| id.and_then(|id| ents.store.get(id)).map(|e| e.uuid());

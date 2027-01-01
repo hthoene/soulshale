@@ -1091,16 +1091,18 @@ fn retrieve(
                 data.tags
                     .item(stack.item, soulshale_data::tags::item::FISHES)
             });
-            env.out.push(crate::output::Effect::DropItem {
-                dropper: None,
-                random: item_random,
-                uuid,
-                pos: bpos,
-                velocity,
-                y_rot,
-                pickup_delay: 0,
-                stack,
-            });
+            env.out.push(crate::output::Effect::DropItem(Box::new(
+                crate::output::ItemDrop {
+                    dropper: None,
+                    random: item_random,
+                    uuid,
+                    pos: bpos,
+                    velocity,
+                    y_rot,
+                    pickup_delay: 0,
+                    stack,
+                },
+            )));
             if amount > 0 {
                 let at = Vec3::new(opos.x, opos.y + 0.5, opos.z + 0.5);
                 catch_orb(level, ents, network_ids, owner, at, amount);

@@ -224,11 +224,12 @@ impl CombatTracker {
 /// The display name of a source's causing entity, else the type name it was recorded with (a mob
 /// in another world has only that).
 fn cause_name(entry: &CombatEntry) -> Option<AttackerName> {
-    if entry.cause.is_none() && entry.cause_name.is_none() {
+    let origin = entry.origin();
+    if origin.cause.is_none() && origin.cause_name.is_none() {
         return None;
     }
-    entry.cause_display.as_deref().cloned().or_else(|| {
-        entry.cause_name.map(|key| AttackerName {
+    origin.cause_display.as_deref().cloned().or_else(|| {
+        origin.cause_name.map(|key| AttackerName {
             name: Component::translatable(key, vec![]),
             item: None,
         })
@@ -271,7 +272,8 @@ fn localized_death_message(
     kill_credit: Option<Component>,
 ) -> Component {
     let key = format!("death.attack.{}", types.get(killing.kind).msg_id);
-    if killing.cause.is_none() && killing.direct.is_none() && killing.cause_name.is_none() {
+    let origin = killing.origin();
+    if origin.cause.is_none() && origin.direct.is_none() && origin.cause_name.is_none() {
         return match kill_credit {
             Some(credit) => Component::translatable(format!("{key}.player"), vec![victim, credit]),
             None => Component::translatable(key, vec![victim]),
@@ -279,9 +281,9 @@ fn localized_death_message(
     }
     let (name, item) = match cause_name(killing) {
         Some(a) => (a.name, a.item),
-        None if killing.cause.is_some() => (Component::empty(), None),
+        None if origin.cause.is_some() => (Component::empty(), None),
         None => (
-            killing
+            origin
                 .direct_display
                 .as_deref()
                 .cloned()
@@ -609,7 +611,7 @@ mod size_tests {
     fn combat_entries_and_effects_stay_small() {
         let entry = size_of::<super::CombatEntry>();
         let effect = size_of::<crate::output::Effect>();
-        assert!(entry <= 104, "CombatEntry has {entry} bytes");
-        assert!(effect <= 144, "Effect has {effect} bytes");
+        assert!(entry <= 24, "CombatEntry has {entry} bytes");
+        assert!(effect <= 96, "Effect has {effect} bytes");
     }
 }

@@ -837,15 +837,12 @@ fn lent_by<R>(
     among: bool,
     f: impl FnOnce(&mut dyn World) -> Result<R>,
 ) -> Result<R> {
-    let index = match *subject {
-        Subject::World(world) | Subject::Block(world, _) => world.index,
-        Subject::Any => 0,
-        Subject::Entity(entity) => worlds
-            .entity_world(entity.to_u128())
-            .ok_or_else(|| Error::not_found("no loaded world holds the entity"))?,
+    let missing = match subject {
+        Subject::Entity(_) => "no loaded world holds the entity",
+        _ => "the world is not loaded",
     };
     let mut f = Some(f);
-    let mut result = Err(Error::not_found("the world is not loaded"));
+    let mut result = Err(Error::not_found(missing));
     let mut run = |world: &mut dyn World| {
         world.apply_waiting();
         if let Some(f) = f.take() {
@@ -857,10 +854,19 @@ fn lent_by<R>(
         }
         status::OK
     };
-    if among {
-        worlds.with_world_among(index, &mut run);
-    } else {
-        worlds.with_world(index, &mut run);
+    match *subject {
+        // Found and used in one visit of its world: most calls of a task are about an entity.
+        Subject::Entity(entity) if !among => {
+            worlds.with_entity_world(entity.to_u128(), &mut run);
+        }
+        _ => {
+            let index = index_of(subject).unwrap_or(0);
+            if among {
+                worlds.with_world_among(index, &mut run);
+            } else {
+                worlds.with_world(index, &mut run);
+            }
+        }
     }
     result
 }

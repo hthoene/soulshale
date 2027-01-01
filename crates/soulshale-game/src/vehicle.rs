@@ -1275,16 +1275,17 @@ pub fn hurt_boat(
             stack.set_component(soulshale_protocol::components::ids::CUSTOM_NAME, n);
         }
         let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-        env.out.push(Effect::DropItem {
-            dropper: ents.dropper(id),
-            random: item_random,
-            uuid,
-            pos,
-            velocity,
-            y_rot,
-            pickup_delay: 10,
-            stack,
-        });
+        env.out
+            .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                dropper: ents.dropper(id),
+                random: item_random,
+                uuid,
+                pos,
+                velocity,
+                y_rot,
+                pickup_delay: 10,
+                stack,
+            })));
     }
     if anger && let Some(p) = by_player {
         cx.actions.push(crate::mob::WorldAction::PiglinAnger(p));

@@ -140,20 +140,8 @@ pub enum Effect {
         player: EntityId,
         packet: Arc<SharedPacket>,
     },
-    /// A new item entity (a dropped stack): its UUID, position, motion, yaw, pickup delay and
-    /// the state of its own random. `dropper` is the entity that drops it on its own (its
-    /// UUID and type; Bukkit's `EntityDropItemEvent`, a living player's `PlayerDropItemEvent`),
-    /// `None` for other drops.
-    DropItem {
-        dropper: Option<(u128, soulshale_data::entity::EntityTypeId)>,
-        uuid: u128,
-        random: i64,
-        pos: Vec3,
-        velocity: Vec3,
-        y_rot: f32,
-        pickup_delay: i16,
-        stack: crate::item::ItemStack,
-    },
+    /// A new item entity (a dropped stack). Boxed: it is by far the largest effect.
+    DropItem(Box<ItemDrop>),
     /// Experience orbs (`ExperienceOrb.award`) and why they drop (Paper's spawn reason, source
     /// and trigger).
     Experience {
@@ -203,6 +191,22 @@ pub enum Effect {
     DyingVelocity { player: EntityId, velocity: Vec3 },
     /// A rocket attached to a player that went to another world boosts or hurts it there.
     RocketElsewhere(Box<RocketElsewhere>),
+}
+
+/// A new item entity (a dropped stack): its UUID, position, motion, yaw, pickup delay and the
+/// state of its own random.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemDrop {
+    /// The entity that drops it on its own (its UUID and type; Bukkit's `EntityDropItemEvent`,
+    /// a living player's `PlayerDropItemEvent`), `None` for other drops.
+    pub dropper: Option<(u128, soulshale_data::entity::EntityTypeId)>,
+    pub uuid: u128,
+    pub random: i64,
+    pub pos: Vec3,
+    pub velocity: Vec3,
+    pub y_rot: f32,
+    pub pickup_delay: i16,
+    pub stack: crate::item::ItemStack,
 }
 
 /// What a rocket here does to the player it is attached to in another world: the player's

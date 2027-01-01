@@ -289,16 +289,17 @@ pub(crate) fn shear(
     for drop in drops {
         for _ in 0..drop.count {
             let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-            env.out.push(Effect::DropItem {
-                dropper,
-                random: item_random,
-                uuid,
-                pos: pos + Vec3::new(0.0, height, 0.0),
-                velocity,
-                y_rot,
-                pickup_delay: 0,
-                stack: drop.with_count(1),
-            });
+            env.out
+                .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                    dropper,
+                    random: item_random,
+                    uuid,
+                    pos: pos + Vec3::new(0.0, height, 0.0),
+                    velocity,
+                    y_rot,
+                    pickup_delay: 0,
+                    stack: drop.with_count(1),
+                })));
         }
     }
 }

@@ -1058,16 +1058,18 @@ fn throw_items(t: &mut Tick<'_, '_>, items: Vec<ItemStack>, target: Vec3) {
         let velocity = Vec3::new(d.x * v, d.y * v, d.z * v);
         let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(&t.level.seeds);
         let dropper = Some((t.core().uuid(), t.core().kind()));
-        t.env.out.push(Effect::DropItem {
-            dropper,
-            random: item_random,
-            uuid,
-            pos: start,
-            velocity,
-            y_rot,
-            pickup_delay: 10,
-            stack,
-        });
+        t.env
+            .out
+            .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                dropper,
+                random: item_random,
+                uuid,
+                pos: start,
+                velocity,
+                y_rot,
+                pickup_delay: 10,
+                stack,
+            })));
     }
 }
 

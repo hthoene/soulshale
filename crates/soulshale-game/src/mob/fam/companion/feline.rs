@@ -805,16 +805,18 @@ fn give_morning_gift(t: &mut Tick<'_, '_>) {
     for stack in crate::mob::fam::brainy::gift_loot(t, names::loot_table::GAMEPLAY_CAT_MORNING_GIFT)
     {
         let (uuid, y_rot, velocity, random) = crate::seeds::new_item_entity(&t.level.seeds);
-        t.env.out.push(crate::output::Effect::DropItem {
-            dropper,
-            random,
-            uuid,
-            pos,
-            velocity,
-            y_rot,
-            pickup_delay: 0,
-            stack,
-        });
+        t.env.out.push(crate::output::Effect::DropItem(Box::new(
+            crate::output::ItemDrop {
+                dropper,
+                random,
+                uuid,
+                pos,
+                velocity,
+                y_rot,
+                pickup_delay: 0,
+                stack,
+            },
+        )));
     }
 }
 

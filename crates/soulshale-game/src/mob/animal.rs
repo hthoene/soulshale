@@ -1254,16 +1254,17 @@ pub(crate) fn shear_sheep(
                 f64::from(r.next_float() * 0.05),
                 f64::from((r.next_float() - r.next_float()) * 0.1),
             );
-            env.out.push(Effect::DropItem {
-                dropper,
-                random: item_random,
-                uuid,
-                pos: pos + Vec3::new(0.0, 1.0, 0.0),
-                velocity: velocity + extra,
-                y_rot,
-                pickup_delay: 10,
-                stack: drop.with_count(1),
-            });
+            env.out
+                .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                    dropper,
+                    random: item_random,
+                    uuid,
+                    pos: pos + Vec3::new(0.0, 1.0, 0.0),
+                    velocity: velocity + extra,
+                    y_rot,
+                    pickup_delay: 10,
+                    stack: drop.with_count(1),
+                })));
         }
     }
     if let Some(m) = ents.mob_mut(target) {

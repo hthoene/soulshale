@@ -904,16 +904,17 @@ pub(crate) fn spawn_at_location(
     dropper: Option<(u128, soulshale_data::entity::EntityTypeId)>,
 ) {
     let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-    env.out.push(Effect::DropItem {
-        dropper,
-        random: item_random,
-        uuid,
-        pos,
-        velocity,
-        y_rot,
-        pickup_delay: 10,
-        stack,
-    });
+    env.out
+        .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+            dropper,
+            random: item_random,
+            uuid,
+            pos,
+            velocity,
+            y_rot,
+            pickup_delay: 10,
+            stack,
+        })));
 }
 
 /// `Containers.dropContents(level, entity, container)`: every slot drops in parts of 10 to 30
@@ -942,16 +943,17 @@ pub(crate) fn drop_contents(env: &mut Env<'_>, pos: Vec3, items: &[ItemStack]) {
             // `new ItemEntity(level, x, y, z, stack)` draws its yaw and first motion from the
             // item's own random.
             let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(env.seeds);
-            env.out.push(Effect::DropItem {
-                dropper: None,
-                random: item_random,
-                uuid,
-                pos: Vec3::new(xo, yo, zo),
-                velocity,
-                y_rot,
-                pickup_delay: 0,
-                stack: part,
-            });
+            env.out
+                .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                    dropper: None,
+                    random: item_random,
+                    uuid,
+                    pos: Vec3::new(xo, yo, zo),
+                    velocity,
+                    y_rot,
+                    pickup_delay: 0,
+                    stack: part,
+                })));
         }
     }
 }

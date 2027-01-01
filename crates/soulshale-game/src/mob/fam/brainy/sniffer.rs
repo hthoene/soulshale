@@ -366,16 +366,18 @@ pub fn before_tick(t: &mut Tick<'_, '_>) {
         for stack in items {
             let (uuid, y_rot, velocity, item_random) =
                 crate::seeds::new_item_entity(&t.level.seeds);
-            t.env.out.push(crate::output::Effect::DropItem {
-                dropper,
-                random: item_random,
-                uuid,
-                pos: Vec3::new(f64::from(head.x), f64::from(head.y), f64::from(head.z)),
-                velocity,
-                y_rot,
-                pickup_delay: 10,
-                stack,
-            });
+            t.env.out.push(crate::output::Effect::DropItem(Box::new(
+                crate::output::ItemDrop {
+                    dropper,
+                    random: item_random,
+                    uuid,
+                    pos: Vec3::new(f64::from(head.x), f64::from(head.y), f64::from(head.z)),
+                    velocity,
+                    y_rot,
+                    pickup_delay: 10,
+                    stack,
+                },
+            )));
         }
         crate::mob::kinds::play_sound(t, names::sound_event::ENTITY_SNIFFER_DROP_SEED, 1.0, 1.0);
     }

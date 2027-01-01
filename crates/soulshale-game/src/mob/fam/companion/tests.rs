@@ -300,7 +300,7 @@ fn fox_eats(stack: &ItemStack) -> (ItemStack, f32, bool, Vec<ItemStack>) {
             }
             crate::mob::tick(t.level, t.ents, t.env, t.cx, t.id);
             drops.extend(t.env.out.iter().filter_map(|e| match e {
-                Effect::DropItem { stack, .. } => Some(stack.clone()),
+                Effect::DropItem(drop) => Some(drop.stack.clone()),
                 _ => None,
             }));
         });

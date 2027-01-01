@@ -499,16 +499,17 @@ fn spawn_lead(ents: &Entities, env: &mut Env<'_>, mob: EntityId) {
         && let Some(lead) = soulshale_data::registry::ITEM.id(names::item::LEAD)
     {
         let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-        env.out.push(Effect::DropItem {
-            dropper: None,
-            random: item_random,
-            uuid,
-            pos,
-            velocity,
-            y_rot,
-            pickup_delay: 10,
-            stack: ItemStack::new(lead, 1),
-        });
+        env.out
+            .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                dropper: None,
+                random: item_random,
+                uuid,
+                pos,
+                velocity,
+                y_rot,
+                pickup_delay: 10,
+                stack: ItemStack::new(lead, 1),
+            })));
     }
 }
 
@@ -597,16 +598,18 @@ fn shear_equipment(
             sum * inv
         });
         let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-        env.out.push(crate::output::Effect::DropItem {
-            dropper: None,
-            random: item_random,
-            uuid,
-            pos: pos + offset,
-            velocity,
-            y_rot,
-            pickup_delay: 10,
-            stack,
-        });
+        env.out.push(crate::output::Effect::DropItem(Box::new(
+            crate::output::ItemDrop {
+                dropper: None,
+                random: item_random,
+                uuid,
+                pos: pos + offset,
+                velocity,
+                y_rot,
+                pickup_delay: 10,
+                stack,
+            },
+        )));
     }
     if let Some(stack) = award {
         crate::advancements::view::fire(ents, player, sheared, |ents| {

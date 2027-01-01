@@ -828,7 +828,17 @@ impl WorldSurvival {
             kills::award_now(level, global, frame, dimension, out);
             let seeds = level.seeds.clone();
             let deliver = |level: &mut Level, part: &[Effect]| {
-                if part.iter().all(|e| matches!(e, Effect::GameEvent { .. })) {
+                // A hit's packets and game event, which go out below, add nothing to the world.
+                if part.iter().all(|e| {
+                    matches!(
+                        e,
+                        Effect::GameEvent { .. }
+                            | Effect::Tracking { .. }
+                            | Effect::Damage { .. }
+                            | Effect::TrackingAt { .. }
+                            | Effect::Nearby { .. }
+                    )
+                }) {
                     return drops::Added::new();
                 }
                 let mut random = level.lend_random();
@@ -862,8 +872,11 @@ impl WorldSurvival {
                         | Effect::Entered(_)
                 )
             });
-            let at = waiting.min(level.tracking_effects.len());
-            level.tracking_effects.splice(at..at, tracked);
+            if waiting >= level.tracking_effects.len() {
+                level.tracking_effects.extend(tracked);
+            } else {
+                level.tracking_effects.splice(waiting..waiting, tracked);
+            }
             for effect in out.iter() {
                 if let Effect::GameEvent {
                     event,

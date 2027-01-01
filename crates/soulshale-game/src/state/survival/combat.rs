@@ -56,6 +56,14 @@ pub struct CombatEntry {
     pub fall_location: Option<FallLocation>,
     pub damage: f32,
     pub fall_distance: f32,
+    /// Who and where the hit came from; `None` when there is nothing to tell. Boxed: most
+    /// hits of the world itself (fire, falls, the void) have none.
+    origin: Option<Box<HitOrigin>>,
+}
+
+/// The entities, their names and the position of a [`CombatEntry`]'s damage source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HitOrigin {
     /// The causing entity (`getEntity`).
     pub cause: Option<EntityId>,
     /// The direct entity (`getDirectEntity`).
@@ -70,6 +78,18 @@ pub struct CombatEntry {
     pub direct_display: Option<Box<Component>>,
 }
 
+impl HitOrigin {
+    /// That of a hit nobody dealt from nowhere.
+    const NONE: &'static HitOrigin = &HitOrigin {
+        cause: None,
+        direct: None,
+        position: None,
+        cause_name: None,
+        cause_display: None,
+        direct_display: None,
+    };
+}
+
 impl CombatEntry {
     /// The entry of a hit of `damage` from `source`, whose entities have `names`.
     pub fn new(
@@ -79,18 +99,26 @@ impl CombatEntry {
         fall_distance: f32,
         names: SourceNames,
     ) -> Self {
-        CombatEntry {
-            kind: source.kind,
-            fall_location,
-            damage,
-            fall_distance,
+        let origin = HitOrigin {
             cause: source.cause,
             direct: source.direct,
             position: source.position,
             cause_name: source.cause_name,
             cause_display: names.cause,
             direct_display: names.direct,
+        };
+        CombatEntry {
+            kind: source.kind,
+            fall_location,
+            damage,
+            fall_distance,
+            origin: (origin != *HitOrigin::NONE).then(|| Box::new(origin)),
         }
+    }
+
+    /// Who and where the hit came from.
+    pub fn origin(&self) -> &HitOrigin {
+        self.origin.as_deref().unwrap_or(HitOrigin::NONE)
     }
 }
 

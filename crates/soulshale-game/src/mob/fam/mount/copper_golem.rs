@@ -430,16 +430,18 @@ fn drop_above(
         return;
     }
     let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(env.seeds);
-    env.out.push(crate::output::Effect::DropItem {
-        dropper: None,
-        random: item_random,
-        uuid,
-        pos: soulshale_base::Vec3::new(pos.x, pos.y + 1.5, pos.z),
-        velocity,
-        y_rot,
-        pickup_delay: 10,
-        stack,
-    });
+    env.out.push(crate::output::Effect::DropItem(Box::new(
+        crate::output::ItemDrop {
+            dropper: None,
+            random: item_random,
+            uuid,
+            pos: soulshale_base::Vec3::new(pos.x, pos.y + 1.5, pos.z),
+            velocity,
+            y_rot,
+            pickup_delay: 10,
+            stack,
+        },
+    )));
 }
 
 fn level_event(ix: &mut Interact<'_, '_>, event: i32, pos: BlockPos) {

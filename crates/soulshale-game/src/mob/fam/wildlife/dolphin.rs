@@ -281,16 +281,18 @@ fn drop_item(t: &mut Tick<'_, '_>) -> bool {
     // `new ItemEntity(level, x, y, z, stack)`: UUID and yaw from the item's own random.
     let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(&t.level.seeds);
     let pos = Vec3::new(p.x, t.eye_y() - f64::from(0.3_f32), p.z);
-    t.env.out.push(crate::output::Effect::DropItem {
-        dropper: None,
-        uuid,
-        random: item_random,
-        pos,
-        velocity,
-        y_rot,
-        pickup_delay: 40,
-        stack,
-    });
+    t.env.out.push(crate::output::Effect::DropItem(Box::new(
+        crate::output::ItemDrop {
+            dropper: None,
+            uuid,
+            random: item_random,
+            pos,
+            velocity,
+            y_rot,
+            pickup_delay: 40,
+            stack,
+        },
+    )));
     crate::equip::tick_set_item_slot(
         t,
         EquipmentSlot::MainHand,

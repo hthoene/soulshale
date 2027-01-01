@@ -264,13 +264,14 @@ fn fall_of(id: &str) -> Option<FallLocation> {
 fn entry_tag(ents: &Entities, types: &DamageTypes, e: &CombatEntry) -> Tag {
     let mut c = Compound::new();
     c.insert("type", types.get(e.kind).id.clone());
+    let origin = e.origin();
     let uuid = |id: Option<EntityId>| id.and_then(|i| ents.store.get(i)).map(|e| e.uuid());
-    for (name, id) in [("causing", e.cause), ("direct", e.direct)] {
+    for (name, id) in [("causing", origin.cause), ("direct", origin.direct)] {
         if let Some(u) = uuid(id) {
             c.insert(name, Tag::uuid(u));
         }
     }
-    if let Some(p) = e.position {
+    if let Some(p) = origin.position {
         c.insert(
             "pos",
             Tag::List(List(vec![

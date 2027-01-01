@@ -142,16 +142,18 @@ fn returns_to(
 /// `spawnAtLocation(getPickupItem(), 0.1)` of a trident whose owner is gone.
 fn drop_pickup_item(t: &mut MissileTick<'_, '_>, d: &MissileData, pos: Vec3) {
     let (uuid, y_rot, velocity, item_random) = crate::seeds::new_item_entity(&t.level.seeds);
-    t.env.out.push(crate::output::Effect::DropItem {
-        dropper: None,
-        random: item_random,
-        uuid,
-        pos: Vec3::new(pos.x, pos.y + 0.1, pos.z),
-        velocity,
-        y_rot,
-        pickup_delay: 10,
-        stack: d.item.clone(),
-    });
+    t.env.out.push(crate::output::Effect::DropItem(Box::new(
+        crate::output::ItemDrop {
+            dropper: None,
+            random: item_random,
+            uuid,
+            pos: Vec3::new(pos.x, pos.y + 0.1, pos.z),
+            velocity,
+            y_rot,
+            pickup_delay: 10,
+            stack: d.item.clone(),
+        },
+    )));
 }
 
 /// A trident in the ground: falls out when its block changed, else counts the ticks in the

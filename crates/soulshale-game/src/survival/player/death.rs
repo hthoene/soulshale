@@ -434,15 +434,16 @@ fn throw_drops(
             f64::from(0.2f32),
             f64::from(soulshale_base::math::cos(f64::from(dir)) * pow),
         );
-        env.out.push(Effect::DropItem {
-            dropper: None,
-            random: item_random,
-            uuid,
-            pos: from,
-            velocity,
-            y_rot,
-            pickup_delay: 40,
-            stack,
-        });
+        env.out
+            .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+                dropper: None,
+                random: item_random,
+                uuid,
+                pos: from,
+                velocity,
+                y_rot,
+                pickup_delay: 40,
+                stack,
+            })));
     }
 }
