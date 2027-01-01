@@ -238,6 +238,69 @@ pub(super) const PACK_EXECUTE: Scenario = scenario(
     },
 );
 
+pub(super) const INVENTORY_COMMANDS: Scenario = scenario(
+    "everyday-inventory-commands",
+    "Everyday: inventory commands for every player",
+    "A data pack takes an item from each of 100 players, gives one back, adds experience and rolls \
+     a loot table for each of them, in every tick.",
+    || {
+        let mut players = crowd(100, (0, 0), (100, 100));
+        players.push("clear @a".to_owned());
+        Scene {
+            bots: 100,
+            players,
+            tick: lines(&[
+                "clear @a stick 1",
+                "give @a stick 1",
+                "xp add @a 1 points",
+                "execute as @a run loot give @s loot minecraft:gameplay/fishing",
+            ]),
+            ..Scene::default()
+        }
+    },
+);
+
+pub(super) const NBT_SELECTORS: Scenario = scenario(
+    "everyday-nbt-selectors",
+    "Everyday: selectors that read NBT",
+    "A data pack looks for players by the item in their hand and for 300 armor stands by their \
+     NBT, and reads values of them, in every tick.",
+    || {
+        let mut setup = lines(&["scoreboard objectives add a dummy"]);
+        setup.extend(grid(300, 25, 3).map(|(i, x, z)| {
+            format!(
+                "summon armor_stand {x} {G} {z} {{Tags:[\"k{}\"],NoGravity:1b}}",
+                i % 10
+            )
+        }));
+        Scene {
+            bots: 20,
+            setup,
+            ready: entities("armor_stand", 300),
+            players: crowd(20, (0, 0), (60, 60)),
+            tick: (0..5)
+                .flat_map(|i| {
+                    [
+                        "execute as @a[nbt={SelectedItem:{id:\"minecraft:stick\"}}] run effect \
+                         give @s speed 1"
+                            .to_owned(),
+                        "execute as @a store result score @s a run data get entity @s Health"
+                            .to_owned(),
+                        format!(
+                            "execute as @e[type=armor_stand,nbt={{NoGravity:1b}},tag=k{i}] run tag \
+                             @s add x"
+                        ),
+                        format!(
+                            "execute as @e[type=armor_stand,tag=k{i}] run data get entity @s Pos[0]"
+                        ),
+                    ]
+                })
+                .collect(),
+            ..Scene::default()
+        }
+    },
+);
+
 pub(super) const COMMAND_BLOCKS: Scenario = scenario(
     "everyday-command-blocks",
     "Everyday: 500 command blocks",
