@@ -17,7 +17,7 @@ fn config() -> NetConfig {
         online_mode: false,
         keepalive_interval: INTERVAL,
         keepalive_timeout: INTERVAL,
-        read_timeout: INTERVAL * 2,
+        read_timeout: INTERVAL.saturating_mul(2),
         inbound_backpressure: Backpressure {
             packets: LIMIT,
             bytes: 0,
@@ -29,11 +29,12 @@ fn config() -> NetConfig {
 /// Takes `n` packets like a world that ticks.
 fn take(joined: &Joined, n: usize) -> Vec<Inbound> {
     let mut all = Vec::new();
-    let end = Instant::now() + Duration::from_secs(20);
-    while all.len() < n && Instant::now() < end {
-        let before = all.len();
-        let _ = joined.inbound.take(usize::MAX, &mut all);
-        assert!(all.len() - before <= LIMIT, "more waited than the limit");
+    let start = Instant::now();
+    while all.len() < n && start.elapsed() < Duration::from_secs(20) {
+        let mut taken = Vec::new();
+        let _ = joined.inbound.take(usize::MAX, &mut taken);
+        assert!(taken.len() <= LIMIT, "more waited than the limit");
+        all.append(&mut taken);
         std::thread::sleep(Duration::from_millis(5));
     }
     all
