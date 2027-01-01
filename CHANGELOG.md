@@ -299,6 +299,13 @@ version shows its section.
 - **Plugins can forbid that animals follow a player with food.** The target event has the new reason
   `TEMPT` (plugin ABI `soulshale.events` 1.109). Java plugins get `EntityTargetLivingEntityEvent` with
   `TEMPT`, as on Paper.
+- **Plugins can read the operators, the whitelist and the bans in full,** with names and levels, also of
+  players who never joined (`server::operators`, `whitelist`, `bans`, `ip_bans`). `server::set_operator` sets
+  the level of an operator, online or not (plugin ABI `soulshale.server` 1.22). Events now tell who changed a
+  list: a player, the console, RCON or a plugin; for turning the whitelist on or off the new `WhitelistSwitch`
+  does. `OperatorChange` is new, too, and tells when an operator is added,
+  removed or gets another level (`soulshale.events` 1.113). WebAssembly plugins get all this with the next
+  version of their layer. More in [the plugin guide](docs/plugins-items.md#bans-whitelist-and-operators).
 - **Plugins can stop the messages of `/me`, `/say`, `/msg` and `/teammsg`,** also when `/execute`, a function
   or a command block runs them. A mute plugin cancels `CommandMessage`, and nobody gets the message (plugin
   ABI `soulshale.events` 1.112). Before, cancelling had no effect. For Java plugins nothing changes. More in

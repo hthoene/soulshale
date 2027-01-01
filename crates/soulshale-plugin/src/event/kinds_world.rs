@@ -969,7 +969,7 @@ impl EventKind for HandlersChanged {
 
 ///  Since 1.74. `/whitelist on|off` or a plugin's `server.access_set` is about to
 ///  switch the whitelist (`WhitelistToggleEvent`);
-///  not for `server.set_setting`. Not cancellable. Runs where the command or the call
+///  not for `server.set_setting`. `event::WHITELIST_SWITCH` also tells who does it. Not cancellable. Runs where the command or the call
 ///  runs, read-only.
 #[derive(Debug)]
 pub enum WhitelistToggle {}
@@ -982,7 +982,8 @@ impl EventKind for WhitelistToggle {
 ///  Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
 ///  change who is on the whitelist
 ///  (`WhitelistChangeEvent`); not for
-///  `server.access_write`. Cancellable: the list stays (the command still reports its
+///  `server.access_write`, and not when `whitelist.json` is read again. Since 1.113 with who
+///  does it (`changed_by`). Cancellable: the list stays (the command still reports its
 ///  success, as on Paper). Runs where the command or the call runs, read-only.
 #[derive(Debug)]
 pub enum WhitelistChange {}
@@ -1033,6 +1034,7 @@ impl EventKind for PlayersSaved {
 ///  change already. A player who is kicked for it gets `event::PLAYER_KICK` after it.
 ///  None comes when a ban runs out (`expires` tells when), for a ban that says the same
 ///  as before, for one lifted after its end, and none when the server reads its lists.
+///  Since 1.113 it tells who did it (`changed_by`), also for a lifted ban.
 ///  Runs where the command or the call runs, read-only.
 #[derive(Debug)]
 pub enum BanChange {}
@@ -1082,4 +1084,30 @@ pub enum EconomyPaymentsSaved {}
 impl EventKind for EconomyPaymentsSaved {
     const KIND: u32 = abi::events::event::ECONOMY_PAYMENTS_SAVED;
     type Event<'a> = PaymentsSavedEvent<'a>;
+}
+
+///  Since 1.113. A player became an operator, is none any more or got another level, limit
+///  or name in `ops.json` (`OperatorChangeEvent`),
+///  online or not: by `/op`, `/deop`, `server.access_set` or `server.access_write`. Not
+///  cancellable: the list has the change already. None comes when `/whitelist reload`
+///  reads the file again, and none for admins of the proxy in front;
+///  `event::PERMISSIONS_CHANGED` tells both for a player who is online. Runs where the
+///  command or the call runs, read-only.
+#[derive(Debug)]
+pub enum OperatorChange {}
+
+impl EventKind for OperatorChange {
+    const KIND: u32 = abi::events::event::OPERATOR_CHANGE;
+    type Event<'a> = OperatorChangeEvent<'a>;
+}
+
+///  Since 1.113. As `event::WHITELIST_TOGGLE`, right after it, and with who switches the
+///  whitelist (`WhitelistSwitchEvent`,
+///  `changed_by`): that record cannot grow by it. Subscribe to one of the two.
+#[derive(Debug)]
+pub enum WhitelistSwitch {}
+
+impl EventKind for WhitelistSwitch {
+    const KIND: u32 = abi::events::event::WHITELIST_SWITCH;
+    type Event<'a> = WhitelistSwitchEvent<'a>;
 }

@@ -10,6 +10,7 @@ use soulshale_game::level::Level;
 use soulshale_protocol::text::{Arg, Component};
 
 use super::Env;
+use super::lists::ChangedBy;
 use super::source::CommandSource;
 use crate::access::{Access, Ban, IpBan, UserBan};
 use crate::player_list::Uuid;
@@ -76,6 +77,7 @@ pub fn change_bans(
     access: &Access,
     frame: &dyn crate::CommandFrame,
     (world, level): (crate::WorldId, Option<&mut Level>),
+    by: &ChangedBy,
     change: BanChange<'_>,
 ) -> bool {
     use soulshale_abi::{events::event::BAN_CHANGE, server::access_list};
@@ -121,7 +123,7 @@ pub fn change_bans(
             extra: ban.expires_millis().unwrap_or(0),
             key: ban.reason.unwrap_or_default(),
             other_type: ban.source,
-            ..Event::new(EventKind::BanChange)
+            ..by.event(EventKind::BanChange)
         };
         frame.fire_event(world, level, &mut event);
     }
@@ -133,7 +135,7 @@ fn change(source: &CommandSource, env: &mut Env<'_>, change: BanChange<'_>) -> b
     let (access, frame) = (&env.global.roster.access, env.frame);
     let mut level = env.level_mut(source.world);
     let place = (source.world, level.as_deref_mut());
-    change_bans(access, frame, place, change)
+    change_bans(access, frame, place, &ChangedBy::command(source), change)
 }
 
 /// The reason argument as plain text (`MessageArgument.getMessage(...).getString()`).

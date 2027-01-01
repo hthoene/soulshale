@@ -888,6 +888,11 @@ impl ProgramLine {
         self.0.program.id
     }
 
+    /// The id of the plugin that opened it.
+    pub fn plugin(&self) -> &str {
+        self.0.program.plugin.id()
+    }
+
     /// The program's name.
     pub fn name(&self) -> &str {
         &self.0.program.name

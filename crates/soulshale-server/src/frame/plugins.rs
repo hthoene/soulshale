@@ -98,11 +98,11 @@ impl PluginFrame for Frame {
         self.global.edge.bedrock.get()
     }
 
-    fn console(&self, line: String, sandboxed: bool) -> bool {
+    fn console(&self, line: String, sandboxed: bool, plugin: &str) -> bool {
         let Some(handle) = self.handle.get() else {
             return false;
         };
-        handle.plugin_console(line, sandboxed);
+        handle.plugin_console(line, sandboxed, plugin);
         true
     }
 

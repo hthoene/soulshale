@@ -1029,13 +1029,14 @@ decl! {
             HANDLERS_CHANGED = 0xA0E,
             /// Since 1.74. `/whitelist on|off` or a plugin's `server.access_set` is about to
             /// switch the whitelist ([`WhitelistToggleEvent`](crate::events::WhitelistToggleEvent));
-            /// not for `server.set_setting`. Not cancellable. Runs where the command or the call
+            /// not for `server.set_setting`. [`event::WHITELIST_SWITCH`] also tells who does it. Not cancellable. Runs where the command or the call
             /// runs, read-only.
             WHITELIST_TOGGLE = 0xA0F,
             /// Since 1.78. `/whitelist add|remove` or a plugin's `server.access_set` is about to
             /// change who is on the whitelist
             /// ([`WhitelistChangeEvent`](crate::events::WhitelistChangeEvent)); not for
-            /// `server.access_write`. Cancellable: the list stays (the command still reports its
+            /// `server.access_write`, and not when `whitelist.json` is read again. Since 1.113 with who
+            /// does it ([`changed_by`]). Cancellable: the list stays (the command still reports its
             /// success, as on Paper). Runs where the command or the call runs, read-only.
             WHITELIST_CHANGE = 0xA10,
             /// Since 1.96. The lines the console got ([`ServerLogEvent`](crate::events::ServerLogEvent)),
@@ -1065,6 +1066,7 @@ decl! {
             /// change already. A player who is kicked for it gets [`event::PLAYER_KICK`] after it.
             /// None comes when a ban runs out (`expires` tells when), for a ban that says the same
             /// as before, for one lifted after its end, and none when the server reads its lists.
+            /// Since 1.113 it tells who did it ([`changed_by`]), also for a lifted ban.
             /// Runs where the command or the call runs, read-only.
             BAN_CHANGE = 0xA13,
             /// Since 1.103. A lag or profile measurement ended
@@ -1088,8 +1090,34 @@ decl! {
             /// an economy that does not tell: ask `services.economy_payment` at the start for the
             /// payments you still wait for.
             ECONOMY_PAYMENTS_SAVED = 0xA16,
+            /// Since 1.113. A player became an operator, is none any more or got another level, limit
+            /// or name in `ops.json` ([`OperatorChangeEvent`](crate::events::OperatorChangeEvent)),
+            /// online or not: by `/op`, `/deop`, `server.access_set` or `server.access_write`. Not
+            /// cancellable: the list has the change already. None comes when `/whitelist reload`
+            /// reads the file again, and none for admins of the proxy in front;
+            /// [`event::PERMISSIONS_CHANGED`] tells both for a player who is online. Runs where the
+            /// command or the call runs, read-only.
+            OPERATOR_CHANGE = 0xA17,
+            /// Since 1.113. As [`event::WHITELIST_TOGGLE`], right after it, and with who switches the
+            /// whitelist ([`WhitelistSwitchEvent`](crate::events::WhitelistSwitchEvent),
+            /// [`changed_by`]): that record cannot grow by it. Subscribe to one of the two.
+            WHITELIST_SWITCH = 0xA18,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
+        }
+        /// Since 1.113. Who changes the whitelist, a ban or an operator
+        /// ([`BanChangeEvent::by`](crate::events::BanChangeEvent::by)).
+        pub mod changed_by: u32 {
+            /// Nobody the server can name, such as a command block or a function of the game loop.
+            UNKNOWN = 0,
+            /// A player with a command.
+            PLAYER = 1,
+            /// The server console, or a scheduled task of the server.
+            CONSOLE = 2,
+            /// A remote console (RCON) or the control socket.
+            RCON = 3,
+            /// A plugin, with a call or a command it runs, except one it runs as a player.
+            PLUGIN = 4,
         }
         /// Flags of [`SubscribeSpec::flags`].
         pub mod subscribe_flag: u32 {

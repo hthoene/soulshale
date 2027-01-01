@@ -123,10 +123,12 @@ pub(crate) fn fire(
         | s::WORLD_LOAD_FAILED
         | s::WORLD_UNLOAD_FAILED
         | s::WORLD_SNAPSHOT_FINISH
-        | s::WHITELIST_TOGGLE
+        | s::REPORT_FINISH => server(e, kind, c, conv, h),
+        s::WHITELIST_TOGGLE
+        | s::WHITELIST_SWITCH
         | s::WHITELIST_CHANGE
         | s::BAN_CHANGE
-        | s::REPORT_FINISH => server(e, kind, c, conv, h),
+        | s::OPERATOR_CHANGE => access_list(e, kind, c, h),
         _ => return block(e, kind, text, c, conv, h) || block_more(e, kind, c, conv, h),
     }
     true
@@ -196,6 +198,83 @@ fn player_entity(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv
     }
 }
 
+/// The changes of the access lists: `flags`, `player` and `entity_type` are who made them.
+fn access_list(e: &GameEvent<'_>, kind: u32, c: &mut bool, h: Handlers<'_>) {
+    let on = u32::from(e.value != 0);
+    let text = soulshale_abi::Str::new(e.text);
+    match e.kind {
+        s::WHITELIST_TOGGLE => {
+            record!(h, c, kind, ev::WhitelistToggleEvent { on });
+        }
+        s::WHITELIST_SWITCH => {
+            record!(
+                h,
+                c,
+                kind,
+                ev::WhitelistSwitchEvent {
+                    on,
+                    by: e.flags,
+                    by_player: u(e.player),
+                    by_plugin: soulshale_abi::Str::new(e.entity_type)
+                }
+            );
+        }
+        s::WHITELIST_CHANGE => {
+            let player = soulshale_abi::Uuid::from_u128(e.entity);
+            record!(
+                h,
+                c,
+                kind,
+                ev::WhitelistChangeEvent {
+                    player,
+                    name: text,
+                    add: on,
+                    by: e.flags,
+                    by_player: u(e.player),
+                    by_plugin: soulshale_abi::Str::new(e.entity_type)
+                }
+            );
+        }
+        s::BAN_CHANGE => {
+            let player = soulshale_abi::Uuid::from_u128(e.entity);
+            record!(
+                h,
+                c,
+                kind,
+                ev::BanChangeEvent {
+                    list: e.cause,
+                    add: on,
+                    player,
+                    name: text,
+                    reason: soulshale_abi::Str::new(e.key),
+                    source: soulshale_abi::Str::new(e.other_type),
+                    expires: e.extra,
+                    by: e.flags,
+                    by_player: u(e.player),
+                    by_plugin: soulshale_abi::Str::new(e.entity_type)
+                }
+            );
+        }
+        _ => {
+            record!(
+                h,
+                c,
+                kind,
+                ev::OperatorChangeEvent {
+                    level: int(e.value),
+                    player: u(e.entity),
+                    name: text,
+                    previous_level: int(e.extra),
+                    bypasses_player_limit: e.cause,
+                    by: e.flags,
+                    by_player: u(e.player),
+                    by_plugin: soulshale_abi::Str::new(e.entity_type)
+                }
+            );
+        }
+    }
+}
+
 /// The operator tools' events (`/soulshale`): `value` is the switch, the seconds or the
 /// chunks done, `text` the reason or the archive, `key` the world that failed or why a backup
 /// did; a pregeneration's center is `pos` x and z, its radius `pos` y, `extra` whether it finished.
@@ -256,39 +335,6 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                     name,
                     ok: soulshale_abi::Bool::from(e.value != 0),
                     reason: text
-                }
-            );
-        }
-        s::WHITELIST_TOGGLE => {
-            record!(h, c, kind, ev::WhitelistToggleEvent { on });
-        }
-        s::WHITELIST_CHANGE => {
-            let player = soulshale_abi::Uuid::from_u128(e.entity);
-            record!(
-                h,
-                c,
-                kind,
-                ev::WhitelistChangeEvent {
-                    player,
-                    name: text,
-                    add: on
-                }
-            );
-        }
-        s::BAN_CHANGE => {
-            let player = soulshale_abi::Uuid::from_u128(e.entity);
-            record!(
-                h,
-                c,
-                kind,
-                ev::BanChangeEvent {
-                    list: e.cause,
-                    add: on,
-                    player,
-                    name: text,
-                    reason: soulshale_abi::Str::new(e.key),
-                    source: soulshale_abi::Str::new(e.other_type),
-                    expires: e.extra
                 }
             );
         }

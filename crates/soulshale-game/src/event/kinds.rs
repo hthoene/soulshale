@@ -601,8 +601,16 @@ event_kinds! {
     WhitelistChange = 0xA10,
     /// Since 1.103. A ban was added or changed (`value` 1) or lifted: `cause` is the list, `entity`
     /// the player, `text` its name or the address, `key` the reason, `other_type` who banned and
-    /// `extra` the end in Unix milliseconds (0: never).
+    /// `extra` the end in Unix milliseconds (0: never). This kind, `WhitelistChange`,
+    /// `WhitelistSwitch` and `OperatorChange` have who did it in `flags` (a `changed_by`), `player` and the id of a
+    /// plugin in `entity_type`.
     BanChange = 0xA13,
+    /// Since 1.113. The entry of a player (`entity`, its name in `text`) in the list of operators
+    /// changed: `value` is its level, `extra` the one before (-1: none), `cause` whether it may
+    /// join a full server.
+    OperatorChange = 0xA17,
+    /// Since 1.113. As `WhitelistToggle`, with who does it.
+    WhitelistSwitch = 0xA18,
     /// Since 1.30. A player edits or signs a book; cancellable.
     PlayerEditBook = 0x139,
     /// Since 1.30. A player harvests a block without breaking it (sweet berries, glow

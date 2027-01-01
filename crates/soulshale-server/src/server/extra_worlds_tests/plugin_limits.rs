@@ -92,7 +92,9 @@ extern "C" fn entry() -> *const soulshale_plugin::abi::PluginInfo {
 
 /// Runs `line` as a plugin's console command, and what it left behind for the next ticks.
 fn run(server: &mut Server, sandboxed: bool, line: &str) {
-    server.handle().plugin_console(line.to_owned(), sandboxed);
+    server
+        .handle()
+        .plugin_console(line.to_owned(), sandboxed, "test");
     for _ in 0..4 {
         server.step_once();
     }

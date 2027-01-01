@@ -55,11 +55,12 @@ impl ServerHandle {
         }
     }
 
-    /// [`Self::console`] for a plugin; `sandboxed`: one of a hosting layer's sandbox.
-    pub(crate) fn plugin_console(&self, text: String, sandboxed: bool) {
+    /// [`Self::console`] for the plugin with the id `plugin`; `sandboxed`: one of a hosting layer's sandbox.
+    pub(crate) fn plugin_console(&self, text: String, sandboxed: bool, plugin: &str) {
         let by = ConsoleRun {
             attended: false,
             sandboxed,
+            plugin: Some(plugin.into()),
         };
         let line = ConsoleLine { text, by };
         let _ = self.sender.send(super::ServerMsg::Console(line));
