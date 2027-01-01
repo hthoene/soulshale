@@ -261,7 +261,9 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   host call that does not return, the worlds stay with it and keep the last save.
 - After the last save `PluginHost::after_last_save` (`last_save.rs`) runs what plugins asked for with its
   result: before the backup and the handover to a new process, each plugin on a thread of its own, all
-  within 10 s. The host answers those threads only the log. From the last save on
+  within 10 s. The host answers those threads only the log and the reads of players' saved records
+  (`ANSWERED`): the closed `PlayerDataStore` reads the files without a queue and gives the last state or an
+  error (`player_data/last.rs`). From the last save on
   `PlayerDataStore` refuses changes of offline players (`player_data/offline.rs`): they would be lost.
 - A plugin's player data store is called by the storage writer on a thread of its own
   (`player_data/bounded.rs`). At a stop a call that takes more than 20 s counts as failed, and no

@@ -138,7 +138,7 @@ output_by_pointer!(ServiceInfo);
 
 interface! {
     /// The plugin's folder, the other plugins and services.
-    pub interface Lifecycle = "soulshale.lifecycle" (1, 4), export soulshale_lifecycle {
+    pub interface Lifecycle = "soulshale.lifecycle" (1, 5), export soulshale_lifecycle {
         /// The plugin's data folder (`plugins/<id>/`), created by the host.
         fn data_dir(plugin: PluginId) -> Str [host];
         /// The enabled plugins in load order, native ones included, but no Java plugins.
@@ -190,8 +190,14 @@ interface! {
         /// a `serialized` plugin, beside those of the other plugins. It may block, for a database
         /// for example. All plugins together have 10 seconds: after that the console names those
         /// that are not done, and the server ends without them, also in the middle of their work.
-        /// Of the host's functions only the log answers it, every other is
+        /// Of the host's functions only the log answers it, and since 1.5 the saved records of the
+        /// players: `saved_data` and `saved_record` of `soulshale.players`. Every other is
         /// [`status::DISABLED`].
+        ///
+        /// Those two give what the last save left on disk, also of a player who was online until
+        /// the stop, never an older state. With `saved` 0 they answer [`status::ERROR`] for every
+        /// player. When a plugin provides the player data store, which is closed by then, they
+        /// answer [`status::UNSUPPORTED`]: that plugin has the records.
         ///
         /// There is no call when the process crashes or is killed, for a plugin whose `disable`
         /// did not run to its end, and for no plugin when the server had to end without one that

@@ -16261,7 +16261,7 @@ struct SoulApiInfo {
 /* Tier: core. */
 #define SOUL_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SOUL_LIFECYCLE_MAJOR 1
-#define SOUL_LIFECYCLE_MINOR 4
+#define SOUL_LIFECYCLE_MINOR 5
 struct SoulLifecycle {
     uint32_t size;
     uint16_t major;
@@ -16341,8 +16341,14 @@ struct SoulLifecycle {
      * a `serialized` plugin, beside those of the other plugins. It may block, for a database
      * for example. All plugins together have 10 seconds: after that the console names those
      * that are not done, and the server ends without them, also in the middle of their work.
-     * Of the host's functions only the log answers it, every other is
+     * Of the host's functions only the log answers it, and since 1.5 the saved records of the
+     * players: `saved_data` and `saved_record` of `soulshale.players`. Every other is
      * `status::DISABLED`.
+     *
+     * Those two give what the last save left on disk, also of a player who was online until
+     * the stop, never an older state. With `saved` 0 they answer `status::ERROR` for every
+     * player. When a plugin provides the player data store, which is closed by then, they
+     * answer `status::UNSUPPORTED`: that plugin has the records.
      *
      * There is no call when the process crashes or is killed, for a plugin whose `disable`
      * did not run to its end, and for no plugin when the server had to end without one that

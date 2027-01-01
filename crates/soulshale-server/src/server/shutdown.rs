@@ -166,8 +166,9 @@ impl Server {
             let operator = &self.frame.operator;
             operator.pregen.all_saved(operator.dir());
         }
-        // After the last player save: a store a plugin provides answers until here.
-        self.player_store.close();
+        // After the last player save: a store a plugin provides answers until here. The server's own
+        // files still give plugins the last state of the players.
+        self.player_store.close(saved);
         self.io.shutdown();
         let missing = tell_end(&self.global, saved, &unsaved);
         // Before the backup, which may take long, and before the players and worlds go to a new

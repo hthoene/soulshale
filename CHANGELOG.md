@@ -280,6 +280,11 @@ version shows its section.
   saved data of an offline player, others do the same for statistics and advancements (plugin ABI
   `soulshale.players` 1.39). `server::after_last_save` tells when a stopping server has saved everything
   (`soulshale.lifecycle` 1.4). More in [the plugin guide](docs/plugins-items.md).
+- **Plugins can read each player's final state when the server stops.** In `server::after_last_save`,
+  `OfflinePlayer::saved_data`, `saved_statistics` and `saved_advancements` now give what the last save left
+  on disk. So a server that shares its players with others can hand them over before it ends. When the save
+  failed, plugins get an error, never an older state (plugin ABI `soulshale.lifecycle` 1.5). More in
+  [the plugin guide](docs/plugins-concepts.md#after-the-last-save).
 - **Plugins can forbid that animals follow a player with food.** The target event has the new reason
   `TEMPT` (plugin ABI `soulshale.events` 1.109). Java plugins get `EntityTargetLivingEntityEvent` with
   `TEMPT`, as on Paper.

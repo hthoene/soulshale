@@ -209,7 +209,7 @@ impl Saver {
         tell_unsaved(&self.global, &self.fence);
         if last {
             let saved = write_the_rest(&self.global, &self.players, complete);
-            self.players.close();
+            self.players.close(saved);
             return saved;
         }
         let published = match writer.journal() {

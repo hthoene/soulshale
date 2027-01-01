@@ -9,7 +9,10 @@ use soulshale_data::block::ids::GLASS;
 use soulshale_data::item::ids::DIAMOND;
 use soulshale_game::item::ItemStack;
 use soulshale_plugin::slots::{PlayerDataStore, PlayerDataWorldView, PlayerRecord};
-use soulshale_plugin::{BlockState, Concurrent, ConcurrentPlugin, Ctx, Load, Result, Uuid, abi};
+use soulshale_plugin::{
+    BlockState, Concurrent, ConcurrentPlugin, Ctx, ErrorCode, Load, OfflinePlayer, Result, Uuid,
+    abi,
+};
 use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_storage::player_data::{PlayerFiles, PlayerRecordStore as _};
 
@@ -57,8 +60,9 @@ extern "C" fn stuck<const EXCLUSIVE: bool>() -> *const abi::PluginInfo {
 struct Database;
 
 static GONE: AtomicBool = AtomicBool::new(false);
-/// What the store's plugin heard of the last save.
-static HEARD: Mutex<Option<soulshale_plugin::server::LastSave>> = Mutex::new(None);
+/// What the store's plugin heard of the last save, and the server's answer to a read then.
+static HEARD: Mutex<Option<(soulshale_plugin::server::LastSave, Option<ErrorCode>)>> =
+    Mutex::new(None);
 
 impl PlayerDataStore for Database {
     fn open(&self, _: &PlayerDataWorldView<'_>) -> Result<()> {
@@ -85,7 +89,8 @@ impl ConcurrentPlugin for Database {
     fn load(_: &mut Load<Self, Concurrent>) -> Result<Self> {
         soulshale_plugin::slots::player_data(Database)?;
         soulshale_plugin::server::after_last_save(|save| {
-            *HEARD.lock().unwrap() = Some(save);
+            let read = OfflinePlayer::of(Uuid::from_u128(PLAYER)).saved_data();
+            *HEARD.lock().unwrap() = Some((save, read.err().map(|e| e.code())));
             Ok(())
         })?;
         Ok(Self)
@@ -288,12 +293,13 @@ fn a_stop_keeps_the_players_a_store_does_not_confirm() {
     GONE.store(true, Ordering::Relaxed);
     let (_, saved) = server.shutdown_keeping(false);
     assert!(!saved, "the store did not confirm the player");
-    let heard = HEARD
+    let (heard, read) = HEARD
         .lock()
         .unwrap()
         .take()
         .expect("the plugin hears of it");
     assert!(!heard.saved && !heard.missing.is_empty(), "{heard:?}");
+    assert_eq!(read, Some(ErrorCode::Unsupported), "the store is closed");
     let kept = fs::read_dir(dir.join("world/soulshale"))
         .unwrap()
         .map(|entry| entry.unwrap().path())

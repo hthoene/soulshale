@@ -153,8 +153,16 @@ fn ask(release_all_players: impl FnOnce() -> Result<()> + Send + 'static) -> Res
 - **`save.saved`** is `true` only when all players and worlds are saved. If it is `false`, treat every
   player as not saved. `save.missing` says what is missing, as in the console.
 - Your code runs on a thread of its own and may wait for a database. The plugin is disabled by then:
-  bring what you need into the closure. Of the server's functions only the log works, all others answer
-  `Disabled`.
+  bring what you need into the closure. Of the server's functions only the log and the three reads below
+  work, all others answer `Disabled`.
+- **Read the final state of a player** with `OfflinePlayer::saved_data`, `saved_statistics` and
+  `saved_advancements` (`soulshale.lifecycle` 1.5), also of those who were online until the stop. You get
+  what the last save left on disk. Note the players in `disable`: the list of online players does not
+  answer here.
+  - If `save.saved` is `false`, these reads are an error for every player. You never get an older state
+    that looks current.
+  - If a plugin stores the players, they answer `Unsupported`: the store is closed by then. Read from it
+    directly.
 - All plugins together have 10 seconds. Then the console names those that are not done, and the server
   ends without them, also in the middle of their work.
 - With `restart.keep-players` it runs before the new program takes over.
