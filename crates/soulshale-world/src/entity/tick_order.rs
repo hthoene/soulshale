@@ -88,6 +88,12 @@ impl TickCursor {
         TickCursor { next: 0, end }
     }
 
+    /// The id `steps` slots after the one handed out last.
+    pub(super) fn ahead(&self, order: &TickOrder, steps: usize) -> Option<EntityId> {
+        let slot = self.next + steps - 1;
+        (slot < self.end).then(|| order.list.get(slot).copied().flatten())?
+    }
+
     pub(super) fn next(&mut self, order: &TickOrder) -> Option<EntityId> {
         while self.next < self.end {
             let entry = order.list.get(self.next).copied().flatten();

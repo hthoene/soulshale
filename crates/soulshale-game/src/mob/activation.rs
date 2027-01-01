@@ -21,15 +21,15 @@
 
 use std::sync::OnceLock;
 
-use soulshale_base::Vec3;
-use soulshale_world::entity::{EntityFlags, EntityId};
+use soulshale_base::{BlockPos, Vec3};
+use soulshale_world::entity::{EntityFlags, EntityId, Loc, TickCursor};
 
 use super::brain::Activity;
 use super::crowds::{self, Crowds};
 use super::nearby::NearbyPlayers;
 use super::spawn::Category;
 use super::{Kind, MobData};
-use crate::state::Entities;
+use crate::state::{Entities, Level};
 
 pub use crate::state::mob::activation::{ActivationSettings, Dynamic, Group, WakeUp};
 
@@ -424,31 +424,83 @@ pub fn age(m: &mut MobData) {
     }
 }
 
-/// Software prefetch for the next mobs to tick (#592): with thousands of mobs the tick waits
-/// mostly on cache misses of their data, which is far larger than the caches. The tick order
-/// follows the rows of the mob store until mobs are removed, so the rows after this one tick
-/// next: the data of the mob two rows on, and the lists of the next one (whose data an earlier
-/// call fetched, so reading their addresses does not wait). Only hints: behaviour is the same.
-/// Called by the tick walk ([`crate::riding::TickWalk`]) for the entity it hands out next.
-pub fn prefetch_ahead(ents: &Entities, id: EntityId) {
-    use soulshale_base::prefetch::lines;
-    let Some((row, mobs)) = ents
-        .store
-        .loc(id)
-        .filter(|loc| crate::mob_kind::is_mob_kind(loc.kind))
-        .map(|loc| (loc.kind_row, &ents.kinds.mobs))
-    else {
-        return;
-    };
-    if let Some(m) = mobs.get(row.wrapping_add(2)) {
-        lines(m);
-    }
-    if let Some(m) = mobs.get(row.wrapping_add(1)) {
-        lines(m.goals.slots.as_slice());
-        lines(m.targets.slots.as_slice());
-        m.effects.modifiers.prefetch();
-        if let Some(b) = &m.brain {
-            b.prefetch();
+impl Activation {
+    /// Software prefetch for the next entities of the walk `cursor`: with thousands of entities
+    /// spread over the world the tick waits mostly on cache misses of their data and of the
+    /// blocks around them, far larger than the caches. The data of an entity is found in steps,
+    /// each a few entities after the one before it, so that it does not wait itself: where the
+    /// entity is, its columns and the part of its data that tells whether it ticks fully, and
+    /// for one that does the rest, its lists and the blocks at its feet. Only hints: behaviour is
+    /// the same.
+    #[inline]
+    pub fn prefetch_ahead(&self, level: &Level, ents: &Entities, cursor: &TickCursor) {
+        use soulshale_base::prefetch::{lines, read};
+        let store = &ents.store;
+        let ahead = |steps| store.ahead(cursor, steps);
+        let mob = |id: EntityId| {
+            let loc = store.loc(id)?;
+            if !crate::mob_kind::is_mob_kind(loc.kind) {
+                return None;
+            }
+            Some((loc, ents.kinds.mobs.get(loc.kind_row)?))
+        };
+        if let Some(id) = ahead(10) {
+            store.prefetch_loc(id);
+        }
+        if let Some(id) = ahead(8)
+            && let Some(loc) = store.loc(id)
+        {
+            store.prefetch_core(loc.row);
+            if loc.kind == soulshale_data::entity::ids::ITEM {
+                if let Some(item) = ents.kinds.items.get(loc.kind_row) {
+                    lines(item);
+                }
+            } else if let Some((_, m)) = mob(id) {
+                read(&raw const m.kind);
+                read(&raw const m.tick_count);
+                read(&raw const m.active_until);
+                read(&raw const m.fire_ticks);
+                read(&raw const m.no_action_time);
+                read(&raw const m.move_ctl.steered);
+                read(&raw const m.nav);
+            }
+        }
+        let active = |m: &MobData| {
+            !self.settings.enabled() || m.active_until >= self.now || m.tick_count < FRESH_TICKS
+        };
+        if let Some((_, m)) = ahead(5).and_then(mob)
+            && active(m)
+        {
+            lines(m);
+        }
+        let feet = |loc: Loc| {
+            let pos = store.columns().pos.get(loc.row as usize)?;
+            Some(BlockPos::containing(pos.x, pos.y, pos.z))
+        };
+        if let Some((loc, m)) = ahead(3).and_then(mob)
+            && active(m)
+        {
+            lines(m.goals.slots.as_slice());
+            lines(m.targets.slots.as_slice());
+            m.effects.modifiers.prefetch();
+            if let Some(b) = &m.brain {
+                b.prefetch();
+            }
+            if let Some(feet) = feet(loc) {
+                level.prefetch_block(feet, 0);
+            }
+        }
+        if let Some((loc, m)) = ahead(2).and_then(mob)
+            && active(m)
+            && let Some(feet) = feet(loc)
+        {
+            level.prefetch_block(feet, 1);
+        }
+        if let Some((loc, m)) = ahead(1).and_then(mob)
+            && active(m)
+            && let Some(feet) = feet(loc)
+        {
+            level.prefetch_block(feet, 2);
         }
     }
 }

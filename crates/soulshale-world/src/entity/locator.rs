@@ -54,6 +54,13 @@ impl Locator {
         (slot.generation == raw.generation()).then_some(slot)
     }
 
+    /// Prefetch hint for [`Self::get`].
+    #[inline]
+    pub(super) fn prefetch(&self, id: EntityId) {
+        let index = id.raw().index() as usize;
+        soulshale_base::prefetch::read(self.slots.as_ptr().wrapping_add(index));
+    }
+
     /// The location of `id`, `None` if it is stale.
     #[inline]
     pub(super) fn get(&self, id: EntityId) -> Option<Loc> {

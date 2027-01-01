@@ -571,6 +571,36 @@ impl EntityStore {
         cursor.next(&self.tick_order)
     }
 
+    /// The entity `steps` (at least 1) places after the one the walk handed out last, for
+    /// [`Self::prefetch_loc`] and the like; `None` for a removed one.
+    #[inline]
+    pub fn ahead(&self, cursor: &TickCursor, steps: usize) -> Option<EntityId> {
+        cursor.ahead(&self.tick_order, steps)
+    }
+
+    /// Prefetch hint for [`Self::loc`] of `id`.
+    #[inline]
+    pub fn prefetch_loc(&self, id: EntityId) {
+        self.rows.prefetch(id);
+    }
+
+    /// Prefetch hint for the core columns an entity's tick reads first.
+    #[inline]
+    pub fn prefetch_core(&self, row: u32) {
+        fn at<T>(column: &[T], row: u32) {
+            soulshale_base::prefetch::read(column.as_ptr().wrapping_add(row as usize));
+        }
+        let c = &self.core;
+        at(&c.kind, row);
+        at(&c.network_id, row);
+        at(&c.pos, row);
+        at(&c.old_pos, row);
+        at(&c.velocity, row);
+        at(&c.flags, row);
+        at(&c.dims, row);
+        at(&c.aabb, row);
+    }
+
     /// Calls `f` for every entity (or only every player) whose bounding box intersects `aabb`,
     /// in Vanilla's order (`EntitySectionStorage.getEntities`).
     pub fn for_each_in(&self, aabb: &Aabb, players_only: bool, f: impl FnMut(EntityId)) {
