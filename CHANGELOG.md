@@ -5,7 +5,7 @@ version shows its section.
 
 ## Unreleased
 
-- Bundles the Open Bukkit Layer 0.1.62 and the WebAssembly plugin layer 0.1.10.
+- Bundles the Open Bukkit Layer 0.1.63 and the WebAssembly plugin layer 0.1.10.
 
 ### Worlds, backups and saving
 
@@ -477,6 +477,10 @@ version shows its section.
 
 ### Java plugins
 
+- **Plugins can teleport animals, vehicles and other entities to another world again.** Since Beta.41, they
+  stayed where they were. Players were not affected.
+- **Texts with line breaks keep their colours.** In texts that some plugins convert with the server's internal
+  classes, everything after a line break lost its colour and format.
 - **Plugins that open the inventories of offline players always get the latest data,** also right after a
   player leaves. What they change is saved more reliably.
 - **An inventory that a plugin like OpenInv shows stays correct when its player leaves.** This also holds for
