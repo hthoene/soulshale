@@ -297,6 +297,50 @@ fn block_state_to_old(id: i32) -> i32 {
     g::BLOCK_STATE.older(id).unwrap_or(0)
 }
 
+/// The play packets the step changes more of than the id.
+const REWRITTEN: &[i32] = &[
+    npc::ADD_ENTITY,
+    npc::ANIMATE,
+    npc::AWARD_STATS,
+    npc::BLOCK_ENTITY_DATA,
+    npc::BLOCK_EVENT,
+    npc::BLOCK_UPDATE,
+    npc::CHUNKS_BIOMES,
+    npc::COMMANDS,
+    npc::CONTAINER_SET_CONTENT,
+    npc::CONTAINER_SET_DATA,
+    npc::CONTAINER_SET_SLOT,
+    npc::ENTITY_EVENT,
+    npc::ENTITY_POSITION_SYNC,
+    npc::EXPLODE,
+    npc::LEVEL_CHUNK_WITH_LIGHT,
+    npc::LEVEL_EVENT,
+    npc::LEVEL_PARTICLES,
+    npc::LIGHT_UPDATE,
+    npc::LOGIN,
+    npc::MERCHANT_OFFERS,
+    npc::MOVE_ENTITY_POS,
+    npc::MOVE_ENTITY_POS_ROT,
+    npc::MOVE_ENTITY_ROT,
+    npc::OPEN_SCREEN,
+    npc::PLACE_GHOST_RECIPE,
+    npc::PLAYER_POSITION,
+    npc::RECIPE_BOOK_ADD,
+    npc::RESPAWN,
+    npc::SECTION_BLOCKS_UPDATE,
+    npc::SET_CURSOR_ITEM,
+    npc::SET_ENTITY_DATA,
+    npc::SET_EQUIPMENT,
+    npc::SET_PLAYER_INVENTORY,
+    npc::SOUND,
+    npc::SOUND_ENTITY,
+    npc::START_CONFIGURATION,
+    npc::SWING_ANIMATION,
+    npc::UPDATE_ADVANCEMENTS,
+    npc::UPDATE_RECIPES,
+    npc::UPDATE_TAGS,
+];
+
 impl ClientboundStep for Clientbound {
     fn translate(
         &mut self,
@@ -350,6 +394,13 @@ impl ClientboundStep for Clientbound {
             || id == npc::OPEN_SCREEN
             || id == npc::CONTAINER_SET_DATA
             || id == npc::UPDATE_ADVANCEMENTS)
+    }
+
+    fn plain(&self, id: i32) -> Option<i32> {
+        if REWRITTEN.contains(&id) {
+            return None;
+        }
+        packets(State::Play, true)?.older(id)
     }
 
     fn entity_type_older(&self, new: i32) -> Option<i32> {

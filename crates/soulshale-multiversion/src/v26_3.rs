@@ -234,6 +234,46 @@ impl Clientbound {
     }
 }
 
+/// The play packets the step changes more of than the id.
+const REWRITTEN: &[i32] = &[
+    npc::ADD_ENTITY,
+    npc::ADD_ENTITY_MOTION,
+    npc::AWARD_STATS,
+    npc::BLOCK_EVENT,
+    npc::BLOCK_UPDATE,
+    npc::CHUNKS_BIOMES,
+    npc::COMMANDS,
+    npc::CONTAINER_SET_CONTENT,
+    npc::CONTAINER_SET_SLOT,
+    npc::ENTITY_POSITION_SYNC,
+    npc::EXPLODE,
+    npc::LEVEL_CHUNK_WITH_LIGHT,
+    npc::LEVEL_EVENT,
+    npc::LEVEL_PARTICLES,
+    npc::LOGIN,
+    npc::MERCHANT_OFFERS,
+    npc::MOVE_ENTITY_POS,
+    npc::MOVE_ENTITY_POS_ROT,
+    npc::OPEN_SCREEN,
+    npc::PLACE_GHOST_RECIPE,
+    npc::RECIPE_BOOK_ADD,
+    npc::REMOVE_MOB_EFFECT,
+    npc::RESPAWN,
+    npc::SECTION_BLOCKS_UPDATE,
+    npc::SET_CURSOR_ITEM,
+    npc::SET_ENTITY_DATA,
+    npc::SET_EQUIPMENT,
+    npc::SET_PLAYER_INVENTORY,
+    npc::SOUND,
+    npc::SOUND_ENTITY,
+    npc::START_CONFIGURATION,
+    npc::TRANSFER,
+    npc::UPDATE_ADVANCEMENTS,
+    npc::UPDATE_MOB_EFFECT,
+    npc::UPDATE_RECIPES,
+    npc::UPDATE_TAGS,
+];
+
 impl ClientboundStep for Clientbound {
     fn translate(
         &mut self,
@@ -286,6 +326,13 @@ impl ClientboundStep for Clientbound {
             || id == npc::UPDATE_RECIPES
             || id == npc::PLACE_GHOST_RECIPE
             || id == npc::UPDATE_ADVANCEMENTS)
+    }
+
+    fn plain(&self, id: i32) -> Option<i32> {
+        if REWRITTEN.contains(&id) {
+            return None;
+        }
+        packets(State::Play, true)?.older(id)
     }
 
     fn entity_type_older(&self, new: i32) -> Option<i32> {
@@ -803,6 +850,7 @@ fn commands(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     const LITERAL: u8 = 1;
     const REDIRECT: u8 = 8;
     const CUSTOM_SUGGESTIONS: u8 = 0x10;
+    let mut props = Vec::new();
     let n = io::len(r, 1 << 20, 2)?;
     io::write_len(out, n);
     for _ in 0..n {
@@ -821,7 +869,7 @@ fn commands(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
             LITERAL => io::string(r, out)?,
             ARGUMENT => {
                 io::string(r, out)?;
-                let ask = argument(r, out)?;
+                let ask = argument(r, out, &mut props)?;
                 if flags & CUSTOM_SUGGESTIONS != 0 {
                     suggestions(r, out)?;
                 } else if ask {
@@ -835,9 +883,9 @@ fn commands(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// One argument parser: its 26.3 id and properties. Returns whether the client has to be told
-/// to ask the server for the suggestions.
-fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
+/// One argument parser: its 26.3 id and properties (`props`: a buffer for them). Returns whether
+/// the client has to be told to ask the server for the suggestions.
+fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>, props: &mut Vec<u8>) -> Result<bool> {
     let id = r.varint()?;
     let name = usize::try_from(id)
         .ok()
@@ -850,23 +898,23 @@ fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
         let n = usize::from(f & 1).saturating_add(usize::from((f >> 1) & 1));
         io::bytes(r, out, size.saturating_mul(n))
     };
-    let mut props = Vec::new();
+    props.clear();
     let old = match name {
         "minecraft:bool" => g::OLD_COMMAND_ARGUMENT_TYPE_BRIGADIER_BOOL,
         "minecraft:float" => {
-            bounds(r, &mut props, 4)?;
+            bounds(r, props, 4)?;
             g::OLD_COMMAND_ARGUMENT_TYPE_BRIGADIER_FLOAT
         }
         "minecraft:integer" => {
-            bounds(r, &mut props, 4)?;
+            bounds(r, props, 4)?;
             g::OLD_COMMAND_ARGUMENT_TYPE_BRIGADIER_INTEGER
         }
         "minecraft:double" => {
-            bounds(r, &mut props, 8)?;
+            bounds(r, props, 8)?;
             g::OLD_COMMAND_ARGUMENT_TYPE_BRIGADIER_DOUBLE
         }
         "minecraft:long" => {
-            bounds(r, &mut props, 8)?;
+            bounds(r, props, 8)?;
             g::OLD_COMMAND_ARGUMENT_TYPE_BRIGADIER_LONG
         }
         "minecraft:word" | "minecraft:quoted_string" | "minecraft:greedy_string" => {
@@ -880,7 +928,7 @@ fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
         _ => {
             let known = match name {
                 "minecraft:entity" | "minecraft:score_holder" => {
-                    io::bytes(r, &mut props, 1)?;
+                    io::bytes(r, props, 1)?;
                     true
                 }
                 "minecraft:time" => {
@@ -901,7 +949,7 @@ fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
                 | "minecraft:resource"
                 | "minecraft:resource_selector" => {
                     let registry = r.string(io::MAX_STRING)?;
-                    write_str(&mut props, registry);
+                    write_str(props, registry);
                     common::knows_registry(&g::TABLES, registry)
                 }
                 "minecraft:loot_table"
@@ -918,13 +966,13 @@ fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
                 _ => true,
             };
             let Some(old) = g::COMMAND_ARGUMENT_TYPE.older(id).filter(|_| known) else {
-                return Ok(common::stand_in_parser(&g::TABLES, name, &props, out));
+                return Ok(common::stand_in_parser(&g::TABLES, name, props, out));
             };
             old
         }
     };
     write_varint(out, old);
-    out.extend_from_slice(&props);
+    out.extend_from_slice(props);
     Ok(false)
 }
 

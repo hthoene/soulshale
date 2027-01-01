@@ -76,6 +76,10 @@ impl ClientboundStep for Clientbound {
         state == State::Play
     }
 
+    fn plain(&self, id: i32) -> Option<i32> {
+        packets(State::Play, true)?.older(id)
+    }
+
     fn entity_type_older(&self, new: i32) -> Option<i32> {
         g::TABLES.older("minecraft:entity_type", new)
     }

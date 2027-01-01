@@ -2,10 +2,10 @@
 //! cache of translated shared packets.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::{Result, State, Version};
-use soulshale_protocol::codec::Reader;
+use soulshale_protocol::codec::{Reader, write_varint};
 use soulshale_protocol::ids;
 use soulshale_protocol::{Encoded, SharedPacket};
 
@@ -25,12 +25,64 @@ pub(crate) trait ClientboundStep: Send + std::fmt::Debug {
     /// receiver of a shared packet.
     fn stateless(&self, state: State, id: i32) -> bool;
 
+    /// The older id of play packet `id` (newer version) when that is all the step changes: no
+    /// other byte, nothing kept, nothing sent besides. [`ClientboundHalf::run`] then leaves the
+    /// step out.
+    fn plain(&self, id: i32) -> Option<i32>;
+
     /// The older id of a newer entity type id.
     fn entity_type_older(&self, new: i32) -> Option<i32>;
 
     /// Packets the step held back to send once per write batch (recipe unlocks), in its older
     /// version, into `out`.
     fn flush(&mut self, _out: &mut Vec<Vec<u8>>) {}
+}
+
+/// Play packet ids a [`PlainIds`] covers.
+const PLAIN_IDS: usize = 256;
+
+/// [`ClientboundStep::plain`] of one step by newer id ([`table::NONE`](crate::table::NONE): the
+/// step has to translate the packet).
+type PlainIds = [u16; PLAIN_IDS];
+
+/// The [`PlainIds`] of the step from version `protocol` up, made by its first client: the same
+/// for every connection.
+fn plain_ids(protocol: i32, step: &dyn ClientboundStep) -> &'static PlainIds {
+    static IDS: [OnceLock<PlainIds>; crate::SUPPORTED.len()] =
+        [const { OnceLock::new() }; crate::SUPPORTED.len()];
+    static TRANSLATE_ALL: PlainIds = [crate::table::NONE; PLAIN_IDS];
+    let version = crate::SUPPORTED.iter().position(|v| v.protocol == protocol);
+    let Some(ids) = version.and_then(|i| IDS.get(i)) else {
+        return &TRANSLATE_ALL;
+    };
+    ids.get_or_init(|| {
+        std::array::from_fn(|id| {
+            i32::try_from(id)
+                .ok()
+                .and_then(|id| step.plain(id))
+                .and_then(|old| u16::try_from(old).ok())
+                .unwrap_or(crate::table::NONE)
+        })
+    })
+}
+
+/// Gives the packet in `body` the id `id`; `spare` is the other buffer.
+fn set_packet_id(body: &mut Vec<u8>, spare: &mut Vec<u8>, id: i32) -> Result<()> {
+    let mut r = Reader::new(body);
+    r.varint()?;
+    let fields = r.rest();
+    let old_len = body.len().saturating_sub(fields.len());
+    spare.clear();
+    write_varint(spare, id);
+    if spare.len() == old_len {
+        if let Some(head) = body.get_mut(..old_len) {
+            head.copy_from_slice(spare);
+        }
+    } else {
+        spare.extend_from_slice(fields);
+        std::mem::swap(body, spare);
+    }
+    Ok(())
 }
 
 /// Most entities a connection keeps the type of (more than any client sees at once).
@@ -128,7 +180,7 @@ impl Adapter {
         blocks: Option<Arc<[u16]>>,
         texts: crate::language::Texts,
     ) -> Self {
-        let mut cbs = Vec::new();
+        let mut cbs: Vec<Box<dyn ClientboundStep>> = Vec::new();
         let mut sbs = Vec::new();
         for t in crate::LEGACY_STEPS.iter().chain(crate::STEPS) {
             if t.protocol >= version.protocol {
@@ -152,6 +204,13 @@ impl Adapter {
         let (cb, sb) = crate::v26_4::open();
         cbs.push(cb);
         sbs.push(sb);
+        // One step per supported version from the client's on, oldest first.
+        let first = crate::SUPPORTED.iter().rev();
+        let plain = first
+            .filter(|v| v.protocol >= version.protocol)
+            .zip(&cbs)
+            .map(|(v, step)| plain_ids(v.protocol, step.as_ref()))
+            .collect();
         let replies = Arc::new(Replies::default());
         let packs = Arc::new(Mutex::new(KnownPacks::default()));
         Self {
@@ -173,6 +232,7 @@ impl Adapter {
                 texts,
                 state,
                 steps: cbs,
+                plain,
                 bufs: [Vec::new(), Vec::new()],
                 entities: HashMap::new(),
                 extra: std::cell::RefCell::new(Vec::new()),
@@ -419,6 +479,8 @@ pub struct ClientboundHalf {
     state: State,
     /// Oldest step first; clientbound packets run through them newest first.
     steps: Vec<Box<dyn ClientboundStep>>,
+    /// Per step the packets it only renumbers.
+    plain: Vec<&'static PlainIds>,
     bufs: [Vec<u8>; 2],
     /// Entity id → type (server's version) of the entities the client was sent.
     entities: HashMap<i32, i32>,
@@ -575,7 +637,23 @@ impl ClientboundHalf {
             let known = self.texts.to_old(body);
             let body = known.as_deref().unwrap_or(body);
             crate::hover::to_old(self.version.protocol, body, input)?;
+            // The packet's id in the newer version of step `k`, and the one in `input`: the
+            // steps that only change the id are left out.
+            let mut id = packet_id(input)?;
+            let mut written = id;
             for k in (0..self.steps.len()).rev() {
+                if state == State::Play
+                    && let Some(older) = self
+                        .plain
+                        .get(k)
+                        .and_then(|ids| crate::table::lookup(*ids, id))
+                {
+                    id = older;
+                    continue;
+                }
+                if id != written {
+                    set_packet_id(input, output, id)?;
+                }
                 let (lower, newer) = self.steps.split_at_mut(k.saturating_add(1));
                 let Some(step) = lower.last_mut() else { break };
                 let ctx = Ctx {
@@ -595,6 +673,11 @@ impl ClientboundHalf {
                 }
                 (input, output) = (output, input);
                 in_a = !in_a;
+                id = packet_id(input)?;
+                written = id;
+            }
+            if kept && id != written {
+                set_packet_id(input, output, id)?;
             }
         }
         if !extra.is_empty() {
@@ -680,4 +763,64 @@ impl ClientboundHalf {
 fn tracked(id: i32) -> bool {
     use ids::play::clientbound as cb;
     matches!(id, cb::ADD_ENTITY | cb::REMOVE_ENTITIES | cb::LOGIN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A step left out for a packet would have changed nothing but the packet's id and would
+    /// have sent nothing besides, whatever the packet's fields are.
+    #[test]
+    fn plain_packets_only_change_their_id() {
+        let oldest = crate::SUPPORTED.last().unwrap();
+        let texts = crate::language::Texts::new(oldest.protocol, None);
+        let mut adapter = Adapter::new(*oldest, State::Play, None, texts).clientbound;
+        assert_eq!(adapter.steps.len(), adapter.plain.len());
+        let mut plain = 0;
+        let mut seed = 7u64;
+        for k in 0..adapter.steps.len() {
+            let (lower, newer) = adapter.steps.split_at_mut(k + 1);
+            let step = lower.last_mut().unwrap();
+            for id in 0..i32::try_from(PLAIN_IDS).unwrap() {
+                let Some(older) = crate::table::lookup(adapter.plain[k], id) else {
+                    continue;
+                };
+                plain += 1;
+                for len in [0, 1, 9, 200] {
+                    let fields: Vec<u8> = (0..len)
+                        .map(|_| {
+                            seed ^= seed << 13;
+                            seed ^= seed >> 7;
+                            seed ^= seed << 17;
+                            seed.to_le_bytes()[0]
+                        })
+                        .collect();
+                    let packet = |id| {
+                        let mut body = Vec::new();
+                        write_varint(&mut body, id);
+                        body.extend_from_slice(&fields);
+                        body
+                    };
+                    let ctx = Ctx {
+                        entities: &adapter.entities,
+                        newer,
+                        extra: &adapter.extra,
+                        replies: &adapter.replied,
+                    };
+                    let mut out = Vec::new();
+                    let kept = step.translate(State::Play, &packet(id), &mut out, &ctx);
+                    assert!(kept.is_ok_and(|kept| kept), "step {k}, packet {id:#x}");
+                    assert_eq!(out, packet(older), "step {k}, packet {id:#x}");
+                    assert!(
+                        adapter.extra.borrow().is_empty() && adapter.replied.borrow().is_empty()
+                    );
+                }
+            }
+        }
+        assert!(
+            plain > 30 * adapter.steps.len(),
+            "{plain} packets are left alone"
+        );
+    }
 }

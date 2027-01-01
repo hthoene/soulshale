@@ -4,14 +4,18 @@
 //! are network NBT wherever a packet has one, so the keys are found like hover events
 //! ([`crate::hover`]): one pass before the steps, only for versions that lack a key.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
+use memchr::memmem::Finder;
 use soulshale_protocol::text::Language;
 
 use crate::generated::language::{ENTRIES, KEYS, PROTOCOLS};
 
 /// A string entry `translate` in NBT: tag type, name length, name. Its length and text follow.
 const KEY: &[u8] = b"\x08\x00\x09translate";
+
+/// Finds [`KEY`]: each packet is searched.
+static FINDER: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(KEY));
 /// A string entry `fallback`.
 const FALLBACK: &[u8] = b"\x08\x00\x08fallback";
 
@@ -41,7 +45,7 @@ impl Texts {
         }
         let mut out: Option<Vec<u8>> = None;
         let mut copied = 0usize;
-        for at in memchr::memmem::find_iter(body, KEY) {
+        for at in FINDER.find_iter(body) {
             let start = at.saturating_add(KEY.len());
             let Some((key, end)) = string(body, start) else {
                 continue;
