@@ -224,6 +224,7 @@ fn bounds_of(target: &Target) -> (Targets, bool) {
 /// The entities a moved viewer is checked against, in Vanilla's candidate order: those in its
 /// square (the centre and the radius), then those it sees outside of it. Leaves out the chunks
 /// of `dense` in which nothing changes.
+#[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
 pub(super) fn candidates(
     input: &TrackerInput<'_>,
     tracked: &[Option<Tracked>],
