@@ -380,6 +380,9 @@ fn run_one(ctx: &mut Ctx, scenario: &Scenario, server: &str) -> Result<Value> {
         Kind::Pregen => pregen(ctx, target),
         Kind::Save => save(ctx, server, target),
         Kind::Chunks => super::chunks::chunks(ctx, server, target, profile),
+        Kind::Everyday(scene) => {
+            super::everyday::everyday(ctx, (scenario.name, server), profile, &scene())
+        }
         Kind::Weak {
             limits,
             steps,

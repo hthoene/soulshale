@@ -18,17 +18,21 @@ regression_percent = 8
 max_spread_percent = 20
 
 # Scenarios whose reference servers scatter more from night to night on the benchmark machine
-# (Vanilla's tnt and save moved by 25-55 % between unchanged runs).
+# (Vanilla's tnt and save moved by 25-55 % between unchanged runs). `everyday`, here and below: every
+# everyday-* scene without an entry of its own; they are short (400 ticks).
 [band_percent_by_scenario]
 tnt = 60
 save = 60
+everyday = 40
 
 # Scenarios whose own values scatter more between unchanged nights: the join storm's MSPT by
-# 20-65 %, the save's flush time and flying MSPT by 15-40 %, the tnt MSPT p95 by up to 28 %.
+# 20-65 %, the save's flush time and flying MSPT by 15-40 %, the tnt MSPT p95 by up to 28 %. Two runs of
+# one commit on a virtual machine (1/2027) moved the everyday scenes' mean and p95 by up to 13 %.
 [regression_percent_by_scenario]
 join-storm = 100
 save = 100
 tnt = 35
+everyday = 20
 
 # Chunk delivery of Soulshale's servers in the flight and paths scenarios, per step against the
 # published step with the same players and movement: a metric may rise by the band plus this
@@ -67,6 +71,12 @@ flight_load_chunks_per_s = 15
 teleport_full_view_ms = 15
 teleport_first_chunk_ms = 60
 
+# The everyday scenes: work on network threads shows in the CPU only. The same two runs moved it by up
+# to 16 % and the RAM by up to 5 %.
+[regression_percent_by_metric.everyday]
+cpu_percent = 25
+rss_mib = 15
+
 # Weak hardware: spread and band are judged by the MSPT p99, not by the headline, which is the
 # slowest one of 2 400 ticks. That tick is judged here alone: the headline is the median of the
 # repeated runs' slowest ticks, so it rises only when most of the runs have the longer tick.
@@ -83,6 +93,7 @@ mspt_p99 = 10
 # paths generates chunks for 30 players at once and has ticks of up to 511 ms with unchanged code:
 # its limit only catches a stall, such as a tick that waits for a chunk behind all others (2.5 to
 # 6.7 s in 4 of 29 results).
+# The everyday scenes stayed below 27 ms; everyday-water-release is there for this limit.
 # Not listed: cramming (45) and farm (72) come too close or exceed it with unchanged code; tnt and
 # the scenarios with many players exceed it in most or all runs; the others have no tick times or
 # no recent nights.
@@ -93,6 +104,7 @@ fluids = 50
 redstone = 50
 hoppers = 50
 smelters = 50
+everyday = 50
 paths = 1000
 
 # Known limits of a server in a scenario (decision for Beta.35, 12/2026): exactly these findings

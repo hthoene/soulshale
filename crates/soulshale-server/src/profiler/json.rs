@@ -169,6 +169,7 @@ pub(crate) fn memory_json(
         "huge_pages_bytes": huge_pages,
         "allocator_active_bytes": facts.allocator.active,
         "allocator_reserve_bytes": facts.allocator.reserve,
+        "allocator_gaps_bytes": facts.allocator.gaps,
         "program_bytes": rest.program,
         "outside_heap_bytes": rest.outside_heap,
         "other_bytes": rest.other,

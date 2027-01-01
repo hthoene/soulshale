@@ -106,6 +106,11 @@ again; the cut leaves them out. A chunk's record also has the heights its terrai
 (`WORLD_SURFACE_WG`, `OCEAN_FLOOR_WG`) until it is full, as the features of the chunks around still
 read them (`ProtoChunk::wg_heightmaps`).
 
+The save round of a `save-all flush` ends with such a cut. It leaves the full chunks to the cut that
+have a scheduled tick about to run (`Chunks::ticks_soon`): the tick changes them, and the cut would
+write them a second time. They stay unsaved until then; should the cut fail, the next round takes them
+(`SavePipeline::for_cut`). Without the journal no cut follows, and the round takes every chunk.
+
 `save-all flush` goes from one step to the next between the ticks (`ServerMsg::Soon`,
 `Chunks::save_between_ticks`). The cut of an autosave stays in a tick.
 

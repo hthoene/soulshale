@@ -47,7 +47,7 @@ pub(super) fn memory(
 }
 
 /// The lines of `soulshale memory`: the parts the server counts (world data, cached chunk
-/// packets, network buffers), the program's file pages, the allocator's reserve, the JVM, the C
+/// packets, network buffers), the program's file pages, the allocator's reserve and gaps, the JVM, the C
 /// library's memory and what else lies outside the allocator's pages where the system, the
 /// allocator and the JVM tell them, and the rest of the heap as "Other"; `huge_pages` is the
 /// resident memory in transparent huge pages.
@@ -135,6 +135,13 @@ pub(super) fn memory_impl(
              it goes back to the system about a second after it was freed",
         ),
         (
+            "memory.gaps",
+            "Allocator gaps",
+            facts.allocator.gaps.filter(|_| apart),
+            "Room between the data in memory: a page that holds\n\
+             a small piece of data stays whole. New data fills it first",
+        ),
+        (
             "memory.outside_heap",
             "Outside the heap",
             rest.unassigned.filter(|_| apart),
@@ -190,7 +197,7 @@ pub(crate) struct Rest {
     /// What the process owns beyond the allocator's pages: thread stacks, the allocator's own
     /// tables, memory other libraries map themselves.
     pub(crate) outside_heap: Option<u64>,
-    /// With the allocator's pages known, what of them the counted parts leave; else what of the
+    /// With the allocator's pages known, what of them the counted parts and the gaps leave; else what of the
     /// resident memory they leave.
     pub(crate) other: Option<u64>,
     /// The JVM: its heap, classes, compiled code and direct buffers. A part of `outside_heap`,
@@ -223,7 +230,9 @@ pub(crate) fn rest(
         .zip(process.owned)
         .map(|(active, owned)| owned.saturating_sub(active + reserve));
     let other = match facts.allocator.active {
-        Some(active) if outside_heap.is_some() => Some(active.saturating_sub(counted)),
+        Some(active) if outside_heap.is_some() => {
+            Some(active.saturating_sub(counted + facts.allocator.gaps.unwrap_or(0)))
+        }
         _ => {
             let known = counted + program.unwrap_or(0) + reserve;
             process.rss.map(|rss| rss.saturating_sub(known))
@@ -405,7 +414,7 @@ fn other_hover(
         .collect();
     let mut other = vec![
         "Game data and registries, caches, the work buffers".to_owned(),
-        "of chunk generation and light, the allocator's gaps".to_owned(),
+        "of chunk generation and light".to_owned(),
     ];
     if everything_else {
         other.push("Thread stacks, the allocator's own tables".to_owned());

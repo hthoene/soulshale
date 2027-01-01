@@ -10,22 +10,33 @@ use crate::item::ItemStack;
 use crate::level::block_entity::{is_valid, ticker_of};
 use crate::level::tests::flat_level;
 use crate::level::{Level, update};
+use crate::state::level::block_entity::Ticker;
 
 /// `tickBlockEntities` as Vanilla writes it: every ticker's slot first, then its chunk.
 fn vanilla_pass(level: &mut Level) {
     let store = &mut level.block_entities;
     let pending = std::mem::take(&mut store.pending);
-    store.tickers.extend(pending);
+    store
+        .tickers
+        .extend(pending.into_iter().map(|(pos, id)| Ticker {
+            pos,
+            id,
+            rest: None,
+        }));
     let mut kept = 0;
     let mut index = 0;
     while index < level.block_entities.tickers.len() {
-        let (pos, id) = level.block_entities.tickers[index];
+        let Ticker { pos, id, .. } = level.block_entities.tickers[index];
         index += 1;
         let ticker = match level.block_entities.entry(pos) {
             Some(entry) if entry.ticker == Some(id) => ticker_of(&entry.entity),
             _ => continue,
         };
-        level.block_entities.tickers[kept] = (pos, id);
+        level.block_entities.tickers[kept] = Ticker {
+            pos,
+            id,
+            rest: None,
+        };
         kept += 1;
         let Some(ticker) = ticker else { continue };
         if !level.border.is_block_within_bounds(pos) || !level.is_block_ticking(pos.chunk()) {
@@ -43,13 +54,17 @@ fn vanilla_pass(level: &mut Level) {
     level.block_entities.tickers.truncate(kept);
 }
 
+/// The tickers in list order.
+fn all(level: &Level) -> Vec<(BlockPos, u32)> {
+    let tickers = &level.block_entities.tickers;
+    tickers.iter().map(|t| (t.pos, t.id)).collect()
+}
+
 /// The live tickers in list order.
 fn live(level: &Level) -> Vec<(BlockPos, u32)> {
     let store = &level.block_entities;
-    store
-        .tickers
-        .iter()
-        .copied()
+    all(level)
+        .into_iter()
         .filter(|&(pos, id)| store.entry(pos).is_some_and(|e| e.ticker == Some(id)))
         .collect()
 }
@@ -124,6 +139,11 @@ fn pass_equals_vanilla_loop() {
                 level.tick_block_entities();
             }
         }
+        for level in &mut levels {
+            for &pos in &placed {
+                crate::block::hopper::sleep::settle(level, pos);
+            }
+        }
         let [vanilla, ours] = &levels;
         assert_eq!(live(vanilla), live(ours), "tick {tick}");
         assert!(ours.block_entities.tickers.len() >= vanilla.block_entities.tickers.len());
@@ -157,7 +177,7 @@ fn pass_equals_vanilla_loop() {
     assert!(ours.block_entities.tickers.len() > live(ours).len());
     ours.block_entities.ticker_deaths = usize::MAX / 2;
     ours.tick_block_entities();
-    assert_eq!(ours.block_entities.tickers, live(ours));
+    assert_eq!(all(ours), live(ours));
 }
 
 /// Microbenchmark of the pass (`cargo test --release -p soulshale-game --lib pass_bench --
@@ -219,7 +239,7 @@ fn pass_bench() {
         .block_entities
         .tickers
         .iter()
-        .filter(|&&(pos, _)| level.is_block_ticking(pos.chunk()))
+        .filter(|t| level.is_block_ticking(t.pos.chunk()))
         .count();
     println!(
         "{tickers} tickers, {running} in ticking chunks: Vanilla's loop {:?}, the pass {:?} \

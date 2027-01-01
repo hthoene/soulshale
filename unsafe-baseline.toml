@@ -53,7 +53,9 @@
 "crates/soulshale-abi" = 112
 # 17: the floating point environment, prefetching and the FMA kernels (CPU instructions without a
 # safe function) and the counting allocator of the memory tests.
-"crates/soulshale-base" = 17
+# 24: + `SharedArray` (`shared_array.rs`): a shared value with its count in an allocation of its own,
+# which no safe type offers without a second step on every read.
+"crates/soulshale-base" = 24
 # 14: the embedding FFI entry, shims, validated buffer access and callbacks.
 "crates/soulshale-embed" = 14
 # 3: the lender of the other worlds' levels that a world's command blocks reach while they run

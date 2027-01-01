@@ -146,11 +146,14 @@ impl LightEngine for BfsLightEngine {
             for layer in light.block_mut().iter_mut() {
                 *layer = LightNibbles::Uniform(0);
             }
-            let has_sky = self.has_sky;
+            if !self.has_sky {
+                light.clear_sky();
+                continue;
+            }
             for (index, layer) in light.sky_mut().iter_mut().enumerate() {
                 // Light layer `index` is section `index - 1`.
                 let below_top = highest.is_some_and(|h| index >= 1 && index - 1 <= h);
-                *layer = if has_sky && (below_top || index == 0) {
+                *layer = if below_top || index == 0 {
                     LightNibbles::Uniform(0)
                 } else {
                     LightNibbles::Absent
@@ -434,7 +437,7 @@ impl BfsLightEngine {
                     };
                 }
             } else {
-                target.sky_mut().fill(LightNibbles::Absent);
+                target.clear_sky();
             }
             kept::fit(&mut target, &kept, self.has_sky, true);
             lit.push((pos, target));

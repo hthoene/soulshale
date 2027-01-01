@@ -12,15 +12,17 @@ use std::sync::{Arc, OnceLock};
 use rustc_hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::{
-    BiomeId, Biomes, BlockBiomes, Chunk, ChunkLight, DenseBlocks, DensePool, Heightmap,
-    HeightmapKind, PalettedContainer, Section, biome_zoom::ChunkBiomeZoom, facts,
+    BiomeId, Biomes, BlockBiomes, Chunk, ChunkLight, DenseBlocks, DensePool, HeightmapKind,
+    PalettedContainer, Section, biome_zoom::ChunkBiomeZoom, facts,
 };
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_nbt::Compound;
 
+use self::heights::{Heights, flat_heights};
 use crate::structure::start::ChunkStarts;
 use crate::structure::{LongOpenHashSet, StructureId, StructureStart};
 
+mod heights;
 mod noise_fill;
 mod plans;
 mod plugin_writes;
@@ -127,7 +129,8 @@ pub struct ProtoChunk {
     noise_biomes: Vec<PalettedContainer<Biomes>>,
     /// First free Y above the highest matching block per column (`x + z * 16`), per heightmap,
     /// indexed by [`HeightmapKind::id`].
-    heightmaps: [[i32; 256]; 6],
+    /// Shared until written: with every other chunk without blocks, and with the copies jobs take.
+    heightmaps: Arc<Heights>,
     /// Whether the terrain stage is done: block changes update the final heightmaps from then on.
     terrain_done: bool,
     /// Whether the final heightmaps equal a fresh `primeHeightmaps` of the blocks: true from
@@ -252,9 +255,10 @@ impl ProtoChunk {
         let Some(dense) = self.columns.take() else {
             return;
         };
+        let mut below: Option<Arc<Section>> = None;
         for (index, section) in self.sections.iter_mut().enumerate() {
             let biomes = take_biomes(section);
-            *section = Arc::new(if dense.non_air[index] == 0 {
+            let packed = if dense.non_air[index] == 0 {
                 Section::from_containers(PalettedContainer::new(BlockState::AIR.0), biomes)
             } else {
                 let (states, bottom) = (&dense.states, index << 4);
@@ -267,7 +271,9 @@ impl ProtoChunk {
                     },
                     biomes,
                 )
-            });
+            };
+            *section = packed.shared(below.as_ref());
+            below = Some(Arc::clone(section));
         }
         *spare = dense.states;
     }
@@ -289,12 +295,12 @@ impl ProtoChunk {
         #[allow(clippy::expect_used, reason = "`columns` was read just above")]
         let columns = self.columns.take().expect("column blocks");
         *spare = columns.states;
+        let mut below: Option<Arc<Section>> = None;
         for section in &mut self.sections {
             let biomes = take_biomes(section);
-            *section = Arc::new(Section::from_containers(
-                PalettedContainer::new(BlockState::AIR.0),
-                biomes,
-            ));
+            *section = Section::from_containers(PalettedContainer::new(BlockState::AIR.0), biomes)
+                .shared(below.as_ref());
+            below = Some(Arc::clone(section));
         }
         self.dense = Some(dense);
     }
@@ -332,13 +338,15 @@ impl ProtoChunk {
         Self {
             pos,
             min_y,
-            sections: (0..height / 16)
-                .map(|_| Arc::new(Section::new(air, biome)))
-                .collect(),
+            sections: std::iter::repeat_n(
+                Arc::new(Section::new(air, biome)),
+                jcast::index(height / 16),
+            )
+            .collect(),
             noise_biomes: (0..height / 16)
                 .map(|_| PalettedContainer::new(biome))
                 .collect(),
-            heightmaps: [[min_y; 256]; 6],
+            heightmaps: flat_heights(min_y),
             terrain_done: false,
             final_heightmaps_exact: false,
             lazy_wg: None,
@@ -371,7 +379,7 @@ impl ProtoChunk {
             min_y,
             sections,
             noise_biomes: Vec::new(),
-            heightmaps: [[min_y; 256]; 6],
+            heightmaps: flat_heights(min_y),
             terrain_done: false,
             final_heightmaps_exact: false,
             lazy_wg: None,
@@ -410,6 +418,11 @@ impl ProtoChunk {
     /// chunk carries between its generation steps (`/soulshale memory`).
     pub fn state_heap_bytes(&self) -> usize {
         size_of::<Self>()
+            + if Arc::ptr_eq(&self.heightmaps, &flat_heights(self.min_y)) {
+                0
+            } else {
+                size_of::<Heights>()
+            }
             + self.noise_biomes.capacity() * size_of::<PalettedContainer<Biomes>>()
             + self
                 .noise_biomes
@@ -689,7 +702,8 @@ impl ProtoChunk {
             (HeightmapKind::OceanFloorWg, ocean_floor),
         ] {
             if let Some(y) = top {
-                self.heightmaps[kind.id() as usize][column] = self.min_y + jcast::len(y) + 1;
+                Arc::make_mut(&mut self.heightmaps)[kind.id() as usize][column] =
+                    self.min_y + jcast::len(y) + 1;
             }
         }
         true
@@ -789,58 +803,6 @@ impl ProtoChunk {
         old
     }
 
-    /// A chunk past the terrain stage from storage whose record has no world generation
-    /// heightmaps ([`Self::restore_wg_heightmaps`]): Vanilla's `ProtoChunk.getHeight` primes such
-    /// a heightmap from the blocks at its first use and keeps it (block changes update only the
-    /// final ones). Features placed in the meantime count, the trees before the grass of the
-    /// same decoration (#499).
-    pub fn defer_wg_heightmaps(&mut self) {
-        if self.terrain_done {
-            self.lazy_wg = Some(Box::default());
-        }
-    }
-
-    /// A chunk past the terrain stage from storage whose world generation heightmaps were stored
-    /// (`SerializableChunkData` writes and reads every heightmap a chunk has): it goes on as if it
-    /// had stayed in memory.
-    pub(crate) fn restore_wg_heightmaps(&mut self, maps: [&Heightmap; 2]) {
-        self.lazy_wg = None;
-        for (kind, map) in [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg]
-            .into_iter()
-            .zip(maps)
-        {
-            let heights = &mut self.heightmaps[usize::from(kind.id())];
-            for (height, column) in heights.iter_mut().zip(0u32..) {
-                *height = self.min_y + map.get(column & 15, column >> 4).cast_signed();
-            }
-        }
-    }
-
-    /// The world generation heightmaps to store with a chunk past the terrain stage; `None`
-    /// while they are [deferred](Self::defer_wg_heightmaps). `height` is the chunk's: between the
-    /// steps its sections are not here.
-    pub(crate) fn stored_wg_heightmaps(&self, height: u32) -> Option<[Heightmap; 2]> {
-        let known = |lazy: &[OnceLock<_>; 2]| lazy.iter().all(|map| map.get().is_some());
-        if !self.terrain_done || !self.lazy_wg.as_deref().is_none_or(known) {
-            return None;
-        }
-        Some(
-            [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg].map(|kind| {
-                let heights = self.heights(kind).map(|y| (y - self.min_y).cast_unsigned());
-                Heightmap::from_heights(height, &heights)
-            }),
-        )
-    }
-
-    /// A chunk past the terrain stage from storage that Vanilla loads at an earlier status (a
-    /// chunk of an older version, `MoveNoiseBiomesFix` retrogen): `heightmapsAfter` of that
-    /// status are the world generation heightmaps, so they are primed from the blocks when it
-    /// loads, before anything is placed in it.
-    pub fn prime_wg_heightmaps(&mut self) {
-        self.lazy_wg = None;
-        self.prime(&[HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg]);
-    }
-
     /// Ends the terrain stage: primes the final heightmaps from the blocks
     /// (`Heightmap.primeHeightmaps`) and copies them into the world generation ones; from now on block changes update them instead of the
     /// world generation heightmaps.
@@ -877,36 +839,6 @@ impl ProtoChunk {
         }
     }
 
-    /// `Heightmap.primeHeightmaps` for `kinds`: each column's highest matching block.
-    fn prime(&mut self, kinds: &[HeightmapKind]) {
-        let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
-        for column in 0..256 {
-            let (x, z) = (jcast::len(column & 15), jcast::len(column >> 4));
-            for kind in kinds {
-                self.heightmaps[kind.id() as usize][column] = self.min_y;
-            }
-            let mut remaining = kinds.len();
-            let mut done = [false; 6];
-            for y in (self.min_y..top).rev() {
-                let state = self.block(x, y, z);
-                if state == BlockState::AIR {
-                    continue;
-                }
-                let flags = facts::block_flags(state.0);
-                for (i, kind) in kinds.iter().enumerate() {
-                    if !done[i] && kind.matches(flags) {
-                        done[i] = true;
-                        remaining -= 1;
-                        self.heightmaps[kind.id() as usize][column] = y + 1;
-                    }
-                }
-                if remaining == 0 {
-                    break;
-                }
-            }
-        }
-    }
-
     /// Whether [`Self::finish_terrain`] ran.
     pub fn terrain_done(&self) -> bool {
         self.terrain_done
@@ -931,108 +863,6 @@ impl ProtoChunk {
             )
         };
         self.note_unmapped_change(old, state.0);
-    }
-
-    /// `getHeight(type, x, z)` of a world generation heightmap: the highest matching block Y,
-    /// or `min_y - 1`. Local x/z.
-    #[inline]
-    pub fn height_at(&self, map: WgHeightmap, x: usize, z: usize) -> i32 {
-        self.heightmap(map.kind(), x, z)
-    }
-
-    /// `getHeight(type, x, z)`: the highest matching block Y, or `min_y - 1`. Local x/z. The
-    /// final heightmaps are only valid after [`Self::finish_terrain`].
-    #[inline]
-    pub fn heightmap(&self, kind: HeightmapKind, x: usize, z: usize) -> i32 {
-        self.heights(kind)[x + z * 16] - 1
-    }
-
-    /// The heights of every column of a heightmap (`x + z * 16`): [`Self::heightmap`] + 1.
-    #[inline]
-    pub fn heights(&self, kind: HeightmapKind) -> &[i32; 256] {
-        if let Some(lazy) = &self.lazy_wg {
-            let map = match kind {
-                HeightmapKind::WorldSurfaceWg => Some(&lazy[0]),
-                HeightmapKind::OceanFloorWg => Some(&lazy[1]),
-                _ => None,
-            };
-            if let Some(map) = map {
-                return map.get_or_init(|| self.primed(kind));
-            }
-        }
-        &self.heightmaps[kind.id() as usize]
-    }
-
-    /// `Heightmap.primeHeightmaps` of one heightmap without keeping it.
-    #[cold]
-    fn primed(&self, kind: HeightmapKind) -> [i32; 256] {
-        let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
-        let mut map = [self.min_y; 256];
-        // Column order `x | z << 4`: z outer, x inner.
-        let columns = (0..16).flat_map(|z| (0..16).map(move |x| (x, z)));
-        for (height, (x, z)) in map.iter_mut().zip(columns) {
-            *height = (self.min_y..top)
-                .rev()
-                .find(|&y| {
-                    let state = self.block(x, y, z);
-                    state != BlockState::AIR && kind.matches(facts::block_flags(state.0))
-                })
-                .map_or(self.min_y, |y| y + 1);
-        }
-        map
-    }
-
-    /// `Heightmap.update(x, y, z, state)` of a world generation heightmap with local x/z and
-    /// world y.
-    pub fn update_heightmap(
-        &mut self,
-        map: WgHeightmap,
-        x: usize,
-        y: i32,
-        z: usize,
-        state: BlockState,
-    ) {
-        self.update_kind(map.kind(), x, y, z, state);
-    }
-
-    #[inline]
-    fn update_kind(&mut self, kind: HeightmapKind, x: usize, y: i32, z: usize, state: BlockState) {
-        // Below the top block of the column nothing changes: the common case.
-        if y <= self.heightmaps[kind.id() as usize][x + z * 16] - 2 {
-            return;
-        }
-        self.update_kind_at_top(kind, x, y, z, state);
-    }
-
-    /// [`Self::update_kind`] at or above the column's top block.
-    #[inline(never)]
-    fn update_kind_at_top(
-        &mut self,
-        kind: HeightmapKind,
-        x: usize,
-        y: i32,
-        z: usize,
-        state: BlockState,
-    ) {
-        let index = kind.id() as usize;
-        let column = x + z * 16;
-        let first_available = self.heightmaps[index][column];
-        if kind.matches(facts::block_flags(state.0)) {
-            if y >= first_available {
-                self.heightmaps[index][column] = y + 1;
-            }
-        } else if first_available - 1 == y {
-            let mut found = self.min_y;
-            for below in (self.min_y..y).rev() {
-                if kind.matches(facts::block_flags(
-                    self.block(jcast::len(x), below, jcast::len(z)).0,
-                )) {
-                    found = below + 1;
-                    break;
-                }
-            }
-            self.heightmaps[index][column] = found;
-        }
     }
 
     /// Block entity data at a position.

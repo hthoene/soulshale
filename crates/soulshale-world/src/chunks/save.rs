@@ -16,7 +16,7 @@ impl Chunks {
     pub fn save_state(&self) -> (usize, Option<usize>, usize) {
         let saved = |pos: &&ChunkPos| self.holders.get(pos).is_none_or(|h| !h.skipped());
         (
-            self.changed.iter().filter(saved).count(),
+            self.changed.iter().filter(saved).count() + self.save.left_to_cut(),
             self.save
                 .round_chunks()
                 .map(|pending| pending.iter().filter(saved).count()),

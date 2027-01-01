@@ -1208,7 +1208,7 @@ pub(crate) fn light_layer(bytes: &[u8], sky: bool) -> Option<LightNibbles> {
     if (sky || first != 0) && first >> 4 == first & 15 && array.iter().all(|&b| b == first) {
         return Some(LightNibbles::Uniform(first & 15));
     }
-    Some(LightNibbles::Data(Arc::new(*array)))
+    Some(LightNibbles::Data(soulshale_base::SharedArray::new(*array)))
 }
 
 /// The stored bytes of a layer; block light at level 0 and absent layers are not stored.

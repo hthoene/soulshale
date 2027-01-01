@@ -46,6 +46,8 @@ const PERIOD: Duration = Duration::from_millis(100);
 pub struct AllocatorMemory {
     /// Pages in use by live blocks, with the gaps between them in partly used pages.
     pub active: Option<u64>,
+    /// What of `active` is such gaps: room in pages that only a few live blocks keep.
+    pub gaps: Option<u64>,
     /// Freed pages kept for reuse; they go back to the system about a second after they were
     /// freed.
     pub reserve: Option<u64>,

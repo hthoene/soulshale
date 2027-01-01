@@ -7,10 +7,14 @@ use soulshale_data::block::ids;
 use soulshale_data::block::property::{ENABLED, FACING};
 use soulshale_data::item::ids as items;
 
+use super::settle;
 use crate::block::container::items_mut;
 use crate::item::ItemStack;
 use crate::level::tests::flat_level;
 use crate::level::{BlockEntity, Level, update};
+
+mod chunk_tests;
+mod edit_tests;
 
 /// The hopper (facing down), the blocks below and above it, and the block east of it.
 const HOPPER: BlockPos = BlockPos::new(4, -59, 4);
@@ -36,11 +40,32 @@ impl Twin {
         }
     }
 
+    fn apply_mut(&mut self, mut f: impl FnMut(&mut Level)) {
+        for level in &mut self.0 {
+            f(level.as_mut());
+        }
+    }
+
     /// One tick of time and block entities, then both worlds must agree.
     fn tick(&mut self) {
-        for level in &mut self.0 {
+        self.tick_with(|level| {
             level.tick_time();
             level.tick_block_entities();
+        });
+    }
+
+    /// One tick with scheduled ticks, block events (pistons) and entities, then both worlds must
+    /// agree.
+    fn tick_all(&mut self) {
+        self.tick_with(crate::level::tests::tick);
+    }
+
+    fn tick_with(&mut self, tick: impl Fn(&mut Level)) {
+        for level in &mut self.0 {
+            tick(level);
+            for pos in [HOPPER, BELOW, ABOVE, EAST] {
+                settle(level, pos);
+            }
         }
         let [sleeping, awake] = &self.0;
         for pos in [HOPPER, BELOW, ABOVE, EAST] {
@@ -62,7 +87,7 @@ impl Twin {
 
     /// Whether the hopper of the sleeping world sleeps.
     fn asleep(&self) -> bool {
-        matches!(self.0[0].block_entity(HOPPER), Some(BlockEntity::Hopper(h)) if h.sleep.since.is_some())
+        matches!(self.0[0].block_entity(HOPPER), Some(BlockEntity::Hopper(h)) if h.sleep.is_asleep())
     }
 
     fn hopper_items(&self) -> i32 {
@@ -87,7 +112,7 @@ fn count(level: &Level, pos: BlockPos) -> i32 {
 /// The entities around the hopper: their positions, item stacks and container stacks.
 fn entities(level: &Level) -> Vec<(Vec3, Option<ItemStack>, Option<Vec<ItemStack>>)> {
     let mut found = Vec::new();
-    let around = Aabb::new(0.0, -64.0, 0.0, 9.0, -50.0, 9.0);
+    let around = Aabb::new(0.0, -64.0, 0.0, 30.0, -50.0, 30.0);
     level
         .entities
         .store
@@ -116,9 +141,26 @@ fn load(level: &mut Level, snbt: &str) {
     assert!(level.load_entity(nbt));
 }
 
+/// Moves the first entity around the hoppers.
+fn move_one(level: &mut Level, to: Vec3) {
+    let mut first = None;
+    let around = Aabb::new(0.0, -64.0, 0.0, 30.0, -50.0, 30.0);
+    (level.entities.store).for_each_in(&around, false, |id| first = first.or(Some(id)));
+    if let Some(mut e) = first.and_then(|id| level.entities.store.get_mut(id)) {
+        e.set_pos(to);
+    }
+}
+
+fn hopper_count(level: &Level, pos: BlockPos) -> i32 {
+    match level.block_entity(pos) {
+        Some(BlockEntity::Hopper(_)) => count(level, pos),
+        _ => 0,
+    }
+}
+
 fn move_all(level: &mut Level, to: Vec3) {
     let mut found = Vec::new();
-    let around = Aabb::new(0.0, -64.0, 0.0, 9.0, -50.0, 9.0);
+    let around = Aabb::new(0.0, -64.0, 0.0, 30.0, -50.0, 30.0);
     level
         .entities
         .store
@@ -334,4 +376,112 @@ fn mobs_let_it_sleep() {
     });
     twin.ticks(5);
     assert!(twin.asleep());
+}
+
+/// A signal locks the hopper, which then sleeps whatever lies around it; the end of the signal
+/// wakes it.
+#[test]
+fn a_locked_hopper_sleeps() {
+    let mut twin = Twin::new();
+    twin.apply(|l| {
+        place(l, EAST, ids::REDSTONE_BLOCK);
+        place(l, BELOW, ids::CHEST);
+        place(l, ABOVE, ids::CHEST);
+        put(l, ABOVE, 0, items::STONE, 1);
+        put(l, HOPPER, 0, items::STONE, 1);
+    });
+    twin.ticks(10);
+    assert!(twin.asleep());
+    assert_eq!(twin.hopper_items(), 1);
+    twin.apply(|l| place(l, EAST, ids::AIR));
+    twin.tick();
+    assert_eq!(count(&twin.0[0], BELOW), 1, "pushed at once");
+    assert_eq!(count(&twin.0[0], ABOVE), 0, "pulled at once");
+}
+
+/// New data of a container (`/data`, a plugin's `BlockState.update`) wakes the hopper below it,
+/// that of the hopper the hopper itself; its time of the last tick goes on.
+#[test]
+fn loaded_data_wakes() {
+    let mut twin = Twin::new();
+    twin.apply(|l| {
+        place(l, ABOVE, ids::CHEST);
+        place(l, BELOW, ids::CHEST);
+    });
+    twin.ticks(3);
+    assert!(twin.asleep());
+    let stone = "{Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]}";
+    let stone = soulshale_nbt::snbt::parse_compound(stone).expect("snbt");
+    twin.apply(|l| assert!(l.load_block_entity_nbt(ABOVE, &stone)));
+    twin.tick();
+    assert_eq!(twin.hopper_items(), 1);
+    twin.ticks(20);
+    assert!(twin.asleep());
+    twin.apply(|l| assert!(l.load_block_entity_nbt(HOPPER, &stone)));
+    twin.tick();
+    assert_eq!(count(&twin.0[0], BELOW), 2);
+}
+
+/// Random blocks, signals, contents, data, entities, pistons, `/clone`, `/fill` and structures
+/// around hoppers of every direction at the corner of four chunks: every tick, the world with
+/// sleeping hoppers is the one without. At the end no item comes or goes by itself.
+#[test]
+fn random_changes_are_noticed_at_once() {
+    use soulshale_base::random::LegacyRandom;
+
+    let area = edit_tests::Area::new();
+    let mut twin = Twin::new();
+    let mut r = LegacyRandom::new(3036);
+    let (mut slept, mut moved, mut pushed, mut before) = (0, 0, 0, 0);
+    for tick in 0..2500 {
+        // Calm times in between let hoppers fall asleep.
+        if tick % 50 < 20 {
+            area.change(&mut twin, &mut r, 4);
+        }
+        if tick % 500 == 45 {
+            twin.apply(|l| l.save(true));
+        }
+        twin.tick_all();
+        area.agrees(&mut twin, tick);
+        let now = area.hopper_items(&twin.0[0]);
+        moved += i32::from(now != before);
+        before = now;
+        let all = area.asleep(&twin);
+        assert_eq!(twin.0[0].block_entities.rests.live(), all, "tick {tick}");
+        slept += all;
+        pushed += usize::from(all > 0 && twin.0[0].block_entities.has_moving_pistons());
+    }
+    assert!(
+        slept > 8_000 && moved > 200 && pushed > 50,
+        "{slept} {moved} {pushed}"
+    );
+
+    // From here on only signals and pistons change, and nothing uses items up.
+    twin.apply(|l| area.clear_consumers(l));
+    let total = count_all(&twin.0[0]);
+    assert!(total > 100, "{total}");
+    for tick in 0..600 {
+        if tick % 40 < 10 {
+            area.switch(&mut twin, &mut r);
+        }
+        twin.tick_all();
+        area.agrees(&mut twin, tick);
+        assert_eq!(count_all(&twin.0[0]), total, "tick {tick}");
+    }
+}
+
+/// The items of every block entity and entity of the world.
+fn count_all(level: &Level) -> i32 {
+    let blocks: i32 = level
+        .block_entities
+        .per_chunk()
+        .flat_map(|(chunk, _)| level.block_entities.in_chunk(chunk))
+        .map(|(pos, _)| count(level, pos))
+        .sum();
+    let held = level.entities.store.ids().map(|id| {
+        let lies = level.entities.item(id).map_or(0, |d| d.stack.count);
+        let slots = level.entities.container_items(id);
+        lies + slots.map_or(0, |s| s.iter().map(|s| s.count).sum())
+    });
+    blocks + held.sum::<i32>()
 }

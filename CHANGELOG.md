@@ -27,7 +27,8 @@ version shows its section.
   30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
-  area. Saving a chunk also needs a little less processor time.
+  area. Chunks in which water or lava still flows are written once instead of twice, and saving a chunk also
+  needs a little less processor time.
 - **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
   stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
   This no longer happens to newly generated chunks.
@@ -154,6 +155,14 @@ version shows its section.
 
 ### Performance
 
+- **Hoppers with nothing to do cost much less.** The server now looks around a resting hopper again only when
+  a block, a container or an item near it changes, and hoppers switched off by redstone rest as well. On a
+  small PC with a Ryzen 5 5560U and the default settings, an average tick with 9,216 resting hoppers took
+  1.8 instead of 6.1 ms, with the same memory. Hoppers still move every item in the same tick as before.
+- **Much water released at once no longer causes a long tick.** When a large body of water reached the ground,
+  every block of it looked around for a hole to flow into, also in the middle of the water, where nothing can
+  flow. With 11,000 blocks of water falling 20 blocks, the longest tick went from 125 to 15 ms on a small PC
+  with a Ryzen 5 5560U. Water and lava flow exactly as before.
 - **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
   rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
   skipped, and framed maps look for their map in the inventories of players with less work. On a small PC with
@@ -219,6 +228,10 @@ version shows its section.
   our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
   processor time with 10 players in fast flight, about 6 % less with 50, and about 4 % less where chunks
   had to be lit again. Chunks arrive as quickly as before, and they are the same.
+- **Saving chunks takes a little less work.** Packing a chunk for the disk needs about 7 % less processor time
+  on the small PC with a Ryzen 5 5560U and about half the working memory for the compression. That is about
+  0.5 % less processor time for a whole `/pregen`. The world format stays the same, earlier versions can read
+  the files, and with land and the Nether they get up to 0.4 % smaller.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900
@@ -269,6 +282,13 @@ version shows its section.
   the server no longer checks every line of sight one by one. In our test with TNT chains on the small PC with
   a Ryzen 5 5560U, a tick took about 11 % less time and the slowest ticks about 28 % less. Damage, knockback
   and broken blocks stay the same.
+- **Worlds need less memory.** Light and blocks of loaded chunks now fill the memory they get instead of
+  leaving a fifth of it unused, and a chunk keeps its empty parts only once. On 4 cores of an AMD EPYC
+  server, `/pregen` needed about 11 % less memory at its peak (612 instead of 693 MiB). For the same
+  number of loaded chunks, the whole server needed about 4 % less with 100 players and about 9 % less with 5
+  players in fast flight at view distance 32. We measured no loss of speed.
+- **`/soulshale memory` explains more.** A new line, "Allocator gaps", shows memory that is reserved but not
+  used at the moment. Before, it was part of "Other".
 
 ### Proxy
 

@@ -98,7 +98,12 @@ impl ClientLight {
         for (waiting, layers) in keep.waiting.iter_mut().zip(data) {
             for (i, layer) in layers.into_iter().enumerate() {
                 if let Some(bytes) = layer {
-                    waiting.insert(i, LightNibbles::Data(Arc::new(bytes.try_into().unwrap())));
+                    waiting.insert(
+                        i,
+                        LightNibbles::Data(soulshale_base::SharedArray::new(
+                            bytes.try_into().unwrap(),
+                        )),
+                    );
                 }
             }
         }

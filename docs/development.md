@@ -286,6 +286,30 @@ reads them from there). Nobody copies numbers by hand:
 | `benchmarks/results/history.json` | One line per run: the numbers the regression check compares. |
 | `benchmarks/results/runs/<time>.json` | Every published run as measured, one line per scenario. |
 
+**Everyday scenes.** The `everyday-*` scenarios are short scenes (20 s measured, about 50 s each)
+of what players, plugins and data packs do on real servers. They run on Soulshale's `balanced`
+profile only, every night, and watch its own speed. They are no comparison with other servers, so
+`benchmarks/README.md` leaves them out; their values are in the JSON files like all others, and
+`benchmarks/gate.toml` holds their shared limits under `everyday`. Each one records the mean, the
+median, p95 and the longest tick, the CPU and the RAM of the server.
+
+| Scenario | Why it is measured |
+|---|---|
+| `everyday-armor-stands` | Decorated worlds and shops hold thousands of armor stands. They once cost more than half of the tick while nothing moved. |
+| `everyday-signs-and-maps` | Walls of signs and map art are in nearly every spawn and have to cost next to nothing at rest. |
+| `everyday-displays` | Holograms and decorations of plugins are display entities, which every player nearby tracks. |
+| `everyday-action-bars` | Many plugins and data packs send each player an own action bar in every tick. |
+| `everyday-sidebar` | Scoreboards, team suffixes and boss bars change all the time on most servers and cost network threads, not only the tick. |
+| `everyday-pack-execute` | Large data packs run hundreds of `execute` commands per tick. |
+| `everyday-command-blocks` | Adventure maps and lobbies use repeating and chain command blocks, a path of their own beside functions. |
+| `everyday-resting-hoppers` | Most hoppers of a base have nothing to do. `hoppers` measures only busy ones. |
+| `everyday-item-sorter` | The storage hall players really build: filters, comparators and chests, a part at work and the rest waiting. |
+| `everyday-crafters` | Automatic crafting combines redstone, recipes and dropped items; no other scenario has crafters. |
+| `everyday-water-release` | Much water at once once stopped the server for over 100 ms. `fluids` has only 32 sources; here the longest tick counts. |
+| `everyday-builders` | The only scenario whose players place and break blocks. |
+
+Add a scene in `xtask/src/bench/everyday.rs` and to this table.
+
 Values that a server cannot measure are marked n/a (with the reason), broken runs error and
 servers that did not reach the load failed; nothing is filled in. A change counts as a
 regression or improvement when it exceeds 10 % and a small absolute step per unit (0.5 ms,

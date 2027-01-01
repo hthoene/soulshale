@@ -26,7 +26,7 @@ mod asking_tests;
 mod loot_tests;
 #[cfg(test)]
 mod plugin_write_tests;
-mod sleep;
+pub(crate) mod sleep;
 
 pub use crate::state::block::hopper::Hopper;
 
@@ -125,7 +125,8 @@ fn check_powered_state(level: &mut Level, pos: BlockPos, state: BlockState) {
 }
 
 /// `HopperBlockEntity.pushItemsTick`. A sleeping hopper ([`sleep`]) only counts down: its
-/// attempt would move nothing.
+/// attempt would move nothing. Mostly the block entity pass knows that without this tick
+/// ([`sleep::rests_on`]).
 pub fn push_items_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     let game_time = level.game_time();
     let (move_item_speed, check_cooldown) = (
@@ -139,15 +140,16 @@ pub fn push_items_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     hopper.cooldown_time -= 1;
     hopper.ticked_game_time = game_time;
     if hopper.cooldown_time > 0 {
+        sleep::ticked(level, pos, false);
         return;
     }
     hopper.cooldown_time = 0;
-    let sleeping = hopper.sleep.is_asleep();
+    let awake = hopper.sleep.rest.is_none() || !sleep::asleep(level, pos, state);
+    if awake && !state.flag(ENABLED) {
+        sleep::lock(level, pos, state);
+    }
     // `tryMoveItems`.
-    if state.flag(ENABLED)
-        && !(sleeping && sleep::asleep(level, pos, state))
-        && try_move(level, pos, state)
-    {
+    if awake && state.flag(ENABLED) && try_move(level, pos, state) {
         if let Some(BlockEntity::Hopper(hopper)) = level.block_entity_mut(pos) {
             hopper.cooldown_time = move_item_speed;
         }
@@ -159,6 +161,7 @@ pub fn push_items_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
         // `performance.hoppers.check-cooldown`: an idle hopper looks again later.
         hopper.cooldown_time = check_cooldown;
     }
+    sleep::ticked(level, pos, check_cooldown <= 1);
 }
 
 /// The attempt of an awake hopper: whether an item moved. One that moved and changed nothing
@@ -311,6 +314,11 @@ fn wait_after_cancel(level: &mut Level, hopper: ContainerRef) {
         && let Some(BlockEntity::Hopper(h)) = level.block_entities.get_mut_unchanged(pos)
     {
         h.cooldown_time = wait;
+        let rest = h.sleep.rest;
+        if let Some(rest) = rest.and_then(|id| level.block_entities.rests.get_mut(id)) {
+            // It may have slept: its cooldown runs again.
+            rest.still = false;
+        }
     }
 }
 
@@ -742,14 +750,9 @@ fn try_move_in_item(
             && let Some(BlockEntity::Hopper(h)) = level.block_entity(target)
             && h.cooldown_time <= move_item_speed
         {
-            let target_time = h.ticked_game_time;
-            let skip = match from.and_then(ContainerRef::hopper) {
-                Some(f) => match level.block_entity(f) {
-                    Some(BlockEntity::Hopper(src)) if target_time >= src.ticked_game_time => 1,
-                    _ => 0,
-                },
-                None => 0,
-            };
+            let ticked = |hopper| sleep::ticked_game_time(level, hopper);
+            let source = from.and_then(ContainerRef::hopper).and_then(ticked);
+            let skip = i32::from(source.is_some_and(|source| ticked(target) >= Some(source)));
             if let Some(BlockEntity::Hopper(h)) = level.block_entity_mut(target) {
                 h.cooldown_time = move_item_speed - skip;
             }

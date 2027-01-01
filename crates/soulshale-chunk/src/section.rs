@@ -6,6 +6,7 @@ use crate::bits;
 use crate::container::{BlockBiomes, BlockStates, ContainerData, PalettedContainer, Strategy};
 use crate::facts::{self, BiomeId, BlockStateId};
 use crate::wire::{self, DecodeError};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_base::prefetch;
@@ -160,6 +161,17 @@ impl Section {
             biomes,
             summary,
             tick_places: TickPlaces::default(),
+        }
+    }
+
+    /// The section in an allocation of its own, or `previous` if it is the same and holds one block
+    /// and one biome: most of a chunk's sections are air below each other, which share one until
+    /// a block is written there.
+    pub fn shared(self, previous: Option<&Arc<Section>>) -> Arc<Section> {
+        let uniform = self.blocks.single().is_some() && self.biomes.single().is_some();
+        match previous {
+            Some(previous) if uniform && **previous == self => Arc::clone(previous),
+            _ => Arc::new(self),
         }
     }
 

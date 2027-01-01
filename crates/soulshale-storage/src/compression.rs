@@ -9,6 +9,7 @@ use std::io::{self, Read, Write};
 
 use soulshale_nbt::{Budget, read::Cursor};
 use soulshale_platform::limits;
+use zstd::zstd_safe::CParameter;
 
 /// Up to this size (Vanilla's NBT file quota) a record is read without further checks. A larger
 /// one is read only while the machine has the memory for it (SEC-26, [`large_fits`]).
@@ -153,9 +154,8 @@ impl Compression {
 }
 
 thread_local! {
-    /// This thread's zstd compression context and its level ([`zstd_compress`]).
-    static ZSTD_PACK: std::cell::RefCell<Option<(i32, zstd::bulk::Compressor<'static>)>> =
-        const { std::cell::RefCell::new(None) };
+    /// This thread's zstd compression context ([`zstd_compress`]).
+    static ZSTD_PACK: std::cell::RefCell<Option<Packer>> = const { std::cell::RefCell::new(None) };
     /// This thread's zstd decompression context ([`zstd_decompress`]).
     static ZSTD_UNPACK: std::cell::RefCell<Option<zstd::bulk::Decompressor<'static>>> =
         const { std::cell::RefCell::new(None) };
@@ -192,21 +192,57 @@ fn check_size(data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Up to this size a record is packed with [`CHUNK_TABLES`].
+const CHUNK_RECORD: usize = 128 * 1024;
+
+/// zstd's search tables (`chainLog`, `hashLog`) for chunks at level 3, instead of its 15 to 16
+/// bits: what repeats in a chunk lies close together, so tables that stay in the processor's
+/// first caches find as much. 7 % less time, files 0.3 % smaller, half the memory per thread.
+const CHUNK_TABLES: (u32, u32) = (11, 12);
+
+/// A zstd compression context and what it is set to.
+struct Packer {
+    level: i32,
+    /// It uses [`CHUNK_TABLES`].
+    chunks: bool,
+    zstd: zstd::bulk::Compressor<'static>,
+}
+
+impl Packer {
+    fn new(level: i32) -> io::Result<Packer> {
+        Ok(Packer {
+            level,
+            chunks: false,
+            zstd: zstd::bulk::Compressor::new(level)?,
+        })
+    }
+
+    /// Sets the search tables for a record of `len` bytes.
+    fn fit(&mut self, len: usize) -> io::Result<()> {
+        let chunks = self.level == 3 && len <= CHUNK_RECORD;
+        if self.chunks != chunks {
+            // 0: zstd's own choice for the level.
+            let (chain, hash) = if chunks { CHUNK_TABLES } else { (0, 0) };
+            self.zstd.set_parameter(CParameter::ChainLog(chain))?;
+            self.zstd.set_parameter(CParameter::HashLog(hash))?;
+            self.chunks = chunks;
+        }
+        Ok(())
+    }
+}
+
 /// Compresses one record of the own format with zstd at `level` (no dictionary). Every
 /// thread keeps its compression context, so a record costs no context setup. Refuses more
 /// than [`MAX_RECORD`] bytes, like [`zstd_decompress`].
 pub fn zstd_compress(data: &[u8], level: i32) -> io::Result<Vec<u8>> {
     check_size(data)?;
-    ZSTD_PACK.with_borrow_mut(|context| {
-        let compressor = match context {
-            Some((current, compressor)) if *current == level => compressor,
-            _ => {
-                &mut context
-                    .insert((level, zstd::bulk::Compressor::new(level)?))
-                    .1
-            }
+    ZSTD_PACK.with_borrow_mut(|packer| {
+        let packer = match packer {
+            Some(packer) if packer.level == level => packer,
+            _ => packer.insert(Packer::new(level)?),
         };
-        compressor.compress(data)
+        packer.fit(data.len())?;
+        packer.zstd.compress(data)
     })
 }
 

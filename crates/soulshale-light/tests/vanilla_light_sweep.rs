@@ -336,7 +336,7 @@ fn take_over(layers: &mut [LightNibbles], theirs: &[ClientLayer]) {
             {
                 LightNibbles::Uniform(bytes[0] & 15)
             }
-            Some(bytes) => LightNibbles::Data(Arc::new(**bytes)),
+            Some(bytes) => LightNibbles::Data(soulshale_base::SharedArray::new(**bytes)),
         };
     }
 }
