@@ -1307,6 +1307,7 @@ mod tests {
             allocator: crate::budget::AllocatorMemory {
                 active: Some(40 << 20),
                 reserve: Some(4 << 20),
+                gaps: Some(6 << 20),
                 libraries: None,
             },
             net: Some(soulshale_net::NetMemory {
@@ -1324,8 +1325,9 @@ mod tests {
         assert_eq!(split[8], "Network buffers: 1.0 MiB");
         assert_eq!(split[9], "Program: 8.0 MiB");
         assert_eq!(split[10], "Allocator reserve: 4.0 MiB");
-        assert_eq!(split[11], "Outside the heap: 12.0 MiB");
-        assert_eq!(split[12], "Other: 36.9 MiB");
+        assert_eq!(split[11], "Allocator gaps: 6.0 MiB");
+        assert_eq!(split[12], "Outside the heap: 12.0 MiB");
+        assert_eq!(split[13], "Other: 30.9 MiB");
         // The JVM and the C library's memory take their part out of what lies outside the heap,
         // or out of "Other" where that is not known: every byte counts once.
         let java = crate::diagnostics::java_memory::JavaMemory {
@@ -1348,8 +1350,8 @@ mod tests {
         let lines = texts(lines);
         assert_eq!(lines[9], "Java: 6.0 MiB");
         assert_eq!(lines[10], "Native libraries: 4.0 MiB");
-        assert_eq!(lines[13], "Outside the heap: 2.0 MiB");
-        assert_eq!(lines[14], split[12]);
+        assert_eq!(lines[14], "Outside the heap: 2.0 MiB");
+        assert_eq!(lines[15], split[13]);
         let whole = rest(&facts(), &worlds, process).other.unwrap();
         let apart = ServerFacts {
             allocator: crate::budget::AllocatorMemory::default(),

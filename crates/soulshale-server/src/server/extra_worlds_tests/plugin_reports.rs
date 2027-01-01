@@ -171,6 +171,7 @@ fn memory_json_has_the_parts_and_their_totals() {
     facts.allocator = crate::budget::AllocatorMemory {
         active: Some(40 << 20),
         reserve: Some(4 << 20),
+        gaps: Some(6 << 20),
         libraries: Some(5 << 20),
     };
     facts.java = serde_json::from_str(
@@ -239,9 +240,10 @@ fn memory_json_has_the_parts_and_their_totals() {
         "huge_pages_bytes": 8192,
         "allocator_active_bytes": 40 << 20,
         "allocator_reserve_bytes": 4 << 20,
+        "allocator_gaps_bytes": 6 << 20,
         "program_bytes": 8 << 20,
         "outside_heap_bytes": 12 << 20,
-        "other_bytes": (40 << 20) - counted,
+        "other_bytes": (34 << 20) - counted,
         "java_bytes": 4 << 20,
         "java": {
             "heap_used": 1 << 20,
