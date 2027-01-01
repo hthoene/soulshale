@@ -1006,18 +1006,12 @@ fn decorations() -> Scene {
 /// and come back, and some players teleport, watch or leave for another dimension. Plugins hide
 /// and show a player and some of the displays ([`sights`]).
 fn displays() -> Scene {
-    const SIZE: i32 = 144;
+    const SIZE: i32 = HUB;
     const TICKS: u32 = 1200;
     let mut s = Scene::new("displays", TICKS, SIZE);
     s.setup(format!("forceload add 0 0 {} {}", SIZE - 1, SIZE - 1));
     for i in 0..1200 {
-        // Six groups close together, and the rest spread over the hub.
-        let (x, z) = if i < 900 {
-            let (group, at) = (i / 150, i % 150);
-            (8 + group % 3 * 52 + at % 15, 20 + group / 3 * 76 + at / 15)
-        } else {
-            (i * 37 % SIZE, i * 53 % SIZE)
-        };
+        let (x, z) = hub_place(i);
         let kind = match i % 8 {
             0 => "item_display ~ ~ ~ {item:{id:\"diamond\",count:1}}",
             1 | 2 => "text_display ~ ~ ~ {text:\"Shop\",billboard:\"center\"}",
@@ -1114,6 +1108,19 @@ fn displays() -> Scene {
     s
 }
 
+/// The blocks along a side of the hub.
+const HUB: i32 = 144;
+
+/// Where the display `i` stands: six groups close together, and the rest spread over the hub.
+fn hub_place(i: i32) -> (i32, i32) {
+    if i < 900 {
+        let (group, at) = (i / 150, i % 150);
+        (8 + group % 3 * 52 + at % 15, 20 + group / 3 * 76 + at / 15)
+    } else {
+        (i * 37 % HUB, i * 53 % HUB)
+    }
+}
+
 /// The players of the hub that are disconnected for a while.
 const HUB_AWAY: [(i32, std::ops::Range<u32>); 2] = [(9, 700..716), (0, 750..766)];
 
@@ -1141,6 +1148,16 @@ fn sights(s: &mut Scene) {
             s.sight(31, Some(viewer), &hub(i * 7 % 1200), Some(false));
         }
     }
+    // Everything in some chunks from two players; p11 is near when it sees all of it again.
+    for i in (0..1200).filter(|&i| {
+        let (x, z) = hub_place(i);
+        x < 32 && (96..112).contains(&z)
+    }) {
+        s.sight(32, Some("p5"), &hub(i), Some(false));
+        s.sight(33, Some("p11"), &hub(i), Some(false));
+        s.sight(600, Some("p11"), &hub(i), None);
+        s.sight(900, Some("p5"), &hub(i), None);
+    }
     // On a hidden vehicle, and hidden on one that shows.
     s.command(40, format!("ride {} mount {}", id(5), id(6)));
     s.command(40, format!("ride {} mount {}", id(13), id(14)));
@@ -1160,11 +1177,12 @@ fn sights(s: &mut Scene) {
         s.sight(60, Some("p7"), &hub(i), Some(true));
         s.sight(880 + unsigned(n) * 2, None, &hub(i), Some(n % 2 == 0));
     }
-    // One after another changes its mind, also about the admin.
+    // One after another changes its mind, also about the admin; not p5 and p11, which
+    // have to miss everything in their chunks.
     for (n, tick) in (70..1190).step_by(3).enumerate() {
         let n = i32::try_from(n).unwrap_or(0);
-        let viewer = [1, 2, 4, 5, 6, 7, 10, 11][jcast::index(n % 8)];
-        let sees = [Some(false), Some(true), None][jcast::index(n / 8 % 3)];
+        let viewer = [1, 2, 4, 6, 7, 8, 10][jcast::index(n % 7)];
+        let sees = [Some(false), Some(true), None][jcast::index(n / 7 % 3)];
         s.sight(tick, Some(&format!("p{viewer}")), &hub(n * 31 % 1200), sees);
     }
     for (tick, sees) in [(200, None), (230, Some(false)), (1100, Some(true))] {
