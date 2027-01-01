@@ -2215,12 +2215,32 @@
     },
     {
       "name": "Security: Max Inbound Packets",
-      "description": "Packets of one playing client that may wait for the world (Vanilla: no limit). A client whose packets fill it is kicked (`disconnect.exceeded_packet_rate`); the default holds about a minute of a playing client's packets, so lag spikes of the server never kick. An operator's packets wait instead (the server reads them slower), so thousands of commands in a burst all run, in order. Range: 256 to 1000000. Empty: soulshale.toml decides, else the profile (balanced profile: 4096). soulshale.toml: security.max-inbound-packets.",
+      "description": "Packets of one playing client that may wait for the world (Vanilla: no limit). A client whose packets fill it is kicked (`disconnect.exceeded_packet_rate`); the default holds about a minute of a playing client's packets, so lag spikes of the server never kick. An operator's packets wait instead (the server reads them slower), so thousands of commands in a burst all run, in order. Only reached with `inbound-backpressure-packets = 0` and by Bedrock players. Range: 256 to 1000000. Empty: soulshale.toml decides, else the profile (balanced profile: 4096). soulshale.toml: security.max-inbound-packets.",
       "env_variable": "SOULSHALE_SECURITY__MAX_INBOUND_PACKETS",
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,
       "rules": "nullable|integer|between:256,1000000",
+      "field_type": "text"
+    },
+    {
+      "name": "Security: Inbound Backpressure Packets",
+      "description": "When this many packets of a playing client wait for the world, the server reads the client's connection only again once the world took some (Vanilla: no limit). What the client sends meanwhile waits in the network instead of in the server's memory. Nothing is lost, the order stays, and the wait counts for no timeout and no rate limit. Only a server far behind gets there: the world takes up to 128 packets of each player per tick. 0 turns it off. Range: 0 to 1000000. Empty: soulshale.toml decides, else the profile (balanced profile: 256). soulshale.toml: security.inbound-backpressure-packets.",
+      "env_variable": "SOULSHALE_SECURITY__INBOUND_BACKPRESSURE_PACKETS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:0,1000000",
+      "field_type": "text"
+    },
+    {
+      "name": "Security: Inbound Backpressure Bytes",
+      "description": "Like `inbound-backpressure-packets`, for the bytes of the waiting packets after decompression. 0 turns it off. Range: 0 to 1073741824. Empty: soulshale.toml decides, else the profile (balanced profile: 262144). soulshale.toml: security.inbound-backpressure-bytes.",
+      "env_variable": "SOULSHALE_SECURITY__INBOUND_BACKPRESSURE_BYTES",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:0,1073741824",
       "field_type": "text"
     },
     {

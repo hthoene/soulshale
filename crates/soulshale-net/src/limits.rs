@@ -735,13 +735,24 @@ impl ByteBudget {
     fn take_at(&mut self, bytes: usize, now: Instant) -> bool {
         let dt = now.saturating_duration_since(self.last).as_secs_f64();
         self.last = now;
-        self.tokens = (self.tokens + self.rate * dt).min(self.burst);
+        // More than the burst only after a wait the server caused ([`ByteBudget::excuse`]).
+        let most = self.burst.max(self.tokens);
+        self.tokens = (self.tokens + self.rate * dt).min(most);
         self.tokens -= f64::from(u32::try_from(bytes).unwrap_or(u32::MAX));
         self.tokens >= 0.0
     }
 }
 
 impl ByteBudget {
+    /// The server did not read the connection until now: what the client may send in that time
+    /// adds up, as it comes at once.
+    pub(crate) fn excuse(&mut self) {
+        let now = soulshale_platform::time::now();
+        let dt = now.saturating_duration_since(self.last).as_secs_f64();
+        self.last = now;
+        self.tokens += self.rate * dt;
+    }
+
     /// How long until the budget is no longer overdrawn.
     fn overdrawn_for(&self) -> Duration {
         Duration::try_from_secs_f64((-self.tokens).max(0.0) / self.rate).unwrap_or(Duration::ZERO)
@@ -823,13 +834,24 @@ impl RateLimiter {
         }
     }
 
+    /// The server did not read the connection until now, like [`ByteBudget::excuse`].
+    pub(crate) fn excuse(&mut self) {
+        let now = soulshale_platform::time::now();
+        let dt = now.saturating_duration_since(self.last).as_secs_f32();
+        self.last = now;
+        for (t, l) in self.tokens.iter_mut().zip(self.limits.iter()) {
+            *t += l.rate * dt;
+        }
+    }
+
     /// Takes `cost` tokens from `bucket`; false means the client exceeded the limit.
     pub fn take(&mut self, bucket: Bucket, cost: u16) -> bool {
         let now = soulshale_platform::time::now();
         let dt = now.saturating_duration_since(self.last).as_secs_f32();
         self.last = now;
         for (t, l) in self.tokens.iter_mut().zip(self.limits.iter()) {
-            *t = (*t + l.rate * dt).min(l.burst);
+            // More than the burst only after a wait the server caused.
+            *t = (*t + l.rate * dt).min(l.burst.max(*t));
         }
         match self.tokens.get_mut(bucket.index()) {
             Some(t) if *t >= f32::from(cost) => {

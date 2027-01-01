@@ -110,6 +110,8 @@ struct PacketRate {
     second: Instant,
     received: u32,
     average: f32,
+    /// Packets not counted: what the client may have sent while it was not read ([`hold`]).
+    excused: u32,
 }
 
 pub(crate) struct Conn {
@@ -164,11 +166,14 @@ pub(crate) struct Conn {
     /// The play session the world has the player in, and how many there were.
     session: Option<Arc<crate::outbound::Session>>,
     sessions: u32,
+    /// The size of the packet received last.
+    received: usize,
 }
 
 mod handover;
 pub(crate) use handover::{adopt, unix_millis};
 
+mod hold;
 mod playing;
 
 mod handshake_tap;
@@ -208,6 +213,7 @@ fn tap_in(
 macro_rules! deliver {
     ($conn:ident, $decode:ident, $play:ident, $body:expr) => {{
         let body: &[u8] = $body;
+        $conn.received = body.len();
         let config = &$conn.shared.config;
         let tap = &config.tap;
         match $conn.out.inbound(tap, || {
@@ -223,6 +229,7 @@ macro_rules! deliver {
                 if let Err(bucket) = admit(&mut $conn.rate, &$conn.details, $play, &replaced) {
                     return Err($conn.over_rate(bucket));
                 }
+                $conn.received = replaced.len();
                 return Ok(Some($decode(&replaced)?));
             }
             Verdict::Drop => playing::note_drop($play, body),
@@ -366,6 +373,7 @@ impl Conn {
                 second: now,
                 received: 0,
                 average: 0.0,
+                excused: 0,
             },
             joined: None,
             peer: Peer {
@@ -382,6 +390,7 @@ impl Conn {
             adopted: None,
             session: None,
             sessions: 0,
+            received: 0,
             ending: None,
         }
     }
@@ -611,6 +620,10 @@ impl Conn {
             return Ok(());
         }
         let r = &mut self.packet_rate;
+        if r.excused > 0 {
+            r.excused = r.excused.saturating_sub(1);
+            return Ok(());
+        }
         let elapsed = Instant::now().saturating_duration_since(r.second).as_secs();
         if elapsed > 0 {
             #[allow(
@@ -678,6 +691,7 @@ impl Conn {
             // Packets a plugin fed in: validated and counted like the client's own.
             if let Some((body, skip_listeners)) = self.injected.as_ref().and_then(|i| i.take()) {
                 if skip_listeners {
+                    self.received = body.len();
                     admit(&mut self.rate, &self.details, play, &body)
                         .map_err(|bucket| self.over_rate(bucket))?;
                     return Ok(Some(decode(&body)?));

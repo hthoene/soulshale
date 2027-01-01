@@ -428,6 +428,8 @@ pub(crate) struct Session {
     facts: Arc<crate::forms::BedrockPlayer>,
     skin: Arc<Skin>,
     java_tx: Option<mpsc::Sender<Vec<u8>>>,
+    /// The bytes that wait in `java_tx`.
+    java_bytes: soulshale_protocol::WaitingBytes,
     /// A new Java receiver for the task loop to take.
     pub java_rx: Option<soulshale_net::BodyReceiver>,
     java: JavaState,
@@ -600,6 +602,7 @@ impl Session {
             facts: Arc::default(),
             skin: plain,
             java_tx: None,
+            java_bytes: soulshale_protocol::WaitingBytes::default(),
             java_rx: None,
             java: JavaState::Login,
             biome_names: Vec::new(),
@@ -789,7 +792,12 @@ impl Session {
         let Some(tx) = &self.java_tx else {
             return;
         };
-        if tx.try_send(body).is_err() {
+        // The server stops taking them while too much of this player waits for the world. RakNet
+        // cannot hold a client back, so they wait here, up to the limits.
+        let waiting = tx.max_capacity().saturating_sub(tx.capacity());
+        let fits = self.java_bytes.of(waiting) < MAX_JAVA_WAITING;
+        self.java_bytes.push(body.len());
+        if !fits || tx.try_send(body).is_err() {
             // The server does not keep up with this player's input (SEC-17).
             self.kick("Connection to the server lost");
         }
@@ -1337,6 +1345,10 @@ impl Drop for Session {
         }
     }
 }
+
+/// Bytes of a player's packets that wait for the server at most: far more than the packets of a
+/// player fill within the channel's length.
+const MAX_JAVA_WAITING: usize = 1 << 20;
 
 /// Runs one peer until it disconnects. `datagrams` carries its UDP payloads.
 pub(crate) async fn run(

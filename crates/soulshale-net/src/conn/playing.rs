@@ -16,9 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::time::Instant;
 
-/// How often an operator's burst that filled the inbound queue looks for room again: half a
+/// How often a connection that waits for the world looks for room in its queue again: half a
 /// tick, so the world never waits for it.
-const QUEUE_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
+pub(super) const QUEUE_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// Only a valid position dropped by a play listener can leave a flying client out of sync.
 /// Never pass the rejected coordinates to the world.
@@ -133,6 +133,7 @@ impl Conn {
         client_info: ClientInfo,
     ) -> Result<ClientInfo> {
         loop {
+            self.hold(tx).await?;
             let Some(packet) = self
                 .recv_or_released(ServerboundPlay::decode, Some(tx))
                 .await?
@@ -190,7 +191,8 @@ impl Conn {
         }
     }
 
-    /// Queues a packet for the world. A full queue means the world is not draining this
+    /// Queues a packet for the world. With backpressure the queue does not fill
+    /// ([`Conn::hold`]). A full queue means the world is not draining this
     /// connection fast enough (SEC-17): a player is kicked, an operator's burst (a schematic
     /// pasted with commands) waits until the world took packets, so nothing is lost or
     /// reordered and the queue stays bounded. A packet arriving after the world dropped the
@@ -202,7 +204,7 @@ impl Conn {
         mut inbound: Inbound,
     ) -> Result<()> {
         loop {
-            match tx.offer(inbound) {
+            match tx.offer(inbound, self.received) {
                 Offer::Queued => return Ok(()),
                 Offer::Full(back) if self.details.rate_exempt() => {
                     inbound = back;

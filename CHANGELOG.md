@@ -333,6 +333,13 @@ version shows its section.
   the same.
 - **`/soulshale memory` explains more.** A new line, "Allocator gaps", shows memory that is reserved but not
   used at the moment. Before, it was part of "Other".
+- **A flood of packets no longer fills the server's memory.** When 256 packets or 256 KiB of one player wait
+  for the world, the server reads that player's connection only again once the world has caught up. Before,
+  up to 4,096 packets of any size could wait, and then the player was kicked. Nothing is lost, the order
+  stays the same, and the wait does not count for timeouts or packet limits. Players who keep sending too
+  much are still kicked. Two new settings under `security` change the limits or turn them off:
+  `inbound-backpressure-packets` and `inbound-backpressure-bytes`
+  ([Configuration](docs/configuration.md)).
 
 ### Proxy
 

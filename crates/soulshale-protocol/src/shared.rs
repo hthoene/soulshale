@@ -409,9 +409,53 @@ pub fn inbound_queue(max: usize) -> (InboundSender, InboundReceiver) {
 #[derive(Debug, Default)]
 struct InboundState {
     packets: VecDeque<Inbound>,
+    /// The sizes of `packets`. Only the network side touches them.
+    sizes: WaitingBytes,
     position_dropped: bool,
     sender_gone: bool,
     receiver_gone: bool,
+}
+
+/// The bytes of the packets that wait in a queue, kept by the side that sends into it: the side
+/// that takes them has nothing to count.
+#[derive(Debug, Default)]
+pub struct WaitingBytes {
+    /// The sizes of the packets sent last, the newest at the back.
+    sizes: VecDeque<u32>,
+    sum: usize,
+}
+
+impl WaitingBytes {
+    /// A packet of `size` bytes was sent.
+    pub fn push(&mut self, size: usize) {
+        let size = u32::try_from(size).unwrap_or(u32::MAX);
+        self.sizes.push_back(size);
+        self.sum = self.sum.saturating_add(widen(size));
+    }
+
+    /// The bytes that wait while the queue holds `len` packets.
+    pub fn of(&mut self, len: usize) -> usize {
+        while self.sizes.len() > len {
+            let taken = self.sizes.pop_front().map_or(0, widen);
+            self.sum = self.sum.saturating_sub(taken);
+        }
+        if self.sizes.is_empty() && self.sizes.capacity() > IDLE_CAPACITY {
+            self.sizes = VecDeque::new();
+        }
+        self.sum
+    }
+}
+
+fn widen(size: u32) -> usize {
+    usize::try_from(size).unwrap_or(usize::MAX)
+}
+
+/// How much may wait in an [`inbound_queue`] before the network side reads no more of the
+/// connection (0 = no such limit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Backpressure {
+    pub packets: usize,
+    pub bytes: usize,
 }
 
 /// Capacity an empty queue keeps after a burst; larger ones are released.
@@ -437,12 +481,21 @@ impl InboundSender {
     /// Queues a packet. Returns false (and drops it) if `max` packets wait or the receiver is
     /// gone.
     pub fn try_send(&self, inbound: Inbound) -> bool {
-        matches!(self.offer(inbound), Offer::Queued)
+        matches!(self.offer(inbound, 0), Offer::Queued)
     }
 
-    /// Queues a packet like [`Self::try_send`], but gives it back while `max` packets wait, so
-    /// the network side can wait for the world instead.
-    pub fn offer(&self, inbound: Inbound) -> Offer {
+    /// Whether as much waits as `limit` allows, and the world still takes it.
+    pub fn reaches(&self, limit: Backpressure) -> bool {
+        let mut queue = lock(&self.queue);
+        let len = queue.packets.len();
+        !queue.receiver_gone
+            && ((limit.packets > 0 && len >= limit.packets)
+                || (limit.bytes > 0 && queue.sizes.of(len) >= limit.bytes))
+    }
+
+    /// Queues a packet of `size` bytes like [`Self::try_send`], but gives it back while `max`
+    /// packets wait, so the network side can wait for the world instead.
+    pub fn offer(&self, inbound: Inbound, size: usize) -> Offer {
         let mut queue = lock(&self.queue);
         if queue.receiver_gone {
             Offer::Closed
@@ -459,6 +512,9 @@ impl InboundSender {
             {
                 queue.position_dropped = false;
             }
+            let len = queue.packets.len();
+            queue.sizes.of(len);
+            queue.sizes.push(size);
             queue.packets.push_back(inbound);
             Offer::Queued
         }
@@ -695,6 +751,29 @@ mod tests {
         drop(taken);
         assert_eq!(rx.take(8, &mut out), Ok(()));
         assert_eq!(out.iter().map(|i| i.seq).collect::<Vec<_>>(), [2, 3, 4]);
+    }
+
+    /// The limits count what still waits, also after the world took some or put some back, and
+    /// hold nobody once the world dropped the queue.
+    #[test]
+    fn backpressure_counts_what_waits() {
+        let limit = |packets, bytes| Backpressure { packets, bytes };
+        let (tx, rx) = inbound_queue(16);
+        for (seq, size) in [(1, 5000), (2, 10), (3, 1000)] {
+            assert!(matches!(tx.offer(packet(seq), size), Offer::Queued));
+        }
+        assert!(tx.reaches(limit(3, 0)) && !tx.reaches(limit(4, 0)));
+        assert!(tx.reaches(limit(0, 6010)) && !tx.reaches(limit(0, 6011)));
+        assert!(!tx.reaches(limit(0, 0)), "0 = off");
+        let mut out = Vec::new();
+        assert_eq!(rx.take(2, &mut out), Ok(()));
+        assert!(tx.reaches(limit(0, 1000)) && !tx.reaches(limit(0, 1001)));
+        rx.put_back(out.drain(1..));
+        assert!(tx.reaches(limit(2, 0)) && !tx.reaches(limit(0, 1011)));
+        assert!(matches!(tx.offer(packet(4), 500), Offer::Queued));
+        assert!(tx.reaches(limit(0, 1500)));
+        drop(rx);
+        assert!(!tx.reaches(limit(1, 1)));
     }
 
     #[test]
