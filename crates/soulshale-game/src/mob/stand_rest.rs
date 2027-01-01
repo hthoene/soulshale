@@ -96,7 +96,7 @@ fn is_calm(level: &Level, ents: &Entities, id: EntityId) -> bool {
     let body = e.aabb();
     steady
         && m.last_known_pos.is_some_and(|p| same(p, pos))
-        && same(m.known_speed, pos - pos)
+        && same(m.known_speed, Vec3::ZERO)
         && m.last_pos == soulshale_base::BlockPos::containing(pos.x, pos.y, pos.z)
         && m.y_body_rot.to_bits() == yaw.to_bits()
         && flags.contains(EntityFlags::SPEED_INSTANCE)
