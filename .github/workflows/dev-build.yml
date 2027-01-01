@@ -1,7 +1,8 @@
 name: Dev build
 
 # Unstable builds of dev for testing, published as GitHub pre-releases (docs/development.md,
-# "Dev builds"): the server for Linux x86_64, Windows x86_64 and macOS (aarch64, x86_64), the
+# "Dev builds"): the server for Linux x86_64, Windows x86_64 and macOS (aarch64, x86_64),
+# soulshale-proxy for Linux x86_64, the
 # Open Bukkit Layer that fits it, with SHA256SUMS and its keyless signature. Tag dev-YYYYMMDD-HHMM
 # (Europe/Berlin time), title "Dev build <date> (dev@<sha>)", never marked latest; only the
 # newest ten are kept (older pre-releases and their tags are deleted). The tags never match the
@@ -144,7 +145,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: linux, arch: x86_64, file: soulshale, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
+          - { os: linux, arch: x86_64, file: soulshale, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, proxy: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
           - { os: linux, arch: x86_64, file: soulshale-x86-64-v3, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, rustflags: -C target-cpu=x86-64-v3, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
           - { os: linux, arch: x86_64, file: soulshale-gnu, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
           - { os: windows, arch: x86_64, file: soulshale.exe, runner: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, licences: x86_64-pc-windows-msvc }
@@ -225,6 +226,28 @@ jobs:
         with:
           name: bin-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.file }}
           path: bin/*
+          if-no-files-found: error
+          retention-days: 3
+      # soulshale-proxy of the same commit, in the same job: it finds most of its crates compiled.
+      # A build of its own, so that the server keeps exactly its features.
+      - name: Proxy
+        if: matrix.proxy
+        env:
+          SOULSHALE_DATA_DIR: ${{ runner.temp }}/vanilla-data
+        run: |
+          cargo zigbuild --release --locked -p soulshale-proxy --target "${{ matrix.target }}"
+          proxy="target/${{ matrix.target }}/release/soulshale-proxy"
+          "$proxy" --version
+          licences="$PWD/target/PROXY-THIRD-PARTY-LICENSES"
+          python3 scripts/release/third-party-licenses.py --crate soulshale-proxy \
+              --target "${{ matrix.target }}" --output "$licences"
+          SOULSHALE_THIRD_PARTY_LICENSES="$licences" scripts/release/package.sh \
+              --proxy "$proxy" "${{ matrix.os }}" "${{ matrix.arch }}" proxy-dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.proxy
+        with:
+          name: proxy-${{ matrix.os }}-${{ matrix.arch }}
+          path: proxy-dist/*
           if-no-files-found: error
           retention-days: 3
 
@@ -445,6 +468,10 @@ jobs:
           path: in
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proxy-linux-x86_64
+          path: in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.layer.result == 'success'
         with:
           name: layer
@@ -467,10 +494,11 @@ jobs:
           for platform in linux-x86_64 windows-x86_64 macos-aarch64 macos-x86_64; do
             ext=tar.xz
             [[ "$platform" == windows-* ]] && ext=zip
-            found=(in/soulshale-*-mc*-"$platform.$ext")
+            found=(in/soulshale-[0-9]*-mc*-"$platform.$ext")
             [[ ${#found[@]} == 1 && -f "${found[0]}" ]] || { echo "::error::no server archive for $platform"; exit 1; }
             cp "${found[0]}" "dist/soulshale-$platform.$ext"
           done
+          cp in/soulshale-proxy-*-mc*-linux-x86_64.tar.xz dist/soulshale-proxy-linux-x86_64.tar.xz
           shopt -s nullglob
           for f in in/openbukkit-*.zip; do cp "$f" dist/; done
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)

@@ -235,7 +235,13 @@ fn an_update_keeps_the_kind_of_program() {
     let body = |kind: &str| program(NEWER, &format!(", {kind}"));
     let name = bare(NEWER);
     let (gnu, xz) = (format!("{name}-gnu"), format!("{name}.tar.xz"));
+    // The proxy's archive lies beside the server's files and is never taken for one of them.
+    let proxy = xz.replacen("soulshale-", "soulshale-proxy-", 1);
     let assets = [
+        (
+            proxy.as_str(),
+            archive(&[("soulshale-proxy", body("proxy"))]),
+        ),
         (name.as_str(), body("main")),
         (gnu.as_str(), body("gnu")),
         (
@@ -360,10 +366,14 @@ fn development_builds_only_on_the_dev_channel() {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    let assets = [(
-        name.as_str(),
-        archive(&[("soulshale", program(NEWER, ", dev-29991231-2359"))]),
-    )];
+    let proxy = name.replacen("soulshale-", "soulshale-proxy-", 1);
+    let assets = [
+        (proxy.as_str(), archive(&[("soulshale-proxy", Vec::new())])),
+        (
+            name.as_str(),
+            archive(&[("soulshale", program(NEWER, ", dev-29991231-2359"))]),
+        ),
+    ];
     let source = release_list(tag, &notes, &assets, Flaw::None);
     let dir = scratch("dev");
     let (manual, _) = host(&dir, Build::Main);
