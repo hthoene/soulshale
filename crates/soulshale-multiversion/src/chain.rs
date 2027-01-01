@@ -5,9 +5,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{Result, State, Version};
-use soulshale_protocol::SharedPacket;
 use soulshale_protocol::codec::Reader;
 use soulshale_protocol::ids;
+use soulshale_protocol::{Encoded, SharedPacket};
 
 /// One step's clientbound side: newer packets → older packets.
 pub(crate) trait ClientboundStep: Send + std::fmt::Debug {
@@ -631,39 +631,53 @@ impl ClientboundHalf {
     }
 
     /// Translates a shared packet: once for all receivers of this version when the translation
-    /// is stateless, else for this connection. Packets that fail to translate are dropped.
-    pub fn translate_shared<'s>(&'s mut self, packet: &'s SharedPacket) -> Option<&'s [u8]> {
-        let body = packet.body();
+    /// is stateless, else for this connection. The shared one comes as the frame `frame` built
+    /// when it reaches the compression `threshold`. Packets that fail to translate are dropped.
+    pub fn translate_shared<'s>(
+        &'s mut self,
+        packet: &'s SharedPacket,
+        threshold: Option<usize>,
+        frame: impl FnOnce(&[u8]) -> Vec<u8>,
+    ) -> Option<Encoded<'s>> {
+        let id = packet.id();
+        // The body of a cached chunk packet is not at hand: only asked for where it is read.
+        if id.is_some_and(tracked) {
+            self.track(packet.body());
+        }
         let cacheable = self.state == State::Play
-            && packet_id(body)
-                .is_ok_and(|id| self.steps.iter().all(|s| s.stateless(State::Play, id)));
-        self.track(body);
+            && id.is_some_and(|id| self.steps.iter().all(|s| s.stateless(State::Play, id)));
+        let version = self.version;
+        let log = |e| {
+            log::debug!(
+                "multiversion: dropped an untranslatable packet {:#04x} for {}: {e}",
+                id.unwrap_or(-1),
+                version.id
+            );
+        };
         if cacheable {
-            let protocol = self.version.protocol;
-            if let Some(cached) = packet.translated(protocol, |body| match self.run(body) {
+            let translate = |body: &[u8]| match self.run(body) {
                 Ok(out) => out.map(<[u8]>::to_vec),
                 Err(e) => {
-                    log::debug!(
-                        "multiversion: dropped an untranslatable packet {:#04x} for {}: {e}",
-                        packet_id(body).unwrap_or(-1),
-                        self.version.id
-                    );
+                    log(e);
                     None
                 }
-            }) {
+            };
+            if let Some(cached) = packet.translated(version.protocol, threshold, translate, frame) {
                 return cached;
             }
         }
-        let version = self.version.id;
-        match self.run(body) {
-            Ok(out) => out,
+        match self.run(packet.body()) {
+            Ok(out) => out.map(Encoded::Body),
             Err(e) => {
-                log::debug!(
-                    "multiversion: dropped an untranslatable packet {:#04x} for {version}: {e}",
-                    packet_id(body).unwrap_or(-1),
-                );
+                log(e);
                 None
             }
         }
     }
+}
+
+/// Whether [`Adapter::track`] reads the clientbound play packet `id`.
+fn tracked(id: i32) -> bool {
+    use ids::play::clientbound as cb;
+    matches!(id, cb::ADD_ENTITY | cb::REMOVE_ENTITIES | cb::LOGIN)
 }
