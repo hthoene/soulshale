@@ -154,6 +154,14 @@ version shows its section.
 
 ### Performance
 
+- **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
+  rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
+  skipped, and framed maps look for their map in the inventories of players with less work. On a small PC with
+  a Ryzen 5 5560U, 50 players and the default settings, an average tick got about 50 % shorter with 2,000
+  armor stands and about 12 % with 1,536 framed maps and 3,072 signs. They behave exactly as before.
+- **Commands that select players cost less on full servers.** A command with `@a` or `@p` no
+  longer copies the whole player list. With a data pack that shows each of 100 players their own action bar
+  every tick, an average tick got about 23 % shorter on the same small PC.
 - **Animals, monsters and villagers cost less tick time.** Mobs now remember the blocks around them until one
   of them changes, tell faster whether they can be pushed, and find the neighbours they react to with less
   work. On a small PC with a Ryzen 5 5560U and the default settings, an average tick got about 11 % shorter

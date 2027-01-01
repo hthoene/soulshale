@@ -44,6 +44,7 @@ pub(crate) mod projectile;
 pub(crate) mod randompos;
 pub(crate) mod spawn;
 pub(crate) mod spawn_modifiers;
+pub(crate) mod stand_rest;
 pub(crate) mod state_modifiers;
 pub(crate) mod steps;
 pub(crate) mod structures;
@@ -213,6 +214,7 @@ pub use spawn::{
     due_categories, install_table, prepare_mob, spawn_generation_animals, tick as spawn_tick,
     tick_tiled,
 };
+pub use stand_rest::{forget_blocks_around, is_still, tick_resting_stand};
 pub use state_modifiers::SPRINTING;
 pub use structures::{StructureIndex, chunk_structures};
 pub use tame::{
@@ -1051,6 +1053,7 @@ fn tick_inner(
         return;
     }
     nav::take_moved_path(&mut t);
+    let before = stand_rest::Before::of(&t);
     // `commonTick`.
     let m = t.mob();
     if m.invulnerable_time > 0 {
@@ -1079,6 +1082,7 @@ fn tick_inner(
             t.mob().y_body_rot = body;
         }
     }
+    before.after(&mut t);
 }
 
 /// Whether mobs of `kind` are `PathfinderMob`s (every mob but the ghast, the slimes and

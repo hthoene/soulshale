@@ -71,6 +71,7 @@ impl Around {
             quiet: true,
             open: true,
             flat: true,
+            still: false,
         };
         let mut next = min;
         level.chunks.view().blocks_in(min, max, |state| {

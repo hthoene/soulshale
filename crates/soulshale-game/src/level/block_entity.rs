@@ -898,7 +898,7 @@ impl Level {
     #[inline]
     fn tick_ticker<T: Timer>(&mut self, timer: &mut T, pos: BlockPos, id: u32) -> bool {
         let ticker = match self.block_entities.entry(pos) {
-            Some(entry) if entry.ticker == Some(id) => ticker_of(&entry.entity),
+            Some(entry) if entry.ticker == Some(id) => runtime::ticker_now(&entry.entity),
             _ => return false,
         };
         let Some(ticker) = ticker else {
