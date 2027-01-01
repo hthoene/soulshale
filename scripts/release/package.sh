@@ -14,16 +14,21 @@
 # (crates/soulshale/src/runtime.rs), and the updater replaces it with the program.
 #
 #   scripts/release/package.sh <binary> <os> <arch> <out dir> [<extra binary>...]
+#   scripts/release/package.sh --proxy <soulshale-proxy> linux <arch> <out dir>
 #
 # Extra binaries keep their file names (Linux x86_64: soulshale-x86-64-v3, which the server
 # starts in its place on CPUs with AVX2; Linux: soulshale-gnu, which it starts when plugins/
 # holds plugins).
-# The archive is <out dir>/soulshale-<version>-mc<minecraft>-<os>-<arch>.<zip|tar.xz>.
+# The archive is <out dir>/soulshale-<version>-mc<minecraft>-<os>-<arch>.<zip|tar.xz>. With --proxy
+# it is soulshale-proxy-<version>-mc<minecraft>-<os>-<arch>.tar.xz with the same licence files,
+# and no bare program goes beside it.
 # shellcheck disable=SC2154 # name, version and mc come from meta.sh
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 library=false
+proxy=false
 if [[ "$1" == --library ]]; then library=true; shift; fi
+if [[ "$1" == --proxy ]]; then proxy=true; shift; fi
 binary="$1" os="$2" arch="$3" out="$4"
 shift 4
 
@@ -31,6 +36,7 @@ third_party="${SOULSHALE_THIRD_PARTY_LICENSES:?set SOULSHALE_THIRD_PARTY_LICENSE
 eval "$("$root/scripts/release/meta.sh")"
 stem="${name}-${os}-${arch}"
 if $library; then stem="soulshale-embed-${stem#soulshale-}"; fi
+if $proxy; then stem="soulshale-proxy-${stem#soulshale-}"; fi
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/$stem" "$out"
@@ -38,6 +44,7 @@ out="$(cd "$out" && pwd)"
 
 exe=soulshale
 [[ "$os" == windows ]] && exe=soulshale.exe
+$proxy && exe=soulshale-proxy
 if $library; then
     exe="$(basename "$binary")"
     cp "$root/crates/soulshale-abi/include/soulshale_embed.h" "$stage/$stem/"
@@ -52,6 +59,9 @@ cp "$root/LICENSE" "$root/NOTICE" "$stage/$stem/"
 cp "$third_party" "$stage/$stem/THIRD-PARTY-LICENSES"
 if $library; then
     cp "$root/scripts/release/embed.txt" "$stage/$stem/README.txt"
+elif $proxy; then
+    sed -e "s/@VERSION@/$version/g" -e "s/@MC@/$mc/g" \
+        "$root/scripts/release/proxy.txt" > "$stage/$stem/README.txt"
 else
 start='./soulshale'
 [[ "$os" == windows ]] && start='soulshale.exe'
@@ -81,7 +91,7 @@ else
     tar -C "$stage" ${opts[@]+"${opts[@]}"} -cf - "$stem" | xz -T1 -9e > "$archive"
 fi
 echo "$archive"
-if $library; then exit 0; fi
+if $library || $proxy; then exit 0; fi
 bare="$out/$stem"
 [[ "$os" == windows ]] && bare="$out/$stem.exe"
 install -m 755 "$binary" "$bare"

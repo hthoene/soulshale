@@ -23,9 +23,10 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::backend::{self, Backend, Refusal};
-use crate::chat::{self, note, refusal};
+use crate::chat::{self, refusal};
 use crate::client::{End, Registered, reason};
 use crate::link::{Rx, Tx};
+use crate::messages::{self, Asked, Parting, Trouble};
 use crate::zlib;
 use crate::{Control, Shared, admin, bungee, ondemand, worlds};
 
@@ -108,6 +109,7 @@ enum Kind {
 struct Pending {
     name: Arc<str>,
     kind: Kind,
+    asked: Asked,
     task: JoinHandle<Result<Backend, Refusal>>,
 }
 
@@ -150,6 +152,8 @@ struct Session {
     scratch: Vec<u8>,
     /// Last reason a server refused the player or was lost, for the final kick.
     last_error: Component,
+    /// The old server's goodbye during a switch the player did not type.
+    parting: Option<Parting>,
     last_client_read: Instant,
     last_backend_read: Instant,
     /// Read timeout of both sides.
@@ -247,6 +251,7 @@ pub(crate) async fn run(
         bossbars: HashSet::new(),
         scratch: Vec::new(),
         last_error: Component::text("no server is configured"),
+        parting: None,
         last_client_read: now,
         last_backend_read: now,
         timeout: config.limits.read_timeout,
@@ -395,7 +400,7 @@ impl Session {
                         // Packets the multi-version layer answered in an older client's place.
                         self.client_frames()?;
                     } else {
-                        self.backend_lost("the server closed the connection".into())?;
+                        self.backend_lost(&"the server closed the connection".into())?;
                     }
                 }
                 result = join_pending(self.pending.as_mut()) => {
@@ -412,7 +417,7 @@ impl Session {
                         return Err(End::Timeout);
                     }
                     if backend_deadline.is_some_and(|d| now >= d) {
-                        self.backend_lost("timed out".into())?;
+                        self.backend_lost(&"timed out".into())?;
                     } else if keepalive.is_some_and(|d| now >= d) {
                         self.keep_alive();
                     }
@@ -427,7 +432,7 @@ impl Session {
         if let Some(b) = self.backend.as_mut()
             && b.tx.flush(timeout).await.is_err()
         {
-            self.backend_lost("connection lost".into())?;
+            self.backend_lost(&"connection lost".into())?;
         }
         self.client_tx.flush(timeout).await.map_err(|_| End::Closed)
     }
@@ -530,7 +535,7 @@ impl Session {
                 let command = play::serverbound::ChatCommand::decode(&mut r)?;
                 if self.proxy_command(&command.command) && !self.commands.take(Instant::now()) {
                     self.say(refusal(&["You are sending commands too fast."]))?;
-                } else if !self.command(&command.command)? {
+                } else if !self.command(&command.command, Asked::Player)? {
                     self.forward()?;
                 }
             }
@@ -612,12 +617,12 @@ impl Session {
             let frame = match next {
                 Ok(Some(f)) => f,
                 Ok(None) => return Ok(()),
-                Err(e) => return self.backend_lost(format!("protocol error: {e}").into()),
+                Err(e) => return self.backend_lost(&format!("protocol error: {e}").into()),
             };
             match frame {
                 RawFrame::Packet(body) => {
                     let Ok(id) = packet_id(body) else {
-                        return self.backend_lost("protocol error".into());
+                        return self.backend_lost(&"protocol error".into());
                     };
                     if !backend_intercepts(self.backend_config, self.legacy_reset, id) {
                         self.client_tx.body(body)?;
@@ -634,14 +639,14 @@ impl Session {
                 } => {
                     // Trusted link: compressed for the client already; only the id is looked at.
                     let Some(id) = zlib::peek_id(data) else {
-                        return self.backend_lost("protocol error".into());
+                        return self.backend_lost(&"protocol error".into());
                     };
                     if !backend_intercepts(self.backend_config, self.legacy_reset, id) {
                         self.client_tx.raw(frame)?;
                         continue;
                     }
                     if !zlib::inflate(data, data_len, &mut self.scratch) {
-                        return self.backend_lost("bad compressed data".into());
+                        return self.backend_lost(&"bad compressed data".into());
                     }
                     self.backend_packet(id)?;
                 }
@@ -682,7 +687,7 @@ impl Session {
                     |_| "disconnected".into(),
                     |d| Refusal::Kicked(Box::new(d.reason)),
                 );
-                self.backend_lost(reason)?;
+                self.backend_lost(&reason)?;
             }
             (false, B_PLAY_START_CFG) => {
                 self.client_tx.body(&self.scratch)?;
@@ -695,7 +700,7 @@ impl Session {
                     |_| "disconnected".into(),
                     |d| Refusal::Kicked(Box::new(d.reason)),
                 );
-                self.backend_lost(reason)?;
+                self.backend_lost(&reason)?;
             }
             (false, B_PLAY_PAYLOAD) => {
                 let mut pr = Reader::new(after_id(&self.scratch));
@@ -906,7 +911,7 @@ impl Session {
     }
 
     /// Runs a proxy command; `false` passes it on to the backend.
-    fn command(&mut self, line: &str) -> Result<bool, End> {
+    fn command(&mut self, line: &str, asked: Asked) -> Result<bool, End> {
         let mut words = line.split_whitespace();
         match words.next() {
             Some("server") if self.may("server") => {
@@ -915,7 +920,7 @@ impl Session {
                         let list = self.server_list();
                         self.answer(list)?;
                     }
-                    Some(target) => self.switch(target)?,
+                    Some(target) => self.switch(target, asked)?,
                 }
                 Ok(true)
             }
@@ -958,7 +963,7 @@ impl Session {
                 .any(|c| c == name)
         });
         if allowed && self.pending.is_none() && line.len() <= 256 {
-            self.command(line)?;
+            self.command(line, Asked::Other)?;
         }
         Ok(())
     }
@@ -969,7 +974,7 @@ impl Session {
             Control::Send(server) => {
                 let here = self.backend.as_ref().is_some_and(|b| b.name == server);
                 if !here && self.pending.is_none() && self.phase == Phase::Play {
-                    self.switch(&server)?;
+                    self.switch(&server, Asked::Other)?;
                 }
                 Ok(())
             }
@@ -1014,7 +1019,7 @@ impl Session {
             bungee::Reply::Answer(answer) => self.order(Control::Payload(answer))?,
             bungee::Reply::Connect(target) => {
                 if self.pending.is_none() && self.phase == Phase::Play {
-                    self.switch(&target)?;
+                    self.switch(&target, Asked::Other)?;
                 }
             }
         }
@@ -1123,22 +1128,39 @@ impl Session {
         Ok(true)
     }
 
-    fn switch(&mut self, target: &str) -> Result<(), End> {
+    fn switch(&mut self, target: &str, asked: Asked) -> Result<(), End> {
         let config = self.shared.config();
         let Some((name, _)) = config.servers.get_key_value(target) else {
-            return self.say(admin::no_server(target));
+            return self.not_switched(asked, admin::no_server(target));
         };
         if self.backend.as_ref().is_some_and(|b| *b.name == **name) {
-            return self.say(refusal(&["You are already connected to ", name, "."]));
+            return match asked {
+                Asked::Player => self.say(refusal(&["You are already connected to ", name, "."])),
+                Asked::Other => Ok(()),
+            };
         }
         if self.pending.is_some() || self.phase != Phase::Play {
             return self.say(refusal(&["You are already connecting to a server."]));
         }
         let name: Arc<str> = Arc::from(name.as_str());
-        self.say(note(&["Connecting to ", &name, "."]))?;
-        if !self.start(Arc::clone(&name), Kind::Switch) {
-            return self.say(admin::no_server(&name));
+        if let Some(line) = messages::switching(&config.messages, asked, &name) {
+            self.chat(line)?;
         }
+        if !self.start(Arc::clone(&name), Kind::Switch) {
+            return self.not_switched(asked, admin::no_server(&name));
+        }
+        if let Some(p) = self.pending.as_mut() {
+            p.asked = asked;
+        }
+        Ok(())
+    }
+
+    /// A switch that cannot start: told to the player who typed it, otherwise only logged.
+    fn not_switched(&mut self, asked: Asked, why: Component) -> Result<(), End> {
+        if asked == Asked::Player {
+            return self.say(why);
+        }
+        log::info!("{} not moved: {}", self.player.profile.name, why.plain());
         Ok(())
     }
 
@@ -1257,7 +1279,12 @@ impl Session {
                 }
             }
         };
-        self.pending = Some(Pending { name, kind, task });
+        self.pending = Some(Pending {
+            name,
+            kind,
+            asked: Asked::Player,
+            task,
+        });
         true
     }
 
@@ -1276,17 +1303,19 @@ impl Session {
 
     /// The final kick after the servers refused the player: the last reason.
     fn refused(&self) -> End {
-        End::Kick(Box::new(self.last_error.clone()))
+        let last = &self.last_error;
+        End::Kick(Box::new(match &self.parting {
+            Some(parting) => parting.kick(last),
+            None => last.clone(),
+        }))
     }
 
-    /// Records why `name` refused or lost the player: a kick reason is shown as the server
-    /// sent it, a failure says which server failed. Returns the line for the chat.
-    fn note_refusal(&mut self, prefix: &str, name: &str, why: Refusal) -> Component {
-        let line = refusal(&[&format!("{prefix} {name}: ")]).append(why.component());
-        self.last_error = match why {
-            Refusal::Kicked(reason) => *reason,
-            Refusal::Failed(_) => line.clone(),
-        };
+    /// Records why `name` refused or lost the player, for the final kick. Returns the line for
+    /// the chat.
+    fn note_refusal(&mut self, what: Trouble, name: &str, why: &Refusal) -> Option<Component> {
+        let config = self.shared.config();
+        let (line, kick) = messages::trouble(&config.messages, what, name, why);
+        self.last_error = kick;
         line
     }
 
@@ -1323,9 +1352,15 @@ impl Session {
                     self.player.profile.name,
                     why.plain()
                 );
-                let line = self.note_refusal("Could not connect to", name, why);
+                let line = self.note_refusal(Trouble::Connect, name, &why);
+                if kind == Kind::Switch {
+                    let parting = self.parting.as_mut().and_then(|p| p.chat.take());
+                    for line in parting.into_iter().chain(line) {
+                        self.chat(line)?;
+                    }
+                }
                 match kind {
-                    Kind::Switch if self.phase != Phase::Limbo => self.say(line),
+                    Kind::Switch if self.phase != Phase::Limbo => Ok(()),
                     Kind::Switch | Kind::Join | Kind::Fallback => {
                         if self.connect_next(kind, Some(name)) {
                             Ok(())
@@ -1400,6 +1435,7 @@ impl Session {
                 !w.settings().lobby_message.is_empty() && w.is_lobby(&backend.name, &self.shared)
             }))
         .then(|| Arc::clone(&backend.name));
+        self.parting = None;
         self.backend = Some(backend);
         self.backend_config = true;
         self.last_backend_read = Instant::now();
@@ -1408,7 +1444,7 @@ impl Session {
     }
 
     /// The current backend is gone: fall back to another server or disconnect.
-    fn backend_lost(&mut self, why: Refusal) -> Result<(), End> {
+    fn backend_lost(&mut self, why: &Refusal) -> Result<(), End> {
         let Some(lost) = self.backend.take() else {
             return Ok(());
         };
@@ -1422,12 +1458,14 @@ impl Session {
             why.plain()
         );
         let kicked = matches!(why, Refusal::Kicked(_));
-        let line = self.note_refusal("Disconnected from", &lost.name, why);
-        if self.pending.is_some() {
+        let line = self.note_refusal(Trouble::Lost, &lost.name, why);
+        if let Some(asked) = self.pending.as_ref().map(|p| p.asked) {
             // A switch is already connecting; it takes the player.
             if self.phase == Phase::Play {
+                let (line, parting) = messages::parting(asked, line, &self.last_error);
+                self.parting = parting;
                 self.phase = Phase::Limbo;
-                return self.say(line);
+                return line.map_or(Ok(()), |line| self.chat(line));
             }
             return Err(self.refused());
         }
@@ -1448,7 +1486,7 @@ impl Session {
                     return Err(self.refused());
                 }
                 self.phase = Phase::Limbo;
-                self.say(line)
+                line.map_or(Ok(()), |line| self.chat(line))
             }
             Phase::BackendReconfig | Phase::AwaitAck | Phase::Limbo => Err(self.refused()),
         }

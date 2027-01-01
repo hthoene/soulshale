@@ -125,7 +125,9 @@ for f in "$name-linux-x86_64" "$name-linux-x86_64-gnu" "$name-linux-aarch64-gnu"
     "$name-linux-x86_64.tar.xz" "$name-linux-aarch64.tar.xz" "$name-windows-x86_64.zip" \
     "$name-macos-aarch64.tar.xz" "$name-macos-x86_64.tar.xz" \
     "$name.jar" "$name-linux-x86_64.jar" "$name-linux-aarch64.jar" "$name-windows-x86_64.jar" \
-    "$name-macos-aarch64.jar" "$name-macos-x86_64.jar" SHA256SUMS; do
+    "$name-macos-aarch64.jar" "$name-macos-x86_64.jar" \
+    "soulshale-proxy-${name#soulshale-}-linux-x86_64.tar.xz" \
+    "soulshale-proxy-${name#soulshale-}-linux-aarch64.tar.xz" SHA256SUMS; do
     grep -qx "$f" <<<"$assets" || fail "release $TAG lacks $f"
 done
 echo "release $TAG has all files"

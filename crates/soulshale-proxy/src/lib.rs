@@ -23,6 +23,7 @@ pub mod config;
 mod handover;
 mod haproxy;
 mod link;
+mod messages;
 mod ondemand;
 mod session;
 mod worlds;

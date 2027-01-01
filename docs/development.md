@@ -620,6 +620,7 @@ written by hand. `soulshale --version` and the first log line show both and the 
 | Release archive | `soulshale-<version>-mc<minecraft>-<os>-<arch>.<tar.xz\|zip>` (`.tar.gz` up to 0.1.0-beta.11) | `soulshale-0.1.0-beta.1-mc26.4.1-windows-x86_64.zip` |
 | Bare server binary (without archive) | `soulshale-<version>-mc<minecraft>-<os>-<arch>[.exe]` | `soulshale-0.1.0-beta.1-mc26.4.1-linux-x86_64`, `soulshale-0.1.0-beta.1-mc26.4.1-windows-x86_64.exe` |
 | Bare plugin build (Linux, `soulshale-gnu`) | `soulshale-<version>-mc<minecraft>-linux-<arch>-gnu` | `soulshale-0.1.0-beta.1-mc26.4.1-linux-x86_64-gnu` |
+| Proxy archive (Linux) | `soulshale-proxy-<version>-mc<minecraft>-linux-<arch>.tar.xz` | `soulshale-proxy-0.1.0-beta.1-mc26.4.1-linux-x86_64.tar.xz` |
 | Web bundle (server in a browser tab) and its manifest | `soulshale-<version>-mc<minecraft>-web.tar.gz`, `.json` | `soulshale-0.1.0-beta.1-mc26.4.1-web.tar.gz` |
 | Docker tag, immutable | `<version>-mc<minecraft>` | `0.1.0-beta.1-mc26.4.1` |
 | Docker tag, newest of a channel for a Minecraft version | `mc<minecraft>-<channel>`, stable: `mc<minecraft>` | `mc26.4.1-beta`, `mc26.4.1` |
@@ -712,7 +713,7 @@ Promote dev to main and push the tag
 - Its `docker` job builds the linux/amd64 and linux/arm64 images from the same Linux binaries
   (`Dockerfile`, `BINARY=prebuilt`): the server image `<user>/soulshale` and the proxy image
   `<user>/soulshale-proxy` (target `proxy`, from the static proxy binaries the build job makes
-  as artifacts `proxy-linux-<arch>`, which are not in the archives). It checks them
+  as artifacts `proxy-linux-<arch>`, which also go into the proxy archives). It checks them
   (`scripts/docker/check-image.sh`: `--version`, `/licenses/`, the server's
   `license --third-party`) and keeps both platforms of each as an OCI archive (artifact
   `docker-<image>`); it pushes nothing. The last job, `publish`, is the only one that makes
@@ -787,7 +788,8 @@ dev-build.yml --ref dev`, input `force` to build without new commits) takes the 
 time; it is possible only once the workflow is on `main`. A push to `dev` that changes the
 workflow or `scripts/release/dev-build.sh` runs it as a dry run (nothing published; the first
 dev build, while none exists, is published). Each holds the server archives `soulshale-<os>-<arch>.tar.xz` (`.zip` on Windows; Linux
-x86_64, Windows x86_64, macOS aarch64 and x86_64, built and packed like a release), the Open
+x86_64, Windows x86_64, macOS aarch64 and x86_64, built and packed like a release), the proxy as
+`soulshale-proxy-linux-x86_64.tar.xz` (built in the job of the static Linux server), the Open
 Bukkit Layer as `openbukkit-<os>-<arch>.zip` (the newest layer `main` commit whose plugin ABI the
 server has, the builder's *Matching* rule, `scripts/release/dev-build.sh layer`) and `SHA256SUMS`
 (the [builder app](builder.md) has releases of its own); the notes name the commits (`Server: <sha>`, `Layer: <sha>`) and list

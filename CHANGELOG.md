@@ -238,6 +238,17 @@ version shows its section.
   a Ryzen 5 5560U, a tick took about 11 % less time and the slowest ticks about 28 % less. Damage, knockback
   and broken blocks stay the same.
 
+### Proxy
+
+- **The proxy comes ready-made for Linux.** Releases now have `soulshale-proxy-<version>-mc<minecraft>-linux-<arch>.tar.xz`
+  for x86_64 and aarch64, dev builds have `soulshale-proxy-linux-x86_64.tar.xz`. Before, only the Docker
+  image had it, and everybody else had to build it.
+- **No more "Connecting to ..." when a plugin moves a player.** The same goes for `/send`, portals and moves
+  by the proxy itself. Players who type `/server <name>` still see it.
+- **You choose the messages that name a server.** The new `[messages]` in `proxy.toml` turns each of them off
+  or replaces its text ([Proxy](docs/proxy.md#messages-that-name-a-server)). The reason a server gives for a kick always
+  stays visible. Without these settings the other messages are as before.
+
 ### Fixes
 
 - **A console that nobody reads no longer stops the server.** Before, a slow panel or selected text in a

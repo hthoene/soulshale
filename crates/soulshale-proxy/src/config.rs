@@ -10,10 +10,12 @@ use soulshale_toml::kind;
 use toml::{Table, Value};
 
 mod handover;
+mod messages;
 mod on_demand;
 mod worlds;
 
 pub use handover::Handover;
+pub use messages::Messages;
 pub use on_demand::{Action, Method, OnDemand};
 pub use worlds::Worlds;
 
@@ -122,6 +124,19 @@ send = []
 alert = []
 proxy = []
 
+# Chat lines and kick screens that name a server. Without an entry the proxy uses its own wording,
+# "" turns a message off, any other text replaces it: & colour codes work, {server} is the
+# server's name and {reason} what went wrong. The reason a server gives for a kick is always shown.
+[messages]
+# The player typed /server <name>.
+# connecting = "&7Connecting to {server}."
+# A plugin, /send, a portal or the proxy moves the player. No message by default.
+# moving = ""
+# A server did not take the player.
+# connect-failed = "&cCould not connect to {server}: {reason}"
+# The player's server was lost or kicked them.
+# disconnected = "&cDisconnected from {server}: {reason}"
+
 [limits]
 # Open connections in total.
 max-connections = 4096
@@ -159,7 +174,7 @@ enabled = false
 # stop = { input = "stop" }
 
 # "proxy reload" (console or command) reads this file again. It applies to new connections:
-# servers, try, forced hosts, permissions, motd, favicon, max players, online mode, forwarding,
+# servers, try, forced hosts, permissions, messages, motd, favicon, max players, online mode, forwarding,
 # compression, older versions, the login limits, [handover] and [worlds] (except enabled and
 # folder). bind, io-threads, the connection limits, max-concurrent-auth, [query],
 # [bedrock] and the rest of [worlds] need a restart, or "proxy upgrade", which disconnects nobody.
@@ -276,6 +291,8 @@ pub struct ProxyConfig {
     pub forced_hosts: BTreeMap<String, Vec<String>>,
     /// Command name to allowed players (`*`, names or UUIDs, lower case).
     pub permissions: BTreeMap<String, Vec<String>>,
+    /// Messages that name a server (`[messages]`).
+    pub messages: Messages,
     /// Limits.
     pub limits: Limits,
     /// Bedrock frontend.
@@ -515,6 +532,7 @@ impl Default for ProxyConfig {
             on_demand: BTreeMap::new(),
             forced_hosts: BTreeMap::new(),
             permissions,
+            messages: Messages::default(),
             limits: Limits {
                 max_connections: 4096,
                 max_pending_per_ip: 8,
@@ -747,6 +765,7 @@ impl ProxyConfig {
                     .collect(),
             );
         }
+        let messages = Messages::parse(&mut table(&mut t, "messages")?)?;
         let limits = Limits::parse(table(&mut t, "limits")?)?;
         let bedrock = Bedrock::parse(&mut table(&mut t, "bedrock")?)?;
         let query = Query::parse(&mut table(&mut t, "query")?)?;
@@ -832,6 +851,7 @@ impl ProxyConfig {
             on_demand,
             forced_hosts,
             permissions,
+            messages,
             limits,
             bedrock,
             multiversion,
