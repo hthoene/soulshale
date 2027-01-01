@@ -38,6 +38,7 @@ impl Connection {
             return;
         }
         play.inventory.broadcast_changes(sink);
+        play.menu_compared();
     }
 }
 

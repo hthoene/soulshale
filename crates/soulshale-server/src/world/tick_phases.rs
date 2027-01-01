@@ -234,14 +234,16 @@ impl ServerWorld {
         self.settle_explosion(ctx.global, ctx.frame);
         self.pair_added(ctx.global, ctx.frame);
         self.move_tickets_after_packets();
-        // `handleTestInstanceBlockAction` of the players' packets.
-        crate::commands::gametest::handle_actions(&mut crate::commands::Env {
+        let mut env = crate::commands::Env {
             frame: &*self.frame,
             level: &mut self.level,
             global: &ctx.global.parts(),
             world: self.id,
             others: soulshale_command_exec::OtherLevels::none(),
-        });
+        };
+        crate::progress::compared_menus(ctx.global, &mut env, &self.dimension);
+        // `handleTestInstanceBlockAction` of the players' packets.
+        crate::commands::gametest::handle_actions(&mut env);
     }
 
     /// What the handled packets left for the world: the moves, the entity actions and the

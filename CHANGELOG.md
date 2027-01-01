@@ -384,6 +384,8 @@ version shows its section.
   line `logged in with entity id` now comes after the join message and names the world, as on Paper.
 - **An advancement that a player gets for the items they join with is announced before "joined the game" on
   servers with plugins that listen to joins,** as on Paper. Without such plugins it comes after, as in Vanilla.
+- **An advancement for an item you click in a menu comes right with the click,** before the tasks plugins start
+  for it, as on Paper and in Vanilla. Before, its message could appear after theirs.
 - **Items are safer when a plugin hurts or kills a player.** In rare cases items could be doubled or lost
   that way. Now the player is hurt or dies at once in many more cases, as on Paper, also while they click in
   a menu, drop, pick up, mend or throw an item, or open a chest with loot. The open menu closes with the

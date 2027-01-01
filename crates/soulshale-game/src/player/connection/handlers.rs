@@ -370,6 +370,7 @@ impl Connection {
                 crate::menu::broadcast_changes(view, sink);
             }
         });
+        play.menu_compared();
     }
 
     /// `handleContainerSlotStateChanged`: a crafter slot is enabled or disabled.
@@ -594,6 +595,7 @@ impl Connection {
                     self.throw_rest_of_menu(p.container_id, play);
                     self.finish_menu_click(p, resync, play);
                 }
+                play.menu_compared();
                 send_unlocked(play.inventory, self.sink.as_ref());
                 let sounds = play
                     .inventory
@@ -672,6 +674,7 @@ impl Connection {
         } else {
             play.inventory.broadcast_changes(sink);
         }
+        play.menu_compared();
     }
 
     /// `handlePickItemFromBlock` (middle click).
@@ -716,6 +719,7 @@ impl Connection {
         let slot = i32::try_from(play.inventory.selected).unwrap_or(0);
         self.sink.send(&SetHeldSlot { slot });
         play.inventory.broadcast_changes(self.sink.as_ref());
+        play.menu_compared();
     }
 
     /// `unpackAndApplyLastSeen`: a broken acknowledgement kicks the player.

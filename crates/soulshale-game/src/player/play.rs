@@ -638,6 +638,13 @@ impl<'a> PlayContext<'a> {
         }
     }
 
+    /// A packet's `broadcastChanges`: the inventory's listener runs after the packets.
+    pub fn menu_compared(&mut self) {
+        if let Some(advancements) = self.advancements.as_deref_mut() {
+            advancements.menu_compared = true;
+        }
+    }
+
     /// Paper's `PlayerInventorySlotChangeEvent` of the inventory's changes at once (the
     /// container listener of a menu that opened or the client closed).
     pub fn slot_changes(&mut self) {
@@ -1156,6 +1163,7 @@ fn open_menu(
         }
     });
     if ctx.inventory.container.is_some() {
+        ctx.menu_compared();
         ctx.slot_changes();
     }
     // As Paper: a menu a plugin kept shut awards nothing.
