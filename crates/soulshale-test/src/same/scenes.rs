@@ -56,6 +56,7 @@ pub fn all() -> Vec<Scene> {
         projectiles(),
         players(),
         decorations(),
+        displays(),
         commands(),
         arena(),
     ]
@@ -963,6 +964,110 @@ fn decorations() -> Scene {
             11 => format!("item replace entity {near} armor.head with diamond_helmet"),
             12 => format!("summon minecart {x}.5 {Y} {z}.5"),
             _ => format!("fill {x} {Y} {z} {x} {Y} {z} cobweb"),
+        };
+        s.command(tick, line);
+    }
+    s
+}
+
+/// A hub of 1,200 displays, frames and armor stands that rest, and twelve players that walk and
+/// look around in it, so that they come into sight and leave it; some displays move, ride, go
+/// and come back, and some players teleport, watch or leave for another dimension.
+fn displays() -> Scene {
+    const SIZE: i32 = 144;
+    const TICKS: u32 = 1200;
+    let mut s = Scene::new("displays", TICKS, SIZE);
+    s.setup(format!("forceload add 0 0 {} {}", SIZE - 1, SIZE - 1));
+    for i in 0..1200 {
+        // Six groups close together, and the rest spread over the hub.
+        let (x, z) = if i < 900 {
+            let (group, at) = (i / 150, i % 150);
+            (8 + group % 3 * 52 + at % 15, 20 + group / 3 * 76 + at / 15)
+        } else {
+            (i * 37 % SIZE, i * 53 % SIZE)
+        };
+        let kind = match i % 8 {
+            0 => "item_display ~ ~ ~ {item:{id:\"diamond\",count:1}}",
+            1 | 2 => "text_display ~ ~ ~ {text:\"Shop\",billboard:\"center\"}",
+            3 => "armor_stand ~ ~ ~ {NoGravity:1b,Marker:1b}",
+            4 => "interaction ~ ~ ~ {width:1f,height:1f}",
+            _ => "block_display ~ ~ ~ {block_state:{Name:\"stone\"}}",
+        };
+        s.command(
+            2,
+            format!(
+                "execute positioned {x}.5 {} {z}.5 run summon {kind}",
+                Y + 2 + i % 3
+            ),
+        );
+    }
+    for i in 0..12 {
+        let name = format!("p{i}");
+        let (number, lane) = (unsigned(i), f64::from(6 + i * 12) + 0.5);
+        let at = |tick: u32| {
+            let step = signed((tick + number * 41) % 520);
+            6.5 + f64::from(if step < 260 { step } else { 520 - step }) * 0.5
+        };
+        // Half of them walk along x, the others along z; every third only looks around.
+        let place = |tick: u32| match i % 6 {
+            0 | 3 => (at(5), lane),
+            1 | 5 => (at(tick), lane),
+            _ => (lane, at(tick)),
+        };
+        let (x, z) = place(5);
+        s.player(&name, x, z, &json!([]));
+        for tick in 5..TICKS {
+            let (x, z) = place(tick);
+            let turn = f32::from(u8::try_from(tick % 90).unwrap_or(0));
+            s.packet(
+                tick,
+                &name,
+                &MovePlayerPosRot {
+                    x,
+                    y: f64::from(Y),
+                    z,
+                    y_rot: turn * 4.0 - 180.0,
+                    x_rot: turn / 3.0,
+                    flags: MoveFlags {
+                        on_ground: true,
+                        horizontal_collision: false,
+                    },
+                },
+            );
+        }
+    }
+    for (n, tick) in (100..TICKS).step_by(10).enumerate() {
+        let n = i32::try_from(n).unwrap_or(0);
+        let (x, z) = (n * 31 % SIZE, n * 17 % SIZE);
+        let near = |kind: &str| format!("@e[type={kind},limit=1,sort=nearest,x={x},y={Y},z={z}]");
+        let line = match n % 10 {
+            0 => format!("tp {} ~ ~1 ~", near("block_display")),
+            1 => format!("tp {} {z} {} {x}", near("text_display"), Y + 2),
+            2 => format!("kill {}", near("item_display")),
+            3 => format!(
+                "summon block_display {x} {} {z} {{block_state:{{Name:\"dirt\"}}}}",
+                Y + 1
+            ),
+            4 => format!(
+                "ride {} mount {}",
+                near("text_display"),
+                near("armor_stand")
+            ),
+            5 => format!("tp {} {z} {} {x}", near("armor_stand"), Y + 2),
+            6 => format!(
+                "data merge entity {} {{text:\"{n}\"}}",
+                near("text_display")
+            ),
+            7 => format!("tp p{} {z} {Y} {x}", n % 12),
+            8 => format!(
+                "gamemode {} p{}",
+                ["spectator", "survival"][jcast::index(n / 10 % 2)],
+                n / 20 % 12
+            ),
+            _ => format!(
+                "execute in minecraft:{} run tp p3 20.5 {Y} 20.5",
+                ["the_nether", "overworld"][jcast::index(n / 10 % 2)]
+            ),
         };
         s.command(tick, line);
     }

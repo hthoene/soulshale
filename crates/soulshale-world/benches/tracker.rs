@@ -7,7 +7,7 @@ use std::hint::black_box;
 use microbench::{Bench, bench_group, bench_main};
 use soulshale_base::{ChunkPos, Vec3};
 use soulshale_config::{Profile, RuleSet, WorldRules};
-use soulshale_data::entity::ids;
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::{EntityId, EntityStore, NetworkId, NewEntity};
 use soulshale_world::tracking::{
     ChunkTracker, EntityTracker, SeenBy, TrackerInput, TrackerOutput, TrackerSettings, Viewer,
@@ -32,6 +32,17 @@ fn centre(seed: &mut u64, half: f64) -> Vec3 {
 }
 
 fn bench(c: &mut Bench, name: &str, profile: Profile, players: u16, mobs: u16, half: f64) {
+    bench_with(c, name, profile, players, (ids::ZOMBIE, mobs), half);
+}
+
+fn bench_with(
+    c: &mut Bench,
+    name: &str,
+    profile: Profile,
+    players: u16,
+    (kind, others): (EntityTypeId, u16),
+    half: f64,
+) {
     let settings = TrackerSettings::new(10, 100, &WorldRules::for_profile(profile).tracking);
     let mut store = EntityStore::new();
     let mut seed = 11u64;
@@ -50,9 +61,9 @@ fn bench(c: &mut Bench, name: &str, profile: Profile, players: u16, mobs: u16, h
             spawn(&mut store, ids::PLAYER, pos)
         })
         .collect();
-    for _ in 0..mobs {
+    for _ in 0..others {
         let pos = centre(&mut seed, half);
-        spawn(&mut store, ids::ZOMBIE, pos);
+        spawn(&mut store, kind, pos);
     }
     let viewers: Vec<Viewer> = players
         .iter()
@@ -141,6 +152,15 @@ fn tracker(c: &mut Bench) {
         200,
         2000,
         160.0,
+    );
+    // Holograms and decorations of a hub, which never move.
+    bench_with(
+        c,
+        "tracker_50_walking_players_4000_displays",
+        Profile::Balanced,
+        50,
+        (ids::BLOCK_DISPLAY, 4000),
+        48.0,
     );
     // A crowd in one place, as the load test's `dense` step.
     bench(
