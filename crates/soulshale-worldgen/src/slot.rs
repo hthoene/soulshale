@@ -48,6 +48,8 @@ use crate::structure::start::ChunkStarts;
 use crate::structure::{NeighbourStarts, ReferencedStarts, StructureId, StructureRegistry};
 use crate::{NeighbourBiomes, ProtoChunk, TerrainGenerator, TerrainJob};
 
+#[cfg(test)]
+mod between_steps_tests;
 mod detached;
 mod hook;
 use hook::HookChunk;
@@ -622,13 +624,22 @@ fn take(chunk: &slots::ProtoChunk, job: &Job<'_>) -> ProtoChunk {
                 }
             }));
         }
-        // `put` left the chunk's marks equal to the state's; a plugin generator's parts
-        // appended theirs since.
-        for pos in chunk
-            .post_processing
-            .iter()
-            .skip(proto.post_processing().len())
-        {
+        // `put` left only one of each type and position.
+        proto
+            .block_ticks_mut()
+            .load(chunk.block_ticks.iter().map(|tick| ProtoTick {
+                kind: BlockId(tick.kind),
+                pos: tick.pos,
+                priority: tick.priority,
+            }));
+        proto
+            .fluid_ticks_mut()
+            .load(chunk.fluid_ticks.iter().map(|tick| ProtoTick {
+                kind: tick.kind,
+                pos: tick.pos,
+                priority: tick.priority,
+            }));
+        for pos in &chunk.post_processing {
             proto.mark_post_processing(pos.x, pos.y, pos.z);
         }
         proto
@@ -714,8 +725,10 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
             .iter()
             .find(|k| usize::from(k.id()) == id)?;
         let heights = proto.exact_final_heightmap(kind)?;
-        let heights = heights.map(|y| (y - proto.min_y()).cast_unsigned());
-        Some(Heightmap::from_heights(height, &heights))
+        Some(Heightmap::from_heights(
+            height,
+            &proto.above_bottom(heights),
+        ))
     });
     let (sections, dense) = proto.take_parts();
     let (min_section, light) = (chunk.chunk.min_section(), chunk.chunk.light().clone());
@@ -799,8 +812,9 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
     chunk.plugin_writes = slots::PluginWrites::default();
 }
 
-/// What `proto` keeps of a chunk between its steps.
-fn generation_state(proto: ProtoChunk) -> GenerationState {
+/// What `proto` keeps of a chunk between its steps, besides what the chunk has itself.
+fn generation_state(mut proto: ProtoChunk) -> GenerationState {
+    proto.leave_ticks_and_marks();
     GenerationState {
         heap_bytes: proto.state_heap_bytes(),
         state: Arc::new(proto),

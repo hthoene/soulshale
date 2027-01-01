@@ -321,6 +321,12 @@ version shows its section.
   server, `/pregen` needed about 11 % less memory at its peak (612 instead of 693 MiB). For the same
   number of loaded chunks, the whole server needed about 4 % less with 100 players and about 9 % less with 5
   players in fast flight at view distance 32. We measured no loss of speed.
+- **Players far apart need less memory.** Around the land each player sees, the server keeps a ring of
+  unfinished chunks, so that it can go on there at once. These chunks are now packed while nothing needs
+  them, and take about half the memory. Chunks also keep less while they are generated. On 3 cores of an AMD
+  EPYC server with 49 players who were all far apart, the whole server needed about 4 % less memory, and about
+  7 % less right after the land was generated. `/pregen` and fast flight are as fast as before, and new land is
+  the same.
 - **`/soulshale memory` explains more.** A new line, "Allocator gaps", shows memory that is reserved but not
   used at the moment. Before, it was part of "Other".
 

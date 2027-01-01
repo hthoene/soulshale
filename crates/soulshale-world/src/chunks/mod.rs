@@ -53,6 +53,8 @@ mod awaited_save_tests;
 mod block_changes;
 mod cold;
 #[cfg(test)]
+mod cold_tests;
+#[cfg(test)]
 mod crash_cut_tests;
 mod finished;
 #[cfg(test)]
@@ -115,10 +117,8 @@ mod stored;
 mod stored_status;
 mod tickets;
 
-use std::collections::VecDeque;
-
 pub use area::load_area;
-use cold::{Slot, ThawLog};
+use cold::{ColdQueue, Slot};
 use holders::Holders;
 pub use light_change::LightChange;
 use order::{NOT_URGENT, job_priority};
@@ -145,7 +145,7 @@ use soulshale_chunk::slots::{
     BlockEntityData, ChunkCodec, ChunkGenerator, ChunkStore, Completion, CompletionTarget, Decoded,
     DimensionId, LightEngine, StepClaim, StoreResult, WorldInfo,
 };
-use soulshale_chunk::{BlockStateId, ChunkStatus, ColdPacking, ProtoChunk, SectionSummary};
+use soulshale_chunk::{BlockStateId, ChunkStatus, ProtoChunk, SectionSummary};
 
 pub use levels::{
     BLOCK_TICKING_LEVEL, ENTITY_TICKING_LEVEL, FULL_LEVEL, LevelChange, MAX_LEVEL,
@@ -598,11 +598,8 @@ enum Done {
     /// A load or step job, dropped if it was taken over meanwhile
     /// ([`system::ChunkSystem::take_over_stalled`]).
     Step(system::SystemDone, Arc<StepClaim>),
-    /// A cold chunk was packed (`None`: too little to gain), from `chunk` as it was.
-    Packed {
-        chunk: Arc<ProtoChunk>,
-        packing: Option<ColdPacking>,
-    },
+    /// A cold full chunk was packed.
+    Packed(cold::Packed),
     /// An encode job submitted its records.
     Encoded {
         /// Its batch.
@@ -779,10 +776,8 @@ pub struct Chunks {
     /// Chunk work for nothing the world counts; the chunk system counts its own
     /// ([`Chunks::waste`]).
     waste: ChunkWaste,
-    /// Chunks that may be packed from a tick on (#298), in tick order.
-    cold_queue: VecDeque<(u64, ChunkPos)>,
-    /// The cold chunks unpacked since the last tick.
-    thaw_log: ThawLog,
+    /// The full chunks packed soon or unpacked (#298).
+    cold: ColdQueue,
 }
 
 /// Synchronous chunk loads that blocked the world thread (`getChunk(x, z, FULL, true)` of a
@@ -967,8 +962,7 @@ impl Chunks {
             stall_limit: STALL_LIMIT,
             sync_loads_in_tick: false,
             waste: ChunkWaste::default(),
-            cold_queue: VecDeque::new(),
-            thaw_log: ThawLog::default(),
+            cold: ColdQueue::default(),
         }
     }
 

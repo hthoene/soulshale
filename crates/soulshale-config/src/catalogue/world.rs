@@ -358,9 +358,10 @@ rules! {
             /// (`performance.hardware`) 9, as packets start from level 2 there. 0 = off.
             packet_recompression: u8 = "packet-recompression", Performance, range = [0, 12],
                 vanilla = 0;
-            /// Keeps loaded chunks that do not tick (the border rings of the view, everything
-            /// outside the simulation distance) packed after `cold-after` seconds: "lz4" or
-            /// "zstd" (smaller, a little slower to unpack). A packed chunk is unpacked when it
+            /// Keeps loaded chunks that do not tick (the border rings of the view with the
+            /// unfinished chunks around them, everything outside the simulation distance) packed
+            /// after `cold-after` seconds: "lz4" or "zstd" (smaller, a little slower to unpack).
+            /// A packed chunk is unpacked when it
             /// is read again, which costs some microseconds once, for example when a player
             /// walks towards it. Players notice nothing. "off" keeps every chunk unpacked.
             cold_packing: ColdChunks = "cold-packing", Performance, restart = true,

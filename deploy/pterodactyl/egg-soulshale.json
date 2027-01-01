@@ -1085,7 +1085,7 @@
     },
     {
       "name": "Performance: Chunks › Cold Packing",
-      "description": "Keeps loaded chunks that do not tick (the border rings of the view, everything outside the simulation distance) packed after `cold-after` seconds: \"lz4\" or \"zstd\" (smaller, a little slower to unpack). A packed chunk is unpacked when it is read again, which costs some microseconds once, for example when a player walks towards it. Players notice nothing. \"off\" keeps every chunk unpacked. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: lz4). soulshale.toml: performance.chunks.cold-packing.",
+      "description": "Keeps loaded chunks that do not tick (the border rings of the view with the unfinished chunks around them, everything outside the simulation distance) packed after `cold-after` seconds: \"lz4\" or \"zstd\" (smaller, a little slower to unpack). A packed chunk is unpacked when it is read again, which costs some microseconds once, for example when a player walks towards it. Players notice nothing. \"off\" keeps every chunk unpacked. Applies to every world. default: soulshale.toml decides, else the profile (balanced profile: lz4). soulshale.toml: performance.chunks.cold-packing.",
       "env_variable": "SOULSHALE_PERFORMANCE__CHUNKS__COLD_PACKING",
       "default_value": "default",
       "user_viewable": true,

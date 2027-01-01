@@ -159,7 +159,7 @@ fn a_chunk_that_was_finished_once_is_saved_while_it_is_lit_again() {
     let mut chunk = ProtoChunk::empty(PLOT, &blank_world(&std::env::temp_dir()));
     chunk.status = ChunkStatus::Features;
     let mut holder = ProtoHolder {
-        chunk: Some(Arc::new(chunk)),
+        chunk: super::cold::Slot::Live(Arc::new(chunk)),
         stands_alone: true,
         ..ProtoHolder::default()
     };
