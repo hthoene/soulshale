@@ -972,3 +972,31 @@ impl PaymentsSavedEvent<'_> {
         Event::set_cancelled(self, cancelled);
     }
 }
+
+impl OperatorChangeEvent<'_> {
+    /// Has no effect: this event cannot be cancelled.
+    #[deprecated(since = "2.4.0", note = "no effect: this event cannot be cancelled")]
+    pub fn cancel(&mut self) {
+        Event::cancel(self);
+    }
+
+    /// Has no effect: this event cannot be cancelled.
+    #[deprecated(since = "2.4.0", note = "no effect: this event cannot be cancelled")]
+    pub fn set_cancelled(&mut self, cancelled: bool) {
+        Event::set_cancelled(self, cancelled);
+    }
+}
+
+impl WhitelistSwitchEvent<'_> {
+    /// Has no effect: this event cannot be cancelled.
+    #[deprecated(since = "2.4.0", note = "no effect: this event cannot be cancelled")]
+    pub fn cancel(&mut self) {
+        Event::cancel(self);
+    }
+
+    /// Has no effect: this event cannot be cancelled.
+    #[deprecated(since = "2.4.0", note = "no effect: this event cannot be cancelled")]
+    pub fn set_cancelled(&mut self, cancelled: bool) {
+        Event::set_cancelled(self, cancelled);
+    }
+}

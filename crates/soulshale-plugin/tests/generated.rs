@@ -588,8 +588,10 @@ fn cancel_is_deprecated_where_it_has_no_effect() {
     assert!(expected.contains("PlayerJoinEvent"));
     assert!(!expected.contains("CommandMessageEvent"));
 
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/event/records/not_cancellable.rs");
-    let text = std::fs::read_to_string(path).unwrap();
+    let (_, text) = render()
+        .into_iter()
+        .find(|(path, _)| path == "records/not_cancellable.rs")
+        .unwrap();
     let mut deprecated = BTreeSet::new();
     for part in text.split("\nimpl ").skip(1) {
         let name = part.split('<').next().unwrap().to_owned();
