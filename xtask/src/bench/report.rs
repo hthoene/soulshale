@@ -39,6 +39,7 @@ fn cell(r: &Value, v: &Value) -> String {
     match r["status"].as_str() {
         Some("unsupported") => "n/a¹".to_owned(),
         Some("error") => "error²".to_owned(),
+        Some(super::UNMEASURED) => "not measured".to_owned(),
         Some("failed") if v.is_null() => "failed³".to_owned(),
         _ => num(v),
     }

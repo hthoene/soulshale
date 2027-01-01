@@ -2,8 +2,8 @@
 
 use super::earlier::{Way, method_change, run_allocator};
 use super::{
-    Better, Ctx, HISTORY_MAX, Kind, REMOTE_RESULTS, RESULTS, SCENARIOS, Scenario, environment,
-    everyday, highest_p99, median, num, report, servers, software, unreliable_result,
+    Better, Ctx, HISTORY_MAX, Kind, REMOTE_RESULTS, RESULTS, SCENARIOS, Scenario, UNMEASURED,
+    environment, everyday, highest_p99, median, num, report, servers, software, unreliable_result,
 };
 use crate::Result;
 use crate::loadtest;
@@ -384,7 +384,11 @@ pub(super) fn publish_results(root: &Path, run: &Value) -> Result<()> {
             }
             let values: Map<String, Value> = defs
                 .iter()
-                .filter(|_| r["status"] != "unsupported" && r["status"] != "error")
+                .filter(|_| {
+                    !["unsupported", "error", UNMEASURED]
+                        .iter()
+                        .any(|s| r["status"] == *s)
+                })
                 .map(|d| (d.key.to_owned(), (d.get)(r)))
                 .filter(|(_, v)| v.is_number())
                 .collect();

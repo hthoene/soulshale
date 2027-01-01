@@ -750,7 +750,7 @@ fn players(
             .unwrap_or(0);
         // The most players the step had online, not those left at its end (a server that
         // crashed or dropped them has none left).
-        let peak = last["peak_players"].as_u64().unwrap_or(reached);
+        let mut peak = last["peak_players"].as_u64().unwrap_or(reached);
         // The steps before stand when the load generator was the limit: the server did not fail.
         if let Some(why) = generator_limit(&last, bot_cpus) {
             result["note"] = json!(format!(
@@ -758,14 +758,26 @@ fn players(
                  benchmark machine, not of the server"
             ));
         } else {
-            let stopped = if last["server_stopped"] == true {
-                ", then the server stopped"
-            } else {
-                ""
-            };
+            let mut why = String::new();
+            let mut stopped = "";
+            if last["server_stopped"] == true {
+                stopped = ", then the server stopped";
+                // Gone before the step had a player: the step before it was too much.
+                if peak == 0
+                    && let [.., before, _] = &measured[..]
+                {
+                    peak = before["players"].as_u64().unwrap_or(0);
+                    why = format!(
+                        " under the load of {}",
+                        before["movement"].as_str().unwrap_or("the step before")
+                    );
+                }
+            } else if let Some(limit) = loadtest::server_limit(&last, bot_cpus) {
+                why = format!(": {limit}");
+            }
             result["status"] = json!("failed");
             result["note"] = json!(format!(
-                "failed at {failed_at} players ({peak} online{stopped})"
+                "failed at {failed_at} players ({peak} online{stopped}){why}"
             ));
         }
     }
