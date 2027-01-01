@@ -283,6 +283,10 @@ version shows its section.
 - **Plugins can forbid that animals follow a player with food.** The target event has the new reason
   `TEMPT` (plugin ABI `soulshale.events` 1.109). Java plugins get `EntityTargetLivingEntityEvent` with
   `TEMPT`, as on Paper.
+- **Plugins can stop the messages of `/me`, `/say`, `/msg` and `/teammsg`,** also when `/execute`, a function
+  or a command block runs them. A mute plugin cancels `CommandMessage`, and nobody gets the message (plugin
+  ABI `soulshale.events` 1.112). Before, cancelling had no effect. For Java plugins nothing changes. More in
+  [the plugin guide](docs/plugins-events.md#messages-of-commands).
 - **Texts that a plugin shows above a player can follow the player**, also when the plugin sends them only
   as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
 - **Sounds of plugins can move along with a player or mob,** such as a spoken line or music:

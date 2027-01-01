@@ -50,6 +50,17 @@ pub enum UnknownCommand {
     Plugin(Box<Component>),
 }
 
+/// What becomes of the message a command sends (`COMMAND_MESSAGE`).
+#[derive(Debug)]
+pub enum CommandMessage {
+    /// It is sent as it is.
+    Kept,
+    /// A plugin's message is sent in its place.
+    Replaced(Box<Component>),
+    /// A plugin cancelled it: nobody gets anything.
+    Cancelled,
+}
+
 /// What a survival action of a command runs with: the level's entities and the game's survival
 /// environment of the world (its plugin hooks included) and a mob context, outside the tick.
 pub type SurvivalAction<'f> = &'f mut dyn FnMut(
@@ -251,14 +262,14 @@ pub trait CommandFrame: Send + Sync + 'static {
     }
 
     /// Paper's `AsyncChatCommandDecorateEvent` of the `message` a command sends as `player`, in the
-    /// world the command runs in, which the handlers read: the message a plugin put in its place.
+    /// world the command runs in, which the handlers read: what the plugins made of it.
     fn command_message(
         &self,
         _at: (&mut Level, WorldId),
         _player: Option<u128>,
         _message: &Component,
-    ) -> Option<Component> {
-        None
+    ) -> CommandMessage {
+        CommandMessage::Kept
     }
 
     /// Bukkit's `PlayerCommandPreprocessEvent` with the player's world readable.

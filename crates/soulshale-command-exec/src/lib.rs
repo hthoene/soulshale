@@ -104,8 +104,8 @@ mod frame;
 mod permissions;
 
 pub use frame::{
-    AfterSave, CommandFrame, LevelPorts, NotSaved, Parts, SurvivalAction, UnknownCommand,
-    WorldPorts, WorldTask, loot_world,
+    AfterSave, CommandFrame, CommandMessage, LevelPorts, NotSaved, Parts, SurvivalAction,
+    UnknownCommand, WorldPorts, WorldTask, loot_world,
 };
 pub use permissions::{
     listed_permissions_changed, permission_level, permissions_changed, player_source,

@@ -726,6 +726,11 @@ impl Inner {
             let outer = TAKE.replace(Take::Closed);
             let sole = sole_from(list, except);
             let mut ran = 0u32;
+            // SAFETY: the live record of this dispatch, which outlives the closure; the handlers and
+            // the host write to it in turns, on this thread. A `Cell` has the layout of its value.
+            let state = unsafe { &*(&raw mut (*header).cancelled).cast::<Cell<u32>>() };
+            let mut decorated =
+                (kind == event::COMMAND_MESSAGE).then(|| Decorated::new(state.get()));
             for (i, subscriber) in list.iter().enumerate() {
                 let may_take = i >= sole;
                 if Some(subscriber.plugin) == except || !runs_here(subscriber.flags, may_take) {
@@ -738,14 +743,20 @@ impl Inner {
                 }
                 ran += 1;
                 let took = self.with_plugin(subscriber.plugin, |plugin| {
-                    call_handler(
-                        self,
-                        (plugin, subscriber),
-                        kind,
-                        &mut scope,
-                        header,
-                        may_take,
-                    )
+                    let mut call = || {
+                        call_handler(
+                            self,
+                            (plugin, subscriber),
+                            kind,
+                            &mut scope,
+                            (header, state),
+                            may_take,
+                        )
+                    };
+                    match &mut decorated {
+                        Some(d) => d.around(plugin, state, call),
+                        None => call(),
+                    }
                 });
                 if later.is_some() {
                     RAN.set(subscriber.plugin);
@@ -759,6 +770,9 @@ impl Inner {
             {
                 later(&mut scope);
             }
+            if let Some(d) = decorated {
+                state.set(d.cancelled);
+            }
             TAKE.set(outer);
         };
         let before = cancelled;
@@ -771,18 +785,53 @@ impl Inner {
     }
 }
 
+/// Whether a `COMMAND_MESSAGE` is cancelled, apart for the Java layer: it writes the state of Paper's
+/// `AsyncChatCommandDecorateEvent` into the header, where cancelled only means that the message
+/// stays undecorated. So its handlers see among themselves what they wrote, and it neither stops
+/// the message nor shows to other plugins.
+struct Decorated {
+    /// What the other plugins decided: the outcome.
+    cancelled: u32,
+    /// What the Java layer sees.
+    java: u32,
+}
+
+impl Decorated {
+    fn new(cancelled: u32) -> Self {
+        Self {
+            cancelled,
+            java: cancelled,
+        }
+    }
+
+    /// Runs a handler of `plugin`, which reads and writes the event's `state`.
+    fn around(&mut self, plugin: &Plugin, state: &Cell<u32>, call: impl FnOnce() -> bool) -> bool {
+        let java = plugin.id() == crate::commands::names::PAPER_LAYER;
+        let before = if java { self.java } else { self.cancelled };
+        state.set(before);
+        let took = call();
+        let after = state.get();
+        if java {
+            self.java = after;
+        } else if after != before {
+            (self.cancelled, self.java) = (after, after);
+        }
+        took
+    }
+}
+
 /// Runs one handler; whether it took the rest of the dispatch (`events.take_stages`,
-/// allowed when `last_plugin`: no other plugin's handler comes after it).
+/// allowed when `last_plugin`: no other plugin's handler comes after it). `state` is whether the
+/// event of `header` is cancelled.
 fn call_handler(
     inner: &Inner,
     (plugin, subscriber): (&Plugin, &Subscriber),
     kind: u32,
     scope: &mut Scope<'_>,
-    header: *mut abi::EventHeader,
+    (header, state): (*mut abi::EventHeader, &Cell<u32>),
     last_plugin: bool,
 ) -> bool {
-    // SAFETY: `header` points to the live record of this dispatch.
-    let cancelled = unsafe { (*header).cancelled };
+    let cancelled = state.get();
     if cancelled != 0 && subscriber.flags & ev::subscribe_flag::IGNORE_CANCELLED != 0 {
         return false;
     }
@@ -865,8 +914,7 @@ fn call_handler(
         (!subscriber.spares && plugin.fails_closed(result, kind)).then_some(1)
     };
     if let Some(cancelled) = outcome {
-        // SAFETY: as above.
-        unsafe { (*header).cancelled = cancelled };
+        state.set(cancelled);
     }
     drop(call);
     TAKE.replace(Take::Closed) == Take::Taken
