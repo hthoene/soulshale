@@ -21,7 +21,8 @@ decl! {
         }
         /// The server's access lists (`access_set`, `access_get`).
         pub mod access_list: u32 {
-            /// Operators (`ops.json`, level 4 on add).
+            /// Operators (`ops.json`; on add with `op-permission-level` unless
+            /// [`AccessEntry::level`] says another).
             OPERATOR = 0,
             /// The whitelist.
             WHITELIST = 1,
@@ -142,7 +143,7 @@ decl! {
             /// The reason; empty for none.
             pub reason: Str,
         }
-        /// An entry of an access list (`access_set`).
+        /// An entry of an access list (`access_set`, `access_entries`).
         pub struct AccessEntry {
             /// Size of this record in bytes.
             pub size: u32,
@@ -167,6 +168,15 @@ decl! {
             /// the Unix epoch and with the limits of `expires`; 0: now. For a changed ban that
             /// keeps its date.
             pub created: i64,
+            /// Since 1.22 (a smaller record has none). The permission level of an `OPERATOR`. To set
+            /// it, also for one that is an operator already or offline: 1 to 4. 0: a new operator
+            /// gets `op-permission-level`, one that is an operator already stays as it is.
+            /// [`status::INVALID_ARGUMENT`] for more than 4. `access_entries` may write 0 for an
+            /// entry somebody wrote into `ops.json` by hand: an operator without any rights.
+            pub level: u32,
+            /// Since 1.22 (a smaller record has none). Whether an `OPERATOR` may join a full server
+            /// (`bypassesPlayerLimit`). Set together with `level`, ignored while that is 0.
+            pub bypasses_player_limit: Bool,
         }
     }
 }
@@ -177,7 +187,7 @@ output_by_pointer!(ServerResources);
 
 interface! {
     /// The server as a whole.
-    pub interface Server = "soulshale.server" (1, 21), export soulshale_server {
+    pub interface Server = "soulshale.server" (1, 22), export soulshale_server {
         /// Tick statistics and player counts.
         fn stats(plugin: PluginId) -> ServerStats [global];
         /// Replaces the server list's message of the day. [`status::INVALID_ARGUMENT`], and the
@@ -309,7 +319,7 @@ interface! {
         fn set_setting(plugin: PluginId, setting: u32, value: i32) [global];
         /// Since 1.13. As [`Server::access_set`], but only the list changes: nobody is kicked
         /// for a ban or for not being whitelisted any more, and neither `WHITELIST_TOGGLE` nor
-        /// `WHITELIST_CHANGE` fires. `BAN_CHANGE` does (since events 1.103).
+        /// `WHITELIST_CHANGE` fires. `BAN_CHANGE` does (since events 1.103), `OPERATOR_CHANGE` too.
         fn access_write(plugin: PluginId, entry: In<AccessEntry>, add: Bool) [global];
         /// Since 1.13. Reads `whitelist.json` again. Unlike `/whitelist reload` it kicks nobody,
         /// tells no operator and leaves `ops.json` alone.
@@ -367,6 +377,14 @@ interface! {
         /// [`status::LIMIT`] while a lag or profile measurement runs or is being evaluated,
         /// whoever started it, [`status::DENIED`] while `commands.blocked` has that command.
         fn start_lag(plugin: PluginId, seconds: u32) -> u64 [global];
+        /// Since 1.22. The entries of an access list (not `WHITELIST_ON`) as they are in it, in its
+        /// order, also of players who never joined; bans that are over are left out. Each has what
+        /// its list keeps: `player` and `name` (`IP_BAN`: the address in `name`), a ban `reason`,
+        /// `expires`, `source` and `created`, an operator `level` and `bypasses_player_limit`; the
+        /// rest is zero. Admins of the proxy in front are not in the list of operators.
+        /// [`status::INVALID_ARGUMENT`] for another list. The lists hold IP addresses of players:
+        /// do not log them.
+        fn access_entries(plugin: PluginId, list: u32) -> Each<AccessEntry> [global];
     }
 }
 

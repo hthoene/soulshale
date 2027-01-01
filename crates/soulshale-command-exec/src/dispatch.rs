@@ -418,11 +418,11 @@ pub fn execute(
         }
         CommandId::Op => {
             let profiles = profiles(env, source, parsed)?;
-            exec::op(source, global, env.frame, &profiles)
+            exec::op(source, env, &profiles)
         }
         CommandId::Deop => {
             let profiles = profiles(env, source, parsed)?;
-            exec::deop(source, global, env.frame, &profiles)
+            exec::deop(source, env, &profiles)
         }
         CommandId::SaveAll => Ok(exec::save_all(source, global, env.frame, false)),
         CommandId::SaveAllFlush => Ok(exec::save_all(source, global, env.frame, true)),

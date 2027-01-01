@@ -551,6 +551,8 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::SERVER_LOG, "ServerLogEvent"),
     record(event::PLAYERS_SAVED, "PlayersSavedEvent"),
     record(event::BAN_CHANGE, "BanChangeEvent"),
+    record(event::WHITELIST_SWITCH, "WhitelistSwitchEvent"),
+    record(event::OPERATOR_CHANGE, "OperatorChangeEvent"),
     record(event::REPORT_FINISH, "ReportEvent"),
     record(event::RESOURCES_RELOADED, "ReloadEvent"),
     record(event::RESOURCES_RELOAD_FINISH, "ReloadFinishEvent"),

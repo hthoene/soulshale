@@ -51,6 +51,12 @@ fn unix_now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// A date of the ban lists in milliseconds since the Unix epoch.
+fn date_millis(text: &str) -> Option<i64> {
+    let secs = parse_date(text)?;
+    Some(i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX))
+}
+
 /// What every ban has (`BanListEntry`): dates as written (`yyyy-MM-dd HH:mm:ss Z`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ban {
@@ -100,8 +106,12 @@ impl Ban {
 
     /// When it ends, in milliseconds since the Unix epoch; `None` for never.
     pub fn expires_millis(&self) -> Option<i64> {
-        let secs = self.expires.as_deref().and_then(parse_date)?;
-        Some(i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX))
+        self.expires.as_deref().and_then(date_millis)
+    }
+
+    /// When it was made, in milliseconds since the Unix epoch.
+    pub fn created_millis(&self) -> Option<i64> {
+        date_millis(&self.created)
     }
 
     /// The expiry in `PlayerList.BAN_DATE_FORMAT` (`yyyy-MM-dd 'at' HH:mm:ss z`, local time), if
@@ -177,6 +187,15 @@ pub struct OpEntry {
     pub level: u8,
     /// May join a full server.
     pub bypasses_player_limit: bool,
+}
+
+/// An operator's entry before and after a change of it; `None`: not on the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpChange {
+    /// Before.
+    pub before: Option<OpEntry>,
+    /// After.
+    pub after: Option<OpEntry>,
 }
 
 /// One known player name (`CachedUserNameToIdResolver.GameProfileInfo`).
@@ -370,33 +389,58 @@ impl Access {
 
     /// Makes a player an operator with `op-permission-level`. `false` if it already is one.
     pub fn op(&self, uuid: u128, name: &str) -> bool {
-        let mut lists = self.lock();
-        if lists.ops.iter().any(|o| o.uuid.0 == uuid) {
-            return false;
-        }
-        let before = lists.op_level(uuid);
-        lists.ops.push(OpEntry {
-            uuid: Uuid(uuid),
-            name: name.to_owned(),
-            level: self.op_permission_level,
-            bypasses_player_limit: false,
-        });
-        self.note_operator(&mut lists, uuid, before);
-        self.save_ops(&lists);
-        true
+        self.set_operator(uuid, name, None).is_some()
     }
 
-    /// Removes an operator. `false` if it was none.
-    pub fn deop(&self, uuid: u128) -> bool {
+    /// Makes a player an operator with a level and whether it may join a full server; `None`: as
+    /// [`Self::op`], which leaves one that is an operator alone. An empty `name` keeps the one of
+    /// the list. The change, if there was one.
+    pub fn set_operator(
+        &self,
+        uuid: u128,
+        name: &str,
+        rank: Option<(u8, bool)>,
+    ) -> Option<OpChange> {
         let mut lists = self.lock();
-        let (entries, before) = (lists.ops.len(), lists.op_level(uuid));
-        lists.ops.retain(|o| o.uuid.0 != uuid);
-        let removed = lists.ops.len() != entries;
-        if removed {
-            self.note_operator(&mut lists, uuid, before);
-            self.save_ops(&lists);
+        let index = lists.ops.iter().position(|o| o.uuid.0 == uuid);
+        let before = index.and_then(|i| lists.ops.get(i)).cloned();
+        if before.is_some() && rank.is_none() {
+            return None;
         }
-        removed
+        let (level, bypasses_player_limit) = rank.unwrap_or((self.op_permission_level, false));
+        let name = match &before {
+            Some(known) if name.is_empty() => &known.name,
+            _ => name,
+        };
+        let after = OpEntry {
+            uuid: Uuid(uuid),
+            name: name.to_owned(),
+            level,
+            bypasses_player_limit,
+        };
+        if before.as_ref() == Some(&after) {
+            return None;
+        }
+        let level_before = lists.op_level(uuid);
+        // A file edited by hand may name it twice: the first entry counts.
+        lists.ops.retain(|o| o.uuid.0 != uuid);
+        let at = index.unwrap_or(usize::MAX).min(lists.ops.len());
+        lists.ops.insert(at, after.clone());
+        self.note_operator(&mut lists, uuid, level_before);
+        self.save_ops(&lists);
+        let after = Some(after);
+        Some(OpChange { before, after })
+    }
+
+    /// Removes an operator: the entry it had; `None` if it was none.
+    pub fn deop(&self, uuid: u128) -> Option<OpEntry> {
+        let mut lists = self.lock();
+        let removed = lists.ops.iter().find(|o| o.uuid.0 == uuid).cloned()?;
+        let before = lists.op_level(uuid);
+        lists.ops.retain(|o| o.uuid.0 != uuid);
+        self.note_operator(&mut lists, uuid, before);
+        self.save_ops(&lists);
+        Some(removed)
     }
 
     /// Whether the whitelist is on.
@@ -558,6 +602,11 @@ impl Access {
     /// UUIDs on the whitelist, in list order.
     pub fn whitelisted(&self) -> Vec<u128> {
         self.lock().whitelist.iter().map(|w| w.uuid.0).collect()
+    }
+
+    /// The whitelist, in list order.
+    pub fn whitelist(&self) -> Vec<WhitelistEntry> {
+        self.lock().whitelist.clone()
     }
 
     /// Names on the whitelist, in list order.
@@ -976,7 +1025,7 @@ mod tests {
         assert_eq!(reloaded.whitelisted_names(), vec!["Alice".to_owned()]);
         assert!(reloaded.is_whitelisted(alice));
         assert!(!reloaded.is_whitelisted(1));
-        assert!(reloaded.deop(alice));
+        assert!(reloaded.deop(alice).is_some());
         assert!(reloaded.whitelist_remove(alice));
         assert!(!reloaded.is_whitelisted(alice));
         soulshale_platform::fs::remove_dir_all(&dir).ok();
@@ -993,7 +1042,7 @@ mod tests {
         assert!(access.op(1, "A") && access.op(2, "B"));
         assert!(!access.op(1, "A"));
         assert_eq!(taken(), [1, 2]);
-        assert!(!access.deop(3));
+        assert!(access.deop(3).is_none());
         assert_eq!(access.reload(), [0u128; 0]);
         assert_eq!(taken(), [0u128; 0]);
 
@@ -1013,10 +1062,32 @@ mod tests {
         access.set_proxy_admin(1, true);
         access.set_proxy_admin(3, true);
         assert_eq!(taken(), [1]);
-        assert!(access.deop(1));
+        assert!(access.deop(1).is_some());
         assert_eq!(taken(), [0u128; 0]);
         access.set_proxy_admin(1, false);
         assert_eq!(taken(), [1]);
+        soulshale_platform::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A level a plugin sets is kept in the file, with the limit and the name the list has.
+    #[test]
+    fn an_operator_keeps_the_level_it_is_given() {
+        let dir = std::env::temp_dir().join(format!("vl-oplevel-{}", std::process::id()));
+        soulshale_platform::fs::create_dir_all(&dir).ok();
+        let access = load(&dir, false);
+        assert!(access.op(1, "A") && access.op(2, "B"));
+        let change = access.set_operator(1, "", Some((2, true))).unwrap();
+        assert_eq!(change.before.map(|o| o.level), Some(4));
+        assert!(access.set_operator(1, "A", Some((2, true))).is_none());
+        assert!(!access.op(1, "A"), "/op leaves an operator alone");
+        access.reload();
+        for access in [&access, &load(&dir, false)] {
+            let ops = access.ops().into_iter();
+            let ops: Vec<_> = ops
+                .map(|o| (o.name, o.level, o.bypasses_player_limit))
+                .collect();
+            assert_eq!(ops, [("A".into(), 2, true), ("B".into(), 4, false)]);
+        }
         soulshale_platform::fs::remove_dir_all(&dir).ok();
     }
 
