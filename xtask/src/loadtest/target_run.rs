@@ -49,7 +49,7 @@ pub(super) fn prepare_and_ramp(
             }
         })
         .and_then(|()| deploy_or_restart(target, o, host, bin_dir))
-        .and_then(|()| Session::open(host, target, o, &[]))
+        .and_then(|()| Session::open(host, target, o, super::arena::bot_args(o)))
         .and_then(|mut session| {
             let steps = ramp(o, &mut session);
             session.close();

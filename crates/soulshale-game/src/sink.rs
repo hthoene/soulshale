@@ -67,6 +67,15 @@ pub trait PacketSink: Send + Sync {
         open
     }
 
+    /// Queues `packets` small packets for many receivers at once: their `frames` for `threshold`
+    /// ([`soulshale_protocol::frame::small_frame`]), each of a body below 256 bytes and the
+    /// threshold. `false`: nothing was queued, the caller sends the packets one by one. The
+    /// default takes none.
+    fn send_small_frames(&self, frames: &[u8], packets: u32, threshold: Option<usize>) -> bool {
+        let _ = (frames, packets, threshold);
+        false
+    }
+
     /// Queues an encoded packet body past the packet listeners of plugins (a packet a plugin
     /// sends itself). The default has no listeners to pass.
     fn send_untapped(&self, body: Vec<u8>) -> bool {

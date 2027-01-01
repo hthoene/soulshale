@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 pub(crate) use bukkit::Bukkit;
+use command::{command_latency, slow_commands};
 pub(crate) use cpu_loss::note as cpu_loss_note;
 pub(crate) use hardware::{count_cpus, hardware, set_bot_cpus};
 pub(crate) use load::{load_sample, load_window};
@@ -45,10 +46,12 @@ use plugins::{library_file, package_name, stage_plugin};
 use target_run::{prepare_and_ramp, run_settings, stop_target};
 pub(crate) use validity::{BOTS_SATURATED_PERCENT, max_players_under, server_limit, step_invalid};
 
+mod arena;
 mod bots;
 mod bukkit;
 mod charts;
 mod chunk_work;
+mod command;
 mod cpu_loss;
 mod hardware;
 mod joins;
@@ -818,6 +821,10 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
             }
             session.bot(&format!("movement {spec}"))?;
         }
+        let arena = spec == arena::MOVEMENT;
+        if arena {
+            arena::prepare(session)?;
+        }
         if let Some((per_s, logins)) = rate {
             session.bot(&format!("rate {per_s} {logins}"))?;
         }
@@ -828,16 +835,22 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         let waits = o.whole_view && whole_view::comes_to_rest(spec);
         let whole = if waits {
             let max = whole_view::WHOLE_VIEW_MAX;
-            session.wait_view(n, ramp_end, max, spec == "random")?
+            session.wait_view(n, ramp_end, max, !spec.starts_with("spread"))?
         } else {
             None
         };
+        if arena {
+            arena::begin(session, n)?;
+        }
         std::thread::sleep(o.settle);
         let chunks_start = chunk_work::now(&session.host, session.target, session.now());
         let plugin_start = bukkit::session_stats(o, session);
+        let threads = || arena.then(|| arena::threads(&session.host, session.target));
+        let threads_start = threads().flatten();
         let hold_start = session.now();
         std::thread::sleep(o.hold);
         let hold_end = session.now();
+        let threads_end = threads().flatten();
         let plugin_end = bukkit::session_stats(o, session);
         let chunks_end = chunk_work::now(&session.host, session.target, session.now());
         let mut step = {
@@ -850,6 +863,12 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
             }
             step
         };
+        if let (Some(a), Some(b)) = (&threads_start, &threads_end) {
+            let hz = session.data.lock().map_err(|_| "poisoned")?.clock_ticks;
+            let ticks = step["mspt"]["ticks"].as_u64().unwrap_or(0);
+            step["server"]["thread_ms_per_tick"] = arena::per_tick(a, b, hz, ticks);
+            step["server"]["tps"] = round(Some(ticks as f64 / (hold_end - hold_start)));
+        }
         if let (Some(a), Some(b)) = (&chunks_start, &chunks_end) {
             step["server"]["chunk_work"] = chunk_work::step(a, b);
             let d = session.data.lock().map_err(|_| "poisoned")?;
@@ -934,54 +953,6 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
     Ok(steps)
 }
 
-/// How long the server took to answer a console command (`tick query`) under the step's load:
-/// `{seconds}`, or `{error}` when it did not answer within [`COMMAND_TIMEOUT_S`]. Soulshale's
-/// through its console (the answer's log line), the references' through RCON; the proxies and
-/// Pumpkin are not asked.
-fn command_latency(host: &str, target: Target) -> Value {
-    let regex = match target {
-        Target::Paper | Target::Vanilla | Target::Folia => "-",
-        // The translation key, or its English text when the server has the language data.
-        Target::Soulshale => "commands.tick.status|commands.tick.query|Target tick rate: ",
-        Target::Velocity | Target::SoulshaleProxy => return Value::Null,
-    };
-    let timeout = COMMAND_TIMEOUT_S.to_string();
-    match bench_json(
-        host,
-        &["timed", target.name(), &timeout, regex, "tick", "query"],
-    ) {
-        Ok(v) => json!({ "seconds": round(v["seconds"].as_f64()) }),
-        Err(e) => json!({ "error": e }),
-    }
-}
-
-/// The steps of `run` whose console command took longer than [`COMMAND_MAX_S`] or got no
-/// answer: admin commands have to stay usable under any load.
-fn slow_commands(run: &Value) -> Vec<String> {
-    let server = run["server"].as_str().unwrap_or_default();
-    let empty = Vec::new();
-    run["steps"]
-        .as_array()
-        .unwrap_or(&empty)
-        .iter()
-        .filter_map(|step| {
-            let command = &step["command"];
-            let problem = match command["seconds"].as_f64() {
-                Some(s) if s <= COMMAND_MAX_S => return None,
-                Some(s) => format!("took {s} s (at most {COMMAND_MAX_S} s)"),
-                None => format!(
-                    "got no answer: {}",
-                    command["error"].as_str().unwrap_or("not measured")
-                ),
-            };
-            Some(format!(
-                "{server} at {} players: the console command `tick query` {problem}",
-                step["target"]
-            ))
-        })
-        .collect()
-}
-
 /// The metrics of one step: server values over the hold window, join latencies over the
 /// whole step.
 fn aggregate(
@@ -1007,6 +978,7 @@ fn aggregate(
         (dt > 0.0).then(|| last.1[i].saturating_sub(first.1[i]) as f64 / dt * scale)
     };
     let rss_kib = stats.iter().map(|s| s.1[0]).max().unwrap_or(0);
+    let rss_mean = mean(&stats.iter().map(|s| s.1[0] as f64).collect::<Vec<_>>());
 
     let mspt = mspt::mspt(d, target, from, to);
 
@@ -1070,6 +1042,7 @@ fn aggregate(
         "mspt": mspt,
         "server": {
             "rss_mib": round(Some(rss_kib as f64 / 1024.0)),
+            "rss_mean_mib": round(rss_mean.map(|kib| kib / 1024.0)),
             "rss_per_player_kib": round((players > 0).then(|| rss_kib as f64 / players as f64)),
             "cpu_percent": round(rate(1, 100.0 / d.clock_ticks as f64)),
             // The bots connect over loopback, which the host counters (`S` lines) leave

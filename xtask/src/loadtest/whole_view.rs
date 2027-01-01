@@ -11,9 +11,9 @@ use super::{Result, Session};
 pub(super) const WHOLE_VIEW_MAX: Duration = Duration::from_secs(600);
 
 /// Whether a step with this movement can wait for [`Session::whole_view`]: its bots come to rest
-/// (`spread`) or stay in one area (`random`). All others keep flying into new terrain.
+/// (`spread`) or stay in one area (`random`, `brawl`). All others keep flying into new terrain.
 pub(super) fn comes_to_rest(movement: &str) -> bool {
-    movement == "random" || movement.starts_with("spread")
+    matches!(movement, "random" | super::arena::MOVEMENT) || movement.starts_with("spread")
 }
 
 /// Whether the bots of the load bot's `reports` (time and report, oldest first; those from before

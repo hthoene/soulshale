@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 /// Entries kept (a power of two).
-const SLOTS: usize = 128;
+pub(crate) const SLOTS: usize = 128;
 const SLOT_MASK: usize = 127;
 /// Set in every written entry.
 const VALID: u64 = 1 << 63;
@@ -23,6 +23,15 @@ const SIZE_MASK: u64 = 0xFF_FFFF;
 const BATCH_FRAMES: usize = 8;
 /// Packet id that is unknown (compressed inside a batch) or above 254.
 const UNKNOWN_ID: u8 = 0xFF;
+
+/// How many packets a run of small ones holds, and a place in it from which on it has all those
+/// the log keeps: after `skipped` packets, which take `offset` bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RunTail {
+    pub(crate) packets: u32,
+    pub(crate) skipped: u32,
+    pub(crate) offset: u32,
+}
 
 /// Ring of the last packets written: time, connection state, packet id and size.
 #[derive(Debug)]
@@ -115,24 +124,16 @@ impl SentLog {
 
     /// Records the frames of a run of small packets, like the same packets one by one: those
     /// that would be overwritten again are only counted.
-    pub(crate) fn run(&self, ms: u64, frames: &[u8], compressed: bool) {
-        let mut starts = [frames; SLOTS];
-        let mut count = 0usize;
-        let mut r = Reader::new(frames);
-        loop {
-            let rest = r.rest();
-            if next_frame(&mut r).is_none() {
-                break;
-            }
-            if let Some(start) = starts.get_mut(count & SLOT_MASK) {
-                *start = rest;
-            }
-            count = count.wrapping_add(1);
-        }
+    pub(crate) fn run(&self, ms: u64, frames: &[u8], compressed: bool, tail: RunTail) {
+        let count = usize::try_from(tail.packets).unwrap_or(usize::MAX);
         let first = self.next.fetch_add(count, Ordering::Relaxed);
-        for k in count.saturating_sub(SLOTS)..count {
-            let start = starts.get(k & SLOT_MASK).copied().unwrap_or_default();
-            if let Some(frame) = next_frame(&mut Reader::new(start)) {
+        let offset = usize::try_from(tail.offset).unwrap_or(usize::MAX);
+        let mut r = Reader::new(frames.get(offset..).unwrap_or_default());
+        for k in usize::try_from(tail.skipped).unwrap_or(usize::MAX)..count {
+            let Some(frame) = next_frame(&mut r) else {
+                break;
+            };
+            if count.wrapping_sub(k) <= SLOTS {
                 let id = frame_id(frame, compressed);
                 self.store(first.wrapping_add(k), ms, id, frame.len());
             }
@@ -216,7 +217,7 @@ pub(crate) fn record(sent: &SentLog, ms: u64, msg: &Out) {
             }
         }
         Out::Batch(frames, threshold, _) => sent.frames(ms, frames, threshold.is_some()),
-        Out::Run(frames, threshold) => sent.run(ms, frames, threshold.is_some()),
+        Out::Run(frames, threshold, tail) => sent.run(ms, frames, threshold.is_some(), *tail),
         _ => {}
     }
 }
@@ -316,14 +317,20 @@ mod tests {
         single.set_state(State::Play);
         for packets in [3usize, 300] {
             let mut frames = Vec::new();
+            let mut tail = RunTail::default();
             for i in 0..packets {
                 let id = u8::try_from(i % 100).unwrap_or_default();
                 let body = vec![id; i % 200 + 1];
                 // Counted with the byte of a frame that is not compressed.
                 single.shared(0, Some(i32::from(id)), body.len() + 1);
+                if i == 150 {
+                    tail.skipped = 150;
+                    tail.offset = u32::try_from(frames.len()).unwrap_or_default();
+                }
                 soulshale_protocol::frame::small_frame(&body, true, &mut frames);
             }
-            run.run(0, &frames, true);
+            tail.packets = u32::try_from(packets).unwrap_or_default();
+            run.run(0, &frames, true, tail);
             assert_eq!(run.written(), single.written());
             assert_eq!(run.dump_at(0, SLOTS), single.dump_at(0, SLOTS));
         }

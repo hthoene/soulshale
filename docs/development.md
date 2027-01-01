@@ -254,6 +254,11 @@ the `--` of `ab`. They know the movements `random`, `still`, `straight` and `spr
 per player, and the highest RSS until then. Let Bedrock bots join slowly (`--join-rate 6`): they
 decompress everything they get, and bots that are too busy to answer get their data twice.
 
+`cargo xtask ab <A> <B> -- loadtest --movement brawl --steps 250,500 --settle 20 --fresh-world
+--fresh-players` measures a crowd: the bots fight, build, throw potions and change armour on one
+platform. It also shows the processor time per tick of the network thread and the world thread, and
+the mean memory of the window. The bots need two free cores for 500 players.
+
 On a virtual machine the host can take CPU time away for a few seconds, which makes ticks longer.
 `loadtest`, `bench` and `ab` watch this every second: a measurement window with seconds that lost
 more than 5 % of the CPU time is marked (`cpu_loss` next to its tick times), with the p99 and the

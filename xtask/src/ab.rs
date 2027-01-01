@@ -1099,6 +1099,19 @@ fn metrics(kind: &str, result: &Value) -> Vec<(String, Option<f64>)> {
                 let failed = plugin["failed_percent"].as_f64();
                 out.push((format!("{n}: plugin writes failed {SHARE}"), failed));
             }
+            // Crowds (`brawl`).
+            if let Some(threads) = s["server"]["thread_ms_per_tick"].as_object() {
+                out.push((format!("{n}: MSPT p99"), s["mspt"]["p99"].as_f64()));
+                let mean = s["server"]["rss_mean_mib"].as_f64();
+                out.push((format!("{n}: RSS MiB mean"), mean));
+                let all = threads.values().filter_map(Value::as_f64).sum();
+                out.push((format!("{n}: CPU ms per tick"), Some(all)));
+                for (name, label) in [("soulshale-net", "network"), ("World minecraft", "world")] {
+                    let ms = threads.get(name).and_then(Value::as_f64);
+                    out.push((format!("{n}: {label} thread ms per tick"), ms));
+                }
+                out.push((format!("{n}: TPS"), s["server"]["tps"].as_f64()));
+            }
             // Steps that wait for the whole view of their bots.
             if s["join"].is_object() {
                 for (label, value) in [

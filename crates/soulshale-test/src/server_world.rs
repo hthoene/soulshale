@@ -88,6 +88,12 @@ impl soulshale_game::player::PacketSink for Capture {
     fn send_shared(&self, packet: &Arc<soulshale_protocol::SharedPacket>) -> bool {
         self.push(packet.body().to_vec())
     }
+    fn send_small_frames(&self, frames: &[u8], _packets: u32, threshold: Option<usize>) -> bool {
+        soulshale_protocol::frame::for_each_body(frames, threshold, |body| {
+            Ok(self.push(body.to_vec()))
+        })
+        .is_ok()
+    }
     fn close(&self) {}
     fn is_closed(&self) -> bool {
         false
