@@ -82,6 +82,10 @@ impl Held {
         }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.messages.is_empty()
+    }
+
     /// The messages in order; none are held afterwards.
     pub(super) fn take(&mut self) -> std::collections::VecDeque<Vec<u8>> {
         self.bytes = 0;

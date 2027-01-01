@@ -8,14 +8,15 @@
 //! a socket's (SEC-05); compression and encryption are never enabled on it.
 
 use std::cell::RefCell;
-use std::pin::Pin;
-use std::task::ready;
+use std::io::ErrorKind;
+use std::pin::{Pin, pin};
+use std::task::{Context, Poll, Waker, ready};
 use std::time::Duration;
 
 use soulshale_protocol::codec::{Reader, write_varint};
 use soulshale_protocol::frame::{FrameDecoder, FrameEncoder};
 use soulshale_protocol::{Packet, State};
-use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWriteExt, Interest, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::mpsc;
@@ -119,6 +120,35 @@ impl Rx {
         }
     }
 
+    /// Reads what the socket has and drops it (cancel-safe); `false` at the end of the stream.
+    pub(crate) async fn skip(&mut self) -> bool {
+        match &mut self.read {
+            Source::Socket(read) => {
+                std::future::poll_fn(|cx| {
+                    READ_BUFFER.with_borrow_mut(|buf| {
+                        let mut buf = ReadBuf::new(buf);
+                        let result = ready!(Pin::new(&mut *read).poll_read(cx, &mut buf));
+                        (result.is_ok() && !buf.filled().is_empty()).into()
+                    })
+                })
+                .await
+            }
+            Source::Virtual(rx) => rx.recv().await.is_some(),
+        }
+    }
+
+    /// Whether the peer closed the connection; seen without reading what it sent before.
+    pub(crate) fn ended(&self) -> bool {
+        match &self.read {
+            Source::Socket(read) => {
+                let ready = pin!(read.ready(Interest::READABLE));
+                let ready = ready.poll(&mut Context::from_waker(Waker::noop()));
+                matches!(ready, Poll::Ready(Ok(ready)) if ready.is_read_closed())
+            }
+            Source::Virtual(rx) => rx.is_closed(),
+        }
+    }
+
     /// Sets the frame limits of a state (SEC-05).
     pub(crate) fn set_state(&mut self, state: State) {
         self.decoder.set_limits(state.limits());
@@ -180,6 +210,59 @@ impl Tx {
         self.encoder.raw(frame, &mut self.out)
     }
 
+    /// Bytes queued and not yet taken by the socket.
+    pub(crate) fn waiting(&self) -> usize {
+        self.out.len()
+    }
+
+    /// Writes what the socket takes without waiting; the rest stays queued ([`Self::waiting`]).
+    /// For a backend: a socket without a multi-version layer.
+    pub(crate) fn write_ready(&mut self) -> std::io::Result<()> {
+        let Sink::Socket(write) = &self.write else {
+            return Err(ErrorKind::Unsupported.into());
+        };
+        let mut rest = self.out.as_slice();
+        while !rest.is_empty() {
+            match write.try_write(rest) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(n) => rest = rest.get(n..).unwrap_or_default(),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Err(e) => return Err(e),
+            }
+        }
+        let written = self.out.len().saturating_sub(rest.len());
+        self.out.drain(..written);
+        if self.out.is_empty() {
+            self.trim();
+        }
+        Ok(())
+    }
+
+    /// Waits until the socket may take more (cancel-safe).
+    pub(crate) async fn writable(&mut self) -> std::io::Result<()> {
+        match &self.write {
+            Sink::Socket(write) => write.writable().await,
+            Sink::Virtual(_) => Ok(()),
+        }
+    }
+
+    /// Ends this direction; the peer still gets what the socket took.
+    pub(crate) async fn shutdown(&mut self) {
+        if let Sink::Socket(write) = &mut self.write
+            && let Err(e) = write.shutdown().await
+        {
+            log::debug!("the connection ended already: {e}");
+        }
+    }
+
+    /// Gives back the memory a large packet grew, once nothing is queued.
+    fn trim(&mut self) {
+        if self.out.capacity() > 1 << 20 {
+            self.out.shrink_to(64 * 1024);
+        }
+        self.encoder.trim(1 << 20);
+    }
+
     /// Writes everything queued; fails if the peer does not read within `timeout` (SEC-17).
     pub(crate) async fn flush(&mut self, timeout: Duration) -> std::io::Result<()> {
         // Packets the multi-version layer holds for the end of a batch.
@@ -199,11 +282,7 @@ impl Tx {
             Sink::Virtual(tx) => tokio::time::timeout(timeout, send_frames(tx, &self.out)).await,
         };
         self.out.clear();
-        if self.out.capacity() > 1 << 20 {
-            self.out.shrink_to(64 * 1024);
-        }
-        // The encoder's buffers grew for a large packet: given back, like `out`.
-        self.encoder.trim(1 << 20);
+        self.trim();
         match r {
             Ok(r) => r,
             Err(_) => Err(std::io::ErrorKind::TimedOut.into()),

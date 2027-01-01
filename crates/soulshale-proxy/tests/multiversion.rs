@@ -98,6 +98,33 @@ fn oldest_version_client_through_the_proxy() {
     through_the_proxy("1.20.6", "1.20.5", 766);
 }
 
+/// Logs in as "Oldie" up to the configuration phase.
+fn log_in(mut stream: TcpStream, protocol: i32, port: u16, packets: Value) -> Old {
+    handshake(&mut stream, protocol, port, 2);
+    let mut old = Old {
+        stream,
+        buf: Vec::new(),
+        packets,
+    };
+    let mut hello = Vec::new();
+    write_str(&mut hello, "Oldie");
+    hello.extend_from_slice(
+        &soulshale_protocol::types::Uuid::offline("Oldie")
+            .0
+            .to_be_bytes(),
+    );
+    old.send("login", "hello", &hello);
+    loop {
+        let (name, _) = old.recv("login");
+        assert_ne!(name, "login_disconnect", "refused by the proxy");
+        if name == "login_finished" || name == "game_profile" {
+            break;
+        }
+    }
+    old.send("login", "login_acknowledged", &[]);
+    old
+}
+
 /// A client of `release` (protocol `protocol`, data in `data/multiversion/<data>/`).
 fn through_the_proxy(data: &str, release: &str, protocol: i32) {
     let dir = std::env::temp_dir().join(format!(
@@ -167,29 +194,7 @@ fn through_the_proxy(data: &str, release: &str, protocol: i32) {
     assert!(json.contains(&format!("\"protocol\":{protocol}")), "{json}");
 
     // Login and configuration in the older protocol.
-    let mut stream = connect();
-    handshake(&mut stream, protocol, port, 2);
-    let mut old = Old {
-        stream,
-        buf: Vec::new(),
-        packets,
-    };
-    let mut hello = Vec::new();
-    write_str(&mut hello, "Oldie");
-    hello.extend_from_slice(
-        &soulshale_protocol::types::Uuid::offline("Oldie")
-            .0
-            .to_be_bytes(),
-    );
-    old.send("login", "hello", &hello);
-    loop {
-        let (name, _) = old.recv("login");
-        assert_ne!(name, "login_disconnect", "refused by the proxy");
-        if name == "login_finished" || name == "game_profile" {
-            break;
-        }
-    }
-    old.send("login", "login_acknowledged", &[]);
+    let mut old = log_in(connect(), protocol, port, packets);
     let mut pack = None;
     loop {
         let (name, data) = old.recv("configuration");
@@ -249,4 +254,96 @@ fn through_the_proxy(data: &str, release: &str, protocol: i32) {
     handle.stop();
     thread.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A 1.20.4 client behind the proxy whose server takes nothing for a while and then reads its
+/// connection no further: nothing is lost, the order stays, and the keepalives go on.
+#[test]
+fn an_older_client_is_held_through_the_proxy() {
+    const LIMIT: usize = 8;
+    const SENT: i16 = 200;
+    let tags = soulshale_protocol::packets::configuration::clientbound::UpdateTags {
+        registries: Vec::new(),
+    };
+    let (network, arrivals) = soulshale_net::Network::start(
+        soulshale_net::NetConfig {
+            bind: ([127, 0, 0, 1], 0).into(),
+            online_mode: false,
+            keepalive_interval: Duration::from_millis(300),
+            inbound_backpressure: soulshale_protocol::Backpressure {
+                packets: LIMIT,
+                bytes: 0,
+            },
+            ..soulshale_net::NetConfig::default()
+        },
+        &soulshale_net::StatusInfo::default(),
+        soulshale_net::ConfigurationData::new(Vec::new(), Vec::new(), &[], &[], &tags),
+        None,
+    )
+    .unwrap();
+    let mut config = ProxyConfig::parse(&format!(
+        "bind = \"127.0.0.1:0\"\nonline-mode = false\ncompression-threshold = -1\n\
+         player-info-forwarding = \"none\"\ntry = [\"a\"]\nolder-versions = \"1.20.3\"\n\
+         [servers]\na = \"{}\"\n",
+        network.local_addr()
+    ))
+    .unwrap();
+    config.limits.read_timeout = Duration::from_secs(1);
+    let proxy = Proxy::start(config).unwrap();
+    let packets: Value = serde_json::from_str(
+        &std::fs::read_to_string(soulshale_multiversion::data_paths::file(
+            "data/multiversion/1.20.4/packets.json",
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let stream = TcpStream::connect(proxy.local_addr()).unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let mut old = log_in(stream, 765, proxy.local_addr().port(), packets);
+    arrivals.logins.recv_timeout(TIMEOUT).unwrap().admit(false);
+    loop {
+        let (name, data) = old.recv("configuration");
+        match name.as_str() {
+            "keep_alive" => old.send("configuration", "keep_alive", &data),
+            "finish_configuration" => break,
+            "disconnect" => panic!("kicked in configuration"),
+            _ => {}
+        }
+    }
+    old.send("configuration", "finish_configuration", &[]);
+    let joined = arrivals.joins.recv_timeout(TIMEOUT).unwrap();
+    joined
+        .outbound
+        .send(&soulshale_protocol::packets::play::clientbound::PongResponse { time: 1 });
+
+    for slot in 0..SENT {
+        old.send("play", "set_carried_item", &slot.to_be_bytes());
+    }
+    for _ in 0..5 {
+        let data = loop {
+            let (name, data) = old.recv("play");
+            assert_ne!(name, "disconnect");
+            if name == "keep_alive" {
+                break data;
+            }
+        };
+        old.send("play", "keep_alive", &data);
+    }
+    let mut slots = Vec::new();
+    let deadline = Instant::now() + TIMEOUT;
+    while slots.len() < usize::try_from(SENT).unwrap() {
+        assert!(Instant::now() < deadline, "only {} arrived", slots.len());
+        let mut taken = Vec::new();
+        let _ = joined.inbound.take(usize::MAX, &mut taken);
+        assert!(taken.len() <= LIMIT, "more waited than the limit");
+        slots.extend(taken.iter().filter_map(|i| match &i.packet {
+            soulshale_protocol::sets::ServerboundPlay::SetCarriedItem(p) => Some(p.slot),
+            _ => None,
+        }));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(slots, (0..SENT).collect::<Vec<_>>());
+    assert!(!joined.outbound.is_closed());
+    proxy.shutdown();
+    network.shutdown();
 }

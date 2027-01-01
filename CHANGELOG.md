@@ -355,6 +355,11 @@ version shows its section.
   much are still kicked. Two new settings under `security` change the limits or turn them off:
   `inbound-backpressure-packets` and `inbound-backpressure-bytes`
   ([Configuration](docs/configuration.md)).
+- **A server that falls behind no longer disconnects players behind our proxy.** When the connection to the
+  server was full, the proxy stopped in both directions and disconnected the player after 30 seconds. Now it
+  only reads that player's packets later. What the server sends still arrives. Nothing the player sent is
+  lost, also when they leave or switch the server meanwhile. Only a switch away from a server that stays
+  behind for more than 10 seconds drops what is left.
 
 ### Proxy
 
