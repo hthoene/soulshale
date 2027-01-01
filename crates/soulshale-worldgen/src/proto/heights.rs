@@ -99,10 +99,8 @@ impl ProtoChunk {
     /// `Heightmap.primeHeightmaps` for `kinds`: each column's highest matching block.
     pub(super) fn prime(&mut self, kinds: &[HeightmapKind]) {
         let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
-        if top == self.min_y {
-            if kinds.iter().all(|&kind| self.is_flat(kind)) {
-                return;
-            }
+        if top == self.min_y && kinds.iter().all(|&kind| self.is_flat(kind)) {
+            return;
         }
         let mut heightmaps = std::mem::replace(&mut self.heightmaps, flat_heights(self.min_y));
         let heights = Arc::make_mut(&mut heightmaps);

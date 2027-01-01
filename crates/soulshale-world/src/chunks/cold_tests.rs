@@ -13,7 +13,7 @@ use soulshale_chunk::{Chunk, ColdCodec, DensePool};
 
 use super::{ChunkSettings, ChunkSlots, Chunks, FULL_LEVEL, InlineExecutor};
 
-const HEIGHT: usize = 64;
+const HEIGHT: u16 = 64;
 
 /// Chunks of mixed blocks, left dense by the terrain step; the features step writes one more.
 struct Mixed(WorldInfo, Arc<DensePool>);
@@ -27,11 +27,15 @@ impl ChunkGenerator for Mixed {
         for target in targets {
             match status {
                 ChunkStatus::Terrain => {
-                    let seed = target.pos.x.wrapping_mul(31).wrapping_add(target.pos.z);
+                    let seed = (target.pos.x * 31 + target.pos.z).rem_euclid(13);
+                    let seed = u16::try_from(seed).unwrap();
                     let states: Vec<u16> = (0..256 * HEIGHT)
-                        .map(|i| ((i / 7 * 5 + i).wrapping_add(seed as usize) % 13) as u16)
+                        .map(|i| (i % 13 + i / 7 % 13 * 5 + seed) % 13)
                         .collect();
-                    let dense = self.1.from_columns(&states, HEIGHT, |_| false).unwrap();
+                    let dense = self
+                        .1
+                        .from_columns(&states, usize::from(HEIGHT), |_| false)
+                        .unwrap();
                     target.chunk = Chunk::from_dense(
                         0,
                         target.chunk.biome_sections().to_vec(),
@@ -60,10 +64,14 @@ fn light(chunk: &mut ProtoChunk, layer: usize) {
 
 impl LightEngine for Patterned {
     fn initialize_light(&self, chunks: &mut [ProtoChunk]) {
-        chunks.iter_mut().for_each(|chunk| light(chunk, 1));
+        for chunk in chunks {
+            light(chunk, 1);
+        }
     }
     fn light_chunks(&self, chunks: &mut [ProtoChunk], _: &mut Neighbours<'_>) {
-        chunks.iter_mut().for_each(|chunk| light(chunk, 2));
+        for chunk in chunks {
+            light(chunk, 2);
+        }
     }
     fn relight(
         &self,
@@ -80,7 +88,7 @@ fn world(cold_chunks: Option<ColdCodec>) -> Chunks {
         dimension: "minecraft:overworld".to_owned(),
         dir: std::env::temp_dir(),
         min_y: 0,
-        height: HEIGHT as u32,
+        height: u32::from(HEIGHT),
         seed: 0,
         has_sky_light: true,
         biomes: Arc::from(["minecraft:plains".to_owned()]),
