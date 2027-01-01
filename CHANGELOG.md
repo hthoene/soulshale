@@ -155,6 +155,13 @@ version shows its section.
 
 ### Performance
 
+- **Many players who fight and build in one place cost much less.** The server now joins the many small
+  packets for a player while they wait, instead of handling each one on its own. It also reads the attributes
+  of armour and weapons less often, and a hit no longer prepares data that no advancement looks at. We
+  measured this on a small PC with a Ryzen 5 5560U and the default settings, where the players fought, built,
+  threw potions and changed armour. An average tick got about 19 % shorter with 100 players and about 13 %
+  with 250. With 500 players, the server reached about 17 instead of 11 ticks per second. It needs about as
+  much memory as before. Players get the same packets in the same order.
 - **Hoppers with nothing to do cost much less.** The server now looks around a resting hopper again only when
   a block, a container or an item near it changes, and hoppers switched off by redstone rest as well. On a
   small PC with a Ryzen 5 5560U and the default settings, an average tick with 9,216 resting hoppers took
