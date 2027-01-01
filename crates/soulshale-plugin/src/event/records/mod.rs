@@ -15,6 +15,7 @@ mod inventory;
 mod containers;
 mod world;
 mod server;
+mod not_cancellable;
 
 pub use player::*;
 pub use player_actions::*;
