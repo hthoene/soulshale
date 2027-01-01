@@ -122,6 +122,17 @@ impl Chunks {
         self.unknown.is_empty() || self.unread.load(Ordering::Relaxed) == 0
     }
 
+    /// Whether [`Chunks::block`] up to `reach` blocks (at most 16) beside `pos` has no effect
+    /// besides reading: reads are pure and every chunk there was read since the last purge. A
+    /// caller that knows its result without those reads may leave them out.
+    pub fn reads_are_noted(&self, pos: BlockPos, reach: i32) -> bool {
+        let min = pos.offset(-reach, 0, -reach).chunk();
+        let max = pos.offset(reach, 0, reach).chunk();
+        self.reads_are_pure()
+            && (min.z..=max.z)
+                .all(|z| (min.x..=max.x).all(|x| self.holders.stamped(ChunkPos::new(x, z))))
+    }
+
     /// What [`Chunks::block`] at every one of `positions` does besides reading: it keeps the
     /// `unknown` tickets of their chunks (nothing while reads are pure). With `accessible_only`
     /// only the positions in accessible chunks count, like reads behind an `isLoaded` check. A
