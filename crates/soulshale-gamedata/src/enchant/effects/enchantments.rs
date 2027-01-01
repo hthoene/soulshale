@@ -754,6 +754,26 @@ impl Enchantments {
         }
     }
 
+    /// [`Self::attribute_modifier_ids`] of every attribute: each as its attribute, id, operation
+    /// and amount.
+    pub fn all_attribute_modifiers(
+        &self,
+        stack: &ItemStack,
+        slot: EquipmentSlot,
+        mut each: impl FnMut(&str, String, u8, f64),
+    ) {
+        for (e, level) in self.of(stack) {
+            if !e.works_in(slot) {
+                continue;
+            }
+            for a in &e.attributes {
+                let id = format!("{}/{}", a.id, slot_name(slot));
+                let amount = f64::from(a.amount.calculate(level));
+                each(a.attribute, id, a.operation, amount);
+            }
+        }
+    }
+
     /// The `minecraft:attributes` modifiers of a stack's enchantments for `attribute` in
     /// `slot`: `(operation, amount)`.
     pub fn attribute_modifiers(
