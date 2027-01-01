@@ -14,7 +14,7 @@ use super::exec::{self, Destination, Profile, config_game_mode, format_list};
 use super::select::{self, Target};
 use super::source::CommandSource;
 use super::survival;
-use super::{Env, SignedArguments, asked, soulshale_help};
+use super::{CommandMessage, Env, SignedArguments, asked, soulshale_help};
 use soulshale_game::survival::Rule;
 use soulshale_plugin_host::CommandEnd;
 
@@ -166,24 +166,28 @@ pub fn resolve_message(
 }
 
 /// `MessageArgument.resolveChatMessage` of the argument `name`: the signed message with the
-/// resolved text as unsigned content, or a system message when the argument is not signed.
+/// resolved text as unsigned content, or a system message when the argument is not signed. `None`
+/// when a plugin cancelled it (`COMMAND_MESSAGE`): the command sends nothing and its result is 0,
+/// without an error, as with a cancelled chat message.
 pub fn chat_message(
     env: &mut Env<'_>,
     source: &CommandSource,
     parsed: &Parsed<CommandId>,
     signed: &SignedArguments,
     name: &str,
-) -> Result<ChatMessage, CommandError> {
+) -> Result<Option<ChatMessage>, CommandError> {
     let message = parsed.args.message(name).ok_or_else(|| missing(name))?;
     let mut formatted = resolve_message(env, source, message)?;
     if env
         .frame
         .wants_event(soulshale_abi::events::event::COMMAND_MESSAGE)
-        && let Some(new) =
-            env.frame
-                .command_message((&mut *env.level, env.world), source.uuid(), &formatted)
     {
-        formatted = new;
+        let at = (&mut *env.level, env.world);
+        match env.frame.command_message(at, source.uuid(), &formatted) {
+            CommandMessage::Kept => {}
+            CommandMessage::Replaced(new) => formatted = *new,
+            CommandMessage::Cancelled => return Ok(None),
+        }
     }
     let mut out = match signed.get(name) {
         Some(m) => m.clone(),
@@ -193,7 +197,7 @@ pub fn chat_message(
     if formatted != Component::text(out.body.content.as_str()) {
         out.unsigned_content = Some(formatted);
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
 fn require_player(source: &CommandSource) -> Result<(), CommandError> {
@@ -344,11 +348,15 @@ pub fn execute(
         CommandId::ListUuids => Ok(exec::list(source, global, true)),
         CommandId::Msg => {
             let targets = targets(env, source, selector_arg(parsed, "targets")?, true)?;
-            let message = chat_message(env, source, parsed, signed, "message")?;
+            let Some(message) = chat_message(env, source, parsed, signed, "message")? else {
+                return Ok(0);
+            };
             Ok(exec::msg(source, global, &targets, &message))
         }
         CommandId::Say => {
-            let message = chat_message(env, source, parsed, signed, "message")?;
+            let Some(message) = chat_message(env, source, parsed, signed, "message")? else {
+                return Ok(0);
+            };
             exec::say(source, global, &message);
             Ok(1)
         }

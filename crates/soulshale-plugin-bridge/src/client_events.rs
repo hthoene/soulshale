@@ -202,6 +202,7 @@ fn fire_server_command<'a: 'b, 'b>(
     })
 }
 
+use soulshale_command_exec::CommandMessage;
 pub use soulshale_command_exec::UnknownCommand as UnknownCommandMessage;
 
 /// Bukkit's `UnknownCommandEvent` (`UNKNOWN_COMMAND`) for a command no command of the tree
@@ -237,14 +238,14 @@ pub fn unknown_command(
 }
 
 /// Paper's `AsyncChatCommandDecorateEvent` (`COMMAND_MESSAGE`) of the `message` a command sends as
-/// the `player` it runs as; `world` is the command's world for the handlers. The message a plugin
-/// put in its place.
+/// the `player` it runs as; `world` is the command's world for the handlers. What the plugins made of
+/// it.
 pub fn command_message(
     global: &dyn PluginFrame,
     world: &mut dyn soulshale_plugin_host::api::World,
     player: Option<u128>,
     message: &Component,
-) -> Option<Component> {
+) -> CommandMessage {
     let json = message.to_json_string();
     let mut ev = GameEvent {
         kind: event::COMMAND_MESSAGE,
@@ -254,5 +255,11 @@ pub fn command_message(
         ..GameEvent::default()
     };
     global.plugin().plugins.game_event(Some(world), &mut ev);
-    ev.text_out.map(|text| new_component(&text))
+    if ev.cancelled {
+        return CommandMessage::Cancelled;
+    }
+    match ev.text_out {
+        Some(text) => CommandMessage::Replaced(Box::new(new_component(&text))),
+        None => CommandMessage::Kept,
+    }
 }

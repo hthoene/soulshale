@@ -1194,6 +1194,9 @@ mod plugin_marks;
 #[path = "extra_worlds_tests/whitelist_changes.rs"]
 mod whitelist_changes;
 
+#[path = "extra_worlds_tests/command_messages.rs"]
+mod command_messages;
+
 #[path = "extra_worlds_tests/player_commands.rs"]
 mod player_commands;
 

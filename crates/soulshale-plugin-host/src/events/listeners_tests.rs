@@ -3,9 +3,10 @@
 #![allow(clippy::expect_used, reason = "a test: a failed step fails it")]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use soulshale_abi::events::{
-    HandlersEvent, ServerCommandEvent, SpawnLocationEvent, SubscribeSpec, event,
+    HandlersEvent, ServerCommandEvent, SpawnLocationEvent, SubscribeSpec, event, subscribe_flag,
 };
 use soulshale_abi::{Ctx, EventHeader, Status, Str, priority, size_of, status, text_format};
 
@@ -249,4 +250,59 @@ fn a_spawn_location_tells_whether_the_java_layer_set_it() {
     assert_eq!(chosen(), (1.0, 1));
     listen(&native, &one);
     assert_eq!(chosen(), (2.0, 0));
+}
+
+/// Sets whether the event is cancelled to the first number unless it is 2, and notes in the second
+/// what it was before (2: the handler did not run).
+extern "C" fn decide(user: *mut std::ffi::c_void, _: Ctx, header: *mut EventHeader) -> Status {
+    // SAFETY: the test keeps the numbers, and the host lends the record for the call.
+    let (step, header) = unsafe { (&*user.cast::<[AtomicU32; 2]>(), &mut *header) };
+    step[1].store(header.cancelled, Ordering::Relaxed);
+    let set = step[0].load(Ordering::Relaxed);
+    if set != 2 {
+        header.cancelled = set;
+    }
+    status::OK
+}
+
+/// On Paper a cancelled `AsyncChatCommandDecorateEvent` only keeps the message as it was typed, and
+/// the Java layer writes that into the header: only other plugins stop the message.
+#[test]
+fn only_other_plugins_than_the_java_layer_stop_a_command_message() {
+    let hosted = Hosted::with("command-messages", Settings::default());
+    let java = plugin_named(&hosted.host, "openbukkit", None);
+    let native = plugin_named(&hosted.host, "mute", None);
+    let steps: [[AtomicU32; 2]; 3] = Default::default();
+    // The Java layer, the native plugin, which skips cancelled events, and the Java layer again.
+    for (i, plugin) in [&java, &native, &java].into_iter().enumerate() {
+        let spec = SubscribeSpec {
+            size: size_of::<SubscribeSpec>(),
+            kind: event::COMMAND_MESSAGE,
+            priority: i32::try_from(i).expect("small") - 1,
+            flags: subscribe_flag::IGNORE_CANCELLED * u32::from(i == 1),
+            run: decide,
+            drop: None,
+            user: std::ptr::from_ref(&steps[i]).cast_mut().cast(),
+        };
+        assert!(hosted.call(plugin).subscribe(&spec).is_ok());
+    }
+    // What the three set, then what they saw and whether the message is stopped.
+    let run = |set: [u32; 3]| {
+        for (step, set) in steps.iter().zip(set) {
+            step[0].store(set, Ordering::Relaxed);
+            step[1].store(2, Ordering::Relaxed);
+        }
+        let mut event = GameEvent {
+            kind: event::COMMAND_MESSAGE,
+            text: "\"hi\"",
+            ..GameEvent::default()
+        };
+        hosted.host.game_event(None, &mut event);
+        let saw = [0, 1, 2].map(|i: usize| steps[i][1].load(Ordering::Relaxed));
+        (saw, event.cancelled)
+    };
+    assert_eq!(run([2, 2, 2]), ([0, 0, 0], false));
+    assert_eq!(run([1, 2, 2]), ([0, 0, 1], false), "Java's stays Java's");
+    assert_eq!(run([1, 1, 2]), ([0, 0, 1], true));
+    assert_eq!(run([2, 1, 0]), ([0, 0, 1], true), "Java takes nothing back");
 }

@@ -254,7 +254,7 @@ impl CommandFrame for Frame {
         (level, world): (&mut Level, WorldId),
         player: Option<u128>,
         message: &Component,
-    ) -> Option<Component> {
+    ) -> soulshale_command_exec::CommandMessage {
         let hooks = crate::plugins::hooks_of_world(&self.global, world);
         let mut view = hooks.level_view(level);
         crate::plugins::command_message(self, &mut view, player, message)

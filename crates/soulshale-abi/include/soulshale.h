@@ -9131,7 +9131,10 @@ struct SoulBlockCommandEvent {
  */
 struct SoulCommandMessageEvent {
     /**
-     * Header (not cancellable).
+     * Header; cancellable since 1.112: nobody gets the message, its sender neither, it is
+     * not logged, and the command ends with the result 0 without an error. An older server
+     * sends it all the same. Java plugins do not stop it: for them cancelling Paper's
+     * `AsyncChatCommandDecorateEvent` keeps the message as it was typed.
      */
     SoulEventHeader header;
     /**
@@ -16677,7 +16680,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 111
+#define SOUL_EVENTS_MINOR 112
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
