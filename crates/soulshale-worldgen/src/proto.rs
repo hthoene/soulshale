@@ -115,6 +115,22 @@ impl<T: Copy + Eq + std::hash::Hash> ProtoTicks<T> {
 /// still fluids are different types, as in Vanilla).
 pub type FluidTickKind = u16;
 
+/// The heights of every heightmap of a chunk, by [`HeightmapKind::id`] and column.
+type Heights = [[i32; 256]; 6];
+
+/// The heights of a chunk without blocks. Most chunks around the players wait for a long time with
+/// nothing but their structure starts: all of them share these.
+fn flat_heights(min_y: i32) -> Arc<Heights> {
+    /// By the lowest section, which lies within ±128 (`DimensionType.MIN_Y`).
+    static FLAT: [OnceLock<Arc<Heights>>; 256] = [const { OnceLock::new() }; 256];
+    let new = || Arc::new([[min_y; 256]; 6]);
+    let slot = usize::try_from((min_y >> 4) + 128);
+    match slot.ok().and_then(|slot| FLAT.get(slot)) {
+        Some(flat) => Arc::clone(flat.get_or_init(new)),
+        None => new(),
+    }
+}
+
 /// A chunk during generation.
 #[derive(Clone, Debug)]
 pub struct ProtoChunk {
@@ -127,7 +143,8 @@ pub struct ProtoChunk {
     noise_biomes: Vec<PalettedContainer<Biomes>>,
     /// First free Y above the highest matching block per column (`x + z * 16`), per heightmap,
     /// indexed by [`HeightmapKind::id`].
-    heightmaps: [[i32; 256]; 6],
+    /// Shared until written: with every other chunk without blocks, and with the copies jobs take.
+    heightmaps: Arc<Heights>,
     /// Whether the terrain stage is done: block changes update the final heightmaps from then on.
     terrain_done: bool,
     /// Whether the final heightmaps equal a fresh `primeHeightmaps` of the blocks: true from
@@ -338,7 +355,7 @@ impl ProtoChunk {
             noise_biomes: (0..height / 16)
                 .map(|_| PalettedContainer::new(biome))
                 .collect(),
-            heightmaps: [[min_y; 256]; 6],
+            heightmaps: flat_heights(min_y),
             terrain_done: false,
             final_heightmaps_exact: false,
             lazy_wg: None,
@@ -371,7 +388,7 @@ impl ProtoChunk {
             min_y,
             sections,
             noise_biomes: Vec::new(),
-            heightmaps: [[min_y; 256]; 6],
+            heightmaps: flat_heights(min_y),
             terrain_done: false,
             final_heightmaps_exact: false,
             lazy_wg: None,
@@ -410,6 +427,11 @@ impl ProtoChunk {
     /// chunk carries between its generation steps (`/soulshale memory`).
     pub fn state_heap_bytes(&self) -> usize {
         size_of::<Self>()
+            + if Arc::ptr_eq(&self.heightmaps, &flat_heights(self.min_y)) {
+                0
+            } else {
+                size_of::<Heights>()
+            }
             + self.noise_biomes.capacity() * size_of::<PalettedContainer<Biomes>>()
             + self
                 .noise_biomes
@@ -689,7 +711,8 @@ impl ProtoChunk {
             (HeightmapKind::OceanFloorWg, ocean_floor),
         ] {
             if let Some(y) = top {
-                self.heightmaps[kind.id() as usize][column] = self.min_y + jcast::len(y) + 1;
+                Arc::make_mut(&mut self.heightmaps)[kind.id() as usize][column] =
+                    self.min_y + jcast::len(y) + 1;
             }
         }
         true
@@ -809,7 +832,7 @@ impl ProtoChunk {
             .into_iter()
             .zip(maps)
         {
-            let heights = &mut self.heightmaps[usize::from(kind.id())];
+            let heights = &mut Arc::make_mut(&mut self.heightmaps)[usize::from(kind.id())];
             for (height, column) in heights.iter_mut().zip(0u32..) {
                 *height = self.min_y + map.get(column & 15, column >> 4).cast_signed();
             }
@@ -880,10 +903,20 @@ impl ProtoChunk {
     /// `Heightmap.primeHeightmaps` for `kinds`: each column's highest matching block.
     fn prime(&mut self, kinds: &[HeightmapKind]) {
         let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
+        if top == self.min_y {
+            let flat = |kind: &HeightmapKind| {
+                (self.heightmaps[kind.id() as usize].iter()).all(|&height| height == self.min_y)
+            };
+            if kinds.iter().all(flat) {
+                return;
+            }
+        }
+        let mut heightmaps = std::mem::replace(&mut self.heightmaps, flat_heights(self.min_y));
+        let heights = Arc::make_mut(&mut heightmaps);
         for column in 0..256 {
             let (x, z) = (jcast::len(column & 15), jcast::len(column >> 4));
             for kind in kinds {
-                self.heightmaps[kind.id() as usize][column] = self.min_y;
+                heights[kind.id() as usize][column] = self.min_y;
             }
             let mut remaining = kinds.len();
             let mut done = [false; 6];
@@ -897,7 +930,7 @@ impl ProtoChunk {
                     if !done[i] && kind.matches(flags) {
                         done[i] = true;
                         remaining -= 1;
-                        self.heightmaps[kind.id() as usize][column] = y + 1;
+                        heights[kind.id() as usize][column] = y + 1;
                     }
                 }
                 if remaining == 0 {
@@ -905,6 +938,7 @@ impl ProtoChunk {
                 }
             }
         }
+        self.heightmaps = heightmaps;
     }
 
     /// Whether [`Self::finish_terrain`] ran.
@@ -1019,7 +1053,7 @@ impl ProtoChunk {
         let first_available = self.heightmaps[index][column];
         if kind.matches(facts::block_flags(state.0)) {
             if y >= first_available {
-                self.heightmaps[index][column] = y + 1;
+                Arc::make_mut(&mut self.heightmaps)[index][column] = y + 1;
             }
         } else if first_available - 1 == y {
             let mut found = self.min_y;
@@ -1031,7 +1065,7 @@ impl ProtoChunk {
                     break;
                 }
             }
-            self.heightmaps[index][column] = found;
+            Arc::make_mut(&mut self.heightmaps)[index][column] = found;
         }
     }
 

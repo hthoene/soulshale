@@ -1,5 +1,7 @@
 //! The blocks of the noise step written by columns of bits ([`NoiseColumns`]).
 
+use std::sync::Arc;
+
 use soulshale_base::jcast;
 use soulshale_chunk::{HeightmapKind, facts};
 use soulshale_data::block::BlockState;
@@ -59,6 +61,7 @@ impl ProtoChunk {
         let Some(dense) = &mut self.columns else {
             return;
         };
+        let heights = Arc::make_mut(&mut self.heightmaps);
         for column in 0..256 {
             let states = &mut dense.states[column * dense.height..][..dense.height];
             let (mut surface, mut floor) = (min_y, min_y);
@@ -72,8 +75,8 @@ impl ProtoChunk {
                     states[rows].fill(solid.0);
                 }
             }
-            self.heightmaps[HeightmapKind::WorldSurfaceWg.id() as usize][column] = surface;
-            self.heightmaps[HeightmapKind::OceanFloorWg.id() as usize][column] = floor;
+            heights[HeightmapKind::WorldSurfaceWg.id() as usize][column] = surface;
+            heights[HeightmapKind::OceanFloorWg.id() as usize][column] = floor;
             let words = columns.solid(column).iter().zip(columns.fluid(column));
             for (sections, (solid, fluid)) in dense.non_air.chunks_mut(4).zip(words) {
                 let mut filled = solid | fluid;

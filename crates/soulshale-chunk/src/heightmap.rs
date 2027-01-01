@@ -73,12 +73,24 @@ impl HeightmapKind {
     }
 }
 
+/// Words of a heightmap with all columns at the minimum Y (more than any height needs).
+static FLAT: [Word; 128] = [[0; 8]; 128];
+
 /// One heightmap: 256 heights relative to the chunk's minimum Y.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Heightmap {
     bits: u8,
+    /// Empty while all columns are at the minimum Y and none was set: a chunk without blocks yet.
     data: Box<[Word]>,
 }
+
+impl PartialEq for Heightmap {
+    fn eq(&self, other: &Self) -> bool {
+        self.bits == other.bits && self.raw() == other.raw()
+    }
+}
+
+impl Eq for Heightmap {}
 
 impl Heightmap {
     /// A heightmap for a chunk of `height` blocks, all columns at the minimum Y.
@@ -86,18 +98,30 @@ impl Heightmap {
         let bits = facts::ceil_log2(height + 1);
         Self {
             bits,
-            data: bits::zeroed(256, bits),
+            data: Box::default(),
         }
+    }
+
+    /// The packed words for writing.
+    #[inline]
+    fn words_mut(&mut self) -> &mut [Word] {
+        if self.data.is_empty() {
+            self.data = bits::zeroed(256, self.bits);
+        }
+        &mut self.data
     }
 
     /// A heightmap for a chunk of `height` blocks with the given heights relative to the
     /// minimum Y, by column (`x + z * 16`).
     pub fn from_heights(height: u32, heights: &[u32; 256]) -> Self {
         let mut map = Self::new(height);
-        for (word, heights) in (map.data.iter_mut()).zip(heights.chunks(bits::per_word(map.bits))) {
+        let bits = map.bits;
+        for (word, heights) in
+            (map.words_mut().iter_mut()).zip(heights.chunks(bits::per_word(bits)))
+        {
             let packed = (heights.iter().rev()).fold(0, |packed, &relative| {
                 debug_assert!(relative <= height);
-                packed << map.bits | u64::from(relative)
+                packed << bits | u64::from(relative)
             });
             *word = packed.to_be_bytes();
         }
@@ -108,10 +132,10 @@ impl Heightmap {
     /// blocks; `None` if the word count does not match or a height lies above the chunk.
     pub fn from_raw(height: u32, words: &[Word]) -> Option<Self> {
         let mut map = Self::new(height);
-        if words.len() != map.data.len() {
+        if words.len() != bits::words_for(256, map.bits) {
             return None;
         }
-        map.data.copy_from_slice(words);
+        map.data = words.into();
         (0..256)
             .all(|i| bits::get(&map.data, map.bits, i) <= height)
             .then_some(map)
@@ -126,12 +150,19 @@ impl Heightmap {
     /// Packed words, big-endian (`getRawData`).
     #[inline]
     pub fn raw(&self) -> &[Word] {
-        &self.data
+        if self.data.is_empty() {
+            &FLAT[..bits::words_for(256, self.bits)]
+        } else {
+            &self.data
+        }
     }
 
     /// Height of a column relative to the minimum Y.
     #[inline]
     pub fn get(&self, x: u32, z: u32) -> u32 {
+        if self.data.is_empty() {
+            return 0;
+        }
         bits::get(&self.data, self.bits, ((z & 15) * 16 + (x & 15)) as usize)
     }
 
@@ -146,9 +177,13 @@ impl Heightmap {
     /// Sets the height of a column relative to the minimum Y.
     #[inline]
     pub fn set(&mut self, x: u32, z: u32, relative: u32) {
+        if relative == 0 && self.data.is_empty() {
+            return;
+        }
+        let bits = self.bits;
         bits::set(
-            &mut self.data,
-            self.bits,
+            self.words_mut(),
+            bits,
             ((z & 15) * 16 + (x & 15)) as usize,
             relative,
         );
