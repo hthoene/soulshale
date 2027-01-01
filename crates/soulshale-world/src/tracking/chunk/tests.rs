@@ -564,7 +564,7 @@ struct Sight(std::collections::BTreeMap<(EntityId, u128), bool>);
 impl Sight {
     /// Some of the players are told about some of the `uuids`: nothing, a few, many, or about
     /// nearly all; in some rounds a plugin goes and takes back everything.
-    fn change(&mut self, store: &mut EntityStore, players: &[EntityId], uuids: u128, round: u16) {
+    fn change(&mut self, store: &mut EntityStore, players: &[EntityId], uuids: usize, round: u16) {
         let mut seed = u64::from(round) + 5;
         if round % 20 == 19 {
             self.0.clear();
@@ -578,7 +578,7 @@ impl Sight {
                 _ => 300,
             };
             for _ in 0..changes {
-                let uuid = u128::from((next(&mut seed) * 1e6) as u32) % uuids + 1;
+                let uuid = jump(next(&mut seed), uuids) as u128 + 1;
                 if next(&mut seed) < 0.3 {
                     self.0.remove(&(player, uuid));
                 } else {
