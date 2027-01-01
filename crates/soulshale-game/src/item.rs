@@ -78,9 +78,79 @@ pub fn attribute_modifier_ids(
     }
 }
 
+/// An attribute modifier of an item: the attribute, the modifier's id, operation and amount.
+pub type ItemModifier = (u8, String, u8, f64);
+
+/// [`attribute_modifier_ids`] of every attribute at once, in the order of the attributes: the
+/// stack's components are read once instead of once per attribute.
+pub fn all_attribute_modifiers(
+    game_data: Option<&soulshale_gamedata::GameData>,
+    stack: &ItemStack,
+    slot: EquipmentSlot,
+) -> Vec<ItemModifier> {
+    let mut out: Vec<ItemModifier> = Vec::new();
+    if stack.is_empty() {
+        return out;
+    }
+    let known = |attribute: u16| {
+        let attribute = u8::try_from(attribute).ok()?;
+        (usize::from(attribute) < soulshale_data::entity::ATTRIBUTES.len()).then_some(attribute)
+    };
+    match patched(stack, ids::ATTRIBUTE_MODIFIERS) {
+        Patched::Value(v) => {
+            for m in read_attribute_modifiers(v).unwrap_or_default() {
+                if slot_group_matches(m.slot_group, slot)
+                    && let Some(attribute) = known(m.attribute)
+                {
+                    out.push((attribute, m.id, m.operation, m.amount));
+                }
+            }
+        }
+        Patched::Removed => {}
+        Patched::Default => {
+            for m in item_id(stack).info().modifiers {
+                if slot_group_matches(m.slot, slot)
+                    && let Some(attribute) = known(m.attribute)
+                {
+                    out.push((attribute, m.id.to_owned(), m.operation, m.amount));
+                }
+            }
+        }
+    }
+    if let Some(data) = game_data {
+        data.enchants
+            .all_attribute_modifiers(stack, slot, |attribute, id, operation, amount| {
+                if let Some(attribute) = attribute_id(attribute).and_then(known) {
+                    out.push((attribute, id, operation, amount));
+                }
+            });
+    }
+    // Stable: the item's own ones stay before those of its enchantments.
+    out.sort_by_key(|&(attribute, ..)| attribute);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Read at once, the modifiers and their order are those read per attribute.
+    #[test]
+    fn all_modifiers_are_those_of_each_attribute() {
+        for item in 0..u16::try_from(soulshale_data::item::ITEMS.len()).unwrap_or(0) {
+            let stack = ItemStack::new(item, 1);
+            for slot in crate::entity_data::EQUIPMENT_SLOTS {
+                let mut each = Vec::new();
+                for (i, a) in soulshale_data::entity::ATTRIBUTES.iter().enumerate() {
+                    let mut list = Vec::new();
+                    attribute_modifier_ids(None, &stack, slot, a.name, &mut list);
+                    let attribute = u8::try_from(i).unwrap_or(u8::MAX);
+                    each.extend(list.into_iter().map(|(id, op, n)| (attribute, id, op, n)));
+                }
+                assert_eq!(all_attribute_modifiers(None, &stack, slot), each);
+            }
+        }
+    }
 
     #[test]
     fn sword_attack_damage_and_speed() {

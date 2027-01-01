@@ -18,15 +18,8 @@ pub fn player_equipment_modifiers(
     player: &PlayerData,
 ) -> attribute::Modifiers {
     let mut out = attribute::Modifiers::default();
-    let mut list = Vec::new();
     for slot in crate::entity_data::EQUIPMENT_SLOTS {
-        item_modifiers(
-            data,
-            player.inventory.equipment(slot),
-            slot,
-            &mut out,
-            &mut list,
-        );
+        item_modifiers(data, player.inventory.equipment(slot), slot, &mut out);
     }
     Game::location_modifiers(data, player, &mut out);
     out.take_dirty();
@@ -39,25 +32,14 @@ fn item_modifiers(
     stack: &crate::item::ItemStack,
     slot: crate::item::EquipmentSlot,
     out: &mut attribute::Modifiers,
-    list: &mut Vec<(String, u8, f64)>,
 ) {
-    if stack.is_empty() {
-        return;
-    }
-    for (i, a) in soulshale_data::entity::ATTRIBUTES.iter().enumerate() {
-        let Ok(id) = u8::try_from(i) else {
-            break;
+    for (attribute, key, op, amount) in crate::item::all_attribute_modifiers(data, stack, slot) {
+        let operation = match op {
+            0 => crate::effect::Operation::AddValue,
+            1 => crate::effect::Operation::AddMultipliedBase,
+            _ => crate::effect::Operation::AddMultipliedTotal,
         };
-        list.clear();
-        crate::item::attribute_modifier_ids(data, stack, slot, a.name, list);
-        for (key, op, amount) in list.iter() {
-            let operation = match op {
-                0 => crate::effect::Operation::AddValue,
-                1 => crate::effect::Operation::AddMultipliedBase,
-                _ => crate::effect::Operation::AddMultipliedTotal,
-            };
-            out.set(Attribute(id), key, *amount, operation);
-        }
+        out.set(Attribute(attribute), &key, amount, operation);
     }
 }
 
@@ -73,16 +55,9 @@ fn insertion_order(
     slots: &[u8],
 ) -> attribute::Modifiers {
     let mut readded = attribute::Modifiers::default();
-    let mut list = Vec::new();
     for slot in crate::entity_data::EQUIPMENT_SLOTS {
         if slots.contains(&slot.ordinal()) {
-            item_modifiers(
-                data,
-                player.inventory.equipment(slot),
-                slot,
-                &mut readded,
-                &mut list,
-            );
+            item_modifiers(data, player.inventory.equipment(slot), slot, &mut readded);
         }
     }
     let find = |list: &attribute::Modifiers, m: &attribute::Modifier| {

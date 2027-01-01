@@ -867,6 +867,13 @@ pub struct DamageSourcePredicate {
 }
 
 impl DamageSourcePredicate {
+    /// Whether matching reads the saved data of the entities of the source
+    /// ([`EntityPredicate::reads_saved_data`]).
+    pub fn reads_saved_data(&self) -> bool {
+        let mut entities = self.direct.iter().chain(&self.cause);
+        entities.any(EntityPredicate::reads_saved_data)
+    }
+
     /// Parses a damage source predicate.
     pub fn parse(v: &Value) -> Res<DamageSourcePredicate> {
         let o = object(v)?;
@@ -951,6 +958,18 @@ pub struct DamageEvent {
 }
 
 impl DamagePredicate {
+    /// Whether matching reads the saved data of the entities of the source
+    /// ([`EntityPredicate::reads_saved_data`]).
+    pub fn reads_saved_data(&self) -> bool {
+        self.source_entity
+            .as_ref()
+            .is_some_and(EntityPredicate::reads_saved_data)
+            || self
+                .kind
+                .as_ref()
+                .is_some_and(DamageSourcePredicate::reads_saved_data)
+    }
+
     /// Parses a damage predicate.
     pub fn parse(v: &Value) -> Res<DamagePredicate> {
         let o = object(v)?;
@@ -1142,6 +1161,25 @@ impl Condition {
             }
             _ => Condition::Loot(v.clone()),
         })
+    }
+
+    /// Whether the test may read the saved data of `this`
+    /// ([`EntityPredicate::reads_saved_data`]); what a named predicate reads is open.
+    pub fn reads_saved_data(&self) -> bool {
+        match self {
+            Condition::EntityProperties(p) => {
+                p.as_ref().is_some_and(EntityPredicate::reads_saved_data)
+            }
+            Condition::AllOf(terms) | Condition::AnyOf(terms) => {
+                terms.iter().any(Condition::reads_saved_data)
+            }
+            Condition::Inverted(term) => term.reads_saved_data(),
+            Condition::Named(_) | Condition::Loot(_) => true,
+            Condition::LocationCheck(..)
+            | Condition::MatchBlock(_)
+            | Condition::MatchTool(_)
+            | Condition::Unsupported => false,
+        }
     }
 
     /// A named predicate: its JSON parsed as a condition (a list is `all_of`) and tested; false

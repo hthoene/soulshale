@@ -15,7 +15,7 @@ fn writes_give_up_without_progress() {
         let timeout = Duration::from_millis(50);
         let (mut stalled, _peer) = tokio::io::duplex(64);
         let mut open_conn = Closing {
-            closed: Arc::new(AtomicBool::new(false)),
+            queue: Arc::default(),
             deadline: None,
         };
         let r = write_bounded(&mut stalled, &[0; 4096], timeout, &mut open_conn).await;
@@ -25,8 +25,10 @@ fn writes_give_up_without_progress() {
         tokio::spawn(async move {
             let _ = tokio::io::copy(&mut drain, &mut tokio::io::sink()).await;
         });
+        let queue = Arc::new(Queue::default());
+        queue.close();
         let mut closed = Closing {
-            closed: Arc::new(AtomicBool::new(true)),
+            queue,
             deadline: Some(std::time::Instant::now()),
         };
         let r = write_bounded(&mut reading, &[0; 4096], timeout, &mut closed).await;
@@ -284,12 +286,11 @@ fn an_idle_virtual_client_reaches_the_outbound_limit() {
         panic!("runtime");
     };
     rt.block_on(async {
-        let (out, rx, queued) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
         let (to_client, mut from_server) = crate::body_channel(4096, 8 << 20);
         let writer = tokio::spawn(virtual_writer(
             to_client,
             rx,
-            queued,
             out.sent_log(),
             Arc::new(PacketTap::new()),
             Peer::default(),
@@ -325,13 +326,13 @@ fn large_items_shown_at_once_keep_the_connection() {
             },
         )
     };
-    let (out, _rx, queued) = Outbound::new(8 << 20, 1, None, true);
+    let (out, _rx) = Outbound::new(8 << 20, 1, None, true);
     for entity in 0..20 {
         assert!(out.send_body(frame(entity)));
         assert!(out.send_body(vec![1, 2, 3]));
     }
     assert!(!out.is_closed());
-    assert!(queued.load(Ordering::Relaxed) <= 4 << 20);
+    assert!(out.queued_bytes() <= 4 << 20);
     let mut batch = Vec::new();
     for entity in 0..6 {
         let mut codec = soulshale_protocol::compress::Codec::default();
@@ -342,7 +343,7 @@ fn large_items_shown_at_once_keep_the_connection() {
     }
     assert!(out.send_batch(batch, None, BatchMark::UNKNOWN));
     assert!(!out.is_closed());
-    let (out, _rx, _queued) = Outbound::new(8 << 20, 1, None, false);
+    let (out, _rx) = Outbound::new(8 << 20, 1, None, false);
     assert!((0..20).any(|entity| !out.send_body(frame(entity))));
 }
 
@@ -388,7 +389,7 @@ fn a_long_queue_leaves_turns_to_other_connections() {
         let guard = crate::limits::ConnectionLimiter::with_limits(limits)
             .admit([127, 0, 0, 1].into())
             .ok_or(std::io::ErrorKind::Other)?;
-        let (out, rx, queued) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
         out.control(Out::State(State::Play));
         for n in 0..PACKETS {
             assert!(out.send_body(vec![4, n]));
@@ -403,7 +404,7 @@ fn a_long_queue_leaves_turns_to_other_connections() {
             auto: None,
         };
         let log = out.sent_log();
-        let writer = tcp_writer(write, rx, queued, levels, log, tap, Peer::default(), hold);
+        let writer = tcp_writer(write, rx, levels, log, tap, Peer::default(), hold);
         tokio::spawn(writer);
         let turns = Arc::new(AtomicUsize::new(0));
         let other = Arc::clone(&turns);
@@ -442,10 +443,10 @@ fn a_turn_does_not_end_inside_a_batch_of_chunks() {
         };
         let body = |id: i32| Out::Body(vec![u8::try_from(id).unwrap_or(u8::MAX)]);
         let mut turn = Turn::new();
-        turn.note(&body(ChunkBatchStart::ID));
+        turn.note(&body(ChunkBatchStart::ID), false);
         long_ago(&mut turn);
         assert!(turn.goes_on().await);
-        turn.note(&body(ChunkBatchFinished::ID));
+        turn.note(&body(ChunkBatchFinished::ID), false);
         assert!(
             !turn.goes_on().await,
             "sent as soon as the batch is complete"
@@ -454,6 +455,124 @@ fn a_turn_does_not_end_inside_a_batch_of_chunks() {
         long_ago(&mut turn);
         assert!(!turn.goes_on().await);
     });
+}
+
+/// The bytes of a connection's writer for `sends`, with the small packets merged or not; before
+/// the last of them the writer has written the first.
+fn wire(merge: bool, sends: impl Fn(&Outbound, usize)) -> std::io::Result<Vec<u8>> {
+    const ROUNDS: usize = 3;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(async {
+        let listener = soulshale_platform::net::listen(([127, 0, 0, 1], 0).into()).await?;
+        let mut client =
+            soulshale_platform::net::TcpStream::connect(listener.local_addr()?).await?;
+        let (socket, _) = listener.accept().await?;
+        let (_read, write) = socket.into_split();
+        let tap = Arc::new(PacketTap::new());
+        if !merge {
+            // A listener of a packet that is not sent.
+            let mut mask = Mask::default();
+            mask.set(Stage::Receiver, State::Play, 100);
+            tap.install(Arc::new(Slow));
+            tap.store(&mask);
+        }
+        let limits = crate::limits::ConnectionLimits::new(1, 1);
+        let guard = crate::limits::ConnectionLimiter::with_limits(limits)
+            .admit([127, 0, 0, 1].into())
+            .ok_or(std::io::ErrorKind::Other)?;
+        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
+        let hold = Hold {
+            slot: guard.slot(),
+            write_timeout: Duration::from_secs(5),
+            degrade: false,
+        };
+        let levels = compression::Levels {
+            base: 6,
+            auto: None,
+        };
+        let log = out.sent_log();
+        tokio::spawn(tcp_writer(
+            write,
+            rx,
+            levels,
+            log,
+            tap,
+            Peer::default(),
+            hold,
+        ));
+        out.control(Out::State(State::Play));
+        out.control(Out::Compression(64));
+        let mut got = Vec::new();
+        for round in 0..ROUNDS {
+            sends(&out, round);
+            out.flush();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            assert_eq!(out.queued_bytes(), 0);
+        }
+        out.close();
+        tokio::io::AsyncReadExt::read_to_end(&mut client, &mut got).await?;
+        Ok::<_, std::io::Error>(got)
+    })
+}
+
+/// Merged small packets are the same bytes in the same order as the packets one by one, between
+/// larger ones, batches and the packets of a batch of chunks.
+#[test]
+fn merged_packets_are_the_same_bytes() {
+    let sends = |out: &Outbound, round: usize| {
+        let other = out.clone();
+        for n in 0..200usize {
+            let len = (n * 37 + round) % 90 + 2;
+            let body: Vec<u8> = (0..len)
+                .map(|i| {
+                    if i % 2 == 0 {
+                        u8::try_from(i * n % 128).unwrap_or(0)
+                    } else {
+                        5
+                    }
+                })
+                .collect();
+            let sent = match n % 7 {
+                0..3 => out.send_shared(&Arc::new(SharedPacket::new(body))),
+                3 | 4 => other.send_body(body),
+                5 => out.send_untapped(body),
+                _ => {
+                    let mut frames = Vec::new();
+                    let framed = encode_frame(&body, Some(64), &mut Codec::default(), &mut frames);
+                    framed.is_ok() && out.send_batch(frames, Some(64), BatchMark::UNKNOWN)
+                }
+            };
+            assert!(sent);
+        }
+    };
+    let (merged, single) = (wire(true, sends), wire(false, sends));
+    let Ok((merged, single)) = merged.and_then(|m| Ok((m, single?))) else {
+        panic!("sockets");
+    };
+    assert!(merged.len() > 10_000);
+    assert_eq!(merged, single);
+}
+
+/// Runs do not reach over the end of a play session, and what an ended session sent is dropped.
+#[test]
+fn a_run_belongs_to_one_session() {
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, false);
+    rx.rx
+        .merge(Some(Framing(None)), &Arc::new(PacketTap::new()));
+    let (world, _session) = out.session(1, Arc::default());
+    assert!(world.send_body(vec![1, 1]) && world.send_body(vec![1, 2]));
+    assert!(out.send_body(vec![1, 3]));
+    let mut taken = Vec::new();
+    while let Ok(Out::Run(run, None)) = rx.try_recv() {
+        rx.rx.queue().written(run.len());
+        taken.push(run);
+    }
+    assert_eq!(taken, [vec![2, 1, 1, 2, 1, 2], vec![2, 1, 3]]);
+    assert_eq!(out.queued_bytes(), 0);
+    world.start_configuration();
+    assert!(!world.send_body(vec![1, 4]));
 }
 
 /// What a client reads of the packets `send` queues, with compression from `threshold` on.
@@ -475,7 +594,7 @@ fn written(
         let guard = crate::limits::ConnectionLimiter::with_limits(limits)
             .admit([127, 0, 0, 1].into())
             .ok_or(std::io::ErrorKind::Other)?;
-        let (out, rx, queued) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
         out.control(Out::State(State::Play));
         if let Some(threshold) = threshold {
             out.control(Out::Compression(threshold));
@@ -493,16 +612,12 @@ fn written(
             auto: None,
         };
         let log = out.sent_log();
-        let left = Arc::clone(&queued);
-        let writer = tcp_writer(write, rx, queued, levels, log, tap, Peer::default(), hold);
+        let left = Arc::clone(rx.rx.queue());
+        let writer = tcp_writer(write, rx, levels, log, tap, Peer::default(), hold);
         tokio::spawn(writer);
         let mut got = Vec::new();
         tokio::io::AsyncReadExt::read_to_end(&mut client, &mut got).await?;
-        assert_eq!(
-            left.load(Ordering::Relaxed),
-            0,
-            "every byte is counted back"
-        );
+        assert_eq!(left.bytes(), 0, "every byte is counted back");
         Ok(got)
     })
 }

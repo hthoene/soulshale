@@ -1178,6 +1178,8 @@ pub struct Enchantments {
     /// location based effects) asks the entities themselves: the player's entity and data must
     /// be put back for it.
     pub player_reads_world: bool,
+    /// The attributes an enchantment modifies: of the others no stack is asked.
+    pub(super) attributes: Vec<&'static str>,
 }
 
 #[cfg(test)]
@@ -1206,6 +1208,17 @@ mod tests {
             per_level: 0.5,
         };
         assert!((lin.calculate(5) - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn modifiers_of_an_attribute_are_found() {
+        let json = serde_json::json!({"slots": ["feet"], "effects": {"minecraft:attributes": [{
+            "id": "test:reach", "attribute": "minecraft:entity_interaction_range",
+            "operation": "add_value", "amount": 2.0}]}});
+        let e = Enchantment::parse("minecraft:protection", &json, &|_| None);
+        let enchants = Enchantments::new(vec![e]);
+        assert!(enchants.modifies("minecraft:entity_interaction_range"));
+        assert!(!enchants.modifies("minecraft:block_interaction_range"));
     }
 
     #[test]

@@ -344,10 +344,23 @@ impl Advancements {
             }
         }
         set.list.shrink_to_fit();
+        set.hurt_reads_saved = set.reads_saved_of_hurt();
         set.build_tree();
         set.reposition();
         log::debug!("Loaded {} advancements", set.tree_order.len());
         set
+    }
+
+    /// [`Advancements::hurt_reads_saved`] of the list.
+    fn reads_saved_of_hurt(&self) -> bool {
+        let mut criteria = self.list.iter().flat_map(|a| &a.criteria);
+        criteria.any(|c| match &c.conditions.data {
+            crate::state::advancements::trigger::Data::Hurt { damage, entity } => {
+                damage.as_ref().is_some_and(|d| d.reads_saved_data())
+                    || entity.as_ref().is_some_and(|e| e.reads_saved_data())
+            }
+            _ => false,
+        })
     }
 
     /// The files [`Advancements::load`] could not parse, with the reason.
@@ -390,6 +403,7 @@ impl Advancements {
             set.by_id.insert(a.id.clone(), index);
             set.list.push(a);
         }
+        set.hurt_reads_saved = set.reads_saved_of_hurt();
         set.build_tree();
         set.reposition();
         set
@@ -882,6 +896,7 @@ mod tests {
         let set = std::sync::Arc::new(Advancements::load(&files));
         let missing: Vec<&String> = files.keys().filter(|id| set.index(id).is_none()).collect();
         assert!(missing.is_empty(), "not loaded: {missing:?}");
+        assert!(!set.hurt_reads_saved);
         assert_eq!(set.tree_order.len(), files.len());
         let root = set.index("minecraft:story/root").unwrap();
         let mine = set.index("minecraft:story/mine_stone").unwrap();
@@ -918,6 +933,45 @@ mod tests {
                 .iter()
                 .any(|e| e.id.as_str() == "minecraft:story/root")
         );
+    }
+
+    /// Only criteria of a hit that look at the saved data ask for it, wherever they name it.
+    #[test]
+    fn criteria_of_a_hit_tell_whether_they_read_saved_data() {
+        let reads = |trigger: &str, conditions: &str| {
+            let text = format!(
+                "{{\"criteria\": {{\"a\": {{\"trigger\": \"minecraft:{trigger}\",
+                  \"conditions\": {conditions}}}}}}}"
+            );
+            let set = Advancements::default().with_added("minecraft:a", &text);
+            set.expect("parses").hurt_reads_saved
+        };
+        let nbt = r#"{"minecraft:nbt": "{a:1}"}"#;
+        let kind = r#"{"minecraft:entity_type": "minecraft:cow"}"#;
+        let properties = |p: &str| {
+            format!(
+                r#"{{"entity": {{"type": "minecraft:entity_properties", "entity": "this",
+                  "predicate": {p}}}}}"#
+            )
+        };
+        for trigger in ["player_hurt_entity", "entity_hurt_player"] {
+            for (p, saved) in [(nbt, true), (kind, false)] {
+                for at in [
+                    format!(r#"{{"damage": {{"source_entity": {p}}}}}"#),
+                    format!(r#"{{"damage": {{"type": {{"direct_entity": {p}}}}}}}"#),
+                    format!(r#"{{"damage": {{"type": {{"source_entity": {p}}}}}}}"#),
+                ] {
+                    assert_eq!(reads(trigger, &at), saved, "{trigger} {at}");
+                }
+            }
+        }
+        assert!(reads("player_hurt_entity", &properties(nbt)));
+        assert!(!reads("player_hurt_entity", &properties(kind)));
+        assert!(reads(
+            "player_hurt_entity",
+            r#"{"entity": "minecraft:named"}"#
+        ));
+        assert!(!reads("player_killed_entity", &properties(nbt)));
     }
 
     #[test]

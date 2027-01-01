@@ -11,20 +11,14 @@ pub(super) fn touched_attributes(
     slots: &[u8],
     changed: &mut Vec<Attribute>,
 ) {
-    let mut list = Vec::new();
     for slot in crate::entity_data::EQUIPMENT_SLOTS {
         let stack = player.inventory.equipment(slot);
         if !slots.contains(&slot.ordinal()) || stack.is_empty() {
             continue;
         }
-        for (i, a) in soulshale_data::entity::ATTRIBUTES.iter().enumerate() {
-            let Ok(id) = u8::try_from(i) else {
-                break;
-            };
-            list.clear();
-            crate::item::attribute_modifier_ids(data, stack, slot, a.name, &mut list);
-            if !list.is_empty() && !changed.contains(&Attribute(id)) {
-                changed.push(Attribute(id));
+        for (attribute, ..) in crate::item::all_attribute_modifiers(data, stack, slot) {
+            if !changed.contains(&Attribute(attribute)) {
+                changed.push(Attribute(attribute));
             }
         }
     }
