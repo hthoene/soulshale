@@ -548,6 +548,9 @@ fn translate_section(
     }
     let mut biome_out = Vec::new();
     write_storage(&mut biome_out, biomes, &biomes.raw(), |b| table.get(b));
+    // The cache keeps them: without the room they grew into.
+    sub_chunk.shrink_to_fit();
+    biome_out.shrink_to_fit();
     Translated {
         sub_chunk,
         biomes: biome_out,

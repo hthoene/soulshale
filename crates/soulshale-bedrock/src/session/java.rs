@@ -104,7 +104,7 @@ impl Session {
             }
             ClientboundPlay::ChunkBatchFinished(_) => {
                 if let Some(w) = &mut self.world {
-                    w.batch_ack_due = true;
+                    w.batch_acks_due = w.batch_acks_due.saturating_add(1);
                 }
                 self.spawn_if_ready();
             }
@@ -321,5 +321,48 @@ impl Session {
             return;
         }
         self.java_other(packet, body);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests build input by hand")]
+mod tests {
+    use crate::session::skins::tests::session;
+    use soulshale_protocol::frame::encode_body;
+    use soulshale_protocol::packets::play::clientbound::ChunkBatchFinished;
+    use soulshale_protocol::packets::play::serverbound::ChunkBatchReceived;
+
+    #[test]
+    fn every_chunk_batch_is_confirmed() {
+        let mut s = session();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        s.java_tx = Some(tx);
+        for _ in 0..3 {
+            s.java_packet(&encode_body(&ChunkBatchFinished { batch_size: 1 }));
+        }
+        s.confirm_chunks(s.shared.config.chunk_backlog);
+        assert!(rx.try_recv().is_err(), "the link is full");
+        s.confirm_chunks(0);
+        s.confirm_chunks(0);
+        let answer = encode_body(&ChunkBatchReceived {
+            desired_chunks_per_tick: 64.0,
+        });
+        for _ in 0..3 {
+            assert_eq!(rx.try_recv().unwrap(), answer);
+        }
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn chunks_that_arrive_together_leave_no_large_buffer() {
+        let mut s = session();
+        s.phase = crate::session::Phase::Playing;
+        for _ in 0..40 {
+            s.send(crate::packets::id::LEVEL_CHUNK, &vec![0; 30_000]);
+            assert!(s.batch.len() < 300_000);
+        }
+        s.flush_batch();
+        assert_eq!(s.batch, [0_u8; 0]);
+        assert!(s.batch.capacity() <= 32 << 10);
     }
 }

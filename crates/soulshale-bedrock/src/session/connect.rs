@@ -313,6 +313,25 @@ impl Session {
         Some(backlog)
     }
 
+    /// Chunk flow control: acknowledges the batches once RakNet has sent most of them. Each one
+    /// gets its answer: the server stops sending chunks for good to a client that leaves ten
+    /// unanswered. The rate is the most Java grants (a fast Java client's): the backlog check
+    /// paces slow links.
+    pub(super) fn confirm_chunks(&mut self, backlog: usize) {
+        if backlog >= self.shared.config.chunk_backlog {
+            return;
+        }
+        let due = self
+            .world
+            .as_mut()
+            .map_or(0, |w| std::mem::take(&mut w.batch_acks_due));
+        for _ in 0..due {
+            self.java_send(&psb::ChunkBatchReceived {
+                desired_chunks_per_tick: 64.0,
+            });
+        }
+    }
+
     pub(super) fn client_to_server_handshake(&mut self, now: Instant) {
         self.logged_in();
         self.send(id::PLAY_STATUS, &bp::play_status(status::LOGIN_SUCCESS));
