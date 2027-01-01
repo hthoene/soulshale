@@ -18,7 +18,7 @@ use soulshale_chunk::{
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_nbt::Compound;
 
-use self::heights::{Heights, flat_heights};
+use self::heights::{Columns, Heights, flat_heights, narrow};
 use crate::structure::start::ChunkStarts;
 use crate::structure::{LongOpenHashSet, StructureId, StructureStart};
 
@@ -70,8 +70,13 @@ pub struct ProtoTick<T> {
 #[derive(Clone, Debug)]
 pub struct ProtoTicks<T> {
     ticks: Vec<ProtoTick<T>>,
+    /// The same ticks to look up, once there are more than [`LOOKED_THROUGH`] and one is asked
+    /// for; empty before.
     unique: FxHashSet<(T, BlockPos)>,
 }
+
+/// Up to this many ticks are looked through one by one.
+const LOOKED_THROUGH: usize = 16;
 
 impl<T> Default for ProtoTicks<T> {
     fn default() -> Self {
@@ -93,7 +98,15 @@ impl<T> ProtoTicks<T> {
 impl<T: Copy + Eq + std::hash::Hash> ProtoTicks<T> {
     /// `schedule(tick)`: ignored if a tick of the same type is already at the position.
     pub fn schedule(&mut self, kind: T, pos: BlockPos, priority: i8) {
-        if self.unique.insert((kind, pos)) {
+        if self.unique.is_empty() && self.ticks.len() > LOOKED_THROUGH {
+            self.unique = self.ticks.iter().map(|t| (t.kind, t.pos)).collect();
+        }
+        let new = if self.unique.is_empty() {
+            !self.has(kind, pos)
+        } else {
+            self.unique.insert((kind, pos))
+        };
+        if new {
             self.ticks.push(ProtoTick {
                 kind,
                 pos,
@@ -102,8 +115,19 @@ impl<T: Copy + Eq + std::hash::Hash> ProtoTicks<T> {
         }
     }
 
+    /// The ticks of a chunk whose next step starts: `ticks`, no two of them of the same type at
+    /// the same position.
+    pub(crate) fn load(&mut self, ticks: impl Iterator<Item = ProtoTick<T>>) {
+        self.unique = FxHashSet::default();
+        self.ticks.clear();
+        self.ticks.extend(ticks);
+    }
+
     /// `hasScheduledTick(pos, type)`.
     pub fn has(&self, kind: T, pos: BlockPos) -> bool {
+        if self.unique.is_empty() {
+            return self.ticks.iter().any(|t| t.kind == kind && t.pos == pos);
+        }
         self.unique.contains(&(kind, pos))
     }
 
@@ -138,7 +162,7 @@ pub struct ProtoChunk {
     final_heightmaps_exact: bool,
     /// The world generation heightmaps of a chunk past the terrain stage that came from storage
     /// ([`Self::defer_wg_heightmaps`]), in [`WgHeightmap`] order: primed at their first use.
-    lazy_wg: Option<Box<[OnceLock<[i32; 256]>; 2]>>,
+    lazy_wg: Option<Box<[OnceLock<Columns>; 2]>>,
     /// Positions (`BlockPos.asLong` layout is not needed: x, y, z) marked for post-processing.
     post_processing: Vec<(i32, i32, i32)>,
     /// The biomes in the palettes of Vanilla's per-block biome sections
@@ -432,7 +456,7 @@ impl ProtoChunk {
             + self
                 .lazy_wg
                 .as_ref()
-                .map_or(0, |_| 2 * size_of::<OnceLock<[i32; 256]>>())
+                .map_or(0, |_| 2 * size_of::<OnceLock<Columns>>())
             + self.post_processing.capacity() * size_of::<(i32, i32, i32)>()
             + self
                 .palette_biomes
@@ -655,11 +679,12 @@ impl ProtoChunk {
         };
         let column = (jcast::index(z & 15) << 4) | jcast::index(x & 15);
         let bottom = min_y - self.min_y;
+        let flat = narrow(self.min_y);
         if self.terrain_done
             || bottom < 0
             || jcast::index(bottom) + states.len() > dense.height
-            || self.heightmaps[HeightmapKind::WorldSurfaceWg.id() as usize][column] != self.min_y
-            || self.heightmaps[HeightmapKind::OceanFloorWg.id() as usize][column] != self.min_y
+            || self.heightmaps[HeightmapKind::WorldSurfaceWg.id() as usize][column] != flat
+            || self.heightmaps[HeightmapKind::OceanFloorWg.id() as usize][column] != flat
         {
             return false;
         }
@@ -703,7 +728,7 @@ impl ProtoChunk {
         ] {
             if let Some(y) = top {
                 Arc::make_mut(&mut self.heightmaps)[kind.id() as usize][column] =
-                    self.min_y + jcast::len(y) + 1;
+                    narrow(self.min_y + jcast::len(y) + 1);
             }
         }
         true
@@ -813,6 +838,14 @@ impl ProtoChunk {
         self.copy_wg_heightmaps();
     }
 
+    /// Frees the ticks and marks, which the chunk runtime's chunk has too while no step runs: a
+    /// step gets them back with [`ProtoTicks::load`] and [`Self::mark_post_processing`].
+    pub(crate) fn leave_ticks_and_marks(&mut self) {
+        self.block_ticks = ProtoTicks::default();
+        self.fluid_ticks = ProtoTicks::default();
+        self.post_processing = Vec::new();
+    }
+
     /// Forgets the post-processing marks (to record them again in another order).
     pub fn take_post_processing(&mut self) -> Vec<(i32, i32, i32)> {
         std::mem::take(&mut self.post_processing)
@@ -820,7 +853,7 @@ impl ProtoChunk {
 
     /// The final heightmap `kind` (first free Y per column `x + z * 16`) when it is known to
     /// equal a fresh prime of the blocks (`Heightmap.primeHeightmaps`).
-    pub fn exact_final_heightmap(&self, kind: HeightmapKind) -> Option<&[i32; 256]> {
+    pub fn exact_final_heightmap(&self, kind: HeightmapKind) -> Option<&[i16; 256]> {
         (self.terrain_done && self.final_heightmaps_exact && FINAL.contains(&kind))
             .then(|| &self.heightmaps[kind.id() as usize])
     }

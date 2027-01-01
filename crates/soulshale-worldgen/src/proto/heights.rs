@@ -8,15 +8,30 @@ use soulshale_data::block::BlockState;
 
 use super::{ProtoChunk, WgHeightmap};
 
-/// The heights of every heightmap of a chunk, by [`HeightmapKind::id`] and column.
-pub(super) type Heights = [[i32; 256]; 6];
+/// The heights of one heightmap by column (`x + z * 16`). Every chunk waiting for its neighbours
+/// keeps them: as small as the build height allows.
+pub(super) type Columns = [i16; 256];
+
+/// The heights of every heightmap of a chunk, by [`HeightmapKind::id`].
+pub(super) type Heights = [Columns; 6];
+
+/// A height as [`Columns`] have it.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the build height lies within ±2032 (`DimensionType.MIN_Y`, `Y_SIZE`)"
+)]
+#[inline]
+pub(super) fn narrow(height: i32) -> i16 {
+    debug_assert!(i16::try_from(height).is_ok(), "height {height}");
+    height as i16
+}
 
 /// The heights of a chunk without blocks. Most chunks around the players wait for a long time with
 /// nothing but their structure starts: all of them share these.
 pub(super) fn flat_heights(min_y: i32) -> Arc<Heights> {
     /// By the lowest section, which lies within ±128 (`DimensionType.MIN_Y`).
     static FLAT: [OnceLock<Arc<Heights>>; 256] = [const { OnceLock::new() }; 256];
-    let new = || Arc::new([[min_y; 256]; 6]);
+    let new = || Arc::new([[narrow(min_y); 256]; 6]);
     let slot = usize::try_from((min_y >> 4) + 128);
     match slot.ok().and_then(|slot| FLAT.get(slot)) {
         Some(flat) => Arc::clone(flat.get_or_init(new)),
@@ -47,7 +62,7 @@ impl ProtoChunk {
         {
             let heights = &mut Arc::make_mut(&mut self.heightmaps)[usize::from(kind.id())];
             for (height, column) in heights.iter_mut().zip(0u32..) {
-                *height = self.min_y + map.get(column & 15, column >> 4).cast_signed();
+                *height = narrow(self.min_y + map.get(column & 15, column >> 4).cast_signed());
             }
         }
     }
@@ -62,10 +77,14 @@ impl ProtoChunk {
         }
         Some(
             [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg].map(|kind| {
-                let heights = self.heights(kind).map(|y| (y - self.min_y).cast_unsigned());
-                Heightmap::from_heights(height, &heights)
+                Heightmap::from_heights(height, &self.above_bottom(self.heights(kind)))
             }),
         )
+    }
+
+    /// `heights` counted from the chunk's bottom, as [`Heightmap::from_heights`] takes them.
+    pub(crate) fn above_bottom(&self, heights: &Columns) -> [u32; 256] {
+        heights.map(|y| (i32::from(y) - self.min_y).cast_unsigned())
     }
 
     /// A chunk past the terrain stage from storage that Vanilla loads at an earlier status (a
@@ -81,17 +100,14 @@ impl ProtoChunk {
     pub(super) fn prime(&mut self, kinds: &[HeightmapKind]) {
         let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
         if top == self.min_y {
-            let flat = |kind: &HeightmapKind| {
-                (self.heightmaps[kind.id() as usize].iter()).all(|&height| height == self.min_y)
-            };
-            if kinds.iter().all(flat) {
+            if kinds.iter().all(|&kind| self.is_flat(kind)) {
                 return;
             }
         }
         let mut heightmaps = std::mem::replace(&mut self.heightmaps, flat_heights(self.min_y));
         let heights = Arc::make_mut(&mut heightmaps);
         let mut set = |kind: HeightmapKind, column: usize, height| {
-            heights[kind.id() as usize][column] = height;
+            heights[kind.id() as usize][column] = narrow(height);
         };
         for column in 0..256 {
             let (x, z) = (jcast::len(column & 15), jcast::len(column >> 4));
@@ -121,6 +137,12 @@ impl ProtoChunk {
         self.heightmaps = heightmaps;
     }
 
+    /// Whether a heightmap has no block in any column.
+    pub(super) fn is_flat(&self, kind: HeightmapKind) -> bool {
+        let bottom = narrow(self.min_y);
+        (self.heightmaps[kind.id() as usize].iter()).all(|&height| height == bottom)
+    }
+
     /// `getHeight(type, x, z)` of a world generation heightmap: the highest matching block Y,
     /// or `min_y - 1`. Local x/z.
     #[inline]
@@ -132,12 +154,12 @@ impl ProtoChunk {
     /// final heightmaps are only valid after [`Self::finish_terrain`].
     #[inline]
     pub fn heightmap(&self, kind: HeightmapKind, x: usize, z: usize) -> i32 {
-        self.heights(kind)[x + z * 16] - 1
+        i32::from(self.heights(kind)[x + z * 16]) - 1
     }
 
     /// The heights of every column of a heightmap (`x + z * 16`): [`Self::heightmap`] + 1.
     #[inline]
-    pub fn heights(&self, kind: HeightmapKind) -> &[i32; 256] {
+    pub fn heights(&self, kind: HeightmapKind) -> &[i16; 256] {
         if let Some(lazy) = &self.lazy_wg {
             let map = match kind {
                 HeightmapKind::WorldSurfaceWg => Some(&lazy[0]),
@@ -153,9 +175,9 @@ impl ProtoChunk {
 
     /// `Heightmap.primeHeightmaps` of one heightmap without keeping it.
     #[cold]
-    fn primed(&self, kind: HeightmapKind) -> [i32; 256] {
+    fn primed(&self, kind: HeightmapKind) -> Columns {
         let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
-        let mut map = [self.min_y; 256];
+        let mut map = [narrow(self.min_y); 256];
         // Column order `x | z << 4`: z outer, x inner.
         let columns = (0..16).flat_map(|z| (0..16).map(move |x| (x, z)));
         for (height, (x, z)) in map.iter_mut().zip(columns) {
@@ -165,7 +187,7 @@ impl ProtoChunk {
                     let state = self.block(x, y, z);
                     state != BlockState::AIR && kind.matches(facts::block_flags(state.0))
                 })
-                .map_or(self.min_y, |y| y + 1);
+                .map_or(narrow(self.min_y), |y| narrow(y + 1));
         }
         map
     }
@@ -193,7 +215,7 @@ impl ProtoChunk {
         state: BlockState,
     ) {
         // Below the top block of the column nothing changes: the common case.
-        if y <= self.heightmaps[kind.id() as usize][x + z * 16] - 2 {
+        if y <= i32::from(self.heightmaps[kind.id() as usize][x + z * 16]) - 2 {
             return;
         }
         self.update_kind_at_top(kind, x, y, z, state);
@@ -211,10 +233,10 @@ impl ProtoChunk {
     ) {
         let index = kind.id() as usize;
         let column = x + z * 16;
-        let first_available = self.heightmaps[index][column];
+        let first_available = i32::from(self.heightmaps[index][column]);
         if kind.matches(facts::block_flags(state.0)) {
             if y >= first_available {
-                Arc::make_mut(&mut self.heightmaps)[index][column] = y + 1;
+                Arc::make_mut(&mut self.heightmaps)[index][column] = narrow(y + 1);
             }
         } else if first_available - 1 == y {
             let mut found = self.min_y;
@@ -226,7 +248,7 @@ impl ProtoChunk {
                     break;
                 }
             }
-            Arc::make_mut(&mut self.heightmaps)[index][column] = found;
+            Arc::make_mut(&mut self.heightmaps)[index][column] = narrow(found);
         }
     }
 }
