@@ -362,7 +362,7 @@ mod tests {
             assert!(s.batch.len() < 300_000);
         }
         s.flush_batch();
-        assert!(s.batch.is_empty());
+        assert_eq!(s.batch, [0_u8; 0]);
         assert!(s.batch.capacity() <= 32 << 10);
     }
 }

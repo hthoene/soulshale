@@ -206,7 +206,9 @@ version shows its section.
 - **Bedrock players keep getting chunks on a slow connection, and need less memory.** When a Bedrock player's
   connection was busy, the server could miss that chunks had arrived. After that had happened several times,
   the player got no more chunks until they rejoined. This no longer happens. The server also gives memory
-  back after it has sent many chunks to a Bedrock player.
+  back after it has sent many chunks to a Bedrock player. In our test with 100 Bedrock players in
+  fast flight on the small PC with a Ryzen 5 5560U, limited to 4 cores, the server needed about 20 % less
+  memory.
 - **Flying over land that was generated before takes less processor time.** The server finds out with less
   effort which parts of a chunk hold blocks and light when it loads, saves, lights and sends the chunk. In
   our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
