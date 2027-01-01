@@ -760,3 +760,39 @@ pub(super) fn chunk_block(chunk: &soulshale_chunk::Chunk, pos: BlockPos) -> Opti
     let index = usize::try_from((pos.y >> 4) - chunk.min_section()).ok()?;
     (index < chunk.section_count()).then(|| level_block(chunk.section_blocks(index), pos))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A change shows in its own section whatever the size of the world, and in a large one
+    /// changes elsewhere leave nearly all other places alone.
+    #[test]
+    fn change_stamps_grow_with_the_world() {
+        let mut holders = Holders::new();
+        let here = BlockPos::new(8, 64, 8);
+        let first = holders.change_mark();
+        // 100 players 32 chunks apart.
+        let spots: Vec<BlockPos> = (0..100)
+            .map(|i| BlockPos::new(i % 10 * 512 + 8, 64, i / 10 * 512 + 8))
+            .collect();
+        for spot in &spots {
+            let at = spot.chunk();
+            for (x, z) in (-10..=10).flat_map(|x| (-10..=10).map(move |z| (x, z))) {
+                holders.insert(ChunkPos::new(at.x + x, at.z + z), Holder::default());
+            }
+        }
+        assert!(!holders.unchanged_since(first, here, here));
+
+        let mark = holders.change_mark();
+        assert!(spots.iter().all(|&s| holders.unchanged_since(mark, s, s)));
+        for (i, &spot) in spots.iter().enumerate() {
+            holders.shape_changed(spot);
+            assert!(!holders.unchanged_since(mark, spot, spot));
+            let spared = (spots[i + 1..].iter())
+                .filter(|&&s| holders.unchanged_since(mark, s, s))
+                .count();
+            assert!(spared * 10 >= (spots.len() - i - 1) * 9, "{i}: {spared}");
+        }
+    }
+}
