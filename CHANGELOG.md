@@ -182,6 +182,14 @@ version shows its section.
   amount of data sent stays the same. Players with an older Minecraft version share the compressed chunks of
   their version, too. `performance.chunks.packet-recompression` is therefore now 0 by default.
   A player in fast flight still gets new chunks as quickly as before.
+- **Players with an older Minecraft version cost less.** The server now leaves out the steps of the translation
+  that do not change a packet, and it keeps a chunk for them only once in memory. In our test with 100 players
+  on 4 cores of an AMD EPYC server, the whole server needed about 20 % less processor time with players on
+  1.21.4 and about 30 % less with players on 1.20.1 while they walked. With a mix of four versions it was about
+  20 % less, and the server needed about 20 % less memory. The players get the same packets as before.
+- **New chunks for Bedrock players take less work.** The server converts the blocks of a chunk for them with
+  less effort. In our test with Bedrock players in fast flight on 4 cores of an AMD EPYC server, the Bedrock
+  part of the server needed about 16 % less processor time. The players get the same packets as before.
 - **Flying over land that was generated before takes less processor time.** The server finds out with less
   effort which parts of a chunk hold blocks and light when it loads, saves, lights and sends the chunk. In
   our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
