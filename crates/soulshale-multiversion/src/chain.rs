@@ -782,8 +782,9 @@ mod tests {
         for k in 0..adapter.steps.len() {
             let (lower, newer) = adapter.steps.split_at_mut(k + 1);
             let step = lower.last_mut().unwrap();
+            let ids = *adapter.plain.get(k).unwrap();
             for id in 0..i32::try_from(PLAIN_IDS).unwrap() {
-                let Some(older) = crate::table::lookup(adapter.plain[k], id) else {
+                let Some(older) = crate::table::lookup(ids, id) else {
                     continue;
                 };
                 plain += 1;

@@ -1139,7 +1139,8 @@ mod tests {
                 per_word,
                 words: (0..words).map(|_| random()).collect(),
             };
-            for value in [&(|v| v) as &dyn Fn(u32) -> u32, &|v| v / 7, &|_| 3] {
+            let values: [&dyn Fn(u32) -> u32; 3] = [&|v| v, &|v| v / 7, &|_| 3];
+            for value in values {
                 let mut out = Vec::new();
                 write_storage(&mut out, &c, &c.raw(), value);
                 assert!(out == plain(&c, value), "{bits} bits");
