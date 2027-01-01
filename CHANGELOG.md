@@ -5,7 +5,7 @@ version shows its section.
 
 ## Unreleased
 
-- Bundles the Open Bukkit Layer 0.1.61 and the WebAssembly plugin layer 0.1.9.
+- Bundles the Open Bukkit Layer 0.1.62 and the WebAssembly plugin layer 0.1.10.
 
 ### Worlds, backups and saving
 
@@ -427,8 +427,8 @@ version shows its section.
   the level of an operator, online or not (plugin ABI `soulshale.server` 1.22). Events now tell who changed a
   list: a player, the console, RCON or a plugin; for turning the whitelist on or off the new `WhitelistSwitch`
   does. `OperatorChange` is new, too, and tells when an operator is added,
-  removed or gets another level (`soulshale.events` 1.113). WebAssembly plugins get all this with the next
-  version of their layer. More in [the plugin guide](docs/plugins-items.md#bans-whitelist-and-operators).
+  removed or gets another level (`soulshale.events` 1.113). WebAssembly plugins get all this, too.
+  More in [the plugin guide](docs/plugins-items.md#bans-whitelist-and-operators).
 - **Plugins can stop the messages of `/me`, `/say`, `/msg` and `/teammsg`,** also when `/execute`, a function
   or a command block runs them. A mute plugin cancels `CommandMessage`, and nobody gets the message (plugin
   ABI `soulshale.events` 1.112). Before, cancelling had no effect. For Java plugins nothing changes. More in
@@ -456,8 +456,8 @@ version shows its section.
 - **Plugins can ask which chunks belong to players without waiting** (`trims::places`, plugin ABI
   `soulshale.trim` 1.4): beds, deaths and last positions, also of offline players, and the spawns of the
   world. A plugin asks for a rectangle of chunks or the whole world; a rectangle also works in worlds
-  with very many players. It works from a command or an event; WebAssembly plugins get it with the next version of their
-  layer. More in
+  with very many players. It works from a command or an event, also in WebAssembly plugins.
+  More in
   [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and
   plugins written for 2.3 build with it unchanged.
@@ -512,6 +512,8 @@ version shows its section.
 
 - **WebAssembly plugins can use the new functions, too:** replace the whole saved data of an offline player,
   let texts follow a player, switch the behaviour of a mob on again and run something after the last save.
+  They can also read each player's final state then, read the operators, the whitelist and the bans in full,
+  and tell which command sent a message and who gets it.
 - **Answers of plugins in Go, .NET and Java are readable in the console.** Before, translated or coloured
   answers appeared there as raw data.
 
