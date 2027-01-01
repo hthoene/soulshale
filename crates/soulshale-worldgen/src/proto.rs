@@ -269,9 +269,10 @@ impl ProtoChunk {
         let Some(dense) = self.columns.take() else {
             return;
         };
+        let mut below: Option<Arc<Section>> = None;
         for (index, section) in self.sections.iter_mut().enumerate() {
             let biomes = take_biomes(section);
-            *section = Arc::new(if dense.non_air[index] == 0 {
+            let packed = if dense.non_air[index] == 0 {
                 Section::from_containers(PalettedContainer::new(BlockState::AIR.0), biomes)
             } else {
                 let (states, bottom) = (&dense.states, index << 4);
@@ -284,7 +285,9 @@ impl ProtoChunk {
                     },
                     biomes,
                 )
-            });
+            };
+            *section = packed.shared(below.as_ref());
+            below = Some(Arc::clone(section));
         }
         *spare = dense.states;
     }
@@ -306,12 +309,12 @@ impl ProtoChunk {
         #[allow(clippy::expect_used, reason = "`columns` was read just above")]
         let columns = self.columns.take().expect("column blocks");
         *spare = columns.states;
+        let mut below: Option<Arc<Section>> = None;
         for section in &mut self.sections {
             let biomes = take_biomes(section);
-            *section = Arc::new(Section::from_containers(
-                PalettedContainer::new(BlockState::AIR.0),
-                biomes,
-            ));
+            *section = Section::from_containers(PalettedContainer::new(BlockState::AIR.0), biomes)
+                .shared(below.as_ref());
+            below = Some(Arc::clone(section));
         }
         self.dense = Some(dense);
     }
@@ -349,9 +352,7 @@ impl ProtoChunk {
         Self {
             pos,
             min_y,
-            sections: (0..height / 16)
-                .map(|_| Arc::new(Section::new(air, biome)))
-                .collect(),
+            sections: vec![Arc::new(Section::new(air, biome)); jcast::index(height / 16)],
             noise_biomes: (0..height / 16)
                 .map(|_| PalettedContainer::new(biome))
                 .collect(),

@@ -498,7 +498,8 @@ fn read_sections(
             Some(ids) => remap_section(pos, ids, bits, &mut palette, data, biomes)?,
         }
         .map_err(|e| invalid(pos, e))?;
-        sections.push(Arc::new(section));
+        let section = section.shared(sections.last());
+        sections.push(section);
     }
     Ok((sections, old_noise))
 }
