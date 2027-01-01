@@ -262,19 +262,26 @@ const SEARCH_REACH: i32 = 5;
 const SEARCH_SIDE: i32 = 2 * SEARCH_REACH + 1;
 
 /// Block reads and hole checks of one spread computation (`FlowingFluid.SpreadContext`): all
-/// are on the level of the fluid and at most [`SEARCH_REACH`] away.
+/// are on the level of the fluid and at most [`SEARCH_REACH`] away. The bit sets have a bit per
+/// block of that square.
 struct SpreadContext {
     origin: BlockPos,
-    states: [Option<BlockState>; (SEARCH_SIDE * SEARCH_SIDE) as usize],
-    holes: [Option<bool>; (SEARCH_SIDE * SEARCH_SIDE) as usize],
+    states: [BlockState; (SEARCH_SIDE * SEARCH_SIDE) as usize],
+    /// The blocks read into `states`.
+    read: u128,
+    /// The blocks checked for a hole, and those that are one.
+    checked: u128,
+    holes: u128,
 }
 
 impl SpreadContext {
     fn new(origin: BlockPos) -> SpreadContext {
         SpreadContext {
             origin,
-            states: [None; (SEARCH_SIDE * SEARCH_SIDE) as usize],
-            holes: [None; (SEARCH_SIDE * SEARCH_SIDE) as usize],
+            states: [BlockState::AIR; (SEARCH_SIDE * SEARCH_SIDE) as usize],
+            read: 0,
+            checked: 0,
+            holes: 0,
         }
     }
 
@@ -288,19 +295,22 @@ impl SpreadContext {
     #[inline]
     fn block(&mut self, level: &Level, pos: BlockPos) -> BlockState {
         let index = self.index(pos);
-        *self.states[index].get_or_insert_with(|| level.block(pos))
+        if self.read >> index & 1 == 0 {
+            self.read |= 1 << index;
+            self.states[index] = level.block(pos);
+        }
+        self.states[index]
     }
 
     #[inline]
     fn is_hole(&mut self, level: &Level, kind: Kind, pos: BlockPos) -> bool {
         let index = self.index(pos);
-        if let Some(hole) = self.holes[index] {
-            return hole;
+        if self.checked >> index & 1 == 0 {
+            let state = self.block(level, pos);
+            self.checked |= 1 << index;
+            self.holes |= u128::from(is_water_hole(kind, state, level.block(pos.below()))) << index;
         }
-        let state = self.block(level, pos);
-        let hole = is_water_hole(kind, state, level.block(pos.below()));
-        self.holes[index] = Some(hole);
-        hole
+        self.holes >> index & 1 != 0
     }
 }
 
@@ -515,13 +525,17 @@ fn get_spread(
     pos: BlockPos,
     state: BlockState,
 ) -> Vec<(Direction, FluidState)> {
-    // Within a body of fluid no side takes any, wherever the holes are.
-    if HORIZONTAL.into_iter().all(|direction| {
+    let mut passes = false;
+    let mut takes = false;
+    for direction in HORIZONTAL {
         let test = level.block(pos.relative(direction));
-        keeps_out_from_beside(test.fluid_state(), kind)
-            || !can_maybe_pass_through(kind, state, direction, test)
-    }) && level.chunks.reads_are_noted(pos, SEARCH_REACH)
-    {
+        if can_maybe_pass_through(kind, state, direction, test) {
+            passes = true;
+            takes |= !keeps_out_from_beside(test.fluid_state(), kind);
+        }
+    }
+    // Within a body of fluid no side takes any, wherever the holes are.
+    if !passes || !takes && level.chunks.reads_are_noted(pos, SEARCH_REACH) {
         return Vec::new();
     }
     search_spread(level, kind, pos, state)
