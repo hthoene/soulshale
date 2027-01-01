@@ -76,7 +76,7 @@ installed. While somebody holds a mark in a world, its cut also writes the entit
    entities instead (`Level::store_waiting_entities`).
 3. The marked entity chunks are serialized on the pool and written back. Their marks, and those
    of every entity in their records, are cleared.
-4. POI and the chunk capture follow as before. Dense chunks being generated are packed by their
+4. POI and the chunk capture follow as before. Dense chunks [being generated](#chunks-being-generated) are packed by their
    encode job on the pool, not on the tick.
 
 Loading a chunk's entities or block entities clears the entities' marks but marks the chunk: the
@@ -88,11 +88,23 @@ once. A chunk whose entities unload is written and cleared.
 ## Early cuts
 
 While no player is online, a cut comes before the commit interval is over once 2,048 chunks were
-generated since the last one (`Server::bulk_due`, counted by `SaveFence::generated`): during a
-pregeneration at once, else when no chunk was generated for 40 ticks. A save after a large generation
+generated since the last one (`Server::bulk_due`, counted by `SaveFence::generated`) and no chunk was
+generated for 40 ticks. During a pregeneration it comes after 4,096, as each such cut also writes up
+to 1,500 chunks at the edge that are not full yet. A save after a large generation
 then finds most of it in the region files. It is a cut like every other one, except that the
-chunks still being generated stay changed for the next save instead of getting a save round after it
+chunks it leaves out (below) stay changed for the next save instead of getting a save round after it
 (`Chunks::end_group`): with a cut every few seconds each of them would be written many times.
+
+## Chunks being generated
+
+A chunk decorates once, and writes into the chunks around it. So a cut also takes every changed chunk
+that has features, its own or those of a chunk around it, and the chunks whose structure starts
+changed (`ProtoHolder::unsaved_reproducible`), also while a job works on one: then as it is without
+that job, whose results all come later. Without them, a crash would leave a decorated chunk beside one
+that is made again and misses what was written into it. The seed makes the other chunks below full
+again; the cut leaves them out. A chunk's record also has the heights its terrain step left
+(`WORLD_SURFACE_WG`, `OCEAN_FLOOR_WG`) until it is full, as the features of the chunks around still
+read them (`ProtoChunk::wg_heightmaps`).
 
 `save-all flush` goes from one step to the next between the ticks (`ServerMsg::Soon`,
 `Chunks::save_between_ticks`). The cut of an autosave stays in a tick.

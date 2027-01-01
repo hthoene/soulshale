@@ -9,7 +9,7 @@ use serde_json::Value;
 use soulshale_base::jmath::MathOracle;
 use soulshale_base::random::{DecorationRandom, LegacyRandom};
 use soulshale_base::{BlockPos, ChunkPos, jcast};
-use soulshale_chunk::slots::{self, BlockEntityData, GenerationState};
+use soulshale_chunk::slots::{self, BlockEntityData};
 use soulshale_chunk::{Chunk, HeightmapKind};
 use soulshale_data::block::BlockState;
 use soulshale_data::ident::qualify;
@@ -17,7 +17,9 @@ use soulshale_data::names;
 use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::{Compound, List, Tag};
 
-use super::{InFlight, SharedTerrain, extra, lock, put, set_extra, stored_block, take};
+use super::{
+    InFlight, SharedTerrain, extra, generation_state, lock, put, set_extra, stored_block, take,
+};
 use crate::anchor::WorldGenerationContext;
 use crate::biome::BiomeRegistry;
 use crate::feature::mobs::StructureMobs;
@@ -500,10 +502,7 @@ pub fn prepare(chunk: &mut slots::ProtoChunk) {
     let flight = InFlight::default();
     let mut proto = take(chunk, &flight.start());
     let _shared = proto.take_parts();
-    chunk.generation = Some(GenerationState {
-        heap_bytes: proto.state_heap_bytes(),
-        state: Arc::new(proto),
-    });
+    chunk.generation = Some(generation_state(proto));
     // The state knows them now.
     chunk.plugin_writes = slots::PluginWrites::default();
 }

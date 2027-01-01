@@ -261,13 +261,18 @@ fn an_unload_at_once_waits_for_its_own_files_only() {
     fill(&mut worlds, 0, "");
     worlds.with_world(0, &mut |w| {
         let world = w.handle();
-        ChunksWrite::load(w, world, -1, 0).unwrap();
-        let at = soulshale_abi::BlockPos { x: -8, y: 80, z: 8 };
+        ChunksWrite::load(w, world, -33, 0).unwrap();
+        let at = soulshale_abi::BlockPos {
+            x: -520,
+            y: 80,
+            z: 8,
+        };
         BlocksWrite::set(w, world, at, chest, 0).unwrap();
         status::OK
     });
-    // The first file of the overworld cannot be written until this drops.
-    let held = soulshale_storage::region::gate("r.-1.0.swr");
+    // The first file of the overworld cannot be written until this drops. The other world has
+    // chunks in `r.-1.0.swr`, too, and a file of that name there would wait as well.
+    let held = soulshale_storage::region::gate("r.-2.0.swr");
     worlds.unload_now(gone, true).unwrap();
     drop(worlds);
     let log = dir.join("world/soulshale/transfer.redo");

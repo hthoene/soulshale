@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::light::ChunkLight;
+use soulshale_chunk::light::{ChunkLight, LightNibbles};
 use soulshale_chunk::slots::{ChangedStart, CompletionTarget, Token, WorldInfo};
 use soulshale_chunk::{BlockStateId, ChunkStatus, ProtoChunk};
 
@@ -186,6 +186,9 @@ pub(super) struct ProtoHolder {
     /// The forming group that reserved this chunk (busy) as a member or as a chunk its
     /// features write ([`group`]).
     pub(super) group: Option<u32>,
+    /// Features of chunks around wrote into the chunk, or into the structures it stores the
+    /// starts of ([`Self::unsaved_reproducible`]).
+    pub(super) decorated: bool,
     /// A stored stream could not be loaded: the holder keeps an empty
     /// placeholder that takes no step and is never saved, so the record stays as it is.
     pub(super) refused: bool,
@@ -210,8 +213,21 @@ impl ProtoHolder {
     /// Whether a loaded chunk runs the light steps again: its stored light is not trusted
     /// (Vanilla: `isLightOn`), or its biomes per block wait for the noise biomes around it
     /// (stored before 26.4) and the light step, which has them, zooms its biomes.
-    fn lights_again(chunk: &ProtoChunk) -> bool {
-        chunk.status > ChunkStatus::Features && (!chunk.light_on || chunk.biome_retrogen)
+    ///
+    /// A chunk before its own light step goes on with the light it has, like in Vanilla: the
+    /// chunks around may be lit through its blocks, and a block their features still write into
+    /// it takes that light back only where it is known.
+    pub(super) fn lights_again(chunk: &ProtoChunk) -> bool {
+        let unlit = match chunk.status {
+            // Without any layer its light was not initialised here.
+            ChunkStatus::InitializeLight => {
+                let light = chunk.chunk.light();
+                let mut layers = light.sky().iter().chain(light.block());
+                layers.all(|layer| *layer == LightNibbles::Absent)
+            }
+            _ => !chunk.light_on,
+        };
+        chunk.status > ChunkStatus::Features && (unlit || chunk.biome_retrogen)
     }
 
     /// Sets a loaded chunk back to the light steps ([`Self::lights_again`]); the holder keeps
@@ -298,11 +314,15 @@ impl ProtoHolder {
         self.status().is_some_and(unfinished) && self.relit_from.is_none_or(unfinished)
     }
 
-    /// Whether this unsaved chunk holds generation alone: it is stored below full and was not
-    /// full before a relight. A full one (loaded, from a save being encoded, lit again) may
-    /// hold what players left there.
-    pub(super) fn unsaved_generation(&self) -> bool {
-        self.unsaved() && self.generation_alone()
+    /// Whether the seed alone makes what is unsaved of this chunk again: it is below full, was
+    /// not full before a relight, and has no features yet, neither its own nor those of the
+    /// chunks around. A joint save point leaves such a chunk out. It takes the others: a
+    /// decorated chunk does not decorate again, so what it wrote into its neighbours has to be
+    /// stored with it. A full one (loaded, from a save being encoded, lit again) may hold what
+    /// players left there.
+    pub(super) fn unsaved_reproducible(&self) -> bool {
+        let decorated = self.decorated || self.status() >= Some(ChunkStatus::Features);
+        self.unsaved() && !decorated && self.generation_alone()
     }
 }
 
@@ -925,13 +945,20 @@ impl ChunkSystem {
 
     /// Takes the snapshot of a changed chunk below full for saving: `None` if the system has
     /// no such chunk or it is unchanged, or a job works on it (then `requeue` is set: it is
-    /// saved in the next round).
-    pub(super) fn capture(&mut self, pos: ChunkPos, requeue: &mut bool) -> Option<Snapshot> {
+    /// saved in the next round). With `joint` (the chunks around are captured at the same moment)
+    /// also while a job works on it, as it is without that job: the chunks the job changes get
+    /// its result together.
+    pub(super) fn capture(
+        &mut self,
+        pos: ChunkPos,
+        joint: bool,
+        requeue: &mut bool,
+    ) -> Option<Snapshot> {
         let holder = self.protos.get_mut(&pos)?;
         if !holder.unsaved() {
             return None;
         }
-        if holder.busy {
+        if holder.busy && !joint {
             *requeue = true;
             return None;
         }
@@ -947,6 +974,15 @@ impl ChunkSystem {
         let poi = std::mem::take(&mut holder.saved.poi_dirty);
         let mut chunk = Arc::clone(chunk);
         super::save::keep_stored(&mut chunk, holder);
+        if holder.busy {
+            for start in &self.deferred_starts {
+                if start.chunk() == pos
+                    && let Some(stored) = start.stored_in(&chunk)
+                {
+                    Arc::make_mut(&mut chunk).extra = Some(stored);
+                }
+            }
+        }
         Some(Snapshot {
             chunk,
             blocks,

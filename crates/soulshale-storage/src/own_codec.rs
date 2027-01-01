@@ -153,12 +153,11 @@ impl OwnCodec {
         out.extend_from_slice(&chunk.inhabited_time.to_le_bytes());
         out.extend_from_slice(&chunk.last_update.to_le_bytes());
         // 2. Heightmaps.
-        let mask = c
-            .heightmaps()
-            .iter()
-            .fold(0u8, |mask, (kind, _)| mask | 1 << kind.id());
+        let wg = chunk.wg_heightmaps();
+        let maps = || crate::chunk_nbt::stored_heightmaps(chunk, wg.as_ref());
+        let mask = maps().fold(0u8, |mask, (kind, _)| mask | 1 << kind.id());
         out.push(mask);
-        for (_, map) in c.heightmaps().iter() {
+        for (_, map) in maps() {
             out.extend_from_slice(map.raw().as_flattened());
         }
         // 3. Extra.
@@ -333,6 +332,7 @@ impl OwnCodec {
                     Heightmap::from_raw(info.height, raw.as_chunks::<8>().0);
             }
         }
+        crate::chunk_nbt::drop_unused_heightmaps(status, &mut stored);
 
         let mut extra = if flags & FLAG_EXTRA != 0 {
             let len = r.u32()? as usize;
@@ -1014,11 +1014,7 @@ pub(crate) mod tests {
             assert_eq!(meta.status, chunk.status as u8);
             let back = own.decode(*pos, &meta, &record).unwrap().value;
             assert_eq!(own.encode_raw(&back).1, own.encode_raw(&chunk).1, "{pos:?}");
-            let ignored: &[&str] = if chunk.status == ChunkStatus::Full {
-                &["DataVersion"]
-            } else {
-                &["DataVersion", "Heightmaps"]
-            };
+            let ignored = &["DataVersion"];
             let written = anvil.write(&back).unwrap();
             let mut diffs = Vec::new();
             diff(
@@ -1028,6 +1024,39 @@ pub(crate) mod tests {
                 &mut diffs,
             );
             assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");
+        }
+    }
+
+    /// The world generation heightmaps go along with a chunk others may still decorate, in both
+    /// formats, and with no other one.
+    #[test]
+    fn world_generation_heightmaps_are_stored_until_the_chunk_is_full() {
+        let chunks = golden();
+        let anvil = codec(&chunks);
+        let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
+        for (pos, bytes, _) in &chunks {
+            let mut chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
+            let unfinished = chunk.status < ChunkStatus::Full;
+            assert_eq!(chunk.wg_heightmaps().is_some(), unfinished, "Vanilla's");
+            let height = anvil.info().height;
+            chunk.generation = Some(soulshale_chunk::slots::GenerationState {
+                state: Arc::new(()),
+                heap_bytes: 0,
+                wg_heightmaps: |_, height| {
+                    Some([7, 9].map(|y| Heightmap::from_heights(height, &[y; 256])))
+                },
+            });
+            let maps =
+                unfinished.then(|| [7, 9].map(|y| Heightmap::from_heights(height, &[y; 256])));
+            assert_eq!(chunk.wg_heightmaps(), maps);
+            let (meta, record) = own.encode(&chunk).unwrap();
+            let back = own.decode(*pos, &meta, &record).unwrap().value;
+            assert_eq!(back.wg_heightmaps(), maps, "own format");
+            let mut bytes = Vec::new();
+            soulshale_nbt::write::write_named("", &anvil.write(&back).unwrap(), &mut bytes)
+                .unwrap();
+            let back = anvil.read_bytes(*pos, &bytes).unwrap().value;
+            assert_eq!(back.wg_heightmaps(), maps, "Anvil");
         }
     }
 

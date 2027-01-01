@@ -486,18 +486,19 @@ impl Server {
     }
 
     /// Whether so many chunks were generated since the last cut that the next one comes early
-    /// ([`BULK_CHUNKS`]): during a pregeneration at once, else when the generation rests. Never
-    /// while a player is online or joins.
+    /// ([`BULK_CHUNKS`]): when the generation rests, and during a pregeneration at
+    /// [`BULK_RUNNING`] times as many. Never while a player is online or joins.
     fn bulk_due(&mut self) -> bool {
         let generated = self.factory.save_fence.generated();
         if generated != self.bulk.generated {
             self.bulk.generated = generated;
             self.bulk.since = self.tick_count;
         }
-        generated >= self.bulk.due
-            && self.global.roster.players.taken() == 0
-            && (self.frame.operator.pregen.any()
-                || self.tick_count.saturating_sub(self.bulk.since) >= BULK_REST)
+        let running = self.frame.operator.pregen.any()
+            && generated >= self.bulk.due.saturating_mul(BULK_RUNNING);
+        let rests = generated >= self.bulk.due
+            && self.tick_count.saturating_sub(self.bulk.since) >= BULK_REST;
+        (running || rests) && self.global.roster.players.taken() == 0
     }
 
     /// Whether a save point plugins asked for begins now.
@@ -570,6 +571,10 @@ impl Server {
 /// chunks twice that change once more while their neighbours are generated.
 const BULK_CHUNKS: usize = 2048;
 
+/// How many times [`BULK_CHUNKS`] a running pregeneration waits for: its cuts also write up to
+/// 1,500 unfinished chunks at its edge, which are written again once they are full.
+const BULK_RUNNING: usize = 2;
+
 /// Ticks without a new chunk after which generation rests.
 const BULK_REST: u64 = 40;
 
@@ -580,8 +585,8 @@ pub(super) struct Bulk {
     generated: usize,
     /// The tick their number changed.
     since: u64,
-    /// The cut under way is such an early one: the chunks still being generated wait for a later
-    /// save, or each of these cuts would write all of them again.
+    /// The cut under way is such an early one: the chunks being generated that the seed makes
+    /// again wait for a later save, or each of these cuts would write all of them again.
     pub(super) cutting: bool,
 }
 

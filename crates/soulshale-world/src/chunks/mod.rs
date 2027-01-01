@@ -52,6 +52,8 @@ mod area_tests;
 mod awaited_save_tests;
 mod block_changes;
 mod cold;
+#[cfg(test)]
+mod crash_cut_tests;
 mod finished;
 #[cfg(test)]
 mod foreign_store_tests;
