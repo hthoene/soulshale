@@ -22,7 +22,7 @@ use soulshale_protocol::frame::{
 };
 use soulshale_protocol::tap::{Around, BatchMark, PacketTap, Peer, Stage, Verdict};
 use soulshale_protocol::text::Component;
-use soulshale_protocol::{Direction, Packet, SharedPacket, State};
+use soulshale_protocol::{Direction, Encoded, Packet, SharedPacket, State};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -929,24 +929,16 @@ impl Wire {
             Out::Shared(p) => {
                 if let Some(a) = adapter.as_mut() {
                     let threshold = encoder.threshold();
-                    let mut open = match a.translate_shared(&p) {
-                        Some(t) => {
-                            // Compressed once for every client of the version.
-                            let frame = threshold.filter(|&at| t.len() >= at).and_then(|_| {
-                                p.translated_frame(t, threshold, |body| {
-                                    frame_of(body, threshold, codec)
-                                })
-                            });
-                            match frame {
-                                Some(frame) if !frame.is_empty() => {
-                                    encoder.frame(frame, buf);
-                                    true
-                                }
-                                _ => {
-                                    encoder.body(t, buf).is_ok()
-                                        || translated_oversized(p.body(), play, degrade, warnings)
-                                }
-                            }
+                    // Compressed once for every client of the version.
+                    let frame = |body: &[u8]| frame_of(body, threshold, codec);
+                    let mut open = match a.translate_shared(&p, threshold, frame) {
+                        Some(Encoded::Frame(frame)) => {
+                            encoder.frame(frame, buf);
+                            true
+                        }
+                        Some(Encoded::Body(t)) => {
+                            encoder.body(t, buf).is_ok()
+                                || translated_oversized(p.body(), play, degrade, warnings)
                         }
                         None => true,
                     };
@@ -1400,7 +1392,10 @@ pub(crate) async fn virtual_writer(
                 },
                 Out::Shared(p) => match adapter.as_mut() {
                     Some(a) => {
-                        let t = a.translate_shared(&p).map(<[u8]>::to_vec);
+                        let t = match a.translate_shared(&p, None, |_| Vec::new()) {
+                            Some(Encoded::Body(t) | Encoded::Frame(t)) => Some(t.to_vec()),
+                            None => None,
+                        };
                         while let Some(t) = a.pending() {
                             more.push(t.to_vec());
                         }

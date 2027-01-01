@@ -9,7 +9,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use soulshale_data::entity::ENTITY_TYPES;
-use soulshale_protocol::Decode;
 use soulshale_protocol::codec::{Reader, write_str, write_varint};
 use soulshale_protocol::frame::{FrameDecoder, FrameEncoder, RawFrame};
 use soulshale_protocol::ids;
@@ -28,6 +27,7 @@ use soulshale_protocol::packets::play::serverbound::{Attack, MoveFlags, MovePlay
 use soulshale_protocol::sets::{ClientboundConfiguration, ClientboundLogin};
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::{BlockPos, Uuid};
+use soulshale_protocol::{Decode, State};
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, broadcast, watch};
 
@@ -35,6 +35,7 @@ use crate::{Cheat, ChunkMap, Config, Metrics, Movement};
 
 pub mod first_join;
 mod io;
+pub mod older;
 mod pack;
 mod pattern;
 mod play;
@@ -302,7 +303,11 @@ impl Bot {
         let conn = self
             .conn
             .insert(Conn::new(stream, Arc::clone(&self.metrics)));
-        conn.login(&self.name, &self.config, self.transfer.as_ref())
+        let versions = &self.config.versions;
+        let older = versions
+            .get(self.index as usize % versions.len().max(1))
+            .and_then(Option::as_ref);
+        conn.login(&self.name, &self.config, self.transfer.as_ref(), older)
             .await?;
 
         // Play: answer what must be answered, walk once the first chunk is there.
@@ -706,22 +711,27 @@ fn read_ground(r: &mut Reader<'_>) -> Option<Ground> {
             }
             continue;
         }
-        // Values do not span longs (`SimpleBitStorage`).
-        let per_long = 256usize.div_ceil(longs.max(1));
-        let bits = 64 / per_long;
-        let mask = (1u64 << bits) - 1;
-        let mut heights = Box::new([0u16; 256]);
-        for l in 0..longs {
-            let v = r.i64().ok()? as u64;
-            for k in 0..per_long {
-                if let Some(h) = heights.get_mut(l * per_long + k) {
-                    *h = ((v >> (k * bits)) & mask) as u16;
-                }
-            }
-        }
-        found = Some(heights);
+        found = Some(read_heights(r, longs)?);
     }
     found
+}
+
+/// The heights of a heightmap of `longs` longs.
+fn read_heights(r: &mut Reader<'_>, longs: usize) -> Option<Ground> {
+    // Values do not span longs (`SimpleBitStorage`).
+    let per_long = 256usize.div_ceil(longs.max(1));
+    let bits = 64 / per_long;
+    let mask = (1u64 << bits) - 1;
+    let mut heights = Box::new([0u16; 256]);
+    for l in 0..longs {
+        let v = r.i64().ok()? as u64;
+        for k in 0..per_long {
+            if let Some(h) = heights.get_mut(l * per_long + k) {
+                *h = ((v >> (k * bits)) & mask) as u16;
+            }
+        }
+    }
+    Some(heights)
 }
 
 /// Moves `y` towards the cruise altitude; returns the horizontal speed: none while climbing,
@@ -740,6 +750,43 @@ fn turn_deadline(movement: Movement) -> Option<tokio::time::Instant> {
             Some(tokio::time::Instant::now() + Duration::from_secs_f64(turn))
         }
         _ => None,
+    }
+}
+
+/// The settings the bots send.
+fn client_info(view_distance: i8) -> ClientInfo {
+    ClientInfo {
+        view_distance,
+        ..ClientInfo::default()
+    }
+}
+
+/// An entity that came into view.
+fn seen_entity(e: &AddEntity) -> Action {
+    // Living: types with attributes; mobs are those except players.
+    let t = usize::try_from(e.entity_type)
+        .ok()
+        .and_then(|t| ENTITY_TYPES.get(t));
+    let living = t.is_some_and(|t| !t.attributes.is_empty());
+    let player = t.is_some_and(|t| t.name == "minecraft:player");
+    let p = &e.position;
+    Action::Entity(
+        e.entity_id,
+        Seen {
+            pos: [p.x, p.y, p.z],
+            mob: living && !player,
+            player,
+            height: t.map_or(0.0, |t| f64::from(t.height)),
+        },
+    )
+}
+
+/// The reason of a play disconnect, "?" when it cannot be read.
+fn disconnect(r: &mut Reader<'_>) -> Action {
+    use soulshale_protocol::packets::play::clientbound::Disconnect;
+    match Disconnect::decode(r) {
+        Ok(d) => Action::Disconnect(d.reason.plain(), d.reason.to_json_string()),
+        Err(_) => Action::Disconnect("?".to_owned(), "?".to_owned()),
     }
 }
 
@@ -764,6 +811,8 @@ pub(crate) struct Conn {
     metrics: Arc<Metrics>,
     /// What the player sees of the per-player views (`--log-chat`).
     pub(crate) view: crate::views::ClientView,
+    /// The older version the bot speaks and its state ([`older`]).
+    older: Option<(Arc<older::Older>, State)>,
     /// Resource pack answers for the play state ([`pack`]).
     later: Vec<(
         Uuid,
@@ -778,12 +827,18 @@ impl Conn {
         name: &str,
         config: &Config,
         transfer: Option<&(String, u16)>,
+        older: Option<&Arc<older::Older>>,
     ) -> BotResult<()> {
         let (host, port, intent) = match transfer {
             Some((host, port)) => (host.clone(), *port, Intent::Transfer),
             None if config.address.is_empty() => (config.host.clone(), config.port, Intent::Login),
             None => (config.address.clone(), config.port, Intent::Login),
         };
+        if let Some(older) = older {
+            return self
+                .login_older(older, name, (host, port), config.view_distance)
+                .await;
+        }
         self.queue(&Intention {
             protocol_version: soulshale_protocol::PROTOCOL_VERSION,
             host,
@@ -843,12 +898,15 @@ impl Conn {
         use ids::configuration::clientbound as id;
         let mut inform = view_distance;
         loop {
-            let frame = self.next_frame().await?;
+            let mut frame = self.next_frame().await?;
+            if let Some((older, _)) = &self.older {
+                match older.configuration(&frame) {
+                    Some(newest) => frame = newest,
+                    None => continue,
+                }
+            }
             if let Some(view_distance) = inform.take() {
-                self.queue(&csb::ClientInformation(ClientInfo {
-                    view_distance,
-                    ..ClientInfo::default()
-                }))?;
+                self.queue(&csb::ClientInformation(client_info(view_distance)))?;
                 self.flush().await?;
             }
             let packet_id = Reader::new(&frame)
@@ -893,6 +951,9 @@ impl Conn {
                 }
                 ClientboundConfiguration::FinishConfiguration(_) => {
                     self.queue(&csb::FinishConfiguration)?;
+                    if let Some((_, state)) = &mut self.older {
+                        *state = State::Play;
+                    }
                     self.later_packs()?;
                     self.flush().await?;
                     return Ok(());
@@ -929,6 +990,12 @@ impl Conn {
     ) -> Result<(), soulshale_protocol::Error> {
         use ids::play::clientbound as id;
         let read = if entities { &READ_ENTITIES } else { &READ };
+        let older = self.older.as_ref().map(|(older, _)| Arc::clone(older));
+        let of_older = older.as_ref().map(|older| read.of_older(older));
+        let read = of_older.as_ref().unwrap_or(read);
+        self.inflater.chunk_id = older
+            .as_ref()
+            .and_then(|o| o.play_id(id::LEVEL_CHUNK_WITH_LIGHT));
         loop {
             if !chat {
                 *packets += self.skip_unread(read);
@@ -942,7 +1009,13 @@ impl Conn {
             };
             *packets += 1;
             let mut r = Reader::new(frame);
-            let packet_id = r.varint()?;
+            let mut packet_id = r.varint()?;
+            if let Some(older) = &older {
+                match older.newest_play(packet_id) {
+                    Some(newest) => packet_id = newest,
+                    None => continue,
+                }
+            }
             if chat {
                 self.view.packet(packet_id, frame);
             }
@@ -950,11 +1023,18 @@ impl Conn {
                 id::KEEP_ALIVE => Action::KeepAlive(r.i64()?),
                 id::PING => Action::Ping(r.i32()?),
                 id::PONG_RESPONSE => Action::Pong(r.i64()?),
-                id::PLAYER_POSITION => Action::Teleport(PlayerPosition::decode(&mut r)?),
+                id::PLAYER_POSITION => Action::Teleport(match &older {
+                    Some(older) => older.position(&mut r)?,
+                    None => PlayerPosition::decode(&mut r)?,
+                }),
                 id::CHUNK_BATCH_FINISHED => Action::BatchFinished,
                 id::LEVEL_CHUNK_WITH_LIGHT => {
                     let (x, z) = (r.i32()?, r.i32()?);
-                    Action::Chunk(x, z, read_ground(&mut r))
+                    let ground = match &older {
+                        Some(older) => older.ground(&mut r),
+                        None => read_ground(&mut r),
+                    };
+                    Action::Chunk(x, z, ground)
                 }
                 id::FORGET_LEVEL_CHUNK => {
                     // `ChunkPos` as one long: x in the low, z in the high 32 bits.
@@ -969,25 +1049,7 @@ impl Conn {
                 }
                 id::SET_HEALTH => Action::Health(r.f32()?),
                 id::RESPAWN => Action::Respawned,
-                id::ADD_ENTITY if entities => {
-                    let e = AddEntity::decode(&mut r)?;
-                    // Living: types with attributes; mobs are those except players.
-                    let t = usize::try_from(e.entity_type)
-                        .ok()
-                        .and_then(|t| ENTITY_TYPES.get(t));
-                    let living = t.is_some_and(|t| !t.attributes.is_empty());
-                    let player = t.is_some_and(|t| t.name == "minecraft:player");
-                    let p = e.position;
-                    Action::Entity(
-                        e.entity_id,
-                        Seen {
-                            pos: [p.x, p.y, p.z],
-                            mob: living && !player,
-                            player,
-                            height: t.map_or(0.0, |t| f64::from(t.height)),
-                        },
-                    )
-                }
+                id::ADD_ENTITY if entities => seen_entity(&AddEntity::decode(&mut r)?),
                 id::MOVE_ENTITY_POS if entities => {
                     let m = MoveEntityPos::decode(&mut r)?;
                     Action::EntityMoved(m.entity_id, delta_blocks(&m.delta))
@@ -1068,13 +1130,7 @@ impl Conn {
                 id::REMOVE_ENTITIES if entities => {
                     Action::EntitiesRemoved(RemoveEntities::decode(&mut r)?.ids.0)
                 }
-                id::DISCONNECT => {
-                    match soulshale_protocol::packets::play::clientbound::Disconnect::decode(&mut r)
-                    {
-                        Ok(d) => Action::Disconnect(d.reason.plain(), d.reason.to_json_string()),
-                        Err(_) => Action::Disconnect("?".to_owned(), "?".to_owned()),
-                    }
-                }
+                id::DISCONNECT => disconnect(&mut r),
                 _ => continue,
             };
             actions.push(action);

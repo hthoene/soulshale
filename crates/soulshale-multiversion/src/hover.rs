@@ -3,6 +3,9 @@
 //! differently refuses the whole text and disconnects. Texts are network NBT wherever a packet
 //! has one, so the events are found by their key: one pass before the steps, for every packet.
 
+use std::sync::LazyLock;
+
+use memchr::memmem::Finder;
 use soulshale_nbt::{Budget, Compound, List, Tag, read};
 
 use crate::Result;
@@ -12,11 +15,14 @@ use crate::step::{V1_21, V1_21_5, name_in, old_enchantments};
 /// A compound entry `hover_event` in NBT: tag type, name length, name.
 const KEY: &[u8] = b"\x0a\x00\x0bhover_event";
 
+/// Finds [`KEY`]: each packet is searched.
+static FINDER: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(KEY));
+
 /// Copies `body` (a packet of the newest version) to `out` with the hover events a client of
 /// `protocol` reads.
 pub(crate) fn to_old(protocol: i32, body: &[u8], out: &mut Vec<u8>) -> Result<()> {
     let mut rest = body;
-    while let Some(at) = memchr::memmem::find(rest, KEY) {
+    while let Some(at) = FINDER.find(rest) {
         let (before, event) = rest.split_at(at);
         out.extend_from_slice(before);
         // The key starts with the type of its value, like a network NBT value.

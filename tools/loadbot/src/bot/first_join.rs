@@ -150,7 +150,7 @@ async fn join(config: &Config, n: u64, seen: &mut Seen) -> BotResult<()> {
     let mut conn = Conn::new(connect(config, n).await?, Arc::new(Metrics::default()));
     timeout(
         READ_TIMEOUT,
-        conn.login(&format!("{}00000", config.prefix), config, None),
+        conn.login(&format!("{}00000", config.prefix), config, None, None),
     )
     .await
     .map_err(silent)??;
