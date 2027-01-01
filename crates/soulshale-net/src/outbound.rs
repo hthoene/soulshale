@@ -10,6 +10,7 @@ use crate::oversized::{self, Oversized};
 use crate::sent_log::SentLog;
 use crate::urgent::Urgent;
 
+mod group;
 mod session;
 mod tick_gate;
 mod turn;
@@ -22,7 +23,8 @@ use soulshale_protocol::frame::{
 };
 use soulshale_protocol::tap::{Around, BatchMark, PacketTap, Peer, Stage, Verdict};
 use soulshale_protocol::text::Component;
-use soulshale_protocol::{Direction, Encoded, Packet, SharedPacket, State};
+use soulshale_protocol::{Direction, Encoded, Packet, SharedGroup, SharedPacket, State};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -38,6 +40,9 @@ pub(crate) enum Out {
     Body(Vec<u8>),
     /// A shared packet.
     Shared(Arc<SharedPacket>),
+    /// Shared packets that belong together, each below [`compression::MIN_BYTES`]
+    /// ([`Outbound::send_group`]).
+    Group(Arc<SharedGroup>),
     /// Frames built with [`encode_frame`] for a compression threshold, and what their
     /// encoder knows about their packet types (for the packet tap).
     Batch(Vec<u8>, Option<usize>, BatchMark),
@@ -92,6 +97,7 @@ impl Out {
         match self {
             Out::Body(body) | Out::Untapped(body) | Out::Playing(body) => charge(body.len()),
             Out::Shared(packet) => charge(packet.len()),
+            Out::Group(group) => group.bytes(),
             Out::Batch(frames, ..) => frames.len(),
             _ => 0,
         }
@@ -229,6 +235,7 @@ impl Outbound {
         let buffers = Arc::new(Buffers::default());
         let rx = OutReceiver {
             rx,
+            split: VecDeque::new(),
             buffers: Arc::clone(&buffers),
             queued: Arc::clone(&queued),
             ended: 0,
@@ -271,7 +278,7 @@ impl Outbound {
             return false;
         }
         let bytes = match msg {
-            Out::Batch(..) => bytes,
+            Out::Batch(..) | Out::Group(_) => bytes,
             _ => charge(bytes),
         };
         let (msg, bytes) = if self.degrade && bytes >= oversized::LARGE {
@@ -518,6 +525,8 @@ impl Outbound {
 #[derive(Debug)]
 pub(crate) struct OutReceiver {
     rx: mpsc::UnboundedReceiver<Queued>,
+    /// The packets of a group that go one by one ([`Self::apart`]), before what is queued.
+    split: VecDeque<Out>,
     /// The writer's part of the connection's buffers.
     buffers: Arc<Buffers>,
     /// The bytes queued for the connection, for the messages of ended sessions.
@@ -549,6 +558,9 @@ impl OutReceiver {
     }
 
     pub(crate) async fn recv(&mut self) -> Option<Out> {
+        if let Some(msg) = self.split.pop_front() {
+            return Some(msg);
+        }
         loop {
             let queued = self.rx.recv().await?;
             if let Some(msg) = self.admit(queued) {
@@ -582,10 +594,13 @@ impl OutReceiver {
 
     /// Whether nothing is queued.
     fn is_empty(&self) -> bool {
-        self.rx.is_empty()
+        self.split.is_empty() && self.rx.is_empty()
     }
 
     pub(crate) fn try_recv(&mut self) -> Result<Out, mpsc::error::TryRecvError> {
+        if let Some(msg) = self.split.pop_front() {
+            return Ok(msg);
+        }
         loop {
             let queued = self.rx.try_recv()?;
             if let Some(msg) = self.admit(queued) {
@@ -989,6 +1004,7 @@ impl Wire {
                     }
                 }
             }
+            Out::Group(group) => self.write_group(&group),
             Out::Batch(frames, threshold, _) => match adapter.as_mut() {
                 Some(a) => for_each_body(&frames, threshold, |body| {
                     match a.translate(body) {
@@ -1218,6 +1234,7 @@ pub(crate) async fn tcp_writer(
         let mut next = Some(first);
         more = false;
         while let Some(msg) = next.take() {
+            let msg = rx.apart(msg, tap.tap.active(Direction::Clientbound));
             let consumed = msg.queued();
             turn.note(&msg);
             let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut wire.codec);
@@ -1334,6 +1351,7 @@ pub(crate) async fn virtual_writer(
     let mut tap = OutTap::new(tap, peer);
     let mut codec = Codec::default();
     'messages: while let Some(msg) = rx.recv().await {
+        let msg = rx.apart(msg, true);
         queued.fetch_sub(msg.queued(), Ordering::Relaxed);
         let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut codec);
         let early = early.into_iter().map(|body| {
@@ -1407,7 +1425,8 @@ pub(crate) async fn virtual_writer(
                     adapter = Some(a);
                     continue;
                 }
-                Out::Compression(_)
+                Out::Group(_)
+                | Out::Compression(_)
                 | Out::Encryption(..)
                 | Out::LegacyEncryption(_)
                 | Out::Resume(_)
@@ -1452,6 +1471,11 @@ fn record(sent: &SentLog, ms: u64, msg: &Out) {
     match msg {
         Out::Body(body) | Out::Untapped(body) => sent.body(ms, body),
         Out::Shared(p) => sent.shared(ms, p.id(), p.len()),
+        Out::Group(group) => {
+            for p in group.packets() {
+                sent.shared(ms, p.id(), p.len());
+            }
+        }
         Out::Batch(frames, threshold, _) => sent.frames(ms, frames, threshold.is_some()),
         _ => {}
     }

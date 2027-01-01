@@ -171,6 +171,13 @@ version shows its section.
 - **Commands that select players cost less on full servers.** A command with `@a` or `@p` no
   longer copies the whole player list. With a data pack that shows each of 100 players their own action bar
   every tick, an average tick got about 23 % shorter on the same small PC.
+- **Commands that give items to many players, and selectors with `nbt=`, cost less.** When an item appears near
+  many players, the server now works out once who sees it and sends each of them its packets together.
+  `@e[nbt=...]` and `data get entity` read only the values they ask for, where the server can read these
+  alone, instead of writing down the whole entity. On the same small PC and with the default settings, an
+  average tick got about 31 % shorter with a data pack that clears and gives items, experience and loot to
+  100 players every tick (11.2 to 7.8 ms), and about 51 % with one that checks the data of 20 players and
+  300 armor stands (4.8 to 2.4 ms). The commands give the same results as before.
 - **Animals, monsters and villagers cost less tick time.** Mobs now remember the blocks around them until one
   of them changes, tell faster whether they can be pushed, and find the neighbours they react to with less
   work. On a small PC with a Ryzen 5 5560U and the default settings, an average tick got about 11 % shorter

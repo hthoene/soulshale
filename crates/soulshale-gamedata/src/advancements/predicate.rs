@@ -51,6 +51,11 @@ pub trait World {
     fn biome(&self, pos: BlockPos) -> Option<String>;
     /// Whether `id` of `registry` is in `#tag`.
     fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool;
+    /// All registry tags, where [`Self::in_tag`] reads them: what was worked out from them stays
+    /// true as long as they are the same.
+    fn tags(&self) -> Option<&std::sync::Arc<soulshale_datapack::Tags>> {
+        None
+    }
     /// `StructureManager.getStructureWithPieceAt(pos, structures).isValid()`: a start of one of
     /// `structures` has a piece at the loaded `pos`.
     fn structure_at(&self, _pos: BlockPos, _structures: &IdSet) -> bool {
