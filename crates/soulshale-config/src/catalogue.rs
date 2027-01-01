@@ -430,9 +430,22 @@ rules! {
             /// A client whose packets fill it is kicked (`disconnect.exceeded_packet_rate`);
             /// the default holds about a minute of a playing client's packets, so lag spikes
             /// of the server never kick. An operator's packets wait instead (the server reads
-            /// them slower), so thousands of commands in a burst all run, in order.
+            /// them slower), so thousands of commands in a burst all run, in order. Only
+            /// reached with `inbound-backpressure-packets = 0` and by Bedrock players.
             max_inbound_packets: u32 = "max-inbound-packets", Security,
                 range = [256, 1_000_000], restart = true, vanilla = 4096;
+            /// When this many packets of a playing client wait for the world, the server reads
+            /// the client's connection only again once the world took some (Vanilla: no limit).
+            /// What the client sends meanwhile waits in the network instead of in the server's
+            /// memory. Nothing is lost, the order stays, and the wait counts for no timeout and
+            /// no rate limit. Only a server far behind gets there: the world takes up to 128
+            /// packets of each player per tick. 0 turns it off.
+            inbound_backpressure_packets: u32 = "inbound-backpressure-packets", Security,
+                range = [0, 1_000_000], restart = true, vanilla = 256;
+            /// Like `inbound-backpressure-packets`, for the bytes of the waiting packets after
+            /// decompression. 0 turns it off.
+            inbound_backpressure_bytes: u32 = "inbound-backpressure-bytes", Security,
+                range = [0, 1_073_741_824], restart = true, vanilla = 262_144;
             /// Connections that have not finished logging in, in total (Vanilla: no limit), so
             /// connections that never finish their login cannot take the room of players. At
             /// most 8 of them per IP address (IPv6: per /64). More wait unread for room (as

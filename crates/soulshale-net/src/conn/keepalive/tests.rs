@@ -22,7 +22,7 @@ fn the_log_tells_silence_from_a_missing_answer() {
     );
 }
 
-fn start(config: NetConfig) -> (Network, Arrivals) {
+pub(in crate::conn) fn start(config: NetConfig) -> (Network, Arrivals) {
     let tags = UpdateTags {
         registries: Vec::new(),
     };
@@ -31,7 +31,11 @@ fn start(config: NetConfig) -> (Network, Arrivals) {
 }
 
 /// A client in play that already got the game's first packet, so its keepalives run.
-fn join(network: &Network, arrivals: &Arrivals, name: &str) -> (TestClient<TcpStream>, Joined) {
+pub(in crate::conn) fn join(
+    network: &Network,
+    arrivals: &Arrivals,
+    name: &str,
+) -> (TestClient<TcpStream>, Joined) {
     let stream = TcpStream::connect(network.local_addr()).expect("connect");
     let mut client = TestClient::new(stream);
     client
@@ -48,7 +52,7 @@ fn join(network: &Network, arrivals: &Arrivals, name: &str) -> (TestClient<TcpSt
     (client, joined)
 }
 
-fn next_keepalive(client: &mut TestClient<TcpStream>) -> i64 {
+pub(in crate::conn) fn next_keepalive(client: &mut TestClient<TcpStream>) -> i64 {
     loop {
         let body = client.recv_raw().expect("packet");
         if let ClientboundPlay::KeepAlive(k) = ClientboundPlay::decode(&body).expect("decoded") {

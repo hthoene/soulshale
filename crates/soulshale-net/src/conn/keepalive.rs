@@ -260,4 +260,4 @@ fn timed_out() -> Component {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
