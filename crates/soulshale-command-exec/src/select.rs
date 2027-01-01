@@ -298,10 +298,7 @@ pub fn online_players(entities: &Entities, global: &Parts<'_>, world: WorldId) -
     let mut all: Vec<Target> = global
         .roster
         .players
-        .snapshot()
-        .into_iter()
-        .map(|p| listed_target(p, &local, &by_uuid, world))
-        .collect();
+        .map(|p| listed_target(p, &local, &by_uuid, world));
     // Players of this world without a player list entry (the parity harness's players).
     let listed: soulshale_base::hash::FxHashSet<u128> = all.iter().map(|t| t.uuid).collect();
     for &(uuid, id, ..) in &local {
@@ -331,7 +328,7 @@ pub fn online_player_named(
     if let Some(p) = global.roster.players.named(name) {
         let local: Vec<_> = local_of(p.uuid.0).into_iter().collect();
         let by_uuid = local.iter().enumerate().map(|(i, l)| (l.0, i)).collect();
-        return Some(listed_target(p, &local, &by_uuid, world));
+        return Some(listed_target(&p, &local, &by_uuid, world));
     }
     entities
         .all_players()
@@ -347,7 +344,7 @@ pub fn online_player_named(
 
 /// The target of a player list entry, with its entity when it is in this world.
 fn listed_target(
-    p: crate::player_list::PlayerEntry,
+    p: &crate::player_list::PlayerEntry,
     local: &[(u128, EntityId, Vec3, f32, f32)],
     by_uuid: &soulshale_base::hash::FxHashMap<u128, usize>,
     world: WorldId,
@@ -358,14 +355,16 @@ fn listed_target(
         .filter(|_| p.world == world);
     Target {
         uuid: p.uuid.0,
-        name: p.name,
+        name: p.name.clone(),
         world: p.world,
         entity: here.map(|l| l.1),
         place: here.map(|l| (l.2, l.3, l.4)),
         game_mode: p.info.game_mode,
         kind: ids::PLAYER,
         custom: None,
-        more: here.is_none().then(|| Box::new(More::Seen(p.presence))),
+        more: here
+            .is_none()
+            .then(|| Box::new(More::Seen(Arc::clone(&p.presence)))),
     }
 }
 
