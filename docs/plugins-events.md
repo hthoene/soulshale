@@ -21,7 +21,10 @@ load.on::<event::BlockBreak>()
 - **Priority**: lower runs first (`Priority::LOWEST` ... `Priority::HIGHEST`, any `i32`);
   `Priority::MONITOR` runs last and must not change the event.
 - **Cancelling**: `e.cancel()` and `e.set_cancelled(false)` on cancellable kinds;
-  `ignore_cancelled()` skips events a handler before cancelled.
+  `ignore_cancelled()` skips events a handler before cancelled. On an event that can never be cancelled,
+  such as `PlayerJoin`, both have no effect; since SDK 2.4.0 the compiler warns there and names what to
+  use instead, where there is something. Where one record serves several kinds and only some can be
+  cancelled, the kind's documentation says so, without a warning.
 - **Changing**: fields a handler may change have setters (`e.set_amount(..)` of a damage,
   `e.set_to(..)` of a move, `e.set_message(..)` of a join message, `e.set_drops(..)`,
   `e.set_item(..)` of a hopper's move). Item stacks of an event are lent for the call (`ItemRef`); copy one with `to_owned()` to keep it.

@@ -339,6 +339,9 @@ version shows its section.
   [Removing chosen chunks without waiting](docs/plugins-worlds.md#removing-chosen-chunks-without-waiting).
 - **Rust SDK 2.4.0.** It adds the functions named here. Plugins that are already built keep running, and
   plugins written for 2.3 build with it unchanged.
+- **The Rust SDK warns when a plugin cancels an event that cannot be cancelled,** such as `PlayerJoin` or
+  `EntityDrops`. Cancelling these never had an effect. The warning appears while you build the plugin and
+  names what to use instead, where there is something. The plugin still builds.
 - **An answer of another plugin that cannot be read no longer looks like a call that did not happen.** When a
   field of the answer is missing or of another type, `Data::get` and `Data::to` of the Rust SDK 2.4.0 now end
   with `Unclear` instead of `InvalidArgument`. So a plugin does not pay a second time by mistake. Does your

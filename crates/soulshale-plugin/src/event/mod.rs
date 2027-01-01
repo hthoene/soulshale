@@ -93,7 +93,8 @@ pub trait Event<'a>: Sized {
         self.header().cancelled != 0
     }
 
-    /// Cancels it (where its kind is cancellable).
+    /// Cancels it (where its kind is cancellable). Views of events that can never be cancelled
+    /// have a deprecated `cancel` and `set_cancelled` of their own, so the compiler warns.
     fn cancel(&mut self) {
         self.set_cancelled(true);
     }

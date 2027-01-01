@@ -137,14 +137,13 @@ impl ConcurrentPlugin for Striker {
     fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
         hears!(load:
             CraftPrepare, AnvilPrepare, PrepareResult, FurnaceExtract, ItemCrafted,
-            TradeResultUpdate, InventorySlotChange, BundleSelect, MenuLock;
+            TradeResultUpdate, InventorySlotChange, BundleSelect, MenuLock, EntityDrops;
             cancels:
             InventoryOpen, InventoryClick, InventoryDrag, CraftItem, EnchantItem, EnchantPrepare,
             InventoryCreative, TradeSelect, PlayerTrade, RecipeDiscover, MenuSelect, LecternTake,
             LecternPage, LecternInsert, PlayerDropItem, BlockDrop, LootGenerate, PlayerStatistic,
             AnvilDamage, EntityPickupItem, PlayerItemMend, ProjectileLaunch,
-            PlayerLaunchProjectile, EntityDrops,
-            EntityPotionEffect
+            PlayerLaunchProjectile, EntityPotionEffect
         );
         if HEARS_CLOSE.load(Ordering::Relaxed) {
             hears!(load: InventoryClose; cancels:);
