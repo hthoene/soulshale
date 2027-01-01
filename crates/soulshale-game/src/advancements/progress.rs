@@ -107,6 +107,7 @@ impl PlayerAdvancements {
             completed: Vec::new(),
             seen_inventory: Vec::new(),
             seen_menu: None,
+            menu_compared: false,
             combat: Vec::new(),
             explosion_cause: None,
             grant_gate: None,

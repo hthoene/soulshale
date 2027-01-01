@@ -1163,6 +1163,8 @@ mod structure_event_tests;
 #[path = "extra_worlds_tests/whole_players.rs"]
 mod whole_players;
 
+#[path = "extra_worlds_tests/click_advancements.rs"]
+mod click_advancements;
 #[path = "extra_worlds_tests/taken_items.rs"]
 mod taken_items;
 #[path = "extra_worlds_tests/unload_events.rs"]

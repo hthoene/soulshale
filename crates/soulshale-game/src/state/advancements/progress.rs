@@ -130,6 +130,9 @@ pub struct PlayerAdvancements {
     pub(crate) seen_inventory: Vec<ItemStack>,
     /// The container id of the menu that was open then.
     pub(crate) seen_menu: Option<i32>,
+    /// A packet of the player compared its menu (`broadcastChanges` of a click, `initMenu`):
+    /// the inventory's listener is due after its packets.
+    pub menu_compared: bool,
     /// Damage and deaths of the player whose triggers need the world's entities
     /// ([`super::view::resolve_combat`]).
     pub combat: Vec<crate::state::advancements::view::PendingCombat>,

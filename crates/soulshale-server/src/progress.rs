@@ -452,6 +452,29 @@ pub(crate) fn init_inventory_menu(
     settle_player(global, env, dimension, id);
 }
 
+/// The container listener of the menus the players' packets compared (`broadcastChanges` at the
+/// end of a click): their crafts and inventory changes, and what these complete, before the
+/// plugins' tasks.
+pub(crate) fn compared_menus(global: &Global, env: &mut Env<'_>, dimension: &str) {
+    let compared: Vec<EntityId> = (env.level.entities.all_players())
+        .filter(|(_, p)| p.advancements.menu_compared)
+        .map(|(id, _)| id)
+        .collect();
+    if compared.is_empty() {
+        return;
+    }
+    let data = env.level.game_data_arc().cloned();
+    for id in compared {
+        if let Some(player) = env.level.entities.player_mut(id) {
+            player.advancements.menu_compared = false;
+        }
+        if env.level.entities.store.get(id).is_some() {
+            inventory_checks_in(env.level, id, data.as_deref());
+            settle_player(global, env, dimension, id);
+        }
+    }
+}
+
 /// The triggers of the connection tick: those its packets fired (Vanilla runs them as the
 /// packet arrives) and `CriteriaTriggers.LOCATION` in the players' `doTick` (every 20 ticks of
 /// a player), after it moved them. What they complete is rewarded at once, their progress
