@@ -446,6 +446,9 @@ version shows its section.
   AntiPopup 13.3. It names the newest Minecraft version the library knows and what to install. Before a
   plugin made for the server's version is out, it does not start on Paper either. With `nms = "off"`, the
   console names the setting that such plugins need.
+- **Damage that a plugin deals costs less** (`Damageable.damage`): in our test on a server with 100 players
+  about 15 % less time while a plugin listens to damage events, and about 20 % less without one. The events
+  and the damage stay the same.
 
 ### WebAssembly plugins
 
