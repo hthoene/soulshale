@@ -133,38 +133,100 @@ const MARK_EPOCH_BITS: u32 = 48;
 const MARK_EPOCH: u64 = (1 << MARK_EPOCH_BITS) - 1;
 
 /// The epoch of the last change by place, so work that depends on a few blocks can tell that
-/// they are as they were without reading them. Places share stamps: a table of fixed size
-/// (6 KiB), whatever the world holds.
+/// they are as they were without reading them. Places share stamps: the tables hold no chunk
+/// and grow with the number of holders ([`ChangeStamps::fit`]), from 6 KiB to 544 KiB, or the
+/// changes all over a large world would soon stand in every stamp.
 struct ChangeStamps {
     /// The last change that may have been anywhere.
     all: u64,
-    /// The last change of a chunk as a whole, by [`chunk_stamp`].
-    chunks: [u64; 256],
-    /// The last block written in a section, by [`section_stamp`].
-    sections: [u64; 512],
+    /// The last change of a chunk as a whole.
+    chunks: StampTable,
+    /// The last block written in a section.
+    sections: StampTable,
+    /// Holders up to which the tables keep their size.
+    room: usize,
+}
+
+/// Stamps by the low bits of a position; in the larger tables the other bits are mixed in, so
+/// that areas at regular distances do not meet in the same stamps.
+struct StampTable {
+    stamps: Box<[u64]>,
+    /// Bits of X and of Z each.
+    bits: u32,
+    /// Mask of the section's Y.
+    layers: u32,
+    mixed: bool,
+}
+
+impl StampTable {
+    fn new(bits: u32, layers: u32, mixed: bool) -> Self {
+        StampTable {
+            stamps: vec![0; (layers as usize) << (2 * bits)].into_boxed_slice(),
+            bits,
+            layers: layers - 1,
+            mixed,
+        }
+    }
+
+    /// The place of section `y` of `chunk`. Chunks in the same square of `2^bits` chunks never
+    /// share one, in the smallest tables no chunks less than `2^bits` apart.
+    #[inline]
+    fn at(&self, chunk: ChunkPos, y: i32) -> usize {
+        let (x, z) = (chunk.x.cast_unsigned(), chunk.z.cast_unsigned());
+        let low = (1 << self.bits) - 1;
+        let mut column = (x & low) | ((z & low) << self.bits);
+        if self.mixed {
+            let far = (x >> self.bits).wrapping_mul(0x9E37_79B1)
+                ^ (z >> self.bits).wrapping_mul(0x85EB_CA77);
+            column ^= far.wrapping_mul(0xC2B2_AE3D) >> (32 - 2 * self.bits);
+        }
+        ((y.cast_unsigned() & self.layers) << (2 * self.bits) | column) as usize
+    }
+
+    #[inline]
+    fn get(&self, chunk: ChunkPos, y: i32) -> u64 {
+        self.stamps[self.at(chunk, y)]
+    }
+
+    #[inline]
+    fn set(&mut self, chunk: ChunkPos, y: i32, epoch: u64) {
+        let at = self.at(chunk, y);
+        self.stamps[at] = epoch;
+    }
 }
 
 impl Default for ChangeStamps {
     fn default() -> Self {
         ChangeStamps {
             all: 0,
-            chunks: [0; 256],
-            sections: [0; 512],
+            chunks: StampTable::new(4, 1, false),
+            sections: StampTable::new(3, 8, false),
+            room: 1024,
         }
     }
 }
 
-/// The place of `chunk` in [`ChangeStamps::chunks`]: chunks less than 16 apart never share one.
-#[inline]
-fn chunk_stamp(chunk: ChunkPos) -> usize {
-    ((chunk.x & 15) | ((chunk.z & 15) << 4)).cast_unsigned() as usize
-}
-
-/// The place of a section in [`ChangeStamps::sections`]: sections less than 8 apart never share
-/// one.
-#[inline]
-fn section_stamp(chunk: ChunkPos, section_y: i32) -> usize {
-    ((chunk.x & 7) | ((chunk.z & 7) << 3) | ((section_y & 7) << 6)).cast_unsigned() as usize
+impl ChangeStamps {
+    /// Larger tables for `holders` holders. Everything counts as changed in `epoch`, the current
+    /// one.
+    #[cold]
+    fn fit(&mut self, holders: usize, epoch: u64) {
+        while self.room < holders {
+            self.room = match self.room {
+                1024 => 4096,
+                4096 => 16384,
+                _ => usize::MAX,
+            };
+        }
+        let bits = match self.room {
+            4096 => 4,
+            16384 => 5,
+            _ => 6,
+        };
+        self.chunks = StampTable::new(bits, 1, true);
+        self.sections = StampTable::new(bits, 16, true);
+        self.all = epoch;
+    }
 }
 
 /// The holders by chunk position. Reads go through `Deref`; every mutable access goes through
@@ -232,7 +294,7 @@ impl Holders {
     #[inline]
     fn map_mut_of(&mut self, chunk: ChunkPos) -> &mut FxHashMap<ChunkPos, Holder> {
         self.epoch += 1;
-        self.stamps.chunks[chunk_stamp(chunk)] = self.epoch;
+        self.stamps.chunks.set(chunk, 0, self.epoch);
         &mut self.map
     }
 
@@ -257,9 +319,8 @@ impl Holders {
             && (min.x >> 4..=max.x >> 4).all(|x| {
                 (min.z >> 4..=max.z >> 4).all(|z| {
                     let chunk = ChunkPos::new(x, z);
-                    stamps.chunks[chunk_stamp(chunk)] <= mark
-                        && (min.y >> 4..=max.y >> 4)
-                            .all(|y| stamps.sections[section_stamp(chunk, y)] <= mark)
+                    stamps.chunks.get(chunk, 0) <= mark
+                        && (min.y >> 4..=max.y >> 4).all(|y| stamps.sections.get(chunk, y) <= mark)
                 })
             })
     }
@@ -267,7 +328,7 @@ impl Holders {
     /// The block at `pos` has another collision shape than before without a block change.
     pub(super) fn shape_changed(&mut self, pos: BlockPos) {
         // Marks taken before the next change count as older too.
-        self.stamps.sections[section_stamp(pos.chunk(), pos.y >> 4)] = self.epoch + 1;
+        (self.stamps.sections).set(pos.chunk(), pos.y >> 4, self.epoch + 1);
     }
 
     /// [`Holders::map_mut`] for a block write into one chunk: the epoch moves on once the write
@@ -300,6 +361,9 @@ impl Holders {
             }
         }
         map.insert(pos, holder);
+        if self.map.len() > self.stamps.room {
+            self.stamps.fit(self.map.len(), self.epoch);
+        }
         old
     }
 
@@ -572,7 +636,7 @@ impl WriteEpoch<'_> {
     pub(super) fn begin(self, chunk: ChunkPos, section_y: i32) -> CacheCarry {
         let from = *self.epoch;
         *self.epoch += 1;
-        self.stamps.sections[section_stamp(chunk, section_y)] = *self.epoch;
+        (self.stamps.sections).set(chunk, section_y, *self.epoch);
         CacheCarry {
             id: self.id,
             tracked: self.tracked,
