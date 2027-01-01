@@ -400,3 +400,126 @@ fn checks_by_groups_match_the_checks_of_each_pair() {
         store.clear_changes();
     }
 }
+
+/// Chunks with many entities passed over as a whole give the messages of the checks of each
+/// pair, in their order: while displays rest, move, get hidden, leave and come back, and while
+/// players walk, teleport, leave, change their view and wait for chunks.
+#[test]
+fn dense_chunks_match_the_checks_of_each_pair() {
+    let settings =
+        TrackerSettings::new(4, 100, &WorldRules::for_profile(Profile::Balanced).tracking);
+    let mut store = EntityStore::new();
+    let mut seed = 31u64;
+    let place = |seed: &mut u64| {
+        let (x, z) = (next(seed) * 176.0 - 88.0, next(seed) * 176.0 - 88.0);
+        Vec3::new(x, 64.0, z)
+    };
+    let mut network = 0u16;
+    let mut spawn = |store: &mut EntityStore, pos| {
+        let kind = match network {
+            0..12 => ids::PLAYER,
+            n if n % 9 == 0 => ids::COW,
+            n if n % 9 == 1 => ids::ITEM_FRAME,
+            _ => ids::BLOCK_DISPLAY,
+        };
+        network += 1;
+        let n = network;
+        let new = NewEntity::new(kind, NetworkId(i32::from(n)), u128::from(n), pos);
+        store.spawn(new, |_| u32::from(n))
+    };
+    let mut ids: Vec<EntityId> = (0..1500)
+        .map(|_| spawn(&mut store, place(&mut seed)))
+        .collect();
+    let mut dense = (ChunkTracker::new(settings.clone()), SeenBy::default());
+    (dense.0.dense.from, dense.0.dense.viewers_from) = (1, 1);
+    let mut single = (ChunkTracker::new(settings), SeenBy::default());
+    single.0.dense.viewers_from = usize::MAX;
+    let (mut passed, mut sent) = (0, 0);
+    for round in 0..80u16 {
+        for (n, &id) in ids.iter().enumerate() {
+            let odd = next(&mut seed);
+            let Some(mut e) = store.get_mut(id) else {
+                continue;
+            };
+            let pos = e.as_ref().pos();
+            if n < 12 {
+                let mut step = || next(&mut seed) * 0.6 - 0.3;
+                e.set_pos(pos + Vec3::new(step(), 0.0, step()));
+                if odd < 0.05 {
+                    e.set_pos(place(&mut seed));
+                }
+                e.set_flags(EntityFlags::VIEW_FILTERED, round > 30 && n % 4 == 0);
+            } else if round % 4 == 3 && odd < 0.02 {
+                let near = Vec3::new(pos.x + 1.5, pos.y, pos.z);
+                e.set_pos(if odd < 0.01 { near } else { place(&mut seed) });
+            } else if round > 50 && odd > 0.995 {
+                let hidden = e.as_ref().flags().contains(EntityFlags::HIDDEN_BY_DEFAULT);
+                e.set_flags(EntityFlags::HIDDEN_BY_DEFAULT, !hidden);
+            }
+        }
+        if round % 6 == 5 {
+            for _ in 0..8 {
+                let at = 12 + jump(next(&mut seed), ids.len() - 12);
+                store.despawn(ids.swap_remove(at));
+                ids.push(spawn(&mut store, place(&mut seed)));
+            }
+        }
+        let viewers: Vec<Viewer> = (0u16..)
+            .zip(&ids[..12])
+            .filter(|(n, _)| (n + round / 8) % 9 != 0)
+            .map(|(n, &entity)| {
+                let pos = store.get(entity).map_or(Vec3::ZERO, |e| e.pos());
+                let view_center =
+                    ChunkPos::new((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4);
+                Viewer {
+                    entity,
+                    view_center,
+                    view_distance: if (round / 10 + n) % 3 == 0 { 2 } else { 4 },
+                    sent_radius: if (round / 5 + n) % 4 == 0 { 1 } else { 6 },
+                }
+            })
+            .collect();
+        let pending = |player: EntityId, chunk: ChunkPos| {
+            (index(player) + chunk.x.unsigned_abs() + u32::from(round / 3)).is_multiple_of(4)
+        };
+        let mut texts = Vec::new();
+        for (tracker, seen) in [&mut dense, &mut single] {
+            let input = TrackerInput {
+                entities: &store,
+                viewers: &viewers,
+                chunk_pending: &pending,
+                moved_viewers: &ids[..12],
+                shown: &|_, uuid| (uuid % 3 == 0).then_some(uuid % 2 == 0),
+                update_scale: 1,
+                threads: 1,
+                fork: &inline_fork,
+            };
+            let mut out = TrackerOutput::default();
+            tracker.update(&input, seen, &mut out);
+            for state in tracker.viewers.iter().flatten() {
+                let viewer = groups::Viewers::of(state);
+                let chunks = tracker.by_chunk.keys();
+                passed += chunks
+                    .filter(|&&c| tracker.dense.unchanged(c, &viewer, state).is_some())
+                    .count();
+            }
+            sent += out.messages().len();
+            tracker.send_changes(&input, seen, &mut out);
+            let lists: Vec<_> = out
+                .messages()
+                .iter()
+                .map(|m| out.viewers_of(m, seen).to_vec())
+                .collect();
+            texts.push(format!("{out:?} {lists:?}"));
+        }
+        assert!(texts[0] == texts[1], "round {round} differs");
+        store.clear_changes();
+    }
+    assert!(passed > 10_000 && sent > 10_000, "{passed} {sent}");
+}
+
+/// An index below `len` from a number in `0..1`.
+#[allow(clippy::cast_sign_loss, reason = "the number is not negative")]
+fn jump(at: f64, len: usize) -> usize {
+    ((at * 1e6) as usize) % len
+}

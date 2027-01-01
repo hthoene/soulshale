@@ -178,6 +178,12 @@ version shows its section.
   every block of it looked around for a hole to flow into, also in the middle of the water, where nothing can
   flow. With 11,000 blocks of water falling 20 blocks, the longest tick went from 125 to 15 ms on a small PC
   with a Ryzen 5 5560U. Water and lava flow exactly as before.
+- **Many holograms and decorations near players cost less.** When a player walks or looks around, the server
+  checks which entities the player can see. It now does this for a whole chunk at once where nothing can have
+  changed, instead of for each display, item frame or armor stand on its own. With 4,000 block displays and
+  50 players who look around, the server needed about 18 % less processor time and an average tick got about
+  8 % shorter, with about the same memory (4 cores of an EPYC 9655P, default settings). Players get the same
+  packets in the same order.
 - **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
   rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
   skipped, and framed maps look for their map in the inventories of players with less work. On a small PC with
