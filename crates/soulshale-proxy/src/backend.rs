@@ -33,6 +33,51 @@ pub(crate) struct Backend {
     pub(crate) passthrough: bool,
 }
 
+impl Backend {
+    /// Waits until the server sent something, or takes more of what is queued for it if `full`;
+    /// `None` for the latter, else what [`Rx::fill`] says.
+    pub(crate) async fn ready(&mut self, full: bool) -> Option<bool> {
+        tokio::select! {
+            ok = self.rx.fill() => Some(ok),
+            // An error shows at the next write.
+            _ = self.tx.writable(), if full => None,
+        }
+    }
+
+    /// Writes some of what is queued, dropping what the server sends; `false` if the server is
+    /// gone or takes nothing for `timeout`.
+    pub(crate) async fn push(&mut self, timeout: Duration) -> bool {
+        let push = async {
+            loop {
+                tokio::select! {
+                    ok = self.rx.skip() => if !ok {
+                        return false;
+                    },
+                    r = self.tx.writable() => {
+                        return r.is_ok() && self.tx.write_ready().is_ok();
+                    }
+                }
+            }
+        };
+        tokio::time::timeout(timeout, push).await.unwrap_or(false)
+    }
+
+    /// The player left this server: it still gets everything queued for it, then the end of the
+    /// connection. Closing at once would lose what it has not read yet.
+    pub(crate) async fn finish(mut self, timeout: Duration) {
+        while self.tx.waiting() > 0 {
+            if !self.push(timeout).await {
+                return;
+            }
+        }
+        self.tx.shutdown().await;
+        let end = async { while self.rx.skip().await {} };
+        if tokio::time::timeout(timeout, end).await.is_err() {
+            log::debug!("{} did not close a left connection", self.name);
+        }
+    }
+}
+
 /// Why a backend did not take the player.
 #[derive(Debug, Clone)]
 pub(crate) enum Refusal {

@@ -30,6 +30,7 @@ use crate::messages::{self, Asked, Parting, Trouble};
 use crate::zlib;
 use crate::{Control, Shared, admin, bungee, ondemand, worlds};
 
+mod flow;
 mod limit;
 
 mod world;
@@ -66,9 +67,6 @@ const PROXY_KEEPALIVE: i64 = 0x536f_756c_7368_616c;
 /// Keep-alive interval of the proxy while the client waits without a server (a server that
 /// starts on demand); Vanilla clients time out after 30 s without packets.
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
-
-/// Time a transferred client has to close its connection.
-const TRANSFER_WAIT: Duration = Duration::from_secs(10);
 
 /// Resource packs of one server the proxy keeps track of.
 const MAX_PACKS: usize = 64;
@@ -178,8 +176,13 @@ struct Session {
     resumed: Option<Arc<str>>,
     /// An admin's `/world follow`: the server and the player to go to once it is joined.
     follow: Option<(Arc<str>, String)>,
-    /// `BungeeCord` messages for the player's server that wait until the player is in play.
+    /// `BungeeCord` messages for the player's server that wait until the player is in play and
+    /// the server takes more.
     held: limit::Held,
+    /// Packets of the client wait in `client_rx` until the server takes more.
+    unread: bool,
+    /// The server of before a switch that did not take everything yet.
+    parted: Option<Backend>,
 }
 
 /// Runs the session to its end.
@@ -266,6 +269,8 @@ pub(crate) async fn run(
         resumed: resume,
         follow: None,
         held: limit::Held::default(),
+        unread: false,
+        parted: None,
     };
     let end = session.drive().await.err().unwrap_or(End::Closed);
     if matches!(end, End::Transferred) {
@@ -280,6 +285,7 @@ pub(crate) async fn run(
     if let Some(p) = session.pending.take() {
         p.task.abort();
     }
+    let closed = matches!(end, End::Closed);
     if let Some(reason) = reason(end) {
         log::info!("{name} disconnected: {}", reason.plain());
         let sent = match session.phase {
@@ -297,9 +303,9 @@ pub(crate) async fn run(
         log::info!("{name} disconnected");
     }
     drop(registered);
+    session.leave(closed).await;
 }
 
-/// The packet id at the start of a body.
 /// Gives back the memory of a scratch buffer that a large packet grew.
 fn release_large(scratch: &mut Vec<u8>) {
     if scratch.capacity() > 256 * 1024 {
@@ -307,6 +313,7 @@ fn release_large(scratch: &mut Vec<u8>) {
     }
 }
 
+/// The packet id at the start of a body.
 fn packet_id(body: &[u8]) -> soulshale_protocol::Result<i32> {
     Reader::new(body).varint()
 }
@@ -341,9 +348,9 @@ fn backend_intercepts(config: bool, legacy: bool, id: i32) -> bool {
     }
 }
 
-async fn read_backend(backend: Option<&mut Backend>) -> bool {
+async fn backend_ready(backend: Option<&mut Backend>, full: bool) -> Option<bool> {
     match backend {
-        Some(b) => b.rx.fill().await,
+        Some(b) => b.ready(full).await,
         None => std::future::pending().await,
     }
 }
@@ -365,7 +372,17 @@ impl Session {
         self.client_frames()?;
         loop {
             let timeout = self.timeout;
-            let client_deadline = self.last_client_read.checked_add(timeout);
+            // The server takes no more: the client is not read, so its timeout stands still.
+            let full = self.backend_full();
+            if full && self.client_rx.ended() {
+                return Err(End::Closed);
+            }
+            let client_deadline = (!full)
+                .then(|| self.last_client_read.checked_add(timeout))
+                .flatten();
+            let look = full
+                .then(|| Instant::now().checked_add(flow::LOOK_INTERVAL))
+                .flatten();
             let backend_deadline = self
                 .backend
                 .as_ref()
@@ -379,13 +396,19 @@ impl Session {
             let ack_deadline = (self.phase == Phase::AwaitAck)
                 .then(|| self.ack_since.checked_add(limit::ACK_TIMEOUT))
                 .flatten();
-            let wake = [client_deadline, backend_deadline, keepalive, ack_deadline]
-                .into_iter()
-                .flatten()
-                .min()
-                .unwrap_or_else(Instant::now);
+            let wake = [
+                client_deadline,
+                backend_deadline,
+                keepalive,
+                ack_deadline,
+                look,
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or_else(Instant::now);
             tokio::select! {
-                ok = self.client_rx.fill() => {
+                ok = self.client_rx.fill(), if !full => {
                     if !ok {
                         return Err(End::Closed);
                     }
@@ -393,16 +416,19 @@ impl Session {
                     self.inbound.read_at(self.last_client_read);
                     self.client_frames()?;
                 }
-                ok = read_backend(self.backend.as_mut()) => {
-                    self.last_backend_read = Instant::now();
-                    if ok {
+                read = backend_ready(self.backend.as_mut(), full) => match read {
+                    Some(true) => {
+                        self.last_backend_read = Instant::now();
                         self.backend_frames()?;
                         // Packets the multi-version layer answered in an older client's place.
                         self.client_frames()?;
-                    } else {
+                    }
+                    Some(false) => {
                         self.backend_lost(&"the server closed the connection".into())?;
                     }
-                }
+                    // `flush` writes on.
+                    None => {}
+                },
                 result = join_pending(self.pending.as_mut()) => {
                     if let Some(p) = self.pending.take() {
                         self.connected(&p.name, p.kind, result)?;
@@ -423,18 +449,12 @@ impl Session {
                     }
                 }
             }
+            if full {
+                self.last_client_read = Instant::now();
+            }
             self.flush().await?;
+            self.settle().await?;
         }
-    }
-
-    async fn flush(&mut self) -> Result<(), End> {
-        let timeout = self.timeout;
-        if let Some(b) = self.backend.as_mut()
-            && b.tx.flush(timeout).await.is_err()
-        {
-            self.backend_lost(&"connection lost".into())?;
-        }
-        self.client_tx.flush(timeout).await.map_err(|_| End::Closed)
     }
 
     // ---- client to backend ----
@@ -442,6 +462,10 @@ impl Session {
     fn client_frames(&mut self) -> Result<(), End> {
         release_large(&mut self.scratch);
         loop {
+            self.unread = self.backend_behind();
+            if self.unread {
+                return Ok(());
+            }
             let Some(frame) = self.client_rx.next_frame()? else {
                 return Ok(());
             };
@@ -981,7 +1005,7 @@ impl Session {
             Control::Chat(message) => self.chat(message),
             Control::Kick(reason) => Err(End::Kick(Box::new(reason))),
             Control::Transfer(host, port) => {
-                if self.phase != Phase::Play || self.pending.is_some() {
+                if self.phase != Phase::Play || self.pending.is_some() || self.backend_full() {
                     // Asked again later.
                     return Ok(());
                 }
@@ -993,8 +1017,8 @@ impl Session {
                 Err(End::Transferred)
             }
             Control::Payload(data) => {
-                if self.phase != Phase::Play {
-                    // The server takes it once the player is in play.
+                if self.phase != Phase::Play || self.backend_behind() || !self.held.is_empty() {
+                    // The server takes it once the player is in play and it reads on.
                     self.held.push(data);
                 } else if let Some(b) = self.backend.as_mut() {
                     b.tx.send(&play::serverbound::CustomPayload {
@@ -1164,26 +1188,6 @@ impl Session {
         Ok(())
     }
 
-    /// After the transfer packet: the server sees the player leave now, and the client closes
-    /// the connection itself once it reconnects to the new proxy process.
-    async fn transferred(&mut self) {
-        if let Some(p) = self.pending.take() {
-            p.task.abort();
-        }
-        self.backend = None;
-        self.next = None;
-        if self.client_tx.flush(self.timeout).await.is_err() {
-            return;
-        }
-        let rx = &mut self.client_rx;
-        let wait = async {
-            while rx.fill().await {
-                while let Ok(Some(_)) = rx.next_frame() {}
-            }
-        };
-        let _ = tokio::time::timeout(TRANSFER_WAIT, wait).await;
-    }
-
     /// The worlds' `lobby-message`, line by line.
     fn greet_lobby(&mut self) -> Result<(), End> {
         let Some(worlds) = self.shared.worlds.clone() else {
@@ -1333,7 +1337,7 @@ impl Session {
                     (Kind::Switch | Kind::Fallback, Phase::Play | Phase::Limbo) => {
                         // The old server sees the player leave now; its packets stop here, so
                         // nothing of it reaches the client in configuration.
-                        self.backend = None;
+                        self.part();
                         self.shared.set_server(self.player.profile.id, None);
                         self.reset_legacy_client()?;
                         self.client_tx
