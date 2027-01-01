@@ -41,6 +41,7 @@ impl Outbound {
             holds,
         });
         let handle = Outbound {
+            tag: id,
             session: Some(Arc::clone(&session)),
             ..self.clone()
         };
@@ -77,11 +78,14 @@ impl Outbound {
         let Some(s) = &self.session else {
             return;
         };
-        if s.ended.swap(true, Ordering::AcqRel) || self.closed.load(Ordering::Relaxed) {
+        let ended = s.ended.swap(true, Ordering::AcqRel);
+        self.queue.end_session(s.id);
+        if ended || self.queue.is_closed() {
             return;
         }
-        let _ = self.tx.send(Queued::End(s.id));
+        self.queue.push(Queued::End(s.id), 0, usize::MAX);
         let own = Outbound {
+            tag: 0,
             session: None,
             ..self.clone()
         };

@@ -29,6 +29,10 @@ version shows its section.
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
   area. Chunks in which water or lava still flows are written once instead of twice, and saving a chunk also
   needs a little less processor time.
+- **Saving in the background needs less processor time and writes less to the disk.** The server saves every
+  30 seconds. Chunks that change all the time, for example with redstone clocks, flowing water or working
+  hoppers, were written up to eight times for each of these saves. Now it is usually two or three times.
+  After a crash nothing more is missing than before.
 - **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
   stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
   This no longer happens to newly generated chunks.
@@ -155,6 +159,13 @@ version shows its section.
 
 ### Performance
 
+- **Many players who fight and build in one place cost much less.** The server now joins the many small
+  packets for a player while they wait, instead of handling each one on its own. It also reads the attributes
+  of armour and weapons less often, and a hit no longer prepares data that no advancement looks at. We
+  measured this on a small PC with a Ryzen 5 5560U and the default settings, where the players fought, built,
+  threw potions and changed armour. An average tick got about 19 % shorter with 100 players and about 13 %
+  with 250. With 500 players, the server reached about 17 instead of 11 ticks per second. It needs about as
+  much memory as before. Players get the same packets in the same order.
 - **Hoppers with nothing to do cost much less.** The server now looks around a resting hopper again only when
   a block, a container or an item near it changes, and hoppers switched off by redstone rest as well. On a
   small PC with a Ryzen 5 5560U and the default settings, an average tick with 9,216 resting hoppers took
@@ -171,6 +182,13 @@ version shows its section.
 - **Commands that select players cost less on full servers.** A command with `@a` or `@p` no
   longer copies the whole player list. With a data pack that shows each of 100 players their own action bar
   every tick, an average tick got about 23 % shorter on the same small PC.
+- **Commands that give items to many players, and selectors with `nbt=`, cost less.** When an item appears near
+  many players, the server now works out once who sees it and sends each of them its packets together.
+  `@e[nbt=...]` and `data get entity` read only the values they ask for, where the server can read these
+  alone, instead of writing down the whole entity. On the same small PC and with the default settings, an
+  average tick got about 31 % shorter with a data pack that clears and gives items, experience and loot to
+  100 players every tick (11.2 to 7.8 ms), and about 51 % with one that checks the data of 20 players and
+  300 armor stands (4.8 to 2.4 ms). The commands give the same results as before.
 - **Animals, monsters and villagers cost less tick time.** Mobs now remember the blocks around them until one
   of them changes, tell faster whether they can be pushed, and find the neighbours they react to with less
   work. On a small PC with a Ryzen 5 5560U and the default settings, an average tick got about 11 % shorter

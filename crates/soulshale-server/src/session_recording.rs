@@ -55,8 +55,9 @@
 //!     "pos":[x,y,z],"rot":[yaw,pitch]}`: the player changed dimension or respawned
 //!     (`cause`: `portal`, also riding through one, `respawn`, `ender_pearl` or `teleport`). It
 //!     follows from the recorded packets and commands; a replay checks the region there;
-//!   - `{"tick":8,"player":"p0","damage":[["minecraft:mob_attack",3.0]],"health":17.0}`:
-//!     damage types and amounts after absorption, and health at the end of that tick;
+//!   - `{"tick":8,"player":"p0","damage":[["minecraft:arrow",3.0,"entity.minecraft.skeleton"]],"health":17.0}`:
+//!     damage types, amounts after absorption and the mob that caused them (`null` without one,
+//!     missing in older recordings), and health at the end of that tick;
 //!   - `{"tick":3,"player":"p0","packet":"use_item_on","data":"<hex body>"}`, with
 //!     `"target"` for packets that name an entity (`attack`, `interact`, `player_command`,
 //!     `pick_item_from_entity`, `spectator_action`): the anonymous id of a recorded player,

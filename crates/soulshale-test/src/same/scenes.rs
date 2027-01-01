@@ -8,7 +8,8 @@ use serde_json::{Map, Value, json};
 use soulshale_base::jcast;
 use soulshale_protocol::packets::play::serverbound::{
     ContainerClick, ContainerClose, ContainerInput, DigAction, Hand, HashedStack, MoveFlags,
-    MovePlayerPosRot, PlayerActionPacket, Punch, SetCarriedItem, UseItem, UseItemOn,
+    MovePlayerPosRot, PlayerAction, PlayerActionPacket, PlayerCommand, Punch, SetCarriedItem,
+    UseItem, UseItemOn,
 };
 use soulshale_protocol::types::BlockPos;
 use soulshale_protocol::{Packet, codec::Encode};
@@ -56,6 +57,7 @@ pub fn all() -> Vec<Scene> {
         players(),
         decorations(),
         commands(),
+        arena(),
     ]
 }
 
@@ -677,6 +679,178 @@ fn projectiles() -> Scene {
     }
     s.setup("effect give @a minecraft:regeneration infinite 4");
     s
+}
+
+/// 40 players on 14 by 14 blocks who fight with swords, maces, bows, tridents and shields,
+/// place and dig blocks, eat, throw potions and ender pearls, change armour, drop items and
+/// pick them up, and glide with rockets; totems save some, others die.
+fn arena() -> Scene {
+    const TICKS: u32 = 1200;
+    let mut s = Scene::new("arena", TICKS, 32);
+    s.set("difficulty", "normal");
+    s.rule("keep_inventory", "false");
+    s.walls([5, 5, 26, 26], 3, "stone");
+    let worn = "[enchantments={protection:3,unbreaking:1}]";
+    for i in 0..40 {
+        let (x, z) = (9 + i % 7 * 2, 9 + i / 7 * 2);
+        let name = format!("p{i}");
+        s.player(
+            &name,
+            f64::from(x) + 0.5,
+            f64::from(z) + 0.5,
+            &json!([
+                [5, "minecraft:golden_apple", 16],
+                [6, "minecraft:ender_pearl", 8],
+                [7, "minecraft:dirt", 64],
+                [9, "minecraft:arrow", 64]
+            ]),
+        );
+        let weapon = [
+            "diamond_sword[enchantments={sharpness:3,fire_aspect:1}]",
+            "mace",
+            "bow[enchantments={power:1}]",
+            "trident[enchantments={loyalty:3}]",
+            "iron_sword[enchantments={knockback:1}]",
+        ][jcast::index(i % 5)];
+        let hand = ["totem_of_undying", "shield"][jcast::index(i % 2)];
+        let chest = if i % 10 == 7 {
+            "elytra"
+        } else {
+            "diamond_chestplate"
+        };
+        for (slot, item) in [
+            ("hotbar.0", weapon.to_owned()),
+            ("hotbar.1", "firework_rocket 16".to_owned()),
+            (
+                "hotbar.4",
+                "splash_potion[potion_contents=strength,max_stack_size=16] 8".to_owned(),
+            ),
+            ("hotbar.8", format!("iron_chestplate{worn}")),
+            ("weapon.offhand", hand.to_owned()),
+            ("armor.head", format!("diamond_helmet{worn}")),
+            ("armor.chest", chest.to_owned()),
+            ("armor.feet", format!("iron_boots{worn}")),
+        ] {
+            s.setup(format!("item replace entity {name} {slot} with {item}"));
+        }
+        brawl(&mut s, &name, i, (x, z), TICKS);
+    }
+    s
+}
+
+/// The packets of fighter `name`, who steps around its place.
+fn brawl(s: &mut Scene, name: &str, i: i32, (x, z): (i32, i32), ticks: u32) {
+    const ROUND: u32 = 150;
+    let number = unsigned(i);
+    for tick in 5..ticks {
+        let round = (tick + number * 11) % ROUND;
+        let sequence = signed(tick);
+        let yaw = jcast::d2f(f64::from((tick * 7 + number * 40) % 360));
+        let step = f64::from((tick + number * 5) % 20);
+        let here = (
+            f64::from(x) + 0.5 + step.min(20.0 - step) * 0.1,
+            f64::from(z) + 0.5,
+        );
+        let glides = i % 10 == 7 && round > 110;
+        let y = f64::from(Y)
+            + if glides {
+                f64::from(round - 110) * 0.2
+            } else {
+                0.0
+            };
+        s.packet(
+            tick,
+            name,
+            &MovePlayerPosRot {
+                x: here.0,
+                y,
+                z: here.1,
+                y_rot: yaw,
+                x_rot: 10.0,
+                flags: MoveFlags {
+                    on_ground: !glides,
+                    horizontal_collision: false,
+                },
+            },
+        );
+        let slot = |slot| SetCarriedItem { slot };
+        let using = |hand, x_rot| UseItem {
+            hand,
+            sequence,
+            y_rot: yaw,
+            x_rot,
+        };
+        let block = BlockPos { x, y: Y, z: z + 1 };
+        let act = |action| PlayerActionPacket {
+            action,
+            pos: block,
+            direction: 1,
+            sequence,
+        };
+        match round {
+            0 => s.packet(tick, name, &slot(8)),
+            // The chestplate changes places with the one worn.
+            2 => s.packet(tick, name, &using(Hand::MainHand, 0.0)),
+            4 => s.packet(tick, name, &slot(7)),
+            5 => s.packet(tick, name, &act(DigAction::DropItem)),
+            6 => s.packet(
+                tick,
+                name,
+                &UseItemOn {
+                    hand: Hand::MainHand,
+                    pos: BlockPos { y: Y - 1, ..block },
+                    face: 1,
+                    cursor_x: 0.5,
+                    cursor_y: 1.0,
+                    cursor_z: 0.5,
+                    inside: false,
+                    world_border_hit: false,
+                    sequence,
+                },
+            ),
+            8 => s.packet(tick, name, &act(DigAction::StartDestroyBlock)),
+            28 => s.packet(tick, name, &act(DigAction::StopDestroyBlock)),
+            30 => s.packet(tick, name, &slot(5)),
+            31 => s.packet(tick, name, &using(Hand::MainHand, 0.0)),
+            66 => s.packet(tick, name, &slot(4)),
+            67 => s.packet(tick, name, &using(Hand::MainHand, 60.0)),
+            68 if i % 6 == 0 => s.packet(tick, name, &slot(6)),
+            69 if i % 6 == 0 => s.packet(tick, name, &using(Hand::MainHand, 20.0)),
+            70 => s.packet(tick, name, &slot(0)),
+            112 if glides => {
+                let action = PlayerAction::StartFallFlying;
+                s.packet(
+                    tick,
+                    name,
+                    &PlayerCommand {
+                        entity_id: 0,
+                        action,
+                        data: 0,
+                    },
+                );
+            }
+            114 if glides => s.packet(tick, name, &slot(1)),
+            116 if glides => s.packet(tick, name, &using(Hand::MainHand, 0.0)),
+            r @ 72..110 if matches!(i % 5, 2 | 3) => match (r - 72) % 19 {
+                0 => s.packet(tick, name, &using(Hand::MainHand, 0.0)),
+                15 => s.packet(tick, name, &act(DigAction::ReleaseUseItem)),
+                _ => {}
+            },
+            r @ 72..148 => match r % 12 {
+                0 => {
+                    let target = (i + 1 + signed(r / 12) % 3) % 40;
+                    s.actions
+                        .push(json!({"tick": tick, "op": "packet", "entity": name,
+                        "packet": "attack", "data": "00", "target": format!("p{target}")}));
+                    s.packet(tick, name, &Punch);
+                }
+                2 if i % 2 == 1 => s.packet(tick, name, &using(Hand::OffHand, 0.0)),
+                10 if i % 2 == 1 => s.packet(tick, name, &act(DigAction::ReleaseUseItem)),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
 }
 
 /// Ticks of the players' scene and of one round of a player's work.

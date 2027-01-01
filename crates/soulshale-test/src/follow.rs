@@ -153,42 +153,111 @@ fn entity_random_damage(entry: &Value) -> bool {
     })
 }
 
+/// Damage types that only a mob deals, itself or with its projectile. Recordings older than the
+/// attacker's name name a mob only so.
+const MOB_DAMAGE: &[&str] = &[
+    "minecraft:mob_attack",
+    "minecraft:mob_attack_no_aggro",
+    "minecraft:mob_projectile",
+    "minecraft:sonic_boom",
+    "minecraft:spit",
+    "minecraft:sting",
+    "minecraft:wither_skull",
+];
+
+/// Whether the last hit of a recorded damage entry is named as a mob's: by its attacker (a third
+/// value, `entity.minecraft.skeleton`) or by a type of [`MOB_DAMAGE`].
+fn killed_by_mob(entry: &Value) -> bool {
+    entry["damage"]
+        .as_array()
+        .and_then(|d| d.last())
+        .is_some_and(|hit| {
+            hit[2].is_string() || hit[0].as_str().is_some_and(|k| MOB_DAMAGE.contains(&k))
+        })
+}
+
+/// A recorded outcome that Vanilla's replay does not have.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mismatch {
+    pub tick: u32,
+    pub text: String,
+    /// The player survives the replay because it cannot have the mob that killed it: the
+    /// recording names a mob as the killer and has no `entity_seed`. A limit of the replay, no
+    /// finding, when Soulshale does the same as Vanilla.
+    pub missing_mob: bool,
+}
+
+/// Whether `player` is alive in every frame from `death` to `respawn`.
+fn survives(trace: &Trace, player: &str, death: u32, respawn: u32) -> bool {
+    (death..=respawn).all(|t| health_at(trace, t, player).is_some_and(|h| h > 0.0))
+}
+
+fn health_at(trace: &Trace, tick: u32, player: &str) -> Option<f64> {
+    player_at(trace, tick, player)
+        .and_then(|e| e.detail.as_ref()?.get("hp"))
+        .and_then(crate::trace::EntityObs::float_bits)
+        .map(f64::from)
+}
+
 /// Recorded outcomes are assertions against Vanilla, never inputs that force a hit or teleport.
 /// Without a recorded `entity_seed` a player's health is not checked from its first
 /// [`ENTITY_RANDOM_DAMAGE`] on: the replay cannot reproduce that hit. Respawns still are.
-pub fn encounter_mismatch(scenario: &Value, trace: &Trace) -> Option<(u32, String)> {
+pub fn encounter_mismatch(scenario: &Value, trace: &Trace) -> Option<Mismatch> {
     let seeded = scenario["entity_seed"].is_i64();
     let mut unreplayable: Vec<&str> = Vec::new();
+    // Each player's recorded death that waits for its respawn.
+    let mut deaths: BTreeMap<&str, (u32, &Value)> = BTreeMap::new();
     for entry in scenario["encounters"].as_array()? {
         let tick = u32::try_from(entry["tick"].as_u64()?).ok()?;
         let player = entry["player"].as_str()?;
         if !seeded && entry["health"].is_number() && entity_random_damage(entry) {
             unreplayable.push(player);
         }
-        let entity = player_at(trace, tick, player);
+        if entry["health"].as_f64() == Some(0.0) {
+            deaths.insert(player, (tick, entry));
+        }
         if let Some(pos) = crate::session::vec3(&entry["pos"]) {
-            let at = entity.map(|e| e.pos);
+            let death = deaths.remove(player);
+            let at = player_at(trace, tick, player).map(|e| e.pos);
             if !at.is_some_and(|p| (0..3).all(|i| (p[i] - pos[i]).abs() <= TOLERANCE)) {
-                return Some((
+                let Some((died, death)) =
+                    death.filter(|&(died, _)| survives(trace, player, died, tick))
+                else {
+                    return Some(Mismatch {
+                        tick,
+                        text: format!("{player} respawn at tick {tick}: {at:?}, recorded {pos:?}"),
+                        missing_mob: false,
+                    });
+                };
+                let missing_mob = !seeded && killed_by_mob(death);
+                let cause = if missing_mob {
+                    "; a mob killed it, and the recording has no entity_seed to replay mobs with"
+                } else {
+                    ""
+                };
+                return Some(Mismatch {
                     tick,
-                    format!("{player} respawn at tick {tick}: {at:?}, recorded {pos:?}"),
-                ));
+                    text: format!(
+                        "{player} did not die in the replay: recorded dead after {} at tick {died}, \
+                         respawn at tick {tick}{cause}",
+                        death["damage"]
+                    ),
+                    missing_mob,
+                });
             }
         } else if let Some(health) = entry["health"].as_f64()
             && !unreplayable.contains(&player)
         {
-            let hp = entity
-                .and_then(|e| e.detail.as_ref()?.get("hp"))
-                .and_then(crate::trace::EntityObs::float_bits)
-                .map(f64::from);
+            let hp = health_at(trace, tick, player);
             if hp != Some(health) {
-                return Some((
+                return Some(Mismatch {
                     tick,
-                    format!(
+                    text: format!(
                         "{player} after {} at tick {tick}: health {hp:?}, recorded {health}",
                         entry["damage"]
                     ),
-                ));
+                    missing_mob: false,
+                });
             }
         }
     }
@@ -330,9 +399,15 @@ mod tests {
             .insert("hp".into(), json!(0));
         assert_eq!(encounter_mismatch(&scenario, &trace), None);
         trace.frames[2].entities[0].pos[0] += 1.0;
-        assert_eq!(encounter_mismatch(&scenario, &trace).map(|m| m.0), Some(2));
+        assert_eq!(
+            encounter_mismatch(&scenario, &trace).map(|m| m.tick),
+            Some(2)
+        );
         trace.frames[1].entities.clear();
-        assert_eq!(encounter_mismatch(&scenario, &trace).map(|m| m.0), Some(1));
+        assert_eq!(
+            encounter_mismatch(&scenario, &trace).map(|m| m.tick),
+            Some(1)
+        );
     }
 
     #[test]
@@ -345,9 +420,52 @@ mod tests {
         ]);
         assert_eq!(encounter_mismatch(&scenario, &trace), None);
         trace.frames[3].entities[0].pos[0] += 1.0;
-        assert_eq!(encounter_mismatch(&scenario, &trace).map(|m| m.0), Some(3));
+        assert_eq!(
+            encounter_mismatch(&scenario, &trace).map(|m| m.tick),
+            Some(3)
+        );
         scenario["encounters"][0]["damage"] = json!([["minecraft:fall", 3.0]]);
-        assert_eq!(encounter_mismatch(&scenario, &trace).map(|m| m.0), Some(1));
+        assert_eq!(
+            encounter_mismatch(&scenario, &trace).map(|m| m.tick),
+            Some(1)
+        );
+    }
+
+    /// Only a death by a named mob, without `entity_seed`, that Vanilla's replay survives is a
+    /// limit of the replay.
+    #[test]
+    fn a_death_by_a_mob_the_replay_lacks_is_told_apart() {
+        let (mut scenario, mut trace) = replay(4, 4);
+        for frame in &mut trace.frames {
+            let detail = frame.entities[0].detail.as_mut().expect("player");
+            detail.insert("hp".into(), json!(20.0_f32.to_bits()));
+        }
+        let death = |hit: Value| {
+            json!([{"tick": 2, "player": "p0", "health": 0.0, "damage": [hit]},
+                   {"tick": 4, "player": "p0", "pos": [90.0, 64.0, 0.5]}])
+        };
+        let check = |scenario: &Value, trace: &Trace| {
+            let m = encounter_mismatch(scenario, trace).expect("mismatch");
+            (m.text.contains("did not die in the replay"), m.missing_mob)
+        };
+        scenario["encounters"] = death(json!(["minecraft:mob_attack", 7.0]));
+        assert_eq!(check(&scenario, &trace), (true, true));
+        let mut seeded = scenario.clone();
+        seeded["entity_seed"] = json!(7);
+        assert_eq!(encounter_mismatch(&seeded, &trace).map(|m| m.tick), Some(2));
+        let arrow = |attacker: Value| death(json!(["minecraft:arrow", 7.0, attacker]));
+        scenario["encounters"] = arrow(json!("entity.minecraft.skeleton"));
+        assert_eq!(check(&scenario, &trace), (true, true));
+        scenario["encounters"] = arrow(json!(null));
+        assert_eq!(check(&scenario, &trace), (true, false));
+        scenario["encounters"] = death(json!(["minecraft:mob_attack", 7.0]));
+        let detail = trace.frames[3].entities[0].detail.as_mut();
+        detail.expect("player").insert("hp".into(), json!(0));
+        assert_eq!(
+            check(&scenario, &trace),
+            (false, false),
+            "dies in the replay"
+        );
     }
 
     #[test]

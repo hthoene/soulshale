@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use soulshale_base::BlockPos;
 use soulshale_command::coords::Coordinates;
 use soulshale_command::error::CommandError;
-use soulshale_command::nbt_path::NbtPath;
+use soulshale_command::nbt_path::{NbtPath, PathNode};
 use soulshale_command::{Arg as ErrArg, ArgValue, Args};
 use soulshale_data::entity::ids;
 use soulshale_game::entities::Entities;
@@ -178,7 +178,26 @@ pub fn read_path(
             found.iter_mut().for_each(Tag::positive_zeros);
             Ok(found)
         }
-        _ => nbt_ops::get(path, &Tag::Compound(read(target, env)?)),
+        DataTarget::Entity { id, world, .. } => {
+            // Only the key the path starts with, where it can be read alone.
+            let key = match path.nodes.first() {
+                Some(PathNode::Child(key) | PathNode::MatchObject(key, _)) => Some(key.as_str()),
+                _ => None,
+            };
+            let level = key.and_then(|_| env.level_ref(*world));
+            let data = level.and_then(|l| {
+                let data = env.level.game_data();
+                soulshale_game::mob::nbt_save_keys(data, &l.entities, *id, key.into_iter())
+            });
+            match data {
+                Some(mut data) => {
+                    data.positive_zeros();
+                    nbt_ops::get_in(path, &data)
+                }
+                None => nbt_ops::get_in(path, &read(target, env)?),
+            }
+        }
+        DataTarget::Block(_) => nbt_ops::get_in(path, &read(target, env)?),
     }
 }
 
@@ -369,6 +388,17 @@ pub fn entity_nbt(
     id: EntityId,
 ) -> Option<Compound> {
     soulshale_game::mob::nbt_save_full(data, entities, id)
+}
+
+/// [`entity_nbt`] for a reader of `keys` only: the other keys may be missing.
+pub fn entity_nbt_of<'k>(
+    data: Option<&soulshale_gamedata::GameData>,
+    entities: &Entities,
+    id: EntityId,
+    keys: impl Iterator<Item = &'k str>,
+) -> Option<Compound> {
+    soulshale_game::mob::nbt_save_keys(data, entities, id, keys)
+        .or_else(|| entity_nbt(data, entities, id))
 }
 
 /// `Entity.load` of a whole entity compound: position, motion, rotation, tags, the common

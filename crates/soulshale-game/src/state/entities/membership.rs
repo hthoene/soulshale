@@ -5,7 +5,7 @@ use crate::state::entities::kinds::KindData;
 use crate::state::game_event::Listener;
 use crate::state::{Entities, PlayerData};
 use soulshale_base::hash::FxHashMap;
-use soulshale_protocol::SharedPacket;
+use soulshale_protocol::{SharedGroup, SharedPacket};
 use soulshale_world::entity::{EntityFlags, EntityId, EntityStore};
 use soulshale_world::tracking::{EntityUpdate, SeenBy};
 use std::sync::Arc;
@@ -225,11 +225,16 @@ impl Entities {
 
     /// Sends `packets` to the players `viewers` that are still here.
     pub(crate) fn send_to(&self, viewers: &[EntityId], packets: &[Arc<SharedPacket>]) {
-        for &viewer in viewers {
-            if let Some(player) = self.player(viewer) {
-                for packet in packets {
-                    player.connection.sink.send_shared(packet);
-                }
+        // One queue entry per viewer for what belongs together.
+        let group = (viewers.len() > 1 && packets.len() > 1).then(|| SharedGroup::new(packets));
+        for player in viewers.iter().filter_map(|&v| self.player(v)) {
+            let sink = &player.connection.sink;
+            if let Some(group) = &group {
+                sink.send_group(group);
+                continue;
+            }
+            for packet in packets {
+                sink.send_shared(packet);
             }
         }
     }

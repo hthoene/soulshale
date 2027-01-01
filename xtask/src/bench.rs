@@ -67,6 +67,9 @@ const RESULTS: &str = "benchmarks/results";
 const REMOTE_RESULTS: &str = "/opt/soulshale/bench/suite";
 /// History entries kept in `history.json` (one per run).
 const HISTORY_MAX: usize = 120;
+/// The status of a reference whose measurement was broken, in published results: its values are
+/// left out, so the other servers of the scenario are published without a comparison to it.
+const UNMEASURED: &str = "unmeasured";
 /// Corner of the build area of the command-built scenarios (x, y, z): high above the terrain.
 const AREA: (i32, i32, i32) = (512, 280, 512);
 /// The observer bot of the command-built scenarios (the first bot of `tools/loadbot`).
@@ -545,6 +548,8 @@ const SCENARIOS: &[Scenario] = &[
     everyday::ACTION_BARS,
     everyday::SIDEBAR,
     everyday::PACK_EXECUTE,
+    everyday::INVENTORY_COMMANDS,
+    everyday::NBT_SELECTORS,
     everyday::COMMAND_BLOCKS,
     everyday::RESTING_HOPPERS,
     everyday::ITEM_SORTER,

@@ -84,6 +84,16 @@ pub(crate) struct InventoryCriteria {
     pub(crate) by_item: Vec<(u16, (u32, u16))>,
     /// Those that name a tag, by tag.
     pub(crate) by_tag: Vec<(String, Vec<(u32, u16)>)>,
+    /// Those of `by_tag` by the items in their tags.
+    pub(crate) tagged: std::sync::RwLock<Tagged>,
+}
+
+/// The criteria that name a tag by item id, sorted, worked out from `tags`. The weak reference
+/// keeps the address: other tags never have the same.
+#[derive(Debug, Default)]
+pub(crate) struct Tagged {
+    pub(crate) tags: std::sync::Weak<soulshale_datapack::Tags>,
+    pub(crate) by_item: Vec<(u16, (u32, u16))>,
 }
 
 /// The `recipe_unlocked` criteria (advancement, criterion) of the data packs by the recipe they

@@ -525,6 +525,14 @@ fn add_item(
     thrower: Option<u128>,
 ) -> Option<EntityId> {
     let network_id = level.network_ids().next();
+    // `spawned` pairs the item with the players that see it. Only a plugin that hears of it
+    // before could send them something about it: then it is paired from the start, too.
+    let added = crate::gameplay_actions::kind_of(crate::gameplay_actions::action::ADD_TO_WORLD);
+    let heard = level.hooks_for(added).is_some()
+        || (level.entities)
+            .hooks_for(crate::hooks::EventKind::EntitySpawn)
+            .is_some();
+    let paused = (!heard).then(|| level.entities.pause_pairing(true));
     let id = level.entities.make_item(
         network_id,
         uuid,
@@ -533,6 +541,9 @@ fn add_item(
         y_rot,
         ItemData::new(stack, pickup_delay, thrower, item_random),
     );
+    if let Some(paused) = paused {
+        level.entities.pause_pairing(paused);
+    }
     level.added(id);
     level
         .spawned(id, crate::hooks::codes::spawn_reason::DEFAULT, 0)

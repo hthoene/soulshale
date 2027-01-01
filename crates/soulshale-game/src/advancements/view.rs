@@ -241,6 +241,14 @@ fn base_inner(
     Some(v)
 }
 
+/// Whether the views of a hit that `player` is told of (`player_hurt_entity`,
+/// `entity_hurt_player`) need the saved data ([`snapshot_with`]). In a crowd of fighting
+/// players most of the work of a hit would be saving them for criteria that never look at it.
+pub fn hurt_reads_saved(ents: &Entities, player: EntityId) -> bool {
+    ents.player(player)
+        .is_none_or(|p| p.advancements.set.hurt_reads_saved)
+}
+
 /// `DamageSource` as the damage source predicates see it.
 pub fn damage_view(
     data: Option<&soulshale_gamedata::GameData>,
@@ -248,29 +256,43 @@ pub fn damage_view(
     types: &DamageTypes,
     source: &DamageSource,
 ) -> DamageView {
+    damage_view_with(data, ents, types, source, true)
+}
+
+/// [`damage_view`], without `saved` as [`snapshot_with`].
+fn damage_view_with(
+    data: Option<&soulshale_gamedata::GameData>,
+    ents: &Entities,
+    types: &DamageTypes,
+    source: &DamageSource,
+    saved: bool,
+) -> DamageView {
     let t = types.get(source.kind);
     DamageView {
         kind: t.id.clone(),
         tags: t.tags,
-        direct: source.direct.and_then(|d| snapshot(data, ents, d)),
-        cause: source.cause.and_then(|c| snapshot(data, ents, c)),
+        direct: source
+            .direct
+            .and_then(|d| snapshot_with(data, ents, d, saved)),
+        cause: source
+            .cause
+            .and_then(|c| snapshot_with(data, ents, c, saved)),
         is_direct: source.is_direct(),
         position: source.position,
     }
 }
 
-/// A damage event (`DamagePredicate.matches` arguments).
+/// A damage event (`DamagePredicate.matches` arguments), without `saved` as [`snapshot_with`].
 pub fn damage_event(
     data: Option<&soulshale_gamedata::GameData>,
     ents: &Entities,
     types: &DamageTypes,
     source: &DamageSource,
-    dealt: f32,
-    taken: f32,
-    blocked: bool,
+    (dealt, taken, blocked): (f32, f32, bool),
+    saved: bool,
 ) -> Box<DamageEvent> {
     Box::new(DamageEvent {
-        source: damage_view(data, ents, types, source),
+        source: damage_view_with(data, ents, types, source, saved),
         dealt,
         taken,
         blocked,
@@ -306,18 +328,19 @@ pub fn resolve_combat(
                 damage,
                 blocked,
             } => {
+                let hit = (damage, damage, blocked);
                 fire(ents, player, TriggerKind::ENTITY_HURT_PLAYER, |ents| {
-                    Event::EntityHurtPlayer(damage_event(
-                        data, ents, types, &source, damage, damage, blocked,
-                    ))
+                    let saved = hurt_reads_saved(ents, player);
+                    Event::EntityHurtPlayer(damage_event(data, ents, types, &source, hit, saved))
                 });
                 if let Some(cause) = source.cause.filter(|&c| is_player(ents, c))
                     && listens(ents, cause, TriggerKind::PLAYER_HURT_ENTITY)
-                    && let Some(victim) = snapshot(data, ents, player)
+                    && let saved = hurt_reads_saved(ents, cause)
+                    && let Some(victim) = snapshot_with(data, ents, player, saved)
                 {
                     let event = Event::PlayerHurtEntity(
                         victim,
-                        damage_event(data, ents, types, &source, damage, damage, blocked),
+                        damage_event(data, ents, types, &source, hit, saved),
                     );
                     if let Some(p) = ents.player_mut(cause) {
                         p.advancements.trigger(event);
@@ -328,7 +351,7 @@ pub fn resolve_combat(
                     // The owner of a projectile in another world: its world fires it.
                     let event = Event::PlayerHurtEntity(
                         victim,
-                        damage_event(data, ents, types, &source, damage, damage, blocked),
+                        damage_event(data, ents, types, &source, hit, true),
                     );
                     ents.remote_awards.push(RemoteAward::Trigger {
                         player: r.uuid,

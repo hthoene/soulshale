@@ -623,6 +623,23 @@ fn encode_frame_with(
     Ok(())
 }
 
+/// The length of [`small_frame`] for a body of `len` bytes.
+pub fn small_frame_len(len: usize, compression: bool) -> usize {
+    let len = len.saturating_add(usize::from(compression));
+    varint_len(i32::try_from(len).unwrap_or(i32::MAX)).saturating_add(len)
+}
+
+/// Appends the frame of a body that is far below the longest frame and, with `compression`, also
+/// below its threshold: what [`encode_frame`] makes of it, without a codec.
+pub fn small_frame(body: &[u8], compression: bool, out: &mut Vec<u8>) {
+    let len = body.len().saturating_add(usize::from(compression));
+    write_varint(out, i32::try_from(len).unwrap_or(i32::MAX));
+    if compression {
+        out.push(0);
+    }
+    out.extend_from_slice(body);
+}
+
 fn check_frame(len: usize) -> Result<()> {
     if len > MAX_FRAME {
         Err(Error::TooLong {

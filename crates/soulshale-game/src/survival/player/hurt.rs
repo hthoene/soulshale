@@ -777,9 +777,10 @@ fn actually_hurt(
         let health = s.health - remaining;
         set_health(entity, s, health);
         if let Some(recorded) = &mut player.connection.recorded {
+            let mob = source.cause_name.filter(|_| source.cause_is_mob);
             recorded
                 .damage
-                .push((types.get(kind).id.clone(), remaining));
+                .push((types.get(kind).id.clone(), remaining, mob));
         }
         if let Some(v) = damage_stat(remaining) {
             player.stats.award(custom::DAMAGE_TAKEN, v);

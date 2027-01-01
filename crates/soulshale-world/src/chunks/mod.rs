@@ -328,6 +328,8 @@ struct Holder {
     /// The store has the chunk as a full one, or a save of it as one was captured: from then on
     /// it cannot stop being saved ([`Chunks::set_persistent`]).
     full_stored: bool,
+    /// The joint save point a save of the chunk was last captured for ([`Chunks::waits_for_last`]).
+    saved_for: u32,
     /// Whether saves take the chunk.
     saving: Saving,
     /// Generated in this run, and nothing in it changed since but what the next generation makes

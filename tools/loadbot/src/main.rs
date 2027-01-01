@@ -25,7 +25,8 @@
 //! the point where the mode started: it walks on the ground within the radius, every few
 //! seconds places the block in its first hotbar slot next to it and breaks it again (give it
 //! blocks, e.g. `/give @a dirt 64`), chases and attacks mobs near it and respawns after
-//! death. Movement patterns of real players (flight at `<speed>`, a number or a preset):
+//! death; `brawl` fights, builds, eats, throws and drops items among many players within the
+//! radius around x = 0, z = 0 (the kit it needs: `bot::brawl`). Movement patterns of real players (flight at `<speed>`, a number or a preset):
 //! `zigzag:<speed>:<s>` flies 45° left and right of a random heading in turns, switching every
 //! `<s>` seconds; `circle:<speed>:<radius>` circles the point where the mode started;
 //! `backforth:<speed>:<blocks>` flies out along a random heading and back over the same chunks
@@ -208,6 +209,8 @@ pub enum Movement {
     Mix,
     /// Walking on the ground within the radius, building, breaking and fighting mobs.
     Survival,
+    /// Many players who fight, build and use items around x = 0, z = 0 ([`bot::brawl`]).
+    Brawl,
     /// A typical cheat, for testing anti-cheat plugins.
     Cheat(Cheat),
 }
@@ -304,14 +307,14 @@ impl Movement {
             .filter(|v: &f64| *v > 0.0 && *v <= Self::MAX_SPEED)
     }
 
-    /// `random`, `still`, `survival`, `spread:<radius>`, `straight:<speed or preset>[:<turn s>]`,
+    /// `random`, `still`, `survival`, `brawl`, `spread:<radius>`, `straight:<speed or preset>[:<turn s>]`,
     /// `zigzag:<speed>:<s>`, `circle:<speed>:<radius>`, `backforth:<speed>:<blocks>`, `glide`,
     /// `hop:<blocks>:<s>`, `to:<speed>:<dx>:<dz>`, `look`, `mix` or
     /// `cheat:<fly|speed|reach|killaura|nofall|timer>`.
     pub fn parse(spec: &str) -> Result<Self, String> {
         let bad = || {
             format!(
-                "movement {spec:?}: expected random, still, survival, spread:<radius>, \
+                "movement {spec:?}: expected random, still, survival, brawl, spread:<radius>, \
                  straight:<blocks per s|walk|sprint|elytra|boat>[:<turn s>] with a speed up to {}, \
                  zigzag:<speed>:<s>, circle:<speed>:<radius>, backforth:<speed>:<blocks>, glide, \
                  hop:<blocks>:<s>, to:<speed>:<dx>:<dz>, look, mix or \
@@ -365,6 +368,7 @@ impl Movement {
                 })
             }
             ["survival"] => Ok(Self::Survival),
+            ["brawl"] => Ok(Self::Brawl),
             ["cheat", kind] => Cheat::NAMES
                 .iter()
                 .find(|(name, _)| name == kind)

@@ -366,5 +366,127 @@
     "series": "1c1g-java-640m",
     "baseline": "AMD Ryzen 5 5560U with Radeon Graphics, 10 CPUs and 12 GiB RAM (host: 12 CPUs, 28 GiB)",
     "allocator": "jemalloc"
+  },
+  {
+    "date": "20270101T020004Z",
+    "commit": "ede21b0c2e00",
+    "headline": {
+      "dense": {
+        "paper": null,
+        "soulshale-paper": 500,
+        "soulshale": 500,
+        "vanilla": null
+      },
+      "farm": {
+        "paper": null,
+        "soulshale-paper": 16.06,
+        "soulshale": 23.79,
+        "vanilla": 109.09
+      },
+      "flight": {
+        "paper": null,
+        "soulshale-paper": 47.48,
+        "soulshale": 44.77,
+        "vanilla": null
+      },
+      "redstone": {
+        "paper": 49.42,
+        "soulshale-paper": 5.41,
+        "soulshale": 5.88,
+        "vanilla": 65.73
+      },
+      "startup": {
+        "paper": 560.83,
+        "soulshale-paper": 54.59,
+        "soulshale": 54.91,
+        "vanilla": 444.08
+      }
+    },
+    "metrics": {
+      "dense": {
+        "paper": {
+          "last_rss_mib": 0
+        },
+        "soulshale-paper": {
+          "last_mspt_p95": 3214.79,
+          "last_rss_mib": 1037.74
+        },
+        "soulshale": {
+          "last_rss_mib": 0
+        },
+        "vanilla": {
+          "last_rss_mib": 0
+        }
+      },
+      "farm": {
+        "soulshale-paper": {
+          "mspt_p95": 17.94,
+          "rss_mib": 180.88
+        },
+        "soulshale": {
+          "mspt_p95": 27.18,
+          "rss_mib": 181.47
+        },
+        "vanilla": {
+          "mspt_p95": 133.9,
+          "rss_mib": 907.79
+        }
+      },
+      "flight": {
+        "paper": {
+          "last_rss_mib": 0
+        },
+        "soulshale-paper": {
+          "last_mspt_p95": 17.1,
+          "last_rss_mib": 871.08
+        },
+        "soulshale": {
+          "last_mspt_p95": 25.02,
+          "last_rss_mib": 570.17
+        },
+        "vanilla": {
+          "last_rss_mib": 968.46
+        }
+      },
+      "redstone": {
+        "paper": {
+          "mspt_p95": 91.07,
+          "rss_mib": 1040.2
+        },
+        "soulshale-paper": {
+          "mspt_p95": 9.34,
+          "rss_mib": 160.6
+        },
+        "soulshale": {
+          "mspt_p95": 9.74,
+          "rss_mib": 160.62
+        },
+        "vanilla": {
+          "mspt_p95": 101.02,
+          "rss_mib": 811.11
+        }
+      },
+      "startup": {
+        "paper": {
+          "cold_start_s": 41.402,
+          "warm_start_s": 31.641
+        },
+        "soulshale-paper": {
+          "cold_start_s": 0.479,
+          "warm_start_s": 0.488
+        },
+        "soulshale": {
+          "cold_start_s": 0.626,
+          "warm_start_s": 0.485
+        },
+        "vanilla": {
+          "cold_start_s": 36.38,
+          "warm_start_s": 27.968
+        }
+      }
+    },
+    "series": "1c1g-java-640m",
+    "baseline": "AMD Ryzen 5 5560U with Radeon Graphics, 10 CPUs and 12 GiB RAM (host: 12 CPUs, 28 GiB)",
+    "allocator": "jemalloc"
   }
 ]

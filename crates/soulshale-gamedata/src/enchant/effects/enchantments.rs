@@ -23,7 +23,14 @@ impl Enchantments {
             e.defence_reads_attacker = reads_attacker;
             e.defence_reads_world = reads_world;
         }
+        let mut attributes: Vec<&'static str> = Vec::new();
+        for a in list.iter().flat_map(|e| &e.attributes) {
+            if !attributes.contains(&a.attribute) {
+                attributes.push(a.attribute);
+            }
+        }
         Enchantments {
+            attributes,
             defence_reads_attacker: list.iter().any(|e| e.defence_reads_attacker),
             player_reads_world,
             list,
@@ -732,6 +739,11 @@ impl Enchantments {
             .reduce(f32::max)
     }
 
+    /// Whether any enchantment has a modifier of `attribute`.
+    pub(super) fn modifies(&self, attribute: &str) -> bool {
+        self.attributes.contains(&attribute)
+    }
+
     /// [`Self::attribute_modifiers`] with the modifiers' ids (`idForSlot`: the effect's id
     /// and `/` and the slot's name).
     pub fn attribute_modifier_ids(
@@ -741,6 +753,9 @@ impl Enchantments {
         attribute: &str,
         out: &mut Vec<(String, u8, f64)>,
     ) {
+        if !self.modifies(attribute) {
+            return;
+        }
         for (e, level) in self.of(stack) {
             if !e.works_in(slot) {
                 continue;
@@ -754,6 +769,26 @@ impl Enchantments {
         }
     }
 
+    /// [`Self::attribute_modifier_ids`] of every attribute: each as its attribute, id, operation
+    /// and amount.
+    pub fn all_attribute_modifiers(
+        &self,
+        stack: &ItemStack,
+        slot: EquipmentSlot,
+        mut each: impl FnMut(&str, String, u8, f64),
+    ) {
+        for (e, level) in self.of(stack) {
+            if !e.works_in(slot) {
+                continue;
+            }
+            for a in &e.attributes {
+                let id = format!("{}/{}", a.id, slot_name(slot));
+                let amount = f64::from(a.amount.calculate(level));
+                each(a.attribute, id, a.operation, amount);
+            }
+        }
+    }
+
     /// The `minecraft:attributes` modifiers of a stack's enchantments for `attribute` in
     /// `slot`: `(operation, amount)`.
     pub fn attribute_modifiers(
@@ -763,6 +798,9 @@ impl Enchantments {
         attribute: &str,
         out: &mut Vec<(u8, f64)>,
     ) {
+        if !self.modifies(attribute) {
+            return;
+        }
         for (e, level) in self.of(stack) {
             if !e.works_in(slot) {
                 continue;

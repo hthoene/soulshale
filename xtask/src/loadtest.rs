@@ -43,7 +43,7 @@ pub(crate) use load::{load_sample, load_window};
 pub(crate) use lock::{LOCK_HELD, Lock, overview as lock_overview};
 use plugins::{library_file, package_name, stage_plugin};
 use target_run::{prepare_and_ramp, run_settings, stop_target};
-pub(crate) use validity::{BOTS_SATURATED_PERCENT, max_players_under, step_invalid};
+pub(crate) use validity::{BOTS_SATURATED_PERCENT, max_players_under, server_limit, step_invalid};
 
 mod bots;
 mod bukkit;

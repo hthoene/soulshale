@@ -16,7 +16,7 @@ impl Chunks {
     pub fn save_state(&self) -> (usize, Option<usize>, usize) {
         let saved = |pos: &&ChunkPos| self.holders.get(pos).is_none_or(|h| !h.skipped());
         (
-            self.changed.iter().filter(saved).count() + self.save.left_to_cut(),
+            self.changed.iter().filter(saved).count() + self.save.waiting(),
             self.save
                 .round_chunks()
                 .map(|pending| pending.iter().filter(saved).count()),
@@ -265,6 +265,7 @@ impl Chunks {
         }
         let poi = std::mem::take(&mut holder.poi_dirty);
         holder.full_stored |= blocks;
+        holder.saved_for = self.save.next_cut();
         if blocks {
             let chunk = Arc::make_mut(chunk);
             chunk.inhabited_time = chunk

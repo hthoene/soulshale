@@ -433,6 +433,96 @@ pub fn save_full(
     Some(nbt)
 }
 
+/// The values [`save_full`] has under `keys` (one it does not have is left out), without writing
+/// the rest. `None` when the entity or one of the keys is not among those read alone here
+/// ([`saved_key`]): only the full record answers then.
+pub fn save_keys<'k>(
+    data: Option<&soulshale_gamedata::GameData>,
+    entities: &Entities,
+    id: EntityId,
+    keys: impl Iterator<Item = &'k str>,
+) -> Option<Compound> {
+    let mut out = Compound::new();
+    let mut absent = Vec::new();
+    for key in keys {
+        match saved_key(entities, id, key)? {
+            Some(value) => out.insert(key, value),
+            None => absent.push(key),
+        }
+    }
+    if cfg!(debug_assertions) {
+        // Tests and scenarios compare each shortcut with the full record (as text: a NaN is the
+        // same here).
+        let full = save_full(data, entities, id);
+        let of_full = |key: &str| format!("{:?}", full.as_ref().and_then(|f| f.get(key)));
+        for (key, value) in out.iter() {
+            assert_eq!(
+                format!("{:?}", Some(value)),
+                of_full(key),
+                "{key} read alone"
+            );
+        }
+        for key in absent {
+            assert_eq!("None", of_full(key), "{key} read alone");
+        }
+    }
+    Some(out)
+}
+
+/// What [`save_full`] has under `key` for a player, a mob or an item entity, for the keys
+/// commands ask for most; outside `None`: not known here. Plugins' data (`BukkitValues`) is
+/// under keys of its own, which are not among these.
+fn saved_key(entities: &Entities, id: EntityId, key: &str) -> Option<Option<Tag>> {
+    let e = entities.store.get(id)?;
+    if entities.decor(id).is_some() {
+        return None;
+    }
+    let (player, mob, item) = (entities.player(id), entities.mob(id), entities.item(id));
+    if player.is_none() && mob.is_none() && item.is_none() {
+        return None;
+    }
+    let flag = |flag| e.flags().contains(flag);
+    Some(match key {
+        "Pos" => Some(vec3_list(e.pos())),
+        "Motion" => Some(vec3_list(e.velocity())),
+        "Rotation" => {
+            let rot = e.rot();
+            let list = vec![Tag::Float(rot.y_rot), Tag::Float(rot.x_rot)];
+            Some(Tag::List(List(list)))
+        }
+        "OnGround" => Some(Tag::from(flag(EntityFlags::ON_GROUND))),
+        "UUID" => Some(Tag::uuid(e.uuid())),
+        "Tags" => entities.tags_nbt(id),
+        "Invulnerable" => Some(Tag::from(flag(EntityFlags::INVULNERABLE))),
+        "NoGravity" => flag(EntityFlags::NO_GRAVITY).then(|| Tag::from(true)),
+        "Health" => Some(match (player, mob, item) {
+            (Some(p), ..) => Tag::Float(p.survival.health),
+            (_, Some(m), _) => Tag::Float(m.health),
+            (.., Some(i)) => Tag::Short(i.health),
+            _ => return None,
+        }),
+        "data" if player.is_none() => {
+            let extra = entities.extra(id);
+            extra.and_then(|x| x.data.clone()).map(Tag::Compound)
+        }
+        "SelectedItem" => {
+            let selected = player?.inventory.selected_item();
+            let stack = (!selected.is_empty()).then(|| crate::inventory::stack_to_nbt(selected));
+            stack.map(Tag::Compound)
+        }
+        "Inventory" | "SelectedItemSlot" | "equipment" | "EnderItems" => {
+            player?.inventory.saved(key)
+        }
+        "Item" => {
+            let stack = crate::inventory::stack_to_nbt(&item?.stack);
+            Some(Tag::Compound(stack))
+        }
+        "Age" => Some(Tag::Short(item?.age)),
+        "PickupDelay" => Some(Tag::Short(item?.pickup_delay)),
+        _ => return None,
+    })
+}
+
 /// The attribute instances every joined player has in `AttributeMap.pack` (looked up from its
 /// first tick and packets on: speed, reach, waypoint range), added with their base values when
 /// the player's own list lacks them.
@@ -711,6 +801,90 @@ mod tests {
         assert_eq!(position(&tag), Some(Vec3::new(limit, -2.0e7, -limit)));
         let tag = Compound::new().with("Pos", vec3_list(Vec3::new(1.5, 64.0, -2.5)));
         assert_eq!(position(&tag), Some(Vec3::new(1.5, 64.0, -2.5)));
+    }
+
+    /// Every key [`save_keys`] reads alone has the value of the full record, for every kind of
+    /// entity, with the values set and without them.
+    #[test]
+    fn keys_read_alone_are_those_of_the_full_record() {
+        const KEYS: [&str; 18] = [
+            "Pos",
+            "Motion",
+            "Rotation",
+            "OnGround",
+            "UUID",
+            "Tags",
+            "Invulnerable",
+            "NoGravity",
+            "Health",
+            "data",
+            "SelectedItem",
+            "Inventory",
+            "SelectedItemSlot",
+            "equipment",
+            "EnderItems",
+            "Item",
+            "Age",
+            "PickupDelay",
+        ];
+        let mut level = crate::level::tests::flat_level();
+        let bare = "";
+        let full = r#"Motion:[-0.0d,0.25d,1.0d],Rotation:[-90.5f,12.25f],OnGround:1b,Tags:["b","a","c"],
+            NoGravity:1b,Invulnerable:1b,Glowing:1b,Silent:1b,Health:3.5f,Age:-7,PickupDelay:9s,
+            CustomName:"n",data:{x:1,list:[1L,2L]},BukkitValues:{"p:k":5},Owner:[I;1,2,3,4],
+            equipment:{head:{id:"minecraft:stone",count:1}},"#;
+        let mut uuid = 100;
+        for keys in [bare, full] {
+            for kind in &soulshale_data::entity::ENTITY_TYPES {
+                uuid += 1;
+                let snbt = format!(
+                    r#"{{id:"{}",UUID:[I;0,0,0,{uuid}],Pos:[2.5d,1.0d,0.5d],{keys}
+                    Item:{{id:"minecraft:diamond_sword",count:1,components:{{"minecraft:damage":4}}}}}}"#,
+                    kind.name
+                );
+                let tag = soulshale_nbt::snbt::parse_compound(&snbt).unwrap();
+                level.load_entity(tag);
+            }
+        }
+        // Two players: with nothing and with items.
+        for (uuid, filled) in [(0xABCD, false), (0xABCE, true)] {
+            let at = Vec3::new(0.5, 1.0, 0.5);
+            let player =
+                crate::block::spawner_tests::add_player(&mut level, at, GameMode::Survival);
+            level.entities.store.set_uuid(player, uuid);
+            if filled {
+                level.entities.set_tags(player, vec!["t".to_owned()]);
+                let inventory = &mut level.entities.player_mut(player).unwrap().inventory;
+                for (slot, item) in [(0, 5), (3, 6), (38, 7)] {
+                    *inventory.get_mut(slot).unwrap() = crate::item::ItemStack::new(item, 1);
+                }
+                inventory.ender_chest[4] = crate::item::ItemStack::new(8, 2);
+            }
+        }
+        let ids: Vec<EntityId> = level.entities.store.ids().collect();
+        let mut alone = std::collections::BTreeSet::new();
+        for id in ids {
+            let kind = level.entities.store.get(id).unwrap().kind().name();
+            let whole = save_full(None, &level.entities, id).unwrap();
+            for key in KEYS {
+                let Some(read) = save_keys(None, &level.entities, id, [key].into_iter()) else {
+                    continue;
+                };
+                assert_eq!(read.get(key), whole.get(key), "{kind} {key}");
+                if read.get(key).is_some() {
+                    alone.insert(key);
+                }
+            }
+            for (key, value) in whole.iter() {
+                if let Some(read) = save_keys(None, &level.entities, id, [key].into_iter()) {
+                    assert_eq!(read.get(key), Some(value), "{kind} {key}");
+                }
+            }
+            // One key that is not read alone: the full record answers for all.
+            let keys = ["Pos", "BukkitValues"].into_iter();
+            assert!(save_keys(None, &level.entities, id, keys).is_none());
+        }
+        assert_eq!(alone.len(), KEYS.len(), "{alone:?}");
     }
 
     /// The modifiers of an effect are saved while it lasts (Vanilla does not add them again on

@@ -7,12 +7,15 @@
 
 use crate::compression::{self, AutoLevel};
 use crate::oversized::{self, Oversized};
-use crate::sent_log::SentLog;
+use crate::sent_log::{SentLog, record};
 use crate::urgent::Urgent;
 
+mod group;
+mod queue;
 mod session;
 mod tick_gate;
 mod turn;
+use queue::{Framing, Pushed, Queue};
 pub(crate) use session::Session;
 use soulshale_base::log_limit::LogLimit;
 use soulshale_multiversion::ClientboundHalf;
@@ -22,7 +25,8 @@ use soulshale_protocol::frame::{
 };
 use soulshale_protocol::tap::{Around, BatchMark, PacketTap, Peer, Stage, Verdict};
 use soulshale_protocol::text::Component;
-use soulshale_protocol::{Direction, Encoded, Packet, SharedPacket, State};
+use soulshale_protocol::{Direction, Encoded, Packet, SharedGroup, SharedPacket, State};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -38,9 +42,14 @@ pub(crate) enum Out {
     Body(Vec<u8>),
     /// A shared packet.
     Shared(Arc<SharedPacket>),
+    /// Shared packets that belong together, each below [`compression::MIN_BYTES`]
+    /// ([`Outbound::send_group`]).
+    Group(Arc<SharedGroup>),
     /// Frames built with [`encode_frame`] for a compression threshold, and what their
     /// encoder knows about their packet types (for the packet tap).
     Batch(Vec<u8>, Option<usize>, BatchMark),
+    /// Small packets the queue merged: their frames for this compression threshold.
+    Run(Vec<u8>, Option<usize>),
     /// An encoded packet body the listeners of the packet tap do not see.
     Untapped(Vec<u8>),
     /// As [`Out::Untapped`], for the play state only: dropped once that has ended.
@@ -92,7 +101,8 @@ impl Out {
         match self {
             Out::Body(body) | Out::Untapped(body) | Out::Playing(body) => charge(body.len()),
             Out::Shared(packet) => charge(packet.len()),
-            Out::Batch(frames, ..) => frames.len(),
+            Out::Group(group) => group.bytes(),
+            Out::Batch(frames, ..) | Out::Run(frames, _) => frames.len(),
             _ => 0,
         }
     }
@@ -117,14 +127,14 @@ impl Buffers {
 /// Sends packets to one connection. Cheap to clone; usable from any thread.
 #[derive(Debug, Clone)]
 pub struct Outbound {
-    tx: mpsc::UnboundedSender<Queued>,
+    queue: queue::Sender,
+    /// The number of `session`, 0 without one.
+    tag: u32,
     /// The play session this handle belongs to; `None` for the connection's own.
     session: Option<Arc<Session>>,
-    queued: Arc<AtomicUsize>,
     max_bytes: usize,
     /// [`crate::NetConfig::degrade_oversized_packets`].
     degrade: bool,
-    closed: Arc<AtomicBool>,
     /// The last compression threshold queued ([`NO_COMPRESSION`] = off).
     threshold: Arc<AtomicUsize>,
     buffers: Arc<Buffers>,
@@ -215,10 +225,8 @@ impl Outbound {
         connection: u64,
         gate: Option<Arc<TickGate>>,
         degrade: bool,
-    ) -> (Self, OutReceiver, Arc<AtomicUsize>) {
-        let (tx, rx) = mpsc::unbounded_channel();
-        let queued = Arc::new(AtomicUsize::new(0));
-        let closed = Arc::new(AtomicBool::new(false));
+    ) -> (Self, OutReceiver) {
+        let (queue, rx) = queue::queue();
         let flushes = Arc::new(Flushes {
             gate,
             ..Flushes::default()
@@ -229,10 +237,9 @@ impl Outbound {
         let buffers = Arc::new(Buffers::default());
         let rx = OutReceiver {
             rx,
+            split: VecDeque::new(),
             buffers: Arc::clone(&buffers),
-            queued: Arc::clone(&queued),
             ended: 0,
-            closed: Arc::clone(&closed),
             flushes: Arc::clone(&flushes),
             congested: Arc::clone(&congested),
             cause: Arc::clone(&cause),
@@ -240,12 +247,11 @@ impl Outbound {
         };
         (
             Self {
-                tx,
+                queue,
+                tag: 0,
                 session: None,
-                queued: Arc::clone(&queued),
                 max_bytes,
                 degrade,
-                closed,
                 threshold: Arc::new(AtomicUsize::new(NO_COMPRESSION)),
                 buffers,
                 sent: Arc::new(SentLog::new()),
@@ -256,14 +262,13 @@ impl Outbound {
                 urgent,
             },
             rx,
-            queued,
         )
     }
 
     /// Whether nothing sent through this handle reaches the client any more: the connection
     /// is closed, or the handle's session ended.
     fn gone(&self) -> bool {
-        self.closed.load(Ordering::Relaxed) || self.session.as_ref().is_some_and(|s| s.has_ended())
+        self.queue.is_closed() || self.queue.session_ended(self.tag)
     }
 
     fn push(&self, msg: Out, bytes: usize) -> bool {
@@ -271,7 +276,7 @@ impl Outbound {
             return false;
         }
         let bytes = match msg {
-            Out::Batch(..) => bytes,
+            Out::Batch(..) | Out::Group(_) => bytes,
             _ => charge(bytes),
         };
         let (msg, bytes) = if self.degrade && bytes >= oversized::LARGE {
@@ -282,33 +287,48 @@ impl Outbound {
         } else {
             (msg, bytes)
         };
-        let total = self
-            .queued
-            .fetch_add(bytes, Ordering::Relaxed)
-            .saturating_add(bytes);
-        if total > self.max_bytes {
-            // The client does not read fast enough: drop it instead of buffering (SEC-17).
-            let _ = self.cause.text.set(format!(
-                "the client did not read fast enough ({total} bytes queued for it, the limit \
-                 is {})",
-                self.max_bytes
-            ));
-            self.close();
-            return false;
+        let msg = Queued::Msg(self.tag, msg);
+        self.pushed(self.queue.push(msg, bytes, self.max_bytes))
+    }
+
+    /// Queues the packet `body` in a run of small ones, if it may join one.
+    #[inline]
+    fn push_small(&self, body: &[u8]) -> Option<bool> {
+        if self.gone() {
+            return Some(false);
         }
-        let tag = self.session.as_ref().map_or(0, |s| s.id);
-        let sent = self.tx.send(Queued::Msg(tag, msg)).is_ok();
-        if total >= FLUSH_BYTES && self.flushes.deferred.load(Ordering::Relaxed) {
-            self.flushes.wake();
+        let pushed = self.queue.push_small(self.tag, body, self.max_bytes)?;
+        Some(self.pushed(pushed))
+    }
+
+    /// Whether the message was queued; closes the connection that got too much.
+    fn pushed(&self, pushed: Pushed) -> bool {
+        match pushed {
+            Pushed::Queued(total) => {
+                if total >= FLUSH_BYTES && self.flushes.deferred.load(Ordering::Relaxed) {
+                    self.flushes.wake();
+                }
+                true
+            }
+            Pushed::Gone => false,
+            Pushed::Full(total) => {
+                // The client does not read fast enough: drop it instead of buffering (SEC-17).
+                let _ = self.cause.text.set(format!(
+                    "the client did not read fast enough ({total} bytes queued for it, the \
+                     limit is {})",
+                    self.max_bytes
+                ));
+                self.close();
+                false
+            }
         }
-        sent
     }
 
     /// `msg` of `bytes` without the large item data of entities that would fill more than half
     /// of the outbound limit: many of them shown at once are no client that reads too slowly.
     /// `None`: nothing is left of it.
     fn fit(&self, msg: Out, bytes: usize) -> Option<(Out, usize)> {
-        let queued = self.queued.load(Ordering::Relaxed);
+        let queued = self.queue.bytes();
         let room = (self.max_bytes / 2).saturating_sub(queued);
         if bytes <= room {
             return Some((msg, bytes));
@@ -339,20 +359,21 @@ impl Outbound {
     /// per tick, after the tick's packets.
     pub fn flush(&self) {
         self.flushes.deferred.store(true, Ordering::Relaxed);
-        if self.queued.load(Ordering::Relaxed) > 0 {
+        if self.queue.bytes() > 0 {
             self.flushes.wake();
         }
     }
 
     /// Queues a typed packet. Returns false if the connection is closed or overloaded.
     pub fn send<P: Packet>(&self, packet: &P) -> bool {
-        let body = encode_body(packet);
-        let n = body.len();
-        self.push(Out::Body(body), n)
+        self.send_body(encode_body(packet))
     }
 
     /// Queues an encoded body.
     pub fn send_body(&self, body: Vec<u8>) -> bool {
+        if let Some(sent) = self.push_small(&body) {
+            return sent;
+        }
         let n = body.len();
         self.push(Out::Body(body), n)
     }
@@ -406,7 +427,7 @@ impl Outbound {
 
     /// The bytes queued for the connection and not written yet.
     pub(crate) fn queued_bytes(&self) -> usize {
-        self.queued.load(Ordering::Relaxed)
+        self.queue.bytes()
     }
 
     /// Queues many packets as one entry: frames built with [`encode_frame`] for `threshold`
@@ -431,7 +452,7 @@ impl Outbound {
     /// limit is queued (the writer is slower than the senders, e.g. on a busy CPU).
     pub fn is_congested(&self) -> bool {
         self.congested.load(Ordering::Relaxed)
-            || self.queued.load(Ordering::Relaxed) >= self.max_bytes / CONGESTED_SHARE
+            || self.queue.bytes() >= self.max_bytes / CONGESTED_SHARE
     }
 
     /// The bytes queued for the connection and not written yet, and how many may be before it
@@ -442,6 +463,12 @@ impl Outbound {
 
     /// Queues a shared packet.
     pub fn send_shared(&self, packet: &Arc<SharedPacket>) -> bool {
+        // A compacted copy has no body at hand; those are large.
+        if packet.len() < queue::SMALL
+            && let Some(sent) = self.push_small(packet.body())
+        {
+            return sent;
+        }
         self.push(Out::Shared(Arc::clone(packet)), packet.len())
     }
 
@@ -465,11 +492,11 @@ impl Outbound {
     /// Flushes what is queued and closes the connection. Nothing through the handle of an
     /// ended play session: the connection lives on.
     pub fn close(&self) {
-        if self.session.as_ref().is_some_and(|s| s.has_ended()) {
+        if self.queue.session_ended(self.tag) {
             return;
         }
-        if !self.closed.swap(true, Ordering::Relaxed) {
-            let _ = self.tx.send(Queued::Msg(0, Out::Close));
+        if self.queue.close() {
+            self.queue.push(Queued::Msg(0, Out::Close), 0, usize::MAX);
             self.flushes.notify.notify_one();
         }
     }
@@ -482,7 +509,7 @@ impl Outbound {
     /// Returns once the writer has ended (after [`Outbound::close`]: it wrote what was queued,
     /// or gave up).
     pub(crate) async fn written(&self) {
-        self.tx.closed().await;
+        self.queue.ended().await;
     }
 
     /// Whether the connection was closed (by [`Outbound::close`] or its writer ending), or
@@ -513,18 +540,16 @@ impl Outbound {
 }
 
 /// The writer's end of an [`Outbound`]. Dropping it (the writer ended) closes the connection
-/// for the senders, so [`Outbound::is_closed`] reads one flag instead of the channel state
-/// the writer changes with every message.
+/// for the senders.
 #[derive(Debug)]
 pub(crate) struct OutReceiver {
-    rx: mpsc::UnboundedReceiver<Queued>,
+    rx: queue::Receiver,
+    /// The packets of a group that go one by one ([`Self::apart`]), before what is queued.
+    split: VecDeque<Out>,
     /// The writer's part of the connection's buffers.
     buffers: Arc<Buffers>,
-    /// The bytes queued for the connection, for the messages of ended sessions.
-    queued: Arc<AtomicUsize>,
     /// Play sessions up to this one have ended: their messages are dropped.
     ended: u32,
-    closed: Arc<AtomicBool>,
     flushes: Arc<Flushes>,
     congested: Arc<AtomicBool>,
     cause: Arc<Cause>,
@@ -541,7 +566,7 @@ impl OutReceiver {
                 None
             }
             Queued::Msg(tag, msg) if tag != 0 && tag <= self.ended => {
-                self.queued.fetch_sub(msg.queued(), Ordering::Relaxed);
+                self.rx.queue().written(msg.queued());
                 None
             }
             Queued::Msg(_, msg) => Some(msg),
@@ -549,6 +574,9 @@ impl OutReceiver {
     }
 
     pub(crate) async fn recv(&mut self) -> Option<Out> {
+        if let Some(msg) = self.split.pop_front() {
+            return Some(msg);
+        }
         loop {
             let queued = self.rx.recv().await?;
             if let Some(msg) = self.admit(queued) {
@@ -582,10 +610,13 @@ impl OutReceiver {
 
     /// Whether nothing is queued.
     fn is_empty(&self) -> bool {
-        self.rx.is_empty()
+        self.split.is_empty() && self.rx.is_empty()
     }
 
     pub(crate) fn try_recv(&mut self) -> Result<Out, mpsc::error::TryRecvError> {
+        if let Some(msg) = self.split.pop_front() {
+            return Ok(msg);
+        }
         loop {
             let queued = self.rx.try_recv()?;
             if let Some(msg) = self.admit(queued) {
@@ -597,12 +628,6 @@ impl OutReceiver {
     /// Records why the writer ends ([`Outbound::close_cause`]); the first cause stays.
     fn fail(&self, why: String) {
         let _ = self.cause.text.set(why);
-    }
-}
-
-impl Drop for OutReceiver {
-    fn drop(&mut self) {
-        self.closed.store(true, Ordering::Relaxed);
     }
 }
 
@@ -707,6 +732,8 @@ impl OutTap {
                 }
             }
             Out::Batch(frames, threshold, mark) => self.batch(frames, threshold, mark, codec),
+            // Listeners came after these were queued.
+            Out::Run(frames, threshold) => self.batch(frames, threshold, BatchMark::UNKNOWN, codec),
             other => Some(other),
         }
     }
@@ -880,6 +907,15 @@ impl Wire {
         open
     }
 
+    /// Bursts (the chunks of a join) and taken-over batches grow the buffers: gives that memory
+    /// back.
+    fn trim(&mut self) {
+        if self.buf.capacity() > KEPT_BUFFER {
+            self.buf = Vec::new();
+        }
+        self.encoder.trim(IDLE_BUFFER_MAX);
+    }
+
     /// Heap bytes of the send buffer and the framer's scratch buffers.
     fn heap_bytes(&self) -> usize {
         self.buf
@@ -890,7 +926,7 @@ impl Wire {
     /// Appends a message to the write buffer. Returns false when the connection is to close.
     fn write(&mut self, msg: Out) -> bool {
         // A batch into an empty buffer is taken over; anything else gets the usual room.
-        if self.buf.capacity() == 0 && !matches!(msg, Out::Batch(..)) {
+        if self.buf.capacity() == 0 && !matches!(msg, Out::Batch(..) | Out::Run(..)) {
             self.buf.reserve(KEPT_BUFFER);
         }
         let Self {
@@ -989,21 +1025,24 @@ impl Wire {
                     }
                 }
             }
-            Out::Batch(frames, threshold, _) => match adapter.as_mut() {
-                Some(a) => for_each_body(&frames, threshold, |body| {
-                    match a.translate(body) {
-                        Ok(Some(t)) => encoder.body(t, buf)?,
-                        Ok(None) => {}
-                        Err(e) => untranslatable(a.version(), body, &e),
-                    }
-                    while let Some(t) = a.pending() {
-                        encoder.body(t, buf)?;
-                    }
-                    Ok(true)
-                })
-                .is_ok(),
-                None => encoder.batch_owned(frames, threshold, buf).is_ok(),
-            },
+            Out::Group(group) => self.write_group(&group),
+            Out::Batch(frames, threshold, _) | Out::Run(frames, threshold) => {
+                match adapter.as_mut() {
+                    Some(a) => for_each_body(&frames, threshold, |body| {
+                        match a.translate(body) {
+                            Ok(Some(t)) => encoder.body(t, buf)?,
+                            Ok(None) => {}
+                            Err(e) => untranslatable(a.version(), body, &e),
+                        }
+                        while let Some(t) = a.pending() {
+                            encoder.body(t, buf)?;
+                        }
+                        Ok(true)
+                    })
+                    .is_ok(),
+                    None => encoder.batch_owned(frames, threshold, buf).is_ok(),
+                }
+            }
             Out::Compression(t) => {
                 encoder.set_compression(t);
                 true
@@ -1098,14 +1137,14 @@ const MIN_WINDOW_BYTES: usize = 16 * 1024;
 
 /// When a writer has to be done once its connection is closed ([`CLOSE_GRACE`]).
 struct Closing {
-    closed: Arc<AtomicBool>,
+    queue: Arc<Queue>,
     deadline: Option<soulshale_platform::time::Instant>,
 }
 
 impl Closing {
     /// The time left before the writer gives up: `None` while the connection is open.
     fn left(&mut self) -> Option<Duration> {
-        if self.deadline.is_none() && self.closed.load(Ordering::Relaxed) {
+        if self.deadline.is_none() && self.queue.is_closed() {
             self.deadline = soulshale_platform::time::now().checked_add(CLOSE_GRACE);
         }
         self.deadline
@@ -1157,7 +1196,6 @@ async fn write_bounded<W: tokio::io::AsyncWrite + Unpin>(
 pub(crate) async fn tcp_writer(
     mut socket: soulshale_platform::net::tcp::OwnedWriteHalf,
     mut rx: OutReceiver,
-    queued: Arc<AtomicUsize>,
     levels: compression::Levels,
     sent: Arc<SentLog>,
     tap: Arc<PacketTap>,
@@ -1176,9 +1214,8 @@ pub(crate) async fn tcp_writer(
         degrade: hold.degrade,
         warnings: LogLimit::default(),
     };
-    let congested = Arc::clone(&rx.congested);
     let mut closing = Closing {
-        closed: Arc::clone(&rx.closed),
+        queue: Arc::clone(rx.rx.queue()),
         deadline: None,
     };
     let mut tap = OutTap::new(tap, peer);
@@ -1190,6 +1227,9 @@ pub(crate) async fn tcp_writer(
     // The buffers hold memory from a write since the last release.
     let mut holds = true;
     while open {
+        let merge = (tap.state == State::Play && wire.adapter.is_none())
+            .then(|| Framing(wire.encoder.threshold()));
+        rx.rx.merge(merge, &tap.tap);
         let first = if more {
             rx.try_recv().ok()
         } else {
@@ -1218,8 +1258,10 @@ pub(crate) async fn tcp_writer(
         let mut next = Some(first);
         more = false;
         while let Some(msg) = next.take() {
+            let msg = rx.apart(msg, tap.tap.active(Direction::Clientbound));
             let consumed = msg.queued();
-            turn.note(&msg);
+            let looked_into = wire.adapter.is_some() || tap.tap.active(Direction::Clientbound);
+            turn.note(&msg, looked_into);
             let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut wire.codec);
             let consumed = early
                 .iter()
@@ -1243,7 +1285,7 @@ pub(crate) async fn tcp_writer(
                     break;
                 }
             }
-            queued.fetch_sub(consumed, Ordering::Relaxed);
+            rx.rx.queue().written(consumed);
             if !open {
                 break;
             }
@@ -1268,7 +1310,7 @@ pub(crate) async fn tcp_writer(
             };
             if done < wire.buf.len() {
                 // The link is slower than what was sent: the senders hold back meanwhile.
-                congested.store(true, Ordering::Relaxed);
+                rx.congested.store(true, Ordering::Relaxed);
                 let started = soulshale_platform::time::now();
                 let written = write_bounded(
                     &mut socket,
@@ -1277,7 +1319,7 @@ pub(crate) async fn tcp_writer(
                     &mut closing,
                 )
                 .await;
-                congested.store(false, Ordering::Relaxed);
+                rx.congested.store(false, Ordering::Relaxed);
                 if let Err(e) = written {
                     rx.fail(if e.kind() == std::io::ErrorKind::TimedOut {
                         format!(
@@ -1295,12 +1337,7 @@ pub(crate) async fn tcp_writer(
             }
             wire.buf.clear();
         }
-        // Bursts (the chunks of a join) and taken-over batches grow the buffers; give that
-        // memory back.
-        if wire.buf.capacity() > KEPT_BUFFER {
-            wire.buf = Vec::new();
-        }
-        wire.encoder.trim(IDLE_BUFFER_MAX);
+        wire.trim();
         rx.buffers.write.store(wire.heap_bytes(), Ordering::Relaxed);
         if turn.over {
             tokio::task::yield_now().await;
@@ -1325,26 +1362,27 @@ pub(crate) async fn tcp_writer(
 pub(crate) async fn virtual_writer(
     mut tx: crate::BodySender,
     mut rx: OutReceiver,
-    queued: Arc<AtomicUsize>,
     sent: Arc<SentLog>,
     tap: Arc<PacketTap>,
     peer: Peer,
 ) {
+    let queue = Arc::clone(rx.rx.queue());
     let mut adapter: Option<Box<ClientboundHalf>> = None;
     let mut tap = OutTap::new(tap, peer);
     let mut codec = Codec::default();
     'messages: while let Some(msg) = rx.recv().await {
-        queued.fetch_sub(msg.queued(), Ordering::Relaxed);
+        let msg = rx.apart(msg, true);
+        queue.written(msg.queued());
         let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut codec);
         let early = early.into_iter().map(|body| {
-            queued.fetch_sub(charge(body.len()), Ordering::Relaxed);
+            queue.written(charge(body.len()));
             Out::Untapped(body)
         });
         for msg in early.chain(msg) {
             record(&sent, sent.now_ms(), &msg);
             let mut more = Vec::new();
             let body = match msg {
-                Out::Batch(frames, threshold, _) => {
+                Out::Batch(frames, threshold, _) | Out::Run(frames, threshold) => {
                     let mut bodies = Vec::new();
                     if for_each_body(&frames, threshold, |body| {
                         match adapter.as_mut() {
@@ -1407,7 +1445,8 @@ pub(crate) async fn virtual_writer(
                     adapter = Some(a);
                     continue;
                 }
-                Out::Compression(_)
+                Out::Group(_)
+                | Out::Compression(_)
                 | Out::Encryption(..)
                 | Out::LegacyEncryption(_)
                 | Out::Resume(_)
@@ -1443,17 +1482,6 @@ pub(crate) async fn virtual_writer(
                 }
             }
         }
-    }
-}
-
-/// Notes a packet message in the connection's [`SentLog`] (before any version translation,
-/// so the names are this version's).
-fn record(sent: &SentLog, ms: u64, msg: &Out) {
-    match msg {
-        Out::Body(body) | Out::Untapped(body) => sent.body(ms, body),
-        Out::Shared(p) => sent.shared(ms, p.id(), p.len()),
-        Out::Batch(frames, threshold, _) => sent.frames(ms, frames, threshold.is_some()),
-        _ => {}
     }
 }
 

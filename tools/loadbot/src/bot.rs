@@ -34,6 +34,7 @@ use tokio::sync::{OwnedSemaphorePermit, broadcast, watch};
 use crate::{Cheat, ChunkMap, Config, Metrics, Movement};
 
 pub mod bedrock;
+mod brawl;
 pub mod first_join;
 mod io;
 pub mod older;
@@ -395,6 +396,7 @@ impl Bot {
             cheat,
             teleported,
             transferred: self.transfer.is_some(),
+            brawl: brawl::Brawl::default(),
             voice: crate::voice::Voice::default(),
             axiom: crate::axiom::Axiom::default(),
             pattern: pattern::Pattern::new(yaw, movement, &mut self.rng),
@@ -480,7 +482,7 @@ fn targets(seen: &HashMap<i32, Seen>, eye: [f64; 3]) -> impl Iterator<Item = (i3
 fn tracks_entities(movement: Movement) -> bool {
     matches!(
         movement,
-        Movement::Survival | Movement::Cheat(Cheat::Reach | Cheat::Killaura)
+        Movement::Survival | Movement::Brawl | Movement::Cheat(Cheat::Reach | Cheat::Killaura)
     )
 }
 

@@ -790,18 +790,27 @@ fn apply_hit(
     }
     // `PLAYER_HURT_ENTITY` of the player that caused it, also in another world.
     let types = env.types;
-    let event = |ents: &Entities| {
-        let victim = view::snapshot(env.data, ents, target)
+    let event = |ents: &Entities, saved: bool| {
+        let victim = view::snapshot_with(env.data, ents, target, saved)
             .unwrap_or_else(|| Box::new(EntityView::new(mob_kind.name(), pos)));
         Event::PlayerHurtEntity(
             victim,
-            view::damage_event(env.data, ents, types, &source, damage, damage, false),
+            view::damage_event(
+                env.data,
+                ents,
+                types,
+                &source,
+                (damage, damage, false),
+                saved,
+            ),
         )
     };
     if let Some(player) = source.cause.filter(|&c| ents.player(c).is_some()) {
-        view::fire(ents, player, TriggerKind::PLAYER_HURT_ENTITY, event);
+        view::fire(ents, player, TriggerKind::PLAYER_HURT_ENTITY, |ents| {
+            event(ents, view::hurt_reads_saved(ents, player))
+        });
     } else if let Some(remote) = source.remote {
-        let event = Box::new(event(ents));
+        let event = Box::new(event(ents, true));
         ents.remote_awards.push(view::RemoteAward::Trigger {
             player: remote.uuid,
             world: remote.world,

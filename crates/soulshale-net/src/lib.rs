@@ -254,7 +254,7 @@ impl VirtualOpener {
         let (client_tx, from_server) = body_channel(capacity, bytes);
         let tap = Arc::clone(&self.shared.config.tap);
         let connection = tap.next_connection();
-        let (out, out_rx, queued) = Outbound::new(
+        let (out, out_rx) = Outbound::new(
             self.shared.config.max_outbound_bytes,
             connection,
             self.shared.config.tick_gate.clone(),
@@ -274,7 +274,6 @@ impl VirtualOpener {
         self.runtime.spawn(outbound::virtual_writer(
             client_tx,
             out_rx,
-            queued,
             sent,
             tap,
             soulshale_protocol::tap::Peer {
@@ -819,7 +818,7 @@ fn open_tcp(
     let (read, write) = socket.into_split();
     let tap = Arc::clone(&shared.config.tap);
     let connection = tap.next_connection();
-    let (out, out_rx, queued) = Outbound::new(
+    let (out, out_rx) = Outbound::new(
         shared.config.max_outbound_bytes,
         connection,
         shared.config.tick_gate.clone(),
@@ -828,7 +827,6 @@ fn open_tcp(
     tokio::spawn(outbound::tcp_writer(
         write,
         out_rx,
-        queued,
         compression::Levels {
             base: shared.config.compression_level,
             auto: shared
