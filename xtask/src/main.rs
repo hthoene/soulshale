@@ -503,7 +503,8 @@ pub const USAGE: &str = "usage:
       with the same settings and a new world each (`soulshale-bench` on the benchmark server
       set by SOULSHALE_BENCH_HOST). Player load from tools/loadbot
       there; command-built scenarios (redstone, mobs, farm, crowd, monsters, villagers, mobs-far,
-      items, hoppers, TNT, fluids, light) use console commands and one observer bot. A server
+      items, hoppers, TNT, fluids, light) use console commands and one observer bot; the everyday-*
+      scenes (data packs, decorations, storage; Soulshale only, not in the report) use a data pack. A server
       that lacks a
       command is reported as n/a. Writes target/bench/<time>/results.json and keeps the raw
       results under /opt/soulshale/bench/suite on the test server; --publish also updates
