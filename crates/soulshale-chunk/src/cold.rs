@@ -13,6 +13,8 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use soulshale_base::SharedArray;
+
 use crate::chunk::Chunk;
 use crate::container::ContainerData;
 use crate::light::{LightNibbles, NIBBLE_BYTES};
@@ -348,8 +350,8 @@ impl Chunk {
                 clippy::expect_used,
                 reason = "`split_at(NIBBLE_BYTES)` above gives exactly one layer"
             )]
-            let data: Arc<[u8; NIBBLE_BYTES]> =
-                Arc::new(data.try_into().expect("light layer of a cold chunk"));
+            let data: SharedArray<[u8; NIBBLE_BYTES]> =
+                SharedArray::new(data.try_into().expect("light layer of a cold chunk"));
             let i = usize::from(i);
             let light = self.light_mut();
             let layer = if i < layers {

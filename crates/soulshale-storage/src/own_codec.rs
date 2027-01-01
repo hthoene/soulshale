@@ -498,7 +498,8 @@ fn read_sections(
             Some(ids) => remap_section(pos, ids, bits, &mut palette, data, biomes)?,
         }
         .map_err(|e| invalid(pos, e))?;
-        sections.push(Arc::new(section));
+        let section = section.shared(sections.last());
+        sections.push(section);
     }
     Ok((sections, old_noise))
 }
@@ -549,14 +550,15 @@ fn read_light(r: &mut Reader<'_>, pos: ChunkPos, count: usize) -> io::Result<Chu
     let layers = count.saturating_add(2);
     for layer in 0..layers.saturating_mul(2) {
         let value = match r.u8()? {
-            LIGHT_ABSENT => LightNibbles::Absent,
+            // As the new light has it.
+            LIGHT_ABSENT => continue,
             LIGHT_UNIFORM => match r.u8()? {
                 level @ 0..=15 => LightNibbles::Uniform(level),
                 _ => return Err(invalid(pos, "invalid light level")),
             },
             LIGHT_DATA => {
                 let data: [u8; NIBBLE_BYTES] = r.array()?;
-                LightNibbles::Data(Arc::new(data))
+                LightNibbles::Data(soulshale_base::SharedArray::new(data))
             }
             _ => return Err(invalid(pos, "unknown light layer")),
         };

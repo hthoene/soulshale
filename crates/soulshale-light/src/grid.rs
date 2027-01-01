@@ -14,7 +14,6 @@
     reason = "cells, sections and levels of a light grid fit their packed u32 and u16 forms"
 )]
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use soulshale_base::Direction;
@@ -939,7 +938,7 @@ fn nibbles(levels: &[u8; CELLS]) -> LightNibbles {
         let pairs = (pairs | (pairs >> 8)) & 0x0000_FFFF_0000_FFFF;
         *out = ((pairs | (pairs >> 16)) as u32).to_le_bytes();
     }
-    LightNibbles::Data(Arc::new(bytes))
+    LightNibbles::Data(soulshale_base::SharedArray::new(bytes))
 }
 
 impl std::fmt::Debug for Grid<'_> {

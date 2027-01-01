@@ -111,8 +111,15 @@ impl Chunk {
     /// Heap bytes of the chunk: sections, light and heightmaps (a section shared between
     /// chunks counts in each; `/soulshale memory`).
     pub fn heap_bytes(&self) -> usize {
+        // Equal sections below each other are one ([`Section::shared`]).
+        let same = |index: usize| {
+            index > 0 && Arc::ptr_eq(&self.sections[index - 1], &self.sections[index])
+        };
         self.sections.len() * size_of::<Arc<Section>>()
-            + self.sections.iter().map(|s| s.heap_bytes()).sum::<usize>()
+            + (self.sections.iter().enumerate())
+                .filter(|&(index, _)| !same(index))
+                .map(|(_, section)| section.heap_bytes())
+                .sum::<usize>()
             + self.light.heap_bytes()
             + size_of::<Heightmaps>()
             + self.heightmaps.heap_bytes()
@@ -313,15 +320,15 @@ impl Chunk {
         let Some(dense) = self.dense.take() else {
             return false;
         };
+        let mut below: Option<Arc<Section>> = None;
         for (index, section) in self.sections.iter_mut().enumerate() {
             // The biomes move over unless a snapshot shares the section.
-            match Arc::get_mut(section) {
-                Some(own) => {
-                    let biomes = std::mem::replace(own.biomes_mut(), PalettedContainer::new(0));
-                    *own = dense.pack_section(index, biomes);
-                }
-                None => *section = Arc::new(dense.pack_section(index, section.biomes().clone())),
-            }
+            let biomes = match Arc::get_mut(section) {
+                Some(own) => std::mem::replace(own.biomes_mut(), PalettedContainer::new(0)),
+                None => section.biomes().clone(),
+            };
+            *section = dense.pack_section(index, biomes).shared(below.as_ref());
+            below = Some(Arc::clone(section));
         }
         self.hot = HotSections::of(&self.sections);
         true
@@ -355,17 +362,17 @@ impl Chunk {
     /// contents stay the same. For memory: arrays kept long on allocator pages whose other
     /// blocks were freed keep those pages resident, the copies share pages.
     pub fn compact(&mut self) {
-        self.sections = self
-            .sections
-            .iter()
-            .map(|section| {
-                if Arc::strong_count(section) == 1 {
-                    Arc::new(Section::clone(section))
-                } else {
-                    Arc::clone(section)
-                }
-            })
-            .collect();
+        let mut sections: Vec<Arc<Section>> = Vec::with_capacity(self.sections.len());
+        for section in &self.sections {
+            let uniform =
+                section.blocks().single().is_some() && section.biomes().single().is_some();
+            sections.push(if uniform || Arc::strong_count(section) == 1 {
+                Section::clone(section).shared(sections.last())
+            } else {
+                Arc::clone(section)
+            });
+        }
+        self.sections = sections.into_boxed_slice();
         self.light.compact();
         self.sky_sources.forget();
         self.heightmaps = self.heightmaps.clone();

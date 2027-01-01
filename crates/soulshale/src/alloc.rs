@@ -224,8 +224,7 @@ fn jemalloc_ctl<T: Copy>(name: &core::ffi::CStr, old: Option<&mut T>, new: Optio
 
 /// What jemalloc holds in its arenas (all arenas): the pages of live blocks (with the gaps in
 /// partly used pages) and the freed pages it keeps for reuse (dirty and muzzy), which its
-/// background thread returns about a second after they were freed. Readable without
-/// jemalloc's statistics.
+/// background thread returns about a second after they were freed.
 #[cfg(alloc = "jemalloc")]
 pub(crate) fn memory() -> soulshale_server::budget::AllocatorMemory {
     let read = |name: &core::ffi::CStr| -> Option<usize> {
@@ -261,8 +260,11 @@ pub(crate) fn memory() -> soulshale_server::budget::AllocatorMemory {
     let reserve = read(c"stats.arenas.4096.pdirty")
         .zip(read(c"stats.arenas.4096.pmuzzy"))
         .map(|(dirty, muzzy)| dirty + muzzy);
+    let active = bytes(read(c"stats.arenas.4096.pactive"));
+    let live = read(c"stats.allocated").and_then(|bytes| u64::try_from(bytes).ok());
     soulshale_server::budget::AllocatorMemory {
-        active: bytes(read(c"stats.arenas.4096.pactive")),
+        active,
+        gaps: (active.zip(live)).map(|(active, live)| active.saturating_sub(live)),
         reserve: bytes(reserve),
         libraries: c_library(),
     }

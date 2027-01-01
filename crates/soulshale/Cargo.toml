@@ -37,14 +37,14 @@ toml.workspace = true
 # `release-allocator` (src/alloc.rs): jemalloc on x86-64, mimalloc on other architectures.
 [target.'cfg(all(target_env = "musl", target_arch = "x86_64"))'.dependencies]
 tikv-jemallocator = "0.6"
-tikv-jemalloc-sys = "0.6"
+tikv-jemalloc-sys = { version = "0.6", features = ["stats"] }
 
 [target.'cfg(all(target_env = "musl", not(target_arch = "x86_64")))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }
 
 [target.'cfg(all(unix, target_arch = "x86_64"))'.dependencies]
 tikv-jemallocator = { version = "0.6", optional = true }
-tikv-jemalloc-sys = { version = "0.6", optional = true }
+tikv-jemalloc-sys = { version = "0.6", features = ["stats"], optional = true }
 
 [target.'cfg(all(unix, not(target_arch = "x86_64")))'.dependencies]
 mimalloc = { version = "0.1", default-features = false, optional = true }

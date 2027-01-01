@@ -15,7 +15,7 @@
 //! threads drop dense chunks too (a chunk whose light is done), so arrays go back without a
 //! lock: a generation worker at a lower priority may lose its core while it holds one.
 
-use soulshale_base::jcast;
+use soulshale_base::{SharedArray, jcast};
 use soulshale_platform::thread::{Inbox, lock_briefly};
 use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,13 +41,13 @@ const IDLE: usize = 16 * 24;
 /// dense at once.
 #[derive(Debug)]
 pub struct DensePool {
-    idle: Mutex<Vec<Arc<SectionArray>>>,
+    idle: Mutex<Vec<SharedArray<SectionArray>>>,
     /// Arrays given back since a thread last ran out of `idle`, one entry per chunk.
-    returned: Inbox<Vec<Arc<SectionArray>>>,
+    returned: Inbox<Vec<SharedArray<SectionArray>>>,
     /// The arrays in `idle` and `returned`.
     spare: AtomicUsize,
     /// The array every section of only air shares until it is written.
-    air: Arc<SectionArray>,
+    air: SharedArray<SectionArray>,
     live: AtomicUsize,
     limit: usize,
 }
@@ -59,7 +59,7 @@ impl DensePool {
             idle: Mutex::new(Vec::new()),
             returned: Inbox::default(),
             spare: AtomicUsize::new(0),
-            air: Arc::new([AIR; ENTRIES]),
+            air: SharedArray::new([AIR; ENTRIES]),
             live: AtomicUsize::new(0),
             limit,
         })
@@ -90,9 +90,9 @@ impl DensePool {
         }
         let count = height >> 4;
         let mut blocks = DenseBlocks {
-            sections: vec![Arc::clone(&self.air); count],
+            sections: vec![self.air.clone(); count],
             non_air: vec![0; count],
-            air: Arc::clone(&self.air),
+            air: self.air.clone(),
             pool: Arc::clone(self),
         };
         for section in (0..count).filter(|&section| !air_only(section)) {
@@ -101,7 +101,7 @@ impl DensePool {
                 clippy::expect_used,
                 reason = "the pool hands out a fresh, unshared array"
             )]
-            let array = Arc::get_mut(&mut own).expect("fresh array");
+            let array = SharedArray::get_mut(&mut own).expect("fresh array");
             for (column, states) in states.chunks_exact(height).enumerate() {
                 array[column << 4..][..16].copy_from_slice(&states[section << 4..][..16]);
             }
@@ -120,7 +120,7 @@ impl DensePool {
     }
 
     /// A section array of its own (contents unspecified).
-    fn array(&self) -> Arc<SectionArray> {
+    fn array(&self) -> SharedArray<SectionArray> {
         let unused = lock_briefly(&self.idle).and_then(|mut idle| {
             if idle.is_empty() {
                 self.returned.drain(|arrays| idle.extend(arrays));
@@ -132,14 +132,15 @@ impl DensePool {
                 self.spare.fetch_sub(1, Ordering::Relaxed);
                 array
             }
-            None => Arc::new([AIR; ENTRIES]),
+            None => SharedArray::new([AIR; ENTRIES]),
         }
     }
 
     /// Takes back the arrays nothing else shares, at most [`IDLE`] unused ones.
-    fn give(&self, mut sections: Vec<Arc<SectionArray>>) {
-        sections
-            .retain_mut(|array| !Arc::ptr_eq(array, &self.air) && Arc::get_mut(array).is_some());
+    fn give(&self, mut sections: Vec<SharedArray<SectionArray>>) {
+        sections.retain_mut(|array| {
+            !SharedArray::ptr_eq(array, &self.air) && SharedArray::get_mut(array).is_some()
+        });
         let count = sections.len();
         let kept = IDLE
             .saturating_sub(self.spare.fetch_add(count, Ordering::Relaxed))
@@ -158,10 +159,10 @@ impl DensePool {
 /// `(section << 12) | (column << 4) | y`.
 #[derive(Debug)]
 pub struct DenseBlocks {
-    sections: Vec<Arc<SectionArray>>,
+    sections: Vec<SharedArray<SectionArray>>,
     non_air: Vec<u16>,
     /// The shared array of sections of only air.
-    air: Arc<SectionArray>,
+    air: SharedArray<SectionArray>,
     pool: Arc<DensePool>,
 }
 
@@ -174,7 +175,7 @@ impl Clone for DenseBlocks {
         Self {
             sections: self.sections.clone(),
             non_air: self.non_air.clone(),
-            air: Arc::clone(&self.air),
+            air: self.air.clone(),
             pool: Arc::clone(&self.pool),
         }
     }
@@ -194,7 +195,7 @@ impl PartialEq for DenseBlocks {
                 .sections
                 .iter()
                 .zip(&other.sections)
-                .all(|(a, b)| Arc::ptr_eq(a, b) || a[..] == b[..])
+                .all(|(a, b)| SharedArray::ptr_eq(a, b) || a[..] == b[..])
     }
 }
 
@@ -215,7 +216,7 @@ impl DenseBlocks {
         let own = self
             .sections
             .iter()
-            .filter(|s| !Arc::ptr_eq(s, &self.air))
+            .filter(|s| !SharedArray::ptr_eq(s, &self.air))
             .count();
         own * ENTRIES * 2 + self.sections.capacity() * 8 + self.non_air.capacity() * 2
     }
@@ -254,13 +255,13 @@ impl DenseBlocks {
     /// Whether `section` is the shared array of only air (unwritten since it was air).
     #[inline]
     pub fn is_air(&self, section: usize) -> bool {
-        Arc::ptr_eq(&self.sections[section], &self.air)
+        SharedArray::ptr_eq(&self.sections[section], &self.air)
     }
 
     /// Whether `section` is the same array in `self` and `other` (unchanged between them).
     #[inline]
     pub fn same_section(&self, other: &Self, section: usize) -> bool {
-        Arc::ptr_eq(&self.sections[section], &other.sections[section])
+        SharedArray::ptr_eq(&self.sections[section], &other.sections[section])
     }
 
     /// The states of `section` for writing (copied first if shared), and its non-air count
@@ -268,24 +269,26 @@ impl DenseBlocks {
     #[inline]
     pub fn section_mut(&mut self, section: usize) -> (&mut SectionArray, &mut u16) {
         let slot = &mut self.sections[section];
-        if Arc::ptr_eq(slot, &self.air) {
+        if SharedArray::ptr_eq(slot, &self.air) {
             let mut own = self.pool.array();
             #[allow(
                 clippy::expect_used,
                 reason = "the pool hands out a fresh, unshared array"
             )]
-            Arc::get_mut(&mut own).expect("fresh array").fill(AIR);
+            SharedArray::get_mut(&mut own)
+                .expect("fresh array")
+                .fill(AIR);
             *slot = own;
         }
-        (Arc::make_mut(slot), &mut self.non_air[section])
+        (SharedArray::make_mut(slot), &mut self.non_air[section])
     }
 
     /// Copies the section arrays nothing else shares into new allocations
     /// ([`crate::chunk::Chunk::compact`]).
     pub fn compact(&mut self) {
         for slot in &mut self.sections {
-            if !Arc::ptr_eq(slot, &self.air) && Arc::strong_count(slot) == 1 {
-                *slot = Arc::new(**slot);
+            if !SharedArray::ptr_eq(slot, &self.air) && SharedArray::is_unique(slot) {
+                *slot = SharedArray::new(**slot);
             }
         }
         self.sections = self.sections.clone();
@@ -331,7 +334,7 @@ impl DenseBlocks {
     ) -> Replaced {
         let mut result = Replaced::default();
         let shared = &self.sections[section];
-        if Arc::strong_count(shared) != 1 {
+        if !SharedArray::is_unique(shared) {
             let mut last = (AIR, replace(AIR));
             for &state in rows.clone().flat_map(|row| &shared[row]) {
                 if state != last.0 {
