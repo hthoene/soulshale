@@ -481,7 +481,8 @@ impl Server {
             self.publish_worlds(None);
             self.bulk.cutting = false;
         } else if advanced && pre_round_due(self.tick_count, interval) {
-            self.start_pre_rounds();
+            let left = interval - self.tick_count % interval;
+            self.start_pre_rounds(left <= LAST_PRE_ROUND_TICKS);
         }
     }
 
@@ -552,13 +553,14 @@ impl Server {
     /// Starts a save round in every loaded world ahead of the next cut, full chunks first: the
     /// ticks' remaining time captures what changed so far, and the cut captures only what
     /// changed since. Their records join the cut's group like every record written before it.
-    pub(super) fn start_pre_rounds(&mut self) {
+    /// A chunk that changes again after its record waits for the `last` of these rounds.
+    pub(super) fn start_pre_rounds(&mut self, last: bool) {
         for id in self.loaded_worlds() {
             self.run_in_world(
                 id,
-                Box::new(|w| {
+                Box::new(move |w| {
                     let level = w.level_mut();
-                    level.chunks.start_save_round_full_first();
+                    level.chunks.start_save_round_full_first(last);
                     level.start_record_round();
                 }),
             );

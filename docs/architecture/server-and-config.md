@@ -185,7 +185,8 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   generated hold nothing
   players left; the cut leaves them to a budgeted save round after it. In the half interval
   before a cut, budgeted save rounds capture the changed full chunks first, so the cut only
-  captures what changed since; their records join the group like any earlier record. The writer syncs and
+  captures what changed since; their records join the group like any earlier record. A chunk that changes
+  again waits for the last of these rounds ([journal cut](journal-cut.md)). The writer syncs and
   publishes the checksummed log before applying targets and retires it after all commits.
   Startup repeats interrupted installs before opening storage.
 - A save of everything (autosave, `save-all`, backup) queues the scoreboard, command storage and

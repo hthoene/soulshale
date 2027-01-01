@@ -150,7 +150,7 @@ fn chunks_a_plugin_leaves_out_are_in_no_file() {
 
     // Autosave, `/save-all` and `/save-all flush`.
     set_chests(&mut server);
-    server.start_pre_rounds();
+    server.start_pre_rounds(true);
     for _ in 0..5 {
         server.step_once();
     }
