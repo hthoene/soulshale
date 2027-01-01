@@ -232,6 +232,14 @@
 //!   network id of the scenario entity `target` when the packet is sent. `what` is a readable
 //!   form for people; nobody reads it.
 //!
+//! What only plugins do (no Vanilla recording; for `cargo xtask same`), with `dimensions`:
+//!
+//! - `sight`: the player `viewer` is told to see the `entity` or not (`"sees"`: `true`, `false`,
+//!   left out: nothing any more), Bukkit's `showEntity` and `hideEntity`; without a `viewer` the
+//!   entity's default (`setVisibleByDefault`). `entity`: a scenario entity or `uuid:<hex>`.
+//! - `leave` and `rejoin`: the client player `entity` disconnects, and joins again where it
+//!   joined first. It gets no packet actions in between.
+//!
 //! Session replays (`cargo xtask parity replay`, #152) run on a copy of a recorded world:
 //!
 //! - `world.snapshot`: a folder with the `region/` and `poi/` files (Anvil) of an overworld
@@ -299,8 +307,8 @@ use crate::golden;
 
 mod parsing;
 use parsing::{
-    chunk_op, features, flag, layers, packet_op, rules, snapshot, text_or, use_item_op, use_op,
-    view_distance, views, world_flag,
+    chunk_op, features, flag, layers, packet_op, plugin_op, rules, snapshot, text_or, use_item_op,
+    use_op, view_distance, views, world_flag,
 };
 
 /// Where a scenario's golden lives and when it runs.
@@ -483,6 +491,23 @@ pub enum OpKind {
     Attack,
     /// A serverbound play packet of a client player ([`Op::packet`]).
     Packet,
+    /// A plugin sets who sees an entity ([`Op::sight`]).
+    Sight,
+    /// A client player disconnects ([`Op::session`]).
+    Leave,
+    /// It joins again ([`Op::session`]).
+    Rejoin,
+}
+
+/// What a plugin sets of an entity's visibility (`sight` action).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SightOp {
+    /// Name of the player that is told, `None` for the entity's default.
+    pub viewer: Option<String>,
+    /// A scenario entity or `uuid:<hex>`.
+    pub entity: String,
+    /// Whether it is seen; `None` takes back what the viewer was told.
+    pub sees: Option<bool>,
 }
 
 /// A serverbound play packet of a packet-level player (`packet` action).
@@ -841,6 +866,10 @@ pub struct Op {
     pub dimension: Option<String>,
     /// The packet of a `packet` action.
     pub packet: Option<PacketOp>,
+    /// The visibility of a `sight` action.
+    pub sight: Option<SightOp>,
+    /// The client player of a `leave` or `rejoin` action.
+    pub session: Option<String>,
 }
 
 /// A `use` action (`ServerPlayerGameMode.useItemOn` with the stack put into the hand) or an
@@ -1328,10 +1357,16 @@ fn op(v: &Value, action: bool) -> Result<Op, String> {
         Some("attack") if action => OpKind::Attack,
         Some("bonemeal") if action => OpKind::Bonemeal,
         Some("packet") if action => OpKind::Packet,
+        Some("sight") if action => OpKind::Sight,
+        Some("leave") if action => OpKind::Leave,
+        Some("rejoin") if action => OpKind::Rejoin,
         o => return Err(format!("unknown op {o:?}")),
     };
     if kind == OpKind::Packet {
         return packet_op(v, kind);
+    }
+    if matches!(kind, OpKind::Sight | OpKind::Leave | OpKind::Rejoin) {
+        return plugin_op(v, kind);
     }
     if matches!(kind, OpKind::Use | OpKind::Attack) {
         return use_op(v, kind);

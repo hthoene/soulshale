@@ -216,6 +216,49 @@ impl Server {
         }
     }
 
+    /// What a plugin tells the player `viewer` about the entity `entity` (`showEntity`,
+    /// `hideEntity`; `None` takes it back), without a `viewer` the entity's default
+    /// (`setVisibleByDefault`).
+    pub fn set_sight(
+        &mut self,
+        viewer: Option<u128>,
+        entity: u128,
+        sees: Option<bool>,
+    ) -> Result<(), String> {
+        use soulshale_abi::{Uuid, Value, entities::prop::VISIBLE_BY_DEFAULT};
+        use soulshale_plugin_host::GlobalWorlds as _;
+        use soulshale_plugin_host::api::{
+            EntitiesRead as _, EntitiesWrite as _, PlayersWrite as _,
+        };
+        let home = viewer.unwrap_or(entity);
+        let world = (self.global.world.dimensions.worlds())
+            .find(|&id| {
+                let store = &self.world_ref(id).level().entities.store;
+                store.by_uuid(home).is_some()
+            })
+            .ok_or("in no world")?;
+        let frame = Arc::clone(&self.frame);
+        let mut worlds = lent::LentWorlds::new(self);
+        worlds.lend();
+        let world = worlds.world(world.index()).ok_or("world not loaded")?;
+        let mut world = crate::plugins::PluginWorld(world, &*frame);
+        let entity = Uuid::from_u128(entity);
+        let done = match (viewer.map(Uuid::from_u128), sees) {
+            (Some(viewer), Some(sees)) => world.set_entity_hidden(viewer, entity, !sees),
+            (Some(viewer), None) => world.clear_entity_hidden(viewer, entity),
+            (None, sees) => world.get(entity, VISIBLE_BY_DEFAULT).and_then(|value| {
+                let sees = sees.unwrap_or(true);
+                let value = Value {
+                    f: f64::from(u8::from(sees)),
+                    i: i64::from(sees),
+                    ..value
+                };
+                world.set(entity, VISIBLE_BY_DEFAULT, &value)
+            }),
+        };
+        done.map_err(|e| format!("{e:?}"))
+    }
+
     /// Sets the game mode the player list holds for the player `uuid`, whose mode the harness
     /// set on its entity directly (`setGameMode` updates both): commands and respawns read it.
     pub fn set_listed_game_mode(&self, uuid: u128, mode: soulshale_config::GameMode) {
