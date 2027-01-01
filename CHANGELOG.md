@@ -221,6 +221,11 @@ version shows its section.
   and so does sending a colourful header and footer to all players. In our test with 100 players and 9 Java
   plugins on 4 cores of an AMD EPYC server, the whole server needed about 37 % less processor time. The
   plugins see the same packets in the same order as before.
+- **Fewer long ticks with Java plugins.** While players are online, Java now keeps more free memory instead of
+  giving it back in the middle of the game and asking for it again. In our tests with 100 players and 11 Java
+  plugins on two servers with 4 cores each, the longest tick got about 24 % shorter on average (44 to 34 ms),
+  and the server used about 80 MiB more memory. It gives that back when nobody has been online for a minute.
+  `max-heap` stays the limit, and a `heap-free` you set yourself always counts.
 - **New chunks take about 19 % less processor time.** That was our result with `/pregen` on a small PC with a
   Ryzen 5 5560U, where the server generated about 23 % more chunks per second and needed less memory at the
   peak. Terrain, surface, ores, biomes and the place of villages are worked out with less effort. The worlds
