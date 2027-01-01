@@ -645,9 +645,10 @@ fn filter_matches(
             has != *inverted
         }
         Filter::Nbt { nbt, inverted } => {
-            let data = target
-                .entity
-                .and_then(|id| super::data::entity_nbt(game_data, ctx.entities, id));
+            let data = target.entity.and_then(|id| {
+                let keys = nbt.iter().map(|(key, _)| key);
+                super::data::entity_nbt_of(game_data, ctx.entities, id, keys)
+            });
             let found = data.is_some_and(|d| super::nbt_ops::compound_matches(nbt, &d));
             found != *inverted
         }

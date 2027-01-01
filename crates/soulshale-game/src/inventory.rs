@@ -1016,42 +1016,55 @@ const EQUIPMENT_KEYS: [(&str, usize); 7] = [
 pub use soulshale_item::item_nbt::{stack_from_nbt, stack_to_nbt};
 
 impl PlayerInventory {
-    /// Writes Vanilla's `Inventory`, `SelectedItemSlot` and `equipment` into `out`.
+    /// Writes Vanilla's `Inventory`, `SelectedItemSlot`, `equipment` and `EnderItems` into `out`.
     pub fn save(&self, out: &mut Compound) {
-        let mut list = List::new();
-        for (i, stack) in self.items.iter().enumerate() {
-            if !stack.is_empty() {
-                let mut c = stack_to_nbt(stack);
-                c.insert("Slot", i8::try_from(i).unwrap_or(0));
-                list.0.push(Tag::Compound(c));
+        for key in Self::SAVED_KEYS {
+            if let Some(value) = self.saved(key) {
+                out.insert(key, value);
             }
         }
-        out.insert("Inventory", list);
-        out.insert(
-            "SelectedItemSlot",
-            i32::try_from(self.selected).unwrap_or(0),
-        );
-        let mut equipment = Compound::new();
-        for (key, index) in EQUIPMENT_KEYS {
-            let stack = self.get(index);
-            if !stack.is_empty() {
-                equipment.insert(key, stack_to_nbt(stack));
+    }
+
+    /// The keys [`Self::save`] writes, in order.
+    const SAVED_KEYS: [&str; 4] = ["Inventory", "SelectedItemSlot", "equipment", "EnderItems"];
+
+    /// What [`Self::save`] writes under `key`, `None` for nothing.
+    pub(crate) fn saved(&self, key: &str) -> Option<Tag> {
+        Some(match key {
+            "Inventory" => {
+                let mut list = List::new();
+                for (i, stack) in self.items.iter().enumerate() {
+                    if !stack.is_empty() {
+                        let mut c = stack_to_nbt(stack);
+                        c.insert("Slot", i8::try_from(i).unwrap_or(0));
+                        list.0.push(Tag::Compound(c));
+                    }
+                }
+                Tag::List(list)
             }
-        }
-        // `LivingEntity.addAdditionalSaveData` with `PlayerEquipment.isEmpty`: a held item counts,
-        // though it is saved in `Inventory` only.
-        if !equipment.is_empty() || !self.selected_item().is_empty() {
-            out.insert("equipment", equipment);
-        }
-        let mut ender = Compound::new();
-        save_items(&self.ender_chest, &mut ender);
-        out.insert(
-            "EnderItems",
-            ender
-                .get("Items")
-                .cloned()
-                .unwrap_or(Tag::List(List::new())),
-        );
+            "SelectedItemSlot" => Tag::Int(i32::try_from(self.selected).unwrap_or(0)),
+            "equipment" => {
+                let mut equipment = Compound::new();
+                for (key, index) in EQUIPMENT_KEYS {
+                    let stack = self.get(index);
+                    if !stack.is_empty() {
+                        equipment.insert(key, stack_to_nbt(stack));
+                    }
+                }
+                // `LivingEntity.addAdditionalSaveData` with `PlayerEquipment.isEmpty`: a held
+                // item counts, though it is saved in `Inventory` only.
+                if equipment.is_empty() && self.selected_item().is_empty() {
+                    return None;
+                }
+                Tag::Compound(equipment)
+            }
+            "EnderItems" => {
+                let mut ender = Compound::new();
+                save_items(&self.ender_chest, &mut ender);
+                ender.remove("Items").unwrap_or(Tag::List(List::new()))
+            }
+            _ => return None,
+        })
     }
 
     /// Reads the items of a player data file over this live inventory (`Entity.load` of an
