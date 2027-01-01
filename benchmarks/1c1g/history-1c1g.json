@@ -383,6 +383,12 @@
         "soulshale": 23.79,
         "vanilla": 109.09
       },
+      "flight": {
+        "paper": null,
+        "soulshale-paper": 47.48,
+        "soulshale": 44.77,
+        "vanilla": null
+      },
       "redstone": {
         "paper": 49.42,
         "soulshale-paper": 5.41,
@@ -424,6 +430,22 @@
         "vanilla": {
           "mspt_p95": 133.9,
           "rss_mib": 907.79
+        }
+      },
+      "flight": {
+        "paper": {
+          "last_rss_mib": 0
+        },
+        "soulshale-paper": {
+          "last_mspt_p95": 17.1,
+          "last_rss_mib": 871.08
+        },
+        "soulshale": {
+          "last_mspt_p95": 25.02,
+          "last_rss_mib": 570.17
+        },
+        "vanilla": {
+          "last_rss_mib": 968.46
         }
       },
       "redstone": {
