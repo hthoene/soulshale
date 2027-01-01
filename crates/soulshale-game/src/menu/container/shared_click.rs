@@ -183,4 +183,7 @@ pub fn finish(
             crate::menu::send_all(view, sink);
         });
     });
+    if let Some(player) = level.entities.player_mut(id).filter(|_| !closing) {
+        player.advancements.menu_compared = true;
+    }
 }
