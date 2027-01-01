@@ -499,7 +499,8 @@ at the start) stops the start.
   weather, and the border and spawn of each world. Everything else, such as scoreboards and maps,
   comes with the autosave.
 - **A large generation while nobody is online** (`/pregen`, `/forceload`) is saved early: during a
-  pregeneration after every 2,048 new chunks, else once no chunk was generated for two seconds.
+  pregeneration after every 4,096 new chunks, else after 2,048 once no chunk was generated for two
+  seconds.
 - **A plugin that saves one world** (Bukkit's `World.save()`) saves what changed in all worlds and the
   players with it, so that after a crash no item is in two worlds or in none. All worlds saved in one
   tick share one save. `World.save(true)` returns when that world's files are written and the changes

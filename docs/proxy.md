@@ -4,6 +4,20 @@
 settings live in `proxy.toml`, which the proxy writes with comments for every key on its first
 start. This page describes the settings that need more than a comment.
 
+## Download
+
+The proxy comes ready-made for Linux, built from the same commit as the server beside it:
+
+| Where | File |
+|---|---|
+| [Releases](https://github.com/hthoene/soulshale/releases) after 0.1.0-beta.44 | `soulshale-proxy-<version>-mc<minecraft>-linux-<arch>.tar.xz` (`x86_64`, `aarch64`) |
+| [Dev builds](https://soulshale.org/dev-builds) (under *All files*) | `soulshale-proxy-linux-x86_64.tar.xz` |
+| Docker | `thoenehannes/soulshale-proxy` ([below](#docker)) |
+
+Unpack it with `tar -xf <file>`, put `soulshale-proxy` into a folder of its own and start it there.
+`SHA256SUMS` of the same release lists the file, and its signature covers it. On other systems,
+build it from the source: `cargo build --release -p soulshale-proxy`.
+
 ## Servers
 
 Each backend is a name and an address:
@@ -19,6 +33,37 @@ A server may also be a table, which is needed for the settings below:
 [servers.survival]
 address = "127.0.0.1:25566"
 ```
+
+## Messages that name a server
+
+`[messages]` changes or turns off what players read when they are moved between servers, for
+example when your server names are internal ones such as `skywars-17`:
+
+```toml
+[messages]
+connecting = "&7Off to {server}!"
+connect-failed = "&cThis server is not available right now."
+disconnected = ""
+```
+
+| Setting | When | Without an entry |
+|---|---|---|
+| `connecting` | The player typed `/server <name>` | `Connecting to <server>.` |
+| `moving` | A plugin (`Connect` or `ConnectOther` on the BungeeCord channel), `/send`, a portal or the proxy moves the player | No message |
+| `connect-failed` | A server did not take the player | `Could not connect to <server>: <reason>` |
+| `disconnected` | The player's server was lost or kicked them | `Disconnected from <server>: <reason>` |
+
+- `""` turns a message off. Any other text replaces it: `&` colour codes work, `{server}` is the
+  server's name and `{reason}` what went wrong.
+- The reason a server gives for a kick is always shown, also with `""` or a text without `{reason}`.
+- `connect-failed` and `disconnected` also apply to the screen of a player who is disconnected because
+  no other server takes them. With `""` it shows only the reason.
+- Some servers kick a player as soon as the next server takes them. During a move the player did not
+  type, `disconnected` is only shown if that move fails, together with `connect-failed`.
+- When a plugin or `/send` names the server the player is already on, or a plugin names one that does
+  not exist, the player reads nothing. The proxy logs a `Connect` to an unknown server.
+- The proxy's log always names the servers. `proxy reload` applies changes.
+- A server that starts on demand has its own `starting-message` (below).
 
 ## Starting servers on demand
 

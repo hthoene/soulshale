@@ -4,7 +4,7 @@
 use soulshale_abi::slots::player_record;
 use soulshale_abi::status;
 use soulshale_plugin_host::api::{Error, Result};
-use soulshale_storage::player_data::{JsonFile, WholeRecord, check_json};
+use soulshale_storage::player_data::{JsonFile, NoLastState, WholeRecord, check_json};
 
 use super::Services;
 use crate::player_list::Uuid;
@@ -14,15 +14,24 @@ pub(super) fn saved_data(services: &Services, player: u128) -> Result<Vec<u8>> {
     let root = services
         .player_store
         .load_nbt(player)
-        .map_err(|e| {
-            services.player_store.log_unreadable(player, &e);
-            Error::new(status::ERROR, "cannot read the player's data")
-        })?
+        .map_err(|e| unreadable(services, player, &e, "cannot read the player's data"))?
         .ok_or_else(|| Error::not_found("the player has no saved data"))?;
     let mut out = Vec::new();
     soulshale_nbt::write::write_named("", &root, &mut out)
         .map_err(|_| Error::code(status::ERROR))?;
     Ok(out)
+}
+
+/// The error of a read that failed. After the last save of a stop the plugin gets the reason.
+fn unreadable(services: &Services, player: u128, e: &std::io::Error, what: &'static str) -> Error {
+    match NoLastState::of(e) {
+        Some(why @ NoLastState::NotSaved) => Error::new(status::ERROR, why.to_string()),
+        Some(why @ NoLastState::OtherStore) => Error::new(status::UNSUPPORTED, why.to_string()),
+        None => {
+            services.player_store.log_unreadable(player, e);
+            Error::new(status::ERROR, what)
+        }
+    }
 }
 
 /// `players.save_data`.
@@ -48,10 +57,7 @@ pub(super) fn saved_record(services: &Services, player: u128, record: u32) -> Re
     services
         .player_store
         .load_json(kind, player)
-        .map_err(|e| {
-            services.player_store.log_unreadable(player, &e);
-            Error::new(status::ERROR, "cannot read the player's record")
-        })?
+        .map_err(|e| unreadable(services, player, &e, "cannot read the player's record"))?
         .map(String::into_bytes)
         .ok_or_else(|| Error::not_found("the player has no such record"))
 }

@@ -644,7 +644,14 @@ fn take(chunk: &slots::ProtoChunk, job: &Job<'_>) -> ProtoChunk {
             proto.prime_wg_heightmaps();
         } else if !chunk.plugin_writes.terrain {
             // Not a plugin's terrain of this run: its heightmaps are the ones just primed.
-            proto.defer_wg_heightmaps();
+            let maps = chunk.chunk.heightmaps();
+            match (
+                maps.get(HeightmapKind::WorldSurfaceWg),
+                maps.get(HeightmapKind::OceanFloorWg),
+            ) {
+                (Some(surface), Some(floor)) => proto.restore_wg_heightmaps([surface, floor]),
+                _ => proto.defer_wg_heightmaps(),
+            }
         }
         proto.set_noise_biome_sections(noise_biomes(chunk));
         for tick in &chunk.block_ticks {
@@ -788,11 +795,21 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
         .iter()
         .map(|&(x, y, z)| BlockPos::new(x, y, z))
         .collect();
-    chunk.generation = Some(GenerationState {
+    chunk.generation = Some(generation_state(proto));
+    chunk.plugin_writes = slots::PluginWrites::default();
+}
+
+/// What `proto` keeps of a chunk between its steps.
+fn generation_state(proto: ProtoChunk) -> GenerationState {
+    GenerationState {
         heap_bytes: proto.state_heap_bytes(),
         state: Arc::new(proto),
-    });
-    chunk.plugin_writes = slots::PluginWrites::default();
+        wg_heightmaps: |state, height| {
+            state
+                .downcast_ref::<ProtoChunk>()?
+                .stored_wg_heightmaps(height)
+        },
+    }
 }
 
 /// `packStructureData`: the chunk's `structures` tag.

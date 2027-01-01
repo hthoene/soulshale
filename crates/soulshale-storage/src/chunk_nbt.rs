@@ -441,9 +441,10 @@ impl Codec {
             retrogen,
         } = retrogen::read(status, retrogen, pos, &mut extra)?;
         let noise_biomes = stored_noise_biomes(noise_biomes, info);
-        let stored = heightmaps.map(|raw| {
+        let mut stored = heightmaps.map(|raw| {
             raw.and_then(|raw| Heightmap::from_raw(info.height, raw.as_chunks::<8>().0))
         });
+        drop_unused_heightmaps(status, &mut stored);
         let chunk = Chunk::from_stored(min_section, sections, light, stored);
 
         let post_processing =
@@ -859,7 +860,8 @@ impl Codec {
         root.insert("sections", List(sections));
 
         let mut heightmaps = Compound::new();
-        for (kind, map) in chunk.chunk.heightmaps().iter() {
+        let wg = chunk.wg_heightmaps();
+        for (kind, map) in stored_heightmaps(chunk, wg.as_ref()) {
             let name = match kind {
                 HeightmapKind::WorldSurfaceWg => "WORLD_SURFACE_WG",
                 HeightmapKind::WorldSurface => "WORLD_SURFACE",
@@ -1047,6 +1049,31 @@ pub(crate) fn old_generation_in_extra(extra: &[u8]) -> Option<OldGeneration> {
     let tag = soulshale_nbt::read::read_network(&mut &extra[..], &mut Budget::record(extra.len()))
         .ok()??;
     old_generation(tag.as_compound()?.get("blending_data")?)
+}
+
+/// The heightmaps to store of `chunk`, in id order: `wg` are its [`ProtoChunk::wg_heightmaps`].
+pub(crate) fn stored_heightmaps<'a>(
+    chunk: &'a ProtoChunk,
+    wg: Option<&'a [Heightmap; 2]>,
+) -> impl Iterator<Item = (HeightmapKind, &'a Heightmap)> {
+    HeightmapKind::ALL.into_iter().filter_map(move |kind| {
+        let map = match kind {
+            HeightmapKind::WorldSurfaceWg => wg.map(|[surface, _]| surface),
+            HeightmapKind::OceanFloorWg => wg.map(|[_, floor]| floor),
+            _ => chunk.chunk.heightmaps().get(kind),
+        };
+        map.map(|map| (kind, map))
+    })
+}
+
+/// Drops the world generation heightmaps of a record whose chunk makes them anew or needs them
+/// no more ([`ProtoChunk::wg_heightmaps`]).
+pub(crate) fn drop_unused_heightmaps(status: ChunkStatus, maps: &mut [Option<Heightmap>; 6]) {
+    if !(ChunkStatus::Terrain..ChunkStatus::Full).contains(&status) {
+        for kind in [HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg] {
+            maps[usize::from(kind.id())] = None;
+        }
+    }
 }
 
 /// The status a chunk stored as `status` goes on from.

@@ -51,6 +51,8 @@ struct WaitingFiles {
     left: FxHashSet<u128>,
     /// Whose `.dat_old` is read in place of the file, which the log says once.
     older: FxHashSet<u128>,
+    /// After the last save of a stop: an older state is no answer, and no file changes.
+    closed: bool,
 }
 
 /// The state of a player whose file `path` cannot be read (`<uuid>.dat.waiting`). It is written
@@ -320,6 +322,14 @@ impl PlayerFiles {
             Err(e) => return Err(e),
         };
         let old = files::with_suffix(&path, "_old");
+        if self.waiting().closed && old.try_exists()? {
+            return Err(current.unwrap_or_else(|| {
+                io::Error::other(format!(
+                    "{} is missing, only an older one is there",
+                    path.display()
+                ))
+            }));
+        }
         match (read_file(&old), current) {
             (Ok(Some(root)), current) => {
                 if self.waiting().older.insert(uuid) {
@@ -355,6 +365,12 @@ impl PlayerRecordStore for PlayerFiles {
     fn read_data(&self, uuid: u128) -> io::Result<Option<Compound>> {
         if self.waiting().left.contains(&uuid) {
             let path = self.path(uuid);
+            if self.waiting().closed {
+                return Err(io::Error::other(format!(
+                    "the newest state of the player still waits for {}",
+                    path.display()
+                )));
+            }
             match &self.journal {
                 // A backup that started before has both files as they were.
                 Some(j) => (j.copies()).change(&[&path, &waiting_path(&path)], || adopt(&path))?,
@@ -460,6 +476,14 @@ impl PlayerRecordStore for PlayerFiles {
         waiting.own.remove(&uuid);
         waiting.left.remove(&uuid);
         Ok(())
+    }
+
+    fn close(&self) {
+        self.waiting().closed = true;
+    }
+
+    fn reads_when_closed(&self) -> bool {
+        true
     }
 
     fn on_disk(&self, uuid: u128) -> bool {

@@ -66,6 +66,9 @@ pub fn run(
         CommandId::Title(op) => title(op, parsed, source, env),
         CommandId::Me => {
             let message = super::dispatch::chat_message(env, source, parsed, signed, "action")?;
+            let Some(message) = message else {
+                return Ok(0);
+            };
             me(source, env, &message);
             Ok(1)
         }
@@ -211,6 +214,9 @@ fn team_msg(
     };
     if !receivers.is_empty() {
         let message = super::dispatch::chat_message(env, source, parsed, signed, "message")?;
+        let Some(message) = message else {
+            return Ok(0);
+        };
         // `SUGGEST_STYLE`.
         let team_name = team
             .formatted_display_name()

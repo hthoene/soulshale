@@ -398,6 +398,31 @@ load.on::<event::PlayerChat>().handle(|_, ctx, e| {
 })?;
 ```
 
+### Messages of commands
+
+`/me`, `/say`, `/msg` (also as `/tell` and `/w`) and `/teammsg` (`/tm`) fire `event::CommandMessage` instead,
+also when `/execute`, a function, the console or a command block runs them. `e.player()` is the player
+the command runs as, nil for anything else. `e.set_message(..)` replaces the message. Since events 1.112
+`e.cancel()` stops it: nobody gets it, its sender does not see "You whisper to ..." either, and the log
+does not have it.
+
+```rust
+load.on::<event::CommandMessage>().handle(|this, ctx, e| {
+    if this.muted(e.player()) {
+        e.cancel();
+        ctx.player(e.player()).send("You are muted.")?;
+    }
+    Ok(())
+})?;
+```
+
+- **The command** ends with the result 0 and without an error. So tell the player why.
+- **Older servers** before events 1.112 send the message all the same. They refuse a native plugin built
+  for 1.112.
+- **Java plugins** do not stop a message with this event: as on Paper, cancelling
+  `AsyncChatCommandDecorateEvent` only keeps the message as it was typed. Your handler does not see that
+  cancellation.
+
 ### Handlers that wait
 
 A chat handler that asks a database or a web service holds up every world while it waits. Let it run

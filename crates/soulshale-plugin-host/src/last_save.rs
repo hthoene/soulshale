@@ -3,7 +3,8 @@
 //!
 //! The plugins are disabled then and the server is about to end, so nothing they do here may hold
 //! it up or reach it: each plugin has a thread of its own, all of them share one time limit, and
-//! the host answers their calls with `DISABLED` ([`refused_here`]).
+//! the host answers their calls with `DISABLED` ([`refused_here`]), but for the log and the
+//! reads of [`ANSWERED`].
 
 use std::cell::Cell;
 use std::sync::atomic::Ordering;
@@ -21,12 +22,21 @@ use crate::{Inner, Plugin, PluginHost};
 /// How many calls one plugin may ask for.
 const MAX_CALLS: usize = 16;
 
+/// The functions by interface table that answer a plugin after the last save: reads of what it
+/// left on disk, which need no world, tick or queue. `log` answers, too (`api::log_call`).
+const ANSWERED: &[(&str, &[&str])] = &[("Players", &["saved_data", "saved_record"])];
+
+/// Whether `function` of the interface table `table` answers after the last save.
+pub(crate) const fn answers(table: &str, function: &str) -> bool {
+    crate::api::effects::listed(ANSWERED, table, function)
+}
+
 thread_local! {
     static AFTER_LAST_SAVE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether this thread runs a plugin's call after the last save, which gets no answer from the
-/// host but the log.
+/// host but the log and [`ANSWERED`].
 pub(crate) fn refused_here() -> bool {
     AFTER_LAST_SAVE.get()
 }

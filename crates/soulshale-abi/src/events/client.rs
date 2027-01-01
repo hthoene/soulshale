@@ -197,7 +197,10 @@ decl! {
         }
         /// `COMMAND_MESSAGE`. Since 1.55.
         pub struct CommandMessageEvent {
-            /// Header (not cancellable).
+            /// Header; cancellable since 1.112: nobody gets the message, its sender neither, it is
+            /// not logged, and the command ends with the result 0 without an error. An older server
+            /// sends it all the same. Java plugins do not stop it: for them cancelling Paper's
+            /// `AsyncChatCommandDecorateEvent` keeps the message as it was typed.
             pub header: EventHeader,
             /// The player the command runs as; nil for anything else.
             pub player: Uuid,

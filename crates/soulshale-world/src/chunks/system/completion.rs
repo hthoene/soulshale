@@ -246,8 +246,9 @@ impl ChunkSystem {
         if relit {
             holder.light_again(&mut chunk);
             dirty = true;
-        } else if chunk.retrogen.is_some() {
-            // Its light is made from scratch once its depth is there.
+        } else if chunk.retrogen.is_some() || chunk.status == ChunkStatus::InitializeLight {
+            // Its light is made from scratch once its depth is there; before its own light step
+            // the step looks once more for what the lit chunks around give it.
             chunk.chunk.light_mut().set_gathers_lit_neighbours(true);
         }
         let lit = chunk.status >= ChunkStatus::InitializeLight;
@@ -365,6 +366,7 @@ impl ChunkSystem {
             self.put_back(pos, chunk, port);
             if let Some(holder) = self.protos.get_mut(&pos) {
                 holder.job_done();
+                holder.decorated = true;
             }
             self.wake(pos, port);
         }
@@ -606,6 +608,9 @@ impl ChunkSystem {
                 continue;
             };
             if holder.busy {
+                // A joint save point meanwhile takes the start along.
+                holder.decorated = true;
+                holder.touch(pos, port);
                 self.deferred_starts.push(start);
                 continue;
             }
@@ -613,6 +618,7 @@ impl ChunkSystem {
                 && let Some(stored) = start.stored_in(chunk)
             {
                 Arc::make_mut(chunk).extra = Some(stored);
+                holder.decorated = true;
                 holder.touch(pos, port);
             }
         }

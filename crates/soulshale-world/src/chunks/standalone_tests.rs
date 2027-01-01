@@ -166,7 +166,7 @@ fn a_chunk_that_was_finished_once_is_saved_while_it_is_lit_again() {
     holder.saved.dirty = true;
     assert!(!holder.unsaved());
     holder.relit_from = Some(ChunkStatus::Full);
-    assert!(holder.unsaved() && !holder.unsaved_generation());
+    assert!(holder.unsaved() && !holder.unsaved_reproducible());
     holder.relit_from = Some(ChunkStatus::Light);
     assert!(!holder.unsaved());
     let clean = holder.saved;
@@ -178,4 +178,17 @@ fn a_chunk_that_was_finished_once_is_saved_while_it_is_lit_again() {
     holder.saved = clean;
     holder.saved.poi_dirty = true;
     assert!(holder.unsaved(), "POI");
+}
+
+/// Features of a chunk around may still change the blocks the lit chunks beside it read.
+#[test]
+fn a_chunk_loaded_before_its_light_step_keeps_the_light_it_has() {
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let mut chunk = ProtoChunk::empty(PLOT, &blank_world(&std::env::temp_dir()));
+    chunk.status = ChunkStatus::InitializeLight;
+    assert!(ProtoHolder::lights_again(&chunk), "never initialised");
+    chunk.chunk.light_mut().sky_mut()[0] = soulshale_chunk::light::LightNibbles::Uniform(15);
+    assert!(!ProtoHolder::lights_again(&chunk));
+    chunk.status = ChunkStatus::Light;
+    assert!(ProtoHolder::lights_again(&chunk), "stored as not lit");
 }

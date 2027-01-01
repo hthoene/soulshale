@@ -412,7 +412,7 @@ impl EventKind for PlayerRespawnLocation {
 
 ///  Since 1.55. A command that sends a chat message (`say`, `me`, `msg`, `teammsg`) is
 ///  about to send it, also when another command or a function runs it
-///  (`CommandMessageEvent`).
+///  (`CommandMessageEvent`); cancellable since 1.112.
 #[derive(Debug)]
 pub enum CommandMessage {}
 

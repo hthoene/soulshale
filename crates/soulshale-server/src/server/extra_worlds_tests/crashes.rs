@@ -10,7 +10,7 @@ use soulshale_storage::player_data::{PlayerFiles, PlayerFilesProvider, PlayerRec
 const PLAYER: u128 = 0x71;
 const STAND: u128 = 0x1_0000_0002_0000_0003_0000_0004;
 
-fn save_and_wait(server: &mut Server) {
+pub(super) fn save_and_wait(server: &mut Server) {
     let (done, result) = std::sync::mpsc::channel();
     server.save_everything(
         true,

@@ -19,6 +19,7 @@ use crate::container::{Biomes, PalettedContainer};
 use crate::facts::{BiomeId, BlockStateId};
 use crate::light::ChunkLight;
 
+pub use crate::generation_state::GenerationState;
 pub use crate::store::{
     ChunkCodec, ChunkStore, ChunkStoreProvider, Completion, CompletionTarget, Decoded, DimensionId,
     InboxWaker, MemoryStore, NullCodec, NullStore, Priority, RecordKey, RecordMeta, RoundView,
@@ -407,22 +408,6 @@ impl PluginWrites {
     /// Whether there are any.
     pub fn any(self) -> bool {
         self.blocks || self.terrain || self.entities
-    }
-}
-
-/// Generator-private data of a chunk being generated (e.g. Vanilla's world generation
-/// heightmaps, block entity data and scheduled ticks), shared between snapshots.
-#[derive(Clone)]
-pub struct GenerationState {
-    /// The generator's own state of the chunk.
-    pub state: Arc<dyn std::any::Any + Send + Sync>,
-    /// Its heap bytes as the generator counts them (`/soulshale memory`).
-    pub heap_bytes: usize,
-}
-
-impl std::fmt::Debug for GenerationState {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("GenerationState")
     }
 }
 

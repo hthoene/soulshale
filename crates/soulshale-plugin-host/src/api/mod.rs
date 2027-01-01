@@ -755,6 +755,11 @@ fn resolve(id: PluginId) -> Result<(Arc<Inner>, Arc<Plugin>)> {
     if crate::last_save::refused_here() {
         return Err(Error::code(status::DISABLED));
     }
+    known(id)
+}
+
+/// [`resolve`] also after the last save.
+fn known(id: PluginId) -> Result<(Arc<Inner>, Arc<Plugin>)> {
     Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))
 }
 
@@ -770,14 +775,18 @@ fn note_change(plugin: &Plugin, changes: bool) {
 
 /// Runs a `[global]` function on the server; `changes`: it may change what a session replay
 /// compares ([`effects::changes`]); `at_load`: the server's constants answer it in every phase
-/// ([`at_load::at_load`]).
+/// ([`at_load::at_load`]); `after_save`: also a plugin after the last save gets an answer
+/// ([`crate::last_save::answers`]).
 pub(crate) fn global(
     id: PluginId,
     changes: bool,
-    at_load: bool,
+    (at_load, after_save): (bool, bool),
     f: impl FnOnce(&dyn Server, &Caller<'_>) -> Result<()>,
 ) -> Result<()> {
-    let (inner, plugin) = resolve(id)?;
+    if !after_save && crate::last_save::refused_here() {
+        return Err(Error::code(status::DISABLED));
+    }
+    let (inner, plugin) = known(id)?;
     note_change(&plugin, changes);
     let server = match &inner.settings.constants {
         Some(constants) if at_load => &*constants.0,
@@ -802,7 +811,7 @@ pub(crate) fn host(
 
 /// [`host`] for the log, which also answers a plugin after the last save.
 pub(crate) fn log_call(id: PluginId, f: impl FnOnce(&HostCall<'_>) -> Result<()>) -> Result<()> {
-    let (inner, plugin) = Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))?;
+    let (inner, plugin) = known(id)?;
     f(&HostCall {
         inner: &inner,
         plugin: &plugin,

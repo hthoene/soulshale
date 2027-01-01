@@ -1,4 +1,4 @@
-abi 1.4
+abi 1.5
 type ChangeFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,end:*constPluginChange)->Status
 type LastSaveFn = unsafeextern"C"fn(user:*mutc_void,save:*constLastSave)->Status
 const plugin_state::RUNNING: u32 = 0

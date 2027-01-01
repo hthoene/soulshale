@@ -1,0 +1,27 @@
+soulshale-proxy @VERSION@ for Minecraft Java Edition @MC@
+=====================================================
+
+A proxy in front of several Soulshale and Paper servers: players join one address and
+switch between the servers without disconnecting.
+This is a beta: report problems at https://github.com/hthoene/soulshale/issues
+
+Start
+-----
+Put the program into its own folder and start it from there:
+
+    ./soulshale-proxy
+
+1. The first start writes proxy.toml, with a comment for every setting, and
+   forwarding.secret into the current folder.
+2. Name your servers under [servers] in proxy.toml, and give each of them the secret
+   (Soulshale: velocity-secret under [proxy] in soulshale.toml).
+3. Start the proxy again. Players join on port 25577 (bind in proxy.toml).
+
+Every setting: https://github.com/hthoene/soulshale/blob/dev/docs/proxy.md
+
+Use the proxy of the same build as your Soulshale servers. To update it without
+disconnecting players, replace the program and type `proxy upgrade` in its console.
+
+Licensed under the Apache License 2.0 (LICENSE, NOTICE). THIRD-PARTY-LICENSES lists the
+third-party software in the program with its licences. Not an official Minecraft product;
+not approved by or associated with Mojang or Microsoft.

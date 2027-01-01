@@ -13,12 +13,17 @@ version shows its section.
   the last chunk was generated. A crash before the next save lost chunks, and nothing generated them
   again. Now it goes on after the restart until every chunk is saved, and says when that is so. This also
   holds when several worlds were being generated.
+- **New land looks right after a crash.** When the server crashed while it generated land, for example during
+  a `/pregen` or while players explored, trees and other things could be missing or cut off where the saved
+  land met the land generated after the restart, and some blocks, biomes and light there were different from
+  Vanilla. Now the land is the same as without the crash. This needs no change to existing worlds; places
+  where this already happened stay as they are.
 - **A save is reported as done only once chunks that unloaded earlier are written, too.** Before, this could
   come too soon on servers where a plugin stores the players or the chunks. After a crash right then, such
   chunks could be missing or older than the rest. A chunk that a plugin's storage could not write is now
   tried again with the next save.
 - **`/save-all flush` after generating many chunks is faster.** While nobody is online, the server now saves
-  a running `/pregen` every 2,048 chunks and a large `/forceload` as soon as it is done, not only every
+  a running `/pregen` every 4,096 chunks and a large `/forceload` as soon as it is done, not only every
   30 seconds. In our test the save after them took about 40 % less time. A crash meanwhile loses less, too.
 - **`/save-all flush` right after a large `/forceload` is a little faster, too.** The server no longer writes
   chunks twice that are still being generated, and it saves before it goes on generating at the edge of the
@@ -238,6 +243,17 @@ version shows its section.
   a Ryzen 5 5560U, a tick took about 11 % less time and the slowest ticks about 28 % less. Damage, knockback
   and broken blocks stay the same.
 
+### Proxy
+
+- **The proxy comes ready-made for Linux.** Releases now have `soulshale-proxy-<version>-mc<minecraft>-linux-<arch>.tar.xz`
+  for x86_64 and aarch64, dev builds have `soulshale-proxy-linux-x86_64.tar.xz`. Before, only the Docker
+  image had it, and everybody else had to build it.
+- **No more "Connecting to ..." when a plugin moves a player.** The same goes for `/send`, portals and moves
+  by the proxy itself. Players who type `/server <name>` still see it.
+- **You choose the messages that name a server.** The new `[messages]` in `proxy.toml` turns each of them off
+  or replaces its text ([Proxy](docs/proxy.md#messages-that-name-a-server)). The reason a server gives for a kick always
+  stays visible. Without these settings the other messages are as before.
+
 ### Fixes
 
 - **A console that nobody reads no longer stops the server.** Before, a slow panel or selected text in a
@@ -280,9 +296,18 @@ version shows its section.
   saved data of an offline player, others do the same for statistics and advancements (plugin ABI
   `soulshale.players` 1.39). `server::after_last_save` tells when a stopping server has saved everything
   (`soulshale.lifecycle` 1.4). More in [the plugin guide](docs/plugins-items.md).
+- **Plugins can read each player's final state when the server stops.** In `server::after_last_save`,
+  `OfflinePlayer::saved_data`, `saved_statistics` and `saved_advancements` now give what the last save left
+  on disk. So a server that shares its players with others can hand them over before it ends. When the save
+  failed, plugins get an error, never an older state (plugin ABI `soulshale.lifecycle` 1.5). More in
+  [the plugin guide](docs/plugins-concepts.md#after-the-last-save).
 - **Plugins can forbid that animals follow a player with food.** The target event has the new reason
   `TEMPT` (plugin ABI `soulshale.events` 1.109). Java plugins get `EntityTargetLivingEntityEvent` with
   `TEMPT`, as on Paper.
+- **Plugins can stop the messages of `/me`, `/say`, `/msg` and `/teammsg`,** also when `/execute`, a function
+  or a command block runs them. A mute plugin cancels `CommandMessage`, and nobody gets the message (plugin
+  ABI `soulshale.events` 1.112). Before, cancelling had no effect. For Java plugins nothing changes. More in
+  [the plugin guide](docs/plugins-events.md#messages-of-commands).
 - **Texts that a plugin shows above a player can follow the player**, also when the plugin sends them only
   as packets: `set_shown_passengers` (plugin ABI `soulshale.entities` 1.40).
 - **Sounds of plugins can move along with a player or mob,** such as a spoken line or music:
