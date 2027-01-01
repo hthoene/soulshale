@@ -511,9 +511,9 @@ version shows its section.
 ### WebAssembly plugins
 
 - **WebAssembly plugins can use the new functions, too:** replace the whole saved data of an offline player,
-  let texts follow a player, switch the behaviour of a mob on again and run something after the last save. They can also read each
-  player's final state then, read the operators, the whitelist and the bans in full, and tell which command
-  sent a message and who gets it.
+  let texts follow a player, switch the behaviour of a mob on again and run something after the last save.
+  They can also read each player's final state then, read the operators, the whitelist and the bans in full,
+  and tell which command sent a message and who gets it.
 - **Answers of plugins in Go, .NET and Java are readable in the console.** Before, translated or coloured
   answers appeared there as raw data.
 
