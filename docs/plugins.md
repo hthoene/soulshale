@@ -37,6 +37,10 @@ Examples, each about one topic, are in [`examples/`](../examples): `hello` (the 
 plugin), `commands`, `protect`, `shop-menu`, `world-edit`, `npc`, `generator`, `packets`,
 `anticheat`, `service`, `shop-api` and `shop-client` (functions other plugins call) and `c-plugin`.
 
+**Let owners change your plugin in the browser:** offer your settings and contents as pages for
+[SoulPanel](https://editor.soulshale.org). Native, WebAssembly and Java plugins can all do this. It is
+optional, and your plugin runs the same without it. How it works: [Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).
+
 To share a plugin, see [Publishing your plugin](#publishing-your-plugin).
 
 ## A first plugin
