@@ -813,9 +813,11 @@ impl LentWorlds<'_> {
                 cursor = new.map(|mut new| new.pop().unwrap_or_default());
                 allowed
             });
+            let global = Arc::clone(&self.global);
             self.idle(|worlds| {
                 worlds.with(index as usize, |world| {
                     shared_click::finish(world.level_mut(), player, closing, allowed, cursor);
+                    world.compared_menus(&global);
                 });
             });
         }

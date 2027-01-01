@@ -7,11 +7,11 @@ use soulshale_data::item::ids;
 use soulshale_game::item::ItemStack as Item;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{abi, event, scheduler};
-use soulshale_protocol::Inbound;
 use soulshale_protocol::packets::play::serverbound::{ContainerClick, ContainerInput, HashedStack};
 use soulshale_protocol::sets::ServerboundPlay;
+use soulshale_protocol::{Inbound, InboundSender};
 
-use super::player_commands::PLAYER;
+use super::player_commands::{PLAYER, types};
 use super::travel::on;
 use super::used_items::arrives;
 use super::*;
@@ -38,12 +38,44 @@ impl Plugin for Watcher {
                 ORDER.lock().unwrap().push("advancement");
                 Ok(())
             })?;
+        load.command(Command::literal("chest").executes(|_, ctx, _| {
+            let menu = Menu::chest(1, Text::plain("Chest"));
+            ctx.player(Uuid::from_u128(PLAYER)).open(&menu)?;
+            Ok(1)
+        }))?;
         Ok(Self)
     }
 }
 
 extern "C" fn entry() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsSerialized<Watcher>>()
+}
+
+/// The player puts a diamond from its cursor into a slot of its open menu.
+fn clicks(server: &mut Server, player: &InboundSender, slot: i16) {
+    let container_id = on(server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(PLAYER).unwrap();
+        let inventory = &mut entities.player_mut(id).unwrap().inventory;
+        *inventory.carried_mut() = Item::new(ids::DIAMOND.0, 1);
+        let open = inventory.container.as_ref();
+        open.map_or(0, |m| m.state.container_id)
+    });
+    assert_eq!(container_id != 0, slot == 10, "the menu is open");
+    let click = ContainerClick {
+        container_id,
+        state_id: 0,
+        slot,
+        button: 0,
+        input: ContainerInput::Pickup,
+        changed: Vec::new(),
+        carried: HashedStack { item: None },
+    };
+    let packet = ServerboundPlay::ContainerClick(Box::new(click));
+    assert!(player.try_send(Inbound { seq: 0, packet }));
+    for _ in 0..3 {
+        server.step_once();
+    }
 }
 
 #[test]
@@ -71,27 +103,22 @@ fn a_clicked_item_completes_its_advancement_before_the_tasks() {
     host.enable_linked("watcher", &mut lent::LentWorlds::new(&mut server));
     drop(std::panic::take_hook());
     arrives(&mut server, &player);
-    on(&mut server, WorldId(0), |w| {
-        let entities = w.entities_mut();
-        let id = entities.player_by_uuid(PLAYER).unwrap();
-        let inventory = &mut entities.player_mut(id).unwrap().inventory;
-        *inventory.carried_mut() = Item::new(ids::DIAMOND.0, 1);
-    });
-    let click = ContainerClick {
-        container_id: 0,
-        state_id: 0,
-        slot: 9,
-        button: 0,
-        input: ContainerInput::Pickup,
-        changed: Vec::new(),
-        carried: HashedStack { item: None },
-    };
-    let packet = ServerboundPlay::ContainerClick(Box::new(click));
-    assert!(player.try_send(Inbound { seq: 0, packet }));
-    for _ in 0..3 {
-        server.step_once();
-    }
-    assert_eq!(*ORDER.lock().unwrap(), ["advancement", "task"]);
+    clicks(&mut server, &player, 9);
+    assert_eq!(*ORDER.lock().unwrap(), ["advancement", "task"], "own menu");
+
+    // A plugin's container: its click waits for the server's thread.
+    types(&mut server, &player, "chest");
+    server
+        .handle()
+        .console("advancement revoke Customer everything".to_owned());
+    server.step_once();
+    ORDER.lock().unwrap().clear();
+    clicks(&mut server, &player, 10);
+    assert_eq!(
+        *ORDER.lock().unwrap(),
+        ["advancement", "task"],
+        "plugin menu"
+    );
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
