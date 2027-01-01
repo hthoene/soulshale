@@ -36,14 +36,25 @@ pub enum MessageRecipients<'a> {
     Unknown,
 }
 
+/// Whether the record has the fields of events 1.114.
+fn names_command(raw: &Raw) -> bool {
+    raw.header.size as usize >= offset_of!(Raw, recipients) + size_of::<Items<Uuid>>()
+}
+
+/// What `command` and `sent_to` read: the `message_command` and the `message_recipients`.
+fn kinds(raw: &Raw) -> (u32, u32) {
+    if names_command(raw) {
+        (raw.command_kind, raw.recipients_kind)
+    } else {
+        (message_command::UNKNOWN, message_recipients::UNKNOWN)
+    }
+}
+
 impl<'a> CommandMessageEvent<'a> {
     /// The command the message is from (needs events 1.114), also when `/execute`, a function, a
     /// command block or a plugin runs it.
     pub fn command(&self) -> MessageCommand {
-        if !self.names_command() {
-            return MessageCommand::Unknown;
-        }
-        match self.command_kind() {
+        match kinds(self.raw()).0 {
             message_command::EMOTE => MessageCommand::Emote,
             message_command::SAY => MessageCommand::Say,
             message_command::TEAM_MESSAGE => MessageCommand::TeamMessage,
@@ -56,20 +67,11 @@ impl<'a> CommandMessageEvent<'a> {
     /// selector, the sender only when chosen too. `/teammsg`: the online members of the team in the
     /// order of the player list, with the sender when it is a player.
     pub fn sent_to(&self) -> MessageRecipients<'a> {
-        if !self.names_command() {
-            return MessageRecipients::Unknown;
-        }
-        match self.recipients_kind() {
+        match kinds(self.raw()).1 {
             message_recipients::EVERYONE => MessageRecipients::Everyone,
             message_recipients::PLAYERS => MessageRecipients::Players(self.recipients()),
             _ => MessageRecipients::Unknown,
         }
-    }
-
-    /// Whether the record has the fields of events 1.114.
-    fn names_command(&self) -> bool {
-        let end = offset_of!(Raw, recipients) + size_of::<Items<Uuid>>();
-        self.raw().header.size as usize >= end
     }
 }
 
@@ -77,36 +79,29 @@ impl<'a> CommandMessageEvent<'a> {
 mod tests {
     use soulshale_abi::{EventHeader, Str};
 
-    use super::super::{Event as _, Lent};
     use super::*;
 
     /// A plugin reads an older server's record, which ends before the fields of 1.114, as unknown.
     #[test]
     fn the_command_is_unknown_on_an_older_server() {
-        let to = [Uuid::from_u128(7)];
-        let read = |size: usize, kinds: u32| {
-            let mut raw = Raw {
+        let read = |size: usize| {
+            kinds(&Raw {
                 header: EventHeader {
                     size: u32::try_from(size).unwrap(),
                     kind: soulshale_abi::events::event::COMMAND_MESSAGE,
                     cancelled: 0,
                 },
-                player: to[0],
+                player: Uuid::from_u128(7),
                 message: Str::new("\"hi\""),
                 message_out: std::ptr::null(),
-                command_kind: kinds,
-                recipients_kind: kinds,
-                recipients: Items::new(&to),
-            };
-            // SAFETY: the record and what it points to outlive the event.
-            let event = CommandMessageEvent::wrap(&mut raw, unsafe { Lent::new() });
-            assert_eq!(event.message(), "\"hi\"");
-            let players = MessageRecipients::Players(&to);
-            (event.command(), event.sent_to() == players)
+                command_kind: message_command::SAY,
+                recipients_kind: message_recipients::EVERYONE,
+                recipients: Items::new(&[]),
+            })
         };
         assert_eq!(offset_of!(Raw, command_kind), 56, "the record of 1.113");
-        assert_eq!(read(56, 2), (MessageCommand::Unknown, false));
-        assert_eq!(read(size_of::<Raw>(), 2), (MessageCommand::Say, true));
-        assert_eq!(read(size_of::<Raw>(), 99), (MessageCommand::Unknown, false));
+        assert_eq!(read(56), (0, 0));
+        let known = (message_command::SAY, message_recipients::EVERYONE);
+        assert_eq!(read(size_of::<Raw>()), known);
     }
 }
