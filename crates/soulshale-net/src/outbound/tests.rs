@@ -455,3 +455,99 @@ fn a_turn_does_not_end_inside_a_batch_of_chunks() {
         assert!(!turn.goes_on().await);
     });
 }
+
+/// What a client reads of the packets `send` queues, with compression from `threshold` on.
+fn written(
+    threshold: Option<i32>,
+    tap: Arc<PacketTap>,
+    send: impl FnOnce(&Outbound),
+) -> std::io::Result<Vec<u8>> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(async {
+        let listener = soulshale_platform::net::listen(([127, 0, 0, 1], 0).into()).await?;
+        let mut client =
+            soulshale_platform::net::TcpStream::connect(listener.local_addr()?).await?;
+        let (socket, _) = listener.accept().await?;
+        let (_read, write) = socket.into_split();
+        let limits = crate::limits::ConnectionLimits::new(1, 1);
+        let guard = crate::limits::ConnectionLimiter::with_limits(limits)
+            .admit([127, 0, 0, 1].into())
+            .ok_or(std::io::ErrorKind::Other)?;
+        let (out, rx, queued) = Outbound::new(8 << 20, 1, None, false);
+        out.control(Out::State(State::Play));
+        if let Some(threshold) = threshold {
+            out.control(Out::Compression(threshold));
+        }
+        out.control(Out::Encryption([3; 16], [5; 16]));
+        send(&out);
+        out.close();
+        let hold = Hold {
+            slot: guard.slot(),
+            write_timeout: Duration::from_secs(5),
+            degrade: false,
+        };
+        let levels = compression::Levels {
+            base: 6,
+            auto: None,
+        };
+        let log = out.sent_log();
+        let left = Arc::clone(&queued);
+        let writer = tcp_writer(write, rx, queued, levels, log, tap, Peer::default(), hold);
+        tokio::spawn(writer);
+        let mut got = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut client, &mut got).await?;
+        assert_eq!(
+            left.load(Ordering::Relaxed),
+            0,
+            "every byte is counted back"
+        );
+        Ok(got)
+    })
+}
+
+/// A group of packets is the same on the wire as its packets one by one: framed, compressed and
+/// encrypted, for every receiver, in its place among the others, with packet listeners and with a
+/// packet too large to be joined.
+#[test]
+fn a_group_is_written_like_its_packets() {
+    let packet =
+        |id: u8, len: usize| Arc::new(SharedPacket::new([vec![id], vec![9; len]].concat()));
+    let small = vec![packet(7, 3), packet(8, 700), packet(4, 0), packet(4, 20)];
+    let large = vec![packet(4, 10), packet(4, 6000), packet(4, 1)];
+    for (packets, listened) in [(&small, false), (&small, true), (&large, false)] {
+        let tap = || {
+            let tap = Arc::new(PacketTap::new());
+            if listened {
+                tap.install(Arc::new(Listeners));
+                let mut mask = Mask::default();
+                mask.set(Stage::Receiver, State::Play, 7);
+                mask.set(Stage::Receiver, State::Play, 8);
+                tap.store(&mask);
+            }
+            tap
+        };
+        let group = SharedGroup::new(packets);
+        for threshold in [None, Some(64), Some(64), None] {
+            let apart = written(threshold, tap(), |out| {
+                assert!(out.send_body(vec![4, 1]));
+                assert!(packets.iter().all(|p| {
+                    // Not the frame another threshold left in the packet.
+                    out.send_shared(&Arc::new(SharedPacket::new(p.body().to_vec())))
+                }));
+                assert!(out.send_body(vec![4, 2]));
+            });
+            let together = written(threshold, tap(), |out| {
+                assert!(out.send_body(vec![4, 1]));
+                assert!(out.send_group(&group));
+                assert!(out.send_body(vec![4, 2]));
+            });
+            let (Ok(apart), Ok(together)) = (apart, together) else {
+                panic!("the connection failed");
+            };
+            assert!(apart.len() > 8);
+            assert_eq!(together, apart, "{threshold:?} {listened}");
+        }
+    }
+}

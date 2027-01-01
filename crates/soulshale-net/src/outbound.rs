@@ -22,7 +22,8 @@ use soulshale_protocol::frame::{
 };
 use soulshale_protocol::tap::{Around, BatchMark, PacketTap, Peer, Stage, Verdict};
 use soulshale_protocol::text::Component;
-use soulshale_protocol::{Direction, Encoded, Packet, SharedPacket, State};
+use soulshale_protocol::{Direction, Encoded, Packet, SharedGroup, SharedPacket, State};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -38,6 +39,9 @@ pub(crate) enum Out {
     Body(Vec<u8>),
     /// A shared packet.
     Shared(Arc<SharedPacket>),
+    /// Shared packets that belong together, each below [`compression::MIN_BYTES`]
+    /// ([`Outbound::send_group`]).
+    Group(Arc<SharedGroup>),
     /// Frames built with [`encode_frame`] for a compression threshold, and what their
     /// encoder knows about their packet types (for the packet tap).
     Batch(Vec<u8>, Option<usize>, BatchMark),
@@ -92,6 +96,7 @@ impl Out {
         match self {
             Out::Body(body) | Out::Untapped(body) | Out::Playing(body) => charge(body.len()),
             Out::Shared(packet) => charge(packet.len()),
+            Out::Group(group) => group.bytes(),
             Out::Batch(frames, ..) => frames.len(),
             _ => 0,
         }
@@ -229,6 +234,7 @@ impl Outbound {
         let buffers = Arc::new(Buffers::default());
         let rx = OutReceiver {
             rx,
+            split: VecDeque::new(),
             buffers: Arc::clone(&buffers),
             queued: Arc::clone(&queued),
             ended: 0,
@@ -271,7 +277,7 @@ impl Outbound {
             return false;
         }
         let bytes = match msg {
-            Out::Batch(..) => bytes,
+            Out::Batch(..) | Out::Group(_) => bytes,
             _ => charge(bytes),
         };
         let (msg, bytes) = if self.degrade && bytes >= oversized::LARGE {
@@ -445,6 +451,16 @@ impl Outbound {
         self.push(Out::Shared(Arc::clone(packet)), packet.len())
     }
 
+    /// Queues shared packets that belong together as one message. Large ones go one by one, as
+    /// their frames depend on the connection.
+    pub fn send_group(&self, group: &Arc<SharedGroup>) -> bool {
+        let packets = group.packets();
+        if packets.iter().any(|p| p.len() >= compression::MIN_BYTES) {
+            return packets.iter().all(|p| self.send_shared(p));
+        }
+        self.push(Out::Group(Arc::clone(group)), group.bytes())
+    }
+
     pub(crate) fn control(&self, msg: Out) -> bool {
         if let Out::Compression(t) = msg {
             let t = usize::try_from(t).unwrap_or(NO_COMPRESSION);
@@ -518,6 +534,8 @@ impl Outbound {
 #[derive(Debug)]
 pub(crate) struct OutReceiver {
     rx: mpsc::UnboundedReceiver<Queued>,
+    /// The packets of a group that go one by one ([`Self::split`]), before what is queued.
+    split: VecDeque<Out>,
     /// The writer's part of the connection's buffers.
     buffers: Arc<Buffers>,
     /// The bytes queued for the connection, for the messages of ended sessions.
@@ -532,6 +550,14 @@ pub(crate) struct OutReceiver {
 }
 
 impl OutReceiver {
+    /// Hands out the packets of `group` next, one by one: the listeners of the packet tap and a
+    /// virtual client see single packets.
+    fn split(&mut self, group: &SharedGroup) {
+        let packets = group.packets().iter();
+        self.split
+            .extend(packets.map(|p| Out::Shared(Arc::clone(p))));
+    }
+
     /// The message to write of `queued`, if any: none for the end of a session and for the
     /// messages of ended sessions.
     fn admit(&mut self, queued: Queued) -> Option<Out> {
@@ -549,6 +575,9 @@ impl OutReceiver {
     }
 
     pub(crate) async fn recv(&mut self) -> Option<Out> {
+        if let Some(msg) = self.split.pop_front() {
+            return Some(msg);
+        }
         loop {
             let queued = self.rx.recv().await?;
             if let Some(msg) = self.admit(queued) {
@@ -582,10 +611,13 @@ impl OutReceiver {
 
     /// Whether nothing is queued.
     fn is_empty(&self) -> bool {
-        self.rx.is_empty()
+        self.split.is_empty() && self.rx.is_empty()
     }
 
     pub(crate) fn try_recv(&mut self) -> Result<Out, mpsc::error::TryRecvError> {
+        if let Some(msg) = self.split.pop_front() {
+            return Ok(msg);
+        }
         loop {
             let queued = self.rx.try_recv()?;
             if let Some(msg) = self.admit(queued) {
@@ -887,6 +919,24 @@ impl Wire {
             .saturating_add(self.encoder.heap_bytes())
     }
 
+    /// Appends the packets of a group: their joined frames, or one by one for a client of an older
+    /// version and where they cannot be joined. Returns false when the connection is to close.
+    fn write_group(&mut self, group: &SharedGroup) -> bool {
+        if self.adapter.is_none() {
+            let threshold = self.encoder.threshold();
+            let codec = &mut self.codec;
+            let joined = group.joined(threshold, |body, out| {
+                encode_frame(body, threshold, codec, out).is_ok()
+            });
+            if let Some(frames) = joined {
+                self.encoder.frame(frames, &mut self.buf);
+                return true;
+            }
+        }
+        let mut packets = group.packets().iter();
+        packets.all(|p| self.write(Out::Shared(Arc::clone(p))))
+    }
+
     /// Appends a message to the write buffer. Returns false when the connection is to close.
     fn write(&mut self, msg: Out) -> bool {
         // A batch into an empty buffer is taken over; anything else gets the usual room.
@@ -989,6 +1039,7 @@ impl Wire {
                     }
                 }
             }
+            Out::Group(group) => self.write_group(&group),
             Out::Batch(frames, threshold, _) => match adapter.as_mut() {
                 Some(a) => for_each_body(&frames, threshold, |body| {
                     match a.translate(body) {
@@ -1218,6 +1269,13 @@ pub(crate) async fn tcp_writer(
         let mut next = Some(first);
         more = false;
         while let Some(msg) = next.take() {
+            if let Out::Group(group) = &msg
+                && tap.tap.active(Direction::Clientbound)
+            {
+                rx.split(group);
+                next = rx.try_recv().ok();
+                continue;
+            }
             let consumed = msg.queued();
             turn.note(&msg);
             let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut wire.codec);
@@ -1334,6 +1392,10 @@ pub(crate) async fn virtual_writer(
     let mut tap = OutTap::new(tap, peer);
     let mut codec = Codec::default();
     'messages: while let Some(msg) = rx.recv().await {
+        if let Out::Group(group) = &msg {
+            rx.split(group);
+            continue;
+        }
         queued.fetch_sub(msg.queued(), Ordering::Relaxed);
         let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut codec);
         let early = early.into_iter().map(|body| {
@@ -1407,7 +1469,8 @@ pub(crate) async fn virtual_writer(
                     adapter = Some(a);
                     continue;
                 }
-                Out::Compression(_)
+                Out::Group(_)
+                | Out::Compression(_)
                 | Out::Encryption(..)
                 | Out::LegacyEncryption(_)
                 | Out::Resume(_)
@@ -1452,6 +1515,11 @@ fn record(sent: &SentLog, ms: u64, msg: &Out) {
     match msg {
         Out::Body(body) | Out::Untapped(body) => sent.body(ms, body),
         Out::Shared(p) => sent.shared(ms, p.id(), p.len()),
+        Out::Group(group) => {
+            for p in group.packets() {
+                sent.shared(ms, p.id(), p.len());
+            }
+        }
         Out::Batch(frames, threshold, _) => sent.frames(ms, frames, threshold.is_some()),
         _ => {}
     }

@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 use soulshale_game::player::{Ended, PacketSink};
 use soulshale_net::{Cut, Injector, Latency, Outbound};
-use soulshale_protocol::SharedPacket;
 use soulshale_protocol::frame::for_each_body;
 use soulshale_protocol::packets::play::clientbound::Disconnect;
 use soulshale_protocol::tap::{BatchMark, packet_id};
 use soulshale_protocol::text::Component;
+use soulshale_protocol::{SharedGroup, SharedPacket};
 
 /// A network connection as the game's packet sink.
 pub(crate) struct NetSink {
@@ -86,6 +86,16 @@ impl PacketSink for NetSink {
             return !self.out.is_closed();
         }
         self.out.send_shared(packet)
+    }
+
+    fn send_group(&self, group: &Arc<SharedGroup>) -> bool {
+        if !self.playing.load(AtomicOrdering::Acquire) {
+            return !self.out.is_closed();
+        }
+        if cfg!(debug_assertions) && !group.packets().iter().all(|p| self_check(p.body())) {
+            return group.packets().iter().all(|p| self.send_shared(p));
+        }
+        self.out.send_group(group)
     }
 
     fn send_batch(&self, frames: Vec<u8>, threshold: Option<usize>, mark: BatchMark) -> bool {

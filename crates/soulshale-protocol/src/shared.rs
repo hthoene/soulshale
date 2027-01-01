@@ -42,6 +42,57 @@ pub struct SharedPacket {
     tapped: OnceLock<Box<crate::tap::Tapped>>,
 }
 
+/// Packets that many receivers get together and in this order (the spawn of an entity): one
+/// entry of a connection's queue instead of one per packet, and their frames are joined once by
+/// the first writer that needs them.
+#[derive(Debug)]
+pub struct SharedGroup {
+    packets: Box<[Arc<SharedPacket>]>,
+    /// The frames of all packets for a compression threshold; empty when one cannot be framed.
+    joined: OnceLock<(Option<usize>, Vec<u8>)>,
+}
+
+impl SharedGroup {
+    /// A group of `packets`.
+    pub fn new(packets: &[Arc<SharedPacket>]) -> Arc<Self> {
+        Arc::new(Self {
+            packets: packets.into(),
+            joined: OnceLock::new(),
+        })
+    }
+
+    /// The packets in order.
+    pub fn packets(&self) -> &[Arc<SharedPacket>] {
+        &self.packets
+    }
+
+    /// Length of the bodies together.
+    pub fn bytes(&self) -> usize {
+        self.packets
+            .iter()
+            .fold(0, |sum, p| sum.saturating_add(p.len()))
+    }
+
+    /// The frames of all packets in order, built with `encode` (appends the frame of a body,
+    /// `false`: it cannot be framed) by the first caller. `None` when they were built for another
+    /// threshold or one cannot be framed: the caller writes the packets one by one.
+    pub fn joined(
+        &self,
+        threshold: Option<usize>,
+        mut encode: impl FnMut(&[u8], &mut Vec<u8>) -> bool,
+    ) -> Option<&[u8]> {
+        let (t, frames) = self.joined.get_or_init(|| {
+            let mut frames = Vec::new();
+            if !self.packets.iter().all(|p| encode(p.body(), &mut frames)) {
+                frames = Vec::new();
+            }
+            frames.shrink_to_fit();
+            (threshold, frames)
+        });
+        (*t == threshold && !frames.is_empty()).then_some(frames.as_slice())
+    }
+}
+
 /// How many client versions one shared packet caches translations for.
 pub const TRANSLATIONS: usize = 12;
 
