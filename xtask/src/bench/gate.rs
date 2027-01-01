@@ -3,7 +3,7 @@
 
 use super::earlier::{Earlier, SpanLimits, Way, keyed, method_change, step_value, without_values};
 use super::{
-    BASE_RUNS, Better, RESULTS, SCENARIOS, baseline, comparison_base, judged, metrics_of,
+    BASE_RUNS, Better, RESULTS, SCENARIOS, baseline, comparison_base, everyday, judged, metrics_of,
     storm_invalid,
 };
 use super::{noise_floor, unreliable};
@@ -72,6 +72,16 @@ pub(super) fn number(v: &toml::Value) -> Option<f64> {
         v.as_integer()
             .and_then(|i| i32::try_from(i).ok())
             .map(f64::from)
+    })
+}
+
+/// The entry of a scenario in a table of the gate file; the everyday scenes without one share
+/// the entry `everyday`.
+fn own<'a>(table: &'a toml::Table, scenario: &str) -> Option<&'a toml::Value> {
+    table.get(scenario).or_else(|| {
+        table
+            .get("everyday")
+            .filter(|_| scenario.starts_with(everyday::PREFIX))
     })
 }
 
@@ -162,15 +172,13 @@ fn known_limits(table: &toml::Table) -> Result<Vec<KnownLimit>> {
 
 impl Limits {
     fn band(&self, scenario: &str) -> f64 {
-        self.scenario_band
-            .get(scenario)
+        own(&self.scenario_band, scenario)
             .and_then(number)
             .unwrap_or(self.band_percent)
     }
 
     fn regression(&self, scenario: &str) -> f64 {
-        self.scenario_regression
-            .get(scenario)
+        own(&self.scenario_regression, scenario)
             .and_then(number)
             .unwrap_or(self.regression_percent)
     }
@@ -197,8 +205,7 @@ impl Limits {
 
     /// The regression limit of one metric of a scenario, when it has its own.
     fn metric_regression(&self, scenario: &str, key: &str) -> Option<f64> {
-        self.metric_regression
-            .get(scenario)?
+        own(&self.metric_regression, scenario)?
             .as_table()?
             .get(key)
             .and_then(number)
@@ -680,7 +687,7 @@ fn spread(limits: &Limits, (name, server): (&str, &str), r: &Value) -> Option<St
 /// medians the other rules judge hide a long tick of a single run. Scenarios without samples of
 /// every run (`weak_runs`) are judged by the recorded one.
 fn long_ticks(limits: &Limits, name: &str, server: &str, r: &Value) -> Option<String> {
-    let limit = limits.long_tick.get(name).and_then(number)?;
+    let limit = own(&limits.long_tick, name).and_then(number)?;
     if !server.starts_with("soulshale") {
         return None;
     }
@@ -1299,4 +1306,35 @@ fn one_long_tick_in_any_repeated_run_is_red() {
         long_ticks(&limits, "paths", "soulshale-paper", &paths(510.6)),
         None
     );
+}
+
+#[test]
+fn everyday_scenes_share_their_limits() {
+    use serde_json::json;
+    let limits = limits(&crate::repo_root()).unwrap();
+    let result = |mean: f64, cpu: f64| json!({"status": "ok", "headline": mean, "cpu_percent": cpu, "mspt": {"p50": mean, "p95": mean, "max": 2.0 * mean}});
+    let name = everyday::ARMOR_STANDS.name;
+    let found = |mean: f64, cpu: f64| {
+        let run = json!({"date": "2", "scenarios": {name: {"results": {"soulshale-paper": result(mean, cpu)}}}});
+        let history = vec![
+            json!({"date": "1", "headline": {name: {"soulshale-paper": 6.0}},
+            "metrics": {name: {"soulshale-paper": {"mspt_p50": 6.0, "mspt_p95": 6.0, "cpu_percent": 20.0}}}}),
+        ];
+        let mut findings = Vec::new();
+        let earlier = Earlier::new(Vec::new(), &run);
+        regressions(
+            &limits,
+            &run,
+            (&history, &earlier),
+            Some(&[name]),
+            &mut findings,
+        );
+        findings
+    };
+    assert!(found(6.3, 21.0).is_empty(), "the usual scatter");
+    assert_eq!(found(9.0, 20.0).len(), 3, "mean, median and p95");
+    assert!(found(6.0, 30.0)[0].contains("server CPU 20 -> 30 %"));
+    let long = |max: f64| json!({"mspt": {"max": max}});
+    assert!(long_ticks(&limits, name, "soulshale-paper", &long(30.0)).is_none());
+    assert!(long_ticks(&limits, name, "soulshale-paper", &long(127.0)).is_some());
 }

@@ -32,6 +32,7 @@ use servers::{WORLD_SERVERS, target_of};
 
 mod chunks;
 mod earlier;
+mod everyday;
 mod first_join;
 mod gate;
 mod pins;
@@ -119,6 +120,8 @@ enum Kind {
         settle: u64,
         hold: u64,
     },
+    /// A short scene of everyday play, built by a data pack ([`everyday`]). Not in the report.
+    Everyday(fn() -> everyday::Scene),
 }
 
 struct Scenario {
@@ -536,6 +539,18 @@ const SCENARIOS: &[Scenario] = &[
             whole_view: true,
         },
     },
+    everyday::ARMOR_STANDS,
+    everyday::SIGNS_AND_MAPS,
+    everyday::DISPLAYS,
+    everyday::ACTION_BARS,
+    everyday::SIDEBAR,
+    everyday::PACK_EXECUTE,
+    everyday::COMMAND_BLOCKS,
+    everyday::RESTING_HOPPERS,
+    everyday::ITEM_SORTER,
+    everyday::CRAFTERS,
+    everyday::WATER_RELEASE,
+    everyday::BUILDERS,
 ];
 
 struct Ctx<'a> {

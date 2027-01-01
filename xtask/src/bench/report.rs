@@ -2,7 +2,7 @@
 
 use super::earlier::{Way, method_change, method_of};
 use super::{
-    BASE_RUNS, Change, NOISE, RESULTS, SCENARIOS, baseline, changes, comparison_base,
+    BASE_RUNS, Change, Kind, NOISE, RESULTS, SCENARIOS, baseline, changes, comparison_base,
     current_baseline, first_join, servers, unreliable, unreliable_result,
 };
 use crate::Result;
@@ -109,6 +109,7 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
     let scenarios = latest["scenarios"].as_object().cloned().unwrap_or_default();
     let ordered: Vec<(&str, &Value)> = SCENARIOS
         .iter()
+        .filter(|sc| !matches!(sc.kind, Kind::Everyday(_)))
         .filter_map(|sc| scenarios.get(sc.name).map(|v| (sc.name, v)))
         .collect();
     let columns: Vec<&str> = SERVERS

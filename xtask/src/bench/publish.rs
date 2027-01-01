@@ -2,8 +2,8 @@
 
 use super::earlier::{Way, method_change, run_allocator};
 use super::{
-    Better, Ctx, HISTORY_MAX, REMOTE_RESULTS, RESULTS, SCENARIOS, Scenario, environment,
-    highest_p99, median, num, report, servers, software, unreliable_result,
+    Better, Ctx, HISTORY_MAX, Kind, REMOTE_RESULTS, RESULTS, SCENARIOS, Scenario, environment,
+    everyday, highest_p99, median, num, report, servers, software, unreliable_result,
 };
 use crate::Result;
 use crate::loadtest;
@@ -146,6 +146,31 @@ impl Metric {
     }
 }
 
+/// The extra metrics of an everyday scene.
+fn everyday_metrics() -> [Metric; 5] {
+    type Get = fn(&Value) -> Value;
+    let list: [(&str, &str, &str, Get); 5] = [
+        ("mspt_p50", "median MSPT", "ms", |r| {
+            r["mspt"]["p50"].clone()
+        }),
+        ("mspt_p95", "MSPT p95", "ms", |r| r["mspt"]["p95"].clone()),
+        ("longest_tick_ms", "longest tick", "ms", |r| {
+            r["mspt"]["max"].clone()
+        }),
+        ("cpu_percent", "server CPU", "%", |r| {
+            r["cpu_percent"].clone()
+        }),
+        ("rss_mib", "RSS", "MiB", |r| r["rss_mib"].clone()),
+    ];
+    list.map(|(key, label, unit, get)| Metric {
+        key,
+        label,
+        unit,
+        better: Better::Lower,
+        get,
+    })
+}
+
 /// The extra metrics of a scenario (the headline is always compared too).
 pub(super) fn metrics_of(name: &str) -> Vec<Metric> {
     let m = |key, label, unit, better, get| Metric {
@@ -257,6 +282,7 @@ pub(super) fn metrics_of(name: &str) -> Vec<Metric> {
                 r["rss_mib"].clone()
             }),
         ],
+        _ if name.starts_with(everyday::PREFIX) => everyday_metrics().into(),
         _ => vec![
             m(
                 "last_mspt_p95",
@@ -480,12 +506,16 @@ pub(super) fn noise_floor(unit: &str) -> f64 {
 /// the median of the last [`BASE_RUNS`] reliable runs, at least 10 % (and a small absolute step
 /// per unit), or 3 robust deviations of the last 10 runs where the metric is noisier than that.
 /// Only runs of the same baseline and measuring method on a quiet host serve as the base.
+/// The everyday scenes are not part of the report these changes are for.
 pub(super) fn changes(latest: &Value, history: &[Value]) -> Vec<Change> {
     let Some((newest, before)) = current_baseline(history).split_last() else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for sc_def in SCENARIOS {
+        if matches!(sc_def.kind, Kind::Everyday(_)) {
+            continue;
+        }
         let name = sc_def.name;
         let Some(sc) = latest["scenarios"].get(name) else {
             continue;
