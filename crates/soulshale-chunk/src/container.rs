@@ -588,60 +588,37 @@ impl<S: Strategy> PalettedContainer<S> {
 
     /// [`Self::from_values`] of a paletted form's values, worked out on the palette indices.
     fn reordered(bits: u8, palette: &[u16], data: &[bits::Word]) -> Self {
-        // Only the last of 256 values gets this place, and the search ends with it.
-        const NEW: u8 = u8::MAX;
         // A value's first index stands for it, also when the palette has it twice.
         let mut first = [0u8; 256];
-        let mut distinct = 0;
         for (id, &value) in palette.iter().enumerate() {
             let at = find(palette, value).unwrap_or(id);
             first[id] = at as u8;
-            distinct += usize::from(at == id);
         }
-        let mut order: Vec<u16> = Vec::with_capacity(distinct);
-        let mut place = [NEW; 256];
-        let (mask, per) = ((1u64 << bits) - 1, bits::per_word(bits));
-        let mut before = None;
-        'words: for (i, word) in data.iter().enumerate() {
-            // Most words repeat the one before.
-            if before.replace(word) == Some(word) {
-                continue;
-            }
-            let mut packed = u64::from_be_bytes(*word);
-            for _ in 0..per.min(S::ENTRIES - i * per) {
-                let id = usize::from(first[(packed & mask) as usize]);
-                if place[id] == NEW {
-                    place[id] = order.len() as u8;
-                    order.push(palette[id]);
-                    if order.len() == distinct {
-                        break 'words;
-                    }
-                }
-                packed >>= bits;
-            }
-        }
+        let mut order: Vec<u16> = Vec::with_capacity(palette.len());
+        // By a value's first index, its place in the new palette.
+        let mut places = [None; 256];
+        let data = bits::renumber(data, bits, S::ENTRIES, palette.len(), |id| {
+            let id = usize::from(first[usize::from(id)]);
+            *places[id].get_or_insert_with(|| {
+                order.push(palette[id]);
+                (order.len() - 1) as u8
+            })
+        });
         let needed = (order.len() - 1).bit_width() as u8;
         let (1.., Some(to)) = (needed, S::indirect_bits(needed)) else {
             return Self::new(order[0]);
         };
-        let map: [u8; 256] = std::array::from_fn(|id| place[usize::from(first[id])]);
-        let data = if (bits, to) == (4, 4) {
-            // Two entries per byte.
-            let pairs: [u8; 256] =
-                std::array::from_fn(|pair| map[pair & 15] & 15 | map[pair >> 4] << 4);
-            data.iter()
-                .map(|word| word.map(|pair| pairs[usize::from(pair)]))
-                .collect()
-        } else {
-            let mut ids = [0u16; bits::MAX_ENTRIES];
-            let ids = &mut ids[..S::ENTRIES];
-            bits::unpack(data, bits, ids, |id| u16::from(map[id as usize & 255]));
-            bits::pack(S::ENTRIES, to, |i| u32::from(ids[i]))
-        };
         Self::wrap(ContainerData::Indirect {
             bits: to,
             palette: order,
-            data,
+            data: if to == bits {
+                data
+            } else {
+                let mut ids = [0u16; bits::MAX_ENTRIES];
+                let ids = &mut ids[..S::ENTRIES];
+                bits::unpack(&data, bits, ids, |id| id as u16);
+                bits::pack(S::ENTRIES, to, |i| u32::from(ids[i]))
+            },
         })
     }
 
@@ -1282,6 +1259,13 @@ mod tests {
                             PalettedContainer::from_values(&values),
                             "{len} entries, {used} used, repeated: {repeated}"
                         );
+                        // Also where it is told whether there is anything to change; a palette
+                        // with a value twice can stay as it is.
+                        let values = PalettedContainer::<S>::from_values(&values);
+                        if !repeated {
+                            assert_eq!(c.repacked().unwrap_or(c), values);
+                        }
+                        assert_eq!(values.repacked(), None);
                     }
                 }
             }
@@ -1289,7 +1273,9 @@ mod tests {
         test_support::install();
         let blocks = |len: usize| ((len - 1).bit_width() as u8).max(4);
         check::<BlockStates>(&[1, 2, 5, 16, 17, 40, 100, 200, 255, 256], blocks);
-        check::<Biomes>(&[1, 2, 3, 6, 8], |len| ((len - 1).bit_width() as u8).max(1));
+        let biomes = |len: usize| ((len - 1).bit_width() as u8).max(1);
+        check::<Biomes>(&[1, 2, 3, 6, 8], biomes);
+        check::<BlockBiomes>(&[1, 2, 3, 4, 6, 8, 12, 16, 30], biomes);
     }
 
     #[test]

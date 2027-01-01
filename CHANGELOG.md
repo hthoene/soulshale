@@ -208,6 +208,10 @@ version shows its section.
   our test on the small PC with a Ryzen 5 5560U, limited to 4 cores, the whole server needed about 7 % less
   processor time with 10 players in fast flight, about 6 % less with 50, and about 4 % less where chunks
   had to be lit again. Chunks arrive as quickly as before, and they are the same.
+- **Saving chunks takes a little less work.** Packing a chunk for the disk needs about 7 % less processor time
+  on the small PC with a Ryzen 5 5560U and about half the working memory for the compression. That is about
+  0.5 % less processor time for a whole `/pregen`. The world format stays the same, earlier versions can read
+  the files, and with land and the Nether they get up to 0.4 % smaller.
 - **With the game rule `spawn_mobs` off, the server no longer does the work for spawning mobs.** In our
   test with 60 players in three worlds, mob spawning took about 60 % less time.
 - **A high game rule `random_tick_speed` costs less.** Plants grow exactly as before. In our test with 10,900

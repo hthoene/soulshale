@@ -379,6 +379,123 @@ fn for_each_any(data: &[Word], bits: u8, entries: usize, f: &mut impl FnMut(usiz
     }
 }
 
+/// By byte, the set of the entries of `bits` bits (1, 2 or 4) in it.
+const fn held_in_bytes(bits: u32) -> [u16; 256] {
+    let mut sets = [0; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut at = 0;
+        while at < 8 {
+            sets[byte] |= 1 << (byte >> at & ((1 << bits) - 1));
+            at += bits;
+        }
+        byte += 1;
+    }
+    sets
+}
+
+/// The storage with every entry replaced by the number `number` gives for it. `number` is asked
+/// once per different entry, in the order they first occur, and its numbers fit in `bits` (at
+/// most 8 bits). `different`: how many different entries there can be.
+pub(crate) fn renumber(
+    data: &[Word],
+    bits: u8,
+    entries: usize,
+    different: usize,
+    number: impl FnMut(u8) -> u8,
+) -> Box<[Word]> {
+    static ONE: [u16; 256] = held_in_bytes(1);
+    static TWO: [u16; 256] = held_in_bytes(2);
+    static FOUR: [u16; 256] = held_in_bytes(4);
+    match bits {
+        1 => renumber_bytes::<1>(data, &ONE, different, number),
+        2 => renumber_bytes::<2>(data, &TWO, different, number),
+        4 => renumber_bytes::<4>(data, &FOUR, different, number),
+        3 => renumber_words::<3>(data, entries, number),
+        5 => renumber_words::<5>(data, entries, number),
+        6 => renumber_words::<6>(data, entries, number),
+        7 => renumber_words::<7>(data, entries, number),
+        8 => renumber_words::<8>(data, entries, number),
+        _ => unreachable!("indirect palette width"),
+    }
+}
+
+/// [`renumber`] of entries that fill whole bytes: a byte is looked up at once.
+fn renumber_bytes<const BITS: usize>(
+    data: &[Word],
+    held: &[u16; 256],
+    different: usize,
+    mut number: impl FnMut(u8) -> u8,
+) -> Box<[Word]> {
+    let mut seen = 0u16;
+    let mut numbers = [0u8; 16];
+    for word in data {
+        let here = word
+            .iter()
+            .fold(0, |set, &byte| set | held[usize::from(byte)]);
+        if here & !seen == 0 {
+            continue;
+        }
+        let mut word = u64::from_be_bytes(*word);
+        for _ in 0..64 / BITS {
+            let entry = word as usize & ((1 << BITS) - 1);
+            if seen >> entry & 1 == 0 {
+                seen |= 1 << entry;
+                numbers[entry] = number(entry as u8);
+            }
+            word >>= BITS;
+        }
+        if seen.count_ones() as usize == different {
+            break;
+        }
+    }
+    let bytes: [u8; 256] = std::array::from_fn(|byte| {
+        (0..8).step_by(BITS).fold(0, |new, at| {
+            new | numbers[byte >> at & ((1 << BITS) - 1)] << at
+        })
+    });
+    data.iter()
+        .map(|word| word.map(|byte| bytes[usize::from(byte)]))
+        .collect()
+}
+
+/// [`renumber`] entry by entry.
+fn renumber_words<const BITS: usize>(
+    data: &[Word],
+    entries: usize,
+    mut number: impl FnMut(u8) -> u8,
+) -> Box<[Word]> {
+    let per = 64 / BITS;
+    let mut numbers = [None; 256];
+    let mut new = |word: Word, used: usize| {
+        let old = u64::from_be_bytes(word);
+        let mut new = 0;
+        for slot in 0..used {
+            let entry = (old >> (slot * BITS)) as usize & ((1 << BITS) - 1);
+            let number = *numbers[entry].get_or_insert_with(|| number(entry as u8));
+            new |= u64::from(number) << (slot * BITS);
+        }
+        new.to_be_bytes()
+    };
+    let (full, last) = data.split_at(entries / per);
+    let mut out = Vec::with_capacity(data.len());
+    let mut before = None;
+    for &word in full {
+        // Most words repeat the one before.
+        let word = match before {
+            Some((old, new)) if old == word => new,
+            _ => {
+                let new = new(word, per);
+                before = Some((word, new));
+                new
+            }
+        };
+        out.push(word);
+    }
+    out.extend(last.iter().map(|&word| new(word, entries % per)));
+    out.into_boxed_slice()
+}
+
 /// Writes every entry, mapped by `map`, into `out` (one per entry, in index order): the
 /// unchecked bulk form of [`for_each`].
 #[inline]
