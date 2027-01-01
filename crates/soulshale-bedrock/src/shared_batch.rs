@@ -2,10 +2,10 @@
 //! recipe lists, skins. Every session encrypts its own copy.
 
 use std::collections::VecDeque;
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::{BuildHasher, Hash};
 use std::sync::{Arc, Mutex};
 
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 /// Compressed bytes kept for each player beside the first ...
 const BYTES_PER_PLAYER: usize = 1 << 20;
@@ -18,11 +18,8 @@ pub type Key = (u64, u64);
 
 /// The [`Key`] of `content`.
 pub fn key_of(random: &std::collections::hash_map::RandomState, content: impl Hash) -> Key {
-    let mut keyed = random.build_hasher();
-    content.hash(&mut keyed);
-    let mut fx = FxHasher::default();
-    content.hash(&mut fx);
-    (keyed.finish(), fx.finish())
+    let fx = FxBuildHasher.hash_one(&content);
+    (random.hash_one(content), fx)
 }
 
 /// The batches, oldest out first.

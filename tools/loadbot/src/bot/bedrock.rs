@@ -12,7 +12,9 @@ use tokio::sync::{OwnedSemaphorePermit, watch};
 
 use super::{BotResult, CLIMB_SPEED, FLIGHT_Y, NEAR, PROBE_INTERVAL, Rng, SPREAD_SPEED, TICK};
 use super::{WALK_SPEED, turn_deadline};
-use crate::{ChunkMap, Config, Metrics, Movement};
+use crate::{ChunkHasher, Config, Metrics, Movement};
+
+type Chunks = std::collections::HashSet<(i32, i32), std::hash::BuildHasherDefault<ChunkHasher>>;
 
 /// Which bots are Bedrock players.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,7 +72,7 @@ pub async fn run(
         movement,
         permit: Some(permit),
         started: Instant::now(),
-        chunks: ChunkMap::default(),
+        chunks: Chunks::default(),
         full_view: false,
         own: 0,
         pos: [0.0; 3],
@@ -107,7 +109,7 @@ struct Bot {
     /// Held until the bot is in the world.
     permit: Option<OwnedSemaphorePermit>,
     started: Instant,
-    chunks: ChunkMap<()>,
+    chunks: Chunks,
     full_view: bool,
     own: u64,
     /// Eye position.
@@ -269,7 +271,7 @@ impl Bot {
         ];
         let to = chunk_at([self.pos[0] + delta[0], 0.0, self.pos[2] + delta[2]]);
         // Like the game: nobody moves into a chunk that has not arrived.
-        let waits = speed > 0.0 && !self.chunks.contains_key(&to);
+        let waits = speed > 0.0 && !self.chunks.contains(&to);
         if waits {
             delta = [0.0; 3];
         }
@@ -307,7 +309,7 @@ impl Bot {
                 if self.chunks.is_empty() && !self.full_view {
                     push_ms(&m.join_ms, self.started);
                 }
-                self.chunks.insert(chunk, ());
+                self.chunks.insert(chunk);
                 if !self.full_view && self.missing().0 == 0 {
                     self.full_view = true;
                     push_ms(&self.metrics.full_view_ms, self.started);
@@ -337,7 +339,7 @@ impl Bot {
         for dz in -view..=view {
             for dx in -view..=view {
                 if dx * dx + dz * dz <= view * view {
-                    let there = self.chunks.contains_key(&(center.0 + dx, center.1 + dz));
+                    let there = self.chunks.contains(&(center.0 + dx, center.1 + dz));
                     missing += u64::from(!there);
                     all += 1;
                 }
@@ -352,10 +354,10 @@ impl Bot {
         let center = chunk_at(self.pos);
         let view = i32::from(self.config.view_distance.max(1));
         self.chunks
-            .retain(|&(x, z), ()| (x - center.0).abs().max((z - center.1).abs()) <= view + 3);
+            .retain(|&(x, z)| (x - center.0).abs().max((z - center.1).abs()) <= view + 3);
         let near = |&(x, z): &(i32, i32)| (x - center.0).abs().max((z - center.1).abs()) <= NEAR;
         let all = ((2 * NEAR + 1) * (2 * NEAR + 1)) as u64;
-        let there = self.chunks.keys().filter(|c| near(c)).count() as u64;
+        let there = self.chunks.iter().filter(|c| near(c)).count() as u64;
         let m = &self.metrics;
         m.near_checked.fetch_add(all, Relaxed);
         m.near_missing.fetch_add(all - there, Relaxed);
@@ -365,7 +367,7 @@ impl Bot {
         if flies && let Ok(mut views) = m.view_chunks.lock() {
             let inside =
                 |&(x, z): &(i32, i32)| (x - center.0).pow(2) + (z - center.1).pow(2) <= view * view;
-            let there = self.chunks.keys().copied().filter(inside).collect();
+            let there = self.chunks.iter().copied().filter(inside).collect();
             views.insert(self.index, (Instant::now(), there));
         }
     }
