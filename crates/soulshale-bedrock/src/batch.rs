@@ -7,6 +7,8 @@
 use aes::cipher::{KeyIvInit, StreamCipher};
 use sha2::{Digest, Sha256};
 
+use soulshale_protocol::compress;
+
 use crate::io::{self, Reader};
 
 type Aes256Ctr = ctr::Ctr32BE<aes::Aes256>;
@@ -114,7 +116,7 @@ pub struct Codec {
     decrypt: Option<Cipher>,
     max_inflated: usize,
     max_packets: usize,
-    deflater: libdeflater::Compressor,
+    deflater: compress::Codec,
     scratch: Vec<u8>,
 }
 
@@ -130,7 +132,6 @@ impl std::fmt::Debug for Codec {
 impl Codec {
     /// A codec before `network_settings`: no compression, no encryption.
     pub fn new(threshold: u16, level: i32, max_inflated: usize, max_packets: usize) -> Self {
-        let level = libdeflater::CompressionLvl::new(level).unwrap_or_default();
         Self {
             compression: false,
             threshold: usize::from(threshold),
@@ -138,7 +139,7 @@ impl Codec {
             decrypt: None,
             max_inflated,
             max_packets,
-            deflater: libdeflater::Compressor::new(level),
+            deflater: compress::Codec::new(level),
             scratch: Vec::new(),
         }
     }
@@ -216,6 +217,13 @@ impl Codec {
     /// Encodes packets (already `header + body`, VarInt-prefixed and concatenated in `plain`)
     /// into a batch payload.
     pub fn encode(&mut self, plain: &[u8]) -> Vec<u8> {
+        let compressed = self.compress(plain);
+        self.seal(compressed)
+    }
+
+    /// The first half of [`Codec::encode`]: the same for every connection past
+    /// `network_settings`, so it can be shared.
+    pub fn compress(&mut self, plain: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(plain.len().saturating_add(16));
         if self.compression {
             if plain.len() < self.threshold {
@@ -223,14 +231,7 @@ impl Codec {
                 out.extend_from_slice(plain);
             } else {
                 out.push(COMPRESSION_DEFLATE);
-                let bound = self.deflater.deflate_compress_bound(plain.len());
-                out.resize(bound.saturating_add(1), 0);
-                let n = self
-                    .deflater
-                    .deflate_compress(plain, out.get_mut(1..).unwrap_or_default())
-                    .unwrap_or(0);
-                out.truncate(n.saturating_add(1));
-                if n == 0 {
+                if self.deflater.deflate(plain, &mut out).is_err() {
                     out.clear();
                     out.push(COMPRESSION_NONE);
                     out.extend_from_slice(plain);
@@ -239,17 +240,21 @@ impl Codec {
         } else {
             out.extend_from_slice(plain);
         }
-        if let Some(c) = &mut self.encrypt {
-            c.encrypt(&mut out);
-        }
         out
+    }
+
+    /// The second half of [`Codec::encode`]: encrypts what [`Codec::compress`] made.
+    pub fn seal(&mut self, mut compressed: Vec<u8>) -> Vec<u8> {
+        if let Some(c) = &mut self.encrypt {
+            c.encrypt(&mut compressed);
+        }
+        compressed
     }
 
     /// [`Codec::encode`] without compressing: DEFLATE that only stores the bytes, which every
     /// client reads like any other batch.
     pub fn encode_stored(&mut self, plain: &[u8]) -> Vec<u8> {
-        let store = libdeflater::CompressionLvl::new(0).unwrap_or_default();
-        let store = libdeflater::Compressor::new(store);
+        let store = compress::Codec::owned(0);
         let deflater = std::mem::replace(&mut self.deflater, store);
         let out = self.encode(plain);
         self.deflater = deflater;

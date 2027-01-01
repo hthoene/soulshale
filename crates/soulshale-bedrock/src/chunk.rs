@@ -5,14 +5,15 @@
 //! from cached sections.
 
 use std::collections::VecDeque;
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::Hash;
 use std::sync::{Arc, Mutex};
 
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::FxHashMap;
 
 use crate::data::{Blocks, WATERLOGGED};
 use crate::io::{self, Error, Reader, Result};
 use crate::items::Enchantments;
+use crate::shared_batch::{Key, key_of};
 use crate::version::Version;
 
 /// Blocks per section.
@@ -569,13 +570,10 @@ pub struct ChunkCache {
     key: std::collections::hash_map::RandomState,
 }
 
-/// A cache key: the keyed hash and an independent second hash.
-type SectionKey = (u64, u64);
-
 #[derive(Debug, Default)]
 struct CacheInner {
-    map: FxHashMap<SectionKey, Arc<Translated>>,
-    order: VecDeque<SectionKey>,
+    map: FxHashMap<Key, Arc<Translated>>,
+    order: VecDeque<Key>,
 }
 
 impl ChunkCache {
@@ -589,17 +587,11 @@ impl ChunkCache {
     }
 
     /// The key of a section's source bytes and context.
-    fn key_of(&self, bytes: &[u8], context: impl Hash + Copy) -> SectionKey {
-        let mut keyed = self.key.build_hasher();
-        bytes.hash(&mut keyed);
-        context.hash(&mut keyed);
-        let mut fx = FxHasher::default();
-        bytes.hash(&mut fx);
-        context.hash(&mut fx);
-        (keyed.finish(), fx.finish())
+    fn key_of(&self, bytes: &[u8], context: impl Hash + Copy) -> Key {
+        key_of(&self.key, (bytes, context))
     }
 
-    fn get_or_insert(&self, key: SectionKey, make: impl FnOnce() -> Translated) -> Arc<Translated> {
+    fn get_or_insert(&self, key: Key, make: impl FnOnce() -> Translated) -> Arc<Translated> {
         if let Ok(g) = self.inner.lock()
             && let Some(t) = g.map.get(&key)
         {
@@ -657,6 +649,8 @@ pub fn translate(
 
     let mut translated: Vec<Option<Arc<Translated>>> =
         vec![None; usize::try_from(layout.bedrock_sections).unwrap_or(0)];
+    // The sections the body is made of.
+    let mut keys = vec![None; translated.len()];
     let mut java_blocks = Vec::with_capacity(usize::try_from(layout.java_sections).unwrap_or(0));
     let mut view: Vec<Option<JavaBlocks>> =
         Vec::with_capacity(usize::try_from(layout.java_sections).unwrap_or(0));
@@ -669,9 +663,9 @@ pub fn translate(
         let y = layout
             .java_min_section
             .saturating_add(i32::try_from(i).unwrap_or(0));
-        let Some(slot) = usize::try_from(y.saturating_sub(layout.bedrock_min_section))
+        let Some((slot, slot_key)) = usize::try_from(y.saturating_sub(layout.bedrock_min_section))
             .ok()
-            .and_then(|s| translated.get_mut(s))
+            .and_then(|s| Some((translated.get_mut(s)?, keys.get_mut(s)?)))
         else {
             view.push(None);
             continue;
@@ -683,6 +677,7 @@ pub fn translate(
         });
         view.push(Some(section.java.clone()));
         *slot = Some(section);
+        *slot_key = Some(key);
         java_blocks.push(blocks);
     }
     let mut heads = Vec::new();
@@ -751,8 +746,10 @@ pub fn translate(
     if !v.before_26_60() {
         out.push(0); // No client biome override.
     }
+    let place = (x, z, layout, v.palette.name, v.before_26_60());
     Ok(ChunkOut {
         body: out,
+        key: cache.key_of(b"level_chunk", (place, keys.as_slice())),
         actors,
         heads,
         near_pistons,
@@ -765,6 +762,8 @@ pub fn translate(
 pub struct ChunkOut {
     /// The `level_chunk` body.
     pub body: Vec<u8>,
+    /// What the body is made of: the same key, the same body.
+    pub key: Key,
     /// Its block actors.
     pub actors: Vec<Actor>,
     /// Its player heads.

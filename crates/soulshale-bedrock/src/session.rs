@@ -30,6 +30,7 @@ mod utility;
 mod vehicle;
 
 use soulshale_platform::time::{Duration, Instant};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -41,7 +42,7 @@ use soulshale_protocol::packets::play::clientbound::{self as pcb, GameMode, rela
 use soulshale_protocol::packets::play::serverbound as psb;
 use tokio::sync::mpsc;
 
-use crate::batch::{self, Codec};
+use crate::batch::Codec;
 use crate::budget::Budget;
 use crate::chunk::{self, BiomeTable, ChunkCache, Layout};
 use crate::dump::Recent;
@@ -49,6 +50,7 @@ use crate::login::TokenKeys;
 use crate::num::{f32_of, floor_i32};
 use crate::packets::{self as bp, id, move_mode, status};
 use crate::raknet::RakConn;
+use crate::shared_batch::{Key, Member, SharedBatches};
 use crate::skin::Skin;
 use crate::version::Version;
 use crate::{BedrockConfig, Connector, Status};
@@ -56,6 +58,7 @@ use crate::{BedrockConfig, Connector, Status};
 mod connect;
 mod inbound;
 mod java;
+mod output;
 pub(crate) use connect::skin_budget;
 #[cfg(test)]
 pub(crate) use skins::tests;
@@ -72,17 +75,14 @@ const PRE_LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// sends one as soon as it has the answer).
 const OFFER_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// Plain bytes after which a batch goes out: chunks that arrive together fill several.
-const BATCH: usize = 256 << 10;
-/// Largest batch buffer a session keeps for its next packets.
-const KEPT_BATCH: usize = 32 << 10;
-
 /// State shared by all sessions of one frontend.
 pub(crate) struct Shared {
     pub config: BedrockConfig,
     pub connector: Connector,
     pub keys: Arc<TokenKeys>,
     pub cache: ChunkCache,
+    /// Batches several players get.
+    pub batches: Arc<SharedBatches>,
     /// Skins of connected Bedrock players by Java UUID.
     pub skins: Mutex<FxHashMap<u128, Arc<Skin>>>,
     pub plain: Arc<Skin>,
@@ -536,6 +536,10 @@ pub(crate) struct Session {
     /// Packets translated before `start_game`, sent right after it (the client must get
     /// `start_game` first, as from Vanilla and Geyser; #280).
     held: Vec<(u32, Vec<u8>)>,
+    /// The keys of the chunks among them, in their order.
+    held_chunks: VecDeque<Key>,
+    /// From `start_game` on.
+    sharing: Option<Member>,
     held_bytes: usize,
     /// Debug dump of the session's packets (`SOULSHALE_BEDROCK_DUMP`).
     dump: Option<crate::dump::Dump>,
@@ -656,85 +660,10 @@ impl Session {
             game_version: String::new(),
             server_address: None,
             held: Vec::new(),
+            held_chunks: VecDeque::new(),
+            sharing: None,
             held_bytes: 0,
             dump,
-        }
-    }
-
-    // ---- Output ---------------------------------------------------------------------------
-
-    fn send(&mut self, packet: u32, body: &[u8]) {
-        if self.done {
-            return;
-        }
-        if self.phase == Phase::Joining
-            && packet != id::DISCONNECT
-            && self.world.as_ref().is_none_or(|w| !w.started)
-        {
-            self.held_bytes = self.held_bytes.saturating_add(body.len());
-            if self.held_bytes > self.shared.config.raknet.max_send_queue {
-                self.close_silently("too much data before the start of the game");
-                return;
-            }
-            self.held.push((packet, body.to_vec()));
-            return;
-        }
-        self.sent_ids.push(packet);
-        self.dump_packet(crate::dump::CLIENTBOUND, packet, body);
-        batch::push_packet(&mut self.batch, packet, body);
-        if self.batch.len() >= self.shared.config.max_batch_size.min(BATCH) {
-            self.flush_batch();
-        }
-    }
-
-    fn dump_packet(&mut self, kind: u8, packet: u32, body: &[u8]) {
-        if let Some(d) = &mut self.dump
-            && !d.record(kind, packet, body)
-        {
-            self.dump = None;
-        }
-    }
-
-    /// Encodes the pending packets as one batch.
-    fn flush_batch(&mut self) {
-        if self.batch.is_empty() {
-            return;
-        }
-        let mut batch = std::mem::take(&mut self.batch);
-        let payload = self.codec.encode(&batch);
-        if batch.capacity() <= KEPT_BATCH {
-            batch.clear();
-            self.batch = batch;
-        }
-        self.send_batch(&payload);
-    }
-
-    /// Sends one packet right away in a batch of its own that is not compressed: for data that
-    /// is compressed already.
-    fn send_stored(&mut self, packet: u32, body: &[u8]) {
-        self.flush_batch();
-        self.sent_ids.push(packet);
-        // Only its id goes to the dump: the data would fill it.
-        self.dump_packet(crate::dump::CLIENTBOUND, packet, &[]);
-        let mut batch = Vec::with_capacity(body.len().saturating_add(16));
-        batch::push_packet(&mut batch, packet, body);
-        let payload = self.codec.encode_stored(&batch);
-        self.send_batch(&payload);
-    }
-
-    fn send_batch(&mut self, payload: &[u8]) {
-        let overloaded = match &mut self.link {
-            Link::Rak(rak) => {
-                rak.send_game(payload);
-                rak.overloaded()
-            }
-            Link::Net(net) => {
-                net.send_game(payload);
-                net.overloaded(self.shared.config.raknet.max_send_queue)
-            }
-        };
-        if overloaded && self.closing.is_none() {
-            self.close_silently("the client does not keep up with the data sent");
         }
     }
 
@@ -1168,6 +1097,7 @@ impl Session {
             self.version,
         );
         let runtime = rid(w.entity_id);
+        self.sharing = Some(self.shared.batches.join());
         self.send(id::JIGSAW_STRUCTURE_DATA, &bp::jigsaw_structure_data());
         self.send(id::VOXEL_SHAPES, &bp::voxel_shapes());
         self.send(id::START_GAME, &body);
@@ -1197,8 +1127,11 @@ impl Session {
         }
         self.phase = Phase::Playing;
         self.pending = None;
+        let mut chunks = std::mem::take(&mut self.held_chunks);
         for (packet, body) in std::mem::take(&mut self.held) {
-            self.send(packet, &body);
+            let chunk = packet == id::LEVEL_CHUNK;
+            let key = chunk.then(|| chunks.pop_front()).flatten();
+            self.send_keyed(packet, &body, key);
         }
     }
 
@@ -1284,6 +1217,7 @@ impl Session {
         ) {
             Ok(chunk::ChunkOut {
                 body,
+                key,
                 actors,
                 heads,
                 near_pistons,
@@ -1291,7 +1225,7 @@ impl Session {
             }) => {
                 let min_section = w.layout.java_min_section;
                 self.blocks.insert(x, z, min_section, sections);
-                self.send(id::LEVEL_CHUNK, &body);
+                self.send_keyed(id::LEVEL_CHUNK, &body, Some(key));
                 self.pistons.remember_chunk(&near_pistons);
                 let kept: Vec<_> = heads.iter().map(|h| h.pos).collect();
                 self.chunk_blocks_gone((x, z), &kept);

@@ -241,6 +241,7 @@ pub(crate) mod tests {
         let config = crate::BedrockConfig::default();
         Arc::new(Shared {
             cache: crate::chunk::ChunkCache::new(1),
+            batches: Arc::default(),
             config,
             connector: Arc::new(|_, _| unreachable!("no Java connection")),
             keys: Arc::default(),
