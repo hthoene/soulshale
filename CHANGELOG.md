@@ -184,6 +184,12 @@ version shows its section.
   50 players who look around, the server needed about 18 % less processor time and an average tick got about
   8 % shorter, with about the same memory (4 cores of an EPYC 9655P, default settings). Players get the same
   packets in the same order.
+- **Hiding a player no longer makes all others expensive.** When a plugin hides or shows a player or an entity
+  for someone (`hidePlayer`, `hideEntity`, `showEntity`), that player used to check every entity nearby one by
+  one. A single vanished admin put everyone on this slow path. With 4,000 block displays and 50 players, one of
+  them hidden from all others, an average tick went from 9.4 to 6.1 ms and the server needed about 27 % less
+  processor time, with the same memory (4 cores of an EPYC 9655P, default settings). Who sees what, the
+  packets and their order stay the same.
 - **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
   rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
   skipped, and framed maps look for their map in the inventories of players with less work. On a small PC with

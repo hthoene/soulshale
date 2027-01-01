@@ -5,13 +5,15 @@
 //! range, each with the bounds of what [`is_visible`] reads of them. Most pairs of groups are
 //! wholly in or out of sight: they are worked out once per pair of groups, and each member
 //! compares what it saw with that as bits, 64 pairs at once. Only the pairs of groups on the
-//! edge are checked one by one. The caller puts what changes in the order of the check of each
+//! edge are checked one by one. What plugins told a viewer not to see ([`Unseen`]) is taken out
+//! of what its group sees. The caller puts what changes in the order of the check of each
 //! pair, which the packets follow.
 
 use rustc_hash::FxHashMap;
 use soulshale_base::Vec3;
 
 use super::square::{cell_of, in_square};
+use super::told::{FEW, each_told};
 use super::visible::is_visible;
 use super::{ChunkTracker, SlotSet, Target, ViewerState, index, map_parts};
 use crate::entity::{EntityFlags, EntityId};
@@ -89,12 +91,13 @@ pub(super) struct Viewers {
     view_distance: Span<i32>,
     /// The smallest of [`crate::tracking::Viewer::sent_radius`].
     sent_radius: i32,
-    /// None is told what to see, and every position is a number.
+    /// What each is told not to see is known, and every position is a number.
     plain: bool,
 }
 
 impl Viewers {
-    pub(super) fn of(state: &ViewerState) -> Viewers {
+    /// A single viewer, with whether it is known what it is told not to see.
+    pub(super) fn of(state: &ViewerState, known: bool) -> Viewers {
         let view = &state.view;
         Viewers {
             x: [state.pos.x; 2],
@@ -103,7 +106,7 @@ impl Viewers {
             center_z: [view.view_center.z; 2],
             view_distance: [view.view_distance; 2],
             sent_radius: view.sent_radius,
-            plain: !state.filtered && is_number(state.pos),
+            plain: known && is_number(state.pos),
         }
     }
 }
@@ -262,13 +265,14 @@ impl<G> Side<G> {
     }
 
     /// Appends to `out` the members for which `seen` is not what `view` says; for a group on
-    /// the edge what `sight` says of it, or else `visible` of each member. `own` is the member
-    /// that is the other side itself.
+    /// the edge what `sight` says of it, or else `visible` of each member. The members in
+    /// `unseen` are never visible. `own` is the member that is the other side itself.
     #[inline]
     fn changes(
         &self,
         view: &View,
         (seen, own): (&SlotSet, u32),
+        unseen: &[(u32, u32)],
         out: &mut Vec<u32>,
         sight: impl Fn(&G) -> Option<bool>,
         visible: impl Fn(u32) -> bool,
@@ -287,7 +291,52 @@ impl<G> Side<G> {
                 seen.contains(member) != all.unwrap_or_else(|| visible(member))
             }));
         }
+        if !unseen.is_empty() {
+            out.retain(|member| unseen.binary_search_by_key(member, |u| u.1).is_err());
+            out.extend((unseen.iter()).map(|u| u.1).filter(|&m| seen.contains(m)));
+        }
         out.retain(|&member| member != own);
+    }
+}
+
+/// The pairs of viewers and entities that plugins told the viewer not to see.
+#[derive(Debug, Default)]
+struct Unseen {
+    /// (viewer slot, entity index), sorted.
+    by_viewer: Vec<(u32, u32)>,
+    /// (entity index, viewer slot), sorted.
+    by_target: Vec<(u32, u32)>,
+    /// The viewers that are told more than [`FEW`]: they are asked about each entity.
+    unknown: SlotSet,
+}
+
+impl Unseen {
+    fn new(input: &TrackerInput<'_>, viewers: &[Option<ViewerState>]) -> Unseen {
+        let mut unseen = Unseen::default();
+        for (state, slot) in viewers.iter().zip(0u32..) {
+            let Some(state) = state.as_ref().filter(|state| state.filtered) else {
+                continue;
+            };
+            let known = each_told(input, state, FEW, |i, shown| {
+                if !shown {
+                    unseen.by_viewer.push((slot, i));
+                }
+            });
+            if !known {
+                unseen.unknown.insert(slot);
+            }
+        }
+        unseen.by_viewer.sort_unstable();
+        (unseen.by_target).extend(unseen.by_viewer.iter().map(|&(slot, i)| (i, slot)));
+        unseen.by_target.sort_unstable();
+        unseen
+    }
+
+    /// The pairs in `all` (one of the two lists) that begin with `key`.
+    fn of(all: &[(u32, u32)], key: u32) -> &[(u32, u32)] {
+        let start = all.partition_point(|pair| pair.0 < key);
+        let rest = &all[start..];
+        &rest[..rest.partition_point(|pair| pair.0 == key)]
     }
 }
 
@@ -309,6 +358,7 @@ pub(super) struct Groups {
     /// Who sees each group of `targets`, and what each group of `viewers` sees.
     seen_by: Vec<View>,
     sees: Vec<View>,
+    unseen: Unseen,
 }
 
 impl ChunkTracker {
@@ -350,9 +400,13 @@ impl Groups {
             .filter_map(|(slot, state)| Some((state.as_ref()?.square?.as_long(), slot)))
             .collect();
         order.sort_unstable();
+        let unseen = Unseen::new(input, viewers);
         let viewers = Side::new(
             &order,
-            |slot| Some(Viewers::of(viewers.get(slot as usize)?.as_ref()?)),
+            |slot| {
+                let state = viewers.get(slot as usize)?.as_ref()?;
+                Some(Viewers::of(state, !unseen.unknown.contains(slot)))
+            },
             |group, one| {
                 group.x = join(group.x, one.x);
                 group.z = join(group.z, one.z);
@@ -392,6 +446,7 @@ impl Groups {
             targets,
             seen_by,
             sees,
+            unseen,
         })
     }
 
@@ -416,7 +471,9 @@ impl Groups {
             let state = viewers.get(slot as usize).and_then(Option::as_ref);
             state.is_some_and(|state| is_visible(input, target, state))
         };
-        (self.viewers).changes(view, (seen, own), out, |group| sight(group, &one), visible);
+        let unseen = Unseen::of(&self.unseen.by_target, i);
+        let sight = |group: &Viewers| sight(group, &one);
+        (self.viewers).changes(view, (seen, own), unseen, out, sight, visible);
         true
     }
 
@@ -435,14 +492,16 @@ impl Groups {
         let Some(view) = group.and_then(|&g| self.sees.get(g as usize)) else {
             return false;
         };
-        let one = Viewers::of(state);
+        let one = Viewers::of(state, !self.unseen.unknown.contains(slot));
         let own = index(state.entity);
         let visible = |i: u32| {
             let entry = lite.get(i as usize);
             entry.is_some_and(|entry| is_visible(input, &entry.target, state))
         };
         let seen = (&state.viewing, own);
-        (self.targets).changes(view, seen, out, |group| sight(&one, group), visible);
+        let unseen = Unseen::of(&self.unseen.by_viewer, slot);
+        let sight = |group: &Targets| sight(&one, group);
+        (self.targets).changes(view, seen, unseen, out, sight, visible);
         true
     }
 }

@@ -16,9 +16,9 @@ pub(super) fn is_visible(input: &TrackerInput<'_>, target: &Target, viewer: &Vie
         .max((target.chunk.z - view.view_center.z).abs());
     target.range > 0.0
         && broadcasts_to(input, target, viewer)
-        && shown_to(input, target, viewer)
         && distance <= target.range * target.range
         && view.sees_chunk(target.chunk)
+        && shown_to(input, target, viewer)
         && (ring < view.sent_radius || !(input.chunk_pending)(viewer.entity, target.chunk))
 }
 

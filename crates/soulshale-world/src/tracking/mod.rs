@@ -380,6 +380,9 @@ pub fn inline_fork(n: usize, job: &(dyn Fn(usize) + Sync)) {
     }
 }
 
+/// [`TrackerInput::each_shown`]: the viewer, the most entries it asks for, and what gets them.
+pub type EachShown<'a> = dyn Fn(EntityId, usize, &mut dyn FnMut(u128, bool)) -> bool + Sync + 'a;
+
 /// What a tracker update reads.
 pub struct TrackerInput<'a> {
     /// The world's entities.
@@ -400,6 +403,9 @@ pub struct TrackerInput<'a> {
     /// [`EntityFlags::VIEW_FILTERED`]: crate::entity::EntityFlags::VIEW_FILTERED
     /// [`EntityFlags::HIDDEN_BY_DEFAULT`]: crate::entity::EntityFlags::HIDDEN_BY_DEFAULT
     pub shown: &'a (dyn Fn(EntityId, u128) -> Option<bool> + Sync),
+    /// Calls the function with each UUID for which `shown` says something to the viewer, and
+    /// with what it says; false, without a call, if there are more than the given number.
+    pub each_shown: &'a EachShown<'a>,
     /// Factor on every entity type's movement update interval (1 = Vanilla). Larger under
     /// overload (`performance.entity-tracking.overload-tick-millis`).
     pub update_scale: i32,

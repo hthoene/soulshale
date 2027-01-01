@@ -76,6 +76,22 @@ impl Presence {
         told.get(&uuid).map(|t| t.visible)
     }
 
+    /// Calls `each` with everything plugins told this player ([`Presence::told`]); false,
+    /// without a call, if that is more than `most`.
+    pub fn each_told(&self, most: usize, each: &mut dyn FnMut(u128, bool)) -> bool {
+        if !self.has_told() {
+            return true;
+        }
+        let told = self.told.read().unwrap_or_else(PoisonError::into_inner);
+        if told.len() > most {
+            return false;
+        }
+        for (&uuid, t) in told.iter() {
+            each(uuid, t.visible);
+        }
+        true
+    }
+
     /// [`Presence::told`] without what `plugin` told.
     pub fn told_by_others(&self, uuid: u128, plugin: Option<u32>) -> Option<bool> {
         if !self.has_told() {
