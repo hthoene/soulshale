@@ -81,7 +81,7 @@ fn join<T: PartialOrd + Copy>(a: Span<T>, b: Span<T>) -> Span<T> {
 
 /// Viewers of one chunk, or a single one: the bounds of what [`is_visible`] reads of them.
 #[derive(Clone, Copy, Debug)]
-struct Viewers {
+pub(super) struct Viewers {
     x: Span<f64>,
     z: Span<f64>,
     center_x: Span<i32>,
@@ -94,7 +94,7 @@ struct Viewers {
 }
 
 impl Viewers {
-    fn of(state: &ViewerState) -> Viewers {
+    pub(super) fn of(state: &ViewerState) -> Viewers {
         let view = &state.view;
         Viewers {
             x: [state.pos.x; 2],
@@ -110,7 +110,7 @@ impl Viewers {
 
 /// Tracked entities of one chunk with the same range, or a single one.
 #[derive(Clone, Copy, Debug)]
-struct Targets {
+pub(super) struct Targets {
     x: Span<f64>,
     z: Span<f64>,
     chunk: [i32; 2],
@@ -120,7 +120,7 @@ struct Targets {
 }
 
 impl Targets {
-    fn of(target: &Target) -> Targets {
+    pub(super) fn of(target: &Target) -> Targets {
         let has = |flag| target.flags.contains(flag);
         let special = has(EntityFlags::SPECTATOR)
             || has(EntityFlags::CAMERA_ELSEWHERE)
@@ -133,6 +133,17 @@ impl Targets {
             plain: !special && is_number(target.pos),
         }
     }
+
+    pub(super) fn same_range(&self, other: &Targets) -> bool {
+        self.range.to_bits() == other.range.to_bits()
+    }
+
+    /// Takes in entities of the same chunk and range.
+    pub(super) fn join(&mut self, other: Targets) {
+        self.x = join(self.x, other.x);
+        self.z = join(self.z, other.z);
+        self.plain &= other.plain;
+    }
 }
 
 fn is_number(pos: Vec3) -> bool {
@@ -142,7 +153,7 @@ fn is_number(pos: Vec3) -> bool {
 /// Whether all of `viewers` see all of `targets` (or none sees any), as [`is_visible`] would
 /// say of each pair; `None` if the pairs may differ.
 #[inline]
-fn sight(viewers: &Viewers, targets: &Targets) -> Option<bool> {
+pub(super) fn sight(viewers: &Viewers, targets: &Targets) -> Option<bool> {
     if !viewers.plain || !targets.plain {
         return None;
     }
@@ -363,11 +374,7 @@ impl Groups {
         let targets = Side::new(
             &order,
             |i| Some(Targets::of(&lite.get(i as usize)?.target)),
-            |group, one| {
-                group.x = join(group.x, one.x);
-                group.z = join(group.z, one.z);
-                group.plain &= one.plain;
-            },
+            Targets::join,
         );
         let pairs = viewers.groups.len() * targets.groups.len();
         if pairs * 4 > checks {

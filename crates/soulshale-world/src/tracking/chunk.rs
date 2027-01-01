@@ -10,6 +10,7 @@
 
 mod adopt;
 mod crowd;
+mod dense;
 mod groups;
 mod send;
 mod square;
@@ -31,8 +32,9 @@ use super::{
 use crate::entity::push_grown;
 use crate::entity::{CoreColumns, EntityFlags, EntityId, EntityStore, LevelChange, NetworkId};
 use crowd::Crowd;
+use dense::Dense;
 use groups::{Groups, Lite, fill_lite, in_candidate_order};
-use square::{cell_of, for_square, in_square, move_square, remove_from, remove_unordered};
+use square::{cell_of, move_square, remove_from, remove_unordered};
 use visible::is_visible;
 
 /// `ServerEntity`: movements below this squared distance are not sent.
@@ -169,6 +171,11 @@ impl SlotSet {
         }
     }
 
+    /// The number of indices in the set.
+    fn count(&self) -> u32 {
+        self.0.iter().map(|word| word.count_ones()).sum()
+    }
+
     fn iter(&self) -> impl Iterator<Item = u32> + '_ {
         self.0.iter().zip(0u32..).flat_map(|(&word, index)| {
             let mut bits = word;
@@ -245,6 +252,8 @@ pub struct ChunkTracker {
     lite: Vec<Lite>,
     /// Moved viewers and entities from which the pairs are checked by [`Groups`].
     group_from: usize,
+    /// What the re-checks pass over as a whole in chunks with many entities.
+    dense: Dense,
     /// Entity indices taken over since the last [`EntityTracker::pair_changes`]
     /// ([`EntityTracker::adopt`]), which re-checks their viewers.
     adopted: Vec<u32>,
@@ -277,6 +286,7 @@ impl ChunkTracker {
             rechecks: Vec::new(),
             lite: Vec::new(),
             group_from: 16,
+            dense: Dense::default(),
             adopted: Vec::new(),
         }
     }
@@ -612,6 +622,7 @@ impl EntityTracker for ChunkTracker {
         self.changed = Vec::new();
         self.changes = Vec::new();
         self.lite = Vec::new();
+        self.dense.release();
         self.adopted = Vec::new();
     }
 
@@ -879,6 +890,7 @@ impl EntityTracker for ChunkTracker {
             changes,
             rechecks,
             lite,
+            dense,
             entity_map,
             changed,
             ..
@@ -987,12 +999,18 @@ impl EntityTracker for ChunkTracker {
         if !moved.is_empty() && groups.is_none() {
             fill_lite(lite, input, settings, stamp);
         }
+        let single = groups.is_none() && pairing.crowd.is_none();
+        let dense = (single && dense.pays(moved.len())).then(|| {
+            dense.fill(by_chunk, lite, stamp);
+            &*dense
+        });
         let view = RecheckView {
             tracked: &*tracked,
             viewers: &*pairing.viewers,
             by_chunk: &*by_chunk,
             lite: &*lite,
             groups: groups.as_ref(),
+            dense,
             crowd: pairing.crowd.as_deref(),
             radius,
             stamp,
@@ -1010,6 +1028,7 @@ struct RecheckView<'a> {
     by_chunk: &'a FxHashMap<i64, Vec<u32>>,
     lite: &'a [Lite],
     groups: Option<&'a Groups>,
+    dense: Option<&'a Dense>,
     crowd: Option<&'a Crowd>,
     radius: i32,
     stamp: u32,
@@ -1028,11 +1047,13 @@ fn collect_rechecks(
         by_chunk,
         lite,
         groups,
+        dense,
         crowd,
         radius,
         stamp,
     } = view;
-    let entities = input.entities.columns().id.len();
+    let all = input.entities.columns().id.len();
+    let entities = dense.map_or(all, |dense| dense.checks(all));
     map_parts(
         input,
         moved.len() * entities,
@@ -1055,6 +1076,7 @@ fn collect_rechecks(
                         tracked,
                         by_chunk,
                         lite,
+                        dense,
                         crowd,
                         radius,
                         stamp,
@@ -1233,6 +1255,7 @@ fn viewer_changes(
     tracked: &[Option<Tracked>],
     by_chunk: &FxHashMap<i64, Vec<u32>>,
     lite: &[Lite],
+    dense: Option<&Dense>,
     crowd: Option<&Crowd>,
     radius: i32,
     stamp: u32,
@@ -1245,19 +1268,14 @@ fn viewer_changes(
     let Some(square) = state.square else {
         return;
     };
-    candidates.clear();
-    for_square(square, radius, |chunk| {
-        if let Some(list) = by_chunk.get(&chunk.as_long()) {
-            candidates.extend_from_slice(list);
-        }
-    });
-    candidates.extend(state.viewing.iter().filter(|&i| {
-        tracked
-            .get(i as usize)
-            .and_then(Option::as_ref)
-            .and_then(|t| t.chunk)
-            .is_none_or(|chunk| !in_square(square, radius, chunk))
-    }));
+    dense::candidates(
+        tracked,
+        by_chunk,
+        dense,
+        state,
+        (square, radius),
+        candidates,
+    );
     let core = input.entities.columns();
     let range_sqr =
         crowd.and_then(|c| c.fit_range(state, candidates, tracked, core, stamp, distances));
