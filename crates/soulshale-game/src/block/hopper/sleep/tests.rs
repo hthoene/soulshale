@@ -13,8 +13,8 @@ use crate::item::ItemStack;
 use crate::level::tests::flat_level;
 use crate::level::{BlockEntity, Level, update};
 
-mod chunks;
-mod edits;
+mod chunk_tests;
+mod edit_tests;
 
 /// The hopper (facing down), the blocks below and above it, and the block east of it.
 const HOPPER: BlockPos = BlockPos::new(4, -59, 4);
@@ -429,7 +429,7 @@ fn loaded_data_wakes() {
 fn random_changes_are_noticed_at_once() {
     use soulshale_base::random::LegacyRandom;
 
-    let area = edits::Area::new();
+    let area = edit_tests::Area::new();
     let mut twin = Twin::new();
     let mut r = LegacyRandom::new(3036);
     let (mut slept, mut moved, mut pushed, mut before) = (0, 0, 0, 0);
