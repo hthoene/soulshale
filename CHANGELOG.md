@@ -160,7 +160,7 @@ version shows its section.
   1.8 instead of 6.1 ms, with the same memory. Hoppers still move every item in the same tick as before.
 - **Much water released at once no longer causes a long tick.** When a large body of water reached the ground,
   every block of it looked around for a hole to flow into, also in the middle of the water, where nothing can
-  flow. With 11,000 blocks of water falling 20 blocks, the longest tick went from NNN to NN ms on a small PC
+  flow. With 11,000 blocks of water falling 20 blocks, the longest tick went from 125 to 15 ms on a small PC
   with a Ryzen 5 5560U. Water and lava flow exactly as before.
 - **Armor stands, map walls and signs cost less tick time.** An armor stand that hangs or stands still now
   rests until a block around it, something that touches it or the stand itself changes. Signs nobody edits are
