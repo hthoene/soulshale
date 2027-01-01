@@ -534,17 +534,17 @@ impl GameWorld {
                 // The merge group comes from the level random (`tryMergeToExisting`).
                 self.level.award_experience_by(pos, amount, cause);
             }
-            if let Effect::DropItem {
-                dropper: _,
-                uuid,
-                random: item_random,
-                pos,
-                velocity,
-                y_rot,
-                pickup_delay,
-                stack,
-            } = effect
-            {
+            if let Effect::DropItem(drop) = effect {
+                let soulshale_game::survival::ItemDrop {
+                    dropper: _,
+                    uuid,
+                    random: item_random,
+                    pos,
+                    velocity,
+                    y_rot,
+                    pickup_delay,
+                    stack,
+                } = *drop;
                 self.level.entities.spawn_item(
                     None,
                     self.network_ids.next(),

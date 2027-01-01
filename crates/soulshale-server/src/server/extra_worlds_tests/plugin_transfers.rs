@@ -585,6 +585,18 @@ fn exclusive_player_move_finishes_before_returning() {
             assert_eq!(worlds.entity_world(uuid), Some(0));
             worlds.move_player_now(uuid, &destination).unwrap();
             assert_eq!(worlds.entity_world(uuid), Some(1));
+            let mut visits = 0;
+            let mut visit = |world: &mut dyn soulshale_plugin_host::api::World| {
+                visits += 1;
+                assert!(EntitiesRead::location(&*world, Uuid::from_u128(uuid)).is_ok());
+                status::OK
+            };
+            assert_eq!(worlds.with_entity_world(uuid, &mut visit), status::OK);
+            assert_eq!(
+                worlds.with_entity_world(uuid + 1, &mut visit),
+                status::NOT_FOUND
+            );
+            assert_eq!(visits, 1);
             let mut position = None;
             worlds.with_world(1, &mut |world| {
                 let pos = EntitiesRead::location(&*world, Uuid::from_u128(uuid))

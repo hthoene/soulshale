@@ -14,7 +14,7 @@ pub(crate) fn effect_changes_items(effect: &crate::output::Effect) -> bool {
     use crate::output::Effect;
     match effect {
         Effect::Died { .. }
-        | Effect::DropItem { .. }
+        | Effect::DropItem(_)
         | Effect::Experience { .. }
         | Effect::SpawnMob { .. }
         | Effect::PearlsVanish(_)

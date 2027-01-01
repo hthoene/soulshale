@@ -117,16 +117,17 @@ fn apply(level: &mut Level, out: Vec<Effect>, mut cx: MobContext) {
             Effect::Nearby {
                 pos, range, packet, ..
             } => level.output().push_nearby((pos, range, packet)),
-            Effect::DropItem {
-                dropper,
-                uuid,
-                random,
-                pos,
-                velocity,
-                y_rot,
-                pickup_delay,
-                stack,
-            } => {
+            Effect::DropItem(drop) => {
+                let crate::output::ItemDrop {
+                    dropper,
+                    uuid,
+                    random,
+                    pos,
+                    velocity,
+                    y_rot,
+                    pickup_delay,
+                    stack,
+                } = *drop;
                 let item = crate::item::item_id(&stack);
                 let network_id = level.network_ids().next();
                 let id = level.entities.make_item(

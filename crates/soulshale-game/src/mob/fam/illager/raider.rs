@@ -686,16 +686,18 @@ pub fn pick_up_item(t: &mut Tick<'_, '_>, item: EntityId) -> bool {
             let pos = t.pos();
             let (uuid, y_rot, velocity, item_random) =
                 crate::seeds::new_item_entity(&t.level.seeds);
-            t.env.out.push(crate::output::Effect::DropItem {
-                dropper: None,
-                random: item_random,
-                uuid,
-                pos,
-                velocity,
-                y_rot,
-                pickup_delay: 10,
-                stack: current,
-            });
+            t.env.out.push(crate::output::Effect::DropItem(Box::new(
+                crate::output::ItemDrop {
+                    dropper: None,
+                    random: item_random,
+                    uuid,
+                    pos,
+                    velocity,
+                    y_rot,
+                    pickup_delay: 10,
+                    stack: current,
+                },
+            )));
         }
         crate::equip::tick_set_item_slot(t, EquipmentSlot::Head, stack.clone());
         equipment::take(t, item, stack.count);

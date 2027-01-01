@@ -487,7 +487,7 @@ fn death_event_cancels_or_changes_the_whole_death() {
             crate::mob::combat::hurt(level, ents, env, cx, id, hit, 1000.0);
             for e in &*env.out {
                 match e {
-                    Effect::DropItem { stack, .. } => drops.push(stack.count),
+                    Effect::DropItem(drop) => drops.push(drop.stack.count),
                     Effect::Experience { amount, .. } => orbs.push(*amount),
                     Effect::Died { .. } => died = true,
                     _ => {}

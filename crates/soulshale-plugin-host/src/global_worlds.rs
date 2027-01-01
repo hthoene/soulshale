@@ -38,6 +38,18 @@ pub trait GlobalWorlds {
         f: &mut dyn FnMut(&mut dyn crate::api::World) -> Status,
     ) -> Status;
 
+    /// [`GlobalWorlds::with_world`] with the loaded world that holds `entity`.
+    fn with_entity_world(
+        &mut self,
+        entity: u128,
+        f: &mut dyn FnMut(&mut dyn crate::api::World) -> Status,
+    ) -> Status {
+        match self.entity_world(entity) {
+            Some(world) => self.with_world(world, f),
+            None => soulshale_abi::status::NOT_FOUND,
+        }
+    }
+
     /// [`GlobalWorlds::with_world`] for a command line, which has the other worlds at hand too, as
     /// one of the console.
     fn with_world_among(

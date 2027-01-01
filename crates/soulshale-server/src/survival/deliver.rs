@@ -570,7 +570,7 @@ impl WorldSurvival {
                         }
                     }
                 }
-                Effect::DropItem { .. }
+                Effect::DropItem(_)
                 | Effect::Experience { .. }
                 | Effect::SpawnMob { .. }
                 | Effect::GameEvent { .. }
@@ -796,7 +796,7 @@ pub(super) fn deliver_simple(
                     send_departed(entities, global, *player, packet);
                 }
             }
-            Effect::DropItem { .. }
+            Effect::DropItem(_)
             | Effect::Experience { .. }
             | Effect::SpawnMob { .. }
             | Effect::GameEvent { .. }

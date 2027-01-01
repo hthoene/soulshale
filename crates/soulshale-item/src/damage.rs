@@ -269,6 +269,8 @@ macro_rules! built_in_kinds {
         #[derive(Clone, Debug)]
         pub struct DamageTypes {
             types: Vec<DamageType>,
+            /// The place of each id in `types`, for [`Self::kind`].
+            by_id: soulshale_base::hash::FxHashMap<Box<str>, DamageKind>,
             /// The [`tag`] bits of each type; `/reload` changes them ([`Self::set_tags`]).
             tags: Arc<[AtomicU64]>,
             $(pub $field: DamageKind,)*
@@ -284,7 +286,17 @@ macro_rules! built_in_kinds {
             pub fn new(types: Vec<DamageType>) -> DamageTypes {
                 let fallback =
                     kind_in(&types, names::damage_type::GENERIC).unwrap_or(DamageKind(0));
+                // The first of two with one id, as a search in order finds it.
+                let by_id = types
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter_map(|(i, t)| {
+                        Some((t.id.as_str().into(), DamageKind(u16::try_from(i).ok()?)))
+                    })
+                    .collect();
                 DamageTypes {
+                    by_id,
                     $($field: kind_in(&types, names::damage_type::$name).unwrap_or(fallback),)*
                     tags: types.iter().map(|t| AtomicU64::new(t.tags)).collect(),
                     types,
@@ -446,7 +458,7 @@ impl DamageTypes {
     /// The kind of a type id from data or a plugin, e.g. `minecraft:generic`. The game's own
     /// types are the fields.
     pub fn kind(&self, id: &str) -> Option<DamageKind> {
-        kind_in(&self.types, id)
+        self.by_id.get(id).copied()
     }
 
     /// The Vanilla types this server does not have.

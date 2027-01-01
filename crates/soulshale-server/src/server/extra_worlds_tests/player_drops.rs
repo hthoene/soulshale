@@ -152,16 +152,18 @@ fn overflow_drops_ask_the_plugins() {
         world
             .survival
             .effects
-            .push(soulshale_game::survival::Effect::DropItem {
-                dropper: Some(player),
-                uuid: 0x9001,
-                random: 1,
-                pos: soulshale_base::Vec3::new(0.5, 0.0, 0.5),
-                velocity: soulshale_base::Vec3::ZERO,
-                y_rot: 0.0,
-                pickup_delay: 40,
-                stack: ItemStack::new(STONE.0, 2),
-            });
+            .push(soulshale_game::survival::Effect::DropItem(Box::new(
+                soulshale_game::survival::ItemDrop {
+                    dropper: Some(player),
+                    uuid: 0x9001,
+                    random: 1,
+                    pos: soulshale_base::Vec3::new(0.5, 0.0, 0.5),
+                    velocity: soulshale_base::Vec3::ZERO,
+                    y_rot: 0.0,
+                    pickup_delay: 40,
+                    stack: ItemStack::new(STONE.0, 2),
+                },
+            )));
     }
     server.step_once();
     assert_eq!(*listener.1.lock().unwrap(), 2);

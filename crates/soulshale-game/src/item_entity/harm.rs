@@ -145,16 +145,18 @@ pub fn hurt_by(
         // `Item.onDestroyed`: a bundle's or a shulker box's contents drop.
         for stack in contents {
             let (uuid, y_rot, velocity, random) = crate::seeds::new_item_entity(env.seeds);
-            env.out.push(crate::output::Effect::DropItem {
-                dropper: None,
-                random,
-                uuid,
-                pos,
-                velocity,
-                y_rot,
-                pickup_delay: 0,
-                stack,
-            });
+            env.out.push(crate::output::Effect::DropItem(Box::new(
+                crate::output::ItemDrop {
+                    dropper: None,
+                    random,
+                    uuid,
+                    pos,
+                    velocity,
+                    y_rot,
+                    pickup_delay: 0,
+                    stack,
+                },
+            )));
         }
         // `discard` of a destroyed item: Paper reports its death.
         cx.discard_for(target, crate::gameplay_actions::remove_cause::DEATH);

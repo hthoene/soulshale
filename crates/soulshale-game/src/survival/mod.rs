@@ -55,7 +55,7 @@ pub use weather::{
     sample as weather_sample,
 };
 
-pub use crate::output::{Effect, game_event};
+pub use crate::output::{Effect, ItemDrop, game_event};
 pub use crate::output::{play_sound, play_sound_event, sound_event, sound_seed};
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{SoundEntity, SoundSource};

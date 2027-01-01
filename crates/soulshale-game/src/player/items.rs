@@ -152,16 +152,17 @@ pub fn drop_from_player(
         crate::gameplay_events::fire_player_stats(env.hook_world.level, ents, player);
     }
     let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(env.seeds);
-    env.out.push(Effect::DropItem {
-        dropper: ents.dropper(player),
-        random: item_random,
-        uuid,
-        pos: Vec3::new(pos.x, eye_y, pos.z),
-        velocity,
-        y_rot,
-        pickup_delay: 40,
-        stack,
-    });
+    env.out
+        .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+            dropper: ents.dropper(player),
+            random: item_random,
+            uuid,
+            pos: Vec3::new(pos.x, eye_y, pos.z),
+            velocity,
+            y_rot,
+            pickup_delay: 40,
+            stack,
+        })));
 }
 
 /// `Inventory.add(stack)`, else `drop(stack, false)`.

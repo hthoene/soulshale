@@ -890,16 +890,18 @@ fn drop_horn(t: &mut Tick<'_, '_>) -> bool {
         t.core().uuid(),
         state(t.mob_ref()).screaming,
     );
-    t.env.out.push(crate::output::Effect::DropItem {
-        dropper: None,
-        random: item_random,
-        uuid,
-        pos,
-        velocity: Vec3::new(dx, dy, dz),
-        y_rot,
-        pickup_delay: 0,
-        stack,
-    });
+    t.env.out.push(crate::output::Effect::DropItem(Box::new(
+        crate::output::ItemDrop {
+            dropper: None,
+            random: item_random,
+            uuid,
+            pos,
+            velocity: Vec3::new(dx, dy, dz),
+            y_rot,
+            pickup_delay: 0,
+            stack,
+        },
+    )));
     true
 }
 

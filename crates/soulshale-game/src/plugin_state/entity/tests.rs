@@ -541,7 +541,7 @@ fn a_death_listener_sees_and_changes_what_the_mob_carries() {
                 let source = crate::state::damage::DamageSource::of(t.env.types.generic);
                 crate::mob::combat::blame_and_die(t.level, t.ents, t.env, t.cx, id, source);
                 let drops = t.env.out.iter().filter_map(|e| match e {
-                    Effect::DropItem { stack, .. } => Some(stack.count),
+                    Effect::DropItem(drop) => Some(drop.stack.count),
                     _ => None,
                 });
                 drops.collect::<Vec<_>>()
@@ -623,7 +623,7 @@ fn a_cancelled_death_leaves_the_mob_as_it_was() {
             assert!(
                 !t.env.out.iter().any(|e| matches!(
                     e,
-                    Effect::DropItem { .. } | Effect::Experience { .. } | Effect::Died { .. }
+                    Effect::DropItem(_) | Effect::Experience { .. } | Effect::Died { .. }
                 )),
                 "{mob}"
             );
@@ -1348,8 +1348,7 @@ fn a_vehicle_removed_in_its_destroy_event_is_removed_again() {
             assert!(hit, "{kind}");
             assert!(t.ents.store.get(id).is_none(), "{kind}");
             assert!(t.cx.discarded.is_empty(), "{kind}");
-            let drops =
-                |e: &crate::output::Effect| matches!(e, crate::output::Effect::DropItem { .. });
+            let drops = |e: &crate::output::Effect| matches!(e, crate::output::Effect::DropItem(_));
             assert!(!t.env.out.iter().any(drops), "{kind}");
         });
         assert_eq!(*listener.0.lock().expect("causes"), causes, "{kind}");

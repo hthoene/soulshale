@@ -384,16 +384,17 @@ pub fn throw_item(
     let dir = (target - pos).normalize();
     let v = Vec3::new(dir.x * velocity.x, dir.y * velocity.y, dir.z * velocity.z);
     let (uuid, y_rot, _, item_random) = crate::seeds::new_item_entity(env.seeds);
-    env.out.push(Effect::DropItem {
-        dropper: Some((e.uuid(), e.kind())),
-        random: item_random,
-        uuid,
-        pos: from,
-        velocity: v,
-        y_rot,
-        pickup_delay: 10,
-        stack,
-    });
+    env.out
+        .push(Effect::DropItem(Box::new(crate::output::ItemDrop {
+            dropper: Some((e.uuid(), e.kind())),
+            random: item_random,
+            uuid,
+            pos: from,
+            velocity: v,
+            y_rot,
+            pickup_delay: 10,
+            stack,
+        })));
 }
 
 /// `allayConsidersItemEqual`: the same item and the same potion contents.

@@ -31,7 +31,7 @@ pub(super) fn spawn_drops(
     for (i, effect) in effects.iter().enumerate() {
         if matches!(
             effect,
-            Effect::DropItem { .. }
+            Effect::DropItem(_)
                 | Effect::Experience { .. }
                 | Effect::SpawnMob { .. }
                 | Effect::RespawnShoulder { .. }
@@ -145,17 +145,17 @@ fn spawn_drop(
             }
         }
     }
-    if let Effect::DropItem {
-        dropper,
-        uuid,
-        random: item_random,
-        pos,
-        velocity,
-        y_rot,
-        pickup_delay,
-        stack,
-    } = effect
-    {
+    if let Effect::DropItem(drop) = effect {
+        let soulshale_game::survival::ItemDrop {
+            dropper,
+            uuid,
+            random: item_random,
+            pos,
+            velocity,
+            y_rot,
+            pickup_delay,
+            stack,
+        } = &**drop;
         let id = entities.spawn_item(
             level,
             network_ids.next(),
