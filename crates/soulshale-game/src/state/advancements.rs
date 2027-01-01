@@ -76,6 +76,9 @@ pub struct Advancements {
     pub(crate) by_id: HashMap<String, u32>,
     /// Indices in tree insertion order.
     pub(crate) tree_order: Vec<u32>,
+    /// Whether a criterion of `player_hurt_entity` or `entity_hurt_player` may read the saved
+    /// data of an entity: the views of a hit are made without it otherwise.
+    pub(crate) hurt_reads_saved: bool,
     /// The files that failed to parse (registry loading errors: the caller fails the load).
     pub(crate) errors: Vec<soulshale_gamedata::registry_errors::ElementError>,
     /// The listeners of a player without progress, made at the first load: players whose
