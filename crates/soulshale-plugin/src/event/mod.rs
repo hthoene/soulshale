@@ -30,6 +30,7 @@ use soulshale_abi::{self as abi, EventHeader};
 mod batched;
 mod chat;
 mod click;
+mod command_message;
 mod log_line;
 mod packs;
 #[rustfmt::skip]
@@ -46,6 +47,7 @@ mod structures;
 
 pub use batched::Batched;
 pub use chat::{ChatRender, ChatRenderFn};
+pub use command_message::{MessageCommand, MessageRecipients};
 pub use kinds::*;
 pub use kinds_block::*;
 pub use kinds_world::*;

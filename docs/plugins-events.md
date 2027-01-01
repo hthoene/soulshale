@@ -421,6 +421,32 @@ load.on::<event::CommandMessage>().handle(|this, ctx, e| {
 })?;
 ```
 
+Since events 1.114 the event names the command and who gets the message. This handler passes on `/me` only:
+
+```rust
+load.on::<event::CommandMessage>().handle(|this, _, e| {
+    if e.command() == event::MessageCommand::Emote {
+        this.to_other_servers(e.player(), e.message());
+    }
+    Ok(())
+})?;
+```
+
+| Command | `e.command()` | `e.sent_to()` |
+|---|---|---|
+| `/me` | `Emote` | `Everyone` |
+| `/say` | `Say` | `Everyone` |
+| `/teammsg`, `/tm` | `TeamMessage` | `Players`: the online members of the team in the order of the player list, with the sender when it is a player |
+| `/msg`, `/tell`, `/w` | `PrivateMessage` | `Players`: the chosen players in the order of the selector. The sender is only in it when chosen too |
+
+- **One event per command,** also when several players get the message. So `e.cancel()` and
+  `e.set_message(..)` always apply to all of them.
+- **No event** comes when a command fails before it sends anything, for example `/msg` to nobody or
+  `/teammsg` without a team.
+- **Both can be `Unknown`:** on a server before events 1.114, or for a command added later. Keep a `_` arm
+  in your `match`.
+- **In C** read `command_kind`, `recipients_kind` and `recipients` of `SoulCommandMessageEvent`, and only when
+  `header.size` covers them.
 - **The command** ends with the result 0 and without an error. So tell the player why.
 - **Older servers** before events 1.112 send the message all the same. They refuse a native plugin built
   for 1.112.

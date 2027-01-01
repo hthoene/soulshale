@@ -4,7 +4,7 @@
 use soulshale_data::names;
 use std::borrow::Cow;
 
-use soulshale_abi::events::event;
+use soulshale_abi::events::{event, message_recipients};
 use soulshale_base::Vec3;
 use soulshale_plugin_host::{GameEvent, GlobalWorlds, Location, NewText};
 use soulshale_protocol::text::Component;
@@ -202,8 +202,8 @@ fn fire_server_command<'a: 'b, 'b>(
     })
 }
 
-use soulshale_command_exec::CommandMessage;
 pub use soulshale_command_exec::UnknownCommand as UnknownCommandMessage;
+use soulshale_command_exec::{CommandMessage, SentMessage};
 
 /// Bukkit's `UnknownCommandEvent` (`UNKNOWN_COMMAND`) for a command no command of the tree
 /// matched, with Vanilla's error `message`; `world` is the command's world for the handlers,
@@ -237,21 +237,27 @@ pub fn unknown_command(
     }
 }
 
-/// Paper's `AsyncChatCommandDecorateEvent` (`COMMAND_MESSAGE`) of the `message` a command sends as
-/// the `player` it runs as; `world` is the command's world for the handlers. What the plugins made of
+/// Paper's `AsyncChatCommandDecorateEvent` (`COMMAND_MESSAGE`) of a `message` a command sends;
+/// `world` is the command's world for the handlers. What the plugins made of
 /// it.
 pub fn command_message(
     global: &dyn PluginFrame,
     world: &mut dyn soulshale_plugin_host::api::World,
-    player: Option<u128>,
-    message: &Component,
+    message: &SentMessage<'_>,
 ) -> CommandMessage {
-    let json = message.to_json_string();
+    let json = message.message.to_json_string();
     let mut ev = GameEvent {
         kind: event::COMMAND_MESSAGE,
-        entity: player.unwrap_or(0),
+        entity: message.player.unwrap_or(0),
         entity_type: names::entity_type::PLAYER,
         text: &json,
+        cause: message.command,
+        flags: if message.recipients.is_some() {
+            message_recipients::PLAYERS
+        } else {
+            message_recipients::EVERYONE
+        },
+        entities: message.recipients.unwrap_or_default(),
         ..GameEvent::default()
     };
     global.plugin().plugins.game_event(Some(world), &mut ev);

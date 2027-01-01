@@ -128,7 +128,8 @@ decl! {
             PLAYER_RESPAWN_LOCATION = 0x146,
             /// Since 1.55. A command that sends a chat message (`say`, `me`, `msg`, `teammsg`) is
             /// about to send it, also when another command or a function runs it
-            /// ([`CommandMessageEvent`](crate::events::CommandMessageEvent)); cancellable since 1.112.
+            /// ([`CommandMessageEvent`](crate::events::CommandMessageEvent)); cancellable since 1.112, and
+            /// since 1.114 with the command and who gets the message.
             COMMAND_MESSAGE = 0x147,
             /// Since 1.3. A player's food level is about to change: eating, exhaustion, the
             /// Saturation effect, cake ([`FoodLevelEvent`](crate::events::FoodLevelEvent)); cancellable.

@@ -1,7 +1,9 @@
 //! Runs a parsed command: reads its typed arguments, resolves selectors and messages, and calls
 //! the command's implementation in [`super::exec`].
 
+use crate::player_list::PlayerEntry;
 use crate::syntax::{CommandId, ExecuteOp};
+use soulshale_abi::events::message_command;
 use soulshale_command::error::CommandError;
 use soulshale_command::selector::EntitySelector;
 use soulshale_command::values::Anchor;
@@ -14,7 +16,7 @@ use super::exec::{self, Destination, Profile, config_game_mode, format_list};
 use super::select::{self, Target};
 use super::source::CommandSource;
 use super::survival;
-use super::{CommandMessage, Env, SignedArguments, asked, soulshale_help};
+use super::{CommandMessage, Env, SentMessage, SignedArguments, asked, soulshale_help};
 use soulshale_game::survival::Rule;
 use soulshale_plugin_host::CommandEnd;
 
@@ -165,8 +167,40 @@ pub fn resolve_message(
     Ok(out)
 }
 
+/// The commands that send a chat message, with the players who get it where not everyone does.
+#[derive(Clone, Copy, Debug)]
+pub enum ChatCommand<'a> {
+    /// `/me`.
+    Me,
+    /// `/say`.
+    Say,
+    /// `/teammsg` to these players.
+    TeamMsg(&'a [PlayerEntry]),
+    /// `/msg` to these players.
+    Msg(&'a [Target]),
+}
+
+impl ChatCommand<'_> {
+    /// Its `message_command` and the players who get the message, `None` for everyone.
+    fn for_plugins(self) -> (u32, Option<Vec<u128>>) {
+        match self {
+            Self::Me => (message_command::EMOTE, None),
+            Self::Say => (message_command::SAY, None),
+            Self::TeamMsg(to) => (
+                message_command::TEAM_MESSAGE,
+                Some(to.iter().map(|p| p.uuid.0).collect()),
+            ),
+            Self::Msg(to) => (
+                message_command::PRIVATE_MESSAGE,
+                Some(to.iter().map(|t| t.uuid).collect()),
+            ),
+        }
+    }
+}
+
 /// `MessageArgument.resolveChatMessage` of the argument `name`: the signed message with the
-/// resolved text as unsigned content, or a system message when the argument is not signed. `None`
+/// resolved text as unsigned content, or a system message when the argument is not signed; plugins
+/// see it as the message of `command`. `None`
 /// when a plugin cancelled it (`COMMAND_MESSAGE`): the command sends nothing and its result is 0,
 /// without an error, as with a cancelled chat message.
 pub fn chat_message(
@@ -174,7 +208,7 @@ pub fn chat_message(
     source: &CommandSource,
     parsed: &Parsed<CommandId>,
     signed: &SignedArguments,
-    name: &str,
+    (name, command): (&str, ChatCommand<'_>),
 ) -> Result<Option<ChatMessage>, CommandError> {
     let message = parsed.args.message(name).ok_or_else(|| missing(name))?;
     let mut formatted = resolve_message(env, source, message)?;
@@ -183,7 +217,14 @@ pub fn chat_message(
         .wants_event(soulshale_abi::events::event::COMMAND_MESSAGE)
     {
         let at = (&mut *env.level, env.world);
-        match env.frame.command_message(at, source.uuid(), &formatted) {
+        let (command, recipients) = command.for_plugins();
+        let sent = SentMessage {
+            player: source.uuid(),
+            message: &formatted,
+            command,
+            recipients: recipients.as_deref(),
+        };
+        match env.frame.command_message(at, &sent) {
             CommandMessage::Kept => {}
             CommandMessage::Replaced(new) => formatted = *new,
             CommandMessage::Cancelled => return Ok(None),
@@ -348,13 +389,15 @@ pub fn execute(
         CommandId::ListUuids => Ok(exec::list(source, global, true)),
         CommandId::Msg => {
             let targets = targets(env, source, selector_arg(parsed, "targets")?, true)?;
-            let Some(message) = chat_message(env, source, parsed, signed, "message")? else {
+            let argument = ("message", ChatCommand::Msg(&targets));
+            let Some(message) = chat_message(env, source, parsed, signed, argument)? else {
                 return Ok(0);
             };
             Ok(exec::msg(source, global, &targets, &message))
         }
         CommandId::Say => {
-            let Some(message) = chat_message(env, source, parsed, signed, "message")? else {
+            let argument = ("message", ChatCommand::Say);
+            let Some(message) = chat_message(env, source, parsed, signed, argument)? else {
                 return Ok(0);
             };
             exec::say(source, global, &message);

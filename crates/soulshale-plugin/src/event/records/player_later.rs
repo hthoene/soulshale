@@ -311,7 +311,8 @@ impl<'a> RespawnLocationEvent<'a> {
     }
 }
 
-///  `COMMAND_MESSAGE`. Since 1.55.
+///  `COMMAND_MESSAGE`. Since 1.55. Once for each command that runs, however many players get
+///  the message.
 ///
 /// The record of [`CommandMessage`](super::super::CommandMessage).
 #[derive(Debug)]
@@ -356,6 +357,30 @@ impl<'a> CommandMessageEvent<'a> {
     ///  Replaces the message.
     pub fn set_message(&mut self, text: &crate::Text) {
         self.lent.set_text(self.raw.message_out, text);
+    }
+
+    ///  Since 1.114. Which command the message is from: one of `message_command`. It is the
+    ///  command that sends it, also when `/execute`, a function, a command block or a plugin
+    ///  runs it or it was typed under another name. Read it only when the header's size
+    ///  covers it.
+    pub fn command_kind(&self) -> u32 {
+        self.raw.command_kind
+    }
+
+    ///  Since 1.114. Who gets the message: one of `message_recipients`. Read it only when
+    ///  the header's size covers it.
+    pub fn recipients_kind(&self) -> u32 {
+        self.raw.recipients_kind
+    }
+
+    ///  Since 1.114. The players who get the message with `message_recipients::PLAYERS`, each
+    ///  once, in the order it is sent to them; else empty. `/msg`: the chosen players in the
+    ///  order of the selector; the sender, who sees "You whisper to ..." for each of them, is
+    ///  only in it when chosen too. `/teammsg`: the online members of the team in the order
+    ///  of the player list, with the sender when it is a player. Read it only when the
+    ///  header's size covers it.
+    pub fn recipients(&self) -> &'a [abi::Uuid] {
+        self.lent.items(self.raw.recipients)
     }
 }
 

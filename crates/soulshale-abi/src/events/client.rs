@@ -30,6 +30,30 @@ decl! {
             /// A remote console (RCON).
             RCON = 1,
         }
+        /// Since 1.114. Which command a message is from ([`CommandMessageEvent::command_kind`]).
+        /// More can follow: treat a value you do not know like `UNKNOWN`.
+        pub mod message_command: u32 {
+            /// The server does not say.
+            UNKNOWN = 0,
+            /// `/me`.
+            EMOTE = 1,
+            /// `/say`.
+            SAY = 2,
+            /// `/teammsg`, also as `/tm`.
+            TEAM_MESSAGE = 3,
+            /// `/msg`, also as `/tell` and `/w`.
+            PRIVATE_MESSAGE = 4,
+        }
+        /// Since 1.114. Who gets a message ([`CommandMessageEvent::recipients_kind`]). More can
+        /// follow: treat a value you do not know like `UNKNOWN`.
+        pub mod message_recipients: u32 {
+            /// The server does not say.
+            UNKNOWN = 0,
+            /// Everyone on the server.
+            EVERYONE = 1,
+            /// The players in [`CommandMessageEvent::recipients`].
+            PLAYERS = 2,
+        }
     }
     structs {
         /// `VOICE_CONNECTED`, `VOICE_DISCONNECTED` and `VOICE_SPEAK`. Since 1.13.
@@ -195,7 +219,8 @@ decl! {
             /// The command block minecart; nil for a command block.
             pub entity: Uuid,
         }
-        /// `COMMAND_MESSAGE`. Since 1.55.
+        /// `COMMAND_MESSAGE`. Since 1.55. Once for each command that runs, however many players get
+        /// the message.
         pub struct CommandMessageEvent {
             /// Header; cancellable since 1.112: nobody gets the message, its sender neither, it is
             /// not logged, and the command ends with the result 0 without an error. An older server
@@ -209,6 +234,21 @@ decl! {
             pub message: Str,
             /// Replaces the message.
             pub message_out: *const TextOut,
+            /// Since 1.114. Which command the message is from: one of [`message_command`]. It is the
+            /// command that sends it, also when `/execute`, a function, a command block or a plugin
+            /// runs it or it was typed under another name. Read it only when the header's size
+            /// covers it.
+            pub command_kind: u32,
+            /// Since 1.114. Who gets the message: one of [`message_recipients`]. Read it only when
+            /// the header's size covers it.
+            pub recipients_kind: u32,
+            /// Since 1.114. The players who get the message with `message_recipients::PLAYERS`, each
+            /// once, in the order it is sent to them; else empty. `/msg`: the chosen players in the
+            /// order of the selector; the sender, who sees "You whisper to ..." for each of them, is
+            /// only in it when chosen too. `/teammsg`: the online members of the team in the order
+            /// of the player list, with the sender when it is a player. Read it only when the
+            /// header's size covers it.
+            pub recipients: Items<Uuid>,
         }
         /// `UNKNOWN_COMMAND`. Since 1.3.
         pub struct UnknownCommandEvent {
