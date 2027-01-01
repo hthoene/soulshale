@@ -6,8 +6,8 @@ use serde_json::Value;
 use soulshale_base::ChunkPos;
 
 use super::{
-    Op, OpKind, PacketOp, PlayerUse, SlotStack, UseItemOp, UseMode, View, forced_around, from_hex,
-    pos,
+    Op, OpKind, PacketOp, PlayerUse, SightOp, SlotStack, UseItemOp, UseMode, View, forced_around,
+    from_hex, pos,
 };
 
 /// `world.layers`: `[block, height]` pairs from the bottom (default: bedrock, dirt, grass).
@@ -202,6 +202,41 @@ pub(super) fn packet_op(v: &Value, kind: OpKind) -> Result<Op, String> {
             target: s("target"),
         }),
         ..Op::default()
+    })
+}
+
+/// A `sight`, `leave` or `rejoin` action.
+pub(super) fn plugin_op(v: &Value, kind: OpKind) -> Result<Op, String> {
+    let tick = v
+        .get("tick")
+        .and_then(Value::as_u64)
+        .and_then(|t| u32::try_from(t).ok())
+        .filter(|&t| t >= 1)
+        .ok_or("an action needs a tick >= 1")?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let entity = s("entity").ok_or("sight, leave and rejoin need an entity")?;
+    let op = Op {
+        tick,
+        kind,
+        ..Op::default()
+    };
+    if kind != OpKind::Sight {
+        return Ok(Op {
+            session: Some(entity),
+            ..op
+        });
+    }
+    let sight = SightOp {
+        viewer: s("viewer"),
+        entity,
+        sees: v.get("sees").and_then(Value::as_bool),
+    };
+    if sight.viewer.is_none() && sight.sees.is_none() {
+        return Err("sight without a viewer needs `sees`".to_owned());
+    }
+    Ok(Op {
+        sight: Some(sight),
+        ..op
     })
 }
 

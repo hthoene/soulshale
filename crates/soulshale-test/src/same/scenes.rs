@@ -6,10 +6,11 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value, json};
 use soulshale_base::jcast;
+use soulshale_protocol::packets::common::ClientInfo;
 use soulshale_protocol::packets::play::serverbound::{
-    ContainerClick, ContainerClose, ContainerInput, DigAction, Hand, HashedStack, MoveFlags,
-    MovePlayerPosRot, PlayerAction, PlayerActionPacket, PlayerCommand, Punch, SetCarriedItem,
-    UseItem, UseItemOn,
+    ClientCommand, ClientCommandAction, ClientInformation, ContainerClick, ContainerClose,
+    ContainerInput, DigAction, Hand, HashedStack, MoveFlags, MovePlayerPosRot, PlayerAction,
+    PlayerActionPacket, PlayerCommand, Punch, SetCarriedItem, UseItem, UseItemOn,
 };
 use soulshale_protocol::types::BlockPos;
 use soulshale_protocol::{Packet, codec::Encode};
@@ -161,6 +162,19 @@ impl Scene {
         self.actions
             .push(json!({"tick": tick, "op": "packet", "entity": player,
             "packet": P::NAME, "data": to_hex(&body)}));
+    }
+
+    /// A plugin tells `viewer` to see `entity` or not, or nothing any more; without a viewer it
+    /// sets the entity's default.
+    fn sight(&mut self, tick: u32, viewer: Option<&str>, entity: &str, sees: Option<bool>) {
+        self.actions.push(json!({"tick": tick, "op": "sight",
+            "viewer": viewer, "entity": entity, "sees": sees}));
+    }
+
+    /// The client `player` leaves (`leave`) or joins again (`rejoin`).
+    fn session(&mut self, tick: u32, op: &str, player: &str) {
+        self.actions
+            .push(json!({"tick": tick, "op": op, "entity": player}));
     }
 
     /// The player uses `item` in the air every `every` ticks, facing `yaw` and `pitch`, and
@@ -892,6 +906,23 @@ fn players() -> Scene {
         work(&mut s, &name, i, (x, z));
     }
     s.setup("effect give @a minecraft:regeneration infinite 2");
+    // A vanished player in the crowd, and one that half of the others do not see.
+    for i in (0..60).filter(|i| i % 10 != 3) {
+        let name = format!("p{i}");
+        if i != 21 {
+            s.sight(40, Some(&name), "p21", Some(false));
+        }
+        if i % 2 == 1 {
+            s.sight(60, Some(&name), "p8", Some(false));
+            s.sight(700 + unsigned(i), Some(&name), "p8", None);
+        }
+        if i % 4 == 1 && i != 21 {
+            s.sight(1000 + unsigned(i) * 5, Some(&name), "p21", Some(true));
+            s.sight(1400, Some(&name), "p21", Some(false));
+        }
+    }
+    s.sight(900, None, "p12", Some(false));
+    s.sight(1200, None, "p12", Some(true));
     s
 }
 
@@ -972,20 +1003,15 @@ fn decorations() -> Scene {
 
 /// A hub of 1,200 displays, frames and armor stands that rest, and twelve players that walk and
 /// look around in it, so that they come into sight and leave it; some displays move, ride, go
-/// and come back, and some players teleport, watch or leave for another dimension.
+/// and come back, and some players teleport, watch or leave for another dimension. Plugins hide
+/// and show a player and some of the displays ([`sights`]).
 fn displays() -> Scene {
-    const SIZE: i32 = 144;
+    const SIZE: i32 = HUB;
     const TICKS: u32 = 1200;
     let mut s = Scene::new("displays", TICKS, SIZE);
     s.setup(format!("forceload add 0 0 {} {}", SIZE - 1, SIZE - 1));
     for i in 0..1200 {
-        // Six groups close together, and the rest spread over the hub.
-        let (x, z) = if i < 900 {
-            let (group, at) = (i / 150, i % 150);
-            (8 + group % 3 * 52 + at % 15, 20 + group / 3 * 76 + at / 15)
-        } else {
-            (i * 37 % SIZE, i * 53 % SIZE)
-        };
+        let (x, z) = hub_place(i);
         let kind = match i % 8 {
             0 => "item_display ~ ~ ~ {item:{id:\"diamond\",count:1}}",
             1 | 2 => "text_display ~ ~ ~ {text:\"Shop\",billboard:\"center\"}",
@@ -993,6 +1019,7 @@ fn displays() -> Scene {
             4 => "interaction ~ ~ ~ {width:1f,height:1f}",
             _ => "block_display ~ ~ ~ {block_state:{Name:\"stone\"}}",
         };
+        let kind = kind.replacen('{', &format!("{{UUID:[I;0,7,7,{i}],"), 1);
         s.command(
             2,
             format!(
@@ -1017,6 +1044,12 @@ fn displays() -> Scene {
         let (x, z) = place(5);
         s.player(&name, x, z, &json!([]));
         for tick in 5..TICKS {
+            if HUB_AWAY
+                .iter()
+                .any(|(p, away)| *p == i && away.contains(&tick))
+            {
+                continue;
+            }
             let (x, z) = place(tick);
             let turn = f32::from(u8::try_from(tick % 90).unwrap_or(0));
             s.packet(
@@ -1071,7 +1104,127 @@ fn displays() -> Scene {
         };
         s.command(tick, line);
     }
+    sights(&mut s);
     s
+}
+
+/// The blocks along a side of the hub.
+const HUB: i32 = 144;
+
+/// Where the display `i` stands: six groups close together, and the rest spread over the hub.
+fn hub_place(i: i32) -> (i32, i32) {
+    if i < 900 {
+        let (group, at) = (i / 150, i % 150);
+        (8 + group % 3 * 52 + at % 15, 20 + group / 3 * 76 + at / 15)
+    } else {
+        (i * 37 % HUB, i * 53 % HUB)
+    }
+}
+
+/// The players of the hub that are disconnected for a while.
+const HUB_AWAY: [(i32, std::ops::Range<u32>); 2] = [(9, 700..716), (0, 750..766)];
+
+/// What plugins hide and show in the hub: p0 from everybody, as a vanished admin; some displays
+/// from some players, one of them from so many that they are not looked up at once; others only
+/// shown to some. The vehicles and passengers among them move, and p0 and its viewers die, change
+/// worlds and their view distance, and reconnect.
+fn sights(s: &mut Scene) {
+    let hub = |i: i32| {
+        format!(
+            "uuid:{:x}",
+            (7_u128 << 64) | (7 << 32) | u128::from(unsigned(i))
+        )
+    };
+    let id = |i: i32| format!("00000000-0000-0007-0000-0007{:08x}", unsigned(i));
+    let vanish = |s: &mut Scene, tick: u32, from: &str| {
+        s.sight(tick, Some(from), "p0", Some(false));
+    };
+    for i in 1..12 {
+        vanish(s, 30, &format!("p{i}"));
+    }
+    // p1: 40, p2: 300 and p4: 900 displays; p6 only one, and a vehicle everybody misses.
+    for (viewer, count) in [("p1", 40), ("p2", 300), ("p4", 900), ("p6", 1)] {
+        for i in 0..count {
+            s.sight(31, Some(viewer), &hub(i * 7 % 1200), Some(false));
+        }
+    }
+    // Everything in some chunks from two players; p11 is near when it sees all of it again.
+    for i in (0..1200).filter(|&i| {
+        let (x, z) = hub_place(i);
+        x < 32 && (96..112).contains(&z)
+    }) {
+        s.sight(32, Some("p5"), &hub(i), Some(false));
+        s.sight(33, Some("p11"), &hub(i), Some(false));
+        s.sight(600, Some("p11"), &hub(i), None);
+        s.sight(900, Some("p5"), &hub(i), None);
+    }
+    // On a hidden vehicle, and hidden on one that shows.
+    s.command(40, format!("ride {} mount {}", id(5), id(6)));
+    s.command(40, format!("ride {} mount {}", id(13), id(14)));
+    for i in 1..12 {
+        s.sight(41, Some(&format!("p{i}")), &hub(6), Some(false));
+        s.sight(41, Some(&format!("p{i}")), &hub(13), Some(false));
+    }
+    for (tick, x, z) in [(560, 90, 90), (600, 20, 20), (620, 130, 30), (980, 60, 60)] {
+        s.command(tick, format!("tp {} {x} {} {z}", id(6), Y + 2));
+        s.command(tick + 5, format!("tp {} {z} {} {x}", id(14), Y + 2));
+    }
+    // Hidden from everybody by default, and shown to two players.
+    for n in 0..12 {
+        let i = 5 + n * 96;
+        s.sight(50, None, &hub(i), Some(false));
+        s.sight(60, Some("p1"), &hub(i), Some(true));
+        s.sight(60, Some("p7"), &hub(i), Some(true));
+        s.sight(880 + unsigned(n) * 2, None, &hub(i), Some(n % 2 == 0));
+    }
+    // One after another changes its mind, also about the admin; not p5 and p11, which
+    // have to miss everything in their chunks.
+    for (n, tick) in (70..1190).step_by(3).enumerate() {
+        let n = i32::try_from(n).unwrap_or(0);
+        let viewer = [1, 2, 4, 6, 7, 8, 10][jcast::index(n % 7)];
+        let sees = [Some(false), Some(true), None][jcast::index(n / 7 % 3)];
+        s.sight(tick, Some(&format!("p{viewer}")), &hub(n * 31 % 1200), sees);
+    }
+    for (tick, sees) in [(200, None), (230, Some(false)), (1100, Some(true))] {
+        s.sight(tick, Some("p5"), "p0", sees);
+    }
+    // The admin rides, and a player rides something hidden from the others.
+    s.command(500, format!("ride p0 mount {}", id(21)));
+    s.command(500, format!("ride p6 mount {}", id(29)));
+    for i in [1, 2, 4, 5, 7, 8] {
+        s.sight(510, Some(&format!("p{i}")), &hub(29), Some(false));
+    }
+    s.command(530, format!("tp {} 70 {} 70", id(21), Y + 2));
+    s.command(530, format!("tp {} 100 {} 40", id(29), Y + 2));
+    s.command(550, "ride p0 dismount");
+    s.command(550, "ride p6 dismount");
+    // p3 is in the Nether from 390 to 490.
+    let to = |world: &str| format!("execute in minecraft:{world} run tp p0 20.5 {Y} 20.5");
+    s.command(400, to("the_nether"));
+    s.command(440, to("overworld"));
+    for (name, tick, (x, z)) in [("p8", 250, (102.5, 40.5)), ("p0", 640, (20.5, 6.5))] {
+        s.command(tick, format!("kill {name}"));
+        let action = ClientCommandAction::PerformRespawn;
+        s.packet(tick + 10, name, &ClientCommand { action });
+        s.command(tick + 12, format!("tp {name} {x} {Y} {z}"));
+    }
+    for (i, away) in &HUB_AWAY {
+        let name = format!("p{i}");
+        s.session(away.start, "leave", &name);
+        s.session(away.end - 1, "rejoin", &name);
+    }
+    // A plugin hides the admin when somebody joins.
+    vanish(s, 715, "p9");
+    for i in (1..12).filter(|i| *i != 3) {
+        vanish(s, 765, &format!("p{i}"));
+    }
+    for (name, tick, view_distance) in [("p10", 800, 2), ("p1", 850, 2), ("p10", 900, 4)] {
+        let info = ClientInfo {
+            view_distance,
+            ..ClientInfo::default()
+        };
+        s.packet(tick, name, &ClientInformation(info));
+    }
 }
 
 /// What data packs run every tick: scores, selectors, conditions, data, effects and texts for

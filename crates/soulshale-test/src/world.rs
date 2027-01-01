@@ -206,6 +206,22 @@ pub trait ScenarioWorld {
             op.entity
         ))
     }
+
+    /// A plugin sets who sees an entity (`sight`).
+    fn sight(&mut self, _sight: &crate::scenario::SightOp) -> Result<(), String> {
+        Err("this world has no plugins".to_owned())
+    }
+
+    /// The client player `name` disconnects.
+    fn leave(&mut self, _name: &str) -> Result<(), String> {
+        Err("this world has no connections".to_owned())
+    }
+
+    /// The client player `name`, which left, joins again.
+    fn rejoin(&mut self, _name: &str) -> Result<(), String> {
+        Err("this world has no connections".to_owned())
+    }
+
     /// The start of a client tick of every client player: accepts pending server teleports.
     /// A player that joins while the scenario runs (`"join"`); `index` is its index in the
     /// scenario's entities.

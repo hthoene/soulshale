@@ -192,6 +192,16 @@ fn apply(
     if let Some(packet) = &op.packet {
         return world.packet(packet);
     }
+    if let Some(sight) = &op.sight {
+        return world.sight(sight);
+    }
+    if let Some(player) = &op.session {
+        return if op.kind == OpKind::Rejoin {
+            world.rejoin(player)
+        } else {
+            world.leave(player)
+        };
+    }
     let updates = match op.kind {
         OpKind::Set => false,
         OpKind::Place => true,
@@ -206,6 +216,9 @@ fn apply(
             return Err("use without its click".to_owned());
         }
         OpKind::Packet => return Err("packet without its packet".to_owned()),
+        OpKind::Sight | OpKind::Leave | OpKind::Rejoin => {
+            return Err("sight, leave or rejoin without its entity".to_owned());
+        }
         OpKind::Force | OpKind::Unforce => {
             return world.set_forced(&op.chunks, op.kind == OpKind::Force);
         }
