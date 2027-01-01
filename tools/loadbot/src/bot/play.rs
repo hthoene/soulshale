@@ -87,6 +87,7 @@ pub(super) struct PlayState {
     pub(super) transferred: bool,
     /// The pattern modes' state (zigzag, circle, glide, hop, ...).
     pub(super) pattern: super::pattern::Pattern,
+    pub(super) brawl: super::brawl::Brawl,
     /// The voice listeners (`!voice`).
     pub(super) voice: crate::voice::Voice,
     /// The Axiom client mod (`!axiom`, `!noclip`).
@@ -322,6 +323,10 @@ fn teleport(
         bot.metrics.setbacks.fetch_add(1, Ordering::Relaxed);
     }
     st.teleported = true;
+    if st.movement == Movement::Brawl {
+        // It ran into a block another bot placed.
+        st.yaw += 180.0;
+    }
     if pos.is_none() || st.home_reset {
         st.home = (p.0, p.2);
         st.home_reset = false;
@@ -434,11 +439,20 @@ fn say(conn: &mut Conn, st: &mut PlayState, text: &str) -> BotResult<()> {
     crate::control::say(conn, text, &mut st.sequence, &mut st.screen)
 }
 
+/// Whether the bot walks on the ground it knows.
+fn walks(st: &PlayState) -> bool {
+    match st.movement {
+        Movement::Random | Movement::Survival => true,
+        Movement::Brawl => !st.brawl.flying,
+        _ => false,
+    }
+}
+
 /// The bot's position and look of this tick, as far as the game client would send them.
 fn send_move(st: &mut PlayState, conn: &mut Conn, (x, y, z): (f64, f64, f64)) -> BotResult<()> {
     let (y_rot, x_rot) = (st.yaw.rem_euclid(360.0) as f32, st.pattern.pitch());
     let flags = MoveFlags {
-        on_ground: matches!(st.movement, Movement::Random | Movement::Survival),
+        on_ground: walks(st),
         horizontal_collision: false,
     };
     // Like the game client, which sends its look only when it changed (`LocalPlayer.sendPosition`):
@@ -705,6 +719,7 @@ fn speed(
             climb(y, (SPREAD_SPEED / 20.0).min(left))
         }
         Movement::Survival => survival_speed(st, bot, conn, (x, y, z))?,
+        Movement::Brawl => super::brawl::tick(st, bot, conn, (x, y, z))?,
         Movement::Random => {
             // Drift the heading, turn back home outside the radius.
             let (dx, dz) = (*x - st.home.0, *z - st.home.1);
@@ -736,6 +751,64 @@ fn speed(
     })
 }
 
+/// One tick of the running building round, if there is one: the placed block is dug away.
+pub(super) fn dig_away(st: &mut PlayState, bot: &BotRefs<'_>, conn: &mut Conn) -> BotResult<bool> {
+    let Some(b) = st.build else {
+        return Ok(false);
+    };
+    let action = if st.ticks == b.at + 2 {
+        DigAction::StartDestroyBlock
+    } else if st.ticks >= b.at + 2 + DIG_TICKS {
+        lower(&mut st.ground, b.pos);
+        bot.metrics.broken.fetch_add(1, Ordering::Relaxed);
+        st.build = None;
+        DigAction::StopDestroyBlock
+    } else {
+        return Ok(true);
+    };
+    conn.queue(&PlayerActionPacket {
+        action,
+        pos: b.pos,
+        direction: 1,
+        sequence: next(&mut st.sequence),
+    })?;
+    Ok(true)
+}
+
+/// Starts a building round: the held block goes onto the column two blocks ahead, out of the
+/// bot's box and in reach. `false` if the bot does not know that column.
+pub(super) fn place_ahead(
+    st: &mut PlayState,
+    bot: &BotRefs<'_>,
+    conn: &mut Conn,
+    (x, z): (f64, f64),
+) -> BotResult<bool> {
+    let rad = st.yaw.to_radians();
+    let bx = (x - rad.sin() * 2.0).floor() as i32;
+    let bz = (z + rad.cos() * 2.0).floor() as i32;
+    let Some(top) = raise(&mut st.ground, bx, bz) else {
+        return Ok(false);
+    };
+    let at = |y| BlockPos { x: bx, y, z: bz };
+    conn.queue(&UseItemOn {
+        hand: Hand::MainHand,
+        pos: at(top - 1),
+        face: 1,
+        cursor_x: 0.5,
+        cursor_y: 1.0,
+        cursor_z: 0.5,
+        inside: false,
+        world_border_hit: false,
+        sequence: next(&mut st.sequence),
+    })?;
+    bot.metrics.placed.fetch_add(1, Ordering::Relaxed);
+    st.build = Some(Build {
+        pos: at(top),
+        at: st.ticks,
+    });
+    Ok(true)
+}
+
 /// The speed of a survival bot: dead and building bots stand, others chase mobs, build or
 /// walk.
 #[inline]
@@ -748,33 +821,8 @@ fn survival_speed(
     // Dead bots wait for the respawn; building and fighting bots
     // stand.
     let mut speed = WALK_SPEED;
-    if st.dead {
+    if st.dead || dig_away(st, bot, conn)? {
         speed = 0.0;
-    } else if let Some(b) = st.build {
-        speed = 0.0;
-        let dig = BlockPos {
-            x: b.pos.x,
-            y: b.pos.y,
-            z: b.pos.z,
-        };
-        if st.ticks == b.at + 2 {
-            conn.queue(&PlayerActionPacket {
-                action: DigAction::StartDestroyBlock,
-                pos: dig,
-                direction: 1,
-                sequence: next(&mut st.sequence),
-            })?;
-        } else if st.ticks >= b.at + 2 + DIG_TICKS {
-            conn.queue(&PlayerActionPacket {
-                action: DigAction::StopDestroyBlock,
-                pos: dig,
-                direction: 1,
-                sequence: next(&mut st.sequence),
-            })?;
-            lower(&mut st.ground, b.pos);
-            bot.metrics.broken.fetch_add(1, Ordering::Relaxed);
-            st.build = None;
-        }
     } else if let Some((id, d, ex, ez)) = nearest_mob(&st.seen, (*x, *y, *z))
         && d < CHASE_RANGE
         && (ex - st.home.0).hypot(ez - st.home.1) < bot.config.radius + CHASE_RANGE
@@ -790,36 +838,8 @@ fn survival_speed(
         }
     } else if st.ticks >= st.next_build {
         st.next_build = st.ticks + BUILD_EVERY;
-        // The column two blocks ahead: out of the bot's box, in reach.
-        let rad = st.yaw.to_radians();
-        let bx = (*x - rad.sin() * 2.0).floor() as i32;
-        let bz = (*z + rad.cos() * 2.0).floor() as i32;
-        if let Some(top) = raise(&mut st.ground, bx, bz) {
+        if place_ahead(st, bot, conn, (*x, *z))? {
             speed = 0.0;
-            conn.queue(&UseItemOn {
-                hand: Hand::MainHand,
-                pos: BlockPos {
-                    x: bx,
-                    y: top - 1,
-                    z: bz,
-                },
-                face: 1,
-                cursor_x: 0.5,
-                cursor_y: 1.0,
-                cursor_z: 0.5,
-                inside: false,
-                world_border_hit: false,
-                sequence: next(&mut st.sequence),
-            })?;
-            bot.metrics.placed.fetch_add(1, Ordering::Relaxed);
-            st.build = Some(Build {
-                pos: BlockPos {
-                    x: bx,
-                    y: top,
-                    z: bz,
-                },
-                at: st.ticks,
-            });
         }
     } else {
         // Drift the heading, turn back home outside the radius.
@@ -846,7 +866,7 @@ fn step_position(
     let (old_x, old_z) = (*x, *z);
     *x -= rad.sin() * speed;
     *z += rad.cos() * speed;
-    if matches!(st.movement, Movement::Random | Movement::Survival)
+    if walks(st)
         && let Some(new) = ground_at(&st.ground, *x, *z)
         && (new > *y + MAX_CLIMB || new < *y - MAX_DROP || new > *y + 1e-6)
     {
@@ -874,7 +894,7 @@ fn step_position(
             bot.metrics.stalled_ticks.fetch_add(1, Ordering::Relaxed);
         }
         bot.metrics.flight_ticks.fetch_add(1, Ordering::Relaxed);
-    } else if matches!(st.movement, Movement::Random | Movement::Survival)
+    } else if walks(st)
         && let Some(new) = ground_at(&st.ground, *x, *z)
     {
         // Up at once; down only once the box left the higher ground, as
