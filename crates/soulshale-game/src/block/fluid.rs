@@ -173,6 +173,12 @@ fn can_be_replaced_with(
     }
 }
 
+/// Whether [`can_be_replaced_with`] refuses a `kind` from beside whatever level it would have:
+/// water gives way only from above, and lava only to water.
+fn keeps_out_from_beside(fluid: FluidState, kind: Kind) -> bool {
+    Kind::Water.is_same(fluid) || kind.is_same(fluid)
+}
+
 /// How a block holds fluids (`LiquidBlockContainer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Container {
@@ -249,32 +255,51 @@ fn can_pass_through_wall(direction: Direction, source: BlockState, target: Block
     !merged_face_occludes(source_shape, target_shape, direction)
 }
 
-/// Block reads and hole checks of one spread computation (`FlowingFluid.SpreadContext`).
+/// How far from the spreading fluid its search for holes reads (`getSlopeFindDistance` at most
+/// 4, and one more for the side it starts on).
+const SEARCH_REACH: i32 = 5;
+/// The side of the square of [`SEARCH_REACH`].
+const SEARCH_SIDE: i32 = 2 * SEARCH_REACH + 1;
+
+/// Block reads and hole checks of one spread computation (`FlowingFluid.SpreadContext`): all
+/// are on the level of the fluid and at most [`SEARCH_REACH`] away.
 struct SpreadContext {
-    states: FxHashMap<BlockPos, BlockState>,
-    holes: FxHashMap<BlockPos, bool>,
+    origin: BlockPos,
+    states: [Option<BlockState>; (SEARCH_SIDE * SEARCH_SIDE) as usize],
+    holes: [Option<bool>; (SEARCH_SIDE * SEARCH_SIDE) as usize],
 }
 
 impl SpreadContext {
-    fn new() -> SpreadContext {
+    fn new(origin: BlockPos) -> SpreadContext {
         SpreadContext {
-            states: FxHashMap::default(),
-            holes: FxHashMap::default(),
+            origin,
+            states: [None; (SEARCH_SIDE * SEARCH_SIDE) as usize],
+            holes: [None; (SEARCH_SIDE * SEARCH_SIDE) as usize],
         }
     }
 
-    fn block(&mut self, level: &Level, pos: BlockPos) -> BlockState {
-        *self.states.entry(pos).or_insert_with(|| level.block(pos))
+    #[inline]
+    fn index(&self, pos: BlockPos) -> usize {
+        let x = pos.x.wrapping_sub(self.origin.x) + SEARCH_REACH;
+        let z = pos.z.wrapping_sub(self.origin.z) + SEARCH_REACH;
+        (z * SEARCH_SIDE + x).cast_unsigned() as usize
     }
 
+    #[inline]
+    fn block(&mut self, level: &Level, pos: BlockPos) -> BlockState {
+        let index = self.index(pos);
+        *self.states[index].get_or_insert_with(|| level.block(pos))
+    }
+
+    #[inline]
     fn is_hole(&mut self, level: &Level, kind: Kind, pos: BlockPos) -> bool {
-        if let Some(&hole) = self.holes.get(&pos) {
+        let index = self.index(pos);
+        if let Some(hole) = self.holes[index] {
             return hole;
         }
         let state = self.block(level, pos);
-        let below = pos.below();
-        let hole = is_water_hole(kind, state, level.block(below));
-        self.holes.insert(pos, hole);
+        let hole = is_water_hole(kind, state, level.block(pos.below()));
+        self.holes[index] = Some(hole);
         hole
     }
 }
@@ -490,6 +515,25 @@ fn get_spread(
     pos: BlockPos,
     state: BlockState,
 ) -> Vec<(Direction, FluidState)> {
+    // Within a body of fluid no side takes any, wherever the holes are.
+    if HORIZONTAL.into_iter().all(|direction| {
+        let test = level.block(pos.relative(direction));
+        keeps_out_from_beside(test.fluid_state(), kind)
+            || !can_maybe_pass_through(kind, state, direction, test)
+    }) && level.chunks.reads_are_noted(pos, SEARCH_REACH)
+    {
+        return Vec::new();
+    }
+    search_spread(level, kind, pos, state)
+}
+
+/// [`get_spread`] by the search for holes.
+fn search_spread(
+    level: &Level,
+    kind: Kind,
+    pos: BlockPos,
+    state: BlockState,
+) -> Vec<(Direction, FluidState)> {
     let mut lowest = 1000;
     let mut result: Vec<(Direction, FluidState)> = Vec::with_capacity(4);
     let mut context: Option<SpreadContext> = None;
@@ -503,7 +547,7 @@ fn get_spread(
         if !can_hold_specific_fluid(test, new) {
             continue;
         }
-        let context = context.get_or_insert_with(SpreadContext::new);
+        let context = context.get_or_insert_with(|| SpreadContext::new(pos));
         let distance = if context.is_hole(level, kind, test_pos) {
             0
         } else {
@@ -1001,3 +1045,6 @@ fn absorb(level: &mut Level, start: BlockPos, pos: BlockPos, apply: bool) -> boo
     }
     false
 }
+
+#[cfg(test)]
+mod tests;

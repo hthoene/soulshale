@@ -112,6 +112,12 @@ thread_local! {
         const { [const { Cell::new((0, ChunkPos { x: 0, z: 0 })) }; STAMPED_LEN] };
 }
 
+/// The entry of `chunk` in [`STAMPED`].
+#[inline]
+fn stamped_slot(chunk: ChunkPos) -> usize {
+    (chunk.x.cast_unsigned() ^ chunk.z.cast_unsigned().wrapping_mul(5)) as usize % STAMPED_LEN
+}
+
 /// The cache of `TRACK` reads.
 #[allow(
     clippy::inline_always,
@@ -464,8 +470,7 @@ impl Holders {
     /// unloaded and loaded again within the purge may then miss its stamp.
     #[inline]
     pub(super) fn stamp_chunk(&self, chunk: ChunkPos, accessible_only: bool) {
-        let slot = (chunk.x.cast_unsigned() ^ chunk.z.cast_unsigned().wrapping_mul(5)) as usize
-            % STAMPED_LEN;
+        let slot = stamped_slot(chunk);
         if STAMPED.with(|s| s[slot].get()) != (self.tracked, chunk) {
             self.stamp_chunk_slow(chunk, slot, accessible_only);
         }
@@ -480,6 +485,25 @@ impl Holders {
             self.stamp(holder);
             STAMPED.with(|s| s[slot].set((self.tracked, chunk)));
         }
+    }
+
+    /// Whether a tracked read of `chunk` would change nothing: it has its stamp of this purge
+    /// already, or is not full at a level up to full. Remembers stamped chunks like
+    /// [`Holders::stamp_chunk`].
+    #[inline]
+    pub(super) fn stamped(&self, chunk: ChunkPos) -> bool {
+        let slot = stamped_slot(chunk);
+        if STAMPED.with(|s| s[slot].get()) == (self.tracked, chunk) {
+            return true;
+        }
+        let Some(holder) = self.map.get(&chunk).filter(|h| h.level <= FULL_LEVEL) else {
+            return true;
+        };
+        let stamped = holder.read.0.load(Ordering::Relaxed) == self.purge;
+        if stamped {
+            STAMPED.with(|s| s[slot].set((self.tracked, chunk)));
+        }
+        stamped
     }
 
     /// [`Holders::full_block`] through the recent sections ([`SectionCache::recent`]), then
