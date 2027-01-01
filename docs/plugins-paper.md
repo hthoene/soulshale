@@ -3,8 +3,11 @@
 [Plugin development](plugins.md) › Coming from Paper
 
 Paper and Spigot plugins run unchanged on the Open Bukkit Layer ([Paper and Spigot
-plugins](plugins.md#paper-and-spigot-plugins)). For native plugins, these are the counterparts
-of Paper's API:
+plugins](plugins.md#paper-and-spigot-plugins)). They can also offer their settings and
+contents as pages for [SoulPanel](https://editor.soulshale.org), which owners open in the browser:
+[Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).
+
+For native plugins, these are the counterparts of Paper's API:
 
 | Paper | Soulshale |
 |---|---|

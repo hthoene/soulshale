@@ -53,6 +53,9 @@ with examples.
   tool looks at. Never secrets, free console lines, SQL or file paths. The plugin also works when nobody
   reads them. See
   [Tools for AI agents](https://github.com/hthoene/soulshale/blob/dev/docs/plugins-agents.md#tools-for-ai-agents).
+- **Pages for SoulPanel.** Offer settings and contents an owner may want to change in the browser as an API
+  `<plugin id>:panel` in version 1.0. The plugin also works without it. See
+  [Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).
 - **Clean and extensible.** One job per module, config in a typed struct with defaults and a
   `config-version`, pure logic without SDK calls (unit-tested), extension points as plugin events
   and services (standard contracts first).
