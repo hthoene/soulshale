@@ -33,6 +33,10 @@ version shows its section.
   30 seconds. Chunks that change all the time, for example with redstone clocks, flowing water or working
   hoppers, were written up to eight times for each of these saves. Now it is usually two or three times.
   After a crash nothing more is missing than before.
+- **Chunky and other plugins that generate land ahead of time are faster.** The server now builds each
+  chunk a plugin asks for, and hands it over, between two ticks. Before, it waited for the next tick, up to
+  twice per chunk. The same goes for every plugin that loads chunks in the background, for example before a
+  teleport.
 - **No dark spots in the air after an interrupted `/pregen`.** When a `/pregen` was cancelled or the server
   stopped while it ran, the sky light of a 16 block high part of a chunk could in rare cases be saved as dark.
   This no longer happens to newly generated chunks.

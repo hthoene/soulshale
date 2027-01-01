@@ -611,8 +611,8 @@ covers and how much disk space they take (see [Commands](commands.md)):
 - `pregen.idle` (off by default) pregenerates a circle of `pregen.idle-radius` blocks (3000)
   around the overworld spawn while nobody is online and pauses as soon as someone joins. Once
   done (or cancelled) it does not run again until the radius changes; turning it off stops it.
-- Plugins that pregenerate (Chunky through the Paper layer, native plugins through the plugin
-  API) keep working as before.
+- Plugins that pregenerate work, too (Chunky through the Paper layer, native plugins through the
+  plugin API). The chunks they ask for are generated and handed to them between the ticks.
 
 ## Trimming barely visited chunks
 

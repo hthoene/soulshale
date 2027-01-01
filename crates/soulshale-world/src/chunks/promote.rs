@@ -81,6 +81,12 @@ impl Chunks {
         self.check_visibility(false);
     }
 
+    /// Whether chunks wait for [`Chunks::apply_tickets_between_ticks`] to take their levels: a
+    /// ticket moved, or the generation of a chunk that started now needs the chunks around it.
+    pub fn levels_wait(&self) -> bool {
+        !self.level_changes.is_empty()
+    }
+
     /// Whether a chunk that became live since the start of the last [`Chunks::tick`] was
     /// generated then rather than loaded (plugins' `ChunkLoadEvent.isNewChunk`).
     pub fn generated_now(&self, pos: ChunkPos) -> bool {
