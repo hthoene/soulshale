@@ -3,7 +3,7 @@
 //! Vanilla: `net.minecraft.world.level.chunk.DataLayer`. Index `y << 8 | z << 4 | x`, two levels
 //! per byte, the even index in the low nibble.
 
-use std::sync::Arc;
+use soulshale_base::SharedArray;
 
 use crate::packet::SectionMask;
 
@@ -20,7 +20,7 @@ pub enum LightNibbles {
     /// The same level everywhere, without an array.
     Uniform(u8),
     /// Full array, shared copy-on-write.
-    Data(Arc<[u8; NIBBLE_BYTES]>),
+    Data(SharedArray<[u8; NIBBLE_BYTES]>),
 }
 
 #[inline]
@@ -49,7 +49,7 @@ impl LightNibbles {
                 for rows in bytes.as_chunks_mut::<128>().0 {
                     rows.copy_from_slice(row);
                 }
-                LightNibbles::Data(Arc::new(bytes))
+                LightNibbles::Data(SharedArray::new(bytes))
             }
             Some(other) => other.clone(),
         }
@@ -109,10 +109,10 @@ impl LightNibbles {
     /// The array, created from the uniform level or zero if needed, copied if shared.
     pub fn data_mut(&mut self) -> &mut [u8; NIBBLE_BYTES] {
         if !matches!(self, Self::Data(_)) {
-            *self = Self::Data(Arc::new(self.to_bytes()));
+            *self = Self::Data(SharedArray::new(self.to_bytes()));
         }
         match self {
-            Self::Data(data) => Arc::make_mut(data),
+            Self::Data(data) => SharedArray::make_mut(data),
             _ => unreachable!(),
         }
     }
@@ -124,7 +124,7 @@ impl LightNibbles {
             (Self::Absent, _) => *self = other.clone(),
             (Self::Uniform(a), Self::Uniform(b)) => *self = Self::Uniform((*a).max(*b)),
             (Self::Uniform(15), _) | (_, Self::Uniform(0)) => {}
-            (Self::Data(a), Self::Data(b)) if Arc::ptr_eq(a, b) => {}
+            (Self::Data(a), Self::Data(b)) if SharedArray::ptr_eq(a, b) => {}
             _ => {
                 let theirs = other.to_bytes();
                 let mine = self.data_mut();
@@ -147,11 +147,73 @@ impl LightNibbles {
     }
 }
 
+/// Most layers a chunk has (a section and its two borders more than [`crate::chunk::MAX_SECTIONS`]).
+const MAX_LAYERS: usize = crate::chunk::MAX_SECTIONS + 2;
+
+/// What [`Layers`] without a list read as.
+static ABSENT: [LightNibbles; MAX_LAYERS] = [const { LightNibbles::Absent }; MAX_LAYERS];
+
+/// The layers of one light type. A chunk not lit yet and one without sky light have no data in
+/// any: they keep no list.
+#[derive(Clone)]
+struct Layers {
+    /// Empty while all layers are absent and none was written.
+    list: Box<[LightNibbles]>,
+    len: usize,
+}
+
+impl Layers {
+    fn absent(len: usize) -> Self {
+        assert!(len <= MAX_LAYERS, "too many light layers");
+        Self {
+            list: Box::default(),
+            len,
+        }
+    }
+}
+
+impl std::ops::Deref for Layers {
+    type Target = [LightNibbles];
+
+    #[inline]
+    fn deref(&self) -> &[LightNibbles] {
+        if self.list.is_empty() {
+            &ABSENT[..self.len]
+        } else {
+            &self.list
+        }
+    }
+}
+
+impl std::ops::DerefMut for Layers {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [LightNibbles] {
+        if self.list.is_empty() {
+            self.list = ABSENT[..self.len].into();
+        }
+        &mut self.list
+    }
+}
+
+impl PartialEq for Layers {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for Layers {}
+
+impl std::fmt::Debug for Layers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
 /// Sky and block light of a chunk: one layer per section plus one below and one above.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChunkLight {
-    sky: Box<[LightNibbles]>,
-    block: Box<[LightNibbles]>,
+    sky: Layers,
+    block: Layers,
     /// Columns (bit `x + z * 16`) whose sky light sources were taken from the blocks when the
     /// chunk was loaded and that had no block change since (`ChunkSkyLightSources.fillFrom`
     /// tests no edge below the bottom block): a change there treats the column as open below
@@ -168,16 +230,18 @@ impl ChunkLight {
     /// Copies the layer arrays nothing else shares into new allocations
     /// ([`crate::chunk::Chunk::compact`]).
     pub fn compact(&mut self) {
-        let copy = |layers: &[LightNibbles]| -> Box<[LightNibbles]> {
-            layers
+        let copy = |layers: &Layers| Layers {
+            len: layers.len,
+            list: layers
+                .list
                 .iter()
                 .map(|layer| match layer {
-                    LightNibbles::Data(data) if Arc::strong_count(data) == 1 => {
-                        LightNibbles::Data(Arc::new(**data))
+                    LightNibbles::Data(data) if SharedArray::is_unique(data) => {
+                        LightNibbles::Data(SharedArray::new(**data))
                     }
                     other => other.clone(),
                 })
-                .collect()
+                .collect(),
         };
         self.sky = copy(&self.sky);
         self.block = copy(&self.block);
@@ -189,7 +253,7 @@ impl ChunkLight {
             LightNibbles::Data(_) => NIBBLE_BYTES,
             LightNibbles::Absent | LightNibbles::Uniform(_) => 0,
         };
-        (self.sky.len() + self.block.len()) * size_of::<LightNibbles>()
+        (self.sky.list.len() + self.block.list.len()) * size_of::<LightNibbles>()
             + self
                 .sky
                 .iter()
@@ -203,8 +267,8 @@ impl ChunkLight {
     pub fn new(section_count: usize) -> Self {
         let layers = section_count + 2;
         Self {
-            sky: vec![LightNibbles::Absent; layers].into_boxed_slice(),
-            block: vec![LightNibbles::Absent; layers].into_boxed_slice(),
+            sky: Layers::absent(layers),
+            block: Layers::absent(layers),
             reset_sources: None,
             gather: false,
         }
@@ -280,6 +344,11 @@ impl ChunkLight {
         &mut self.sky
     }
 
+    /// Makes all sky light layers absent.
+    pub fn clear_sky(&mut self) {
+        self.sky = Layers::absent(self.sky.len);
+    }
+
     /// Block light layers.
     #[inline]
     pub fn block(&self) -> &[LightNibbles] {
@@ -291,7 +360,7 @@ impl ChunkLight {
     /// below or above the chunk (one it keeps no light in) stays absent as well, and so does
     /// one inside it that gets no light.
     pub fn merge_max(&mut self, other: &ChunkLight) {
-        for (mine, theirs) in self.sky.iter_mut().zip(other.sky.iter()) {
+        for (mine, theirs) in self.sky.list.iter_mut().zip(other.sky.iter()) {
             if *mine != LightNibbles::Absent {
                 mine.merge_max(theirs);
             }
@@ -377,7 +446,7 @@ impl ChunkLight {
 
     /// Sets every level to 0; absent layers stay absent.
     pub fn darken(&mut self) {
-        for layer in self.sky.iter_mut().chain(self.block.iter_mut()) {
+        for layer in (self.sky.list.iter_mut()).chain(self.block.list.iter_mut()) {
             if *layer != LightNibbles::Absent {
                 *layer = LightNibbles::Uniform(0);
             }
@@ -510,7 +579,7 @@ pub fn restore_kept_light(light: &mut ChunkLight, created: &SectionMask) {
                 for row in bytes.as_chunks_mut::<128>().0 {
                     row.copy_from_slice(&data[..128]);
                 }
-                LightNibbles::Data(Arc::new(bytes))
+                LightNibbles::Data(SharedArray::new(bytes))
             }
             Some(uniform) => uniform.clone(),
         };

@@ -402,7 +402,7 @@ fn generated_chunk(info: &WorldInfo, pos: ChunkPos, status: ChunkStatus) -> Prot
     light.block_mut()[4] = lit;
     // The light engine leaves arrays that hold one level everywhere; Anvil reads them back
     // as uniform layers.
-    let full = |level: u8| LightNibbles::Data(std::sync::Arc::new([level * 17; 2048]));
+    let full = |level: u8| LightNibbles::Data(soulshale_base::SharedArray::new([level * 17; 2048]));
     light.block_mut()[6] = full(7);
     light.block_mut()[7] = full(0);
     if info.has_sky_light {

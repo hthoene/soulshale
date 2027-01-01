@@ -23,6 +23,7 @@ pub mod pos;
 pub mod prefetch;
 pub mod random;
 pub mod scratch;
+pub mod shared_array;
 pub mod slot_map;
 pub mod vec3;
 
@@ -35,6 +36,7 @@ pub use random::{
     LegacyPositionalFactory, LegacyRandom, PositionalRandomFactory, RandomSource,
     XoroshiroPositionalFactory, XoroshiroRandom,
 };
+pub use shared_array::SharedArray;
 pub use slot_map::{RawKey, SlotKey, SlotMap};
 pub use vec3::Vec3;
 pub mod session;

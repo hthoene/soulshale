@@ -31,7 +31,6 @@
 )]
 
 use soulshale_base::jcast;
-use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, ChunkPos, Direction};
@@ -179,7 +178,7 @@ fn layer_of(bytes: &[u8; NIBBLE_BYTES]) -> LightNibbles {
     if first & 15 == first >> 4 && bytes.iter().all(|&byte| byte == first) {
         LightNibbles::Uniform(first & 15)
     } else {
-        LightNibbles::Data(Arc::new(*bytes))
+        LightNibbles::Data(soulshale_base::SharedArray::new(*bytes))
     }
 }
 
