@@ -123,6 +123,25 @@ impl PacketSink for NetSink {
         self.out.send_batch(frames, threshold, mark)
     }
 
+    fn send_small_frames(&self, frames: &[u8], packets: u32, threshold: Option<usize>) -> bool {
+        if !self.playing.load(AtomicOrdering::Acquire) {
+            return true;
+        }
+        if cfg!(debug_assertions) {
+            let mut valid = true;
+            let _ = for_each_body(frames, threshold, |body| {
+                valid = self_check(body);
+                Ok(valid)
+            });
+            if !valid {
+                return false;
+            }
+        }
+        self.out
+            .send_small_frames(frames, packets, threshold)
+            .is_some()
+    }
+
     fn is_congested(&self) -> bool {
         self.out.is_congested()
     }

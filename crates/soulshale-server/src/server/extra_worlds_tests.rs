@@ -1078,6 +1078,9 @@ mod riders;
 #[path = "extra_worlds_tests/shown_passengers.rs"]
 mod shown_passengers;
 
+#[path = "extra_worlds_tests/gathered_events_tests.rs"]
+mod gathered_events_tests;
+
 #[path = "extra_worlds_tests/entity_sounds_tests.rs"]
 mod entity_sounds_tests;
 

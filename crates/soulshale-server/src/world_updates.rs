@@ -18,8 +18,8 @@ use soulshale_chunk::packet::SectionMask;
 use soulshale_data::block::BlockState;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::{
-    EVENT_RANGE, EventKind, ExplosionPush, Level, LevelOutput, SectionChanges, level_event_packet,
-    particles_reach, sound_packet, sound_range,
+    EVENT_RANGE, EventKind, ExplosionPush, Level, LevelOutput, LevelParticles, SectionChanges,
+    level_event_packet, live_within, particles_reach, sound_packet, sound_range,
 };
 use soulshale_game::player::PlayerChunks;
 use soulshale_game::survival::Effect;
@@ -715,19 +715,21 @@ fn states_of(level: &Level, section: SectionPos, changes: &SectionChanges) -> Ve
 
 /// Sends `packet` to the players within [`EVENT_RANGE`] of `pos`, except `except`.
 fn send_near(
+    gathered: &mut Gathered<'_>,
     entities: &Entities,
     pos: BlockPos,
     except: Option<soulshale_world::entity::EntityId>,
     packet: &Arc<SharedPacket>,
 ) {
     let at = (f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
-    send_within(entities, at, EVENT_RANGE, except, packet);
+    gathered.within(entities, at, EVENT_RANGE, except, packet);
 }
 
 /// `ServerLevel.globalLevelEvent`: with `global_sound_events` every player of the server hears
 /// it, players of this world from at most 32 blocks away in its direction, the others at their
 /// own position; without, it is an ordinary level event.
 fn global_level_event(
+    gathered: &mut Gathered<'_>,
     entities: &Entities,
     global: &crate::global::Global,
     frame: &std::sync::Arc<crate::frame::Frame>,
@@ -737,9 +739,10 @@ fn global_level_event(
 ) {
     if !global_sounds {
         let packet = level_event(event, pos, data);
-        send_near(entities, pos, None, &packet);
+        send_near(gathered, entities, pos, None, &packet);
         return;
     }
+    gathered.send(entities);
     let center = soulshale_base::Vec3::new(
         f64::from(pos.x) + 0.5,
         f64::from(pos.y) + 0.5,
@@ -777,39 +780,6 @@ fn global_level_event(
                 }
             }
         });
-    }
-}
-
-/// `ServerLevel.sendParticles`: to the players whose block centre is closer than 32 blocks
-/// (512 when the packet overrides the client's limiter).
-fn send_particles(entities: &Entities, particles: &soulshale_game::level::LevelParticles) {
-    let packet = SharedPacket::of(particles);
-    for (id, player) in entities.all_players() {
-        if entities
-            .store
-            .get(id)
-            .is_some_and(|e| particles_reach(e.pos(), particles))
-        {
-            player.connection.sink.send_shared(&packet);
-        }
-    }
-}
-
-/// `PlayerList.broadcast(except, x, y, z, range, dimension, packet)`.
-fn send_within(
-    entities: &Entities,
-    (x, y, z): (f64, f64, f64),
-    range: f64,
-    except: Option<soulshale_world::entity::EntityId>,
-    packet: &Arc<SharedPacket>,
-) {
-    for (id, player) in entities.all_players() {
-        if Some(id) != except
-            && let Some(entity) = entities.store.get(id)
-            && soulshale_game::level::live_within(entity.pos(), (x, y, z), range)
-        {
-            player.connection.sink.send_shared(packet);
-        }
     }
 }
 
@@ -883,7 +853,14 @@ pub(crate) fn explosion_push(
 /// `ServerLevel.explode`: the pushes that did not go out at their entity's turn
 /// ([`Level::take_explosion_pushes`]), then the explosion packet to every player within 64
 /// blocks of the centre.
-fn send_explosion(entities: &Entities, explosion: &soulshale_game::level::ExplosionEvent) {
+fn send_explosion(
+    gathered: &mut Gathered<'_>,
+    entities: &Entities,
+    explosion: &soulshale_game::level::ExplosionEvent,
+) {
+    if !explosion.hit_players.is_empty() {
+        gathered.send(entities);
+    }
     for push in &explosion.hit_players {
         let Some((_, player)) = entities.all_players().find(|(id, _)| *id == push.0) else {
             continue;
@@ -892,17 +869,9 @@ fn send_explosion(entities: &Entities, explosion: &soulshale_game::level::Explos
             player.connection.sink.send_shared(&packet);
         }
     }
-    let center = explosion.center;
+    let c = explosion.center;
     let packet = explode_packet(explosion);
-    for (id, player) in entities.all_players() {
-        let Some(entity) = entities.store.get(id) else {
-            continue;
-        };
-        if entity.pos().distance_to_sqr(center) >= 4096.0 {
-            continue;
-        }
-        player.connection.sink.send_shared(&packet);
-    }
+    gathered.within(entities, (c.x, c.y, c.z), 64.0, None, &packet);
 }
 
 /// `explode` (`ClientboundExplodePacket`) with Vanilla's default particles and sound.
@@ -1090,19 +1059,28 @@ fn send_events_in_order(
     (from, to): (usize, usize),
     targets: &EventTargets<'_>,
 ) {
+    let mut gathered = Gathered::default();
     for &kind in output.order.get(from..to).unwrap_or(&[]) {
-        send_event(output, sent, kind, targets);
+        send_event(&mut gathered, output, sent, kind, targets);
     }
+    gathered.send(targets.entities);
 }
 
 /// Sends the next event of `kind`, if there is one.
-fn send_event(output: &LevelOutput, sent: &mut Sent, kind: EventKind, targets: &EventTargets<'_>) {
+fn send_event<'a>(
+    gathered: &mut Gathered<'a>,
+    output: &'a LevelOutput,
+    sent: &mut Sent,
+    kind: EventKind,
+    targets: &EventTargets<'_>,
+) {
     let entities = targets.entities;
     match kind {
         EventKind::Global => {
             if let Some(&event) = output.global_level_events.get(sent.global) {
                 sent.global += 1;
                 global_level_event(
+                    gathered,
                     entities,
                     targets.global,
                     targets.frame,
@@ -1116,26 +1094,26 @@ fn send_event(output: &LevelOutput, sent: &mut Sent, kind: EventKind, targets: &
             if let Some(event) = output.level_events.get(sent.level) {
                 sent.level += 1;
                 let packet = level_event(event.event, event.pos, event.data);
-                send_near(entities, event.pos, event.source, &packet);
+                send_near(gathered, entities, event.pos, event.source, &packet);
             }
         }
         EventKind::Particles => {
             if let Some(particles) = output.particles.get(sent.particles) {
                 sent.particles += 1;
-                send_particles(entities, particles);
+                gathered.particles(entities, particles);
             }
         }
         EventKind::Explosion => {
             if let Some(explosion) = output.explosions.get(sent.explosions) {
                 sent.explosions += 1;
-                send_explosion(entities, explosion);
+                send_explosion(gathered, entities, explosion);
             }
         }
         EventKind::Sound => {
             if let Some(sound) = output.sounds.get(sent.sounds) {
                 sent.sounds += 1;
                 let packet = sound_packet(sound);
-                send_within(
+                gathered.within(
                     entities,
                     (sound.x, sound.y, sound.z),
                     sound_range(sound.volume),
@@ -1147,14 +1125,14 @@ fn send_event(output: &LevelOutput, sent: &mut Sent, kind: EventKind, targets: &
         EventKind::Nearby => {
             if let Some((pos, range, packet, except)) = output.nearby_packets.get(sent.nearby) {
                 sent.nearby += 1;
-                send_within(entities, (pos.x, pos.y, pos.z), *range, *except, packet);
+                gathered.within(entities, (pos.x, pos.y, pos.z), *range, *except, packet);
             }
         }
         EventKind::Block => {
             if let Some(event) = output.block_events.get(sent.block) {
                 sent.block += 1;
                 let packet = block_event(event.pos, event.block.0, event.a, event.b);
-                send_near(entities, event.pos, None, &packet);
+                send_near(gathered, entities, event.pos, None, &packet);
             }
         }
     }
@@ -1180,11 +1158,13 @@ fn send_rest_and_clear(output: &mut LevelOutput, sent: &mut Sent, targets: &Even
         (EventKind::Sound, output.sounds.len(), sent.sounds),
         (EventKind::Nearby, output.nearby_packets.len(), sent.nearby),
     ];
+    let mut gathered = Gathered::default();
     for (kind, len, done) in rest {
         for _ in done..len {
-            send_event(output, sent, kind, targets);
+            send_event(&mut gathered, output, sent, kind, targets);
         }
     }
+    gathered.send(targets.entities);
     output.global_level_events.clear();
     output.level_events.clear();
     output.particles.clear();
@@ -1195,6 +1175,9 @@ fn send_rest_and_clear(output: &mut LevelOutput, sent: &mut Sent, targets: &Even
     output.order.clear();
     output.before_chunks = 0;
 }
+
+mod gather;
+use gather::Gathered;
 
 #[cfg(test)]
 mod tests;

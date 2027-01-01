@@ -8,6 +8,7 @@
 //! on the wire and their order are the same.
 
 use super::{Out, Queued};
+use crate::sent_log::{RunTail, SLOTS};
 use soulshale_protocol::frame::{small_frame, small_frame_len};
 use soulshale_protocol::packets::play::clientbound::{ChunkBatchFinished, ChunkBatchStart};
 use soulshale_protocol::tap::{PacketTap, packet_id};
@@ -34,6 +35,56 @@ struct Merge {
     tap: Arc<PacketTap>,
 }
 
+/// Packets between two marks of a run at least.
+const MARK_EVERY: u32 = 32;
+/// Marks kept: together they reach back further than the sent log does.
+const MARKS: usize = 6;
+const _: () = assert!(MARK_EVERY as usize * (MARKS - 1) >= SLOTS);
+
+/// The packets of the open run, and where some of its last ones begin: the sent log keeps only
+/// the last packets, and a long run need not be read from its start for them.
+#[derive(Debug, Default)]
+struct Marks {
+    packets: u32,
+    /// Packets before the mark and the bytes they take; the start of the run until they are set.
+    at: [(u32, u32); MARKS],
+    /// The newest of `at`.
+    last: usize,
+}
+
+impl Marks {
+    /// `packets` are appended to a run of `len` bytes.
+    #[inline]
+    fn add(&mut self, packets: u32, len: usize) {
+        let marked = self.at.get(self.last).map_or(0, |mark| mark.0);
+        if self.packets.wrapping_sub(marked) >= MARK_EVERY {
+            self.last = (self.last + 1) % MARKS;
+            if let Some(mark) = self.at.get_mut(self.last) {
+                *mark = (self.packets, u32::try_from(len).unwrap_or(u32::MAX));
+            }
+        }
+        self.packets = self.packets.saturating_add(packets);
+    }
+
+    /// The latest mark with all the packets behind it that the sent log keeps.
+    fn tail(&self) -> RunTail {
+        let kept = u32::try_from(SLOTS).unwrap_or(u32::MAX);
+        let early = |mark: &&(u32, u32)| mark.0.saturating_add(kept) <= self.packets;
+        let (skipped, offset) = self
+            .at
+            .iter()
+            .filter(early)
+            .max_by_key(|mark| mark.0)
+            .copied()
+            .unwrap_or_default();
+        RunTail {
+            packets: self.packets,
+            skipped,
+            offset,
+        }
+    }
+}
+
 /// What is queued. The open run comes first: in a crowd nearly every packet only appends to it.
 #[derive(Debug, Default)]
 struct Entries {
@@ -43,6 +94,7 @@ struct Entries {
     run_tag: u32,
     /// The threshold the frames of `run` are made for.
     run_threshold: Option<usize>,
+    marks: Marks,
     /// The writer waits for [`Queue::arrived`].
     waiting: bool,
     /// The writer ended: nothing is taken any more.
@@ -54,9 +106,9 @@ struct Entries {
 }
 
 impl Entries {
-    /// The run that the next small packet of session `tag` joins.
+    /// The run that the next `packets` small packets of session `tag` join.
     #[inline]
-    fn run(&mut self, tag: u32, threshold: Option<usize>) -> &mut Vec<u8> {
+    fn run(&mut self, tag: u32, threshold: Option<usize>, packets: u32) -> &mut Vec<u8> {
         let open = !self.run.is_empty()
             && self.run_tag == tag
             && self.run_threshold == threshold
@@ -68,13 +120,15 @@ impl Entries {
             self.run_tag = tag;
             self.run_threshold = threshold;
         }
+        self.marks.add(packets, self.run.len());
         &mut self.run
     }
 
     /// Ends the open run: what is queued next comes after it.
     fn seal(&mut self) {
         if !self.run.is_empty() {
-            let run = Out::Run(std::mem::take(&mut self.run), self.run_threshold);
+            let tail = std::mem::take(&mut self.marks).tail();
+            let run = Out::Run(std::mem::take(&mut self.run), self.run_threshold, tail);
             self.queued.push(Queued::Msg(self.run_tag, run));
         }
     }
@@ -208,7 +262,28 @@ impl Queue {
         let compression = threshold.is_some();
         let bytes = small_frame_len(body.len(), compression);
         Some(self.add(entries, (bytes, max), |entries| {
-            small_frame(body, compression, entries.run(tag, threshold));
+            small_frame(body, compression, entries.run(tag, threshold, 1));
+        }))
+    }
+
+    /// Queues `frames`, those of `packets` small packets of session `tag` for `threshold`, in a
+    /// run. `None`: they may not join one, the caller queues them one by one.
+    pub(super) fn push_frames(
+        &self,
+        tag: u32,
+        (frames, packets): (&[u8], u32),
+        threshold: Option<usize>,
+        max: usize,
+    ) -> Option<Pushed> {
+        let entries = self.lock();
+        let merge = entries.merge.as_ref()?;
+        if merge.threshold != threshold || merge.tap.active(Direction::Clientbound) {
+            return None;
+        }
+        Some(self.add(entries, (frames.len(), max), |entries| {
+            entries
+                .run(tag, threshold, packets)
+                .extend_from_slice(frames);
         }))
     }
 }
@@ -310,7 +385,7 @@ impl Receiver {
         let room = entries.queued.len().min(KEPT_ENTRIES);
         let queued = std::mem::replace(&mut entries.queued, Vec::with_capacity(room));
         let runs = queued.iter().rev().filter_map(|entry| match entry {
-            Queued::Msg(_, Out::Run(run, _)) => Some(run.len()),
+            Queued::Msg(_, Out::Run(run, ..)) => Some(run.len()),
             _ => None,
         });
         entries.last_run = runs.max().unwrap_or(0);

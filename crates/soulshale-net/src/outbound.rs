@@ -7,7 +7,7 @@
 
 use crate::compression::{self, AutoLevel};
 use crate::oversized::{self, Oversized};
-use crate::sent_log::{SentLog, record};
+use crate::sent_log::{RunTail, SentLog, record};
 use crate::urgent::Urgent;
 
 mod group;
@@ -49,7 +49,7 @@ pub(crate) enum Out {
     /// encoder knows about their packet types (for the packet tap).
     Batch(Vec<u8>, Option<usize>, BatchMark),
     /// Small packets the queue merged: their frames for this compression threshold.
-    Run(Vec<u8>, Option<usize>),
+    Run(Vec<u8>, Option<usize>, RunTail),
     /// An encoded packet body the listeners of the packet tap do not see.
     Untapped(Vec<u8>),
     /// As [`Out::Untapped`], for the play state only: dropped once that has ended.
@@ -102,7 +102,7 @@ impl Out {
             Out::Body(body) | Out::Untapped(body) | Out::Playing(body) => charge(body.len()),
             Out::Shared(packet) => charge(packet.len()),
             Out::Group(group) => group.bytes(),
-            Out::Batch(frames, ..) | Out::Run(frames, _) => frames.len(),
+            Out::Batch(frames, ..) | Out::Run(frames, ..) => frames.len(),
             _ => 0,
         }
     }
@@ -298,6 +298,25 @@ impl Outbound {
             return Some(false);
         }
         let pushed = self.queue.push_small(self.tag, body, self.max_bytes)?;
+        Some(self.pushed(pushed))
+    }
+
+    /// Queues `packets` small packets at once: their `frames` for `threshold`, each of a body
+    /// below 256 bytes and the threshold. `None`: nothing was queued, this connection needs them
+    /// one by one (packet listeners, a client of an older version).
+    pub fn send_small_frames(
+        &self,
+        frames: &[u8],
+        packets: u32,
+        threshold: Option<usize>,
+    ) -> Option<bool> {
+        if self.gone() {
+            return Some(false);
+        }
+        let run = (frames, packets);
+        let pushed = self
+            .queue
+            .push_frames(self.tag, run, threshold, self.max_bytes)?;
         Some(self.pushed(pushed))
     }
 
@@ -733,7 +752,9 @@ impl OutTap {
             }
             Out::Batch(frames, threshold, mark) => self.batch(frames, threshold, mark, codec),
             // Listeners came after these were queued.
-            Out::Run(frames, threshold) => self.batch(frames, threshold, BatchMark::UNKNOWN, codec),
+            Out::Run(frames, threshold, _) => {
+                self.batch(frames, threshold, BatchMark::UNKNOWN, codec)
+            }
             other => Some(other),
         }
     }
@@ -1026,7 +1047,7 @@ impl Wire {
                 }
             }
             Out::Group(group) => self.write_group(&group),
-            Out::Batch(frames, threshold, _) | Out::Run(frames, threshold) => {
+            Out::Batch(frames, threshold, _) | Out::Run(frames, threshold, _) => {
                 match adapter.as_mut() {
                     Some(a) => for_each_body(&frames, threshold, |body| {
                         match a.translate(body) {
@@ -1382,7 +1403,7 @@ pub(crate) async fn virtual_writer(
             record(&sent, sent.now_ms(), &msg);
             let mut more = Vec::new();
             let body = match msg {
-                Out::Batch(frames, threshold, _) | Out::Run(frames, threshold) => {
+                Out::Batch(frames, threshold, _) | Out::Run(frames, threshold, _) => {
                     let mut bodies = Vec::new();
                     if for_each_body(&frames, threshold, |body| {
                         match adapter.as_mut() {

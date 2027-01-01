@@ -535,6 +535,16 @@ fn merged_packets_are_the_same_bytes() {
                 })
                 .collect();
             let sent = match n % 7 {
+                0 if body.len() < 64 => {
+                    let mut frames = Vec::new();
+                    for body in [&body, &body] {
+                        soulshale_protocol::frame::small_frame(body, true, &mut frames);
+                    }
+                    out.send_small_frames(&frames, 2, Some(64))
+                        .unwrap_or_else(|| {
+                            out.send_body(body.clone()) && out.send_body(body.clone())
+                        })
+                }
                 0..3 => out.send_shared(&Arc::new(SharedPacket::new(body))),
                 3 | 4 => other.send_body(body),
                 5 => out.send_untapped(body),
@@ -565,7 +575,7 @@ fn a_run_belongs_to_one_session() {
     assert!(world.send_body(vec![1, 1]) && world.send_body(vec![1, 2]));
     assert!(out.send_body(vec![1, 3]));
     let mut taken = Vec::new();
-    while let Ok(Out::Run(run, None)) = rx.try_recv() {
+    while let Ok(Out::Run(run, None, _)) = rx.try_recv() {
         rx.rx.queue().written(run.len());
         taken.push(run);
     }
@@ -573,6 +583,35 @@ fn a_run_belongs_to_one_session() {
     assert_eq!(out.queued_bytes(), 0);
     world.start_configuration();
     assert!(!world.send_body(vec![1, 4]));
+}
+
+/// The sent log reads a long run from a place near its end and finds the same last packets (none
+/// of them a mark around a batch of chunks, which would end the run).
+#[test]
+fn a_long_run_is_logged_from_its_tail() {
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, false);
+    rx.rx
+        .merge(Some(Framing(None)), &Arc::new(PacketTap::new()));
+    let (log, single) = (SentLog::new(), SentLog::new());
+    for n in 0..400u16 {
+        let body = vec![u8::try_from(n % 60 + 40).unwrap_or(0); usize::from(n % 50) + 1];
+        single.body(0, &body);
+        if n % 90 < 60 {
+            assert!(out.send_body(body));
+        } else {
+            let mut frame = Vec::new();
+            soulshale_protocol::frame::small_frame(&body, false, &mut frame);
+            assert_eq!(out.send_small_frames(&frame, 1, None), Some(true));
+        }
+    }
+    let Ok(msg) = rx.try_recv() else {
+        panic!("no run");
+    };
+    assert!(matches!(&msg, Out::Run(_, _, tail) if tail.packets == 400 && tail.skipped >= 200));
+    record(&log, 0, &msg);
+    assert_eq!(log.written(), single.written());
+    let all = |log: &SentLog| log.summary(usize::MAX, usize::MAX);
+    assert_eq!(all(&log), all(&single));
 }
 
 /// What a client reads of the packets `send` queues, with compression from `threshold` on.
