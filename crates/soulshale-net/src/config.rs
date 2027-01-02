@@ -119,7 +119,10 @@ pub struct NetConfig {
     /// kick).
     pub max_inbound_packets: usize,
     /// Inbound play packets and bytes waiting for the world at which the connection is not read
-    /// until the world took some. Default 256 packets, 256 KiB.
+    /// until the world took some. Default 2048 packets (half a minute of a playing client: packet
+    /// listeners see nothing of a client that is not read, and an anti-cheat takes what then comes
+    /// at once for a timer cheat; the rest of `max_inbound_packets` is for what a client sent
+    /// before it left), 256 KiB.
     pub inbound_backpressure: soulshale_protocol::Backpressure,
     /// Leave out a packet too large to send instead of closing the connection (a menu's
     /// content goes slot by slot). Chat packets are always left out, like in Vanilla. Default
@@ -350,7 +353,7 @@ impl Default for NetConfig {
             max_outbound_bytes: 8 << 20,
             max_inbound_packets: 4096,
             inbound_backpressure: soulshale_protocol::Backpressure {
-                packets: 256,
+                packets: 2048,
                 bytes: 256 << 10,
             },
             degrade_oversized_packets: false,

@@ -51,6 +51,18 @@ fn slots(packets: &[Inbound]) -> Vec<usize> {
         .collect()
 }
 
+/// A playing client sends its tick end, its move and the answer to an anti-cheat's ping in each
+/// tick: on a server that stands still for half a minute it is read on, as on Paper. What waits
+/// stays bounded, with room for what a held client sent before it left.
+#[test]
+fn a_stall_of_the_server_holds_no_playing_client() {
+    let config = NetConfig::default();
+    let Backpressure { packets, bytes } = config.inbound_backpressure;
+    assert!(packets >= 3 * 20 * 30, "{packets}");
+    assert!(packets <= config.max_inbound_packets / 2);
+    assert!((1..=256 << 10).contains(&bytes));
+}
+
 /// A world that stands still for several times the timeouts: the client gets its keepalives, its
 /// answers behind the waiting packets count, and every packet arrives once and in order.
 #[test]
