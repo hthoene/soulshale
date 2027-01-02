@@ -25,6 +25,11 @@ version shows its section.
 - `isInWater`, `isInLava`, `isUnderWater` and `isInPowderedSnow` look at the whole body of an entity, not only at
   the block at its feet or eyes, and a player in a boat no longer counts as in water. This needs the next version
   of the Open Bukkit Layer.
+- **Players can enter the Nether again with NoCheatPlus and ProtocolLib installed.** They were disconnected,
+  because packets that a plugin listens to on the server thread reached the client after later ones. This needs
+  the next version of the Open Bukkit Layer.
+- The ProtocolLib that comes with the Open Bukkit Layer has the functions of ProtocolLib 5.5 and reports that
+  version, so that NoCheatPlus uses it on Minecraft 26. This needs the next version of the layer.
 
 ### For plugin developers
 
