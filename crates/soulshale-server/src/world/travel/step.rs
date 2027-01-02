@@ -15,6 +15,7 @@ use soulshale_base::{ChunkPos, Vec3};
 use soulshale_command_exec::asked::Reply;
 use soulshale_config::GameMode;
 use soulshale_game::menu::remote::park;
+use soulshale_game::survival::Rule;
 use soulshale_plugin_host::api::LaterCall;
 use soulshale_world::chunks::{FULL_LEVEL, TicketId};
 use soulshale_world::entity::EntityId;
@@ -650,6 +651,14 @@ fn step_now(global: &Global, mut pair: Pair<'_>, mut departure: Departure) -> Op
             ..
         }
     );
+    if respawns {
+        // `triggerOnDeathMobEffects` of a player that still had its effects when the handlers
+        // were asked; nothing left: nothing happens.
+        pair.in_source(global, |s| {
+            let cramming = (s.level.values.rules).get(Rule::MAX_ENTITY_CRAMMING);
+            soulshale_game::effect::player_death_effects(&mut s.level, id, cramming);
+        });
+    }
     pair.link(global);
     let mut traveller = pair.in_source(global, |s| s.take_player(Some(global), id, route))?;
     traveller.asked = asked;

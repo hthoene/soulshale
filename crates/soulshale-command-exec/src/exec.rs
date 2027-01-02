@@ -757,7 +757,7 @@ pub fn time_gametime(source: &CommandSource, global: &Parts<'_>, game_time: i64)
 pub fn say(source: &CommandSource, global: &Parts<'_>, message: &ChatMessage) {
     let chat_type = ChatTypeBound {
         chat_type: global.roster.chat_types.say_command,
-        name: source.chat_name(global),
+        name: source.display_name(global),
         target_name: None,
     };
     source
@@ -772,7 +772,7 @@ pub fn msg(
     targets: &[Target],
     message: &ChatMessage,
 ) -> i32 {
-    let sender = source.chat_name(global);
+    let sender = source.display_name(global);
     let incoming = ChatTypeBound {
         chat_type: global.roster.chat_types.msg_incoming,
         name: sender.clone(),
@@ -782,8 +782,7 @@ pub fn msg(
     let to: Vec<(Uuid, String, ChatTypeBound)> = targets
         .iter()
         .map(|target| {
-            let shown = (global.roster.players.chat_name(Uuid(target.uuid)))
-                .unwrap_or_else(|| display_name(&target.name, target.uuid));
+            let shown = display_name(&target.name, target.uuid);
             let outgoing = ChatTypeBound {
                 chat_type: global.roster.chat_types.msg_outgoing,
                 name: sender.clone(),

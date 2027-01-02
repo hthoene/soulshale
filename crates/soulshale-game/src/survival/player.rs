@@ -552,6 +552,7 @@ impl Survival {
             s.sleep_timer = 0;
         }
         s.shoulders = super::shoulder::Shoulders::load(data);
+        s.load_attackers(data);
         // The choices of a death count until its respawn: files of earlier versions kept them for
         // players who live again.
         if s.health <= 0.0 {
@@ -573,6 +574,26 @@ impl Survival {
         s.invulnerable = data.get_bool_or("Invulnerable", false);
         s.silent = data.get_bool_or("Silent", false);
         s
+    }
+
+    /// `LivingEntity.readAdditionalSaveData`: who hurt the player last, found by UUID once it is
+    /// there ([`forget_last_hurt_by_mob`]).
+    fn load_attackers(&mut self, data: &Compound) {
+        self.last_hurt_by_lives = (0, 0);
+        self.last_hurt_by_elsewhere = (None, None);
+        self.last_hurt_by_names = (None, None);
+        let player = data.get_uuid("last_hurt_by_player");
+        self.last_hurt_by_player_uuid = player.unwrap_or(0);
+        self.last_hurt_by_player = player.map(|_| {
+            (
+                None,
+                int(data, "last_hurt_by_player_memory_time").unwrap_or(0),
+            )
+        });
+        let mob = data.get_uuid("last_hurt_by_mob");
+        self.last_hurt_by_mob_uuid = mob.unwrap_or(0);
+        let ago = int(data, "ticks_since_last_hurt_by_mob").unwrap_or(0);
+        self.last_hurt_by_mob = mob.map(|_| (None, self.tick_count.wrapping_sub(ago)));
     }
 
     /// Reads the survival fields of a player data file over this live state (`Entity.load` of
@@ -612,6 +633,7 @@ impl Survival {
         self.respawn = l.respawn;
         self.sleep_timer = l.sleep_timer;
         self.shoulders = l.shoulders;
+        self.load_attackers(data);
         self.keep_inventory_override = l.keep_inventory_override;
         self.death_levels = l.death_levels;
         self.invulnerable = l.invulnerable;

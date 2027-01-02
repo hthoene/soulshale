@@ -600,8 +600,11 @@ impl ServerWorld {
             .and_then(|r| ctx.global.world.dimensions.world(&r.dimension))
             .unwrap_or(OVERWORLD);
         // `removePlayerImmediately(KILLED)` → `triggerOnDeathMobEffects` of a player that
-        // respawns before `tickDeath` removed it.
-        if !keep_all && !removed {
+        // respawns before `tickDeath` removed it. On Paper the handlers of its respawn event come
+        // first and still read the effects: with one they go in `step_player`.
+        let asks = (ctx.global.plugin.plugins)
+            .wants(soulshale_abi::events::event::PLAYER_RESPAWN_LOCATION);
+        if !keep_all && !removed && !asks {
             let cramming = self.level.values.rules.get(Rule::MAX_ENTITY_CRAMMING);
             soulshale_game::effect::player_death_effects(&mut self.level, id, cramming);
         }

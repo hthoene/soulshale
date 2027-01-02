@@ -17440,10 +17440,9 @@ struct SoulPlayers {
     SoulStatus (*positions)(SoulPluginId plugin, const SoulListSink_PlayerPosition *out);
     /**
      * Since 1.10. The name chat messages show for the player (Bukkit's display name,
-     * `Player.displayName`): its chat, `/me`, `/say`, `/msg` (as sender and target) and
-     * `/teammsg` bind it instead of its name in its team's format; death, advancement and
-     * join messages keep that. An empty text shows its name again. Not saved; gone when
-     * the player leaves.
+     * `Player.displayName`): its chat binds it instead of its name in its team's format;
+     * `/me`, `/say`, `/msg`, `/teammsg`, death, advancement and join messages keep that.
+     * An empty text shows its name again. Not saved; gone when the player leaves.
      */
     SoulStatus (*set_display_name)(SoulPluginId plugin, SoulUuid player, SoulText name);
     /**

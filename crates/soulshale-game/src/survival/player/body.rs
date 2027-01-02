@@ -127,8 +127,8 @@ pub(super) fn update_swimming(
     }
 }
 
-/// `LivingEntity.tick` after `aiStep`: the body turns towards the walk direction
-/// (`tickHeadTurn`).
+/// `LivingEntity.tick` after `aiStep`: the body turns towards the walk direction, or
+/// where a swinging player looks (`tickHeadTurn`).
 pub(super) fn tick_head_turn(entity: &EntityMut<'_>, s: &mut Survival) {
     let e = entity.as_ref();
     let d = e.pos() - e.old_pos();
@@ -144,6 +144,10 @@ pub(super) fn tick_head_turn(entity: &EntityMut<'_>, s: &mut Survival) {
         } else {
             walk
         };
+    }
+    // `SwingState.animation > 0`: from the second tick of a swing on.
+    if matches!(s.swing, Some((ticks, duration)) if ticks > 1 && duration > 0) {
+        target = yaw;
     }
     s.y_body_rot += soulshale_base::math::wrap_degrees_f(target - s.y_body_rot) * 0.3;
     let head = soulshale_base::math::wrap_degrees_f(yaw - s.y_body_rot);
