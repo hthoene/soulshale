@@ -25,10 +25,6 @@ Run `cargo build --locked --release` in the [plugin repository](https://github.c
 `soulshale_voice.dll` or `libsoulshale_voice.dylib`) into `plugins/soulshale-voice/` of the server
 folder.
 
-`/voice` (also `/voice status`; operators, level 3, also from the console) shows whether the
-voice chat runs, its port, the traffic, and for every player with the mod whether it is
-connected, turned its voice off, and its group.
-
 ### From the built-in voice chat
 
 Earlier versions had the voice chat built in, turned on with `voice.enabled` in
@@ -38,6 +34,29 @@ the plugin runs when it is installed) and removes it from `soulshale.toml`, with
 log. Install the plugin to keep the voice chat; the port and every other setting stay. Hosting
 panels that set `SOULSHALE_VOICE__PORT` and the other `SOULSHALE_VOICE__*` variables keep working:
 the plugin reads them.
+
+## Commands
+
+| Command | Who | What |
+|---|---|---|
+| `/voice help` | everyone | Shows the commands you can use. |
+| `/voice invite <player>` | players | Invites a player into your group. The player gets a message; a click on `Join` puts the command to join into the chat field. |
+| `/voice join <group>` | players | Joins the group with this name. |
+| `/voice leave` | players | Leaves your group. |
+| `/voice test <player>` | level 3, console | Tests the voice connection of a player and shows how long the answer took. Without an answer the test ends after 5 seconds. |
+| `/voice status` | level 3, console | Shows whether the voice chat runs, its port, the traffic, and for every player with the mod whether it is connected, turned its voice off, and its group. |
+
+`/voice` alone shows the status to operators (level 3) and the console, and the help to everyone else.
+
+- **Groups need Simple Voice Chat.** You make a group in the window of the mod. Players with Plasmo Voice
+  cannot invite, join or be invited.
+- **Groups with a password:** an invited player joins without the password, once and within 5 minutes.
+  Without an invitation, join in the window of the mod.
+- **Limits:** you can invite the same player again after 30 seconds, and a player gets at most 5 invitations a
+  minute.
+- **Hidden players:** for `invite` and `test`, a player who is hidden from you counts as not online.
+- **Permissions:** `soulshale-voice.help`, `.invite`, `.join`, `.leave`, `.test` and `.status`. With a
+  permission plugin you can take each command away. `test` and `status` always need level 3 too.
 
 ## Settings
 
