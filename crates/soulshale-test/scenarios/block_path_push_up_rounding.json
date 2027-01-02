@@ -1,0 +1,48 @@
+{
+  "description": "Block.pushEntitiesUp lifts by the sum `1.0 + offset` (Entity.teleportRelative): an item in the top sixteenth of a dirt path that turns to dirt under a sign ends one rounding step below the top, not on it.",
+  "tier": "fast",
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      62,
+      0
+    ],
+    [
+      15,
+      67,
+      15
+    ]
+  ],
+  "ticks": 6,
+  "setup": [
+    {
+      "op": "set",
+      "pos": [
+        4,
+        63,
+        4
+      ],
+      "block": "minecraft:dirt_path"
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:item 4.5 63.989642681361225 4.5 {Item:{id:\"minecraft:stone\",count:1},NoGravity:1b,Motion:[0.0,0.0,0.0]}"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        4,
+        64,
+        4
+      ],
+      "block": "minecraft:oak_sign"
+    }
+  ]
+}
