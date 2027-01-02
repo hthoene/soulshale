@@ -1,0 +1,55 @@
+{
+  "description": "BaseSpawner loads the whole entity of its spawn data (EntityType.loadEntityRecursive): command tags, loot table, custom data, rotation and motion, passengers with passengers of their own (also of and on entities that are not mobs, an unknown one is left out), a UUID that only one mob can have, and MaxNearbyEntities that counts only entities in the world.",
+  "tier": "fast",
+  "level_rng": true,
+  "feedback": true,
+  "time": 17000,
+  "difficulty": "normal",
+  "rules": {
+    "spawn_mobs": "false",
+    "spawn_monsters": "true"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      23,
+      -52,
+      23
+    ]
+  ],
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "pos": [
+        12.5,
+        -60.0,
+        12.5
+      ]
+    }
+  ],
+  "ticks": 40,
+  "actions": [
+    {"tick": 1, "op": "command", "command": "setblock 3 -60 3 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:zombie\",Tags:[\"hunt\",\"boss\"],DeathLootTable:\"minecraft:entities/wither_skeleton\",CustomName:\"Hunted\",Silent:1b,Glowing:1b,Rotation:[90f,10f],Motion:[0.0d,0.3d,0.0d],data:{a:1}}},SpawnCount:2,Delay:3,SpawnRange:2}"},
+    {"tick": 1, "op": "command", "command": "setblock 12 -60 3 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:endermite\",Tags:[\"low\"],Passengers:[{id:\"minecraft:endermite\",Tags:[\"mid\"],Pos:[1.0d,2.0d,3.0d],Rotation:[45f,0f],Passengers:[{id:\"minecraft:armor_stand\",Small:1b,Tags:[\"top\"]}]}]}},SpawnCount:1,Delay:6,SpawnRange:2}"},
+    {"tick": 1, "op": "command", "command": "setblock 20 -60 3 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:minecart\",Tags:[\"cart\"],Passengers:[{id:\"minecraft:armor_stand\",Tags:[\"rider\"]},{id:\"minecraft:no_such_mob\"}]}},SpawnCount:1,Delay:4,SpawnRange:2}"},
+    {"tick": 1, "op": "command", "command": "setblock 3 -60 20 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:husk\",UUID:[I;9,9,9,1],Tags:[\"one\"]}},SpawnCount:4,Delay:5,SpawnRange:2}"},
+    {"tick": 1, "op": "command", "command": "setblock 12 -60 20 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:silverfish\",Passengers:[{id:\"minecraft:silverfish\"}]}},SpawnCount:4,Delay:5,SpawnRange:3,MaxNearbyEntities:3}"},
+    {"tick": 8, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s Tags"},
+    {"tick": 8, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s DeathLootTable"},
+    {"tick": 8, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s Silent"},
+    {"tick": 8, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s Glowing"},
+    {"tick": 8, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s data"},
+    {"tick": 11, "op": "command", "command": "execute as @e[type=minecraft:endermite] run data get entity @s Tags"},
+    {"tick": 11, "op": "command", "command": "execute as @e[type=minecraft:endermite] run data get entity @s Passengers[0].Tags"},
+    {"tick": 11, "op": "command", "command": "execute as @e[type=minecraft:armor_stand] run data get entity @s Tags"},
+    {"tick": 11, "op": "command", "command": "execute as @e[type=minecraft:minecart] run data get entity @s Tags"},
+    {"tick": 11, "op": "command", "command": "execute as @e[type=minecraft:husk] run data get entity @s Tags"},
+    {"tick": 11, "op": "command", "command": "execute as @e[type=minecraft:husk] run data get entity @s UUID"},
+    {"tick": 13, "op": "command", "command": "kill @e[type=minecraft:zombie]"}
+  ]
+}

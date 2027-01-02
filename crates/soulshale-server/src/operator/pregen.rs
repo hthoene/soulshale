@@ -617,7 +617,11 @@ impl Jobs {
         saving.retain(|job| {
             let saved = job.is_saved();
             if saved {
-                log::info!("Pregeneration of {}: every chunk is saved", job.dimension);
+                log::info!(
+                    "Pregeneration of {}: every chunk is saved, {} on disk",
+                    job.dimension,
+                    crate::diagnostics::bytes(job.disk_used())
+                );
             }
             !saved
         });
@@ -1150,27 +1154,24 @@ fn finish(frame: &std::sync::Arc<crate::frame::Frame>, job: Arc<Job>, finished: 
         let done = job.done.load(Ordering::Relaxed).min(job.total);
         let new = done.saturating_sub(job.started.1) > job.skipped.load(Ordering::Relaxed);
         let line = if finished {
+            let mut args = vec![
+                style::value(job.dimension.clone()),
+                style::value(done.to_string()),
+            ];
             let (key, text) = if saving && new {
+                // Their size is known once they are saved ([`Jobs::end_saved`]).
                 (
                     "finished_saving",
-                    "Pregeneration of %s finished: %s chunks, %s on disk, the last ones are still \
-                     being saved",
+                    "Pregeneration of %s finished: %s chunks, the last ones are still being saved",
                 )
             } else {
+                args.push(style::value(crate::diagnostics::bytes(job.disk_used())));
                 (
                     "finished",
                     "Pregeneration of %s finished: %s chunks, %s on disk",
                 )
             };
-            t(
-                key,
-                text,
-                vec![
-                    style::value(job.dimension.clone()),
-                    style::value(done.to_string()),
-                    style::value(crate::diagnostics::bytes(job.disk_used())),
-                ],
-            )
+            t(key, text, args)
         } else {
             t(
                 "cancelled",

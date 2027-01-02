@@ -252,3 +252,32 @@ fn trial_spawner_runs_through_its_states() {
     let got = &trial_spawner(&level).detected_players;
     assert!(got.is_empty(), "{got:?}");
 }
+
+/// Passengers of passengers as deep as NBT can nest (512, two levels for each).
+#[test]
+fn a_spawner_loads_the_deepest_passengers() {
+    let mut level = flat_level();
+    let mut entity = Compound::new().with("id", "minecraft:silverfish");
+    for _ in 0..254 {
+        entity = Compound::new().with("id", "minecraft:silverfish").with(
+            "Passengers",
+            soulshale_nbt::List(vec![Tag::Compound(entity)]),
+        );
+    }
+    let mut spawner = zombie_spawner();
+    if let Some(data) = &mut spawner.next_spawn_data {
+        data.0.insert("entity", entity);
+    }
+    spawner.spawn_count = 1;
+    place_spawner(&mut level, spawner);
+    add_player(&mut level, Vec3::new(8.5, -60.0, 0.5), GameMode::Survival);
+    level.tick_block_entities();
+    let roots: Vec<EntityId> = level
+        .entities
+        .all_mobs()
+        .map(|(id, _)| id)
+        .filter(|&id| level.entities.vehicle_of(id).is_none())
+        .collect();
+    assert_eq!(level.entities.all_mobs().count(), 255);
+    assert_eq!(roots.len(), 1);
+}

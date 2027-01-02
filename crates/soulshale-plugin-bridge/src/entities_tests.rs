@@ -42,7 +42,11 @@ fn spawn_event_lends_persistent_data_only_for_the_new_entity() {
     assert!(level.load_entity(pig(1)));
     level.set_hooks(std::sync::Arc::new(Listener));
     let reason = spawn_reason::NATURAL;
-    let id = level.add_fresh_entity(pig(2), 0, reason).expect("spawn");
+    let root = soulshale_game::level::SpawnedRoot::Other(0);
+    let at = soulshale_base::Vec3::new(0.5, -59.0, 0.5);
+    let id = level
+        .add_spawned(pig(2), root, at, 0.0, &[], reason)
+        .expect("spawn");
     let saved = level.save_entity(id).expect("saved pig");
     assert_eq!(
         saved.get(PERSISTENT_DATA),

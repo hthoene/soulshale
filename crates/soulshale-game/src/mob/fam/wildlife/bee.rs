@@ -221,7 +221,8 @@ pub fn enter_hive(t: &mut Tick<'_, '_>, hive: BlockPos) {
     Game::stop_riding(t.ents, t.env, id);
     Game::eject_passengers(t.ents, t.env, id);
     crate::mob::tame::drop_leash(t.ents, t.env, id, true);
-    let data = crate::mob::nbt::save_mob(t.level.game_data(), &t.core(), t.mob_ref());
+    let mut data = crate::mob::nbt::save_mob(t.level.game_data(), &t.core(), t.mob_ref());
+    crate::level::save_common(t.ents, id, &mut data);
     let flower = st(t.mob_ref()).flower_pos;
     t.cx.actions.push(WorldAction::EnterHive {
         hive,

@@ -1,0 +1,38 @@
+{
+  "description": "A fireball that belongs to a player hits a ghast straight from below: the direct hit kills it, its drops stay, and the explosion that follows destroys the experience orbs at its feet.",
+  "tier": "fast",
+  "level_rng": true,
+  "time": 6000,
+  "rules": {
+    "spawn_monsters": "false",
+    "mob_griefing": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      31,
+      -40,
+      31
+    ]
+  ],
+  "ticks": 30,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "pos": [
+        30.5,
+        -60.0,
+        30.5
+      ]
+    }
+  ],
+  "actions": [
+    {"tick": 1, "op": "command", "command": "summon minecraft:ghast 18.5 -50.0 8.5 {UUID:[I;7,7,7,2],NoAI:1b,PersistenceRequired:1b}"},
+    {"tick": 3, "op": "command", "command": "summon minecraft:fireball 18.5 -55.5 8.5 {Motion:[0.0,1.0,0.0],acceleration_power:0.0d,Owner:[I;1447120457,1,0,0]}"}
+  ]
+}

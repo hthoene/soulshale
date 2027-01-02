@@ -19,7 +19,7 @@ use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::entity::EntityTypeId;
 use soulshale_nbt::{Compound, List, Tag};
-use soulshale_world::entity::{Dimensions, EntityId};
+use soulshale_world::entity::{Dimensions, EntityId, Rotation};
 
 use super::BlockBehaviour;
 use crate::game_events::events;
@@ -33,6 +33,7 @@ use crate::state::Level;
 use crate::state::environment::Environment;
 use crate::state::level::block_entity::BlockEntity;
 use crate::state::mob::MobData;
+use crate::state::mob::entity_nbt::{LoadedMob, SpawnedRoot, passengers};
 pub use soulshale_gamedata::spawn_data::{CustomSpawnRules, SpawnData, SpawnPotentials};
 
 pub use crate::state::block::spawner::{MobSpawner, SpawnerEnv};
@@ -227,16 +228,23 @@ pub fn spawner_spawn_rules(level: &mut Level, kind: Kind, pos: BlockPos, trial: 
     ok
 }
 
-/// Creates the mob of `data` at `pos` (`EntityType.loadEntityRecursive`): a fresh mob for an
-/// entity with only its id, else the mob read from the entity NBT. `None` for types without
-/// mob behaviour or broken data.
-pub fn create_mob(level: &mut Level, data: &SpawnData, pos: Vec3) -> Option<(MobData, Vec3)> {
+/// Creates the mob of `data` at `pos` (`EntityType.loadEntityRecursive`, without its
+/// passengers): a fresh mob for an entity with only its id, else the mob read from the entity
+/// NBT. `None` for types without mob behaviour or broken data.
+pub(super) fn create_mob(level: &mut Level, data: &SpawnData, pos: Vec3) -> Option<LoadedMob> {
     let kind = Kind::of(data.entity_type()?)?;
     // The new entity's random takes the next seed of the entity seed stream.
     let seed = crate::seeds::new_entity_seed(&level.seeds);
     let entity = data.entity()?;
     if entity.len() <= 1 {
-        return Some((MobData::new(kind, seed), pos));
+        return Some(LoadedMob {
+            pos,
+            velocity: Vec3::ZERO,
+            rot: Rotation::default(),
+            uuid: 0,
+            on_ground: false,
+            data: MobData::new(kind, seed),
+        });
     }
     let mut tag = entity.clone();
     if tag.get("Pos").is_none() {
@@ -249,8 +257,87 @@ pub fn create_mob(level: &mut Level, data: &SpawnData, pos: Vec3) -> Option<(Mob
             ]),
         );
     }
-    let loaded = Game::load_mob(&tag, seed, &level.settings.attribute_limits)?;
-    Some((loaded.data, loaded.pos))
+    Game::load_mob(&tag, seed, &level.settings.attribute_limits)
+}
+
+/// How many passengers the entity of `nbt` comes with, theirs included.
+fn passenger_count(nbt: &Compound) -> usize {
+    passengers(nbt)
+        .filter(|p| {
+            let id = p.get("id").and_then(Tag::as_str);
+            id.and_then(EntityTypeId::by_name).is_some()
+        })
+        .map(|p| 1 + passenger_count(p))
+        .sum()
+}
+
+/// A random yaw for every passenger of `data` (a trial spawner turns each loaded entity).
+pub(super) fn passenger_yaws(level: &mut Level, data: &SpawnData) -> Vec<f32> {
+    let count = data.entity().map_or(0, passenger_count);
+    let random = level.random();
+    (0..count).map(|_| random.next_float() * 360.0).collect()
+}
+
+/// The entity of `data` is not added: it and its passengers were created all the same, their
+/// entity ids and seeds are taken.
+pub(super) fn reject(level: &mut Level, data: &SpawnData) {
+    let passengers = data.entity().map_or(0, passenger_count);
+    for _ in 0..=passengers {
+        let _ = level.network_ids().next();
+    }
+    for _ in 0..passengers {
+        crate::seeds::new_entity_seed(&level.seeds);
+    }
+}
+
+/// `tryAddFreshEntityWithPassengers` refuses an entity when its UUID or that of a passenger is
+/// in the world already.
+fn uuid_taken(level: &Level, nbt: &Compound) -> bool {
+    nbt.get_uuid("UUID")
+        .is_some_and(|uuid| level.entities.store.by_uuid(uuid).is_some())
+        || passengers(nbt).any(|p| uuid_taken(level, p))
+}
+
+/// Adds the mob a spawner made of `data`, with what spawns or rides with it. `None` if it was
+/// refused (its UUID is taken) or a plugin cancelled it.
+pub(super) fn add_spawner_mob(
+    level: &mut Level,
+    data: &SpawnData,
+    mob: LoadedMob,
+    y_rot: f32,
+    passenger_yaws: &[f32],
+    extra: Vec<crate::spawn_data::ExtraMob>,
+    reason: crate::spawn_data::SpawnReason,
+) -> Option<EntityId> {
+    if !data.has_no_configuration() {
+        let nbt = data.entity()?;
+        if uuid_taken(level, nbt) {
+            reject(level, data);
+            return None;
+        }
+        let at = mob.pos;
+        let root = SpawnedRoot::Mob(Box::new(mob));
+        return level.add_spawned(nbt.clone(), root, at, y_rot, passenger_yaws, reason.code());
+    }
+    let (mob, at) = (mob.data, mob.pos);
+    // `AbstractCubeMob.onSyncedDataUpdated(ID_SIZE)`: a cube whose spawn size changed turns to
+    // its head yaw.
+    let cube_turned = matches!(mob.kind, Kind::Slime | Kind::MagmaCube | Kind::SulfurCube)
+        && Game::size(&mob) != 1;
+    let id = Game::add_mob_with(level, mob, at, y_rot, extra, reason);
+    // `Entity.load` turned head and body to yaw 0; the random yaw of `snapTo` turns the entity
+    // only.
+    if let Some(m) = level.entities.mob_mut(id) {
+        m.y_body_rot = 0.0;
+    }
+    let mut e = level.entities.store.get_mut(id)?;
+    let rot = e.as_ref().rot();
+    e.set_rot(Rotation {
+        y_head_rot: 0.0,
+        y_rot: if cube_turned { 0.0 } else { rot.y_rot },
+        ..rot
+    });
+    Some(id)
 }
 
 /// The entities of the type within `spawn_range` around the spawner.
@@ -285,25 +372,33 @@ fn spawn_other(
     spawn_range: i32,
     max_nearby: i32,
 ) -> Option<EntityId> {
-    let mut tag = data.entity()?.clone();
-    let (uuid, seed) = level.new_uuid_and_seed();
+    let seed = crate::seeds::new_entity_seed(&level.seeds);
     if nearby(level, type_id, pos, spawn_range) >= max_nearby {
-        // The rejected entity was created all the same: its entity id is taken.
-        let _ = level.network_ids().next();
+        reject(level, data);
         return None;
     }
     let y_rot = level.random().next_float() * 360.0;
-    tag.insert(
-        "Pos",
-        List(vec![
-            Tag::Double(at.x),
-            Tag::Double(at.y),
-            Tag::Double(at.z),
-        ]),
-    );
-    tag.insert("Rotation", List(vec![Tag::Float(y_rot), Tag::Float(0.0)]));
-    tag.insert("UUID", Tag::uuid(uuid));
-    level.add_fresh_entity(tag, seed, crate::hooks::codes::spawn_reason::SPAWNER)
+    let reason = crate::spawn_data::SpawnReason::Spawner;
+    add_other(level, data, seed, at, y_rot, &[], reason)
+}
+
+/// [`add_spawner_mob`] for an entity that is not a mob, whose constructor took `seed`.
+pub(super) fn add_other(
+    level: &mut Level,
+    data: &SpawnData,
+    seed: i64,
+    at: Vec3,
+    y_rot: f32,
+    passenger_yaws: &[f32],
+    reason: crate::spawn_data::SpawnReason,
+) -> Option<EntityId> {
+    let nbt = data.entity()?;
+    if uuid_taken(level, nbt) {
+        reject(level, data);
+        return None;
+    }
+    let root = SpawnedRoot::Other(seed);
+    level.add_spawned(nbt.clone(), root, at, y_rot, passenger_yaws, reason.code())
 }
 
 /// `Mob.checkSpawnRules(level, SPAWNER)` (the walk target value is not negative) and
@@ -618,62 +713,36 @@ fn server_tick(level: &mut Level, holder: Holder, pos: BlockPos) {
             delayed = true;
             continue;
         }
-        let Some((mob, at)) = create_mob(level, &data, spawn_pos) else {
+        let Some(mut mob) = create_mob(level, &data, spawn_pos) else {
             delay(level, holder);
             return;
         };
+        let at = mob.pos;
         if nearby(level, type_id, pos, spawn_range) >= max_nearby {
-            // The rejected mob was created all the same: its entity id is taken.
-            let _ = level.network_ids().next();
+            reject(level, &data);
             delay(level, holder);
             return;
         }
         let y_rot = level.random().next_float() * 360.0;
-        if !mob_spawn_checks(level, &mob, at, custom.is_none()) {
-            let _ = level.network_ids().next();
+        if !mob_spawn_checks(level, &mob.data, at, custom.is_none()) {
+            reject(level, &data);
             continue;
         }
-        let mut mob = mob;
+        let reason = crate::spawn_data::SpawnReason::Spawner;
         let extra = if data.has_no_configuration() {
-            finalize_spawner_mob(level, &mut mob, at, crate::spawn_data::SpawnReason::Spawner)
+            finalize_spawner_mob(level, &mut mob.data, at, reason)
         } else {
             Vec::new()
         };
         // `nextSpawnData.getEquipment().ifPresent(mob::equip)`.
         if let Some((table, chances)) = data.equipment() {
             let table = table.to_owned();
-            equip_from_table(level, &mut mob, at, &table, &chances);
+            equip_from_table(level, &mut mob.data, at, &table, &chances);
         }
-        // `AbstractCubeMob.onSyncedDataUpdated(ID_SIZE)`: a cube whose spawn size changed
-        // turns to its head yaw (the loaded 0).
-        let cube_turned = matches!(mob.kind, Kind::Slime | Kind::MagmaCube | Kind::SulfurCube)
-            && Game::size(&mob) != 1;
-        let id = Game::add_mob_with(
-            level,
-            mob,
-            at,
-            y_rot,
-            extra,
-            crate::spawn_data::SpawnReason::Spawner,
-        );
-        if !level.entities.store.contains(id) {
-            // `tryAddFreshEntityWithPassengers` failed (a plugin cancelled the spawn).
+        let Some(id) = add_spawner_mob(level, &data, mob, y_rot, &[], extra, reason) else {
             delay(level, holder);
             return;
-        }
-        // `Entity.load` turned head and body to the loaded yaw (0 without `Rotation`); the
-        // random yaw of `snapTo` turns the entity only.
-        if let Some(m) = level.entities.mob_mut(id) {
-            m.y_body_rot = 0.0;
-        }
-        if let Some(mut e) = level.entities.store.get_mut(id) {
-            let rot = e.as_ref().rot();
-            e.set_rot(soulshale_world::entity::Rotation {
-                y_head_rot: 0.0,
-                y_rot: if cube_turned { 0.0 } else { rot.y_rot },
-                ..rot
-            });
-        }
+        };
         level.level_event(None, 2004, pos, 0);
         entity_place_event(level, id, block);
         // `Mob.spawnAnim`: the poof particles.

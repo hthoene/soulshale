@@ -200,15 +200,21 @@ pub fn shoot_tick(t: &mut Tick<'_, '_>, charge_time: &mut i32) {
     set_charging(t, charging);
 }
 
+/// `Ghast.isReflectedFireball`: whether `source` is a ghast's fireball that belongs to a player
+/// (also one in another world), who hit it back.
+pub fn is_reflected_fireball(
+    ents: &crate::state::Entities,
+    source: &crate::state::damage::DamageSource,
+) -> bool {
+    source.direct.is_some_and(|d| {
+        ents.missile(d)
+            .is_some_and(|m| m.kind == MissileKind::Fireball)
+    }) && (source.remote.is_some() || source.cause.is_some_and(|c| ents.player(c).is_some()))
+}
+
 /// `Ghast.hurtServer`: a reflected fireball from a player kills it, other damage as usual.
 pub fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
-    let reflected = h.source.direct.is_some_and(|d| {
-        h.ents
-            .missile(d)
-            .is_some_and(|m| m.kind == MissileKind::Fireball)
-    }) && (h.source.remote.is_some()
-        || h.source.cause.is_some_and(|c| h.ents.player(c).is_some()));
-    if reflected {
+    if is_reflected_fireball(h.ents, &h.source) {
         return Some(1000.0);
     }
     Some(amount)

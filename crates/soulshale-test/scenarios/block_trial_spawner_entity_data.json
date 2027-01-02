@@ -1,0 +1,56 @@
+{
+  "description": "TrialSpawner.spawnMob loads the whole entity of its spawn data (EntityType.loadEntityRecursive): command tags, loot table and passengers, each turned to a random yaw of the level random; only the vehicle counts as a mob of the spawner; a minecart (no mob) with a rider, and a slime whose size turns it back.",
+  "tier": "fast",
+  "level_rng": true,
+  "feedback": true,
+  "time": 17000,
+  "difficulty": "normal",
+  "rules": {
+    "spawn_mobs": "true",
+    "spawn_monsters": "true"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      23,
+      -52,
+      23
+    ]
+  ],
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "pos": [
+        12.5,
+        -60.0,
+        12.5
+      ]
+    }
+  ],
+  "ticks": 80,
+  "actions": [
+    {"tick": 1, "op": "command", "command": "setblock 4 -60 4 minecraft:trial_spawner{normal_config:{spawn_potentials:[{data:{entity:{id:\"minecraft:zombie\",Tags:[\"hunt\"],DeathLootTable:\"minecraft:entities/wither_skeleton\",CustomName:\"Hunted\"}},weight:1}],total_mobs:2,simultaneous_mobs:2,ticks_between_spawn:20,spawn_range:2}}"},
+    {"tick": 1, "op": "command", "command": "setblock 19 -60 4 minecraft:trial_spawner{normal_config:{spawn_potentials:[{data:{entity:{id:\"minecraft:cave_spider\",Tags:[\"boss\"],Passengers:[{id:\"minecraft:bogged\",Tags:[\"rider\"],DeathLootTable:\"minecraft:entities/wither_skeleton\",equipment:{head:{id:\"minecraft:iron_helmet\",count:1}}}]}},weight:1}],total_mobs:1,simultaneous_mobs:1,ticks_between_spawn:20,spawn_range:2}}"},
+    {"tick": 1, "op": "command", "command": "setblock 4 -60 19 minecraft:trial_spawner{normal_config:{spawn_potentials:[{data:{entity:{id:\"minecraft:slime\"}},weight:1}],total_mobs:1,simultaneous_mobs:1,ticks_between_spawn:20,spawn_range:2}}"},
+    {"tick": 1, "op": "command", "command": "setblock 19 -60 19 minecraft:trial_spawner{normal_config:{spawn_potentials:[{data:{entity:{id:\"minecraft:minecart\",Tags:[\"cart\"],Passengers:[{id:\"minecraft:armor_stand\",Tags:[\"rider\"]}]}},weight:1}],total_mobs:1,simultaneous_mobs:1,ticks_between_spawn:20,spawn_range:2}}"},
+    {"tick": 30, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s Tags"},
+    {"tick": 30, "op": "command", "command": "execute as @e[type=minecraft:cave_spider] run data get entity @s Tags"},
+    {"tick": 30, "op": "command", "command": "execute as @e[type=minecraft:bogged] run data get entity @s Tags"},
+    {"tick": 30, "op": "command", "command": "execute as @e[type=minecraft:minecart] run data get entity @s Tags"},
+    {"tick": 30, "op": "command", "command": "execute as @e[type=minecraft:armor_stand] run data get entity @s Tags"},
+    {"tick": 30, "op": "command", "command": "execute as @e[type=minecraft:bogged] run data get entity @s DeathLootTable"},
+    {"tick": 60, "op": "command", "command": "execute as @e[type=minecraft:zombie] run data get entity @s Tags"},
+    {"tick": 60, "op": "command", "command": "execute as @e[type=minecraft:cave_spider] run data get entity @s Tags"},
+    {"tick": 60, "op": "command", "command": "execute as @e[type=minecraft:bogged] run data get entity @s Tags"},
+    {"tick": 60, "op": "command", "command": "execute as @e[type=minecraft:minecart] run data get entity @s Tags"},
+    {"tick": 60, "op": "command", "command": "execute as @e[type=minecraft:armor_stand] run data get entity @s Tags"},
+    {"tick": 60, "op": "command", "command": "execute as @e[type=minecraft:bogged] run data get entity @s DeathLootTable"},
+    {"tick": 62, "op": "command", "command": "kill @e[type=minecraft:zombie]"},
+    {"tick": 62, "op": "command", "command": "kill @e[type=minecraft:cave_spider]"}
+  ]
+}
