@@ -434,6 +434,12 @@ impl Drop for Closing {
 }
 
 impl crate::PluginHost {
+    /// Whether the chunk request `token` was made before this server tick
+    /// ([`Self::tick_begins`]).
+    pub fn asked_before_tick(&self, token: u64) -> bool {
+        token <= self.inner.tasks.before_tick.load(Ordering::Relaxed)
+    }
+
     /// Wakes the server thread for [`Self::run_between_ticks`] (`task_flag::BETWEEN_TICKS`).
     pub fn set_between_ticks_waker(&self, wake: Box<dyn Fn() + Send + Sync>) {
         self.inner.tasks.set_between_waker(wake);

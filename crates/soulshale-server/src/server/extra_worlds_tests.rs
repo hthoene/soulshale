@@ -1253,6 +1253,8 @@ mod join_placement;
 
 #[path = "extra_worlds_tests/chosen_chunks.rs"]
 mod chosen_chunks;
+#[path = "extra_worlds_tests/chunk_chains.rs"]
+mod chunk_chains;
 
 #[path = "extra_worlds_tests/trim_generators.rs"]
 mod trim_generators;

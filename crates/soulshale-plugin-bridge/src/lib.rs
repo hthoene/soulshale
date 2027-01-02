@@ -178,7 +178,7 @@ mod write_behind_tests;
 pub use advancements::grant_gate;
 pub use backups::{BackupPorts, ChunkPart, StoredBackup};
 pub use bedrock_forms::BedrockForms;
-pub use chunk_requests::{between_ticks, tick_chunk_runtime};
+pub use chunk_requests::{between_ticks, report_before_tasks, tick_chunk_runtime};
 pub use chunk_state::PluginTickets;
 pub use client_events::{
     ClosedConnection, block_command, command_message, connection_close, server_command,
