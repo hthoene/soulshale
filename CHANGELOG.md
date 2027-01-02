@@ -6,7 +6,8 @@ version shows its section.
 ## Unreleased
 
 - **The voice chat plugin has commands for groups:** `/voice invite`, `join`, `leave` and `help` for all players,
-  and `/voice test` for operators ([Voice chat](docs/voice.md#commands)).
+  and `/voice test` for operators. With a permission, moderators who are no operators can use `/voice test` and
+  `/voice status` too ([Voice chat](docs/voice.md#commands)).
 
 ### Fixed
 
