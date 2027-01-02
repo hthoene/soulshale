@@ -197,6 +197,10 @@ impl PacketSink for NetSink {
         self.out.is_closed()
     }
 
+    fn is_lost(&self) -> bool {
+        self.out.is_lost()
+    }
+
     fn ended(&self) -> Ended {
         match self.out.cut() {
             None => Ended::Closed,

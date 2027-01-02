@@ -29,7 +29,8 @@ impl Source {
 
 impl Conn {
     /// Waits while the packets in `tx` reach the limits. Ends with the connection, a handover
-    /// or the player's session. A client that left is read to its end: it sends no more.
+    /// or the player's session. A client that left or is lost ([`crate::Outbound::is_lost`]) is
+    /// read to its end: it sends no more.
     pub(super) async fn hold(&mut self, tx: &InboundSender) -> Result<()> {
         let config = &self.shared.config;
         let Backpressure { packets, bytes } = config.inbound_backpressure;
@@ -38,17 +39,17 @@ impl Conn {
             packets: packets.min(config.max_inbound_packets),
             bytes,
         };
-        if !tx.reaches(limit) || self.source.ended() {
+        if !tx.reaches(limit) || self.source.ended() || self.out.is_lost() {
             return Ok(());
         }
         let since = Instant::now();
         let mut seen = since;
-        while tx.reaches(limit) && !self.source.ended() {
+        while tx.reaches(limit) && !self.source.ended() && !self.out.is_lost() {
             tokio::select! {
                 () = tokio::time::sleep(QUEUE_RETRY) => {}
                 () = handover::detaching(&mut self.detach) => return Err(End::Detach),
             }
-            if self.out.is_closed() {
+            if self.closed_by_server() {
                 return Err(End::Closed(None));
             }
             seen = self.excuse_timeouts(seen);

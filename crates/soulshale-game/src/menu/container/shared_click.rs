@@ -78,7 +78,7 @@ fn active(level: &Level, player: u128) -> bool {
         .player_by_uuid(player)
         .and_then(|id| level.entities.player(id))
         .is_some_and(|p| {
-            !p.connection.sink.is_closed()
+            (!p.connection.sink.is_closed() || p.connection.sink.is_lost())
                 && p.survival.health > 0.0
                 && p.game_mode != soulshale_config::GameMode::Spectator
         })

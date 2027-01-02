@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use soulshale_protocol::packets::common::ClientInfo;
 use soulshale_protocol::packets::play::serverbound as psb;
 use soulshale_protocol::sets::ServerboundPlay;
 use soulshale_protocol::{Backpressure, Inbound};
@@ -116,5 +117,68 @@ fn a_held_client_is_handed_over() {
     let mut packets = Vec::new();
     assert!(joined.inbound.take(usize::MAX, &mut packets).is_err());
     assert_eq!(slots(&packets), (0..LIMIT).collect::<Vec<_>>());
+    network.shutdown();
+}
+
+/// A client that left: writing to it fails before the server read what it sent last. All of it
+/// reaches the world, then the player's end, also while its side of the stream stays open.
+#[test]
+fn what_a_lost_client_sent_before_is_still_handled() {
+    use soulshale_protocol::frame::encode_body;
+    use soulshale_protocol::packets::{configuration, handshake, login, play};
+    use soulshale_protocol::types::{GameProfile, Uuid};
+    let (network, arrivals) = start(config());
+    let (id, name) = (Uuid::offline("Lost"), "Lost".to_owned());
+    let profile = GameProfile {
+        id,
+        name: name.clone(),
+        properties: Vec::new(),
+    };
+    let crate::VirtualConnection {
+        to_server,
+        from_server,
+    } = network.open_virtual(profile, ([127, 0, 0, 1], 0).into());
+    let client = configuration::serverbound::ClientInformation(ClientInfo::default());
+    let mut sent = vec![
+        encode_body(&handshake::Intention {
+            protocol_version: soulshale_protocol::PROTOCOL_VERSION,
+            host: "localhost".to_owned(),
+            port: 25565,
+            intent: handshake::Intent::Login,
+        }),
+        encode_body(&login::Hello {
+            name,
+            profile_id: id,
+        }),
+        encode_body(&login::LoginAcknowledged),
+        encode_body(&client),
+        encode_body(&configuration::serverbound::SelectKnownPacks { packs: Vec::new() }),
+        encode_body(&configuration::serverbound::FinishConfiguration),
+    ];
+    for slot in 0..SENT {
+        let slot = i16::try_from(slot).expect("slot");
+        sent.push(encode_body(&psb::SetCarriedItem { slot }));
+    }
+    for body in sent {
+        to_server.blocking_send(body).expect("sent");
+    }
+    arrivals.logins.recv().expect("login").admit(false);
+    let joined = arrivals.joins.recv().expect("joined");
+    drop(from_server);
+    while !joined.outbound.is_closed() {
+        let time = 1;
+        joined
+            .outbound
+            .send(&play::clientbound::PongResponse { time });
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut packets = Vec::new();
+    let end = Instant::now() + Duration::from_secs(20);
+    while joined.inbound.take(usize::MAX, &mut packets).is_ok() {
+        assert!(Instant::now() < end, "the player never leaves");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(slots(&packets), (0..SENT).collect::<Vec<_>>());
+    drop(to_server);
     network.shutdown();
 }

@@ -87,6 +87,9 @@ impl Conn {
     /// The timer of the read loop: the timeouts, and the next keepalive.
     pub(super) fn tick(&mut self) -> Result<()> {
         let now = Instant::now();
+        if self.lost_until.is_some_and(|until| now >= until) {
+            return Err(End::Closed(None));
+        }
         // A client whose join the world has not taken yet (a slow server) has nothing to send:
         // its read timeout starts when the game writes to it (#601).
         if let Some(mark) = self.keepalive.login_mark

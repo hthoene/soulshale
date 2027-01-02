@@ -97,7 +97,7 @@ impl LentWorlds<'_> {
                 json,
             )
         });
-        if open.is_some_and(|sink| sink.is_closed()) {
+        if open.is_some_and(|sink| sink.is_closed() && !sink.is_lost()) {
             self.joint_leave(uuid, Leave::Disconnected);
             return;
         }

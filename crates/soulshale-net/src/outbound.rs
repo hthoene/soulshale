@@ -539,6 +539,18 @@ impl Outbound {
         self.gone()
     }
 
+    /// Whether the connection closed because nothing can be written to the client any more, not
+    /// because the server closed it. What the client sent before is still read and handled:
+    /// the player leaves once its inbound queue ends.
+    pub fn is_lost(&self) -> bool {
+        self.queue.is_lost() && !self.queue.session_ended(self.tag)
+    }
+
+    /// Returns once after the connection was lost ([`Self::is_lost`]).
+    pub(crate) async fn lost(&self) {
+        self.queue.lost().await;
+    }
+
     /// Why the connection itself closed: the outbound limit was reached, or writing to the
     /// socket failed. `None` while open and after a plain [`Outbound::close`].
     pub(crate) fn close_cause(&self) -> Option<&str> {
