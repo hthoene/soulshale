@@ -176,6 +176,7 @@ pub fn base_tick_after_portal(
     sprint_particle(entity, player, env, spectator);
     player.survival.extinguish_sound_cooldown =
         player.survival.extinguish_sound_cooldown.saturating_sub(1);
+    player.survival.was_in_powder_snow = player.survival.in_powder_snow;
     player.survival.in_powder_snow = false;
     update_fluids(entity, player, env);
     update_swimming(entity, player, env);

@@ -8,7 +8,7 @@ use crate::prelude::*;
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 41), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 42), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.

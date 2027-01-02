@@ -71,6 +71,7 @@ impl Default for Survival {
             pending_teleports: Vec::new(),
             ticks_frozen: 0,
             in_powder_snow: false,
+            was_in_powder_snow: false,
             synced_ticks_frozen: 0,
             last_hurt_mob: None,
             spawn_extra_particles_on_fall: false,

@@ -955,4 +955,10 @@ crate::props::prop_methods! {
     /// markers, interactions, paintings, item frames, leash knots, end crystals and
     /// falling blocks) have 0. Read only.
     get fluid_contact: i64 = prop::FLUID_CONTACT;
+    /// Since 1.42. Whether the entity was in powder snow in its last tick or the one
+    /// before (Paper's `isInPowderedSnow`), a `value_tag::BOOL`. A teleport or a
+    /// changed block shows from the next tick on, and a mob that has not ticked yet is
+    /// in none. Items, projectiles and other objects are in it while their box touches
+    /// some. Read only.
+    get in_powder_snow: bool = prop::IN_POWDER_SNOW;
 }

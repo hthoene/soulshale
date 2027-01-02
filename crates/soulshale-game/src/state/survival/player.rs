@@ -180,9 +180,10 @@ pub struct Survival {
     /// used in a hurt, applied with the entities next ([`crate::player::chorus::
     /// apply_pending_teleports`]).
     pub pending_teleports: Vec<(f32, bool)>,
-    /// `getTicksFrozen` and `isInPowderSnow`.
+    /// `getTicksFrozen`, `isInPowderSnow` and `wasInPowderSnow`.
     pub ticks_frozen: i32,
     pub in_powder_snow: bool,
+    pub was_in_powder_snow: bool,
     /// The `ticks_frozen` clients last saw (`DATA_TICKS_FROZEN`).
     pub synced_ticks_frozen: i32,
     /// `lastHurtMob` with the tick it was hit (`lastHurtMobTimestamp`).
