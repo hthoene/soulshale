@@ -200,8 +200,8 @@ pub fn shoot_tick(t: &mut Tick<'_, '_>, charge_time: &mut i32) {
     set_charging(t, charging);
 }
 
-/// Whether `source` is a large fireball launched or deflected by a player
-/// (`Ghast.isReflectedFireball`).
+/// `Ghast.isReflectedFireball`: whether `source` is a ghast's fireball that belongs to a player
+/// (also one in another world), who hit it back.
 pub fn is_reflected_fireball(
     ents: &crate::state::Entities,
     source: &crate::state::damage::DamageSource,

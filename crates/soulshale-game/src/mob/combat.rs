@@ -541,14 +541,23 @@ fn invulnerable_to(
         .cause
         .and_then(|c| ents.player(c))
         .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
-    let reflected_fireball =
-        m.kind == Kind::Ghast && super::fam::illager::ghast::is_reflected_fireball(ents, source);
+    if m.kind == Kind::Ghast {
+        // `Ghast.isInvulnerableTo`: its `Invulnerable` flag holds against creative players too;
+        // nothing else protects it from a fireball a player sent back.
+        if super::entity_nbt::is_invulnerable(ents, target)
+            && !types.is(kind, tag::BYPASSES_INVULNERABILITY)
+        {
+            return true;
+        }
+        if super::fam::illager::ghast::is_reflected_fireball(ents, source) {
+            return false;
+        }
+    }
     m.removed
         || super::entity_nbt::is_invulnerable(ents, target)
             && !types.is(kind, tag::BYPASSES_INVULNERABILITY)
             && !creative
         || types.is(kind, tag::IS_FIRE)
-            && !reflected_fireball
             && (e.kind().info().fire_immune
                 || m.effects
                     .has(soulshale_item::effect::MobEffect::FIRE_RESISTANCE))
@@ -981,6 +990,9 @@ fn immune_to_damage(
     let Some(m) = ents.mob(target) else {
         return false;
     };
+    if m.kind == Kind::Ghast && super::fam::illager::ghast::is_reflected_fireball(ents, source) {
+        return false;
+    }
     let equipment: Vec<(crate::item::EquipmentSlot, &crate::item::ItemStack)> = (0..8)
         .filter_map(crate::item::EquipmentSlot::from_ordinal)
         .map(|s| (s, m.equipment.get(s)))
