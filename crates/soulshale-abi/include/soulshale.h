@@ -193,6 +193,7 @@ typedef struct SoulSmeltEvent SoulSmeltEvent;
 typedef struct SoulFuelBurnEvent SoulFuelBurnEvent;
 typedef struct SoulFurnaceExtractEvent SoulFurnaceExtractEvent;
 typedef struct SoulBlockExpEvent SoulBlockExpEvent;
+typedef struct SoulJukeboxAdvanceEvent SoulJukeboxAdvanceEvent;
 typedef struct SoulItemMoveEvent SoulItemMoveEvent;
 typedef struct SoulEnchantEvent SoulEnchantEvent;
 typedef struct SoulBrewEvent SoulBrewEvent;
@@ -7285,6 +7286,40 @@ struct SoulBlockExpEvent {
      * The experience; changeable.
      */
     int32_t experience;
+};
+
+/**
+ * `JUKEBOX_ADVANCE`: once for a swap, before the `INVENTORY_MOVE_ITEM` events of its two
+ * discs. The container is the block above the jukebox. Cancelled, both discs stay where
+ * they are, but the playlist goes on: a jukebox with a disc plays its own again and
+ * takes the one after `slot` next time, an empty one asks about that in the next tick.
+ * Nothing moves either when a handler changed one of the two places. Since 1.115.
+ */
+struct SoulJukeboxAdvanceEvent {
+    /**
+     * Header; cancellable.
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The jukebox.
+     */
+    SoulBlockPos pos;
+    /**
+     * The container's slot with the next disc.
+     */
+    uint32_t slot;
+    /**
+     * The next disc, out of the container.
+     */
+    SoulItemStack next;
+    /**
+     * The disc in the jukebox, which goes into the slot; empty for none.
+     */
+    SoulItemStack current;
 };
 
 /**
@@ -16829,7 +16864,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 114
+#define SOUL_EVENTS_MINOR 115
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -23102,6 +23137,7 @@ struct SoulInterop {
 #define SOUL_EVENT_MENU_LOCK 1577u
 #define SOUL_EVENT_ITEM_CRAFTED 1578u
 #define SOUL_EVENT_BLOCK_EXP 1579u
+#define SOUL_EVENT_JUKEBOX_ADVANCE 1580u
 #define SOUL_EVENT_CHUNK_LOAD 1793u
 #define SOUL_EVENT_CHUNK_UNLOAD 1794u
 #define SOUL_EVENT_WORLD_SAVE 1795u
@@ -23346,6 +23382,7 @@ struct SoulInterop {
 #define SOUL_LEAVE_REASON_KICKED 1u
 #define SOUL_LEAVE_REASON_TIMED_OUT 2u
 #define SOUL_LEAVE_REASON_ERRONEOUS_STATE 3u
+#define SOUL_LEAVE_REASON_RECONFIGURATION 4u
 
 /**
  * Since 1.50. What becomes of a dead player's level and experience

@@ -1189,3 +1189,63 @@ impl<'a> BlockExpEvent<'a> {
         self.raw.experience = value;
     }
 }
+
+///  `JUKEBOX_ADVANCE`: once for a swap, before the `INVENTORY_MOVE_ITEM` events of its two
+///  discs. The container is the block above the jukebox. Cancelled, both discs stay where
+///  they are, but the playlist goes on: a jukebox with a disc plays its own again and
+///  takes the one after `slot` next time, an empty one asks about that in the next tick.
+///  Nothing moves either when a handler changed one of the two places. Since 1.115.
+///
+/// The record of [`JukeboxAdvance`](super::super::JukeboxAdvance).
+#[derive(Debug)]
+pub struct JukeboxAdvanceEvent<'a> {
+    raw: &'a mut abi::events::JukeboxAdvanceEvent,
+}
+
+impl<'a> Event<'a> for JukeboxAdvanceEvent<'a> {
+    type Raw = abi::events::JukeboxAdvanceEvent;
+
+    fn wrap(raw: &'a mut abi::events::JukeboxAdvanceEvent, _lent: crate::event::Lent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> JukeboxAdvanceEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::JukeboxAdvanceEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The jukebox.
+    pub fn pos(&self) -> abi::BlockPos {
+        self.raw.pos
+    }
+
+    ///  The container's slot with the next disc.
+    pub fn slot(&self) -> u32 {
+        self.raw.slot
+    }
+
+    ///  The next disc, out of the container.
+    pub fn next(&self) -> crate::event::ItemRef<'a> {
+        crate::event::ItemRef::new(self.raw.next)
+    }
+
+    ///  The disc in the jukebox, which goes into the slot; empty for none.
+    pub fn current(&self) -> crate::event::ItemRef<'a> {
+        crate::event::ItemRef::new(self.raw.current)
+    }
+}

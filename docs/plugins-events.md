@@ -265,6 +265,9 @@ puts another stack in its place. What the source gives for it:
 - **Several handlers:** what the last one says counts, for the stack and for `takes_own`.
 - **A jukebox asks twice:** for the disc out of the chest (`pushed` is false), then for its own one into
   the chest. Cancel either, and both discs stay where they are.
+- **For the playlist itself** there is `JukeboxAdvance` (events 1.115). It comes once for each swap, before
+  these two, with the slot, the next disc and the one in the jukebox. Cancel it, and the jukebox passes over
+  that disc.
 
 Java plugins see what Paper does: a dropper gives its item for one changed in place (`getItem()`), and
 keeps it after `setItem` with another one.

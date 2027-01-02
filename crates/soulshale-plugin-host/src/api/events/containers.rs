@@ -22,6 +22,8 @@
 //! - `CAMPFIRE_COOK`: `pos`, `state`, `other_item` the input, `item` the result (`item_out`),
 //!   `key` the recipe.
 //! - `BREWING_FUEL`: `pos`, `item` the fuel, `value` the power (out), `flags` 1 consume (out).
+//! - `JUKEBOX_ADVANCE`: `pos` the jukebox, `value` the slot, `item` the next disc, `other_item`
+//!   the one inside.
 //! - `INVENTORY_PICKUP_ITEM`: `from.pos` the hopper's centre or minecart's position, `entity`
 //!   the hopper minecart (0 for a hopper), `other` the item entity, `item` its stack.
 //! - `HOPPER_SEARCH`: `pos` the hopper, `to.pos` the block searched (out), `flags` the
@@ -197,6 +199,22 @@ pub(crate) fn fire(
             );
             e.value = i64::from(r.power);
             e.flags = with_bit(e.flags, 1, r.consume);
+        }
+        event::JUKEBOX_ADVANCE => {
+            let world = conv.world(e.world);
+            let (next, current) = (Conv::item(e.item), Conv::item(e.other_item));
+            record!(
+                h,
+                c,
+                event::JUKEBOX_ADVANCE,
+                ev::JukeboxAdvanceEvent {
+                    world,
+                    pos: pos(e.pos),
+                    slot: u32::try_from(e.value).unwrap_or(0),
+                    next,
+                    current
+                }
+            );
         }
         _ => containers(e, text, c, conv, h),
     }

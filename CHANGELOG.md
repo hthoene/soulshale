@@ -40,6 +40,9 @@ version shows its section.
   and `getSentChunks`. Others were wrong, such as the gravity, the body's direction and the previous game mode.
 - **Everything about an entity that appears reaches the client in one piece,** as on Paper, also when only one
   player sees it. A packet that a plugin sent at the same moment could get in between.
+- **Plugins that use jukebox playlists start,** such as CustomDiscs 6.1.0: Paper's `JukeboxPlaylistAdvanceEvent`
+  is there, and the layer follows the API of Paper 26.4.1 build 110. A player a plugin sends back to
+  configuration quits with the reason `RECONFIGURATION`. This needs the next version of the Open Bukkit Layer.
 
 ### For plugin developers
 
@@ -47,6 +50,9 @@ version shows its section.
   `PermissionDefault::Level(3)` (C: `SOUL_PERMISSION_DEFAULT_LEVEL + 3`, `soulshale.commands` 1.22), operators
   from level 3 on have a command, and server owners can give it to other players or take it from operators with a
   permission. Commands that ask for a level and a permission still need both.
+- **A jukebox tells plugins which disc it takes next:** `JukeboxAdvance` (`soulshale.events` 1.115) comes before
+  it swaps its disc with the chest above, and a plugin can skip that disc ([Events](docs/plugins-events.md)).
+- `leave_reason::RECONFIGURATION` (1.115): the player goes back to configuration and stays connected.
 - New entity properties `FLUID_CONTACT` (`soulshale.entities` 1.41: which water and lava the whole body touches)
   and `IN_POWDER_SNOW` (1.42).
 
