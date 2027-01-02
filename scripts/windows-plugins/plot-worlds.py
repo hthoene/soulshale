@@ -19,7 +19,11 @@ exe, srv, name = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
 warm = name == "--warm"
 console_file = srv / ("warm.txt" if warm else f"console-{name}.txt")
 out = open(console_file, "wb")
-server = subprocess.Popen([exe], cwd=srv, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT)
+# The JVM's collections with their times, in the server folder: whether a server that does not
+# answer hangs in one collection or runs one after the other.
+GC_LOG = "gc-warm.txt" if warm else f"gc-{name}.txt"
+server = subprocess.Popen([exe], cwd=srv, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                          env={**os.environ, "JAVA_TOOL_OPTIONS": f"-Xlog:gc,safepoint:file={GC_LOG}:time,uptime:filecount=0"})
 problems = []
 # The Windows debugger: the native stacks of a hanging server (the watchdog samples no stacks on
 # Windows, and a hang that holds the loader lock keeps the hang report's thread from starting).
@@ -85,8 +89,8 @@ def chunks_ready(world):
     return False
 
 
-# Worlds of `reentrancy stress` in each run.
-STRESS_WORLDS = 4
+# Worlds of `reentrancy stress` in each run: about 30 full collections meet their ending threads.
+STRESS_WORLDS = 16
 
 
 def stress_supported():
@@ -158,7 +162,7 @@ else:
                 problems.append(f"world {world} of the reentrancy test is not as its generator made it")
             elif stress_supported():
                 # Server threads that asked the plugin's biome provider end (the stronghold
-                # search of each world) while Java starts threads and collects without pause: a
+                # search of each world) while Java starts threads and collects all the time: a
                 # thread that leaves the JVM under the system's loader lock hangs the server.
                 prefix = f"Stress{name}"
                 send(f"reentrancy stress {prefix} {STRESS_WORLDS}", 0)
