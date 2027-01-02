@@ -4,6 +4,9 @@
 //! without one a Bedrock player shows the skin its client sent and a Java player the default
 //! skin the Java client picks for its UUID. The plain built-in skin stands in while nothing
 //! else is loaded.
+//!
+//! The cape of the property follows once the player is in view and shows it (the cape setting
+//! of the Java client) and its image is loaded.
 
 use std::sync::Arc;
 
@@ -11,8 +14,16 @@ use soulshale_protocol::packets::play::clientbound::{self as pcb, info_action};
 
 use super::{Kind, Session, uid};
 use crate::packets::{self as bp, id};
-use crate::skin::{Skin, Texture};
+use crate::skin::{Cape, CapeTexture, Skin, Texture};
 use crate::skin_cache::Lookup;
+
+/// The cape of a player's profile.
+#[derive(Debug)]
+pub(super) struct WornCape {
+    texture: CapeTexture,
+    /// The client has the player's skin with this cape.
+    shown: bool,
+}
 
 impl Session {
     pub(super) fn player_info(&mut self, u: &pcb::PlayerInfoUpdate) {
@@ -20,16 +31,24 @@ impl Session {
             return;
         }
         let mut added: Vec<(u128, &str, Arc<Skin>)> = Vec::new();
+        let mut caped = Vec::new();
         for e in &u.entries {
             let (Some(profile), Some(w)) = (&e.profile, &mut self.world) else {
                 continue;
             };
             let uuid = e.id.0;
             w.names.insert(uuid, profile.name.clone());
-            let texture = crate::skin::java_texture(&profile.properties);
+            let (texture, cape) = crate::skin::java_textures(&profile.properties);
             if uuid == self.uuid {
                 self.own_texture(texture);
             } else if w.listed.insert(uuid) {
+                if let Some(texture) = cape {
+                    let shown = false;
+                    w.capes.insert(uuid, WornCape { texture, shown });
+                    caped.push(uuid);
+                } else {
+                    w.capes.remove(&uuid);
+                }
                 let skin = self.skin_of(uuid, texture);
                 added.push((uuid, &profile.name, skin));
             }
@@ -49,6 +68,12 @@ impl Session {
             .collect();
         let body = bp::player_list_add(&entries, self.version);
         self.send(id::PLAYER_LIST, &body);
+        // Players in view whose profile changed.
+        for uuid in caped {
+            if self.shows_cape(uuid) {
+                self.cape_visible(uuid, true);
+            }
+        }
     }
 
     /// `player_info_remove`. The own entry stays: a profile change removes and adds it, and
@@ -81,6 +106,60 @@ impl Session {
                 .any(|e| e.kind == Kind::Player && e.uuid == uuid)
         {
             w.skins.remove(&uuid);
+            w.capes.remove(&uuid);
+        }
+    }
+
+    /// Whether a player in view shows its cape.
+    fn shows_cape(&self, uuid: u128) -> bool {
+        self.world.as_ref().is_some_and(|w| {
+            w.entities
+                .values()
+                .any(|e| e.kind == Kind::Player && e.uuid == uuid && e.cape)
+        })
+    }
+
+    /// The image of a player's cape. If it is still loading, [`Self::cape_loaded`] shows it
+    /// later.
+    fn cape_of(&self, uuid: u128) -> Option<Arc<Cape>> {
+        let worn = self.world.as_ref()?.capes.get(&uuid)?;
+        match self.shared.java_capes.get(&worn.texture, &self.events_tx) {
+            Lookup::Loaded(cape) => Some(cape),
+            Lookup::Loading | Lookup::Failed => None,
+        }
+    }
+
+    /// A player in view shows or hides its cape.
+    pub(super) fn cape_visible(&mut self, uuid: u128, visible: bool) {
+        let Some(w) = &self.world else {
+            return;
+        };
+        if w.capes.get(&uuid).is_none_or(|c| c.shown == visible) {
+            return;
+        }
+        let cape = if visible { self.cape_of(uuid) } else { None };
+        if visible && cape.is_none() {
+            return;
+        }
+        let texture = w.skins.get(&uuid).cloned();
+        let skin = self.skin_of(uuid, texture);
+        self.send_skin(uuid, &skin, cape.as_deref());
+    }
+
+    /// A cape this session waited for is loaded.
+    pub(super) fn cape_loaded(&mut self, texture: &CapeTexture) {
+        let Some(w) = &self.world else {
+            return;
+        };
+        let players: Vec<u128> = w
+            .entities
+            .values()
+            .filter(|e| e.kind == Kind::Player && e.cape)
+            .filter(|e| w.capes.get(&e.uuid).is_some_and(|c| c.texture == *texture))
+            .map(|e| e.uuid)
+            .collect();
+        for uuid in players {
+            self.cape_visible(uuid, true);
         }
     }
 
@@ -195,10 +274,22 @@ impl Session {
             self.list_own(skin);
             return;
         }
-        let Some(w) = &self.world else {
+        let cape = if self.shows_cape(uuid) {
+            self.cape_of(uuid)
+        } else {
+            None
+        };
+        self.send_skin(uuid, skin, cape.as_deref());
+    }
+
+    fn send_skin(&mut self, uuid: u128, skin: &Skin, cape: Option<&Cape>) {
+        let Some(w) = &mut self.world else {
             return;
         };
-        let body = bp::player_skin(uuid, skin, self.version);
+        if let Some(worn) = w.capes.get_mut(&uuid) {
+            worn.shown = cape.is_some();
+        }
+        let body = bp::player_skin(uuid, skin, cape, self.version);
         if w.listed.contains(&uuid) {
             self.send(id::PLAYER_SKIN, &body);
             return;
@@ -231,6 +322,7 @@ pub(crate) mod tests {
     use super::super::{Entity, Event, JavaState, Link, Phase, Shared};
     use super::*;
     use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
     use soulshale_protocol::types::{GameProfile, Identifier, Property, Uuid};
 
     const OWN: u128 = 1;
@@ -251,6 +343,7 @@ pub(crate) mod tests {
             guid: 0,
             entity_types: rustc_hash::FxHashSet::default(),
             java_skins: Arc::default(),
+            java_capes: Arc::default(),
             forms: Arc::default(),
             tags: std::sync::Mutex::default(),
             names: crate::names::Names::default(),
@@ -309,15 +402,19 @@ pub(crate) mod tests {
         let json = format!(
             r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"}}}}}}"#
         );
-        base64::engine::general_purpose::STANDARD.encode(json)
+        STANDARD.encode(json)
     }
 
     /// The server lists `uuid` with the skin `hash` (as after a profile change: removed first).
     fn relist(s: &mut Session, uuid: u128, hash: Option<&str>) {
+        relist_with(s, uuid, hash.map(texture_value));
+    }
+
+    fn relist_with(s: &mut Session, uuid: u128, textures: Option<String>) {
         s.player_info_remove(&[uuid]);
-        let properties = hash.map(|h| Property {
+        let properties = textures.map(|value| Property {
             name: "textures".into(),
-            value: texture_value(h),
+            value,
             signature: None,
         });
         s.player_info(&pcb::PlayerInfoUpdate {
@@ -418,5 +515,71 @@ pub(crate) mod tests {
         );
         s.remove_entities(&[7]);
         assert!(s.world.as_ref().unwrap().skins.is_empty());
+    }
+
+    /// The cape comes after the skin, only while its player shows it, and again with a new
+    /// profile; a cape that cannot be loaded changes nothing.
+    #[test]
+    fn a_cape_follows_the_skin_while_its_player_shows_it() {
+        let ids = ["soulshale.cape.ef", "skin.default"];
+        let caped = [(id::PLAYER_SKIN, Some(ids[0]))];
+        let plain = [(id::PLAYER_SKIN, Some(ids[1]))];
+        let relist = |s: &mut Session, hash: &str| {
+            let url = format!("http://textures.minecraft.net/texture/{hash}");
+            let json = serde_json::json!({"textures": {"CAPE": {"url": url}}}).to_string();
+            relist_with(s, OTHER, Some(STANDARD.encode(json)));
+        };
+        let parts = |s: &mut Session, parts: u8| {
+            s.java_entity_data(&pcb::SetEntityData {
+                entity_id: 7,
+                items: soulshale_protocol::types::RawBytes(vec![16, 0, parts, 0xff]),
+            });
+        };
+        let mut s = session();
+        load(&s, &Texture::default_of(OTHER), "skin.default");
+        // Both loads run already (asked for by another session).
+        let (other, _rx) = tokio::sync::mpsc::channel(1);
+        let now = soulshale_platform::time::now();
+        let [cape, broken] = ["ef", "ff"].map(CapeTexture::named);
+        for texture in [&cape, &broken] {
+            assert!(s.shared.java_capes.request(texture, &other, now).is_none());
+        }
+        relist(&mut s, "ef");
+        let player = Entity {
+            kind: Kind::Player,
+            uuid: OTHER,
+            ..Entity::default()
+        };
+        s.world.as_mut().unwrap().entities.insert(7, player);
+        sent(&mut s, &ids);
+
+        let skins = |s: &mut Session| {
+            let mut all = sent(s, &ids);
+            all.retain(|(id, _)| *id == id::PLAYER_SKIN);
+            all
+        };
+        parts(&mut s, 0x7f);
+        assert_eq!(skins(&mut s), [], "still loading");
+        s.shared
+            .java_capes
+            .finish(&cape, Some(&Arc::new(Cape::blank("ef"))));
+        let event: Event = s.events_rx.as_mut().unwrap().try_recv().unwrap();
+        s.event(event);
+        assert_eq!(skins(&mut s), caped);
+        parts(&mut s, 0x7f);
+        assert_eq!(skins(&mut s), [], "shown already");
+        parts(&mut s, 0x7e);
+        assert_eq!(skins(&mut s), plain, "hidden by its player");
+        parts(&mut s, 0x7f);
+        assert_eq!(skins(&mut s), caped);
+
+        relist(&mut s, "ff");
+        s.shared.java_capes.finish(&broken, None);
+        assert_eq!(skins(&mut s), []);
+        relist(&mut s, "ef");
+        assert_eq!(skins(&mut s), caped, "a new profile of a player in view");
+        s.player_info_remove(&[OTHER]);
+        s.remove_entities(&[7]);
+        assert!(s.world.as_ref().unwrap().capes.is_empty());
     }
 }

@@ -614,6 +614,13 @@ impl Session {
                 self.own_use(u);
             }
         }
+        if let Some(parts) = data.skin_parts {
+            next.cape = parts & entity::CAPE_PART != 0;
+        }
+        // A player who shows no part at all comes back into view without the value.
+        if player && !own && (data.skin_parts.is_some() || !next.cape) {
+            self.cape_visible(next.uuid, next.cape);
+        }
         let air = if own { self.own_vitals(&data) } else { None };
         let bed_changed = next.bed != e.bed;
         let (look_changed, gesture) = look_change(&e, &next, java_name);

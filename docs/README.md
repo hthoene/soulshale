@@ -13,7 +13,7 @@ kept with the code:
 | [Play with friends without port forwarding](tunnel.md) | The tunnel through a relay: `/soulshale tunnel`, the key and several relays. |
 | [The server in a browser tab](browser.md) | `soulshale-web`: building the page, how it runs (Web Workers, OPFS, the relay's gateway) and what a tab cannot do. |
 | [Voice chat](voice.md) | The voice chat plugin `soulshale-voice` for the Simple Voice Chat and Plasmo Voice mods: installing it, its settings, who hears whom, proxies and the tunnel. |
-| [Resource packs for Bedrock players](bedrock.md) | Sending your own Bedrock packs to players when they join (`bedrock.resource-packs`). |
+| [Resource packs for Bedrock players](bedrock.md) | Sending your own Bedrock packs to players when they join (`bedrock.resource-packs`), and which skins and capes players see. |
 | [Distant terrain](distant.md) | The plugin `soulshale-distant`: far-away terrain for players with the Distant Horizons mod, generating missing land in the background; its limits and costs. |
 | [Tab-list numbers](tablist.md) | The plugin `soulshale-tablist`: live RAM and CPU of the server (and tick time) in the footer of every player's tab list. |
 | [Proxy](proxy.md) | `soulshale-proxy` servers and starting them on demand when a player joins (command, Docker, HTTP). |

@@ -133,6 +133,8 @@ pub struct Data {
     pub absorption: Option<f32>,
     /// `DATA_TICKS_FROZEN` (index 7).
     pub frozen: Option<i32>,
+    /// `DATA_PLAYER_MODE_CUSTOMISATION` (index 16 of players): the skin parts shown.
+    pub skin_parts: Option<u8>,
     /// The parrot variants on the left and right shoulder of a player (indices 19 and 20).
     pub shoulders: [Option<Option<i32>>; 2],
     /// `DATA_ATTACHED_TO_TARGET` (index 9 of firework rockets): the entity a rocket boosts.
@@ -204,6 +206,8 @@ pub const POSE_SLEEPING: u8 = 2;
 
 /// `Entity.getMaxAirSupply`.
 pub const FULL_AIR: i16 = 300;
+/// `PlayerModelPart.CAPE` in [`Data::skin_parts`].
+pub const CAPE_PART: u8 = 1;
 
 /// `Pose.FALL_FLYING`.
 pub const POSE_FALL_FLYING: u8 = 1;
@@ -353,6 +357,7 @@ pub fn read_data(raw: &[u8], kind: &str) -> Data {
             serializer::BYTE => r.u8().map(|v| match index {
                 0 => d.flags = Some(v),
                 8 => d.living_flags = Some(v),
+                16 if is_player => d.skin_parts = Some(v),
                 15 if is_stand => d.stand_flags = Some(v),
                 18 if pet.is_some() => d.tame = Some(v),
                 _ => seen(&mut d, i32::from(v)),

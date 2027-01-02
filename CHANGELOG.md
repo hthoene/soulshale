@@ -16,6 +16,8 @@ version shows its section.
   `~ ~ ~` was half a block off there.
 - Baby happy ghasts regain their air at the speed of Vanilla, and a nautilus in water gets its own full air
   supply.
+- **Bedrock players see the capes of Java players,** also after a plugin changes the skin. A cape switched off in
+  the skin settings stays hidden.
 
 ### Java plugins
 

@@ -580,10 +580,15 @@ pub fn read_modal_form_response(body: &[u8]) -> Result<(u32, Option<String>)> {
 }
 
 /// `player_skin`.
-pub fn player_skin(uuid: u128, skin: &crate::skin::Skin, v: &Version) -> Vec<u8> {
+pub(crate) fn player_skin(
+    uuid: u128,
+    skin: &crate::skin::Skin,
+    cape: Option<&crate::skin::Cape>,
+    v: &Version,
+) -> Vec<u8> {
     let mut out = Vec::new();
     io::write_uuid(&mut out, uuid);
-    skin.write(&mut out, v);
+    skin.write_with(cape, &mut out, v);
     io::write_str(&mut out, "");
     io::write_str(&mut out, "");
     out
