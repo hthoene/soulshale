@@ -1105,13 +1105,24 @@ impl Level {
     /// [`Level::plugin_writes`]): the `CHUNK_LOAD` handlers write blocks at once, as on Paper,
     /// and the plugin finds the chunk's entities when it returns.
     pub fn load_chunk_for_plugin(&mut self, chunk: ChunkPos) {
+        self.load_chunk_lending(chunk, crate::hooks::LentWrites::World);
+    }
+
+    /// [`Level::load_chunk_for_plugin`] for a handler of an event inside a running action, which
+    /// does not re-validate what it read: as in [`Level::load_chunk`], the `CHUNK_LOAD` handlers
+    /// write only plugin data at once.
+    pub fn load_chunk_in_event(&mut self, chunk: ChunkPos) {
+        self.load_chunk_lending(chunk, crate::hooks::LentWrites::PluginData);
+    }
+
+    fn load_chunk_lending(&mut self, chunk: ChunkPos, writes: crate::hooks::LentWrites) {
         if self.load_live(chunk) || !self.prepared_chunks.is_empty() {
-            self.finish_promotions(&mut Vec::new(), crate::hooks::LentWrites::World);
+            self.finish_promotions(&mut Vec::new(), writes);
         }
         // One that went live with others whose handlers run now has its events first.
         if let Some(i) = self.load_events.iter().position(|&c| c == Some(chunk)) {
             self.load_events[i] = None;
-            self.chunk_load_event(chunk, crate::hooks::LentWrites::World);
+            self.chunk_load_event(chunk, writes);
         }
         if self.chunks.is_promoted(chunk) && self.load_promoted_entities(chunk) {
             self.entities_load_event(chunk);

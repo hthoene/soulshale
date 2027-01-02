@@ -439,6 +439,10 @@ flowchart TD
   the plugins' chunk requests and waits holding nothing; B's workers load or generate it while B
   ticks on, as Paper's off-main `getChunk` waits while its main thread ticks. Only then is B
   lent for the call itself, which finds the chunk loaded.
+- **Chunk loads in events.** A handler of an event whose site lends its level, also for plugin data
+  only, loads a chunk at once through `Level::load_chunk_in_event`: the synchronous load the game
+  itself does inside an action, with the same limits and serving the same callers while it waits.
+  Where the level is lent to read, `chunks.load` waits for the next apply point.
 - **Searches on B's generator.** A search for a biome or structure (`worlds.locate_biome`,
   `locate_structure`) reads only B's generator, build heights and registry tags, which B publishes
   in its slot: a caller outside B searches there without B being lent, as Paper searches on the

@@ -1190,6 +1190,8 @@ mod permission_provider;
 #[path = "extra_worlds_tests/operator_changes.rs"]
 mod operator_changes;
 
+#[path = "extra_worlds_tests/chunks_in_events.rs"]
+mod chunks_in_events;
 #[path = "extra_worlds_tests/global_events.rs"]
 mod global_events;
 #[path = "extra_worlds_tests/late_plugins.rs"]
