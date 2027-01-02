@@ -324,7 +324,12 @@ impl ServerWorld {
             let level = FULL_LEVEL.saturating_sub(u8::try_from(radius).unwrap_or(u8::MAX));
             (center, radius, self.level.chunks.add_ticket(center, level))
         });
-        self.entity_arrivals.push(EntityWaiting { traveller, area });
+        self.entity_arrivals.push(EntityWaiting {
+            traveller,
+            area,
+            since: soulshale_platform::time::now(),
+            left_out: false,
+        });
         self.place_arrivals(global, &std::sync::Arc::clone(&self.frame));
     }
 
@@ -364,7 +369,7 @@ impl ServerWorld {
         mut landing: Landing,
     ) {
         let EntityTraveller {
-            _transit,
+            transit: _transit,
             mut nbt,
             cooldown,
             route,
@@ -983,6 +988,7 @@ impl ServerWorld {
     /// `runs_normally`: the game is not frozen.
     pub(crate) fn tick_travel(&mut self, global: &Global, runs_normally: bool) {
         self.place_arrivals(global, &std::sync::Arc::clone(&self.frame));
+        self.return_held_arrivals(global, true);
         self.expire_travel_areas();
         self.send_deferred_trees(global);
         let mut waits = std::mem::take(&mut self.gateway_waits);

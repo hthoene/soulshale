@@ -448,6 +448,11 @@ flowchart TD
   the generator. A stop, a save or an unload asked for meanwhile comes after the tick, so after the
   event. Once the server stops, the limit is 5 s and the steps that call plugins run on threads of
   their own (`Executor::stopping`), so the waiting thread always gets to its save.
+- **Save points beside a generator that hangs** (`chunks/held.rs`). Nothing of a running save waits
+  for such a step for more than 5 s: an entity on its way goes back to its world (`travel.md`), light
+  that does not get done is stored as missing (as at a stop), and encoding that no thread takes gets
+  a thread of its own, as the hanging steps may hold all of them. The console names the plugin, the
+  world and the chunk once.
 - **Searches on B's generator.** A search for a biome or structure (`worlds.locate_biome`,
   `locate_structure`) reads only B's generator, build heights and registry tags, which B publishes
   in its slot: a caller outside B searches there without B being lent, as Paper searches on the

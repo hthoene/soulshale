@@ -2,11 +2,13 @@
 //! exit portal, and none may be built): they stay in their world. Where the target is at hand
 //! the landing is known before the entity leaves ([`ServerWorld::send_entity`]); one that left
 //! already, because the worlds tick in parallel or the target's chunks were not loaded, goes
-//! back to where it was.
+//! back to where it was. So does one whose chunks do not come, because a plugin's generator hangs:
+//! no save point is made while it is on its way. It then waits at home, as what travels with riders
+//! does ([`super::step`]), and leaves once the chunks are there.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{EntityTraveller, Route, arrival_area};
+use super::{EntityTraveller, EntityWaiting, Route, arrival_area};
 use crate::global::Global;
 use crate::player_list::Uuid;
 use crate::world::{ServerWorld, TickContext, WorldId};
@@ -86,7 +88,72 @@ impl Drop for OnItsWay {
     }
 }
 
+impl EntityWaiting {
+    /// Whether no save point is made while it waits.
+    pub(in crate::world) fn counts(&self) -> bool {
+        !self.left_out
+    }
+}
+
 impl ServerWorld {
+    /// Sends the entities back to their world whose chunks here do not come
+    /// ([`soulshale_world::chunks::Chunks::held_up`]), or, while no world `ticks`, that wait for
+    /// long. One without a way back is a second one of what landed there already: it waits on, and
+    /// the save points are made without it.
+    pub(crate) fn return_held_arrivals(&mut self, global: &Global, ticks: bool) {
+        if !self.entity_arrivals.is_empty() {
+            for mut wait in std::mem::take(&mut self.entity_arrivals) {
+                let chunks = &mut self.level.chunks;
+                let waited = wait.since.elapsed();
+                let held = wait.area.as_ref().is_some_and(|&(center, radius, _)| {
+                    if ticks {
+                        chunks.held_up(center, radius, waited)
+                    } else {
+                        waited >= chunks.longest_wait()
+                    }
+                });
+                if !held {
+                    self.entity_arrivals.push(wait);
+                } else if wait.traveller.home.is_none() {
+                    wait.traveller.transit = None;
+                    wait.left_out = true;
+                    self.entity_arrivals.push(wait);
+                } else {
+                    if let Some((_, _, ticket)) = wait.area {
+                        chunks.remove_ticket(ticket);
+                    }
+                    wait.traveller.again = Some(self.id);
+                    self.send_back(global, wait.traveller);
+                }
+            }
+        }
+        if let Some(chunk) = self.level.chunks.take_held_up() {
+            self.tell_held_up(chunk);
+        }
+    }
+
+    /// Tells the owner once which chunk does not come, and whose generator it is.
+    fn tell_held_up(&self, chunk: soulshale_base::ChunkPos) {
+        let dimension = self.dimension();
+        let world = format!("for world {dimension}");
+        let running = soulshale_plugin_host::crash::active_generators();
+        let here = |what: &str| what.split(" (").next().is_some_and(|w| w.ends_with(&world));
+        let who = (running.iter().find(|(_, _, what)| here(what)))
+            .or(running.first())
+            .map_or_else(
+                || format!("The chunks of world {dimension}"),
+                |(_, plugin, what)| format!("The {what} of plugin {plugin}"),
+            );
+        log::warn!(
+            "{who} did not finish chunk {}, {} within {} seconds. Entities on their way there wait \
+             in the world they came from, and the worlds are saved without the chunks that are not \
+             finished",
+            chunk.x,
+            chunk.z,
+            self.level.chunks.longest_wait().as_secs()
+        );
+    }
+
     /// Whether an entity could land in `target` by `route` right now: that world is at hand and
     /// has the chunks.
     pub(super) fn lands_at_once(
@@ -153,10 +220,12 @@ impl ServerWorld {
     }
 
     /// The entity is back where it was, as it was, on portal cooldown (Vanilla sets it before
-    /// it looks for the destination).
+    /// it looks for the destination). It leaves `again` once the chunks there are loaded.
     pub(super) fn take_back(&mut self, global: &Global, traveller: EntityTraveller) {
         let EntityTraveller {
-            _transit,
+            transit: _transit,
+            again,
+            route,
             nbt,
             cooldown,
             ..
@@ -171,5 +240,9 @@ impl ServerWorld {
             global.roster.players.contains(Uuid(uuid))
         });
         self.set_portal_cooldown(id, cooldown);
+        if let Some(target) = again {
+            let departure = self.vehicle_departure(id, target, route);
+            self.add_departure(departure);
+        }
     }
 }

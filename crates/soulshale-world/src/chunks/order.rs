@@ -37,6 +37,7 @@ impl super::Jobs {
     pub fn cover(self, priority: u32) -> bool {
         match self {
             super::Jobs::Wanted => priority < SOON,
+            super::Jobs::Soon => priority <= SOON,
             super::Jobs::Any => true,
         }
     }

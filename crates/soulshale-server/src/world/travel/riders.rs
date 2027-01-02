@@ -386,13 +386,14 @@ impl ServerWorld {
         self.left.push((from, Arc::downgrade(&left)));
         Some(EntityTraveller {
             _left: left,
-            _transit: global
+            transit: global
                 .world
                 .level
                 .writer()
                 .journal()
                 .map(|j| j.travelling(self.id.0, target.0)),
             home: None,
+            again: None,
             nbt,
             width,
             height,

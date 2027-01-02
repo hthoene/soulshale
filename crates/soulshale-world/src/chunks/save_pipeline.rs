@@ -21,7 +21,7 @@ use soulshale_platform::time::{Duration, Instant, now};
 
 use super::{
     ChunkSlots, Dead, Done, DoneSender, MAX_LEVEL, NOT_URGENT, SaveSettings, SavedCallback,
-    Snapshot, job_priority, owed::Owed,
+    Snapshot, job_priority, limits::STEPS, owed::Owed,
 };
 
 /// Never held while the store is called.
@@ -235,6 +235,8 @@ struct Started {
     /// It was queued behind all generation and not brought forward yet.
     behind: bool,
     since: Instant,
+    /// When it was queued, or handed to a thread of its own.
+    queued: Instant,
 }
 
 /// How long a save somebody waits for leaves its encode jobs to the workers while the ticks go
@@ -290,6 +292,8 @@ pub(super) struct SavePipeline {
     encode_jobs: usize,
     /// Those started, for the next save point or a wait for a chunk to bring forward.
     started: Vec<Started>,
+    /// Some of them found no thread and got one of their own ([`SavePipeline::take_over`]).
+    pub(super) starved: bool,
     /// Since when somebody waits for all of them ([`SavePipeline::take_over`]).
     waited_since: Option<Instant>,
     /// Chunks somebody waits for, and until which tick ([`SavePipeline::await_saved`]).
@@ -359,6 +363,7 @@ impl SavePipeline {
             submit_order: Arc::default(),
             encode_jobs: 0,
             started: Vec::new(),
+            starved: false,
             waited_since: None,
             awaited: FxHashMap::default(),
             unloaded_bytes: 0,
@@ -428,6 +433,7 @@ impl SavePipeline {
             chunks,
             behind: priority != FIRST && !awaited,
             since: now(),
+            queued: now(),
         });
         let stalls = self.slots.executor.may_stall();
         let run = Box::new(move || waiting.run(stalls, false));
@@ -486,7 +492,9 @@ impl SavePipeline {
     /// `after`: those no worker took, and those of a worker that may have lost its core
     /// ([`Waiting`]). On a host whose cores other programs keep busy, a worker in the idle class
     /// gets next to no CPU time, and one single job held up the save, and with it every later joint
-    /// save point, for half a minute. `blocked`: the owner itself waits.
+    /// save point, for half a minute. `blocked`: the owner itself waits. Those that no thread took
+    /// for [`STEPS`] get one of their own: the others may all be in a plugin's generator that never
+    /// returns.
     pub(super) fn take_over(&mut self, after: Duration, blocked: bool) {
         let all = blocked
             || self.fence.holding()
@@ -502,6 +510,7 @@ impl SavePipeline {
         }
         let stalls = self.slots.executor.may_stall();
         let (awaited, executor) = (&self.awaited, &self.slots.executor);
+        let mut aside = Vec::new();
         self.started.retain_mut(|started| {
             let Some(waiting) = started.job.upgrade() else {
                 return false;
@@ -510,7 +519,13 @@ impl SavePipeline {
                 return false;
             }
             let wanted = all || started.chunks.iter().any(|pos| awaited.contains_key(pos));
-            if wanted && now.saturating_duration_since(started.since) >= after {
+            if wanted
+                && !waiting.taken.load(Ordering::Acquire)
+                && now.saturating_duration_since(started.queued) >= STEPS
+            {
+                started.queued = now;
+                aside.push(waiting);
+            } else if wanted && now.saturating_duration_since(started.since) >= after {
                 // Looked at again after the same time.
                 started.since = now;
                 started.behind = false;
@@ -518,6 +533,16 @@ impl SavePipeline {
             }
             true
         });
+        if !aside.is_empty() {
+            self.starved = true;
+            let own = soulshale_platform::thread::named("Chunk saving".to_owned());
+            // Without a thread they stay queued, and are tried again.
+            let _ = own.spawn(move || {
+                for waiting in aside {
+                    waiting.run(stalls, false);
+                }
+            });
+        }
     }
 
     /// Somebody waits for the running round ([`super::Chunks::await_save_round`]).

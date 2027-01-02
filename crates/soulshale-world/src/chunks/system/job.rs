@@ -52,8 +52,8 @@ pub(in crate::chunks) struct StepJob {
     calls_plugins: bool,
     /// Whether the calling thread may lose its core ([`crate::chunks::Executor::may_stall`]).
     may_stall: fn() -> bool,
-    /// Since when such a thread runs it.
-    stalls_since: OnceLock<Instant>,
+    /// Since when a thread runs it, and whether that one may lose its core.
+    began: OnceLock<(Instant, bool)>,
     tx: DoneSender,
     /// Locked only by the thread that set `taken`, so never contended.
     work: Mutex<Option<Work>>,
@@ -65,13 +65,14 @@ thread_local! {
 }
 
 /// Runs queued jobs of `executor` on this thread, which waits for them, with `run`. Once the server
-/// stops, each step among them that may call a plugin goes to a thread of its own instead: the
-/// workers may all be in one that never returns.
+/// stops, or while it waits for a save (`save`), each step among them that may call a plugin goes to
+/// a thread of its own instead: the workers may all be in one that never returns.
 pub(in crate::chunks) fn help(
     executor: &dyn Executor,
+    save: bool,
     run: impl FnOnce(&dyn Executor) -> bool,
 ) -> bool {
-    let outer = LEAVES_PLUGINS.replace(executor.stopping());
+    let outer = LEAVES_PLUGINS.replace(save || executor.stopping());
     let helped = run(executor);
     LEAVES_PLUGINS.set(outer);
     helped
@@ -89,9 +90,7 @@ impl StepJob {
         if self.taken.swap(true, Ordering::AcqRel) {
             return;
         }
-        if (self.may_stall)() {
-            let _ = self.stalls_since.set(now());
-        }
+        let _ = self.began.set((now(), (self.may_stall)()));
         let work = self
             .work
             .lock()
@@ -103,9 +102,7 @@ impl StepJob {
     }
 
     fn is_stalled(&self, after: Duration) -> bool {
-        self.stalls_since
-            .get()
-            .is_some_and(|since| since.elapsed() >= after)
+        (self.began.get()).is_some_and(|&(since, stalls)| stalls && since.elapsed() >= after)
     }
 }
 
@@ -140,7 +137,7 @@ pub(super) fn spawn(
         calls_plugins: matches!(holds, Holds::Step { .. }) && slots.generator.calls_plugins(),
         holds,
         may_stall: executor.may_stall(),
-        stalls_since: OnceLock::new(),
+        began: OnceLock::new(),
         tx,
         work: Mutex::new(Some(Box::new(move |claim| {
             soulshale_handover::as_job(key, || work(claim))
@@ -215,6 +212,19 @@ impl ChunkSystem {
             self.undo(&job, port);
         }
         any
+    }
+
+    /// The chunks whose own step has run for `limit` already: what calls a plugin in it may never
+    /// return.
+    pub(in crate::chunks) fn overdue_steps(&self, limit: Duration) -> Vec<ChunkPos> {
+        let overdue = |job: &StepJob, pos: &ChunkPos| {
+            matches!(&job.holds, Holds::Step { targets, .. } if targets.contains(pos))
+                && (job.began.get()).is_some_and(|(since, _)| since.elapsed() >= limit)
+        };
+        (self.protos.iter())
+            .filter(|(pos, holder)| holder.job.as_ref().is_some_and(|job| overdue(job, pos)))
+            .map(|(&pos, _)| pos)
+            .collect()
     }
 
     /// Gives back the queued steps no thread began: a thread that waits for a save would run them

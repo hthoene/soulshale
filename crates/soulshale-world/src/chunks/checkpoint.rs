@@ -107,6 +107,7 @@ impl Chunks {
     pub fn save_with_light(&mut self, cut_follows: bool) {
         self.start_save_round(None);
         self.save.hurry(cut_follows);
+        self.held.light_awaited();
         self.with_system(|system, world| {
             system.await_light(&world.relight);
             world.save.await_light(!system.awaited_light_applied());
@@ -130,7 +131,12 @@ impl Chunks {
         system.start_relights(self);
         self.drain_done(system);
         if !system.awaited_light_applied() {
-            return false;
+            if !self.light_held_up(system) {
+                return false;
+            }
+            // What it may still reach is stored as not lit, and again with its light.
+            system.forget_awaited_light();
+            self.light_left = true;
         }
         self.save.await_light(false);
         self.start_save_round(None);
@@ -228,6 +234,9 @@ impl Chunks {
             self.save.put_back(unlit);
         }
         self.save.seal(self.tick);
+        if std::mem::take(&mut self.save.starved) {
+            self.tell_starved(system);
+        }
     }
 
     /// Whether an unsaved full chunk has a scheduled tick about to run, which changes it: water
@@ -461,7 +470,7 @@ impl Chunks {
     /// is done also when it is not held: the next joint save point has to try the chunks again
     /// that the previous one could not encode.
     pub fn wait_for_fence(&mut self) {
-        self.wait_until(|chunks, _| !chunks.save.fenced());
+        self.wait_running(Jobs::Soon, |chunks, _| !chunks.save.fenced());
     }
 
     /// Saves every changed chunk. With `flush` everything is captured now, written and
@@ -570,7 +579,16 @@ impl Chunks {
     }
 
     /// Applies results until `done` holds, blocking the caller.
-    pub(super) fn wait_until(&mut self, mut done: impl FnMut(&Self, &system::ChunkSystem) -> bool) {
+    pub(super) fn wait_until(&mut self, done: impl FnMut(&Self, &system::ChunkSystem) -> bool) {
+        self.wait_running(Jobs::Any, done);
+    }
+
+    /// [`Chunks::wait_until`] in which the caller runs only `jobs` itself.
+    fn wait_running(
+        &mut self,
+        jobs: Jobs,
+        mut done: impl FnMut(&Self, &system::ChunkSystem) -> bool,
+    ) {
         self.tell_blocked(true);
         self.with_system(|system, world| {
             let mut waiting = None;
@@ -584,7 +602,7 @@ impl Chunks {
                 world.save.take_over(system::STALLED_AFTER, true);
                 // Like a synchronous load: a queued job runs here rather than waiting for a
                 // worker of lower priority that may not get a core.
-                if !world.off_tick && system::help(&*world.slots.executor, |e| e.help(Jobs::Any)) {
+                if !world.off_tick && system::help(&*world.slots.executor, true, |e| e.help(jobs)) {
                     continue;
                 }
                 // An owner's wait: it declines the generators it waits for (H).

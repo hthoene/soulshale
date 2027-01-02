@@ -89,13 +89,16 @@ impl Server {
     /// Worlds that do not tick still take their running save rounds (the save when the pause
     /// begins, autosave, `save-all`) from the time left in the tick, so what waits for a
     /// round (backups, exports, copies) goes on and the server thread never waits for the disk.
+    /// Entities whose destination does not load meanwhile go back: no save point is made before.
     fn step_save_rounds(&mut self) {
         let clock = self.global.ticking.clock;
         let left = Duration::from_nanos(self.next_tick.saturating_sub(clock.now()));
         for id in self.loaded_worlds() {
+            let global = std::sync::Arc::clone(&self.global);
             self.run_in_world(
                 id,
                 Box::new(move |w: &mut ServerWorld| {
+                    w.return_held_arrivals(&global, false);
                     w.step_save_round(left, &soulshale_game::level::inline_fork);
                 }),
             );

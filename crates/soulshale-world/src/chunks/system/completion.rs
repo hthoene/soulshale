@@ -376,6 +376,7 @@ impl ChunkSystem {
     }
 
     fn apply_job(&mut self, done: SystemDone, port: &mut impl LivePort) {
+        self.ended += u64::from(!matches!(done, SystemDone::Skipped { .. }));
         match done {
             SystemDone::Loaded(pos, Ok(Some(chunk)), entities)
                 if self.between_ticks

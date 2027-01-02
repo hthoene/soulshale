@@ -8,10 +8,10 @@ use soulshale_platform::time::Duration;
 /// well below the watchdog's limit, so a lost job shows as a failed load instead of a hang.
 const LOAD: Duration = Duration::from_secs(20);
 
-/// How long a save that blocks its caller waits for generation steps of which none ends, and a
-/// synchronous load once the server stops ([`super::Executor::stopping`]). A service manager may
+/// How long a save that blocks its caller waits for generation steps of which none ends, what needs a
+/// chunk while the server runs ([`super::held`]), and a synchronous load once the server stops ([`super::Executor::stopping`]). A service manager may
 /// kill a stopping server ten seconds after it asked.
-const STEPS: Duration = Duration::from_secs(5);
+pub(super) const STEPS: Duration = Duration::from_secs(5);
 
 /// The limits of one world.
 #[derive(Debug)]
