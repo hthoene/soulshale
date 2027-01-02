@@ -1,0 +1,227 @@
+//! What plugins see of a player in its own events as on Paper: attacks and arm swings in the
+//! client's order, the parrot they let go in an attack, and the effects it died with when it
+//! respawns.
+
+use soulshale_plugin::Action;
+use soulshale_protocol::packets::play::serverbound::Punch;
+
+#[allow(
+    clippy::wildcard_imports,
+    reason = "the handlers and types of the parent module"
+)]
+use super::*;
+
+const PARROT: u128 = 0x3_0000;
+const OWNER: u128 = 0x3114;
+
+static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The event in which the next plugin call lets the parrot go or puts it back.
+static RELEASES: Mutex<&str> = Mutex::new("");
+static SEATS: Mutex<&str> = Mutex::new("");
+static REFUSES: AtomicBool = AtomicBool::new(false);
+
+fn log(line: String) {
+    LOG.lock().unwrap().push(line);
+}
+
+/// Lets go what sits on the owner's shoulders, or puts the parrot there, once it is asked for
+/// in the event `at`.
+fn act(ctx: &Ctx<'_>, at: &str) -> soulshale_plugin::Result<()> {
+    let asked = |what: &Mutex<&str>| *what.lock().unwrap() == at;
+    let owner = ctx.entity(Uuid::from_u128(OWNER));
+    if asked(&SEATS) {
+        *SEATS.lock().unwrap() = "";
+        let put = Action::set_shoulder().arg(0);
+        owner.act(&put.target(Uuid::from_u128(PARROT)))?;
+    }
+    if asked(&RELEASES) {
+        *RELEASES.lock().unwrap() = "";
+        // Nothing sits on the right one.
+        for shoulder in [0, 1] {
+            let Value::Uuid(u) = owner.act(&Action::release_shoulder().arg(shoulder))? else {
+                panic!("no UUID");
+            };
+            log(format!("released {:x}", u.to_u128()));
+        }
+    }
+    Ok(())
+}
+
+struct Watcher;
+
+impl ConcurrentPlugin for Watcher {
+    fn load(load: &mut Load<Self, Concurrent>) -> soulshale_plugin::Result<Self> {
+        load.on::<event::EntityDamage>()
+            .nested()
+            .handle(|_, ctx, e| {
+                log(format!("hit {}", e.entity().to_u128() - PIG));
+                act(ctx, "hit")
+            })?;
+        load.on::<event::PlayerAttackEntity>()
+            .handle(|_, ctx, _| act(ctx, "attack"))?;
+        load.on::<event::PlayerArmSwing>().handle(|_, ctx, _| {
+            log("swing".to_owned());
+            act(ctx, "swing")
+        })?;
+        load.on::<event::EntitySpawn>().nested().handle(|_, _, e| {
+            if e.entity().to_u128() == PARROT && REFUSES.load(Ordering::Relaxed) {
+                e.cancel();
+            }
+            Ok(())
+        })?;
+        load.on::<event::PlayerRespawnLocation>()
+            .handle(|_, ctx, e| {
+                let effects = ctx.entity(e.player()).effects()?;
+                log(format!("respawns with {}", effects.len()));
+                Ok(())
+            })?;
+        Ok(Self)
+    }
+}
+
+extern "C" fn watcher() -> *const soulshale_plugin::abi::PluginInfo {
+    soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Watcher>>()
+}
+
+/// Whether the parrot sits on the owner's left shoulder, and how many of it are in the world.
+fn parrot(server: &mut Server) -> (bool, usize) {
+    on(server, WorldId(0), |w| {
+        let entities = w.entities();
+        let id = entities.player_by_uuid(OWNER).unwrap();
+        let sits = !entities
+            .player(id)
+            .unwrap()
+            .survival
+            .shoulders
+            .left
+            .is_empty();
+        let mut there = 0;
+        let around = soulshale_base::Aabb::new(-50.0, 50.0, -50.0, 50.0, 150.0, 50.0);
+        (entities.store).for_each_in(&around, false, |id| {
+            let e = entities.store.get(id).unwrap();
+            there += usize::from(e.kind() == soulshale_data::entity::ids::PARROT);
+        });
+        (sits, there)
+    })
+}
+
+/// Puts the parrot, which is in no world, on the owner's left shoulder.
+fn seat(server: &mut Server) {
+    on(server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(OWNER).unwrap();
+        let parrot = "{id:\"minecraft:parrot\",NoAI:1b,Pos:[0d,0d,0d]}";
+        let parrot = soulshale_nbt::snbt::parse_compound(parrot).unwrap();
+        entities.player_mut(id).unwrap().survival.shoulders.left =
+            parrot.with("UUID", soulshale_nbt::Tag::uuid(PARROT));
+    });
+}
+
+#[test]
+fn a_players_own_events_tell_what_paper_tells() {
+    if !own_process::is_own(module_path!(), "a_players_own_events_tell_what_paper_tells") {
+        return;
+    }
+    let (dir, mut server) = start("differences-in-events", "");
+    let host = server.global.plugin.plugins.clone();
+    let manifest = "id = \"watcher\"\nname = \"watcher\"\nversion = \"1.0.0\"\napi = \"1.0\"\n\
+                    library = \"watcher\"\n";
+    host.load_linked(manifest, watcher)
+        .expect("the plugin loads");
+    host.enable_linked("watcher", &mut lent::LentWorlds::new(&mut server));
+    drop(std::panic::take_hook());
+    server.run_console_command("gamerule spawn_mobs false");
+    let inbound = join(&mut server, OWNER, [8.5, 100.0, 8.5]);
+    server.run_console_command("fill 4 99 4 12 99 12 stone");
+    let network = on(&mut server, WorldId(0), |w| {
+        let level = w.level_mut();
+        let pigs = [(9.6, PIG), (10.4, PIG + 1)].map(|(at, uuid)| {
+            let pig = format!("{{id:\"minecraft:pig\",NoAI:1b,Pos:[{at}d,100d,9.5d]}}");
+            let pig = soulshale_nbt::snbt::parse_compound(&pig).unwrap();
+            assert!(level.load_entity(pig.with("UUID", soulshale_nbt::Tag::uuid(uuid))));
+            let id = level.entities.store.by_uuid(uuid).unwrap();
+            level.entities.store.get(id).unwrap().network_id().0
+        });
+        let id = level.entities.player_by_uuid(OWNER).unwrap();
+        let player = level.entities.player_mut(id).unwrap();
+        player.connection.movement.mark_client_loaded();
+        pigs
+    });
+    let attack = |entity_id| send(&inbound, ServerboundPlay::Attack(Attack { entity_id }));
+    let logged = || std::mem::take(&mut *LOG.lock().unwrap());
+
+    logged();
+    for entity_id in network {
+        attack(entity_id);
+        send(&inbound, ServerboundPlay::Punch(Punch));
+    }
+    server.step_once();
+    assert_eq!(logged(), ["hit 0", "swing", "hit 1", "swing"]);
+
+    // In the events of the hit and the swing the spawn is done and its refusal known; before the
+    // attack it comes right after the event. A refused one keeps the parrot where it is.
+    for (at, refused) in ["hit", "swing", "attack"]
+        .into_iter()
+        .flat_map(|at| [(at, true), (at, false)])
+    {
+        server.run_console_command("kill @e[type=parrot]");
+        for _ in 0..30 {
+            server.step_once();
+        }
+        seat(&mut server);
+        assert_eq!(parrot(&mut server), (true, 0));
+        logged();
+        REFUSES.store(refused, Ordering::Relaxed);
+        *RELEASES.lock().unwrap() = at;
+        if at == "swing" {
+            send(&inbound, ServerboundPlay::Punch(Punch));
+        } else {
+            attack(network[0]);
+        }
+        server.step_once();
+        server.step_once();
+        let what = format!("{at}, refused: {refused}");
+        let known = refused && at != "attack";
+        let answer = if known {
+            "released 0"
+        } else {
+            "released 30000"
+        };
+        let mut lines = logged();
+        lines.retain(|l| l.starts_with("released"));
+        assert_eq!(lines, [answer, "released 0"], "{what}");
+        let after = if refused { (true, 0) } else { (false, 1) };
+        assert_eq!(parrot(&mut server), after, "{what}");
+    }
+
+    // Put back before an attack, it is neither lost nor there twice.
+    *SEATS.lock().unwrap() = "attack";
+    attack(network[0]);
+    server.step_once();
+    server.step_once();
+    assert_eq!(parrot(&mut server), (true, 0));
+    logged();
+
+    server.run_console_command("effect give @a speed 100 1");
+    let effects = |server: &mut Server| {
+        on(server, WorldId(0), |w| {
+            let id = w.entities().player_by_uuid(OWNER)?;
+            let survival = &w.entities().player(id)?.survival;
+            (!survival.is_dead_or_dying()).then(|| !survival.effects.is_empty())
+        })
+    };
+    assert_eq!(effects(&mut server), Some(true));
+    on(&mut server, WorldId(0), |w| {
+        let id = w.entities().player_by_uuid(OWNER).unwrap();
+        w.entities_mut().player_mut(id).unwrap().survival.health = 0.0;
+        w.players.request_respawn(id, true);
+    });
+    let deadline = Instant::now() + WAIT;
+    while effects(&mut server).is_none() && Instant::now() < deadline {
+        server.step_once();
+    }
+    assert_eq!(effects(&mut server), Some(false));
+    assert_eq!(logged(), ["respawns with 1"]);
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}

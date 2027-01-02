@@ -649,10 +649,9 @@ interface! {
         /// Since 1.9. `position` of every online player that is in a world, in one call.
         fn positions(plugin: PluginId) -> Each<PlayerPosition> [global];
         /// Since 1.10. The name chat messages show for the player (Bukkit's display name,
-        /// `Player.displayName`): its chat, `/me`, `/say`, `/msg` (as sender and target) and
-        /// `/teammsg` bind it instead of its name in its team's format; death, advancement and
-        /// join messages keep that. An empty text shows its name again. Not saved; gone when
-        /// the player leaves.
+        /// `Player.displayName`): its chat binds it instead of its name in its team's format;
+        /// `/me`, `/say`, `/msg`, `/teammsg`, death, advancement and join messages keep that.
+        /// An empty text shows its name again. Not saved; gone when the player leaves.
         fn set_display_name(plugin: PluginId, player: Uuid, name: Text) [global];
         /// Since 1.11. The properties of an online player's profile (Paper's
         /// `getPlayerProfile().getProperties()`): a JSON array of `{"name", "value",

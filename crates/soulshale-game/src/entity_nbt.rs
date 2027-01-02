@@ -666,16 +666,7 @@ pub fn save_player(entities: &Entities, id: EntityId, p: &SavedPlayer<'_>, out: 
     brain.insert("memories", Compound::new());
     out.insert("Brain", brain);
     out.insert("current_impulse_context_reset_grace_time", Tag::Int(0));
-    // `LivingEntity.addAdditionalSaveData`: the mob that hurt the player last.
-    if let Some((attacker, tick)) = p.survival.last_hurt_by_mob
-        && let Some(uuid) = last_hurt_by_mob_uuid(p.survival, entities, attacker)
-    {
-        out.insert("last_hurt_by_mob", Tag::uuid(uuid));
-        out.insert(
-            "ticks_since_last_hurt_by_mob",
-            Tag::Int(p.survival.tick_count.wrapping_sub(tick)),
-        );
-    }
+    save_attackers(p.survival, entities, out);
     let effects = p.post_effects.iter().cloned().map(Tag::String).collect();
     out.insert("post_effects", Tag::List(List(effects)));
     // `NbtPredicate.getEntityTagToCompare`: the selected item of a player.
@@ -785,19 +776,36 @@ pub fn abilities_nbt(
 ) -> Compound {
     abilities.save(flying, out)
 }
-
-/// The UUID of the mob that hurt player `p` last (its `EntityReference`): the remembered one,
-/// also while the mob is gone, else the entity's.
-pub fn last_hurt_by_mob_uuid(
+/// `LivingEntity.addAdditionalSaveData`: who hurt the player last (`lastHurtByPlayer`,
+/// `lastHurtByMob`), by UUID. [`Survival::load`](crate::survival::Survival::load) reads it.
+pub fn save_attackers(
     survival: &crate::state::survival::player::Survival,
     entities: &Entities,
-    attacker: Option<EntityId>,
-) -> Option<u128> {
-    if survival.last_hurt_by_mob_uuid != 0 {
-        return Some(survival.last_hurt_by_mob_uuid);
+    out: &mut Compound,
+) {
+    let uuid_of = |known: u128, attacker: Option<EntityId>| {
+        if known != 0 {
+            return Some(known);
+        }
+        entities.store.get(attacker?).map(|a| a.uuid())
+    };
+    if let Some((attacker, memory)) = survival.last_hurt_by_player
+        && let Some(uuid) = uuid_of(survival.last_hurt_by_player_uuid, attacker)
+    {
+        out.insert("last_hurt_by_player", Tag::uuid(uuid));
+        out.insert("last_hurt_by_player_memory_time", Tag::Int(memory));
     }
-    entities.store.get(attacker?).map(|a| a.uuid())
+    if let Some((attacker, tick)) = survival.last_hurt_by_mob
+        && let Some(uuid) = uuid_of(survival.last_hurt_by_mob_uuid, attacker)
+    {
+        out.insert("last_hurt_by_mob", Tag::uuid(uuid));
+        out.insert(
+            "ticks_since_last_hurt_by_mob",
+            Tag::Int(survival.tick_count.wrapping_sub(tick)),
+        );
+    }
 }
+
 /// A text component of a `custom_name` component value (network NBT) as an NBT tag.
 pub fn component_tag(encoded: &[u8]) -> Option<Tag> {
     let mut input = encoded;

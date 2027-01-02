@@ -172,7 +172,7 @@ fn me(source: &CommandSource, env: &Env<'_>, message: &ChatMessage) {
     let global = env.global;
     let chat_type = ChatTypeBound {
         chat_type: global.roster.chat_types.emote_command,
-        name: source.chat_name(global),
+        name: source.display_name(global),
         target_name: None,
     };
     source
@@ -228,7 +228,7 @@ fn team_msg(
                 vec![],
             )))
             .click(ClickEvent::SuggestCommand("/teammsg ".into()));
-        let sender = source.chat_name(global);
+        let sender = source.display_name(global);
         let bound = |chat_type: i32| ChatTypeBound {
             chat_type,
             name: sender.clone(),

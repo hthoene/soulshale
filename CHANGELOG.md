@@ -17,6 +17,7 @@ version shows its section.
   the block was lifted too.
 - **Commands of the console, RCON and functions start at the corner of the world spawn's block,** as in Vanilla.
   `~ ~ ~` was half a block off there.
+- Who hurt a player last is kept when the player leaves and joins again, as in Vanilla.
 - Baby happy ghasts regain their air at the speed of Vanilla, and a nautilus in water gets its own full air
   supply.
 - **Bedrock players see the capes of Java players,** also after a plugin changes the skin. A cape switched off in
@@ -37,6 +38,11 @@ version shows its section.
 - `EntityAirChangeEvent` comes as on Paper for fish, squid, tadpoles, nautiluses, axolotls, dolphins and
   guardians that leave or enter water. Some of these events were missing, and a newly loaded axolotl or dolphin
   sent one each tick until its air was full.
+- **Several small differences to Paper with players are gone.** Arm swings come after the attack they belong to,
+  a listener of `PlayerRespawnEvent` still reads the effects the player died with, `getBodyYaw` follows an arm
+  swing, and `/me`, `/say`, `/msg` and `/teammsg` show a player's own name instead of its display name.
+  `releaseLeftShoulderEntity` and `releaseRightShoulderEntity` also work in attack and chat events; this needs the
+  next version of the Open Bukkit Layer.
 - `isInWater`, `isInLava`, `isUnderWater` and `isInPowderedSnow` look at the whole body of an entity, not only at
   the block at its feet or eyes, and a player in a boat no longer counts as in water. This needs the next version
   of the Open Bukkit Layer.

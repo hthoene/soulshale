@@ -54,43 +54,40 @@ impl EntitiesHost for crate::api::HostCall<'_> {
 }
 
 /// `entities.act`. A player's attack says nothing back, so on a view that cannot run it now it
-/// waits for the world's next apply point ([`super::write_behind`]); other actions answer with
-/// what they did and are refused there.
+/// waits for the world's next apply point ([`super::write_behind`]). So does putting an entity on
+/// a shoulder, and letting go what sits there, which answers the UUID the entity keeps. Other
+/// actions answer with what they did and are refused there.
 pub(crate) fn act_or_queue(raw: Ctx, entity: Uuid, spec: &ActionSpec) -> super::Result<Value> {
     let mut answer = None;
     super::write_or_queue(
         raw,
         super::Subject::Entity(entity),
         |w| EntitiesWrite::act(w, entity, spec),
-        |_, _| {
-            if spec.action != entity_action::PLAYER_ATTACK {
-                return Err(super::Error::wrong_owner());
-            }
-            let target = spec.target;
+        |_, w| {
+            let (action, arg, target) = (spec.action, spec.arg, spec.target);
+            let done = match action {
+                entity_action::PLAYER_ATTACK | entity_action::SET_SHOULDER => answered(1, None),
+                entity_action::RELEASE_SHOULDER => match on_shoulder(w, entity, arg)? {
+                    Some(released) => {
+                        let behind = w.write_behind().ok_or_else(super::Error::wrong_owner)?;
+                        behind.add_draft(released);
+                        answered(0, Some(released))
+                    }
+                    None => answered(0, Some(Uuid::NIL)),
+                },
+                _ => return Err(super::Error::wrong_owner()),
+            };
             let write: write_behind::QueuedWrite = Box::new(move |w: &mut dyn super::World| {
                 let spec = ActionSpec {
                     size: soulshale_abi::size_of::<ActionSpec>(),
-                    action: entity_action::PLAYER_ATTACK,
-                    arg: 0,
+                    action,
+                    arg,
                     target,
                     pos: BlockPos { x: 0, y: 0, z: 0 },
                     data: Str::EMPTY,
                 };
                 EntitiesWrite::act(w, entity, &spec).map(drop)
             });
-            let done = Value {
-                tag: soulshale_abi::value_tag::BOOL,
-                i: 1,
-                f: 0.0,
-                v: Vec3 {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-                uuid: Uuid::NIL,
-                key: soulshale_abi::key::NONE,
-                text: Str::EMPTY,
-            };
             Ok((done, (None, Vec::new(), write)))
         },
         |value| {
@@ -99,6 +96,45 @@ pub(crate) fn act_or_queue(raw: Ctx, entity: Uuid, spec: &ActionSpec) -> super::
         },
     )?;
     answer.ok_or_else(super::Error::wrong_owner)
+}
+
+/// What an action answers: a UUID, else the bool `i`.
+fn answered(i: i64, uuid: Option<Uuid>) -> Value {
+    Value {
+        tag: match uuid {
+            Some(_) => soulshale_abi::value_tag::UUID,
+            None => soulshale_abi::value_tag::BOOL,
+        },
+        i,
+        f: 0.0,
+        v: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        uuid: uuid.unwrap_or(Uuid::NIL),
+        key: soulshale_abi::key::NONE,
+        text: Str::EMPTY,
+    }
+}
+
+/// The UUID of the entity on the shoulder `side` (0 left, 1 right) of `player`, `None` when
+/// nothing sits there. Refused for one without a UUID: it gets one only when it is let go.
+fn on_shoulder(w: &dyn super::World, player: Uuid, side: i64) -> super::Result<Option<Uuid>> {
+    let key = match side {
+        0 => "ShoulderEntityLeft",
+        1 => "ShoulderEntityRight",
+        _ => return Err(super::Error::invalid("no such shoulder")),
+    };
+    let data = soulshale_nbt::snbt::parse_compound(&EntitiesRead::nbt(w, player)?)
+        .map_err(|e| super::Error::invalid(format!("bad SNBT: {e}")))?;
+    match data.get(key) {
+        Some(soulshale_nbt::Tag::Compound(on)) if !on.is_empty() => on
+            .get_uuid("UUID")
+            .map(|u| Some(Uuid::from_u128(u)))
+            .ok_or_else(super::Error::wrong_owner),
+        _ => Ok(None),
+    }
 }
 
 pub(crate) fn set_property(raw: Ctx, entity: Uuid, prop: u32, value: &Value) -> super::Result<()> {

@@ -102,6 +102,10 @@ fn a_plugin_stops_the_messages_of_commands() {
     let _bea = server.join_unread("Bea", 0x3028, Some(clients[1].clone()), 2);
     server.step_until_held(WorldId(0), 0x3027);
     server.step_until_held(WorldId(0), 0x3028);
+    // The name a plugin gave for the chat is not the one of these commands, as on Paper.
+    let shown = soulshale_protocol::text::Component::text("Shown");
+    let uuid = crate::player_list::Uuid(0x3027);
+    assert!((server.global.roster.players).set_chat_name(uuid, Some(shown)));
     // `/say` is an operator's.
     for line in [
         "op Alex",
@@ -131,6 +135,7 @@ fn a_plugin_stops_the_messages_of_commands() {
                 for chat in sent(text) {
                     assert_eq!(chat.len(), 1, "{what}: {chat:?}");
                     assert!(chat[0].contains(shown), "{what}: {chat:?}");
+                    assert!(!chat[0].contains("Shown"), "{what}: {chat:?}");
                 }
             }
         }

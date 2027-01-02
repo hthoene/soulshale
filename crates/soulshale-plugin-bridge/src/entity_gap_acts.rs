@@ -187,12 +187,13 @@ fn shoulder(w: &mut PluginWorld<'_>, entity: u128, spec: &ActionSpec) -> Result<
     let id = ents
         .player_by_uuid(entity)
         .ok_or(status::INVALID_ARGUMENT)?;
-    let shoulders = |ents: &Entities| {
-        ents.player(id)
-            .map(|p| p.survival.shoulders.clone())
-            .unwrap_or_default()
-    };
-    let current = shoulders(ents);
+    let current = super::entity_props::survival(&*w, ents, (id, entity))
+        .map(|s| s.shoulders.clone())
+        .ok_or(status::NOT_FOUND)?;
+    // Its own action has its data: a change waits for the end of it, or the entity would be lost.
+    if spec.action != action::SHOULDER && ents.player(id).is_none() {
+        return Err(status::NOT_FOUND);
+    }
     let side = if left { &current.left } else { &current.right };
     match spec.action {
         action::SHOULDER => Ok(flag(!side.is_empty())),
@@ -237,7 +238,8 @@ fn set_side(ents: &mut Entities, id: EntityId, left: bool, tag: soulshale_nbt::C
     }
 }
 
-/// `respawnEntityOnShoulder`: the entity comes back 0.7 blocks above the player, owned by it.
+/// `respawnEntityOnShoulder`: the entity comes back 0.7 blocks above the player, owned by it. One
+/// that is not added (a handler cancelled its spawn, its UUID is in the world) stays there.
 fn release_shoulder(
     w: &mut PluginWorld<'_>,
     id: EntityId,
@@ -257,6 +259,9 @@ fn release_shoulder(
     );
     let mut loaded = soulshale_game::mob::load_mob(tag, seed, &w.0.entities().limits)
         .ok_or(status::INVALID_ARGUMENT)?;
+    if w.0.entities().store.by_uuid(loaded.uuid).is_some() {
+        return Ok(uuid(0));
+    }
     loaded.data.owner = Some(owner);
     let pos = GameVec3::new(p.x, p.y + f64::from(0.7_f32), p.z);
     let new =
@@ -283,7 +288,9 @@ fn release_shoulder(
                 .then(|| ents.store.get(new).map(|e| e.uuid()))
                 .flatten()
             });
-    set_side(w.0.entities_mut(), id, left, soulshale_nbt::Compound::new());
+    if new.is_some() {
+        set_side(w.0.entities_mut(), id, left, soulshale_nbt::Compound::new());
+    }
     Ok(uuid(new.unwrap_or(0)))
 }
 

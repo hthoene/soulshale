@@ -18,6 +18,66 @@ fn swing_starts_only_after_half_the_current_one() {
     assert!(start_swing(&mut s, 6));
 }
 
+/// The body of a player that stands still follows its view from the second tick of a swing on.
+#[test]
+fn a_swing_turns_the_body_to_the_view() {
+    use soulshale_world::entity::Rotation;
+    let mut ents = crate::state::Entities::new();
+    let look = Rotation {
+        y_rot: 40.0,
+        ..Rotation::default()
+    };
+    let data = PlayerData::placeholder();
+    let network = soulshale_world::entity::NetworkId(1);
+    let id = ents.spawn_player_as(network, 1, soulshale_base::Vec3::ZERO, look, data);
+    let entity = ents.store.get_mut(id).expect("the player");
+    let mut s = Survival::default();
+    start_swing(&mut s, 6);
+    for (ticks, yaw) in [(0, 0.0), (1, 0.0), (2, 12.0), (3, 20.4)] {
+        s.swing = Some((ticks, 6));
+        body::tick_head_turn(&entity, &mut s);
+        assert!(
+            (s.y_body_rot - yaw).abs() < 1e-4,
+            "{ticks}: {}",
+            s.y_body_rot
+        );
+    }
+}
+
+/// Who hurt a player last survives a save, and is found again by its UUID.
+#[test]
+fn the_last_attackers_are_saved() {
+    let saved = Compound::new()
+        .with("last_hurt_by_player", Tag::uuid(7))
+        .with("last_hurt_by_player_memory_time", Tag::Int(60))
+        .with("last_hurt_by_mob", Tag::uuid(8))
+        .with("ticks_since_last_hurt_by_mob", Tag::Int(30));
+    let limits = soulshale_item::effect::limits::AttributeLimits::default();
+    let s = Survival::load(&saved, &limits);
+    let mut ents = crate::state::Entities::new();
+    let mut out = Compound::new();
+    crate::mob::save_attackers(&s, &ents, &mut out);
+    assert_eq!(out, saved);
+    let mut player = |n: i32, uuid| {
+        let network = soulshale_world::entity::NetworkId(n);
+        let at = soulshale_base::Vec3::ZERO;
+        let rot = soulshale_world::entity::Rotation::default();
+        ents.spawn_player_as(network, uuid, at, rot, PlayerData::placeholder())
+    };
+    let [hurt, killer] = [player(1, 1), player(2, 7)];
+    ents.player_mut(hurt).expect("the player").survival = s;
+    forget_last_hurt_by_mob(&mut ents, hurt, true);
+    let s = &ents.player(hurt).expect("the player").survival;
+    assert_eq!(s.last_hurt_by_player, Some((Some(killer), 60)));
+    assert_eq!(kill_credit(s), Some(killer));
+    // Older files have none.
+    let none = Survival::load(&Compound::new(), &limits);
+    assert_eq!(
+        (none.last_hurt_by_player, none.last_hurt_by_mob),
+        (None, None)
+    );
+}
+
 /// `calculateFallDamage` of Vanilla 26.3: `floor(distance + 1e-6 - 3)`.
 #[test]
 fn fall_damage_values() {
