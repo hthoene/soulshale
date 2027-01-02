@@ -40,6 +40,8 @@ version shows its section.
   and `getSentChunks`. Others were wrong, such as the gravity, the body's direction and the previous game mode.
 - **Everything about an entity that appears reaches the client in one piece,** as on Paper, also when only one
   player sees it. A packet that a plugin sent at the same moment could get in between.
+- Plugins can check the destination of a teleport that is not loaded yet, as on Paper: `getChunkAt` and block
+  reads in `PlayerTeleportEvent`, portal events and `PlayerMoveEvent` load the chunk. They threw an error before.
 
 ### For plugin developers
 

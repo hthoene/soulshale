@@ -589,6 +589,20 @@ impl ChunksWrite for PluginWorld<'_> {
 /// A view reads chunks that are loaded, and writes them where its event lends the level (a
 /// chunk's load event).
 impl ChunksWrite for LevelView<'_> {
+    /// Wherever the event lends the level, also for plugin data alone: the game loads chunks in
+    /// the middle of its actions too. Where the level is lent to read it stays `WRONG_OWNER`.
+    fn load(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<()> {
+        valid_chunk(x, z)?;
+        let pos = soulshale_base::ChunkPos::new(x, z);
+        let level = super::ChunkDataWrite::plugin_data_level(self)?;
+        level.load_chunk_in_event(pos);
+        if level.chunks.is_full(pos) {
+            Ok(())
+        } else {
+            Err(Error::new(status::NOT_LOADED, "chunk load failed"))
+        }
+    }
+
     /// Checked at once, the ticket is taken at the end of the step.
     fn set_ticket(&mut self, _world: WorldHandle, x: i32, z: i32, _held: bool) -> Result<()> {
         valid_chunk(x, z)?;
