@@ -11,16 +11,7 @@ use super::Level;
 use crate::actions::{Game, MobActions, RaidActions, Spawn};
 use crate::state::Entities;
 use crate::state::entities::PERSISTENT_DATA;
-use crate::state::mob::entity_nbt::LoadedMob;
-
-/// What a spawner already made of the entity it adds with [`Level::add_spawned`].
-#[derive(Debug)]
-pub enum SpawnedRoot {
-    /// A mob read from the data, checked and equipped.
-    Mob(Box<LoadedMob>),
-    /// Nothing but the seed its constructor took from the entity seed stream.
-    Other(i64),
-}
+use crate::state::mob::entity_nbt::{LoadedMob, SpawnedRoot};
 
 /// What an entity's data holds for every kind, beside what makes the entity itself.
 pub(super) struct CommonData {
@@ -83,15 +74,6 @@ pub(super) fn make_loaded_mob(
     Game::rejoin_loaded(ents, id);
     Game::target_anger_on_load(ents, id);
     id
-}
-
-/// The entity data of the `Passengers` of `nbt`.
-pub(crate) fn passengers(nbt: &Compound) -> impl Iterator<Item = &Compound> {
-    let list = match nbt.get("Passengers") {
-        Some(Tag::List(list)) => list.0.as_slice(),
-        _ => &[],
-    };
-    list.iter().filter_map(Tag::as_compound)
 }
 
 pub(super) fn take_passengers(nbt: &mut Compound) -> Vec<Tag> {

@@ -24,7 +24,6 @@ use soulshale_world::entity::{Dimensions, EntityId, Rotation};
 use super::BlockBehaviour;
 use crate::game_events::events;
 use crate::item::EquipmentSlot;
-use crate::level::spawned::{SpawnedRoot, passengers};
 use crate::mob_kind::Kind;
 use crate::output::GameEventContext;
 use crate::physics;
@@ -34,7 +33,7 @@ use crate::state::Level;
 use crate::state::environment::Environment;
 use crate::state::level::block_entity::BlockEntity;
 use crate::state::mob::MobData;
-use crate::state::mob::entity_nbt::LoadedMob;
+use crate::state::mob::entity_nbt::{LoadedMob, SpawnedRoot, passengers};
 pub use soulshale_gamedata::spawn_data::{CustomSpawnRules, SpawnData, SpawnPotentials};
 
 pub use crate::state::block::spawner::{MobSpawner, SpawnerEnv};

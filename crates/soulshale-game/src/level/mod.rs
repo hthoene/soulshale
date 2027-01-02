@@ -20,10 +20,10 @@ pub(crate) mod difficulty;
 mod entity_storage;
 mod existing_blocks;
 mod listed;
+pub use crate::state::mob::entity_nbt::SpawnedRoot;
 pub use detached::load_detached;
 pub(crate) use detached::{finalize_loaded, save_common, save_detached_mob};
 use soulshale_base::jcast;
-pub use spawned::SpawnedRoot;
 pub(crate) mod explosion;
 pub(crate) use crate::state::level::fluid_shapes;
 pub(crate) use crate::state::level::forced;
@@ -56,7 +56,7 @@ pub use crate::random_sequences::RandomSequences;
 
 mod block_changes;
 mod block_level;
-pub(crate) mod spawned;
+mod spawned;
 mod stranded;
 #[cfg(test)]
 pub(crate) mod stranded_tests;
