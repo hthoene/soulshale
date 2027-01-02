@@ -524,6 +524,7 @@ impl Server {
             self.tick_server();
             let wait_started = clock.now();
             let idle = self.wait_until_next_tick(this_tick, sprinting);
+            self.wait_for_listeners();
             let waited = clock.now().saturating_sub(wait_started);
             if sprinting {
                 self.global.ticking.tick_rate().end_tick_work(clock.now());

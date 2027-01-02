@@ -10,6 +10,8 @@
 mod call;
 mod later;
 
+pub use call::took_plugin_lock;
+
 pub(crate) use later::{contained, global_owner, schedule};
 
 use std::collections::{HashMap, HashSet};

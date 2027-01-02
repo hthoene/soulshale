@@ -71,6 +71,8 @@ pub struct Around {
     pub before: Vec<Vec<u8>>,
     /// Sent after the packet, in this order.
     pub after: Vec<Vec<u8>>,
+    /// Whether a listener took turns with the server thread (a serialized plugin's lock).
+    pub waited: bool,
 }
 
 impl Around {

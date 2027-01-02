@@ -6,6 +6,7 @@ use crate::global::Global;
 use crate::profiler::{ServerLaps, ServerPart};
 use crate::world::{ServerWorld, WorldId};
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 /// Ticks after an empty server released its memory until what that freed (also in jobs that
@@ -19,6 +20,9 @@ pub(super) const START_RELEASE_TICKS: u64 = 40;
 /// refresh the list every few minutes, and every release would make the next ping build them
 /// again.
 const HINT_HOLD_TICKS: u64 = 5 * 60 * 20;
+/// Nanoseconds a tick waits at most for plugins' packet listeners ([`Server::wait_for_listeners`]):
+/// one that hangs must not stop the server.
+const LISTENERS_MAX: u64 = 500_000_000;
 
 impl Server {
     /// As a plugin's `server.set_pause_when_empty`.
@@ -95,6 +99,25 @@ impl Server {
                     w.step_save_round(left, &soulshale_game::level::inline_fork);
                 }),
             );
+        }
+    }
+
+    /// Runs messages until the packets that are late because of plugins' listeners are written, at
+    /// most [`LISTENERS_MAX`]: Paper's server thread runs those listeners itself, so its ticks take
+    /// longer and it never sends more than they can take.
+    pub(super) fn wait_for_listeners(&mut self) {
+        let net = self.net.as_ref();
+        let Some(mut late) = net.and_then(|net| net.network.late_packets()) else {
+            return;
+        };
+        let clock = self.global.ticking.clock;
+        let until = clock.now().saturating_add(LISTENERS_MAX);
+        while self.running && clock.now() < until && !late.is_over() {
+            match self.receiver.recv_timeout(Duration::from_millis(1)) {
+                Ok(msg) => self.dispatch(msg),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         }
     }
 
