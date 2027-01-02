@@ -24,16 +24,19 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use soulshale_platform::thread::{Event, Inbox, Listener};
-use soulshale_platform::time::now;
+use soulshale_platform::time::{Instant, now};
 
 use super::{Job, Scheduler};
 use crate::budget::Budget;
+
+mod relief;
+pub(super) use relief::{LeftLanes, left_lanes};
 
 /// The built-in compute pool: a fixed set of workers and tick helpers over one urgent FIFO and
 /// one background priority queue.
 pub struct ComputePool {
     shared: Arc<Shared>,
-    threads: Mutex<Threads>,
+    threads: Arc<Mutex<Threads>>,
     count: usize,
 }
 
@@ -48,8 +51,11 @@ struct Threads {
 struct PoolThread {
     role: Role,
     handle: JoinHandle<()>,
-    /// Whether the job it runs is plugin code, which may never return ([`Shared::run`]).
-    in_plugin: Arc<AtomicBool>,
+    /// Counts the starts and ends of its plugin jobs ([`Shared::run`]), whose code may never
+    /// return: odd while it runs one.
+    plugin_jobs: Arc<AtomicU64>,
+    /// That count as [`relief::relieve`] saw it last, and since when.
+    seen: (u64, Instant),
 }
 
 /// What a pool thread runs.
@@ -61,6 +67,8 @@ enum Role {
     Helper,
     /// Jobs of [`Scheduler::spawn_plugin`] only, at the priority the pool was started with.
     Plugin,
+    /// The same jobs while plugin code holds every thread for them ([`relief`]).
+    Relief,
 }
 
 impl ComputePool {
@@ -166,7 +174,7 @@ impl ComputePool {
                     // It takes no further plugin job.
                     shared.closed_to_plugins.store(true, Ordering::SeqCst);
                 }
-                let in_plugin = thread.in_plugin.load(Ordering::SeqCst);
+                let in_plugin = relief::runs_plugin_code(thread.plugin_jobs.load(Ordering::SeqCst));
                 if late && in_plugin {
                     let name = thread.handle.thread().name().unwrap_or_default();
                     left.push(name.to_owned());
@@ -256,6 +264,10 @@ struct Shared {
     plugin_state: AtomicU8,
     /// Whether a thread that cannot start them asked for the plugin threads.
     plugin_wanted: AtomicBool,
+    /// Whether plugin code holds every thread for plugin jobs, so that relief threads run.
+    relief: AtomicBool,
+    /// The owners whose jobs the relief threads left.
+    left: Arc<LeftLanes>,
     /// Tick helpers; 0 = the workers take the urgent jobs.
     helpers: usize,
     /// Decides when background jobs may start ([`Budget::background_wait`]).
@@ -352,12 +364,12 @@ impl Queue {
     }
 }
 
-struct BackgroundJob {
-    priority: u32,
-    seq: u64,
+pub(super) struct BackgroundJob {
+    pub(super) priority: u32,
+    pub(super) seq: u64,
     /// Whether it is plugin code, which may never return.
-    plugin: bool,
-    job: Job,
+    pub(super) plugin: bool,
+    pub(super) job: Job,
 }
 
 impl PartialEq for BackgroundJob {
@@ -403,15 +415,15 @@ impl Shared {
         }
     }
 
-    /// Runs a job a thread took; `in_plugin` is set while it is plugin code.
-    fn run(&self, job: Job, plugin: bool, in_plugin: &AtomicBool) {
+    /// Runs a job a thread took; `plugin_jobs` counts its start and end if it is plugin code.
+    fn run(&self, job: Job, plugin: bool, plugin_jobs: &AtomicU64) {
         self.jobs_taken.fetch_add(1, Ordering::Relaxed);
         if plugin {
-            in_plugin.store(true, Ordering::SeqCst);
+            plugin_jobs.fetch_add(1, Ordering::SeqCst);
         }
         run_job(job);
         if plugin {
-            in_plugin.store(false, Ordering::SeqCst);
+            plugin_jobs.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -485,6 +497,8 @@ impl ComputePool {
             plugin_threads,
             plugin_state: AtomicU8::new(PLUGIN_THREADS_IDLE),
             plugin_wanted: AtomicBool::new(false),
+            relief: AtomicBool::new(false),
+            left: Arc::default(),
             helpers,
             budget,
         });
@@ -507,12 +521,21 @@ impl ComputePool {
             shared.stopping.store(true, Ordering::SeqCst);
             shared.wake_all();
         })?;
+        let threads = Arc::new(Mutex::new(Threads {
+            handles,
+            last_generation: 0,
+        }));
+        if let Some(budget) = &shared.budget {
+            let (shared, threads) = (Arc::downgrade(&shared), Arc::downgrade(&threads));
+            budget.set_relief(Box::new(move || {
+                if let (Some(shared), Some(threads)) = (shared.upgrade(), threads.upgrade()) {
+                    relief::relieve(&shared, &threads, count, relief::HELD);
+                }
+            }));
+        }
         Ok(ComputePool {
             shared,
-            threads: Mutex::new(Threads {
-                handles,
-                last_generation: 0,
-            }),
+            threads,
             count,
         })
     }
@@ -571,12 +594,13 @@ fn spawn_thread(
     generation: u64,
 ) -> io::Result<PoolThread> {
     let shared = Arc::clone(shared);
-    let in_plugin = Arc::new(AtomicBool::new(false));
-    let busy = Arc::clone(&in_plugin);
+    let plugin_jobs = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&plugin_jobs);
     let name = match role {
         Role::Worker => format!("Compute #{index}"),
         Role::Helper => format!("Tick helper #{index}"),
         Role::Plugin => format!("Plugin compute #{index}"),
+        Role::Relief => format!("Plugin relief #{index}"),
     };
     let handle = soulshale_platform::thread::named(name).spawn(move || match role {
         Role::Worker => {
@@ -584,18 +608,20 @@ fn spawn_thread(
                 budget.worker_started();
                 LOWERED.set(budget.lowers_workers());
             }
-            worker(&shared, generation, &busy);
+            worker(&shared, generation, &counted);
         }
         Role::Helper => {
             TICK_HELPER.set(true);
             helper(&shared, generation);
         }
-        Role::Plugin => plugin_worker(&shared, &busy),
+        Role::Plugin => plugin_worker(&shared, &counted),
+        Role::Relief => relief::relief(&shared, &counted),
     })?;
     Ok(PoolThread {
         role,
         handle,
-        in_plugin,
+        plugin_jobs,
+        seen: (0, now()),
     })
 }
 
@@ -638,7 +664,7 @@ fn helper(shared: &Shared, generation: u64) {
 }
 
 /// A worker: background jobs by priority (and urgent jobs first in a pool without helpers).
-fn worker(shared: &Shared, generation: u64, in_plugin: &AtomicBool) {
+fn worker(shared: &Shared, generation: u64, plugin_jobs: &AtomicU64) {
     let mut listening = None;
     loop {
         if shared.retired(generation) {
@@ -655,7 +681,7 @@ fn worker(shared: &Shared, generation: u64, in_plugin: &AtomicBool) {
             None => shared.background.next(shared, shared.budget.as_deref()),
         };
         let ready = &shared.background.ready;
-        if !take(shared, next, in_plugin, ready, &mut listening) {
+        if !take(shared, next, plugin_jobs, ready, &mut listening) {
             return;
         }
     }
@@ -663,12 +689,12 @@ fn worker(shared: &Shared, generation: u64, in_plugin: &AtomicBool) {
 
 /// A plugin thread: runs the jobs of [`Scheduler::spawn_plugin`] when the budget lets
 /// background jobs start, like a worker but at the normal priority.
-fn plugin_worker(shared: &Shared, in_plugin: &AtomicBool) {
+fn plugin_worker(shared: &Shared, plugin_jobs: &AtomicU64) {
     let mut listening = None;
     loop {
         let next = shared.plugin.next(shared, shared.budget.as_deref());
         let ready = &shared.plugin.ready;
-        if !take(shared, next, in_plugin, ready, &mut listening) {
+        if !take(shared, next, plugin_jobs, ready, &mut listening) {
             return;
         }
     }
@@ -680,14 +706,14 @@ fn plugin_worker(shared: &Shared, in_plugin: &AtomicBool) {
 fn take<'a>(
     shared: &Shared,
     next: Next,
-    in_plugin: &AtomicBool,
+    plugin_jobs: &AtomicU64,
     ready: &'a Event,
     listening: &mut Option<Listener<'a>>,
 ) -> bool {
     let sleep = match next {
         Next::Job { job, plugin } => {
             drop(listening.take());
-            shared.run(job, plugin, in_plugin);
+            shared.run(job, plugin, plugin_jobs);
             return true;
         }
         Next::Wait(wait) => Some(wait),

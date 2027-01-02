@@ -1,5 +1,6 @@
 //! An entity waits for the chunks behind its portal and the generator of that world never returns:
-//! a stop ends, save points go on, and the entity is saved once, where it came from.
+//! a stop ends, save points go on, and the entity is saved once, where it came from. The other
+//! worlds go on loading chunks.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -16,7 +17,7 @@ use soulshale_plugin_host::GlobalWorlds as _;
 use soulshale_world::chunks::FULL_LEVEL;
 
 use super::held_stops::{
-    GLASS_AT, copied, manifest, on_overworld, play, saved_diamonds, saved_level, stuck,
+    GLASS_AT, PLAYER, copied, manifest, on_overworld, play, saved_diamonds, saved_level, stuck,
 };
 use super::refused_portals::{diamonds, found, portal, step_until};
 use super::travel::on;
@@ -34,6 +35,8 @@ const SOON: Duration = Duration::from_secs(60);
 const FAR: i32 = 4008;
 
 static HANGS: AtomicBool = AtomicBool::new(false);
+/// The End's generator works although [`HANGS`].
+static END_WORKS: AtomicBool = AtomicBool::new(false);
 
 /// The server's own generator, but for the Nether and the End.
 struct Hung(Box<dyn ChunkGeneratorProvider>);
@@ -41,14 +44,15 @@ struct Hung(Box<dyn ChunkGeneratorProvider>);
 impl ChunkGeneratorProvider for Hung {
     fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
         if ["minecraft:the_nether", "minecraft:the_end"].contains(&&*world.dimension) {
-            return Ok(Arc::new(Never(FlatGenerator::classic(world))));
+            let end = world.dimension == *"minecraft:the_end";
+            return Ok(Arc::new(Never(FlatGenerator::classic(world), end)));
         }
         self.0.create(world)
     }
 }
 
 /// No step ends once [`HANGS`]: the start searches the spawn before.
-struct Never(FlatGenerator);
+struct Never(FlatGenerator, bool);
 
 impl ChunkGenerator for Never {
     fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
@@ -61,7 +65,7 @@ impl ChunkGenerator for Never {
         targets: &mut [ProtoChunk],
         neighbours: &mut Neighbours<'_>,
     ) {
-        while HANGS.load(Ordering::Relaxed) {
+        while HANGS.load(Ordering::Relaxed) && !(self.1 && END_WORKS.load(Ordering::Relaxed)) {
             soulshale_platform::thread::sleep(Duration::from_millis(5));
         }
         self.0.generate(status, targets, neighbours);
@@ -250,4 +254,52 @@ fn save_points_go_on_while_every_worker_hangs_in_a_generator() {
     if own_process::is_own(module_path!(), name) {
         saves("hung-generator-workers", true);
     }
+}
+
+/// Steps that never return hold every thread for plugin code: a player still joins the overworld and
+/// teleports into a world of the server's own generator and into one of a plugin's that works.
+#[test]
+fn other_worlds_load_chunks_while_every_worker_hangs_in_a_generator() {
+    let name = "other_worlds_load_chunks_while_every_worker_hangs_in_a_generator";
+    if !own_process::is_own(module_path!(), name) {
+        return;
+    }
+    let dir = new_dir("hung-generator-others");
+    write_config(&dir, LOBBY);
+    let mut server = start_with(&dir, false, |b| {
+        b.wrap_generator = Some(GeneratorWrap(Box::new(|slot| Box::new(Hung(slot)))));
+    })
+    .expect("the server starts");
+    server.set_pause_when_empty(0);
+    END_WORKS.store(true, Ordering::Relaxed);
+    HANGS.store(true, Ordering::Relaxed);
+    on(&mut server, NETHER, |w| {
+        (w.level_mut().chunks).add_ticket(ChunkPos::new(8, 8), FULL_LEVEL - 8);
+    });
+    for _ in 0..40 {
+        server.step_once();
+        soulshale_platform::thread::sleep(Duration::from_millis(20));
+    }
+    play(&mut server);
+    let dims = server.global.world.dimensions.clone();
+    let arrived = ["minecraft:lobby", "minecraft:the_end"].map(|name| {
+        let world = dims.world(name).unwrap();
+        server.run_console_command(&format!("execute in {name} run tp Player {FAR} 200 {FAR}"));
+        let deadline = Instant::now() + SOON / 2;
+        loop {
+            server.step_once();
+            let there = on(&mut server, world, |w| {
+                w.entities().player_by_uuid(PLAYER).is_some()
+                    && w.level()
+                        .chunks
+                        .is_accessible(ChunkPos::new(FAR >> 4, FAR >> 4))
+            });
+            if there || Instant::now() > deadline {
+                return there;
+            }
+        }
+    });
+    assert_eq!(arrived, [true; 2], "the player arrives");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
 }

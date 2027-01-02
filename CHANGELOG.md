@@ -37,17 +37,19 @@ version shows its section.
 - **Silverfish that carry another mob no longer stroll around by themselves, as in Vanilla.**
 - **The server stops and saves even when a plugin's world generator hangs.** It waited for the generator without
   end, and the world was not saved. Now it waits 5 seconds at most, saves everything that is there, and the
-  unfinished chunks are generated the next time they load.
-- **Plugins get requested chunks faster.** Since Beta.45, plugins that ask for many chunks one after another had
-  to wait longer for each answer, so their large jobs took more time. Now the answer for a loaded chunk comes
-  before the plugin's next tasks run, sooner than in Beta.44.
   unfinished chunks are generated the next time they load. An item, mob or minecart that was on its way through
   a portal into such a world goes back to where it came from. When a tick hangs, the console and the crash report
   now name the plugin and the world whose chunk generator does not return.
+- **Plugins get requested chunks faster.** Since Beta.45, plugins that ask for many chunks one after another had
+  to wait longer for each answer, so their large jobs took more time. Now the answer for a loaded chunk comes
+  before the plugin's next tasks run, sooner than in Beta.44.
 - **Worlds keep being saved while a plugin's world generator hangs.** An item, mob or minecart on its way through
   a portal into such a world kept the server from saving all worlds and players together, and a crash lost
   everything since then. Now it waits in the world it came from until the chunks are there, and the console names
   the plugin, the world and the chunk.
+- **Players can still join and change worlds while a plugin's world generator hangs.** The stuck generator could
+  hold every thread for plugin code, and the other worlds then waited without end for their new chunks. Now they
+  get threads of their own after a few seconds.
 
 ### Java plugins
 

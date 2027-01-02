@@ -779,28 +779,6 @@ fn chunk_generator(
     Ok(generator_provider)
 }
 
-/// The executors of the worlds' chunk work: for plain worlds and for worlds whose generator
-/// runs plugin code.
-type Executors = (
-    Arc<crate::world_setup::ComputeExecutor>,
-    Arc<crate::world_setup::ComputeExecutor>,
-);
-
-/// Makes the [`Executors`].
-fn executors(compute: &Compute, budget: &Arc<Budget>) -> Executors {
-    let executor = Arc::new(crate::world_setup::ComputeExecutor::new(
-        compute.clone(),
-        Arc::clone(budget),
-        false,
-    ));
-    let plugin_executor = Arc::new(crate::world_setup::ComputeExecutor::new(
-        compute.clone(),
-        Arc::clone(budget),
-        true,
-    ));
-    (executor, plugin_executor)
-}
-
 /// The slots of the builder that [`fill_slots`] fills.
 struct BuilderSlots {
     storage: Slot<dyn ChunkStoreProvider>,
@@ -815,7 +793,6 @@ struct Slots {
     extra_gens: crate::world_setup::ExtraWorldGens,
     generator: GeneratorSlot,
     light: Box<dyn LightEngineProvider>,
-    executors: Executors,
 }
 
 /// Fills the `chunk-storage`, `chunk-generator` and `light-engine` slots; also the storage IO
@@ -862,14 +839,12 @@ fn fill_slots(
         .unwrap_or_else(|| (Box::new(BfsLightEngineProvider), Origin::BuiltIn));
     log_slot("light-engine", &origin);
     phases.lap("slots");
-    let executors = executors(env.compute, env.budget);
     let slots = Slots {
         storage,
         terrains,
         extra_gens,
         generator,
         light,
-        executors,
     };
     Ok((io, templates, slots))
 }

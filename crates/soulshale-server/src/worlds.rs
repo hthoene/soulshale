@@ -33,9 +33,7 @@ use soulshale_storage::{
     AnvilCodec, Compression, IoPool, KeepUnreadable, OwnCodec, RegionStoreProvider, StoreSettings,
     WorldFormat,
 };
-use soulshale_world::chunks::{
-    ChunkSettings, ChunkSlots, Chunks, Executor, PlayerArea, SaveSettings,
-};
+use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, PlayerArea, SaveSettings};
 use soulshale_world::tracking::{CrowdSettings, EntityTrackerProvider, TrackerSettings};
 use soulshale_worldgen::slot::{FeaturePlanner, PlannerWorld};
 
@@ -458,10 +456,7 @@ pub(crate) struct WorldFactory {
     pub(crate) built_in_storage: Option<(IoPool, StoreSettings)>,
     pub(crate) generator: crate::world_setup::GeneratorSlot,
     pub(crate) light: Box<dyn LightEngineProvider>,
-    pub(crate) executor: Arc<dyn Executor>,
-    /// The executor of worlds whose generator runs plugin code
-    /// ([`soulshale_chunk::slots::ChunkGenerator::runs_plugin_code`]).
-    pub(crate) plugin_executor: Arc<dyn Executor>,
+    pub(crate) executors: crate::world_setup::Executors,
     pub(crate) compute: crate::compute::Compute,
     pub(crate) compression: Compression,
     pub(crate) own_level: i32,
@@ -646,11 +641,7 @@ impl WorldFactory {
         let slots = ChunkSlots {
             store,
             codec,
-            executor: Arc::clone(if generator.runs_plugin_code() {
-                &self.plugin_executor
-            } else {
-                &self.executor
-            }),
+            executor: self.executors.of_new(id, generator.runs_plugin_code()),
             generator,
             light: self.light.create(&info),
         };
@@ -807,7 +798,7 @@ impl WorldFactory {
             cold_after: u64::from(rules.chunks.cold_after) * 20,
             player_area: PlayerArea::of(&rules.chunks),
             // Sharing neighbours saves CPU, but large jobs reduce parallel throughput.
-            pregen_group_side: if self.executor.parallelism() == 1 {
+            pregen_group_side: if self.executors.parallelism() == 1 {
                 soulshale_world::chunks::PREGEN_GROUP_SIDE
             } else {
                 soulshale_world::chunks::PREGEN_GROUP_SIDE_PARALLEL

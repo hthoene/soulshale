@@ -255,6 +255,9 @@ impl Limits {
     }
 }
 
+/// How often the compute pool looks for threads that plugin code holds.
+const RELIEF_LOOK: Duration = Duration::from_secs(1);
+
 /// The budget service; shared by the server, its worlds and the compute pool.
 pub struct Budget {
     limits: Limits,
@@ -281,6 +284,10 @@ pub struct Budget {
     period: Mutex<(Instant, Duration)>,
     /// Wakes the compute workers when background work may run again.
     wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// The compute pool's look for threads that plugin code holds, and when it looked last, in
+    /// nanoseconds since `epoch`.
+    relief: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    relief_looked: AtomicU64,
     /// Returns freed memory to the system (registered by the binary for its allocator).
     release: OnceLock<fn()>,
     /// Returns what the calling thread's allocator heap keeps (mimalloc: its free pages), for
@@ -347,6 +354,8 @@ impl Budget {
                 platform::limits::process_cpu(),
             )),
             wake: OnceLock::new(),
+            relief: OnceLock::new(),
+            relief_looked: AtomicU64::new(0),
             release: OnceLock::new(),
             thread_release: OnceLock::new(),
             allocator: OnceLock::new(),
@@ -456,6 +465,12 @@ impl Budget {
     /// The compute pool's wake-up for [`Budget::leave_tick`] and [`Budget::set_blocked`].
     pub(crate) fn set_wake(&self, wake: Box<dyn Fn() + Send + Sync>) {
         let _ = self.wake.set(wake);
+    }
+
+    /// The compute pool's look for threads that plugin code holds, run by
+    /// [`Budget::leave_tick`] every [`RELIEF_LOOK`].
+    pub(crate) fn set_relief(&self, relief: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.relief.set(relief);
     }
 
     /// Registers the allocator's way to return freed memory to the system.
@@ -595,6 +610,14 @@ impl Budget {
         self.in_tick.store(false, Ordering::Release);
         if self.scarce {
             self.wake();
+        }
+        let now = self.nanos_since_epoch();
+        let looked = self.relief_looked.load(Ordering::Relaxed);
+        if u128::from(now.saturating_sub(looked)) >= RELIEF_LOOK.as_nanos()
+            && let Some(relief) = self.relief.get()
+        {
+            self.relief_looked.store(now, Ordering::Relaxed);
+            relief();
         }
     }
 

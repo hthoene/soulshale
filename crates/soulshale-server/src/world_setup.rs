@@ -31,7 +31,7 @@ pub(crate) mod pattern;
 mod spawn_table;
 use crate::server::StartError;
 use debug_generator::DebugGenerator;
-pub(crate) use executor::ComputeExecutor;
+pub(crate) use executor::Executors;
 pub(crate) use soulshale_nbt::json::from_nbt as nbt_to_json;
 use soulshale_nbt::json::to_nbt as json_to_nbt;
 use soulshale_nbt::json::{as_bool, reading};

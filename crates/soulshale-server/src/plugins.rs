@@ -21,9 +21,10 @@ pub(crate) fn services(
     player_store: &soulshale_storage::player_data::PlayerDataStore,
 ) -> Services {
     let compute = compute.clone();
+    let tasks = Arc::new(crate::compute::Lane::default());
     Services::new(
         &(Arc::clone(frame) as Arc<dyn PluginFrame>),
-        Arc::new(move |job| compute.spawn_plugin(BACKGROUND_PRIORITY, job)),
+        Arc::new(move |job| tasks.spawn(&compute, BACKGROUND_PRIORITY, job)),
         config,
         dir,
         player_store,
