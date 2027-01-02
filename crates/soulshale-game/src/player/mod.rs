@@ -275,13 +275,17 @@ impl PlayerData {
     /// Its attributes, survival data and connection fields for the view of an event while it
     /// is out of its world ([`crate::hooks::HookWorld::attributes`]).
     pub fn lent_attributes(&self, uuid: u128) -> crate::hooks::LentAttributes<'_> {
-        lent_attributes(
-            uuid,
-            self.game_mode,
-            &self.survival,
-            &self.inventory,
-            &self.connection,
-        )
+        crate::hooks::LentAttributes {
+            recipe_book: Some(&self.recipe_book),
+            advancements: Some(&self.advancements),
+            ..lent_attributes(
+                uuid,
+                self.game_mode,
+                &self.survival,
+                &self.inventory,
+                &self.connection,
+            )
+        }
     }
 
     /// Whether an equipment slot's stack changed since the last [`Self::equipment_changes`].
@@ -608,6 +612,8 @@ pub fn lent_attributes<'a>(
         on_ground: None,
         connection: crate::hooks::SeenConnection::new(connection, survival.flying),
         stats: None,
+        recipe_book: None,
+        advancements: None,
     }
 }
 

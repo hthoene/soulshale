@@ -13,12 +13,14 @@ use soulshale_abi::{Str, Uuid, Value, Vec3, key, value_tag};
 use soulshale_base::{BlockPos, Vec3 as GameVec3};
 use soulshale_data::names;
 use soulshale_game::entities::Entities;
+use soulshale_game::hooks::LentAttributes;
 use soulshale_game::mob::{
     self, Kind, MissileKind, MobData, PandaState,
     plugin_state::{self, Flag},
 };
 use soulshale_world::entity::{EntityFlags, EntityId};
 
+use super::entity_props::player;
 use super::goals::with_mob;
 use super::player_props::any_entity;
 use super::pushing;
@@ -73,8 +75,8 @@ pub(super) fn float(f: f64) -> Value {
 }
 
 /// Paper's origin: where the entity was added, or where a player first joined.
-fn origin(ents: &Entities, id: EntityId) -> Option<GameVec3> {
-    match ents.player(id) {
+fn origin(ents: &Entities, id: EntityId, player: Option<&LentAttributes<'_>>) -> Option<GameVec3> {
+    match player {
         Some(p) => p.survival.origin,
         None => ents.spawn_info(id).and_then(|i| i.origin),
     }
@@ -201,10 +203,12 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
     }
     let ents = w.entities()?;
     let id = any_entity(ents, entity)?;
+    let player = player(w, ents, (id, entity));
+    let player = player.as_ref();
     if p == prop::JUMPING
-        && let Some(player) = ents.player(id)
+        && let Some(player) = player
     {
-        return Ok(flag(player.connection.paper.jumping));
+        return Ok(flag(player.connection.jumping));
     }
     if let Some(f) = mob_flag(p) {
         return plugin_state::get(mob(ents, id)?, f)
@@ -212,27 +216,28 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
             .ok_or(status::INVALID_ARGUMENT);
     }
     if (prop::PLAYER_EXP_COOLDOWN..=prop::PLAYER_FISHING).contains(&p) {
-        return read_player(w, ents, id, entity, p);
+        return read_player(w, ents, player.ok_or(status::INVALID_ARGUMENT)?, p);
     }
     Ok(match p {
         prop::SPAWN_REASON => int(ents.spawn_info(id).map_or(0, |i| i64::from(i.reason))),
-        prop::ORIGIN => match origin(ents, id) {
+        prop::ORIGIN => match origin(ents, id, player) {
             Some(o) => vec3(o),
             None => value(value_tag::NONE),
         },
-        prop::ORIGIN_WORLD => match origin(ents, id) {
+        prop::ORIGIN_WORLD => match origin(ents, id, player) {
             Some(_) => uuid(w.level()?.settings.uid),
             None => uuid(0),
         },
         prop::NO_PHYSICS => {
             flag(ents.no_physics(id) || ents.item(id).is_some_and(|i| i.no_physics))
         }
-        prop::DEFAULT_GRAVITY => float(default_gravity(w, ents, id, entity)?),
+        prop::DEFAULT_GRAVITY => float(match player {
+            Some(_) => living_gravity(w, entity)?,
+            None => default_gravity(w, ents, id, entity)?,
+        }),
         prop::RIPTIDING => {
-            let spinning = ents
-                .player(id)
-                .is_some_and(|p| p.survival.spin_attack.is_some());
-            if ents.mob(id).is_none() && ents.player(id).is_none() {
+            let spinning = player.is_some_and(|p| p.survival.spin_attack.is_some());
+            if ents.mob(id).is_none() && player.is_none() {
                 return Err(status::INVALID_ARGUMENT);
             }
             flag(spinning || ents.plugin_riptide(id))
@@ -243,7 +248,7 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
                 .get(id)
                 .is_some_and(|e| e.flags().contains(EntityFlags::POSE_FIXED)),
         ),
-        prop::KILLER => match ents.player(id) {
+        prop::KILLER => match player {
             // `getLastHurtByPlayer`, also while that player is in another world.
             Some(p) => match p.survival.last_hurt_by_player {
                 Some((Some(k), _)) => uuid_of(ents, Some(k)),
@@ -258,11 +263,14 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
     })
 }
 
-/// `getDefaultGravity`: the gravity attribute of a living entity, the type's for the others.
+fn living_gravity(w: &impl ReadWorld, entity: u128) -> Result<f64> {
+    super::entity_props::attribute(w, entity, names::attribute::GRAVITY).map(|(_, v)| v)
+}
+
+/// `getDefaultGravity`: the gravity attribute of a mob, the type's for the others.
 fn default_gravity(w: &impl ReadWorld, ents: &Entities, id: EntityId, entity: u128) -> Result<f64> {
-    if ents.mob(id).is_some() || ents.player(id).is_some() {
-        return super::entity_props::attribute(w, entity, names::attribute::GRAVITY)
-            .map(|(_, v)| v);
+    if ents.mob(id).is_some() {
+        return living_gravity(w, entity);
     }
     let kind = ents.store.get(id).ok_or(status::NOT_FOUND)?.kind();
     Ok(soulshale_game::plugin_state::default_gravity(kind))
@@ -365,55 +373,28 @@ fn require(m: &MobData, kind: Kind) -> Result<()> {
 fn read_player(
     w: &impl ReadWorld,
     ents: &Entities,
-    id: EntityId,
-    uuid: u128,
+    player: &LentAttributes<'_>,
     p: u32,
 ) -> Result<Value> {
-    if matches!(
-        p,
-        prop::PLAYER_VIEW_DISTANCE | prop::PLAYER_SIMULATION_DISTANCE
-    ) {
-        let (view, simulation) = if let Some(player) = ents.player(id) {
-            let paper = &player.connection.paper;
-            (paper.view_distance, paper.simulation_distance)
-        } else {
-            let c = w
-                .lent_attributes(uuid)
-                .ok_or(status::INVALID_ARGUMENT)?
-                .connection;
-            (c.view_distance, c.simulation_distance)
-        };
-        let own = if p == prop::PLAYER_VIEW_DISTANCE {
-            view
-        } else {
-            simulation
-        };
-        let distance = match own {
-            Some(d) => i32::from(d),
-            None if p == prop::PLAYER_VIEW_DISTANCE => w.level()?.chunks.settings().view_distance,
-            None => w.level()?.chunks.settings().simulation_distance,
-        };
-        return Ok(int(i64::from(distance)));
-    }
-    if let Some(lent) = w.lent_attributes(uuid) {
-        match p {
-            prop::PLAYER_EXP_COOLDOWN => return Ok(int(i64::from(lent.survival.take_xp_delay))),
-            prop::PLAYER_DEATH_SCORE => return Ok(int(i64::from(lent.survival.score))),
-            _ => {}
-        }
-    }
-    let player = ents.player(id).ok_or(status::INVALID_ARGUMENT)?;
-    let paper = &player.connection.paper;
+    let (survival, connection) = (player.survival, &player.connection);
     Ok(match p {
-        prop::PLAYER_EXP_COOLDOWN => int(i64::from(player.survival.take_xp_delay)),
-        prop::PLAYER_IDLE_MILLIS => int(i64::try_from(
-            player.connection.last_action.elapsed().as_millis(),
-        )
-        .unwrap_or(i64::MAX)),
-        prop::PLAYER_TRANSFERRED => flag(paper.transferred),
-        prop::PLAYER_DEATH_SCORE => int(i64::from(player.survival.score)),
-        prop::PLAYER_FLYING_FALL_DAMAGE => int(paper.flying_fall_damage.map_or(-1, i64::from)),
-        prop::PLAYER_FISHING => uuid_of(ents, player.survival.fishing),
+        prop::PLAYER_VIEW_DISTANCE => int(i64::from(match connection.view_distance {
+            Some(own) => i32::from(own),
+            None => w.level()?.chunks.settings().view_distance,
+        })),
+        prop::PLAYER_SIMULATION_DISTANCE => int(i64::from(match connection.simulation_distance {
+            Some(own) => i32::from(own),
+            None => w.level()?.chunks.settings().simulation_distance,
+        })),
+        prop::PLAYER_EXP_COOLDOWN => int(i64::from(survival.take_xp_delay)),
+        prop::PLAYER_IDLE_MILLIS => {
+            let idle = connection.last_action.elapsed().as_millis();
+            int(i64::try_from(idle).unwrap_or(i64::MAX))
+        }
+        prop::PLAYER_TRANSFERRED => flag(connection.transferred),
+        prop::PLAYER_DEATH_SCORE => int(i64::from(survival.score)),
+        prop::PLAYER_FLYING_FALL_DAMAGE => int(connection.flying_fall_damage.map_or(-1, i64::from)),
+        prop::PLAYER_FISHING => uuid_of(ents, survival.fishing),
         _ => return Err(status::INVALID_ARGUMENT),
     })
 }

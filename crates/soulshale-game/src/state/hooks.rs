@@ -100,6 +100,10 @@ pub struct LentAttributes<'a, C: WorldTypes = World> {
     pub connection: SeenConnection,
     /// The acting player's live statistics while handling its packets.
     pub stats: Option<&'a dyn LentStats>,
+    /// Its recipe book, where the site has it.
+    pub recipe_book: Option<&'a crate::recipe::book::PlayerRecipeBook>,
+    /// Its advancements, where the site has them.
+    pub advancements: Option<&'a crate::state::advancements::progress::PlayerAdvancements>,
 }
 
 impl<C: WorldTypes> Copy for LentAttributes<'_, C> {}
@@ -127,6 +131,16 @@ pub struct SeenConnection {
     pub view_distance: Option<u8>,
     /// Personal simulation distance override.
     pub simulation_distance: Option<u8>,
+    /// The entity a spectator watches through.
+    pub camera: Option<soulshale_world::entity::EntityId>,
+    /// The last action of the player.
+    pub last_action: soulshale_platform::time::Instant,
+    /// Whether another server transferred the player here.
+    pub transferred: bool,
+    /// Whether a plugin lets the player jump on the server.
+    pub jumping: bool,
+    /// Whether the player takes fall damage while it may fly; `None`: Vanilla's rule.
+    pub flying_fall_damage: Option<bool>,
 }
 
 /// Finds what a player has besides its action's pieces ([`WorldTypes::Stand`]) by its UUID.

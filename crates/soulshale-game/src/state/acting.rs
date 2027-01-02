@@ -3,6 +3,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use soulshale_base::ChunkPos;
+use soulshale_base::hash::FxHashSet;
 use soulshale_base::slot_map::{RawKey, SlotKey};
 use soulshale_config::GameMode;
 use soulshale_world::entity::EntityId;
@@ -80,6 +82,20 @@ pub struct Rest {
     pub(crate) last_equipment: [ItemStack; 6],
     pub(crate) post_effects: Vec<String>,
     pub(crate) previous_game_mode: Option<GameMode>,
+    /// The chunks of its view that are not on its client yet.
+    pub(crate) unsent: FxHashSet<ChunkPos>,
+}
+
+impl Rest {
+    /// Its game mode before the current one.
+    pub fn previous_game_mode(&self) -> Option<GameMode> {
+        self.previous_game_mode
+    }
+
+    /// Its post effects.
+    pub fn post_effects(&self) -> &[String] {
+        &self.post_effects
+    }
 }
 
 /// The connection of a player that stood in the level for a plugin's command: what happened to
@@ -144,6 +160,8 @@ impl Acting {
             on_ground: self.on_ground,
             connection: self.connection.seen,
             stats: self.stats.as_ref().map(|s| -> &dyn LentStats { s }),
+            recipe_book: self.recipe_book.as_ref(),
+            advancements: self.advancements.as_ref(),
         }
     }
 

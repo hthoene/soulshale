@@ -12,6 +12,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use soulshale_base::ChunkPos;
+use soulshale_base::hash::FxHashSet;
 use soulshale_world::entity::{EntityId, Rotation};
 
 use super::acting::{apply_moves, body_of};
@@ -53,7 +55,7 @@ pub(crate) fn stand_in(
     level.entities.standing.truncate(before);
     level.entities.menu_free = free;
     for (acting, start) in chain.iter_mut().zip(starts).rev() {
-        leave(level, acting, &start);
+        leave(level, acting, start);
     }
     level.entities.acting = linked(chain);
     // Whatever the actions under way hold a copy of, they read again.
@@ -101,6 +103,7 @@ fn stands_of(
 
 /// Where a player stood before the command and what its connection had then.
 struct Start {
+    unsent: FxHashSet<ChunkPos>,
     dead: bool,
     body: Option<Body>,
     teleport: i32,
@@ -136,6 +139,7 @@ fn enter(level: &mut Level, acting: &mut Acting, stand: Stand, rest: Rest) -> St
         apply_moves(earlier, &mut connection.movement, &mut body, sink.as_ref());
     }
     let start = Start {
+        unsent: rest.unsent,
         dead: acting.survival.is_dead_or_dying(),
         body,
         teleport: connection.movement.last_teleport(),
@@ -168,7 +172,7 @@ fn enter(level: &mut Level, acting: &mut Acting, stand: Stand, rest: Rest) -> St
 }
 
 /// Moves the player back into the pieces of `acting`.
-fn leave(level: &mut Level, acting: &mut Acting, start: &Start) {
+fn leave(level: &mut Level, acting: &mut Acting, start: Start) {
     let id = acting.entity;
     let entities = &mut *level.entities;
     let taken = entities
@@ -208,6 +212,7 @@ fn leave(level: &mut Level, acting: &mut Acting, start: &Start) {
     acting.advancements = Some(player.advancements);
     acting.inventory = Some(player.inventory);
     let rest = Rest {
+        unsent: start.unsent,
         client: player.client,
         chunk_view: player.chunk_view,
         last_equipment: player.last_equipment,
@@ -254,6 +259,7 @@ impl PlayerData {
             return false;
         }
         let client = std::mem::replace(&mut self.client, ClientInformation::none());
+        let chunks = &self.connection.chunks;
         let equipment = &mut self.last_equipment;
         rests.push((
             id,
@@ -263,6 +269,7 @@ impl PlayerData {
                 last_equipment: std::mem::replace(equipment, [const { ItemStack::EMPTY }; 6]),
                 post_effects: std::mem::take(&mut self.post_effects),
                 previous_game_mode: self.previous_game_mode,
+                unsent: chunks.unsent().collect(),
             },
         ));
         true
@@ -326,12 +333,10 @@ impl Connection {
         let paper = &mut self.paper;
         paper.view_distance = lent.view_distance;
         paper.simulation_distance = lent.simulation_distance;
-        (
-            paper.transferred,
-            paper.jumping,
-            paper.no_jump_delay,
-            paper.flying_fall_damage,
-        ) = lent.paper;
+        paper.transferred = lent.transferred;
+        paper.jumping = lent.jumping;
+        paper.no_jump_delay = lent.no_jump_delay;
+        paper.flying_fall_damage = lent.flying_fall_damage;
     }
 
     /// Takes over what a command did to `other`, which stood for this connection.

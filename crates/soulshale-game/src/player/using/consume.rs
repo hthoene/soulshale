@@ -66,7 +66,17 @@ fn ask(
     (hand, i): (Hand, usize),
     stack: &ItemStack,
 ) -> ItemStack {
-    let event = site.part(|ents, env| consume_event(ents, env, player, hand, stack));
+    let event = site.part(|ents, env| {
+        let event = consume_event(ents, env, player, hand, stack)?;
+        // Paper starts the use over before its event: the handlers read the whole time.
+        if let Some(using) = ents
+            .player_mut(player)
+            .and_then(|p| p.survival.using_item.as_mut())
+        {
+            using.ticks = 0;
+        }
+        Some(event)
+    });
     if let Some(mut event) = event {
         site.fire(&mut event);
         if event.cancelled {

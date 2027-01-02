@@ -1176,28 +1176,32 @@ pub(super) fn advancement_done(
     advancement: &str,
 ) -> Result<bool> {
     let entities = w.entities()?;
-    let p = entities
+    let advancements = entities
         .player_by_uuid(player)
-        .and_then(|id| entities.player(id))
-        .ok_or_else(|| Error::not_found("no such player in this world"))?;
-    let index = p
+        .and_then(|id| super::entity_props::player(w, entities, (id, player)))
+        .ok_or_else(|| Error::not_found("no such player in this world"))?
         .advancements
+        .ok_or_else(Error::wrong_owner)?;
+    let index = advancements
         .advancements()
         .index(&soulshale_data::registry::qualify(advancement))
         .ok_or_else(|| Error::invalid("unknown advancement"))?;
-    Ok(p.advancements.is_done(index))
+    Ok(advancements.is_done(index))
 }
 
 /// The chunks a player of this world has on its client, as `x & 0xffffffff | z << 32` keys.
 fn sent_chunks(w: &impl ReadWorld, player: u128, out: &mut dyn FnMut(&i64)) -> Result<()> {
     let entities = w.entities()?;
-    let p = entities
+    let id = entities
         .player_by_uuid(player)
-        .and_then(|id| entities.player(id))
         .ok_or_else(|| Error::not_found("no such player in this world"))?;
-    p.connection.chunks.for_each_sent(|pos| {
-        out(&pos.as_long());
-    });
+    let mut each = |pos: soulshale_base::ChunkPos| out(&pos.as_long());
+    if let Some(p) = entities.player(id) {
+        p.connection.chunks.for_each_sent(each);
+    } else {
+        let rest = entities.rest_of(id).ok_or_else(Error::wrong_owner)?;
+        rest.for_each_sent(&mut each);
+    }
     Ok(())
 }
 
@@ -1206,9 +1210,10 @@ macro_rules! players_read {
         impl PlayersRead for $ty {
             fn spectator_target(&self, player: AbiUuid) -> Result<AbiUuid> {
                 let entities = self.entities()?;
+                let uuid = player.to_u128();
                 let of = entities
-                    .player_by_uuid(player.to_u128())
-                    .and_then(|id| entities.player(id))
+                    .player_by_uuid(uuid)
+                    .and_then(|id| super::entity_props::player(self, entities, (id, uuid)))
                     .ok_or_else(|| Error::not_found("no such player in this world"))?;
                 of.connection
                     .camera

@@ -62,6 +62,7 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
     let ents = w.entities()?;
     let id = any_entity(ents, entity)?;
     let paper = ents.paper(id);
+    let is_player = super::entity_props::player(w, ents, (id, entity)).is_some();
     let stuck = || match super::entity_props::survival(w, ents, (id, entity)) {
         Some(s) => Ok(s.arrows),
         None => stuck(ents, id),
@@ -78,7 +79,7 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
                 .flags()
                 .contains(EntityFlags::FREEZE_LOCKED),
         ),
-        prop::AIR_DRAG => float(f64::from(air_drag(w, ents, id, entity)?)),
+        prop::AIR_DRAG => float(f64::from(air_drag(w, ents, id, entity, is_player)?)),
         prop::BOOST_TICKS => {
             let m = steered(ents, id)?;
             int(i64::from(if m.boosting { m.boost_total } else { 0 }))
@@ -100,10 +101,17 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
             flag(paper.is_none_or(|s| s.burns_in_day))
         }
         prop::MOVE_SIDEWAYS | prop::MOVE_UPWARDS | prop::MOVE_FORWARDS => {
-            float(f64::from(movement(ents, id, p)?))
+            // A player's are 0: the server takes no movement input of theirs into them.
+            float(if is_player {
+                0.0
+            } else {
+                f64::from(movement(ents, id, p)?)
+            })
         }
         prop::PLAYER_AFFECTS_SPAWNING => {
-            ents.player(id).ok_or(status::INVALID_ARGUMENT)?;
+            if !is_player {
+                return Err(status::INVALID_ARGUMENT);
+            }
             flag(ents.affects_spawning(id))
         }
         _ => return Err(status::INVALID_ARGUMENT),
@@ -111,7 +119,13 @@ fn read(w: &impl ReadWorld, entity: u128, p: u32) -> Result<Value> {
 }
 
 /// `getAirDrag`: a living entity's with its `air_drag_modifier`, the type's for the others.
-fn air_drag(w: &impl ReadWorld, ents: &Entities, id: EntityId, entity: u128) -> Result<f32> {
+fn air_drag(
+    w: &impl ReadWorld,
+    ents: &Entities,
+    id: EntityId,
+    entity: u128,
+    is_player: bool,
+) -> Result<f32> {
     if let Some(m) = ents.mob(id) {
         #[allow(
             clippy::cast_possible_truncation,
@@ -123,7 +137,7 @@ fn air_drag(w: &impl ReadWorld, ents: &Entities, id: EntityId, entity: u128) -> 
             modifier,
         ));
     }
-    if ents.player(id).is_some() {
+    if is_player {
         let (_, modifier) =
             super::entity_props::attribute(w, entity, names::attribute::AIR_DRAG_MODIFIER)?;
         #[allow(
@@ -139,12 +153,8 @@ fn air_drag(w: &impl ReadWorld, ents: &Entities, id: EntityId, entity: u128) -> 
     Ok(soulshale_game::plugin_state::default_air_drag(kind))
 }
 
-/// `xxa`, `yya`, `zza` of a living entity: a mob's own; a player's are 0, as the server takes
-/// no movement input of theirs into them.
+/// `xxa`, `yya`, `zza` of a mob.
 fn movement(ents: &Entities, id: EntityId, p: u32) -> Result<f32> {
-    if ents.player(id).is_some() {
-        return Ok(0.0);
-    }
     let m = ents.mob(id).ok_or(status::INVALID_ARGUMENT)?;
     Ok(match p {
         prop::MOVE_SIDEWAYS => m.xxa,

@@ -115,9 +115,10 @@ pub use common::{CommonGoal, target_anger_on_load, tell_neutral_mobs_player_died
 pub use consume::start_hand;
 pub use crowds::{rest as crowd_rest, stands_free as crowd_stands_free};
 pub use entity_nbt::{
-    get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid, load_base,
-    load_persistent, modifier_tag as nbt_modifier, motion as nbt_motion, rotation as nbt_rotation,
-    save_full as nbt_save_full, save_keys as nbt_save_keys, vec3 as nbt_vec3,
+    SavedPlayer, get_float as nbt_get_float, get_int as nbt_get_int, last_hurt_by_mob_uuid,
+    load_base, load_persistent, modifier_tag as nbt_modifier, motion as nbt_motion,
+    rotation as nbt_rotation, save_full as nbt_save_full, save_keys as nbt_save_keys,
+    save_player as nbt_save_player, vec3 as nbt_vec3,
 };
 pub use equipment::{save_equipment, tracking_update};
 pub use fam::brainy::armadillo::{is_scared as armadillo_is_scared, roll_out, roll_up};

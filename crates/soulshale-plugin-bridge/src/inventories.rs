@@ -513,8 +513,11 @@ fn give_outcome(
 ) -> u32 {
     let entities = w.entities().ok();
     let id = entities.and_then(|e| e.player_by_uuid(player.to_u128()));
-    let data = entities.zip(id).and_then(|(e, id)| e.player(id));
-    let infinite = data.is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
+    let data = (entities.zip(id))
+        .and_then(|(e, id)| super::entity_props::player(w, e, (id, player.to_u128())));
+    let infinite = data
+        .as_ref()
+        .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
     let mut after = inventory.clone();
     let mut effects = 0;
     for stack in stacks.iter().filter(|s| !s.is_empty()) {
@@ -527,13 +530,14 @@ fn give_outcome(
         .zip(id)
         .and_then(|(e, id)| e.store.get(id))
         .map(|e| e.pos());
-    if let (Some(data), Some(at), Ok(level)) = (data, at, w.level()) {
+    let advancements = data.and_then(|p| p.advancements);
+    if let (Some(advancements), Some(at), Ok(level)) = (advancements, at, w.level()) {
         // The player's own condition sees only where it is.
         let world = soulshale_game::enchant::PredicateWorld(level);
         let view = EntityView::new(names::entity_type::PLAYER, at);
         let ctx = TriggerContext::new(&world, &view, &after);
         let data_of = level.game_data();
-        if (data.advancements).would_award(data_of, &ctx, inventory, &after) {
+        if advancements.would_award(data_of, &ctx, inventory, &after) {
             effects |= give_effect::ADVANCES;
         }
     }

@@ -228,11 +228,13 @@ fn progress(
     out: &mut dyn FnMut(&CriterionProgress),
 ) -> Result<()> {
     let entities = w.entities()?;
-    let p = entities
+    let advancements = entities
         .player_by_uuid(player)
-        .and_then(|id| entities.player(id))
-        .ok_or_else(|| Error::not_found("no such player in this world"))?;
-    let set = p.advancements.advancements();
+        .and_then(|id| super::entity_props::player(w, entities, (id, player)))
+        .ok_or_else(|| Error::not_found("no such player in this world"))?
+        .advancements
+        .ok_or_else(Error::wrong_owner)?;
+    let set = advancements.advancements();
     let index = set
         .index(&qualify(key))
         .ok_or_else(|| Error::not_found("no such advancement"))?;
@@ -242,7 +244,7 @@ fn progress(
     for (i, c) in a.criteria.iter().enumerate() {
         let time = u16::try_from(i)
             .ok()
-            .and_then(|i| p.advancements.criterion_time(index, i));
+            .and_then(|i| advancements.criterion_time(index, i));
         out(&CriterionProgress {
             criterion: Str::new(&c.name),
             done: u32::from(time.is_some()),

@@ -163,6 +163,17 @@ fn distance_squared(a: ChunkPos, b: ChunkPos) -> i32 {
 
 pub use crate::state::player::chunks::PlayerChunks;
 
+impl crate::state::acting::Rest {
+    /// The chunks on its client ([`PlayerChunks::for_each_sent`]).
+    pub fn for_each_sent(&self, mut f: impl FnMut(ChunkPos)) {
+        self.chunk_view.for_each(|pos| {
+            if !self.unsent.contains(&pos) {
+                f(pos);
+            }
+        });
+    }
+}
+
 impl PlayerChunks {
     /// A player without a view yet. In-memory connections get all pending chunks at once
     /// (Vanilla's `memoryConnection`).
@@ -269,6 +280,12 @@ impl PlayerChunks {
             !view.contains(pos, true)
                 || (self.pending.contains(&pos) && !self.refreshing.contains(&pos))
         })
+    }
+
+    /// The chunks in view that never went out.
+    pub(crate) fn unsent(&self) -> impl Iterator<Item = ChunkPos> + '_ {
+        let sent = |pos: &ChunkPos| self.refreshing.contains(pos);
+        self.pending.iter().copied().filter(move |pos| !sent(pos))
     }
 
     /// The chunks the client has (Paper's `Player.getSentChunks`): those in view that went out

@@ -235,6 +235,11 @@ impl crate::hooks::SeenConnection {
             loaded: connection.movement.has_client_loaded(),
             view_distance: connection.paper.view_distance,
             simulation_distance: connection.paper.simulation_distance,
+            camera: connection.camera,
+            last_action: connection.last_action,
+            transferred: connection.paper.transferred,
+            jumping: connection.paper.jumping,
+            flying_fall_damage: connection.paper.flying_fall_damage,
         }
     }
 }
@@ -248,19 +253,12 @@ impl crate::hooks::LentConnection {
             changing_dimension: connection.movement.is_changing_dimension(),
             passenger: connection.movement.passenger,
             known_movement: connection.movement.known_movement,
-            camera: connection.camera,
-            last_action: connection.last_action,
             sprint_changes: connection.sprint_changes,
             kind: (
                 connection.chunks.is_memory_connection(),
                 connection.is_virtual,
             ),
-            paper: (
-                connection.paper.transferred,
-                connection.paper.jumping,
-                connection.paper.no_jump_delay,
-                connection.paper.flying_fall_damage,
-            ),
+            no_jump_delay: connection.paper.no_jump_delay,
             body: None,
         }
     }

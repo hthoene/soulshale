@@ -131,7 +131,8 @@ pub(super) fn data_change(
     live.insert("current_impulse_context_reset_grace_time", Tag::Int(0));
     live.insert("spawn_extra_particles_on_fall", Tag::Byte(0));
     if let Some((attacker, tick)) = player.survival.last_hurt_by_mob
-        && let Some(uuid) = soulshale_game::mob::last_hurt_by_mob_uuid(player, entities, attacker)
+        && let Some(uuid) =
+            soulshale_game::mob::last_hurt_by_mob_uuid(&player.survival, entities, attacker)
     {
         live.insert("last_hurt_by_mob", Tag::uuid(uuid));
         live.insert(

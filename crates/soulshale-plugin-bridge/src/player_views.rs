@@ -362,11 +362,11 @@ pub(super) fn set_list_entry(
 /// The ticks left of a player's item cooldown group.
 pub(super) fn cooldown(w: &impl ReadWorld, player: u128, group: &str) -> Result<i32> {
     let entities = w.entities()?;
-    let p = entities
+    let survival = entities
         .player_by_uuid(player)
-        .and_then(|id| entities.player(id))
+        .and_then(|id| super::entity_props::survival(w, entities, (id, player)))
         .ok_or_else(|| Error::not_found("no such player in this world"))?;
-    Ok(p.survival
+    Ok(survival
         .cooldowns
         .remaining(&soulshale_data::registry::qualify(group)))
 }

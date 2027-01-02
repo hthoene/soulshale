@@ -604,6 +604,88 @@ fn with_entity_keys(mut out: Compound) -> Compound {
     out
 }
 
+/// The parts of a player [`save_player`] writes.
+#[derive(Debug)]
+pub struct SavedPlayer<'a> {
+    /// Its living data.
+    pub survival: &'a crate::state::survival::player::Survival,
+    /// Its inventory.
+    pub inventory: &'a crate::state::inventory::PlayerInventory,
+    /// Its game mode.
+    pub game_mode: GameMode,
+    /// The one before.
+    pub previous_game_mode: Option<GameMode>,
+    /// Its recipe book, if it is known here.
+    pub recipe_book: Option<&'a crate::recipe::book::PlayerRecipeBook>,
+    /// Its post effects.
+    pub post_effects: &'a [String],
+}
+
+impl<'a> SavedPlayer<'a> {
+    fn of(p: &'a crate::state::PlayerData) -> Self {
+        Self {
+            survival: &p.survival,
+            inventory: &p.inventory,
+            game_mode: p.game_mode,
+            previous_game_mode: p.previous_game_mode,
+            recipe_book: Some(&p.recipe_book),
+            post_effects: &p.post_effects,
+        }
+    }
+}
+
+/// A player's own keys of `ServerPlayer.saveWithoutId` into `out`; for the player `id` whose own
+/// action runs, its parts are not in `entities`.
+pub fn save_player(entities: &Entities, id: EntityId, p: &SavedPlayer<'_>, out: &mut Compound) {
+    let Some(e) = entities.store.get(id) else {
+        return;
+    };
+    p.survival.shoulders.save(out);
+    p.survival.save(out);
+    add_player_attributes(out, e.kind());
+    p.inventory.save(out);
+    out.insert("playerGameType", Tag::Int(game_type(p.game_mode)));
+    if let Some(prev) = p.previous_game_mode {
+        out.insert("previousPlayerGameType", Tag::Int(game_type(prev)));
+    }
+    // `ServerPlayer.addAdditionalSaveData`'s other live state.
+    out.insert(
+        "FallFlying",
+        Tag::Byte(i8::from(e.flags().contains(EntityFlags::FALL_FLYING))),
+    );
+    let abilities = abilities_nbt(&p.survival.abilities, p.survival.flying, Compound::new());
+    out.insert("abilities", Tag::Compound(abilities));
+    if let Some(book) = p.recipe_book {
+        out.insert("recipeBook", book.save());
+    }
+    if !entities.dimension.is_empty() {
+        out.insert("Dimension", &*entities.dimension);
+    }
+    // `LivingEntity.addAdditionalSaveData`: an empty brain and the impulse grace time.
+    let mut brain = Compound::new();
+    brain.insert("memories", Compound::new());
+    out.insert("Brain", brain);
+    out.insert("current_impulse_context_reset_grace_time", Tag::Int(0));
+    // `LivingEntity.addAdditionalSaveData`: the mob that hurt the player last.
+    if let Some((attacker, tick)) = p.survival.last_hurt_by_mob
+        && let Some(uuid) = last_hurt_by_mob_uuid(p.survival, entities, attacker)
+    {
+        out.insert("last_hurt_by_mob", Tag::uuid(uuid));
+        out.insert(
+            "ticks_since_last_hurt_by_mob",
+            Tag::Int(p.survival.tick_count.wrapping_sub(tick)),
+        );
+    }
+    let effects = p.post_effects.iter().cloned().map(Tag::String).collect();
+    out.insert("post_effects", Tag::List(List(effects)));
+    // `NbtPredicate.getEntityTagToCompare`: the selected item of a player.
+    let selected = p.inventory.selected_item();
+    if !selected.is_empty() {
+        let stack = crate::inventory::stack_to_nbt(selected);
+        out.insert("SelectedItem", Tag::Compound(stack));
+    }
+}
+
 /// [`save_full`] without the passengers.
 fn save_own(
     data: Option<&soulshale_gamedata::GameData>,
@@ -635,10 +717,6 @@ fn save_own(
         Tag::Byte(i8::from(e.flags().contains(EntityFlags::ON_GROUND))),
     );
     save_flags(e.flags(), &mut out);
-    // `Player.addAdditionalSaveData`: the entities on the shoulders.
-    if let Some(p) = entities.player(id) {
-        p.survival.shoulders.save(&mut out);
-    }
     out.insert("PortalCooldown", Tag::Int(0));
     out.insert("UUID", Tag::uuid(e.uuid()));
     save_base(entities, id, &mut out);
@@ -648,62 +726,7 @@ fn save_own(
     if e.kind() == ids::PLAYER
         && let Some(p) = entities.player(id)
     {
-        p.survival.save(&mut out);
-        add_player_attributes(&mut out, e.kind());
-        p.inventory.save(&mut out);
-        out.insert("playerGameType", Tag::Int(game_type(p.game_mode)));
-        if let Some(prev) = p.previous_game_mode {
-            out.insert("previousPlayerGameType", Tag::Int(game_type(prev)));
-        }
-        // `ServerPlayer.addAdditionalSaveData`'s other live state.
-        out.insert(
-            "FallFlying",
-            Tag::Byte(i8::from(e.flags().contains(EntityFlags::FALL_FLYING))),
-        );
-        out.insert(
-            "abilities",
-            Tag::Compound(abilities_nbt(
-                &p.survival.abilities,
-                p.survival.flying,
-                Compound::new(),
-            )),
-        );
-        out.insert("recipeBook", p.recipe_book.save());
-        if !entities.dimension.is_empty() {
-            out.insert("Dimension", &*entities.dimension);
-        }
-        // `LivingEntity.addAdditionalSaveData`: an empty brain and the impulse grace time.
-        let mut brain = Compound::new();
-        brain.insert("memories", Compound::new());
-        out.insert("Brain", brain);
-        out.insert("current_impulse_context_reset_grace_time", Tag::Int(0));
-        // `LivingEntity.addAdditionalSaveData`: the mob that hurt the player last.
-        if let Some((attacker, tick)) = p.survival.last_hurt_by_mob
-            && let Some(uuid) = last_hurt_by_mob_uuid(p, entities, attacker)
-        {
-            out.insert("last_hurt_by_mob", Tag::uuid(uuid));
-            out.insert(
-                "ticks_since_last_hurt_by_mob",
-                Tag::Int(p.survival.tick_count.wrapping_sub(tick)),
-            );
-        }
-        out.insert(
-            "post_effects",
-            Tag::List(List(
-                p.post_effects
-                    .iter()
-                    .map(|e| Tag::String(e.clone()))
-                    .collect(),
-            )),
-        );
-        // `NbtPredicate.getEntityTagToCompare`: the selected item of a player.
-        let selected = p.inventory.selected_item();
-        if !selected.is_empty() {
-            out.insert(
-                "SelectedItem",
-                Tag::Compound(crate::inventory::stack_to_nbt(selected)),
-            );
-        }
+        save_player(entities, id, &SavedPlayer::of(p), &mut out);
     } else if e.kind() == ids::ITEM
         && let Some(item) = entities.item(id)
     {
@@ -766,12 +789,12 @@ pub fn abilities_nbt(
 /// The UUID of the mob that hurt player `p` last (its `EntityReference`): the remembered one,
 /// also while the mob is gone, else the entity's.
 pub fn last_hurt_by_mob_uuid(
-    p: &crate::state::PlayerData,
+    survival: &crate::state::survival::player::Survival,
     entities: &Entities,
     attacker: Option<EntityId>,
 ) -> Option<u128> {
-    if p.survival.last_hurt_by_mob_uuid != 0 {
-        return Some(p.survival.last_hurt_by_mob_uuid);
+    if survival.last_hurt_by_mob_uuid != 0 {
+        return Some(survival.last_hurt_by_mob_uuid);
     }
     entities.store.get(attacker?).map(|a| a.uuid())
 }
