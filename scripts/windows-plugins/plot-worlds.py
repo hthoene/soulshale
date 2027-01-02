@@ -162,8 +162,10 @@ else:
                 problems.append(f"world {world} of the reentrancy test is not as its generator made it")
             elif stress_supported():
                 # Server threads that asked the plugin's biome provider end (the stronghold
-                # search of each world) while Java starts threads and collects all the time: a
-                # thread that leaves the JVM under the system's loader lock hangs the server.
+                # search of each world) while Java starts threads and collects all the time: load
+                # on threads that leave the JVM. It did not find the old deadlock of a thread that
+                # leaves it under the system's loader lock (0 of 25 server runs with
+                # v0.1.0-beta.33); creating the plot worlds above did (3 of 12).
                 prefix = f"Stress{name}"
                 send(f"reentrancy stress {prefix} {STRESS_WORLDS}", 0)
                 if not wait(f"reentrancy stress {prefix}: done {STRESS_WORLDS}", 180):
