@@ -231,13 +231,21 @@ fn a_kill_after_an_early_save_point_leaves_no_chunk_out() {
     };
     let (dir, mut server) = test_server("early", TOML);
     server.bulk.due = 1;
-    pregen::start(&mut server, Spec::new(WorldId(0), area), None).expect("starts");
+    let job = pregen::start(&mut server, Spec::new(WorldId(0), area), None).expect("starts");
     let deadline = Instant::now() + Duration::from_secs(300);
     while resume_at(&dir) < 30 {
         assert!(Instant::now() < deadline, "an early save point comes");
         server.pregen_test_step();
+        // The rest waits for the save point, however long its write takes: a pregeneration that
+        // ends meanwhile is saved as a whole and leaves no state.
+        if job.done.load(Ordering::Relaxed) >= 60 {
+            job.paused.store(true, Ordering::Relaxed);
+        }
         server.frame.operator.pregen.save(&dir);
     }
+    // The kill finds it running.
+    job.paused.store(false, Ordering::Relaxed);
+    server.frame.operator.pregen.save(&dir);
     let image = killed(&dir, "image");
     let saved = resume_at(&image);
     server.shutdown();
