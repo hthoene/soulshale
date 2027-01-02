@@ -89,8 +89,8 @@ def chunks_ready(world):
     return False
 
 
-# Worlds of `reentrancy stress` in each run.
-STRESS_WORLDS = 4
+# Worlds of `reentrancy stress` in each run: about 30 full collections meet their ending threads.
+STRESS_WORLDS = 16
 
 
 def stress_supported():
