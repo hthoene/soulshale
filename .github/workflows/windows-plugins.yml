@@ -168,7 +168,7 @@ jobs:
         run: |
           New-Item -ItemType Directory D:\srv | Out-Null
           if ($env:RELEASE) {
-            gh release download $env:RELEASE -R ${{ github.repository }} -p "*windows-x86_64.zip" -D D:\dl
+            gh release download $env:RELEASE -R ${{ github.repository }} -p "soulshale-[0-9]*windows-x86_64.zip" -D D:\dl
             Expand-Archive D:\dl\*.zip D:\dl\x
             Copy-Item (Get-ChildItem -Recurse D:\dl\x -Filter soulshale.exe).FullName D:\srv\soulshale.exe
           } else {
