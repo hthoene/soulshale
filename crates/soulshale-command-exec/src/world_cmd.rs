@@ -944,7 +944,7 @@ pub fn sprint_finished(global: &Parts<'_>, frame: &dyn crate::CommandFrame, repo
             SourceKind::Console,
             4,
             WorldId(0),
-            global.systems.game.spawn(),
+            global.systems.game.command_position(),
             (0.0, 0.0),
             None,
         );

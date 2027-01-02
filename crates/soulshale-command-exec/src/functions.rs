@@ -789,7 +789,7 @@ pub fn game_loop_sender(
         SourceKind::Server,
         crate::syntax::level::GAMEMASTERS,
         WorldId(0),
-        global.systems.game.spawn(),
+        global.systems.game.command_position(),
         (0.0, 0.0),
         None,
     );
