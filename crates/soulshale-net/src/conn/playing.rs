@@ -140,7 +140,7 @@ impl Conn {
             else {
                 continue;
             };
-            if self.out.is_closed() {
+            if self.closed_by_server() {
                 return Err(End::Closed(None));
             }
             if session.has_ended() {
@@ -209,7 +209,7 @@ impl Conn {
                 Offer::Full(back) if self.details.rate_exempt() => {
                     inbound = back;
                     tokio::time::sleep(QUEUE_RETRY).await;
-                    if self.out.is_closed() {
+                    if self.closed_by_server() {
                         return Err(End::Closed(None));
                     }
                     // The world took the player out: it handles no more of its packets.
@@ -232,6 +232,12 @@ impl Conn {
                 }
             }
         }
+    }
+
+    /// Whether the server closed the connection: nothing of the client is handled any more. What
+    /// a client sent before it left is, also when writing to it fails first.
+    pub(super) fn closed_by_server(&self) -> bool {
+        self.out.is_closed() && !self.out.is_lost()
     }
 
     /// Whether the world ended the player's play session: the client is sent back to

@@ -486,6 +486,76 @@ fn only_input_with_a_listened_event_makes_its_world_joint() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A connection that writing failed on: the client is gone.
+struct Lost;
+
+impl soulshale_game::player::PacketSink for Lost {
+    fn send_body(&self, _: Vec<u8>) -> bool {
+        false
+    }
+    fn send_shared(&self, _: &Arc<soulshale_protocol::SharedPacket>) -> bool {
+        false
+    }
+    fn close(&self) {}
+    fn is_closed(&self) -> bool {
+        true
+    }
+    fn is_lost(&self) -> bool {
+        true
+    }
+    fn latency_ms(&self) -> u32 {
+        0
+    }
+}
+
+/// A client that left: what it sent last comes after the world sees that writing to it failed.
+/// The player stays until its queue ends, and the stack it dropped lies there once.
+#[test]
+fn what_a_lost_client_sent_last_is_handled_before_it_leaves() {
+    use soulshale_data::item::ids::DIAMOND;
+    use soulshale_game::item::ItemStack;
+    use soulshale_protocol::packets::play::serverbound::{DigAction, PlayerActionPacket};
+    const LOST: u128 = 0x1057;
+    let (dir, mut server) = start("lost-client", "");
+    let inbound = server.join_unread("Lost", LOST, Some(Arc::new(Lost)), 2);
+    server.step_until_held(WorldId(0), LOST);
+    accept(&mut server, WorldId(0), LOST, &inbound);
+    send(&inbound, ServerboundPlay::PlayerLoaded(PlayerLoaded));
+    on(&mut server, WorldId(0), |w| {
+        let entities = w.entities_mut();
+        let id = entities.player_by_uuid(LOST).unwrap();
+        let inventory = &mut entities.player_mut(id).unwrap().inventory;
+        inventory.items[inventory.selected] = ItemStack::new(DIAMOND.0, 7);
+    });
+    server.step_once();
+    server.step_once();
+    assert!(server.holds_player(WorldId(0), LOST), "its queue is open");
+    let drop_all = PlayerActionPacket {
+        action: DigAction::DropAllItems,
+        pos: soulshale_base::BlockPos::new(0, 0, 0),
+        direction: 0,
+        sequence: 0,
+    };
+    send(&inbound, ServerboundPlay::PlayerAction(drop_all));
+    drop(inbound);
+    let deadline = Instant::now() + WAIT;
+    while server.holds_player(WorldId(0), LOST) {
+        assert!(Instant::now() < deadline, "the player leaves");
+        server.step_once();
+    }
+    let lying: Vec<i32> = on(&mut server, WorldId(0), |w| {
+        let entities = w.entities();
+        let items = entities.store.ids().filter_map(|id| entities.item(id));
+        let diamonds = items.filter(|i| i.stack.item == DIAMOND.0);
+        diamonds.map(|i| i.stack.count).collect()
+    });
+    assert_eq!(lying, [7]);
+    let saved = server.player_store.load(LOST).unwrap().expect("saved");
+    assert!(!format!("{saved:?}").contains("diamond"), "{saved:?}");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 const RECEIVER: u128 = 0x540b;
 
 /// Gives the clicking player's diamond to the other player, into the first free slot.

@@ -159,7 +159,8 @@ impl Connection {
         if disconnected {
             return Handled::Disconnected;
         }
-        if self.sink.is_closed() {
+        // What a client that left sent before is handled first, up to the end of its queue.
+        if self.sink.is_closed() && !self.sink.is_lost() {
             Handled::Disconnected
         } else if self.sink.reconfigure_requested() {
             Handled::Reconfigure

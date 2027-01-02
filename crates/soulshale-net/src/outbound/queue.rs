@@ -13,7 +13,7 @@ use soulshale_protocol::frame::{small_frame, small_frame_len};
 use soulshale_protocol::packets::play::clientbound::{ChunkBatchFinished, ChunkBatchStart};
 use soulshale_protocol::tap::{PacketTap, packet_id};
 use soulshale_protocol::{Direction, Packet};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{Notify, mpsc::error::TryRecvError};
 
@@ -142,14 +142,21 @@ impl Entries {
     }
 }
 
+/// [`Queue::closed`]: the connection takes packets.
+const OPEN: u8 = 0;
+/// The writer ended by itself: the client is gone or takes nothing any more.
+const LOST: u8 = 1;
+/// The server closed the connection.
+const CLOSED: u8 = 2;
+
 /// One connection's queue.
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
     entries: Mutex<Entries>,
     /// Bytes queued so far, wrapping; changes under the lock.
     pushed: AtomicUsize,
-    /// The connection takes no more packets.
-    closed: AtomicBool,
+    /// Whether the connection takes packets: [`OPEN`], [`LOST`] or [`CLOSED`].
+    closed: AtomicU8,
     /// The play sessions up to this one have ended ([`super::Session`]).
     ended_session: AtomicU32,
     /// The handles that can send.
@@ -158,6 +165,8 @@ pub(crate) struct Queue {
     arrived: Notify,
     /// Wakes those who wait for the writer's end.
     ended: Notify,
+    /// Wakes the read loop once the connection is [`LOST`].
+    lost: Notify,
     /// Bytes of `pushed` the writer is done with, wrapping; only the writer changes it.
     written: AtomicUsize,
 }
@@ -194,7 +203,17 @@ impl Queue {
 
     /// Whether the connection takes no more packets.
     pub(super) fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Relaxed)
+        self.closed.load(Ordering::Relaxed) != OPEN
+    }
+
+    /// Whether the writer ended although the server did not close the connection.
+    pub(super) fn is_lost(&self) -> bool {
+        self.closed.load(Ordering::Relaxed) == LOST
+    }
+
+    /// Returns once after the connection was lost ([`Self::is_lost`]).
+    pub(super) async fn lost(&self) {
+        self.lost.notified().await;
     }
 
     /// Whether play session `tag` has ended; 0, the connection's own, never does.
@@ -209,7 +228,7 @@ impl Queue {
 
     /// Closes the connection for the senders; whether it was open.
     pub(super) fn close(&self) -> bool {
-        !self.closed.swap(true, Ordering::Relaxed)
+        self.closed.swap(CLOSED, Ordering::Relaxed) == OPEN
     }
 
     /// Queues what `add` appends, `bytes` of it, unless there are more than `max` then.
@@ -420,7 +439,13 @@ impl Receiver {
 
 impl Drop for Receiver {
     fn drop(&mut self) {
-        self.queue.close();
+        let lost =
+            self.queue
+                .closed
+                .compare_exchange(OPEN, LOST, Ordering::Relaxed, Ordering::Relaxed);
+        if lost.is_ok() {
+            self.queue.lost.notify_one();
+        }
         let mut entries = self.queue.lock();
         entries.gone = true;
         let left = (

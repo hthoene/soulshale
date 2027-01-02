@@ -168,6 +168,8 @@ pub(crate) struct Conn {
     sessions: u32,
     /// The size of the packet received last.
     received: usize,
+    /// Until when a lost client is read ([`LOST_READ`]).
+    lost_until: Option<Instant>,
 }
 
 mod handover;
@@ -273,6 +275,9 @@ async fn injected_ready(injected: Option<&Injected>) {
 const EARLY_DROP: Duration = Duration::from_secs(10);
 /// Last packets summarised in the one-line drop log.
 const LAST_PACKETS_ON_CLOSE: usize = 24;
+/// How long a client is still read after writing to it failed ([`Outbound::is_lost`]): what it
+/// sent before it left is there by then. One that left is read to its end, which comes sooner.
+const LOST_READ: Duration = Duration::from_secs(1);
 /// Packet kinds named in that summary.
 const SUMMARY_KINDS: usize = 4;
 
@@ -391,6 +396,7 @@ impl Conn {
             session: None,
             sessions: 0,
             received: 0,
+            lost_until: None,
             ending: None,
         }
     }
@@ -726,7 +732,13 @@ impl Conn {
                 continue;
             }
             let read_deadline = self.last_read.checked_add(self.shared.config.read_timeout);
-            let mut wake = [self.deadline, read_deadline].into_iter().flatten().min();
+            if self.lost_until.is_none() && self.out.is_lost() {
+                self.lost_until = Instant::now().checked_add(LOST_READ);
+            }
+            let mut wake = [self.deadline, read_deadline, self.lost_until]
+                .into_iter()
+                .flatten()
+                .min();
             if self.keepalive.enabled && !self.back_to_configuration() {
                 let ka = self.keepalive.wake(self.shared.config.keepalive_timeout);
                 wake = wake.map_or(Some(ka), |w| Some(w.min(ka)));
@@ -739,7 +751,8 @@ impl Conn {
                         Read::Bytes => {
                             self.out.buffers().read.store(self.source.heap_bytes(), std::sync::atomic::Ordering::Relaxed);
                         }
-                        Read::Eof(e) => return Err(End::Closed(e)),
+                        // Once it is lost, how the stream ends says nothing more.
+                        Read::Eof(e) => return Err(End::Closed(e.filter(|_| !self.out.is_lost()))),
                         Read::Frame(f) => {
                             let max = match &self.source { Source::Virtual { max, .. } => *max, Source::Tcp { .. } => 0 };
                             if f.len() > max {
@@ -762,6 +775,7 @@ impl Conn {
                     }
                 }
                 () = tokio::time::sleep_until(wake) => self.tick()?,
+                () = self.out.lost() => {}
                 () = injected_ready(self.injected.as_deref()) => {}
                 () = adapter_ready(self.adapter_wake.as_deref()) => {}
                 () = released(&self.holds) => return Ok(None),

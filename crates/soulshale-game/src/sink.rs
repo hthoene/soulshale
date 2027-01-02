@@ -129,6 +129,11 @@ pub trait PacketSink: Send + Sync {
     fn close(&self);
     /// Whether the connection is closed.
     fn is_closed(&self) -> bool;
+    /// Whether it is closed only because nothing reaches the client any more: what the client
+    /// sent before still comes, and the player leaves once its inbound queue ends.
+    fn is_lost(&self) -> bool {
+        false
+    }
     /// How the connection ended without the world closing it.
     fn ended(&self) -> Ended {
         Ended::Closed
