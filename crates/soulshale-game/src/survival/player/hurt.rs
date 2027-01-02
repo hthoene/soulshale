@@ -379,6 +379,14 @@ impl PlayerHurt {
     }
 }
 
+/// Whether the entities on the player's shoulders leave after the hit, and only when it did
+/// damage, as on Paper: for plugins that can refuse the damage or their spawn. Vanilla lets them
+/// go before.
+fn shoulders_wait(env: &Env<'_>) -> bool {
+    env.hooks.wants(crate::hooks::EventKind::EntityDamage)
+        || env.hooks.wants(crate::hooks::EventKind::EntitySpawn)
+}
+
 /// The start of `hurtServer` up to the plugins' damage event: the damage after the
 /// difficulty, `None` when the player takes none.
 fn hurt_start(
@@ -403,7 +411,9 @@ fn hurt_start(
     if player.survival.is_dead_or_dying() {
         return None;
     }
-    crate::survival::shoulder::remove_entities(entity, player, env);
+    if !shoulders_wait(env) {
+        crate::survival::shoulder::remove_entities(entity, player, env);
+    }
     if types.is(kind, tag::IS_FIRE)
         && player
             .survival
@@ -692,6 +702,9 @@ fn hurt_tail(
     let success = !blocked || damage > 0.0;
     if success {
         player.survival.last_damage = Some((source.kind, env.game_time));
+        if shoulders_wait(env) {
+            crate::survival::shoulder::remove_entities(entity, player, env);
+        }
     }
     success
 }

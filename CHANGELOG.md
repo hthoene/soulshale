@@ -50,6 +50,10 @@ version shows its section.
   swing, and `/me`, `/say`, `/msg` and `/teammsg` show a player's own name instead of its display name.
   `releaseLeftShoulderEntity` and `releaseRightShoulderEntity` also work in attack and chat events; this needs the
   next version of the Open Bukkit Layer.
+- **Plugins hear when a parrot leaves a player's shoulder:** `CreatureSpawnEvent` with the reason
+  `SHOULDER_ENTITY`, as on Paper. When it is cancelled, the parrot stays on the shoulder. With plugins that listen
+  to damage or spawns, a hit that does no damage leaves it there too. The reason needs the next version of the
+  Open Bukkit Layer; until then it is `DEFAULT`.
 - `isInWater`, `isInLava`, `isUnderWater` and `isInPowderedSnow` look at the whole body of an entity, not only at
   the block at its feet or eyes, and a player in a boat no longer counts as in water. This needs the next version
   of the Open Bukkit Layer.

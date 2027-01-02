@@ -231,7 +231,7 @@ pub fn start_spin_attack(
         swept,
         horizontal_collision: false,
     });
-    crate::survival::shoulder::remove_entities(&mut entity, data, env);
+    crate::survival::shoulder::remove_entities(&entity, data, env);
     entity.mark_data_dirty();
 }
 

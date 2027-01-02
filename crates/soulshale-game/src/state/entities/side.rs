@@ -12,7 +12,7 @@ use crate::state::plugin_state::{ORIGIN_KEY, load_origin, save_origin};
 pub const SPAWN_REASON_KEY: &str = "Paper.SpawnReason";
 
 /// The Bukkit names of the spawn reasons, by `spawn_reason` id (as the Bukkit layer maps them).
-const REASON_NAMES: [&str; 20] = [
+const REASON_NAMES: [&str; 21] = [
     "DEFAULT",
     "NATURAL",
     "CHUNK_GEN",
@@ -33,6 +33,7 @@ const REASON_NAMES: [&str; 20] = [
     "TRIAL_SPAWNER",
     "DEFAULT",
     "CUSTOM",
+    "SHOULDER_ENTITY",
 ];
 
 /// The Bukkit name of a spawn reason.

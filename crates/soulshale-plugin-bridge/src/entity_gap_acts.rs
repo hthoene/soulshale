@@ -10,8 +10,7 @@ use std::sync::Arc;
 use soulshale_abi::entities::{ActionSpec, entity_action as action};
 use soulshale_abi::status;
 use soulshale_abi::{Str, Uuid, Value, Vec3, key, value_tag};
-use soulshale_base::random::RandomSource;
-use soulshale_base::{BlockPos, Vec3 as GameVec3};
+use soulshale_base::BlockPos;
 use soulshale_game::entities::Entities;
 use soulshale_game::item::EquipmentSlot;
 use soulshale_game::mob::Kind;
@@ -220,7 +219,7 @@ fn shoulder(w: &mut PluginWorld<'_>, entity: u128, spec: &ActionSpec) -> Result<
             set_side(w.0.entities_mut(), id, left, tag);
             Ok(flag(changed))
         }
-        _ => release_shoulder(w, id, left, side),
+        _ => release_shoulder(w, (id, entity), left),
     }
 }
 
@@ -238,60 +237,27 @@ fn set_side(ents: &mut Entities, id: EntityId, left: bool, tag: soulshale_nbt::C
     }
 }
 
-/// `respawnEntityOnShoulder`: the entity comes back 0.7 blocks above the player, owned by it. One
-/// that is not added (a handler cancelled its spawn, its UUID is in the world) stays there.
+/// `respawnEntityOnShoulder`: the entity's UUID, nil when it stays on the shoulder.
 fn release_shoulder(
     w: &mut PluginWorld<'_>,
-    id: EntityId,
+    (id, player): (EntityId, u128),
     left: bool,
-    tag: &soulshale_nbt::Compound,
 ) -> Result<Value> {
-    if tag.is_empty() {
-        return Ok(uuid(0));
-    }
-    let (owner, p) = {
-        let e = w.0.entities().store.get(id).ok_or(status::NOT_FOUND)?;
-        (e.uuid(), e.pos())
-    };
-    let seed = soulshale_game::experience_orb::with_entity_random(
-        &crate::seeds_of(&*w),
-        RandomSource::next_long,
-    );
-    let mut loaded = soulshale_game::mob::load_mob(tag, seed, &w.0.entities().limits)
-        .ok_or(status::INVALID_ARGUMENT)?;
-    if w.0.entities().store.by_uuid(loaded.uuid).is_some() {
-        return Ok(uuid(0));
-    }
-    loaded.data.owner = Some(owner);
-    let pos = GameVec3::new(p.x, p.y + f64::from(0.7_f32), p.z);
-    let new =
+    let at = w.0.entities().store.get(id).ok_or(status::NOT_FOUND)?.pos();
+    let seeds = crate::seeds_of(&*w);
+    let released =
         w.0.level_mut()
             .with_spawn_world(|ents, level, network_ids| {
-                let new = soulshale_game::mob::spawn(
+                soulshale_game::mob::release_shoulder(
+                    &seeds,
                     level,
                     ents,
                     network_ids,
-                    loaded.uuid,
-                    pos,
-                    loaded.rot,
-                    loaded.data,
-                );
-                if let Some(mut e) = ents.store.get_mut(new) {
-                    e.set_velocity(loaded.velocity);
-                }
-                ents.spawned(
-                    level,
-                    new,
-                    soulshale_abi::events::spawn_reason::DEFAULT,
-                    owner,
+                    (player, left),
+                    soulshale_game::survival::above_shoulder(at),
                 )
-                .then(|| ents.store.get(new).map(|e| e.uuid()))
-                .flatten()
             });
-    if new.is_some() {
-        set_side(w.0.entities_mut(), id, left, soulshale_nbt::Compound::new());
-    }
-    Ok(uuid(new.unwrap_or(0)))
+    Ok(uuid(released.unwrap_or(0)))
 }
 
 /// Paper's `Player.breakBlock`: queued for the player's next tick, where its game mode breaks

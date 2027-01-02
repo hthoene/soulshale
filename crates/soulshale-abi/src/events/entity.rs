@@ -67,6 +67,9 @@ decl! {
             DIMENSION_TRAVEL = 18,
             /// A plugin.
             PLUGIN = 19,
+            /// Since 1.115. It leaves a player's shoulder ([`EntitySpawnEvent::parent`] is the
+            /// player); it stays there when the event is cancelled.
+            SHOULDER = 20,
         }
         /// Why a mob changes its target ([`EntityTargetEvent::reason`]).
         pub mod target_reason: u32 {

@@ -18,7 +18,7 @@ pub(crate) fn effect_changes_items(effect: &crate::output::Effect) -> bool {
         | Effect::Experience { .. }
         | Effect::SpawnMob { .. }
         | Effect::PearlsVanish(_)
-        | Effect::RespawnShoulder { .. }
+        | Effect::ReleaseShoulder { .. }
         | Effect::RocketElsewhere(_) => true,
         Effect::Tracking { .. }
         | Effect::Damage { .. }
