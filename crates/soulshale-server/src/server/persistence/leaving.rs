@@ -219,7 +219,7 @@ impl Server {
         };
         let leaving = self.unloads.leaving.swap_remove(at);
         // Its jobs neither wait for the end of the tick nor for a worker: this thread takes them.
-        let executors = [&self.factory.executor, &self.factory.plugin_executor].map(Arc::clone);
+        let executor = self.factory.executors.of(id);
         let mut told = false;
         let left = soulshale_handover::owner_wait(Wait::Unload, || {
             loop {
@@ -229,19 +229,15 @@ impl Server {
                     Err(TryRecvError::Empty) => {}
                 }
                 if !std::mem::replace(&mut told, true) {
-                    for e in &executors {
-                        e.blocked(true, Jobs::Any);
-                    }
+                    executor.blocked(true, Jobs::Any);
                 }
-                if !executors.iter().any(|e| e.help(Jobs::Any)) {
+                if !executor.help(Jobs::Any) {
                     return None;
                 }
             }
         });
         if told {
-            for e in &executors {
-                e.blocked(false, Jobs::Any);
-            }
+            executor.blocked(false, Jobs::Any);
         }
         self.end_leaving(leaving.world, &leaving.key, &leaving.name, left);
         drop(leaving.reserved);

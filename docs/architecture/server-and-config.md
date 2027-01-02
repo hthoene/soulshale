@@ -106,6 +106,13 @@ the embedder's defaults through `Config::adapt_default`, values it fixes by assi
   another world or through a portal, `Executor::spawn_awaited`) go to turns on the plugin
   threads at the normal priority instead of the workers, at most one thread less than the
   workers.
+  Plugin code that never returns may hold all threads for plugin jobs. Once each of them has been
+  in the same job for 5 s, as many relief threads start beside them until one goes on
+  (`compute/pool/relief.rs`). Of the jobs of one owner (a world with a plugin's generator, the
+  plugins' tasks; `compute/lane.rs`) they run one at a time, and only while none of them runs
+  elsewhere, so the one that hangs takes none of these threads from the other worlds. Each such
+  world has an executor of its own: a thread that waits for one world never runs the generator of
+  another.
 - **No lock shared with the lowered workers** (priority inversion): a worker at the lowered
   priority that is preempted while it holds a lock gets next to no CPU on a busy host, and a
   tick thread waiting for that lock stalls for seconds. So tick threads never take a lock a

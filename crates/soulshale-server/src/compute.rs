@@ -574,6 +574,8 @@ impl Scheduler for InlineScheduler {
     fn shutdown(&self) {}
 }
 
+mod lane;
 mod pool;
+pub(crate) use lane::Lane;
 pub use pool::ComputePool;
 pub(crate) use pool::{on_lowered_worker, on_tick_helper};

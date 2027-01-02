@@ -33,23 +33,25 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
+use soulshale_base::hash::FxHashMap;
 use soulshale_world::chunks::{Executor, Jobs};
 
 use soulshale_platform::thread::Inbox;
 
-use crate::compute::Compute;
+use crate::compute::{Compute, Lane};
+use crate::world::WorldId;
 
 /// The compute pool as the chunk runtime's executor: background jobs by priority, with the
 /// budget told when a world waits for them; a waiting thread runs queued jobs itself
-/// ([`Executor::help`]). With `plugin` the jobs run plugin code (a world of a plugin generator,
-/// [`Compute::spawn_plugin`]).
+/// ([`Executor::help`]). With `plugin` the jobs run plugin code (one world of a plugin generator,
+/// [`Lane`]).
 #[derive(Debug)]
 pub(crate) struct ComputeExecutor {
     compute: Compute,
     budget: Arc<crate::budget::Budget>,
-    plugin: bool,
+    plugin: Option<Arc<Lane>>,
     open: Arc<Mutex<OpenJobs>>,
     lend: Arc<Lend>,
     prompt: Arc<Prompt>,
@@ -94,7 +96,7 @@ impl ComputeExecutor {
         ComputeExecutor {
             compute,
             budget,
-            plugin,
+            plugin: plugin.then(Arc::default),
             open: Arc::new(Mutex::new(OpenJobs::default())),
             lend: Arc::new(Lend::default()),
             prompt: Arc::new(Prompt::default()),
@@ -104,8 +106,8 @@ impl ComputeExecutor {
     /// Queues the pool's turn of a job in `slot`; while a thread waits, a worker may leave it
     /// ([`Lend::leaves`]).
     fn queue_slot(&self, priority: u32, slot: JobSlot) {
-        if self.plugin {
-            self.compute.spawn_plugin(priority, move || slot.run());
+        if let Some(lane) = &self.plugin {
+            lane.spawn(&self.compute, priority, Box::new(move || slot.run()));
         } else {
             queue_lendable(&self.compute, &self.lend, priority, slot);
         }
@@ -123,7 +125,7 @@ impl ComputeExecutor {
     /// itself, up to the helpers of a tick phase. Not for plugin jobs: they run on threads at
     /// the normal priority anyway.
     fn lend_helpers(&self, jobs: Jobs) {
-        if self.plugin {
+        if self.plugin.is_some() {
             return;
         }
         let helpers = self.compute.phase_threads().saturating_sub(1);
@@ -407,7 +409,7 @@ fn prompt_turn(compute: Compute, open: Arc<Mutex<OpenJobs>>, prompt: Arc<Prompt>
 
 impl Executor for ComputeExecutor {
     fn spawn_awaited(&self, priority: u32, job: Box<dyn FnOnce() + Send>) {
-        if self.plugin || !self.budget.lowers_workers() {
+        if self.plugin.is_some() || !self.budget.lowers_workers() {
             self.spawn(priority, job);
             return;
         }
@@ -467,6 +469,48 @@ impl Executor for ComputeExecutor {
 
     fn help_alone(&self) -> bool {
         run_open(&self.open, Jobs::Any)
+    }
+}
+
+/// The executors of the worlds' chunk work: one for all plain worlds, and one for each world whose
+/// generator runs plugin code ([`soulshale_chunk::slots::ChunkGenerator::runs_plugin_code`]), so
+/// that a thread waiting for one of them never runs another one's generator.
+#[derive(Debug)]
+pub(crate) struct Executors {
+    plain: Arc<ComputeExecutor>,
+    plugin: Mutex<FxHashMap<WorldId, Weak<ComputeExecutor>>>,
+}
+
+impl Executors {
+    pub(crate) fn new(compute: &Compute, budget: &Arc<crate::budget::Budget>) -> Self {
+        let plain = ComputeExecutor::new(compute.clone(), Arc::clone(budget), false);
+        Executors {
+            plain: Arc::new(plain),
+            plugin: Mutex::default(),
+        }
+    }
+
+    /// The executor for the world `id`, which is being made.
+    pub(crate) fn of_new(&self, id: WorldId, runs_plugin_code: bool) -> Arc<dyn Executor> {
+        let mut plugin = lock(&self.plugin);
+        plugin.retain(|&world, executor| world != id && executor.strong_count() > 0);
+        if !runs_plugin_code {
+            return Arc::clone(&self.plain) as Arc<dyn Executor>;
+        }
+        let (compute, budget) = (self.plain.compute.clone(), Arc::clone(&self.plain.budget));
+        let executor = Arc::new(ComputeExecutor::new(compute, budget, true));
+        plugin.insert(id, Arc::downgrade(&executor));
+        executor
+    }
+
+    /// The executor of the world `id`.
+    pub(crate) fn of(&self, id: WorldId) -> Arc<dyn Executor> {
+        let plugin = lock(&self.plugin).get(&id).and_then(Weak::upgrade);
+        plugin.unwrap_or_else(|| Arc::clone(&self.plain))
+    }
+
+    pub(crate) fn parallelism(&self) -> usize {
+        self.plain.parallelism()
     }
 }
 
@@ -626,5 +670,107 @@ mod tests {
         assert_eq!(helped, 4);
         assert_eq!(ran.load(AtomicOrdering::Relaxed), 4);
         assert_eq!(executor.lend.helpers.load(AtomicOrdering::Acquire), 0);
+    }
+
+    /// Steps of one world's plugin generator that never return hold every thread for plugin code:
+    /// the jobs a player waits for in a plain world and those of another plugin world still run, one
+    /// at a time and by priority; none of the first world takes a relief thread.
+    #[test]
+    fn a_hanging_generator_leaves_threads_for_the_other_worlds() {
+        let limits = Limits {
+            cpu: 4.0,
+            cpu_source: "test",
+            allowed_cpus: 4.0,
+            memory: None,
+            memory_source: "test",
+        };
+        for idle in [true, false] {
+            let budget = Arc::new(Budget::new(limits, 0, idle));
+            let pool = crate::compute::ComputePool::with_budget(2, 1, Arc::clone(&budget));
+            let compute = Compute::new(Arc::new(pool.expect("pool")));
+            let executors = Executors::new(&compute, &budget);
+            let hung = executors.of_new(WorldId(1), true);
+            let (gate, gated) = std::sync::mpsc::channel::<()>();
+            let gated = Arc::new(Mutex::new(gated));
+            let started = Arc::new(AtomicUsize::new(0));
+            for _ in 0..8 {
+                let (gated, started) = (Arc::clone(&gated), Arc::clone(&started));
+                let step = move || {
+                    started.fetch_add(1, AtomicOrdering::SeqCst);
+                    let _ = lock(&gated).recv();
+                };
+                hung.spawn(0, Box::new(step));
+            }
+            let (ran, runs) = std::sync::mpsc::channel();
+            let healthy = executors.of_new(WorldId(2), true);
+            for priority in [3, 1, 2] {
+                let ran = ran.clone();
+                let step = move || ran.send(priority).expect("the test waits");
+                healthy.spawn(priority, Box::new(step));
+            }
+            let plain = executors.of_new(WorldId(3), false);
+            plain.spawn_awaited(9, Box::new(move || ran.send(9).expect("the test waits")));
+            let mut got = Vec::new();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while got.len() < 4 && std::time::Instant::now() < deadline {
+                // The server's ticks.
+                budget.leave_tick(0);
+                got.extend(runs.recv_timeout(std::time::Duration::from_millis(50)));
+            }
+            let steps = started.load(AtomicOrdering::SeqCst);
+            drop(gate);
+            got.retain(|&priority| priority != 9);
+            assert_eq!(got, [1, 2, 3], "idle {idle}");
+            assert_eq!(
+                steps, 2,
+                "idle {idle}: the relief threads are for the others"
+            );
+            compute.scheduler().shutdown();
+            assert_eq!(started.load(AtomicOrdering::SeqCst), 8, "idle {idle}");
+        }
+    }
+
+    /// A job the relief threads left runs once a thread is free, also when that thread ran another
+    /// owner's job and those of its own owner never return.
+    #[test]
+    fn a_left_job_runs_on_a_thread_that_another_world_frees() {
+        let limits = Limits {
+            cpu: 4.0,
+            cpu_source: "test",
+            allowed_cpus: 4.0,
+            memory: None,
+            memory_source: "test",
+        };
+        let budget = Arc::new(Budget::new(limits, 0, true));
+        let pool = crate::compute::ComputePool::with_budget(2, 1, Arc::clone(&budget));
+        let compute = Compute::new(Arc::new(pool.expect("pool")));
+        let executors = Executors::new(&compute, &budget);
+        let worlds = [1, 2].map(|id| executors.of_new(WorldId(id), true));
+        let gates = [0, 1].map(|world: usize| {
+            let (gate, gated) = std::sync::mpsc::channel::<()>();
+            let step = move || {
+                let _ = gated.recv();
+            };
+            worlds[world].spawn(0, Box::new(step));
+            gate
+        });
+        let (ran, runs) = std::sync::mpsc::channel();
+        worlds[0].spawn(1, Box::new(move || ran.send(()).expect("the test waits")));
+        let until = |wait: u64| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(wait);
+            loop {
+                budget.leave_tick(0);
+                let ran = runs.recv_timeout(std::time::Duration::from_millis(50));
+                if ran.is_ok() || std::time::Instant::now() > end {
+                    return ran.is_ok();
+                }
+            }
+        };
+        assert!(!until(8), "its world's step holds it back");
+        let [hangs, goes_on] = gates;
+        drop(goes_on);
+        assert!(until(30), "a thread is free");
+        drop(hangs);
+        compute.scheduler().shutdown();
     }
 }

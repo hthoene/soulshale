@@ -21,7 +21,7 @@ use super::*;
 #[path = "joined_workers.rs"]
 mod joined_workers;
 
-const PLAYER: u128 = 0x2578;
+pub(super) const PLAYER: u128 = 0x2578;
 pub(super) const GLASS_AT: soulshale_base::BlockPos = soulshale_base::BlockPos::new(24, 100, 8);
 
 /// Changes the world in its `disable`, which then never returns.
