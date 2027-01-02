@@ -1,4 +1,7 @@
 name: Windows plugins
+# The dev watch and the daily report leave out the runs against a published release by this name
+# (scripts/dev-ci-status.sh and nightly-status.sh in the infrastructure repository).
+run-name: Windows plugins${{ inputs.release && format(' of release {0}', inputs.release) || '' }}
 
 # Plugin worlds on a Windows server: PlotSquared creates plot worlds whose chunks its Java
 # generator fills, with the plugins of a typical server next to it, in several server runs in a
