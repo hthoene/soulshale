@@ -79,7 +79,7 @@ pub use connection::{
     client_options_event, effective_view_distance,
 };
 pub use movement::{Body, Kick, MoveContext, MoveRequest, Movement};
-pub use sink::{Ended, PacketSink};
+pub use sink::{Ended, PacketSink, send_together};
 
 pub use crate::player_size::{dimensions, eye_height, player_eye_height, scaled_dimensions};
 use soulshale_base::ChunkPos;

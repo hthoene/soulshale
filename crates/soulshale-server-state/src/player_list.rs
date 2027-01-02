@@ -4,7 +4,9 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use soulshale_base::hash::FxHashMap;
-use soulshale_game::player::{ChatInbox, ChatMessage, InfoEntry, LevelInfo, PacketSink};
+use soulshale_game::player::{
+    ChatInbox, ChatMessage, InfoEntry, LevelInfo, PacketSink, send_together,
+};
 use soulshale_game::presence::{Presence, may_see};
 use soulshale_protocol::chat::ChatTypeBound;
 use soulshale_protocol::packets::play::clientbound::{
@@ -1054,11 +1056,7 @@ impl PlayerList {
             .filter(|p| to(p.uuid))
             .map(|p| Arc::clone(&p.sink))
             .collect();
-        for sink in sinks {
-            for packet in packets {
-                sink.send_shared(packet);
-            }
-        }
+        send_together(&sinks, packets);
     }
 
     /// Sends a packet to every player except `except`. The packet is encoded once.

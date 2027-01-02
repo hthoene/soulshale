@@ -36,6 +36,8 @@ version shows its section.
 - **Plugins can read everything about a player in the player's own events,** for example when it moves, clicks,
   eats, joins or leaves. Some values gave an error there, such as `isRiptiding`, `getIdleDuration`, `getKiller`
   and `getSentChunks`. Others were wrong, such as the gravity, the body's direction and the previous game mode.
+- **Everything about an entity that appears reaches the client in one piece,** as on Paper, also when only one
+  player sees it. A packet that a plugin sent at the same moment could get in between.
 
 ### For plugin developers
 

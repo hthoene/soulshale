@@ -150,6 +150,22 @@ pub trait PacketSink: Send + Sync {
     }
 }
 
+/// Sends `packets`, which belong together, to each of `sinks`: nothing another thread sends gets
+/// between them, as with Vanilla's `ClientboundBundlePacket`.
+pub fn send_together<'a>(
+    sinks: impl IntoIterator<Item = &'a Arc<dyn PacketSink>>,
+    packets: &[Arc<SharedPacket>],
+) {
+    let mut group = None;
+    for sink in sinks {
+        match packets {
+            [] => return,
+            [packet] => sink.send_shared(packet),
+            _ => sink.send_group(group.get_or_insert_with(|| SharedGroup::new(packets))),
+        };
+    }
+}
+
 impl dyn PacketSink + '_ {
     /// Encodes and queues a packet.
     pub fn send<P: Packet>(&self, packet: &P) -> bool {
@@ -162,5 +178,66 @@ impl dyn PacketSink + '_ {
         self.set_kicked(&reason);
         self.send(&Disconnect { reason });
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// The packets of each entry queued.
+    #[derive(Default)]
+    struct Entries(Mutex<Vec<usize>>);
+
+    impl Entries {
+        fn add(&self, packets: usize) -> bool {
+            if let Ok(mut entries) = self.0.lock() {
+                entries.push(packets);
+            }
+            true
+        }
+    }
+
+    impl PacketSink for Entries {
+        fn send_body(&self, _: Vec<u8>) -> bool {
+            self.add(1)
+        }
+        fn send_shared(&self, _: &Arc<SharedPacket>) -> bool {
+            self.add(1)
+        }
+        fn send_group(&self, group: &Arc<SharedGroup>) -> bool {
+            self.add(group.packets().len())
+        }
+        fn close(&self) {}
+        fn is_closed(&self) -> bool {
+            false
+        }
+        fn latency_ms(&self) -> u32 {
+            0
+        }
+    }
+
+    /// A bundle is one entry of each receiver's queue, also of a single receiver: no packet of
+    /// another thread gets into it.
+    #[test]
+    fn a_bundle_stays_together_for_any_number_of_receivers() {
+        let packets: Vec<_> = (0..4)
+            .map(|id| Arc::new(SharedPacket::new(vec![id])))
+            .collect();
+        for receivers in [1, 2] {
+            let entries: Vec<_> = (0..receivers)
+                .map(|_| Arc::new(Entries::default()))
+                .collect();
+            let sinks: Vec<Arc<dyn PacketSink>> = entries
+                .iter()
+                .map(|e| Arc::clone(e) as Arc<dyn PacketSink>)
+                .collect();
+            send_together(&sinks, &packets);
+            send_together(&sinks, &packets[..1]);
+            for entry in &entries {
+                assert_eq!(entry.0.lock().map(|e| e.clone()).ok(), Some(vec![4, 1]));
+            }
+        }
     }
 }

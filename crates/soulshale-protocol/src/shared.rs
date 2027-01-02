@@ -42,9 +42,9 @@ pub struct SharedPacket {
     tapped: OnceLock<Box<crate::tap::Tapped>>,
 }
 
-/// Packets that many receivers get together and in this order (the spawn of an entity): one
-/// entry of a connection's queue instead of one per packet, and their frames are joined once by
-/// the first writer that needs them.
+/// Packets that receivers get together and in this order (the spawn of an entity): one entry of
+/// a connection's queue instead of one per packet, so that no other packet gets between them, and
+/// their frames are joined once by the first writer that needs them.
 #[derive(Debug)]
 pub struct SharedGroup {
     packets: Box<[Arc<SharedPacket>]>,
