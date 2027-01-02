@@ -326,15 +326,21 @@ impl Chunks {
     }
 
     /// [`Chunks::finish_updates`] that waits for the light at most `limit`, for the other jobs as
-    /// long as they take. Light still missing then is left to the ticks after it, or to the next
-    /// load of its chunks ([`Chunks::mark_light_left`]).
-    fn finish_updates_within(&mut self, limit: Option<Duration>) {
+    /// long as some end ([`STEPS_LIMIT`]). Light still missing then is left to the ticks after it,
+    /// or to the next load of its chunks ([`Chunks::mark_light_left`]). Whether every job ended.
+    fn finish_updates_within(&mut self, limit: Option<Duration>) -> bool {
         let start = soulshale_platform::time::now();
         let late = || limit.is_some_and(|limit| start.elapsed() >= limit);
+        let steps_limit = limit.map(|_| self.steps_limit);
+        let mut last = (usize::MAX, start);
         self.with_system(|system, _| system.wait_for_light(true));
         loop {
             self.wait_until(|_, system| {
-                system.in_flight == 0 && (system.relighting.is_empty() || late())
+                if system.in_flight != last.0 {
+                    last = (system.in_flight, soulshale_platform::time::now());
+                }
+                let stuck = || steps_limit.is_some_and(|limit| last.1.elapsed() >= limit);
+                (system.in_flight == 0 || stuck()) && (system.relighting.is_empty() || late())
             });
             if self.relight.is_empty() || late() {
                 break;
@@ -349,6 +355,7 @@ impl Chunks {
         }
         self.with_system(|system, _| system.wait_for_light(false));
         self.mark_light_left();
+        !self.steps_in_flight()
     }
 
     /// The chunks that light still to compute can reach are saved now, stored as not lit
@@ -471,14 +478,29 @@ impl Chunks {
 
     /// The rest of [`Chunks::save_all`] that blocks its caller.
     fn write_all(&mut self) {
-        self.finish_updates_within(Some(LIGHT_WAIT));
+        if self.slots.generator.calls_plugins() {
+            self.with_system(system::ChunkSystem::give_back_queued);
+        }
+        let ended = self.finish_updates_within(Some(LIGHT_WAIT));
+        if !ended {
+            log::warn!(
+                "A generation step in {} does not end: its chunks are saved as they were before it \
+                 and go on from there when they load again",
+                self.info.dimension
+            );
+        }
         // Relights applied while waiting changed chunks too.
         self.start_save_round(None);
         let pending = self.save.take_round();
         let mut captured = Vec::with_capacity(pending.len());
         self.with_system(|system, world| {
             for pos in pending {
-                captured.extend(world.capture(pos, system));
+                // All at one moment, as in a cut: a step that still runs wrote into none of them.
+                captured.extend(if ended {
+                    world.capture(pos, system)
+                } else {
+                    world.capture_joint(pos, system)
+                });
             }
         });
         self.save.submit(&captured, true);
