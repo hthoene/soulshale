@@ -10,7 +10,7 @@ use crate::state::Entities;
 use crate::state::entities::PERSISTENT_DATA;
 
 /// What the kinds' own data does not hold of a saved entity.
-pub(super) fn save_common(ents: &Entities, id: EntityId, nbt: &mut Compound) {
+pub(crate) fn save_common(ents: &Entities, id: EntityId, nbt: &mut Compound) {
     crate::entity_nbt::save_base(ents, id, nbt);
     match ents.tags_nbt(id) {
         Some(tags) => nbt.insert("Tags", tags),

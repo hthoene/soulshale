@@ -14,8 +14,6 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use crate::actions::{Game, Spawn};
-
 use soulshale_data::block::property::{OMINOUS, TRIAL_SPAWNER_STATE};
 use soulshale_data::block::values::TrialSpawnerState;
 
@@ -33,8 +31,9 @@ mod ominous;
 pub use ominous::*;
 
 use super::spawner::{
-    SpawnData, center, create_mob, custom_rules_valid, entity_place_event, fixed_pos,
-    mob_spawn_checks, no_collision_at, random_spawn_pos, spawner_spawn_rules,
+    SpawnData, add_other, add_spawner_mob, center, create_mob, custom_rules_valid,
+    entity_place_event, fixed_pos, mob_spawn_checks, no_collision_at, passenger_yaws,
+    random_spawn_pos, reject, spawner_spawn_rules,
 };
 use crate::item::ItemStack;
 use crate::mob_kind::Kind;
@@ -671,49 +670,34 @@ fn spawn_mob(level: &mut Level, pos: BlockPos) -> Option<(u128, EntityId)> {
     {
         return None;
     }
-    let (mut mob, at) = create_mob(level, &data, spawn_pos)?;
-    let y_rot = level.random().next_float() * 360.0;
-    if !mob_spawn_checks(level, &mob, at, false) {
-        // The rejected mob was created all the same: its entity id is taken.
-        let _ = level.network_ids().next();
-        return None;
-    }
-    let extra = if data.has_no_configuration() {
-        super::spawner::finalize_spawner_mob(
-            level,
-            &mut mob,
-            at,
-            crate::spawn_data::SpawnReason::TrialSpawner,
-        )
+    let reason = crate::spawn_data::SpawnReason::TrialSpawner;
+    let id = if Kind::of(type_id).is_some() {
+        let mut mob = create_mob(level, &data, spawn_pos)?;
+        let at = mob.pos;
+        let y_rot = level.random().next_float() * 360.0;
+        let yaws = passenger_yaws(level, &data);
+        if !mob_spawn_checks(level, &mob.data, at, false) {
+            reject(level, &data);
+            return None;
+        }
+        let extra = if data.has_no_configuration() {
+            super::spawner::finalize_spawner_mob(level, &mut mob.data, at, reason)
+        } else {
+            Vec::new()
+        };
+        mob.data.persistent = true;
+        // `nextSpawnData.getEquipment().ifPresent(mob::equip)`.
+        if let Some((table, chances)) = data.equipment() {
+            let table = table.to_owned();
+            super::spawner::equip_from_table(level, &mut mob.data, at, &table, &chances);
+        }
+        add_spawner_mob(level, &data, mob, y_rot, &yaws, extra, reason)?
     } else {
-        Vec::new()
+        let seed = crate::seeds::new_entity_seed(&level.seeds);
+        let y_rot = level.random().next_float() * 360.0;
+        let yaws = passenger_yaws(level, &data);
+        add_other(level, &data, seed, spawn_pos, y_rot, &yaws, reason)?
     };
-    mob.persistent = true;
-    // `nextSpawnData.getEquipment().ifPresent(mob::equip)`.
-    if let Some((table, chances)) = data.equipment() {
-        let table = table.to_owned();
-        super::spawner::equip_from_table(level, &mut mob, at, &table, &chances);
-    }
-    let id = Game::add_mob_with(
-        level,
-        mob,
-        at,
-        y_rot,
-        extra,
-        crate::spawn_data::SpawnReason::TrialSpawner,
-    );
-    // `Entity.load` turned head and body to the loaded yaw (0 without `Rotation`); the random
-    // yaw of `snapTo` turns the entity only.
-    if let Some(m) = level.entities.mob_mut(id) {
-        m.y_body_rot = 0.0;
-    }
-    if let Some(mut e) = level.entities.store.get_mut(id) {
-        let rot = e.as_ref().rot();
-        e.set_rot(soulshale_world::entity::Rotation {
-            y_head_rot: 0.0,
-            ..rot
-        });
-    }
     let uuid = level.entities.store.get(id)?.uuid();
     let flame = i32::from(ominous);
     level.level_event(None, 3011, pos, flame);

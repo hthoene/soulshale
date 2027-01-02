@@ -24,8 +24,8 @@
 )]
 
 use crate::actions::{
-    DecorationActions, EffectActions, Game, ItemEntityActions, MinecartActions, MobActions,
-    MobMissile, MobNbt, MobProjectile, RaidActions, Spawn, VehicleActions,
+    DecorationActions, EffectActions, Game, ItemEntityActions, MinecartActions, MobMissile, MobNbt,
+    MobProjectile, Spawn, VehicleActions,
 };
 
 use std::sync::Arc;
@@ -38,8 +38,8 @@ use soulshale_world::entity::{EntityFlags, EntityId, NetworkIds, NewEntity, Rota
 
 use super::Level;
 use super::detached::{finalize_loaded, save_common};
+use super::spawned::{CommonData, make_loaded_mob, take_passengers};
 use super::tiles::Fork;
-use crate::state::entities::PERSISTENT_DATA;
 use crate::state::entities::{FallingBlockData, PrimedTntData};
 use crate::state::item_entity::ItemData;
 
@@ -524,20 +524,8 @@ impl Level {
         extra.unwrap_or_default()
     }
 
-    /// [`Self::load_entity`] of an entity new to the world: the plugins' spawn event fires for
-    /// it and its passengers with `reason` (`crate::hooks::codes::spawn_reason`); the ones a
-    /// plugin cancels are not added.
-    fn load_new_entity(&mut self, nbt: Compound, reason: u32) -> bool {
-        let mut loaded = Vec::new();
-        let ok = self
-            .load_with_passengers(nbt, &mut loaded, false, true)
-            .is_some();
-        self.added_new(loaded, reason);
-        ok
-    }
-
     /// `addFreshEntity` of loaded entities, with their spawn events.
-    fn added_new(&mut self, loaded: Vec<EntityId>, reason: u32) {
+    pub(super) fn added_new(&mut self, loaded: Vec<EntityId>, reason: u32) {
         if self
             .entities
             .hooks_for(crate::hooks::EventKind::EntitySpawn)
@@ -569,21 +557,6 @@ impl Level {
         let loaded = self.load_entity(nbt);
         self.next_entity_seed = None;
         loaded
-    }
-
-    /// `EntityType.loadEntityRecursive` + `tryAddFreshEntityWithPassengers` of a new entity
-    /// (a spawner's entity besides mobs) whose constructor took `seed` from the entity seed
-    /// stream and whose data has its `UUID`: the plugins' spawn event fires with `reason`.
-    /// Returns the new entity unless it is not modelled or a plugin cancelled it.
-    pub fn add_fresh_entity(&mut self, nbt: Compound, seed: i64, reason: u32) -> Option<EntityId> {
-        let uuid = nbt.get_uuid("UUID")?;
-        self.next_entity_seed = Some(seed);
-        let ok = self.load_new_entity(nbt, reason);
-        self.next_entity_seed = None;
-        if !ok {
-            return None;
-        }
-        self.entities.store.last_with_uuid(uuid)
     }
 
     /// Writes the live entities of a chunk and its parked ones back into the chunk's stored
@@ -701,10 +674,7 @@ impl Level {
         strict: bool,
         fresh: bool,
     ) -> Option<Option<EntityId>> {
-        let passengers = match nbt.remove("Passengers") {
-            Some(Tag::List(list)) => list.0,
-            _ => Vec::new(),
-        };
+        let passengers = take_passengers(&mut nbt);
         let mut next = self.next_entity_seed.take();
         // The constructor's UUID stays when the data has none. Every kind needs one, and one
         // of its own: the seed below is the same for all entities without one in a tick.
@@ -740,22 +710,7 @@ impl Level {
         }
         self.added(vehicle);
         loaded.push(vehicle);
-        for tag in passengers {
-            let Tag::Compound(c) = tag else {
-                continue;
-            };
-            let passenger = match self.load_with_passengers(c, loaded, strict, fresh) {
-                Some(passenger) => passenger,
-                None if strict => return None,
-                None => None,
-            };
-            if let Some(passenger) = passenger {
-                self.entities.add_passenger(passenger, vehicle, false);
-                if let Some(mut e) = self.entities.store.get_mut(passenger) {
-                    e.set_flags(EntityFlags::PASSENGER, true);
-                }
-            }
-        }
+        self.load_passengers(passengers, vehicle, loaded, strict, fresh)?;
         Some(Some(vehicle))
     }
 
@@ -1239,28 +1194,12 @@ pub(super) fn load_one(
     next: Option<i64>,
     raw: &mut Option<Compound>,
 ) -> Option<Option<EntityId>> {
-    let tags: Vec<String> = match nbt.get("Tags") {
-        Some(Tag::List(list)) => list
-            .0
-            .iter()
-            .filter_map(|t| t.as_str().map(str::to_owned))
-            .collect(),
-        _ => Vec::new(),
-    };
-    let persistent = match nbt.get(PERSISTENT_DATA) {
-        Some(Tag::Compound(c)) => Some(c.clone()),
-        _ => None,
-    };
-    let foreign = crate::state::entities::foreign_entity_data(&nbt);
-    let base = crate::entity_nbt::base_keys(&nbt);
+    let common = CommonData::of(&nbt);
     let Some(vehicle) = create_entity_in(seeds, data, ents, network_ids, nbt, seed, next, raw)?
     else {
         return Some(None);
     };
-    crate::entity_nbt::load_base(ents, vehicle, &base, false);
-    ents.set_tags(vehicle, tags);
-    ents.set_persistent_data(vehicle, persistent);
-    ents.set_foreign_data(vehicle, foreign);
+    common.apply(ents, vehicle);
     Some(Some(vehicle))
 }
 
@@ -1286,22 +1225,7 @@ fn create_entity_in(
     raw: &mut Option<Compound>,
 ) -> Option<Option<EntityId>> {
     if let Some(loaded) = Game::load_mob(&nbt, seed, &ents.limits) {
-        let id = Game::make_mob(
-            ents,
-            network_ids,
-            loaded.uuid,
-            loaded.pos,
-            loaded.rot,
-            loaded.data,
-        );
-        if let Some(mut e) = ents.store.get_mut(id) {
-            e.set_velocity(loaded.velocity);
-            e.set_flags(EntityFlags::ON_GROUND, loaded.on_ground);
-        }
-        // `Raider.readAdditionalSaveData`: back into its raid.
-        Game::rejoin_loaded(ents, id);
-        Game::target_anger_on_load(ents, id);
-        return Some(Some(id));
+        return Some(Some(make_loaded_mob(ents, network_ids, loaded)));
     }
     if let Some((kind, pos, velocity, rot, uuid, data)) = Game::load_special(&nbt, seed) {
         let mut new = NewEntity::new(kind, network_ids.next(), uuid, pos);

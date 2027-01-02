@@ -1,0 +1,49 @@
+{
+  "description": "A bee keeps its command tags, loot table and custom data in a hive (Occupant.of and Occupant.createEntity load and save the whole entity): one stored in the nest leaves it, another with nectar goes in.",
+  "tier": "fast",
+  "level_rng": true,
+  "feedback": true,
+  "time": 6000,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      -61,
+      0
+    ],
+    [
+      15,
+      -52,
+      15
+    ]
+  ],
+  "ticks": 200,
+  "entities": [
+    {
+      "name": "steve",
+      "type": "minecraft:player",
+      "pos": [
+        14.5,
+        -60.0,
+        14.5
+      ]
+    }
+  ],
+  "actions": [
+    {"tick": 1, "op": "command", "command": "setblock 4 -58 4 minecraft:bee_nest[facing=south]{bees:[{entity_data:{id:\"minecraft:bee\",Tags:[\"worker\"],DeathLootTable:\"minecraft:entities/wither_skeleton\",Silent:1b,data:{a:1}},ticks_in_hive:700,min_ticks_in_hive:600}]}"},
+    {"tick": 1, "op": "command", "command": "setblock 11 -58 4 minecraft:bee_nest[facing=south]"},
+    {"tick": 2, "op": "command", "command": "summon minecraft:bee 11.5 -57.7 5.6 {Tags:[\"full\"],HasNectar:1b,hive_pos:[I;11,-58,4],Silent:1b,data:{b:2}}"},
+    {"tick": 10, "op": "command", "command": "execute as @e[type=minecraft:bee,tag=worker] run data get entity @s Tags"},
+    {"tick": 10, "op": "command", "command": "execute as @e[type=minecraft:bee,tag=worker] run data get entity @s DeathLootTable"},
+    {"tick": 10, "op": "command", "command": "execute as @e[type=minecraft:bee,tag=worker] run data get entity @s Silent"},
+    {"tick": 10, "op": "command", "command": "execute as @e[type=minecraft:bee,tag=worker] run data get entity @s data"},
+    {"tick": 100, "op": "command", "command": "data get block 11 -58 4 bees[0].entity_data.Tags"},
+    {"tick": 100, "op": "command", "command": "data get block 11 -58 4 bees[0].entity_data.Silent"},
+    {"tick": 100, "op": "command", "command": "data get block 11 -58 4 bees[0].entity_data.data"},
+    {"tick": 199, "op": "command", "command": "data get block 11 -58 4 bees[0].entity_data.Tags"},
+    {"tick": 199, "op": "command", "command": "data get block 11 -58 4 bees[0].entity_data.Silent"},
+    {"tick": 199, "op": "command", "command": "data get block 11 -58 4 bees[0].entity_data.data"}
+  ]
+}

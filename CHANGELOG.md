@@ -252,6 +252,8 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
 - **`/pregen` goes on after a crash, even right at its end.** Before, a crash just after the last chunk could
   lose chunks that nothing generated again. Now it goes on until every chunk is saved, and says when that is
   so. This also holds for several worlds at once.
+- **A short `/pregen` no longer ends with "0 B on disk".** While its last chunks are still being saved, the
+  message leaves the size out. The console shows it as soon as every chunk is saved.
 - **New land looks right after a crash.** Trees and other things could be missing or cut off where the saved
   land met the land generated after the restart. Some blocks, biomes and light were different from Vanilla
   there, too. Now the land is the same as without the crash.
@@ -274,6 +276,13 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
 
 ### Fixed: mobs and players
 
+- **Mobs from spawners and trial spawners keep everything a data pack gives them, as in Vanilla:** tags, custom
+  loot, a fixed UUID, motion and riders, also riders on riders. Before, bosses of some data packs dropped
+  ordinary loot and came without their rider. Trial spawners can now also spawn things that are not mobs, such
+  as minecarts.
+- **Ghasts die from their own fireballs again.** A fireball that a player hits back at a ghast did no damage on
+  a direct hit. Now it kills the ghast, as in Vanilla.
+- **Bees keep their tags, custom loot and custom data in a hive, as in Vanilla.**
 - **Chunk loaders with Nether portals no longer stop when the chunks on the other side load slowly.**
 - **Mobs leave their own team alone, as in Vanilla,** including the ender dragon.
 - **A perched ender dragon only notices players it can see, as in Vanilla.**

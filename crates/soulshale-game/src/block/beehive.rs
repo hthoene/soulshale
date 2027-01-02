@@ -469,6 +469,7 @@ fn release_occupant(
     );
     // `EntityType.loadEntityRecursive(..., LOAD)`, then `addFreshEntity`.
     let id = Game::add_mob(level, mob, at, 0.0, crate::spawn_data::SpawnReason::Load);
+    level.load_common_data(id, &tag);
     if let Some(mut e) = level.entities.store.get_mut(id) {
         e.set_flags(EntityFlags::NO_GRAVITY, true);
     }
