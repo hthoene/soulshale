@@ -94,7 +94,7 @@ pub(super) fn found(
 }
 
 /// Whether the stored `field` of the only entity of `kind` in `world` names `count` diamonds.
-fn diamonds(
+pub(super) fn diamonds(
     server: &mut Server,
     world: WorldId,
     kind: EntityTypeId,

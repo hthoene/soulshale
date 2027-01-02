@@ -47,6 +47,9 @@ const GENERATORS: [(&str, u32, u32); 3] = [
 /// The chunks whose area each generator's populate step saw.
 static POPULATED: Mutex<BTreeSet<(i32, i32)>> = Mutex::new(BTreeSet::new());
 
+/// What the reports of a hang say of a thread in a terrain step.
+static NAMED: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+
 struct Generator(GenStepMask);
 
 /// The populate step has something to do for these chunks.
@@ -72,6 +75,9 @@ impl slots::ChunkGenerator for Generator {
                 chunk.blocks()[(100 * w + z) * w + x] = u32::from(state.0);
             };
             if step == gen_step::NOISE {
+                let active = soulshale_plugin_host::crash::active_generators();
+                let named = active.into_iter().map(|(_, plugin, what)| (plugin, what));
+                NAMED.lock().unwrap().extend(named);
                 put(1, 2, ids::CHEST.default_state());
                 put(3, 2, ids::OAK_SIGN.default_state());
             } else {
@@ -217,7 +223,7 @@ fn chunks_of_plugin_generators_keep_biomes_and_get_block_entities() {
     let mut zoomed = Vec::new();
     for (name, ..) in GENERATORS {
         let named = host.named_generator(name).expect("registered");
-        let generator = create_named(&named, &info, ("world", 1), "", &built_in).unwrap();
+        let generator = create_named(&named, &info, ("world", 1), "own-id", &built_in).unwrap();
         POPULATED.lock().unwrap().clear();
         let chunks = generated(&info, generator);
         assert_eq!(host.generator_failures().len(), 0, "{name}");
@@ -248,6 +254,10 @@ fn chunks_of_plugin_generators_keep_biomes_and_get_block_entities() {
             assert_eq!(tiles, expected, "{name} {pos:?}");
         }
     }
+    let named = NAMED.lock().unwrap();
+    let hangs = "chunk generator for world minecraft:overworld (own-id)";
+    assert!(named.contains(&("contents".to_owned(), hangs.to_owned())));
+    assert_eq!(soulshale_plugin_host::crash::active_generators(), []);
     // The built-in terrain zooms the biomes as Vanilla does: the plugin's terrain gets the same.
     assert!(zoomed[1].contains(&3) && zoomed[1].contains(&4));
     assert!(zoomed[0] == zoomed[1], "the biomes of its own terrain");

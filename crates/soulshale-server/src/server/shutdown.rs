@@ -254,6 +254,7 @@ impl Server {
     fn begin_stop(&self) {
         // Saving may take long; the watchdog must not kill the process now.
         self.watch.progress.store(0, Ordering::Relaxed);
+        self.budget.stop();
         log::info!("{}", style::console(style::WARNING, "Stopping server"));
         // The last saves wait for the files a copy reads.
         self.frame.operator.copies.stop();

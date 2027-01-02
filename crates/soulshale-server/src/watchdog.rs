@@ -259,6 +259,11 @@ impl WatchState {
         for (thread, plugin) in soulshale_plugin_host::crash::active_plugins() {
             log(&format!("  thread {thread} is inside plugin {plugin}"));
         }
+        for (thread, plugin, what) in soulshale_plugin_host::crash::active_generators() {
+            log(&format!(
+                "  thread {thread} is in the {what} of plugin {plugin}"
+            ));
+        }
         sampled
     }
 }

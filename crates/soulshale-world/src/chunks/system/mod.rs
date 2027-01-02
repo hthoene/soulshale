@@ -21,7 +21,7 @@ mod order;
 mod reached;
 mod step;
 
-pub(super) use job::STALLED_AFTER;
+pub(super) use job::{STALLED_AFTER, help};
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

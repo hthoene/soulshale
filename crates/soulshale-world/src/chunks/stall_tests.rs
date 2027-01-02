@@ -61,7 +61,7 @@ fn a_load_without_progress_gives_up_instead_of_hanging() {
             executor: Arc::new(InlineExecutor),
         };
         let mut chunks = Chunks::new(info, ChunkSettings::default(), slots);
-        chunks.stall_limit = Duration::from_millis(200);
+        chunks.limits.load = Duration::from_millis(200);
         let pos = ChunkPos::new(0, 0);
         chunks.load_now(pos);
         let _ = tx.send(chunks.is_loaded_full(pos));
@@ -275,8 +275,8 @@ fn a_save_does_not_wait_for_a_generator_that_never_answers() {
             executor: Arc::new(Worker::start()),
         };
         let mut chunks = Chunks::new(info.clone(), ChunkSettings::default(), slots);
-        chunks.stall_limit = Duration::from_millis(200);
-        chunks.steps_limit = Duration::from_millis(200);
+        chunks.limits.load = Duration::from_millis(200);
+        chunks.limits.steps = Duration::from_millis(200);
         chunks
     };
     let (tell, told) = mpsc::channel();
@@ -317,4 +317,69 @@ fn a_save_does_not_wait_for_a_generator_that_never_answers() {
         assert!(chunks.is_full(pos), "{pos:?} is stored whole");
     }
     open(&shut, true);
+}
+
+/// Runs the jobs only in the waiting thread, of a server that stops.
+#[derive(Default)]
+struct Alone(Mutex<VecDeque<Job>>);
+
+impl Executor for Alone {
+    fn spawn(&self, _: u32, job: Job) {
+        self.0.lock().unwrap().push_back(job);
+    }
+
+    fn help(&self, _: Jobs) -> bool {
+        let job = self.0.lock().unwrap().pop_front();
+        job.map(|job| job()).is_some()
+    }
+
+    fn stopping(&self) -> bool {
+        true
+    }
+}
+
+/// A stopping server's thread does not run a plugin's generator itself: its load gives up, and the
+/// save after it does not wait for the generator again.
+#[test]
+fn the_thread_of_a_stopping_server_never_ends_up_in_a_generator() {
+    const PLAYED: ChunkPos = ChunkPos::new(0, 0);
+    const STUCK: ChunkPos = ChunkPos::new(40, 0);
+
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let store = Arc::new(MemoryStore::default());
+    let shut = Arc::new((Mutex::new(false), Condvar::new()));
+    let slots = ChunkSlots {
+        store: store.clone(),
+        codec: Arc::new(AnvilCodec::new(&info, Compression::Deflate)),
+        generator: Arc::new(Gated {
+            blank: Blank(info.clone()),
+            shut: Arc::clone(&shut),
+        }),
+        light: Arc::new(NoLight),
+        executor: Arc::new(Alone::default()),
+    };
+    let (tell, told) = mpsc::channel();
+    let gate = Arc::clone(&shut);
+    let stop = soulshale_platform::thread::named("stop".to_owned()).spawn(move || {
+        let mut chunks = Chunks::new(info, ChunkSettings::default(), slots);
+        chunks.load_now(PLAYED);
+        furnish(&mut chunks, PLAYED);
+        *gate.0.lock().unwrap() = true;
+        chunks.limits.steps = Duration::from_millis(200);
+        chunks.load_now(STUCK);
+        let gave_up = !chunks.is_full(STUCK) && chunks.gave_up();
+        // Longer than the test waits.
+        chunks.limits.steps = Duration::from_hours(1);
+        chunks.save_all(true);
+        tell.send(gave_up).unwrap();
+    });
+    assert!(stop.is_ok());
+    let gave_up = told
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the thread is in the generator");
+    assert!(gave_up, "the load ends without its chunk");
+    assert_eq!(records(&store, PLAYED), [true; 3]);
+    *shut.0.lock().unwrap() = false;
+    shut.1.notify_all();
 }

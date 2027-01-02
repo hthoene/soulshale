@@ -326,12 +326,13 @@ impl Chunks {
     }
 
     /// [`Chunks::finish_updates`] that waits for the light at most `limit`, for the other jobs as
-    /// long as some end ([`STEPS_LIMIT`]). Light still missing then is left to the ticks after it,
-    /// or to the next load of its chunks ([`Chunks::mark_light_left`]). Whether every job ended.
+    /// long as some end ([`super::limits::Limits`]). Light still missing then is left to the ticks
+    /// after it, or to the next load of its chunks ([`Chunks::mark_light_left`]). Whether every job
+    /// ended.
     fn finish_updates_within(&mut self, limit: Option<Duration>) -> bool {
         let start = soulshale_platform::time::now();
         let late = || limit.is_some_and(|limit| start.elapsed() >= limit);
-        let steps_limit = limit.map(|_| self.steps_limit);
+        let steps_limit = limit.map(|_| self.limits.of_save());
         let mut last = (usize::MAX, start);
         self.with_system(|system, _| system.wait_for_light(true));
         loop {
@@ -583,7 +584,7 @@ impl Chunks {
                 world.save.take_over(system::STALLED_AFTER, true);
                 // Like a synchronous load: a queued job runs here rather than waiting for a
                 // worker of lower priority that may not get a core.
-                if !world.off_tick && world.slots.executor.help(Jobs::Any) {
+                if !world.off_tick && system::help(&*world.slots.executor, |e| e.help(Jobs::Any)) {
                     continue;
                 }
                 // An owner's wait: it declines the generators it waits for (H).

@@ -277,6 +277,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "test code (`#[cfg(test)]`)",
     ),
     (
+        "crates/soulshale-server/src/server/extra_worlds_tests/hung_generators.rs",
+        "ended.recv_timeout(SOON)",
+        "test code (`#[cfg(test)]`)",
+    ),
+    (
         "crates/soulshale-server/src/server/extra_worlds_tests/joined_workers.rs",
         "start.recv()",
         "test code (`#[cfg(test)]`)",

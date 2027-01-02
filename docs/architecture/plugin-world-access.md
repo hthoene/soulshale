@@ -444,8 +444,10 @@ flowchart TD
   itself does inside an action, with the same limits and serving the same callers while it waits.
   Where the level is lent to read, `chunks.load` waits for the next apply point.
   A load of which no step ends for 20 s gives up with `NOT_LOADED`; where the waiting thread runs the
-  plugin's generator itself, only the watchdog (`max-tick-time`) ends the wait. A stop, a save or an
-  unload asked for meanwhile comes after the tick, so after the event.
+  plugin's generator itself, only the watchdog (`max-tick-time`) ends the wait, and its report names
+  the generator. A stop, a save or an unload asked for meanwhile comes after the tick, so after the
+  event. Once the server stops, the limit is 5 s and the steps that call plugins run on threads of
+  their own (`Executor::stopping`), so the waiting thread always gets to its save.
 - **Searches on B's generator.** A search for a biome or structure (`worlds.locate_biome`,
   `locate_structure`) reads only B's generator, build heights and registry tags, which B publishes
   in its slot: a caller outside B searches there without B being lent, as Paper searches on the

@@ -249,6 +249,12 @@ impl Chunks {
         }
     }
 
+    /// Whether a synchronous load gave up since the server stops ([`Executor::stopping`]): the
+    /// chunks it did not get are not waited for again one by one.
+    pub fn gave_up(&self) -> bool {
+        self.limits.spent
+    }
+
     /// The synchronous loads that blocked the tick since the world started.
     pub fn sync_loads(&self) -> SyncLoads {
         self.sync_loads
@@ -473,10 +479,10 @@ impl<'a, W: LoadWait> Running<'a, W> {
                 // them itself and never sleeps.
                 waiting.answer();
                 helped = told.as_ref().is_some_and(|executor| {
-                    if executor.help(*jobs) {
+                    if system::help(&**executor, |e| e.help(*jobs)) {
                         return true;
                     }
-                    let other = alone && executor.help_alone();
+                    let other = alone && system::help(&**executor, |e| e.help_alone());
                     others += usize::from(other);
                     if other && others == MAX_OTHER_JOBS {
                         executor.blocked(true, Jobs::Any);
@@ -496,12 +502,15 @@ impl<'a, W: LoadWait> Running<'a, W> {
             let chunks = waiter.chunks();
             // A job that never reports back (lost, or held by a thread that waits for this
             // one) must not hang the thread until the watchdog ends the server.
-            if last_progress.elapsed() > chunks.stall_limit {
+            let stopping = chunks.slots.executor.stopping();
+            let limit = chunks.limits.of_load(stopping);
+            if last_progress.elapsed() > limit {
+                chunks.limits.spent |= stopping;
                 log::error!(
                     "A synchronous chunk load in {} made no progress for {} s ({} chunk jobs \
                      in flight, none of them finished or queued to run here); it gives up",
                     chunks.info.dimension,
-                    chunks.stall_limit.as_secs(),
+                    limit.as_secs(),
                     system.in_flight
                 );
                 return false;

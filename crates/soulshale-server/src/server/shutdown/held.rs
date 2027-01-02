@@ -22,6 +22,7 @@ use soulshale_world::chunks::SaveFence;
 
 use super::super::{Server, save::tell_unsaved};
 use super::{tell_end, write_the_rest};
+use crate::budget::Budget;
 use crate::frame::Frame;
 use crate::global::Global;
 use crate::server::console::StopAsked;
@@ -156,10 +157,19 @@ impl Saver {
     ) {
         let Some((&id, rest)) = ids.split_first() else {
             let (mut complete, mut worlds) = (true, 0);
+            if last {
+                // No world runs a task any more.
+                self.global.returning.keep();
+            }
             taken(&mut |world| {
                 complete &= world.save_held(last);
                 worlds += 1;
             });
+            if self.global.returning.any_kept() {
+                // Entities without a landing wait for their world, which may have saved already.
+                complete = true;
+                taken(&mut |world| complete &= world.save_held(last));
+            }
             // One that is gone meanwhile was saved as it went.
             let open = self.global.world.dimensions.worlds().count();
             let saved = self.save_rest(complete && worlds >= open, last);
@@ -227,6 +237,7 @@ struct Stuck {
     frame: Weak<Frame>,
     players: PlayerDataStore,
     fence: Arc<SaveFence>,
+    budget: Arc<Budget>,
     watch: Arc<WatchState>,
     stop: StopAsked,
     /// `max-tick-time`.
@@ -266,6 +277,7 @@ impl StuckDisable for Stuck {
         };
         log::info!("{}", style::console(style::WARNING, "Stopping server"));
         // As at the begin of a stop.
+        self.budget.stop();
         frame.operator.copies.stop();
         global.plugin.plugins.stopping();
         global.world.level.writer().health().stop();
@@ -290,6 +302,7 @@ impl Server {
             frame: Arc::downgrade(&self.frame),
             players: self.player_store.clone(),
             fence: Arc::clone(&self.factory.save_fence),
+            budget: Arc::clone(&self.budget),
             watch: Arc::clone(&self.watch),
             stop: self.stop_asked.clone(),
             limit: limit.filter(|&ms| ms > 0).map(Duration::from_millis),

@@ -273,6 +273,8 @@ pub struct Budget {
     epoch: Instant,
     /// Ticks waiting for background jobs (synchronous chunk loads): those jobs must run.
     blocked: AtomicUsize,
+    /// The server stops ([`Budget::stop`]).
+    stopping: AtomicBool,
     /// Average tick duration in nanoseconds (exponential, for the CPU reserve).
     tick_nanos: AtomicU64,
     /// Start of the current quota period and the process CPU time at its start.
@@ -338,6 +340,7 @@ impl Budget {
             tick_start: AtomicU64::new(0),
             epoch: soulshale_platform::time::now(),
             blocked: AtomicUsize::new(0),
+            stopping: AtomicBool::new(false),
             tick_nanos: AtomicU64::new(0),
             period: Mutex::new((
                 soulshale_platform::time::now(),
@@ -438,6 +441,16 @@ impl Budget {
             Some(limit) => ((limit as f64 * share) as usize).clamp(min, max),
             None => max,
         }
+    }
+
+    /// The server stops: a wait for chunk jobs ends soon now, also when a plugin's generator never
+    /// returns ([`soulshale_world::chunks::Executor::stopping`]).
+    pub(crate) fn stop(&self) {
+        self.stopping.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::Relaxed)
     }
 
     /// The compute pool's wake-up for [`Budget::leave_tick`] and [`Budget::set_blocked`].
