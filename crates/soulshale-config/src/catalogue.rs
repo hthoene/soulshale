@@ -438,10 +438,13 @@ rules! {
             /// the client's connection only again once the world took some (Vanilla: no limit).
             /// What the client sends meanwhile waits in the network instead of in the server's
             /// memory. Nothing is lost, the order stays, and the wait counts for no timeout and
-            /// no rate limit. Only a server far behind gets there: the world takes up to 128
-            /// packets of each player per tick. 0 turns it off.
+            /// no rate limit. Only a server that stands still for about half a minute gets there.
+            /// Anti-cheat plugins see nothing of the client while it is not read and may report
+            /// it for what then comes at once, so keep this high, but well below
+            /// `max-inbound-packets`: what a client sent before it left still needs room. 0 turns
+            /// it off.
             inbound_backpressure_packets: u32 = "inbound-backpressure-packets", Security,
-                range = [0, 1_000_000], restart = true, vanilla = 256;
+                range = [0, 1_000_000], restart = true, vanilla = 2048;
             /// Like `inbound-backpressure-packets`, for the bytes of the waiting packets after
             /// decompression. 0 turns it off.
             inbound_backpressure_bytes: u32 = "inbound-backpressure-bytes", Security,

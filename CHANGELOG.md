@@ -35,6 +35,10 @@ version shows its section.
 
 ### Java plugins
 
+- **GrimAC no longer warns about honest players after the server stood still for several seconds.** It reported
+  `TimerLimit` for players who just walked, because the server stopped reading their packets during the pause and
+  then handed over all of them at once. `inbound-backpressure-packets` is now 2048 instead of 256, which lasts for
+  about half a minute. At most 256 KiB of one player still wait ([Configuration](docs/configuration.md)).
 - `EntityAirChangeEvent` comes as on Paper for fish, squid, tadpoles, nautiluses, axolotls, dolphins and
   guardians that leave or enter water. Some of these events were missing, and a newly loaded axolotl or dolphin
   sent one each tick until its air was full.

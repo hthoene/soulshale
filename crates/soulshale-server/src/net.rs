@@ -503,7 +503,7 @@ pub(crate) struct NetState {
 
 fn backpressure(security: &soulshale_config::SecurityRules) -> soulshale_protocol::Backpressure {
     soulshale_protocol::Backpressure {
-        packets: usize::try_from(security.inbound_backpressure_packets).unwrap_or(256),
+        packets: usize::try_from(security.inbound_backpressure_packets).unwrap_or(2048),
         bytes: usize::try_from(security.inbound_backpressure_bytes).unwrap_or(256 << 10),
     }
 }
