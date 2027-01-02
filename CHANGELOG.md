@@ -5,6 +5,32 @@ version shows its section.
 
 ## Unreleased
 
+### Fixed
+
+- **The last thing a player does before leaving always counts.** In rare cases, a command, a dropped item or a
+  click right before the connection ended was ignored.
+- **Items and mobs on a growing block land exactly where Vanilla puts them,** for example when a dirt path turns
+  into dirt. The height could be off by a tiny rounding step, and something that only touched the very side of
+  the block was lifted too.
+- **Commands of the console, RCON and functions start at the corner of the world spawn's block,** as in Vanilla.
+  `~ ~ ~` was half a block off there.
+- Baby happy ghasts regain their air at the speed of Vanilla, and a nautilus in water gets its own full air
+  supply.
+
+### Java plugins
+
+- `EntityAirChangeEvent` comes as on Paper for fish, squid, tadpoles, nautiluses, axolotls, dolphins and
+  guardians that leave or enter water. Some of these events were missing, and a newly loaded axolotl or dolphin
+  sent one each tick until its air was full.
+- `isInWater`, `isInLava`, `isUnderWater` and `isInPowderedSnow` look at the whole body of an entity, not only at
+  the block at its feet or eyes, and a player in a boat no longer counts as in water. This needs the next version
+  of the Open Bukkit Layer.
+
+### For plugin developers
+
+- New entity properties `FLUID_CONTACT` (`soulshale.entities` 1.41: which water and lava the whole body touches)
+  and `IN_POWDER_SNOW` (1.42).
+
 ## 0.1.0-beta.45
 
 - Bundles the Open Bukkit Layer 0.1.63 and the WebAssembly plugin layer 0.1.10.
@@ -43,7 +69,7 @@ version shows its section.
 - **Does a tool read your log?** The line `logged in with entity id` now comes after the join message and
   names the world, as on Paper. Join and leave messages are in the log now, too.
 - **Do you use the Soulshale proxy?** Update it as well.
-- **Does your server run only the `-gnu` file of 0.1.0-beta.43 or older?** Then please update it by hand one
+- **Does your server run only the `-gnu` file of 0.1.0-beta.44 or older?** Then please update it by hand one
   last time. Later updates work by themselves.
 
 **Known limits**
