@@ -361,9 +361,20 @@ load.command(Command::literal("status").requires("myplugin.status").executes(sho
 - `Op` is for every operator, whatever the level.
 - In C the default is `SOUL_PERMISSION_DEFAULT_LEVEL + 3`; other languages pass the same number, 19.
 
-A server before commands 1.22 does not know this default. `load.permission` then returns the error
-`Unsupported`, and with `?` the plugin does not load. To support such servers as well, ask for the
-level and the permission there. Operators keep the command, and nobody gets more than intended:
+A server before commands 1.22 does not know this default. What happens there depends on the plugin:
+
+| Plugin | On a server before commands 1.22 |
+|---|---|
+| Native, Rust | It does not load. The log names the first interface that is too old: `this server lacks the plugin interface <name> <version> or newer` |
+| Native, C | It does not get the table when it asks for `SOUL_COMMANDS_MINOR`. When it asks for a lower minor, `register_permission` answers `INVALID_ARGUMENT` |
+| WebAssembly, every language | It loads when that server has all functions it uses. Registering the permission then fails with `INVALID_ARGUMENT` |
+
+- **Native Rust plugins** need no fallback, as it would never run. Name the server version you need in
+  the README. To name it in the log too, wrap the SDK's entry point, as the
+  [voice chat plugin](https://github.com/hthoene/soulshale-voice/blob/main/src/entry.rs) does.
+- **C and WebAssembly plugins** that support such servers ask for the level and the permission there.
+  Operators keep the command, and nobody gets more than intended. In C, set `level` of the command node
+  to 3 when `register_permission` fails. In Rust for WebAssembly:
 
 ```rust
 let named = load.permission("myplugin.status", PermissionDefault::Level(3)).is_ok();
@@ -371,8 +382,7 @@ let status = Command::literal("status").requires("myplugin.status");
 load.command(if named { status } else { status.requires_level(3) }.executes(show_status))?;
 ```
 
-In other languages, and in a WebAssembly plugin, the error is `INVALID_ARGUMENT`. Do not ignore it: without a registered
-default, every operator has the permission.
+Do not ignore the error: without a registered default, every operator has the permission.
 
 ### What is set for a player
 

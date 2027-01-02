@@ -94,9 +94,10 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
         crate::command::register(command)
     }
 
-    /// Registers a permission node with its default. For [`PermissionDefault::Level`] a server
-    /// before commands 1.22 answers [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported)
-    /// and registers nothing: every operator has the node then.
+    /// Registers a permission node with its default. In a WebAssembly plugin a server before
+    /// commands 1.22 answers [`PermissionDefault::Level`] with
+    /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) and registers nothing:
+    /// every operator has the node then. A native plugin does not load there.
     pub fn permission(&mut self, node: &str, default: crate::PermissionDefault) -> Result<()> {
         let minor = crate::slots::commands_minor();
         if matches!(default, PermissionDefault::Level(_)) && minor < PermissionDefault::LEVEL_SINCE
