@@ -4,7 +4,9 @@
 //! chunk is full. Nothing waits: the tick goes on while the workers load and generate. Between
 //! ticks, as finished jobs wake the world, the chunks go live, their plugins are told and the
 //! waiting requests get the freed tickets ([`between_ticks`]), so the workers do not wait for
-//! the next tick (Paper completes these requests on its main thread between ticks, too).
+//! the next tick (Paper completes these requests on its main thread between ticks, too). Requests
+//! that ended before a tick are told at the latest ahead of its plugin tasks
+//! ([`report_before_tasks`]), so what an answer orders runs with them.
 //!
 //! Requests without generation first look the chunk's status up in the world's store (any
 //! world format) and are put into the pipeline only when the chunk is finished: like Paper, one
@@ -125,6 +127,8 @@ pub struct ChunkRequests {
     queue: VecDeque<ChunkPos>,
     /// The chunks with a request ticket.
     admitted: Vec<ChunkPos>,
+    /// Those of them that were loaded when they got it: they only wait for its level.
+    loaded: Vec<ChunkPos>,
     waiting: usize,
     lookups: Option<Lookups>,
     finished: Vec<Finished>,
@@ -151,6 +155,11 @@ impl ChunkRequests {
     /// Whether no request is open or unreported (holds do not count).
     pub fn is_empty(&self) -> bool {
         self.chunks.is_empty() && self.finished.is_empty() && self.releasing.is_empty()
+    }
+
+    /// Whether requests ended that their plugins did not hear of yet.
+    pub fn has_finished(&self) -> bool {
+        !self.finished.is_empty()
     }
 
     /// The chunks of the open requests and of the holds, each with its plugin; one as often as it
@@ -270,6 +279,9 @@ impl ChunkRequests {
             {
                 requested.stage = Stage::Admitted(chunks.add_ticket_deferred(pos, FULL_LEVEL));
                 self.admitted.push(pos);
+                if chunks.is_loaded_full(pos) {
+                    self.loaded.push(pos);
+                }
                 gave = true;
             }
         }
@@ -332,6 +344,7 @@ impl ChunkRequests {
     /// loaded when they are told. A chunk that cannot become full (it or a chunk it needs was
     /// refused on load) is finished without the chunk, like a record that cannot be read.
     pub fn collect(&mut self, chunks: &mut Chunks) {
+        self.loaded.clear();
         let mut i = 0;
         while let Some(&pos) = self.admitted.get(i) {
             if chunks.is_full(pos) {
@@ -351,9 +364,11 @@ impl ChunkRequests {
         }
     }
 
-    /// Finishes the requests of those of `promoted` that went live between ticks.
+    /// Finishes the requests of those of `promoted` that went live between ticks, and of the
+    /// loaded chunks whose tickets took effect since the last pass.
     fn finish_promoted(&mut self, chunks: &mut Chunks, promoted: &[ChunkPos]) {
-        for &pos in promoted {
+        let loaded = std::mem::take(&mut self.loaded);
+        for &pos in promoted.iter().chain(&loaded) {
             if self.wants(pos) && chunks.is_full(pos) {
                 self.finish(chunks, pos);
             }
@@ -445,6 +460,7 @@ impl ChunkRequests {
         }
         self.queue.clear();
         self.admitted.clear();
+        self.loaded.clear();
         self.waiting = 0;
         for f in std::mem::take(&mut self.finished) {
             self.holds.release(chunks, f.token);
@@ -518,6 +534,28 @@ fn tick_with_requests(world: &mut dyn PluginPorts, global: &dyn PluginFrame) {
 /// Tells the plugins of the requests that finished since the last call, on the world's thread.
 fn report_finished(world: &mut dyn PluginPorts, global: &dyn PluginFrame) {
     let finished = world.plugin_tickets().requests.take_finished();
+    report(world, global, finished);
+}
+
+/// [`report_finished`] ahead of the plugins' tasks of a tick, for the requests made before it:
+/// what their callbacks order without a delay runs in this tick. A request made in the tick is
+/// told later in it, so that a task that asks for a chunk does not follow itself in one tick.
+pub fn report_before_tasks(world: &mut dyn PluginPorts, global: &dyn PluginFrame) {
+    if !world.plugin_tickets().requests.has_finished() {
+        return;
+    }
+    let plugins = &global.plugin().plugins;
+    let (before, later): (Vec<_>, Vec<_>) = world
+        .plugin_tickets()
+        .requests
+        .take_finished()
+        .into_iter()
+        .partition(|f| plugins.asked_before_tick(f.token));
+    world.plugin_tickets().requests.finished = later;
+    report(world, global, before);
+}
+
+fn report(world: &mut dyn PluginPorts, global: &dyn PluginFrame, finished: Vec<Finished>) {
     if finished.is_empty() {
         return;
     }
@@ -859,6 +897,27 @@ mod tests {
         );
         assert!(requests.is_empty());
         assert!(chunks.is_full(pos), "the plugin finds the chunk loaded");
+    }
+
+    /// A chunk that is loaded, but that no ticket keeps at full level, is there as soon as the
+    /// request's ticket takes effect between ticks.
+    #[test]
+    fn requests_of_loaded_chunks_finish_with_their_ticket() {
+        let pool = Arc::new(Held::default());
+        let mut chunks = crate::test_level::flat_chunks(pool.clone());
+        let (chunks, pos) = (&mut chunks, ChunkPos::new(12, -9));
+        let mut requests = ChunkRequests::default();
+        requests.request(chunks, request(pos, true, 1));
+        finish(&mut requests, chunks, &pool);
+        chunks.tick();
+        assert!(chunks.is_loaded_full(pos) && !chunks.is_full(pos));
+        requests.request(chunks, request(pos, true, 2));
+        assert!(requests.admit(chunks));
+        chunks.apply_tickets_between_ticks();
+        requests.finish_promoted(chunks, &[]);
+        let finished = requests.take_finished();
+        assert_eq!(finished.iter().map(|f| f.token).collect::<Vec<_>>(), [2]);
+        assert!(chunks.is_full(pos));
     }
 
     /// A chunk a plugin loads stays loaded for the time asked for, which each call sets anew.

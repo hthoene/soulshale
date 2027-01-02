@@ -295,7 +295,8 @@ One server tick (`Server::tick_game` in `soulshale-server/src/server.rs`):
    order; the others handle theirs as they tick, in parallel. A packet that needs the phase but
    came after that decision waits for the next tick, with the packets behind it. Where
    the worlds have threads, the plugins' world and entity tasks stay out of the phase: they run on
-   the world's own thread as it ticks (`ServerWorld::tasks_after_joint_input`), only what a handler
+   the world's own thread as it ticks (`ServerWorld::tasks_after_joint_input`), behind the
+   answers to chunk requests made before the tick (`report_before_tasks`); only what a handler
    of this input deferred (a task without a delay) runs right after the world's packets. Damage without
    an attack (a fall, an explosion) is not looked for: it counts as the world's own, like the
    damage of its entity phase, and other worlds are reached as from there. The same goes for the

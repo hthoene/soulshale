@@ -38,6 +38,9 @@ version shows its section.
 - **The server stops and saves even when a plugin's world generator hangs.** It waited for the generator without
   end, and the world was not saved. Now it waits 5 seconds at most, saves everything that is there, and the
   unfinished chunks are generated the next time they load.
+- **Plugins get requested chunks faster.** Since Beta.45, plugins that ask for many chunks one after another had
+  to wait longer for each answer, so their large jobs took more time. Now the answer for a loaded chunk comes
+  before the plugin's next tasks run, sooner than in Beta.44.
 
 ### Java plugins
 

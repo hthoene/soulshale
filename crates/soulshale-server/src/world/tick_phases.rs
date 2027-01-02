@@ -84,10 +84,11 @@ impl ServerWorld {
         }
     }
 
-    /// The plugins' tasks due in this world.
+    /// The answers to the plugins' chunk requests, then the plugins' tasks due in this world.
     fn run_plugin_tasks(&mut self, ctx: &mut TickContext<'_>) {
         let plugins = ctx.global.plugin.plugins.clone();
         let frame = Arc::clone(&self.frame);
+        crate::plugins::report_before_tasks(self, &*frame);
         plugins.run_world_tasks(&mut crate::plugins::PluginWorld(self, &*frame), ctx.tick);
         if let Some(left) = self.tick_left(ctx.global) {
             left.tasks_done(ctx.global.ticking.clock.now());
@@ -101,7 +102,8 @@ impl ServerWorld {
         if !std::mem::take(&mut self.tasks_wait) {
             return;
         }
-        let waiting = ctx.global.plugin.plugins.has_world_tasks(self.id.0.into());
+        let waiting = self.plugin_tickets.requests.has_finished()
+            || ctx.global.plugin.plugins.has_world_tasks(self.id.0.into());
         if waiting {
             // What handlers of the players' actions and the global tasks wrote since the packets.
             self.apply_plugin_writes(ctx);
