@@ -17,7 +17,7 @@ use soulshale_game::portal::{self, ExitSearch, PortalKind, TravelRequest};
 use soulshale_game::survival::Rule;
 use soulshale_protocol::packets::play::clientbound::{RemoveEntities, relative};
 use soulshale_world::chunks::FULL_LEVEL;
-use soulshale_world::entity::{EntityId, Pose};
+use soulshale_world::entity::{EntityFlags, EntityId, Pose};
 
 impl ServerWorld {
     /// `handlePortal`'s teleport: the player `id` went through `kind` at `entry`.
@@ -915,15 +915,14 @@ impl ServerWorld {
         let entity = self.level.entities.store.get(id)?;
         let (uuid, pos, velocity, rot) =
             (entity.uuid(), entity.pos(), entity.velocity(), entity.rot());
-        let sprinting = !matches!(route, Route::Respawn { .. })
-            && entity
-                .flags()
-                .contains(soulshale_world::entity::EntityFlags::SPRINTING);
+        let actions = if matches!(route, Route::Respawn { .. }) {
+            EntityFlags::EMPTY
+        } else {
+            entity.flags().only(EntityFlags::ACTIONS)
+        };
         let pose = Some((entity.pose(), entity.dims())).filter(|(pose, _)| {
             // A pose a plugin fixed stays also through a respawn.
-            entity
-                .flags()
-                .contains(soulshale_world::entity::EntityFlags::POSE_FIXED)
+            entity.flags().contains(EntityFlags::POSE_FIXED)
                 || !matches!(route, Route::Respawn { .. })
                     && !matches!(pose, Pose::Sleeping | Pose::Dying)
         });
@@ -960,7 +959,7 @@ impl ServerWorld {
             velocity,
             y_rot: rot.y_rot,
             x_rot: rot.x_rot,
-            sprinting,
+            actions,
             pose,
             route,
             asked: false,

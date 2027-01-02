@@ -1,0 +1,120 @@
+{
+  "description": "A player that glides with an elytra flies into an overworld end portal. It arrives on the obsidian platform of the End still gliding, like the same ServerPlayer in Vanilla; the glide ends when it lands there, and its client is told.",
+  "dimensions": true,
+  "client_view": true,
+  "client_packets": true,
+  "dimension": "minecraft:the_end",
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      95,
+      45,
+      -5
+    ],
+    [
+      105,
+      53,
+      5
+    ]
+  ],
+  "player_state": true,
+  "views": [
+    {
+      "dimension": "minecraft:overworld",
+      "region": [
+        [
+          -1,
+          -62,
+          -1
+        ],
+        [
+          3,
+          -55,
+          3
+        ]
+      ]
+    }
+  ],
+  "ticks": 16,
+  "entities": [
+    {
+      "name": "p",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        1.5,
+        -57.0,
+        1.5
+      ],
+      "rot": [
+        90,
+        0
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "tick": 2,
+      "op": "command",
+      "command": "item replace entity p armor.chest with minecraft:elytra"
+    },
+    {
+      "tick": 3,
+      "op": "fill",
+      "from": [
+        0,
+        -61,
+        0
+      ],
+      "to": [
+        2,
+        -61,
+        2
+      ],
+      "block": "minecraft:end_portal"
+    },
+    {
+      "tick": 4,
+      "op": "packet",
+      "entity": "p",
+      "packet": "player_command",
+      "target": "p",
+      "data": "000600",
+      "what": "StartFallFlying"
+    },
+    {
+      "tick": 4,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "3ff8000000000000c04d4000000000003ff800000000000000",
+      "what": "MovePlayerPos { x: 1.5, y: -58.5, z: 1.5, on_ground: false }"
+    },
+    {
+      "tick": 5,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "3ff8000000000000c04dc000000000003ff800000000000000",
+      "what": "MovePlayerPos { x: 1.5, y: -59.5, z: 1.5, on_ground: false }"
+    },
+    {
+      "tick": 6,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "3ff8000000000000c04e4000000000003ff800000000000000",
+      "what": "MovePlayerPos { x: 1.5, y: -60.5, z: 1.5, on_ground: false }"
+    },
+    {
+      "tick": 11,
+      "op": "packet",
+      "entity": "p",
+      "packet": "move_player_pos",
+      "data": "405920000000000040488000000000003fe000000000000001",
+      "what": "MovePlayerPos { x: 100.5, y: 49.0, z: 0.5, on_ground: true }"
+    }
+  ]
+}

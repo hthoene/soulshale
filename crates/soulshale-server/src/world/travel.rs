@@ -27,7 +27,7 @@ use soulshale_game::portal::{self, EntryPortal, ExitSearch, PearlArrival};
 
 use soulshale_protocol::packets::play::clientbound::relative;
 use soulshale_world::chunks::{FULL_LEVEL, TicketId};
-use soulshale_world::entity::{Dimensions, EntityId, NetworkId, Pose};
+use soulshale_world::entity::{Dimensions, EntityFlags, EntityId, NetworkId, Pose};
 
 use super::{ServerWorld, WorldId};
 use crate::dimensions::Environment;
@@ -100,7 +100,10 @@ pub(crate) struct Traveller {
     velocity: Vec3,
     y_rot: f32,
     x_rot: f32,
-    sprinting: bool,
+    /// What it does ([`EntityFlags::ACTIONS`]): the client keeps its flags, so the player keeps
+    /// them too and the client is told when one ends, such as a glide at the landing. None
+    /// after a respawn.
+    actions: EntityFlags,
     /// Its pose and size, which stay until its next tick (`ServerPlayer.teleport` keeps the
     /// player); none after a respawn, whose player is new, and for a sleeper, who woke.
     pose: Option<(Pose, Dimensions)>,
