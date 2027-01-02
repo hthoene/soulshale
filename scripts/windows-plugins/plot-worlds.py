@@ -19,7 +19,11 @@ exe, srv, name = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
 warm = name == "--warm"
 console_file = srv / ("warm.txt" if warm else f"console-{name}.txt")
 out = open(console_file, "wb")
-server = subprocess.Popen([exe], cwd=srv, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT)
+# The JVM's collections with their times, in the server folder: whether a server that does not
+# answer hangs in one collection or runs one after the other.
+GC_LOG = "gc-warm.txt" if warm else f"gc-{name}.txt"
+server = subprocess.Popen([exe], cwd=srv, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                          env={**os.environ, "JAVA_TOOL_OPTIONS": f"-Xlog:gc,safepoint:file={GC_LOG}:time,uptime:filecount=0"})
 problems = []
 # The Windows debugger: the native stacks of a hanging server (the watchdog samples no stacks on
 # Windows, and a hang that holds the loader lock keeps the hang report's thread from starting).
