@@ -41,6 +41,10 @@ version shows its section.
 
 ### For plugin developers
 
+- **A permission can open a command below its operator level.** With the new default
+  `PermissionDefault::Level(3)` (C: `SOUL_PERMISSION_DEFAULT_LEVEL + 3`, `soulshale.commands` 1.22), operators
+  from level 3 on have a command, and server owners can give it to other players or take it from operators with a
+  permission. Commands that ask for a level and a permission still need both.
 - New entity properties `FLUID_CONTACT` (`soulshale.entities` 1.41: which water and lava the whole body touches)
   and `IN_POWDER_SNOW` (1.42).
 

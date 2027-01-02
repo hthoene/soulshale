@@ -623,11 +623,11 @@ impl ServerHost for GlobalSnapshot {
             });
     }
 
-    fn is_operator(&self, player: u128) -> bool {
-        self.state
-            .load()
-            .player(Uuid::from_u128(player))
-            .is_ok_and(|p| p.op_level > 0)
+    fn standing(&self, player: u128) -> crate::Standing {
+        let state = self.state.load();
+        let player = state.player(Uuid::from_u128(player)).ok();
+        let level = player.and_then(|p| u8::try_from(p.op_level).ok());
+        crate::Standing::of(level.filter(|level| *level > 0))
     }
 
     fn player_world(&self, player: u128) -> Option<u32> {

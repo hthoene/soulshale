@@ -309,21 +309,24 @@ pub trait CommandFrame: Send + Sync + 'static {
         args: &[soulshale_plugin_host::Arg],
     ) -> soulshale_plugin_host::CommandEnd;
 
-    /// Whether a player has a plugin permission node (`operator`: whether it is an operator).
+    /// Whether a player has a plugin permission node (`standing`: its rights when nobody set it).
     fn has_permission(
         &self,
         player: u128,
         node: &str,
-        operator: bool,
+        standing: soulshale_plugin_host::Standing,
         at: Option<soulshale_plugin_host::Location>,
     ) -> bool;
+
+    /// The permission level a plugin registered a node with, which every sender needs.
+    fn permission_level(&self, node: &str) -> Option<u8>;
 
     /// What the plugins answer for a player's permission node, `None` when none decides.
     fn permission_answer(
         &self,
         player: u128,
         node: &str,
-        operator: bool,
+        standing: soulshale_plugin_host::Standing,
         at: Option<soulshale_plugin_host::Location>,
     ) -> Option<bool>;
 

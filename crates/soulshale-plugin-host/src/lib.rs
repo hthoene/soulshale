@@ -126,7 +126,7 @@ pub use pack_check::{PackCheckEnd, PackCheckReply, Problem};
 pub use packets::{
     Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Sent, Verdict, packet_id,
 };
-pub use permissions::{EndedGrant, Nodes};
+pub use permissions::{EndedGrant, Nodes, Standing};
 pub use player_data::{PlayerDataProvider, PlayerRecord};
 pub use profile_lookup::{ProfileLookupEnd, ProfileLookupReply};
 pub use programs::{ProgramLine, is_program};

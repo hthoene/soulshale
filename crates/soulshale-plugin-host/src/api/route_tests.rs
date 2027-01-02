@@ -246,8 +246,8 @@ impl ServerHost for Server {
 
     fn plugin_disabled(&self, _plugin: &str, _number: u32) {}
 
-    fn is_operator(&self, _player: u128) -> bool {
-        false
+    fn standing(&self, _player: u128) -> crate::Standing {
+        crate::Standing::default()
     }
 
     fn player_world(&self, _player: u128) -> Option<u32> {

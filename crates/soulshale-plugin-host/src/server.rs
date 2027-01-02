@@ -17,8 +17,8 @@ pub trait ServerHost: api::Server {
     /// for it (recipes, grants, chunk tickets, client views and so on). `plugin` is its id,
     /// `number` its [`api::Caller::number`].
     fn plugin_disabled(&self, plugin: &str, number: u32);
-    /// Whether a player is an operator (the fallback of permission checks).
-    fn is_operator(&self, player: u128) -> bool;
+    /// A player's operator level (the fallback of permission checks).
+    fn standing(&self, player: u128) -> crate::Standing;
     /// The index of an online player's world (task owners that follow a player).
     fn player_world(&self, player: u128) -> Option<u32>;
     /// Visits the online players with their worlds.

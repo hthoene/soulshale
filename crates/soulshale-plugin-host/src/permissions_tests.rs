@@ -10,7 +10,9 @@ use soulshale_abi::{Ctx, EventHeader, Status, Str, Uuid, priority, status};
 
 use crate::api::route::tests::plugin_named;
 use crate::lockcheck::CheckedMutex;
-use crate::permissions::{has_permission, permission_answer, permission_state, permission_states};
+use crate::permissions::{
+    Standing, has_permission, permission_answer, permission_state, permission_states,
+};
 use crate::{Nodes, PermissionCheck, PermissionProvider, PluginHost, Shared};
 
 const PLAYER: u128 = 1;
@@ -59,10 +61,14 @@ fn state(host: &PluginHost, node: &str) -> Result<u32, Status> {
     permission_state(&host.inner, PLAYER, node).map_err(|e| e.code)
 }
 
+/// `has_permission` for a player with this operator level.
+fn has_at(host: &PluginHost, node: &str, level: Option<u8>) -> bool {
+    has_permission(&host.inner, PLAYER, node, Standing::of(level), None)
+}
+
 /// `has_permission` for a player who is no operator and for an operator.
 fn has(host: &PluginHost, node: &str) -> (bool, bool) {
-    let has = |operator| has_permission(&host.inner, PLAYER, node, operator, None);
-    (has(false), has(true))
+    (has_at(host, node, None), has_at(host, node, Some(1)))
 }
 
 #[test]
@@ -92,7 +98,7 @@ fn only_what_somebody_set_is_allowed_or_denied() {
         assert_eq!(state(&host, node), Ok(expected), "{node}");
         assert_eq!(has(&host, node), granted, "{node}");
     }
-    let answer = |node| permission_answer(&host.inner, PLAYER, node, true, None);
+    let answer = |node| permission_answer(&host.inner, PLAYER, node, Standing::of(Some(1)), None);
     assert_eq!(answer("kit.off"), Some(false));
     assert_eq!(answer("other.node"), None);
 }
@@ -126,6 +132,37 @@ fn defaults_and_operators_are_not_set_but_grants_are() {
     grants.add("kits", PLAYER, nodes(&["kits.false"]), true, None);
     assert_eq!(state(&host, "kits.true"), Ok(permission::DENY));
     assert_eq!(state(&host, "kits.false"), Ok(permission::ALLOW));
+}
+
+#[test]
+fn a_level_decides_what_nobody_allowed_or_denied() {
+    use permission_default::{LEVEL, NOT_OP};
+    let host = host_with_provider();
+    let plugin = plugin_named(&host, "kits", None);
+    for node in ["shop.buy", "shop.admin", "away.node", "kits.level"] {
+        let registered = host.inner.register_permission(&plugin, node, LEVEL + 3);
+        assert!(registered.is_ok(), "{node}");
+    }
+    let levels = [None, Some(0), Some(2), Some(3), Some(4)];
+    let have = |node| levels.map(|level| has_at(&host, node, level));
+    let by_level = [false, false, false, true, true];
+    assert_eq!(have("kits.level"), by_level);
+    // The provider cannot tell: that gives nobody the node.
+    assert_eq!(have("away.node"), by_level);
+    assert_eq!(have("shop.buy"), [true; 5]);
+    assert_eq!(have("shop.admin"), [false; 5]);
+    for refused in [NOT_OP + 1, LEVEL - 1, LEVEL + 5, u32::MAX] {
+        let registered = host
+            .inner
+            .register_permission(&plugin, "kits.level", refused);
+        let code = registered.map_err(|e| e.code);
+        assert_eq!(code, Err(status::INVALID_ARGUMENT), "{refused}");
+    }
+    assert_eq!(
+        have("kits.level"),
+        by_level,
+        "a refused default changes nothing"
+    );
 }
 
 #[test]

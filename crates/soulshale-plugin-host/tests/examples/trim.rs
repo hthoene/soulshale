@@ -328,8 +328,8 @@ impl ServerHost for TrimServer {
 
     fn plugin_disabled(&self, _plugin: &str, _number: u32) {}
 
-    fn is_operator(&self, _player: u128) -> bool {
-        true
+    fn standing(&self, _player: u128) -> soulshale_plugin_host::Standing {
+        soulshale_plugin_host::Standing::of(Some(4))
     }
 
     fn player_world(&self, _player: u128) -> Option<u32> {

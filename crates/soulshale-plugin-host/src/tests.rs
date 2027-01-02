@@ -212,10 +212,11 @@ fn the_serial_lock_reenters_only_on_its_thread() {
 #[test]
 fn bukkit_command_permissions_default_to_everyone() {
     let host = PluginHost::empty();
-    assert!(host.has_permission(1, "bukkit.command.plugins", false));
-    assert!(host.has_permission(1, "bukkit.command.version", false));
-    assert!(!host.has_permission(1, "bukkit.command.reload", false));
-    assert!(host.has_permission(1, "bukkit.command.reload", true));
+    let (nobody, operator) = (crate::Standing::default(), crate::Standing::of(Some(1)));
+    assert!(host.has_permission(1, "bukkit.command.plugins", nobody));
+    assert!(host.has_permission(1, "bukkit.command.version", nobody));
+    assert!(!host.has_permission(1, "bukkit.command.reload", nobody));
+    assert!(host.has_permission(1, "bukkit.command.reload", operator));
 }
 
 /// What the tick loop pays for `TICK_START`/`TICK_END` without a listener: the `wants_ticks`

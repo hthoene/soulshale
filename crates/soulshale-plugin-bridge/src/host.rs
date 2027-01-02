@@ -83,10 +83,12 @@ impl ServerHost for Services {
         }
     }
 
-    fn is_operator(&self, player: u128) -> bool {
-        self.frame
+    fn standing(&self, player: u128) -> soulshale_plugin_host::Standing {
+        let level = self
+            .frame
             .upgrade()
-            .is_some_and(|g| g.parts().roster.access.op_level(player).is_some())
+            .and_then(|g| g.parts().roster.access.op_level(player));
+        soulshale_plugin_host::Standing::of(level)
     }
 
     fn take_fake_packet(&self, player: u128) -> Result<Option<Vec<u8>>, soulshale_abi::Status> {

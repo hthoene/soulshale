@@ -53,7 +53,9 @@ load.command(
   `TemplateRotation`, `Heightmap`, `EntityAnchor` and `Style` (commands 1.8). `inv.world_arg`
   reads a world, `inv.range` the bounds of a range; the `ArgType` docs say which accessor
   reads the others. Predicates and styles arrive as typed.
-- `requires_level(2)` asks for an operator level, `requires("node")` for a permission node.
+- `requires_level(2)` asks for an operator level, `requires("node")` for a permission node. With both,
+  the sender needs both. For a command that operators have and that a server owner can give to others,
+  see [Commands for operators and chosen players](#commands-for-operators-and-chosen-players).
 - `soulshale_plugin::run_console("say hi")` runs any command as the console in the next
   global phase. `WorldMut::run_command(Sender::Console, "say hi")` runs it now, in the
   callback's context, and tells whether it parsed, its successes and its result value (Paper's
@@ -331,8 +333,48 @@ for taken in soulshale_plugin::taken_commands()? {
 ## Permissions
 
 `load.permission("myplugin.use", PermissionDefault::True)` registers a node with its default
-(`False`, `True`, `Op`, `NotOp`). `Player::has_permission(node)` checks it; a permission plugin
+(`False`, `True`, `Op`, `NotOp`, `Level(n)`). `Player::has_permission(node)` checks it; a permission plugin
 answers checks as the server's permission provider ([Providers](plugins-providers.md)).
+
+### Commands for operators and chosen players
+
+A command can be for operators from a level on, while the server owner can still give it to a
+moderator who is no operator. Name the level in the default of the permission (commands 1.22), and
+ask for the permission alone:
+
+```rust
+load.permission("myplugin.status", PermissionDefault::Level(3))?;
+load.command(Command::literal("status").requires("myplugin.status").executes(show_status))?;
+```
+
+| The permission `myplugin.status` is | Who may run `/status` |
+|---|---|
+| not set for the player | Operators of level 3 and 4 |
+| given to the player | This player, also without being an operator |
+| taken from the player | Not this player, also as an operator |
+| unknown to the permission plugin | Like not set: nobody gets the command by that |
+
+- The console, command blocks and functions need the level too. Command blocks and functions have
+  level 2.
+- `has_permission` answers by the same rule, so a plugin's own check and the command always agree.
+- Do not add `requires_level(3)`: the sender would then need the level in every case.
+- `Op` is for every operator, whatever the level.
+- In C the default is `SOUL_PERMISSION_DEFAULT_LEVEL + 3`; other languages pass the same number, 19.
+
+A server before commands 1.22 does not know this default. `load.permission` then returns the error
+`Unsupported`, and with `?` the plugin does not load. To support such servers as well, ask for the
+level and the permission there. Operators keep the command, and nobody gets more than intended:
+
+```rust
+let named = load.permission("myplugin.status", PermissionDefault::Level(3)).is_ok();
+let status = Command::literal("status").requires("myplugin.status");
+load.command(if named { status } else { status.requires_level(3) }.executes(show_status))?;
+```
+
+In other languages, and in a WebAssembly plugin, the error is `INVALID_ARGUMENT`. Do not ignore it: without a registered
+default, every operator has the permission.
+
+### What is set for a player
 
 `Player::permission_state(node)` (commands 1.10) tells whether somebody decided the node on
 purpose, for example so that a bundle of permissions does not override a denial:

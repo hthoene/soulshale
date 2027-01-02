@@ -1181,6 +1181,9 @@ mod entity_lists;
 #[path = "extra_worlds_tests/growth_blocks.rs"]
 mod growth_blocks;
 
+#[path = "extra_worlds_tests/command_levels.rs"]
+mod command_levels;
+
 #[path = "extra_worlds_tests/permission_provider.rs"]
 mod permission_provider;
 

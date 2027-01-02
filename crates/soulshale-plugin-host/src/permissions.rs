@@ -11,6 +11,25 @@ use soulshale_abi::{self as abi, status};
 use crate::api::{Error, Result};
 use crate::{Inner, Location, PermissionCheck, Plugin};
 
+/// The rights of a player or program that decide a node which nobody allowed or denied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    /// Whether it counts as an operator. A player in `ops.json` with level 0 does.
+    pub operator: bool,
+    /// Its permission level (0 to 4).
+    pub level: u8,
+}
+
+impl Standing {
+    /// Of a player with this operator level, `None` for no operator.
+    pub fn of(op_level: Option<u8>) -> Self {
+        Standing {
+            operator: op_level.is_some(),
+            level: op_level.unwrap_or(0),
+        }
+    }
+}
+
 /// What the grants and the permission provider say about a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
@@ -124,12 +143,12 @@ pub(crate) fn has_permission(
     inner: &Inner,
     player: u128,
     node: &str,
-    operator: bool,
+    standing: Standing,
     at: Option<Location>,
 ) -> bool {
     provider_answer(inner, player, node, at)
         .decided()
-        .unwrap_or_else(|| default_permission(inner, node, operator))
+        .unwrap_or_else(|| default_permission(inner, node, standing))
 }
 
 /// The provider's explicit answer, else a registered default; `None` when nobody decides.
@@ -137,12 +156,12 @@ pub(crate) fn permission_answer(
     inner: &Inner,
     player: u128,
     node: &str,
-    operator: bool,
+    standing: Standing,
     at: Option<Location>,
 ) -> Option<bool> {
     provider_answer(inner, player, node, at)
         .decided()
-        .or_else(|| registered_default(inner, node, operator))
+        .or_else(|| registered_default(inner, node, standing))
 }
 
 /// What the grants, else the permission provider answer.
@@ -233,9 +252,9 @@ fn provider_answer_exact(inner: &Inner, player: u128, node: &str, at: Option<Loc
 /// them unless a plugin registers the node otherwise or the permission provider decides.
 pub(crate) const DEFAULT_TRUE: [&str; 2] = ["bukkit.command.plugins", "bukkit.command.version"];
 
-pub(crate) fn default_permission(inner: &Inner, node: &str, operator: bool) -> bool {
-    registered_default(inner, node, operator)
-        .unwrap_or_else(|| DEFAULT_TRUE.contains(&node) || operator)
+pub(crate) fn default_permission(inner: &Inner, node: &str, standing: Standing) -> bool {
+    registered_default(inner, node, standing)
+        .unwrap_or_else(|| DEFAULT_TRUE.contains(&node) || standing.operator)
 }
 
 /// Who has a registered permission node when no provider decides.
@@ -303,8 +322,8 @@ pub(crate) fn check_node(inner: &Inner, plugin: &Plugin, node: &str) -> Result<(
 impl crate::PluginHost {
     /// Whether a player has a permission node: the permission provider decides; without one
     /// or when it does not decide, operators have every node.
-    pub fn has_permission(&self, player: u128, node: &str, operator: bool) -> bool {
-        self.has_permission_at(player, node, operator, None)
+    pub fn has_permission(&self, player: u128, node: &str, standing: Standing) -> bool {
+        self.has_permission_at(player, node, standing, None)
     }
 
     /// Checks a node with the player's original command location when available.
@@ -312,16 +331,16 @@ impl crate::PluginHost {
         &self,
         player: u128,
         node: &str,
-        operator: bool,
+        standing: Standing,
         at: Option<Location>,
     ) -> bool {
-        has_permission(&self.inner, player, node, operator, at)
+        has_permission(&self.inner, player, node, standing, at)
     }
 
     /// The permission provider's explicit answer for a node, else the default a plugin
     /// registered for it; `None` when nobody decides it (the caller's own default applies).
-    pub fn permission_answer(&self, player: u128, node: &str, operator: bool) -> Option<bool> {
-        self.permission_answer_at(player, node, operator, None)
+    pub fn permission_answer(&self, player: u128, node: &str, standing: Standing) -> Option<bool> {
+        self.permission_answer_at(player, node, standing, None)
     }
 
     /// The explicit answer with the player's original command location when available.
@@ -329,10 +348,22 @@ impl crate::PluginHost {
         &self,
         player: u128,
         node: &str,
-        operator: bool,
+        standing: Standing,
         at: Option<Location>,
     ) -> Option<bool> {
-        permission_answer(&self.inner, player, node, operator, at)
+        permission_answer(&self.inner, player, node, standing, at)
+    }
+
+    /// The permission level a node is registered with
+    /// ([`LEVEL`](abi::commands::permission_default::LEVEL)), which senders that are no player
+    /// need too; `None` for every other node.
+    pub fn permission_level(&self, node: &str) -> Option<u8> {
+        let defaults = self
+            .inner
+            .permission_defaults
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        level_of(defaults.get(node)?.fallback)
     }
 
     /// `caller` grants (`value`) or denies nodes to a player until the server tick `until`
@@ -447,13 +478,29 @@ impl Inner {
     }
 }
 
+/// The permission level of a `LEVEL + n` default.
+fn level_of(fallback: u32) -> Option<u8> {
+    let level = fallback.checked_sub(abi::commands::permission_default::LEVEL)?;
+    u8::try_from(level).ok().filter(|level| *level <= 4)
+}
+
+/// Whether a node can be registered with this default.
+pub(crate) fn is_default(fallback: u32) -> bool {
+    fallback <= abi::commands::permission_default::NOT_OP || level_of(fallback).is_some()
+}
+
 /// The default a plugin registered for a node.
-pub(crate) fn registered_default(inner: &Inner, node: &str, operator: bool) -> Option<bool> {
+pub(crate) fn registered_default(inner: &Inner, node: &str, standing: Standing) -> Option<bool> {
     let defaults = inner
         .permission_defaults
         .read()
         .unwrap_or_else(PoisonError::into_inner);
-    match defaults.get(node)?.fallback {
+    let operator = standing.operator;
+    let fallback = defaults.get(node)?.fallback;
+    if let Some(level) = level_of(fallback) {
+        return Some(standing.level >= level);
+    }
+    match fallback {
         abi::commands::permission_default::TRUE => Some(true),
         abi::commands::permission_default::FALSE => Some(false),
         abi::commands::permission_default::NOT_OP => Some(!operator),
