@@ -674,6 +674,10 @@ impl Level {
         strict: bool,
         fresh: bool,
     ) -> Option<Option<EntityId>> {
+        // An unknown type is no entity: it takes no seed.
+        nbt.get("id")
+            .and_then(Tag::as_str)
+            .and_then(EntityTypeId::by_name)?;
         let passengers = take_passengers(&mut nbt);
         let mut next = self.next_entity_seed.take();
         // The constructor's UUID stays when the data has none. Every kind needs one, and one

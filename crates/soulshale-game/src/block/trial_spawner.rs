@@ -845,15 +845,15 @@ fn tick_and_get_next(level: &mut Level, pos: BlockPos, state: TrialState) -> Tri
             // `getOrCreateDisplayEntity(..., WAITING_FOR_PLAYERS)`.
             if !s.display {
                 let data = next_spawn_data(level, pos);
-                let has = data.is_some_and(|d| d.entity_type().is_some());
-                if has {
-                    // `EntityType.loadEntityRecursive` of the display entity: it takes the
-                    // next entity id, and its random the next seed of the stream.
-                    let _ = level.network_ids().next();
+                let data = data.filter(|d| d.entity_type().is_some());
+                if let Some(data) = &data {
+                    // `EntityType.loadEntityRecursive` of the display entity: it and its
+                    // passengers take entity ids and seeds of the stream.
                     let _ = crate::seeds::new_entity_seed(&level.seeds);
+                    reject(level, data);
                 }
                 if let Some(s) = spawner_mut(level, pos) {
-                    s.display = has;
+                    s.display = data.is_some();
                 }
             }
             if spawner_mut(level, pos).is_some_and(|s| s.display) {

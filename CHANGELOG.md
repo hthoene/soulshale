@@ -283,6 +283,7 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
 - **Ghasts die from their own fireballs again.** A fireball that a player hits back at a ghast did no damage on
   a direct hit. Now it kills the ghast, as in Vanilla.
 - **Bees keep their tags, custom loot and custom data in a hive, as in Vanilla.**
+- **Silverfish that carry another mob no longer stroll around by themselves, as in Vanilla.**
 - **Chunk loaders with Nether portals no longer stop when the chunks on the other side load slowly.**
 - **Mobs leave their own team alone, as in Vanilla,** including the ender dragon.
 - **A perched ender dragon only notices players it can see, as in Vanilla.**
