@@ -23,6 +23,7 @@ mod listed;
 pub use detached::load_detached;
 pub(crate) use detached::{finalize_loaded, save_common, save_detached_mob};
 use soulshale_base::jcast;
+pub use spawned::SpawnedRoot;
 pub(crate) mod explosion;
 pub(crate) use crate::state::level::fluid_shapes;
 pub(crate) use crate::state::level::forced;
