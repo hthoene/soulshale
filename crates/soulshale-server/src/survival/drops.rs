@@ -34,7 +34,7 @@ pub(super) fn spawn_drops(
             Effect::DropItem(_)
                 | Effect::Experience { .. }
                 | Effect::SpawnMob { .. }
-                | Effect::RespawnShoulder { .. }
+                | Effect::ReleaseShoulder { .. }
         ) {
             let entered = entities.note_entered(|entities| {
                 spawn_drop(seeds, effect, entities, level, network_ids, random);
@@ -125,25 +125,15 @@ fn spawn_drop(
         }
         entities.spawned(level, id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
     }
-    if let Effect::RespawnShoulder { tag, pos, owner } = effect {
-        // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
-        let seed =
-            soulshale_game::experience_orb::with_entity_random(seeds, RandomSource::next_long);
-        if let Some(mut loaded) = soulshale_game::mob::load_mob(tag, seed, &entities.limits) {
-            loaded.data.owner = Some(*owner);
-            let id = soulshale_game::mob::spawn(
-                level,
-                entities,
-                network_ids,
-                loaded.uuid,
-                *pos,
-                loaded.rot,
-                loaded.data,
-            );
-            if let Some(mut e) = entities.store.get_mut(id) {
-                e.set_velocity(loaded.velocity);
-            }
-        }
+    if let Effect::ReleaseShoulder { player, left, pos } = *effect {
+        soulshale_game::mob::release_shoulder(
+            seeds,
+            level,
+            entities,
+            network_ids,
+            (player, left),
+            pos,
+        );
     }
     if let Effect::DropItem(drop) = effect {
         let soulshale_game::survival::ItemDrop {

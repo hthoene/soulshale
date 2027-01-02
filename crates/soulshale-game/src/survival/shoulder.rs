@@ -58,6 +58,15 @@ impl Shoulders {
         parrot_variant(&self.right)
     }
 
+    /// The entity on the left or right shoulder (empty: none).
+    pub fn side_mut(&mut self, left: bool) -> &mut Compound {
+        if left {
+            &mut self.left
+        } else {
+            &mut self.right
+        }
+    }
+
     /// `setEntityOnShoulder` once the player may carry one: the left shoulder first, then the
     /// right. Returns whether the entity found a place.
     pub fn put(&mut self, tag: Compound, game_time: i64) -> bool {
@@ -85,28 +94,24 @@ fn parrot_variant(tag: &Compound) -> Option<i32> {
 }
 
 /// `ServerPlayer.removeEntitiesOnShoulder`: entities that sat for more than a second come
-/// back into the world 0.7 blocks above the player, owned by it.
-pub fn remove_entities(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
-    let shoulders = &mut player.survival.shoulders;
+/// back into the world 0.7 blocks above the player ([`crate::mob::release_shoulder`], with the world's effects).
+pub fn remove_entities(entity: &EntityMut<'_>, player: &PlayerData, env: &mut Env<'_>) {
+    let shoulders = &player.survival.shoulders;
     if shoulders.is_empty() || shoulders.sat_at + 20 >= env.game_time {
         return;
     }
-    let owner = entity.as_ref().uuid();
-    let p = entity.as_ref().pos();
-    let pos = Vec3::new(p.x, p.y + f64::from(0.7_f32), p.z);
-    for tag in [
-        std::mem::take(&mut shoulders.left),
-        std::mem::take(&mut shoulders.right),
-    ] {
+    let player = entity.as_ref().uuid();
+    let pos = above(entity.as_ref().pos());
+    for (left, tag) in [(true, &shoulders.left), (false, &shoulders.right)] {
         if !tag.is_empty() {
-            env.out.push(Effect::RespawnShoulder {
-                tag: Box::new(tag),
-                pos,
-                owner,
-            });
+            env.out.push(Effect::ReleaseShoulder { player, left, pos });
         }
     }
-    entity.mark_data_dirty();
+}
+
+/// Where the entity on the shoulder of a player at `p` comes back.
+pub fn above(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.y + f64::from(0.7_f32), p.z)
 }
 
 /// `ServerPlayer.handleShoulderEntities` at the end of `Player.aiStep`: an occasional sound
@@ -180,10 +185,9 @@ pub fn handle(
             seed,
         );
     }
-    let Some((mut entity, player)) = ents.player_entity_mut(id) else {
+    let Some((entity, player)) = ents.player_entity_mut(id) else {
         return;
     };
-    let entity = &mut entity;
     let sleeping = player.survival.sleeping_pos.is_some();
     // `setGameMode(SPECTATOR)` drops them too; here at the next tick.
     let spectator = player.game_mode == soulshale_config::GameMode::Spectator;
@@ -195,6 +199,6 @@ pub fn handle(
         || s.in_powder_snow
         || spectator
     {
-        remove_entities(entity, player, env);
+        remove_entities(&entity, player, env);
     }
 }

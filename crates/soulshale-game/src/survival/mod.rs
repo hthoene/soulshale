@@ -42,6 +42,7 @@ pub use respawn::{
     respawn_chunks_loaded, spawn_pos_in_chunk, use_anchor_charge,
 };
 pub use rules::{Difficulty, GameRules, RULES, Rule, RuleType};
+pub use shoulder::above as above_shoulder;
 pub use sleep::{
     apply_spawn_change, plugin_sleep, run_block_uses, skip_night, spawn_change, stop_sleep_in_bed,
     tick_players, update_sleeping_player_list,

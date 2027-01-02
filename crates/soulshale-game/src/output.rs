@@ -168,13 +168,9 @@ pub enum Effect {
     /// The player with this UUID died: with `ender_pearls_vanish_on_death` its ender pearls in
     /// the other worlds vanish (the pearls of its own world see it themselves).
     PearlsVanish(u128),
-    /// An entity from a player's shoulder back in the world (`respawnEntityOnShoulder`): its
-    /// NBT, the position and the player that becomes its owner.
-    RespawnShoulder {
-        tag: Box<soulshale_nbt::Compound>,
-        pos: Vec3,
-        owner: u128,
-    },
+    /// The entity on a shoulder of the player with this UUID comes back into the world at `pos`
+    /// (`respawnEntityOnShoulder`). Until then it stays on the shoulder.
+    ReleaseShoulder { player: u128, left: bool, pos: Vec3 },
     /// The entity an effect before this one added to the world: its spawn goes to its viewers here
     /// (`ChunkMap.addEntity` in `addFreshEntity`), before what follows (a death's event after the
     /// drops).

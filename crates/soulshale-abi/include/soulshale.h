@@ -16827,7 +16827,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 114
+#define SOUL_EVENTS_MINOR 115
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -23391,6 +23391,7 @@ struct SoulInterop {
 #define SOUL_SPAWN_REASON_TRIAL_SPAWNER 17u
 #define SOUL_SPAWN_REASON_DIMENSION_TRAVEL 18u
 #define SOUL_SPAWN_REASON_PLUGIN 19u
+#define SOUL_SPAWN_REASON_SHOULDER 20u
 
 /**
  * Why a mob changes its target (`EntityTargetEvent::reason`).

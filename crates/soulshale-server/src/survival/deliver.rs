@@ -575,7 +575,7 @@ impl WorldSurvival {
                 | Effect::SpawnMob { .. }
                 | Effect::GameEvent { .. }
                 | Effect::PearlsVanish(_)
-                | Effect::RespawnShoulder { .. }
+                | Effect::ReleaseShoulder { .. }
                 | Effect::DyingPose(_)
                 | Effect::DeathStats(_)
                 | Effect::DyingVelocity { .. }
@@ -801,7 +801,7 @@ pub(super) fn deliver_simple(
             | Effect::SpawnMob { .. }
             | Effect::GameEvent { .. }
             | Effect::PearlsVanish(_)
-            | Effect::RespawnShoulder { .. }
+            | Effect::ReleaseShoulder { .. }
             | Effect::DyingPose(_)
             | Effect::DeathStats(_)
             | Effect::DyingVelocity { .. }

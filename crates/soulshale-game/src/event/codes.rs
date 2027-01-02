@@ -997,6 +997,8 @@ codes! {
         DIMENSION_TRAVEL = 18,
         /// A plugin.
         PLUGIN = 19,
+        /// It leaves a player's shoulder.
+        SHOULDER = 20,
     }
 
     /// Why a mob changes its target (`EntityTargetEvent::reason`).
