@@ -1271,6 +1271,9 @@ mod unsaved_chunks;
 #[path = "extra_worlds_tests/held_stops.rs"]
 mod held_stops;
 
+#[path = "extra_worlds_tests/hung_generators.rs"]
+mod hung_generators;
+
 #[path = "extra_worlds_tests/moved_players.rs"]
 mod moved_players;
 

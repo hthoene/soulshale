@@ -51,7 +51,7 @@ impl<const EXCLUSIVE: bool> ConcurrentPlugin for Stuck<EXCLUSIVE> {
     }
 }
 
-extern "C" fn stuck<const EXCLUSIVE: bool>() -> *const abi::PluginInfo {
+pub(super) extern "C" fn stuck<const EXCLUSIVE: bool>() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Stuck<EXCLUSIVE>>>(
     )
 }
@@ -101,7 +101,7 @@ extern "C" fn database() -> *const abi::PluginInfo {
     soulshale_plugin::__private::info::<soulshale_plugin::__private::AsConcurrent<Database>>()
 }
 
-fn manifest(id: &str) -> String {
+pub(super) fn manifest(id: &str) -> String {
     format!(
         "id = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\napi = \"1.0\"\nlibrary = \"{id}\"\n\
          threading = \"concurrent\"\n"
@@ -146,9 +146,8 @@ fn saved_diamonds(files: &Path) -> bool {
     inventory.matches("minecraft:diamond").count() == 1
 }
 
-/// Whether the glass is in the world's files. The stopped server's thread still has the folder
-/// locked, so a copy of it is opened.
-pub(super) fn glass_is_saved(dir: &Path) -> bool {
+/// A copy of the server's folder `dir`: a stopped server's thread may still have that one locked.
+pub(super) fn copied(dir: &Path) -> PathBuf {
     fn copy(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for entry in fs::read_dir(from).unwrap().map(std::result::Result::unwrap) {
@@ -162,6 +161,12 @@ pub(super) fn glass_is_saved(dir: &Path) -> bool {
     }
     let again = dir.with_extension("again");
     copy(dir, &again);
+    again
+}
+
+/// Whether the glass is in the world's files.
+pub(super) fn glass_is_saved(dir: &Path) -> bool {
+    let again = copied(dir);
     let mut server = start_in(&again, "");
     let found = on_overworld(&mut server, |world| world.level().block(GLASS_AT).is(GLASS));
     server.shutdown();

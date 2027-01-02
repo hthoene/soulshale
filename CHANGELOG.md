@@ -41,6 +41,9 @@ version shows its section.
 - **Plugins get requested chunks faster.** Since Beta.45, plugins that ask for many chunks one after another had
   to wait longer for each answer, so their large jobs took more time. Now the answer for a loaded chunk comes
   before the plugin's next tasks run, sooner than in Beta.44.
+  unfinished chunks are generated the next time they load. An item, mob or minecart that was on its way through
+  a portal into such a world goes back to where it came from. When a tick hangs, the console and the crash report
+  now name the plugin and the world whose chunk generator does not return.
 
 ### Java plugins
 

@@ -1250,7 +1250,7 @@ fn a_synchronous_load_gets_every_step_it_needs() {
         };
         // Nothing is read back: `NullCodec` cannot, and a refused chunk blocks its neighbours.
         let (mut chunks, pool) = ranked_world_on(Arc::new(NullStore), 2);
-        chunks.stall_limit = std::time::Duration::from_millis(100);
+        chunks.limits.load = std::time::Duration::from_millis(100);
         chunks.set_vanilla_feature_order(seed % 2 == 0);
         let mut views = Vec::new();
         for round in 0..60 {

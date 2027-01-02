@@ -9,6 +9,7 @@
 //! to change anything else commits itself first and is waited for
 //! ([`soulshale_chunk::slots::commit_step`]).
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -18,7 +19,7 @@ use soulshale_platform::time::{Duration, Instant, now};
 
 use super::{ChunkSystem, LivePort, SystemDone};
 use crate::chunks::order::{WANTED, job_priority};
-use crate::chunks::{ChunkSlots, Done, DoneSender};
+use crate::chunks::{ChunkSlots, Done, DoneSender, Executor};
 
 /// How long a job a waiting thread needs may run on a thread that may lose its core. Longer than a
 /// step takes; one that is only slow is computed twice, with the same result.
@@ -47,6 +48,8 @@ pub(in crate::chunks) struct StepJob {
     hurried: AtomicBool,
     claim: Arc<StepClaim>,
     holds: Holds,
+    /// A step that may call a plugin.
+    calls_plugins: bool,
     /// Whether the calling thread may lose its core ([`crate::chunks::Executor::may_stall`]).
     may_stall: fn() -> bool,
     /// Since when such a thread runs it.
@@ -56,8 +59,33 @@ pub(in crate::chunks) struct StepJob {
     work: Mutex<Option<Work>>,
 }
 
+thread_local! {
+    /// This thread runs no step that may call a plugin ([`help`]).
+    static LEAVES_PLUGINS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs queued jobs of `executor` on this thread, which waits for them, with `run`. Once the server
+/// stops, each step among them that may call a plugin goes to a thread of its own instead: the
+/// workers may all be in one that never returns.
+pub(in crate::chunks) fn help(
+    executor: &dyn Executor,
+    run: impl FnOnce(&dyn Executor) -> bool,
+) -> bool {
+    let outer = LEAVES_PLUGINS.replace(executor.stopping());
+    let helped = run(executor);
+    LEAVES_PLUGINS.set(outer);
+    helped
+}
+
 impl StepJob {
-    fn run(&self) {
+    fn run(self: &Arc<Self>) {
+        if self.calls_plugins && LEAVES_PLUGINS.get() && !self.taken.load(Ordering::Acquire) {
+            let job = Arc::clone(self);
+            let own = soulshale_platform::thread::named("Generator step".to_owned());
+            if own.spawn(move || job.run()).is_ok() {
+                return;
+            }
+        }
         if self.taken.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -109,6 +137,7 @@ pub(super) fn spawn(
         taken: AtomicBool::new(false),
         hurried: AtomicBool::new(false),
         claim: Arc::default(),
+        calls_plugins: matches!(holds, Holds::Step { .. }) && slots.generator.calls_plugins(),
         holds,
         may_stall: executor.may_stall(),
         stalls_since: OnceLock::new(),

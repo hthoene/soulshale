@@ -70,6 +70,8 @@ struct Slot {
     plugin: AtomicPtr<Tag>,
     /// Every plugin the thread is in, outermost first ([`threads_in`]).
     chain: [AtomicPtr<Tag>; abi::limits::MAX_CALL_DEPTH as usize],
+    /// What the plugin generates on the thread right now ([`generates`]).
+    generates: CheckedMutex<Option<String>>,
     /// Ticks (or world tasks) the thread runs right now; written by the thread only.
     ticking: AtomicU32,
 }
@@ -104,6 +106,7 @@ fn slot() -> &'static Slot {
             waker: soulshale_handover::waker(),
             plugin: AtomicPtr::new(ptr::null_mut()),
             chain: [const { AtomicPtr::new(ptr::null_mut()) }; _],
+            generates: CheckedMutex::new("crash.generates", None),
             ticking: AtomicU32::new(0),
         }));
         SLOTS
@@ -243,6 +246,44 @@ pub(crate) fn enter(tag: &'static Tag, nested: bool) -> Result<Entered, Refused>
 pub(crate) fn current_plugin() -> Option<String> {
     let slot = SLOT.with(Cell::get)?;
     slot.plugin().map(|t| t.id.clone())
+}
+
+/// Names what the plugin call on this thread generates in the reports ([`active_generators`]) until
+/// dropped.
+pub(crate) fn generates(what: String) -> Generates {
+    let slot = slot();
+    let mut generates = slot
+        .generates
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    Generates(slot, generates.replace(what))
+}
+
+/// See [`generates`]; has what the thread generated before.
+pub(crate) struct Generates(&'static Slot, Option<String>);
+
+impl Drop for Generates {
+    fn drop(&mut self) {
+        let mut generates = (self.0.generates)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *generates = self.1.take();
+    }
+}
+
+/// Threads in the generation code of a plugin right now: `(thread name, plugin id, what it
+/// generates)`. For the reports of a hang.
+pub fn active_generators() -> Vec<(String, String, String)> {
+    (SLOTS.lock())
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter_map(|slot| {
+            let what = (slot.generates.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()?;
+            Some((slot.thread.clone(), slot.plugin()?.id.clone(), what))
+        })
+        .collect()
 }
 
 /// Threads that are inside a plugin right now: `(thread name, plugin id)`. For watchdog and

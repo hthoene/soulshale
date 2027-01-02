@@ -68,6 +68,7 @@ mod joined_steps_tests;
 mod left_out_tests;
 pub mod levels;
 mod light_change;
+mod limits;
 mod order;
 mod owed;
 mod port;
@@ -156,16 +157,6 @@ use levels::{generation_ticket_level, visibility_of_level};
 use simulation::SimulationLevels;
 use waiting::Waiting;
 
-/// How long a synchronous load ([`Chunks::run_blocking`]) waits without any progress (no job
-/// finished, none dispatched, none run by the waiting thread) before it fails with an error:
-/// well below the watchdog's limit, so a lost job shows as a failed load instead of a hang.
-const STALL_LIMIT: Duration = Duration::from_secs(20);
-
-/// How long a save that blocks its caller waits for generation steps of which none ends: a plugin's
-/// generator may never return. A service manager may kill a stopping server ten seconds after it
-/// asked.
-const STEPS_LIMIT: Duration = Duration::from_secs(5);
-
 /// The source level of a player in the natural spawn counter: `FixedPlayerDistanceChunkTracker`
 /// keeps chunks up to 8 from a player, the simulation map keeps levels below 33.
 const SPAWN_COUNTER_SOURCE: u8 = 33 - 9;
@@ -219,6 +210,13 @@ pub trait Executor: Send + Sync {
     /// at a lowered priority on a busy host): a waiting owner does not wait for such a thread.
     fn may_stall(&self) -> fn() -> bool {
         || false
+    }
+
+    /// Whether the server stops. A synchronous load ends soon then, and the waiting thread leaves
+    /// steps that may call a plugin to other threads: one that never returns would keep it from
+    /// saving its world, and nothing watches a stop.
+    fn stopping(&self) -> bool {
+        false
     }
 
     /// How many jobs run at once (the workers): the chunk system bundles the generation steps
@@ -772,11 +770,8 @@ pub struct Chunks {
     loading: bool,
     /// The chunks it waits for together ([`load_area`]).
     area: area::Area,
-    /// How long a synchronous load may wait without any progress before it gives up
-    /// ([`STALL_LIMIT`]).
-    stall_limit: Duration,
-    /// How long a save waits for steps of which none ends ([`STEPS_LIMIT`]).
-    steps_limit: Duration,
+    /// How long the waits for chunk jobs last.
+    limits: limits::Limits,
     /// Synchronous loads now come before the entity manager of the current or next tick
     /// ([`Chunks::set_sync_loads_in_tick`]).
     sync_loads_in_tick: bool,
@@ -966,8 +961,7 @@ impl Chunks {
             off_tick: false,
             loading: false,
             area: area::Area::default(),
-            stall_limit: STALL_LIMIT,
-            steps_limit: STEPS_LIMIT,
+            limits: limits::Limits::default(),
             sync_loads_in_tick: false,
             waste: ChunkWaste::default(),
             cold: ColdQueue::default(),

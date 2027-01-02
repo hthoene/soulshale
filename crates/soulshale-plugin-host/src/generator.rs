@@ -15,7 +15,7 @@ use std::sync::{Arc, PoisonError};
 use soulshale_abi::slots::{self, GenChunk, GenWorld, GeneratorSpec, PopulatorSpec, gen_step};
 use soulshale_abi::{self as abi, Items, ItemsMut, status};
 
-use crate::{Inner, Plugin, PluginHost, Shared};
+use crate::{Inner, Plugin, PluginHost, Shared, crash};
 
 type Population<'a> = (&'a [slots::GenBlockEntity], &'a mut dyn FnMut(&[u8]));
 
@@ -422,6 +422,10 @@ impl GeneratorInstance {
                 }
             }
         };
+        let _named = crash::generates(match &*self.generator_id {
+            "" => format!("chunk generator for world {}", self.dimension),
+            id => format!("chunk generator for world {} ({id})", self.dimension),
+        });
         let s = generating(&self.plugin, || match marks {
             Some(marks) => {
                 let (s, marked) = marking(records, || call(records));
@@ -1040,6 +1044,7 @@ impl PluginPopulator {
             // records and arrays are valid for the call.
             unsafe { (spec.populate)(spec.user, &raw const info, Items::new(&records)) }
         };
+        let _named = crash::generates(format!("chunk populator for world {}", world.dimension));
         let s = soulshale_handover::as_generator(|| {
             if for_area {
                 self.plugin.call_for_area("a chunk populator", call)

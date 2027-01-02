@@ -434,6 +434,10 @@ impl Executor for ComputeExecutor {
         crate::compute::on_lowered_worker
     }
 
+    fn stopping(&self) -> bool {
+        self.budget.stopping()
+    }
+
     fn parallelism(&self) -> usize {
         self.compute.scheduler().workers().max(1)
     }

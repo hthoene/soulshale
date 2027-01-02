@@ -13,27 +13,69 @@ use crate::world::{ServerWorld, TickContext, WorldId};
 
 /// The entities on their way back to their world, by UUID: they are in no world and wait in
 /// none, only in the queue of their own. Changed only by the way's own guard ([`OnItsWay`]).
+#[derive(Default)]
+pub(crate) struct Returning {
+    ways: Ways,
+    /// At the end of a server whose worlds run no tasks any more: those who wait here for their
+    /// world instead.
+    kept: Mutex<Option<Vec<(WorldId, EntityTraveller)>>>,
+}
+
+/// The UUIDs of [`Returning`].
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Returning(Arc<Mutex<Vec<u128>>>);
+struct Ways(Arc<Mutex<Vec<u128>>>);
+
+impl std::fmt::Debug for Returning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Returning").field(&self.ways).finish()
+    }
+}
 
 impl Returning {
     /// Whether the entity `uuid` is on its way back.
     pub(crate) fn contains(&self, uuid: u128) -> bool {
-        self.lock().contains(&uuid)
+        self.ways.lock().contains(&uuid)
+    }
+
+    /// From now on entities wait here for their world ([`Self::take_kept`]).
+    pub(crate) fn keep(&self) {
+        self.kept().get_or_insert_default();
+    }
+
+    /// Whether any waits here.
+    pub(crate) fn any_kept(&self) -> bool {
+        self.kept().as_ref().is_some_and(|kept| !kept.is_empty())
+    }
+
+    /// Those who wait here for `world`.
+    pub(super) fn take_kept(&self, world: WorldId) -> Vec<EntityTraveller> {
+        let mut kept = self.kept();
+        let Some(kept) = kept.as_mut() else {
+            return Vec::new();
+        };
+        kept.extract_if(.., |(home, _)| *home == world)
+            .map(|(_, traveller)| traveller)
+            .collect()
+    }
+
+    fn kept(&self) -> std::sync::MutexGuard<'_, Option<Vec<(WorldId, EntityTraveller)>>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn start(&self, uuid: u128) -> OnItsWay {
-        self.lock().push(uuid);
-        OnItsWay(self.clone(), uuid)
+        self.ways.lock().push(uuid);
+        OnItsWay(self.ways.clone(), uuid)
     }
+}
 
+impl Ways {
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<u128>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 /// Names one entity in [`Returning`] while it lives.
-struct OnItsWay(Returning, u128);
+struct OnItsWay(Ways, u128);
 
 impl Drop for OnItsWay {
     fn drop(&mut self) {
@@ -86,6 +128,10 @@ impl ServerWorld {
             self.take_back(global, traveller);
             return;
         }
+        if let Some(kept) = global.returning.kept().as_mut() {
+            kept.push((home, traveller));
+            return;
+        }
         let uuid = soulshale_game::mob::uuid_of(&traveller.nbt).unwrap_or(0);
         let way = global.returning.start(uuid);
         let sent = self.frame.run_in_world(home, move |world| {
@@ -108,7 +154,7 @@ impl ServerWorld {
 
     /// The entity is back where it was, as it was, on portal cooldown (Vanilla sets it before
     /// it looks for the destination).
-    fn take_back(&mut self, global: &Global, traveller: EntityTraveller) {
+    pub(super) fn take_back(&mut self, global: &Global, traveller: EntityTraveller) {
         let EntityTraveller {
             _transit,
             nbt,

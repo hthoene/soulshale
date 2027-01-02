@@ -30,6 +30,9 @@ impl ServerWorld {
     pub(crate) fn save_held(&mut self, last: bool) -> bool {
         if last {
             let global = std::sync::Arc::clone(&self.frame.global);
+            for traveller in global.returning.take_kept(self.id()) {
+                self.take_back(&global, traveller);
+            }
             self.place_waiting_arrivals(&global);
             self.apply_waiting_writes(&global);
         }
@@ -79,21 +82,37 @@ impl ServerWorld {
         }
     }
 
-    /// Loads the chunks the waiting entities need now and places them.
+    /// Loads the chunks the waiting entities need now, all in one wait, and places them. Where
+    /// they do not load, because a plugin's generator never returns, the entity goes back to its
+    /// world: it left with everything it has, and until it is there or here no save point is made.
+    /// No player is among them: those leave their world only to a landing that is there.
+    /// One without a way back ([`super::EntityTraveller`]) landed or broke there already, so it ends.
     fn place_waiting_arrivals(&mut self, global: &Global) {
-        let areas: Vec<(ChunkPos, i32)> = self
-            .entity_arrivals
-            .iter()
-            .filter_map(|wait| wait.area)
-            .map(|(center, radius, _)| (center, radius))
-            .collect();
-        for (center, radius) in areas {
-            for x in center.x - radius..=center.x + radius {
-                for z in center.z - radius..=center.z + radius {
-                    self.level.load_chunk(ChunkPos::new(x, z));
-                }
-            }
+        let mut needed: Vec<ChunkPos> = Vec::new();
+        for (center, radius, _) in self.entity_arrivals.iter().filter_map(|wait| wait.area) {
+            needed.extend((center.x - radius..=center.x + radius).flat_map(|x| {
+                (center.z - radius..=center.z + radius).map(move |z| ChunkPos::new(x, z))
+            }));
         }
+        needed.sort_unstable();
+        needed.dedup();
+        self.level.load_chunks(&needed);
         self.place_arrivals(global, &std::sync::Arc::clone(&self.frame));
+        let left = std::mem::take(&mut self.entity_arrivals);
+        if left.is_empty() {
+            return;
+        }
+        log::warn!(
+            "The chunks that {} entities on their way into {} need do not load: they go back to \
+             where they came from",
+            left.len(),
+            self.dimension()
+        );
+        for wait in left {
+            if let Some((_, _, ticket)) = wait.area {
+                self.level.chunks.remove_ticket(ticket);
+            }
+            self.send_back(global, wait.traveller);
+        }
     }
 }

@@ -61,6 +61,9 @@ impl Level {
         }
         // Each is read, and one the wait ended without is waited for alone.
         for &chunk in chunks {
+            if waited && self.chunks.gave_up() && !self.chunks.is_full(chunk) {
+                continue;
+            }
             self.load_chunk(chunk);
         }
     }
