@@ -602,6 +602,7 @@ impl Session {
         }
         let player = e.kind == Kind::Player;
         if player {
+            self.cape_data(&mut next, &data, own);
             for (side, left) in [(0, true), (1, false)] {
                 if let Some(Some(v)) = data.shoulders.get(side) {
                     self.shoulder_parrot(d.entity_id, left, *v);
@@ -613,13 +614,6 @@ impl Session {
             if own {
                 self.own_use(u);
             }
-        }
-        if let Some(parts) = data.skin_parts {
-            next.cape = parts & entity::CAPE_PART != 0;
-        }
-        // A player who shows no part at all comes back into view without the value.
-        if player && !own && (data.skin_parts.is_some() || !next.cape) {
-            self.cape_visible(next.uuid, next.cape);
         }
         let air = if own { self.own_vitals(&data) } else { None };
         let bed_changed = next.bed != e.bed;
@@ -690,6 +684,17 @@ impl Session {
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
         if let Some(event) = gesture {
             self.send(id::ACTOR_EVENT, &bp::actor_event(runtime, event, 0));
+        }
+    }
+
+    /// Whether a player (`own`: the own one) shows its cape; others see the change.
+    fn cape_data(&mut self, e: &mut Entity, data: &entity::Data, own: bool) {
+        if let Some(parts) = data.skin_parts {
+            e.cape = parts & entity::CAPE_PART != 0;
+        }
+        // A player who shows no part at all comes back into view without the value.
+        if !own && (data.skin_parts.is_some() || !e.cape) {
+            self.cape_visible(e.uuid, e.cape);
         }
     }
 
