@@ -50,6 +50,8 @@ version shows its section.
   swing, and `/me`, `/say`, `/msg` and `/teammsg` show a player's own name instead of its display name.
   `releaseLeftShoulderEntity` and `releaseRightShoulderEntity` also work in attack and chat events; this needs the
   next version of the Open Bukkit Layer.
+- **NoCheatPlus no longer reports honest players who lower a shield or stop eating while they walk.** In the first
+  `PlayerMoveEvent` after it, `isBlocking` and `getItemInUse` still said that the item was in use.
 - **Plugins hear when a parrot leaves a player's shoulder:** `CreatureSpawnEvent` with the reason
   `SHOULDER_ENTITY`, as on Paper. When it is cancelled, the parrot stays on the shoulder. With plugins that listen
   to damage or spawns, a hit that does no damage leaves it there too. The reason needs the next version of the
