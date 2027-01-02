@@ -42,6 +42,7 @@ mod mob_details_tests;
 mod plugin_ops;
 mod settle;
 mod stores;
+mod swings;
 #[cfg(test)]
 mod tests;
 
@@ -135,6 +136,8 @@ pub struct ServerWorld {
     /// directly, so the two `block_update`s `handleUseItemOn` answers the packet with (the
     /// clicked block and its neighbour on the face) are not in its client view.
     use_echoes: Vec<(String, [soulshale_base::BlockPos; 2])>,
+    /// The players whose use of this tick swings no arm in the recording (`send_use`).
+    unswung: Vec<String>,
     /// The packet-level players (`"client": true`) by name, and whether their client
     /// reported the world loaded.
     client_players: Vec<(String, bool)>,
@@ -231,8 +234,7 @@ impl ServerWorld {
             .scheduler(scheduler)
             .and_then(|b| b.chunk_storage(Box::new(MemoryStores::of(spec))))
             .map_err(|e| e.to_string())?;
-        let overworld = spec.layers.clone();
-        let overworld_biome = spec.biome.clone();
+        let (overworld, overworld_biome) = (spec.layers.clone(), spec.biome.clone());
         let (normal_end, normal_overworld) = (spec.normal_end, spec.snapshot.is_some());
         let nether = spec
             .snapshot_dimensions
@@ -308,6 +310,7 @@ impl ServerWorld {
             classes: Default::default(),
             pin_tick_count: spec.client_packets,
             use_echoes: Vec::new(),
+            unswung: Vec::new(),
             client_players: Vec::new(),
             joined: Vec::new(),
             queued: false,
@@ -864,6 +867,7 @@ impl ScenarioWorld for ServerWorld {
         self.settle_chunks();
         self.queued = false;
         self.server.step();
+        self.drop_use_swings();
     }
 
     fn block_entities(&self, min: BlockPos, max: BlockPos, out: &mut Vec<String>) {
@@ -1301,7 +1305,7 @@ impl ScenarioWorld for ServerWorld {
                     x_rot: rot.x_rot,
                 }),
             };
-        self.send(&op.entity, packet)
+        self.send_use(&op.entity, packet)
     }
 
     /// The `use_item_on` packet of a block click (`attack`: `START_DESTROY_BLOCK`).
@@ -1390,7 +1394,7 @@ impl ScenarioWorld for ServerWorld {
             let next = soulshale_base::BlockPos::new(p.x + off.0, p.y + off.1, p.z + off.2);
             self.use_echoes.push((click.entity.clone(), [p, next]));
         }
-        self.send(&click.entity, packet)
+        self.send_use(&click.entity, packet)
     }
 
     /// A raw serverbound play packet of a scenario player.
