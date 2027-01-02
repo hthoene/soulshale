@@ -13,7 +13,8 @@ version shows its section.
   armor stands and holograms all cost less. With 500 fighting and building players, our small test PC reached
   about 17 instead of 11 ticks per second.
 - **Java plugins cost less.** With 100 players and plugins that watch packets, such as TAB and ProtocolLib,
-  the whole server needed about 37 % less processor time in our test. Long ticks got shorter, too.
+  the whole server needed about a quarter to a third less processor time in our tests. Long ticks got shorter,
+  too.
 - **New land is generated faster and needs less memory.** The worlds stay the same, block for block.
 - **Joining is smoother.** When many players join at once, those who already play notice less of it.
 - **A crash while land is generated no longer leaves cut-off trees or missing chunks,** and `/pregen` goes on
@@ -136,8 +137,8 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
 
 - **Plugins that watch packets,** such as tab list plugins and plugins with ProtocolLib, get them in about
   half the time. So do colorful headers and footers. With 100 players and 9 Java plugins, the whole server
-  needed about 37 % less processor time. With 11 plugins, Java stopped to clean up about 18 % less often, and
-  the server used about 160 MiB less memory.
+  needed about a quarter to a third less processor time. With 11 plugins, Java stopped to clean up about 18 %
+  less often, and the server used about 160 MiB less memory.
 - **Fewer long ticks.** While players are online, Java keeps more free memory. With 100 players and 11 plugins
   on two servers, the longest tick got about 24 % shorter on average (44 to 34 ms), and the server used about
   80 MiB more memory. It gives that back when nobody has been online for a minute. `max-heap` stays the limit,
