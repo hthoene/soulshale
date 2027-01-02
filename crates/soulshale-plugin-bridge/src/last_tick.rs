@@ -50,6 +50,7 @@ pub(crate) const PROPS: [u32; PLAYER_PROPS] = [
     prop::PLAYER_SELECTED_SLOT,
     prop::PLAYER_SLEEPING_IGNORED,
     prop::FLUID_CONTACT,
+    prop::IN_POWDER_SNOW,
 ];
 
 /// What a callback of another world reads of the player `id` until its world ends the next
@@ -105,6 +106,7 @@ pub fn player_values(
             f64::from(u32::try_from(p.inventory.selected).unwrap_or(0)),
             bool(s.sleeping_ignored),
             f64::from(FluidTouch::from(&s.fluids).bits()),
+            bool(s.in_powder_snow || s.was_in_powder_snow),
         ],
     })
 }
@@ -455,6 +457,7 @@ mod tests {
         s.abilities.walking_speed = 0.2;
         s.sleeping_ignored = true;
         s.fluids.water_height = 0.5;
+        s.was_in_powder_snow = true;
         p.inventory.selected = 5;
         let stacks = crate::items::Stacks::default();
         let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);

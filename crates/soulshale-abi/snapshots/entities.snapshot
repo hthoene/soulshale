@@ -1,4 +1,4 @@
-abi 1.41
+abi 1.42
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -250,6 +250,7 @@ const prop::PUSHED_ON_SERVER: u32 = 301
 const prop::PUSHED_ON_CLIENT_NOW: u32 = 302
 const prop::PUSHED_ON_SERVER_NOW: u32 = 303
 const prop::FLUID_CONTACT: u32 = 304
+const prop::IN_POWDER_SNOW: u32 = 305
 const fluid_contact::WATER: u32 = 1
 const fluid_contact::LAVA: u32 = 2
 const fluid_contact::EYES_IN_WATER: u32 = 4

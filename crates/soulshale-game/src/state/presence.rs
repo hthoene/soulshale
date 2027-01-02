@@ -51,7 +51,7 @@ pub struct RemotePlayer {
 }
 
 /// How many property values [`PlayerValues`] holds.
-pub const PLAYER_PROPS: usize = 29;
+pub const PLAYER_PROPS: usize = 30;
 
 /// A player as its world ended a tick, as the plugin bridge reads it: what plugin callbacks
 /// of other worlds read of it while its world ticks ([`Presence::publish_values`]).

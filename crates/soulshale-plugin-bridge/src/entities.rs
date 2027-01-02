@@ -336,6 +336,17 @@ fn fluid_contact(w: &impl ReadWorld, entity: u128) -> std::result::Result<Value,
     Ok(tagged(prop::FLUID_CONTACT, f64::from(touch.bits())))
 }
 
+/// `IN_POWDER_SNOW`: whether the entity was in powder snow in its last two ticks.
+fn in_powder_snow(w: &impl ReadWorld, entity: u128) -> std::result::Result<Value, i32> {
+    let ents = w.entities()?;
+    let id = player_props::any_entity(ents, entity)?;
+    let inside = match entity_props::survival(w, ents, (id, entity)) {
+        Some(s) => s.in_powder_snow || s.was_in_powder_snow,
+        None => soulshale_game::plugin_state::in_powder_snow(ents, w.level().ok(), id),
+    };
+    Ok(tagged(prop::IN_POWDER_SNOW, f64::from(u8::from(inside))))
+}
+
 fn get(w: &impl ReadWorld, entity: Uuid, p: u32) -> Result<Value> {
     if let Some(r) = entity_objects::get(w, entity.to_u128(), p) {
         return r.map_err(err);
@@ -363,6 +374,9 @@ fn get(w: &impl ReadWorld, entity: Uuid, p: u32) -> Result<Value> {
     }
     if p == prop::FLUID_CONTACT {
         return fluid_contact(w, entity.to_u128()).map_err(err);
+    }
+    if p == prop::IN_POWDER_SNOW {
+        return in_powder_snow(w, entity.to_u128()).map_err(err);
     }
     let v = if player_prop(p) {
         player_props::player_get(w, entity.to_u128(), p)

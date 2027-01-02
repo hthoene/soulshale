@@ -18312,7 +18312,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 41
+#define SOUL_ENTITIES_MINOR 42
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -24489,6 +24489,7 @@ struct SoulInterop {
 #define SOUL_PROP_PUSHED_ON_CLIENT_NOW 302u
 #define SOUL_PROP_PUSHED_ON_SERVER_NOW 303u
 #define SOUL_PROP_FLUID_CONTACT 304u
+#define SOUL_PROP_IN_POWDER_SNOW 305u
 
 /**
  * Since 1.41. The bits of `prop::FLUID_CONTACT`.

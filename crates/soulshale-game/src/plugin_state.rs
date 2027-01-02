@@ -12,6 +12,6 @@ pub use crate::mob_kind::default_max_air;
 pub use crate::state::plugin_state::extra::{PendingBreak, RunAs};
 pub use entity::CartMods;
 pub use extra::{default_air_drag, default_gravity, living_air_drag};
-pub use fluids::fluid_touch;
+pub use fluids::{fluid_touch, in_powder_snow};
 pub use more::{OrbCause, PiglinItems};
 pub use player::{MARK_KEYS, PluginMarks, saved_hidden};
