@@ -62,11 +62,10 @@ pub struct BoatData {
     /// Bukkit's `lastLocation`: the tick count and place of the last `VehicleMoveEvent` check
     /// (only while a plugin listens).
     pub last_place: Option<(i32, crate::event::Place)>,
-    /// `EntityFluidInteraction` after the last `baseTick`: touching water, eyes in water, and
-    /// whether a fluid tracker is kept (the next update applies currents then too).
+    /// `EntityFluidInteraction` after the last `baseTick`: touching water, and all it
+    /// touched.
     pub in_water: bool,
-    pub eye_in_water: bool,
-    pub fluid_tracked: bool,
+    pub fluid_touch: crate::state::motion::FluidTouch,
     /// `isInLava` after the last fluid update.
     pub in_lava: bool,
     /// `remainingFireTicks`: the boat burns down like any entity (`Entity.baseTick`).

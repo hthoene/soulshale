@@ -2,6 +2,7 @@
 //! touches (Vanilla's `EntityFluidInteraction`, `Entity.isInWall`, `checkInsideBlocks`).
 
 pub(crate) use crate::contact_inside::fluid_height;
+pub use crate::state::motion::FluidTouch;
 use crate::state::motion::FluidTracking;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
@@ -257,7 +258,7 @@ impl FluidContact {
     /// Whether `EntityFluidInteraction` keeps a fluid tracker after this update: the entity
     /// touches a fluid or has its eyes in one (the tracker survives the next update too).
     pub fn tracked(&self) -> bool {
-        self.in_water() || self.in_lava() || self.eye_in_water || self.eye_in_lava
+        FluidTouch::from(self).tracked()
     }
 }
 
@@ -269,7 +270,7 @@ impl FluidTracking {
         *self = FluidTracking {
             ticked: true,
             in_water: contact.in_water(),
-            tracked: contact.tracked(),
+            touch: FluidTouch::from(contact),
         };
         entered
     }
@@ -332,6 +333,22 @@ pub fn fluid_contact(
 /// `Entity.getFluidInteractionBox` of an entity without a vehicle: its box shrunk by 0.001.
 pub fn interaction_box(aabb: Aabb) -> Aabb {
     aabb.inflate(-0.001, -0.001, -0.001)
+}
+
+/// [`interaction_box`] of a passenger with bounding box `aabb`; `cover` is the top of its boat, which
+/// keeps the fluids below off it. `None` when that is all of it.
+pub fn above_boat(aabb: Aabb, cover: Option<f64>) -> Option<Aabb> {
+    let b = interaction_box(aabb);
+    let Some(top) = cover else {
+        return Some(b);
+    };
+    if top >= b.max_y {
+        return None;
+    }
+    Some(Aabb {
+        min_y: b.min_y.max(top),
+        ..b
+    })
 }
 
 /// [`fluid_contact`] in the fluid interaction box `b` of an entity whose bounding box starts

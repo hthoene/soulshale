@@ -262,7 +262,7 @@ pub(crate) fn can_add_passenger(ents: &Entities, vehicle: EntityId) -> bool {
     }
     // `AbstractBoat.canAddPassenger`: not with its eyes in water.
     if let Some(b) = ents.boat(vehicle) {
-        return count < b.kind.max_passengers() && !b.eye_in_water;
+        return count < b.kind.max_passengers() && !b.fluid_touch.eyes_in_water();
     }
     if let Some(m) = ents.mob(vehicle) {
         // `Strider.canAddPassenger`: not with its eyes in lava.

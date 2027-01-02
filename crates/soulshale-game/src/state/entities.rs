@@ -96,8 +96,8 @@ pub struct PrimedTntData {
     pub explosion_power: f32,
     /// `fallDistance`.
     pub fall_distance: f64,
-    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
-    pub fluid_tracked: bool,
+    /// What the last fluid update found (not saved).
+    pub fluid_touch: crate::state::motion::FluidTouch,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
     /// `mainSupportingBlockPos` after the last move (not saved).

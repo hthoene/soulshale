@@ -1,4 +1,4 @@
-abi 1.40
+abi 1.41
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -249,6 +249,11 @@ const prop::PUSHED_ON_CLIENT: u32 = 300
 const prop::PUSHED_ON_SERVER: u32 = 301
 const prop::PUSHED_ON_CLIENT_NOW: u32 = 302
 const prop::PUSHED_ON_SERVER_NOW: u32 = 303
+const prop::FLUID_CONTACT: u32 = 304
+const fluid_contact::WATER: u32 = 1
+const fluid_contact::LAVA: u32 = 2
+const fluid_contact::EYES_IN_WATER: u32 = 4
+const fluid_contact::EYES_IN_LAVA: u32 = 8
 const xp_orb_reason::UNKNOWN: u32 = 0
 const xp_orb_reason::PLAYER_DEATH: u32 = 1
 const xp_orb_reason::ENTITY_DEATH: u32 = 2

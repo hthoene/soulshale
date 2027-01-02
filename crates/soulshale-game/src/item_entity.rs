@@ -62,7 +62,7 @@ impl ItemData {
             stuck: Vec3::ZERO,
             last_movement: None,
             fall_distance: 0.0,
-            fluid_tracked: false,
+            fluid_touch: crate::state::motion::FluidTouch::default(),
             no_physics: false,
             supporting: None,
             ground_no_blocks: false,
@@ -269,8 +269,8 @@ fn update_fluid_interaction(
         0.002_333_333_333_333_333_5
     };
     let fluids = (in_water, contact.in_lava());
-    *velocity = currents.apply(*velocity, fluids, data.fluid_tracked, scale);
-    data.fluid_tracked = contact.tracked();
+    *velocity = currents.apply(*velocity, fluids, data.fluid_touch.tracked(), scale);
+    data.fluid_touch = (&contact).into();
     (in_water || contact.in_lava(), splash)
 }
 

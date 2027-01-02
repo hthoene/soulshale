@@ -39,11 +39,10 @@ pub struct MinecartData {
     pub vertical_collision: bool,
     /// `firstTick` (saved as `HasTicked`).
     pub first_tick: bool,
-    /// `wasTouchingWater` / lava after the last fluid update, and whether that update kept a
-    /// fluid tracker (the next one applies currents then too).
+    /// `wasTouchingWater` / lava after the last fluid update, and all it touched.
     pub in_water: bool,
     pub in_lava: bool,
-    pub fluid_tracked: bool,
+    pub fluid_touch: crate::state::motion::FluidTouch,
     pub fall_distance: f64,
     pub steps: crate::state::motion::StepDistance,
     /// `remainingFireTicks`: lava and fire set it, water and rain clear it; a minecart never

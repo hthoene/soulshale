@@ -116,6 +116,9 @@ pub struct Survival {
     pub last_climbable: Option<FallLocation>,
     /// The fluids around the player after the last update.
     pub fluids: FluidContact,
+    /// The top of the boat it rides, which keeps fluids off it (`vehicle::boat_cover`, set
+    /// before its tick).
+    pub boat_cover: Option<f64>,
     /// `touchedWhileMoving` of the water tracker: a move since the last fluid update passed
     /// water (`visitedFluidDuringMovement`), so the fall distance multiplier is zero.
     pub water_touched_while_moving: bool,

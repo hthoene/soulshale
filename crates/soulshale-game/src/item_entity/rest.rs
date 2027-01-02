@@ -40,7 +40,7 @@ fn lies_still(data: &ItemData, input: &TickInput, solid: &[Aabb], since: usize) 
         && data.tick_count > 0
         && data.fire_ticks == 0
         && !data.in_water
-        && !data.fluid_tracked
+        && !data.fluid_touch.tracked()
         && !data.no_physics
         && data.stuck == Vec3::ZERO
         && data.fall_distance == 0.0

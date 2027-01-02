@@ -153,7 +153,7 @@ impl MinecartData {
             first_tick: true,
             in_water: false,
             in_lava: false,
-            fluid_tracked: false,
+            fluid_touch: crate::state::motion::FluidTouch::default(),
             fall_distance: 0.0,
             steps: crate::state::motion::StepDistance::default(),
             fire_ticks: 0,
@@ -386,10 +386,10 @@ fn update_fluids(level: &Level, ents: &mut Entities, env: &mut Env<'_>, id: Enti
     };
     let splash = (contact.in_water() && !m.in_water && !m.first_tick)
         .then(|| crate::mob::living::water_splash_draws(&mut m.random, velocity, info.width, 0.2));
-    let was_tracked = m.fluid_tracked;
+    let was_tracked = m.fluid_touch.tracked();
     m.in_water = contact.in_water();
     m.in_lava = contact.in_lava();
-    m.fluid_tracked = contact.tracked();
+    m.fluid_touch = (&contact).into();
     let scale = crate::experience_orb::lava_current_scale(level);
     let pushed = currents.apply(
         velocity,

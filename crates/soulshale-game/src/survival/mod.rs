@@ -20,7 +20,7 @@ pub(crate) mod shoulder;
 pub(crate) mod sleep;
 pub(crate) use crate::state::survival::weather;
 
-pub use blocks::{BlockAccess, BlockFacts};
+pub use blocks::{BlockAccess, BlockFacts, FluidTouch};
 pub use clock::{Clock, Clocks, MoveResult, TimeMarker, TimelineInfo};
 pub use combat::{CombatEntry, CombatTracker, FallLocation, SourceNames, fall_location};
 pub use damage::{

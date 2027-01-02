@@ -10,6 +10,7 @@ use soulshale_command_exec::systems::RegistryTags;
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::Place;
 use soulshale_game::presence::{PLAYER_PROPS, PlayerValues};
+use soulshale_game::survival::FluidTouch;
 use soulshale_plugin_host::api::{self, EntitiesRead, Error, Owned, Result, Subject, keys};
 use soulshale_world::entity::{EntityFlags, EntityId};
 
@@ -48,6 +49,7 @@ pub(crate) const PROPS: [u32; PLAYER_PROPS] = [
     prop::PLAYER_WALK_SPEED,
     prop::PLAYER_SELECTED_SLOT,
     prop::PLAYER_SLEEPING_IGNORED,
+    prop::FLUID_CONTACT,
 ];
 
 /// What a callback of another world reads of the player `id` until its world ends the next
@@ -102,6 +104,7 @@ pub fn player_values(
             f64::from(s.abilities.walking_speed),
             f64::from(u32::try_from(p.inventory.selected).unwrap_or(0)),
             bool(s.sleeping_ignored),
+            f64::from(FluidTouch::from(&s.fluids).bits()),
         ],
     })
 }
@@ -451,6 +454,7 @@ mod tests {
         s.abilities.flying_speed = 0.07;
         s.abilities.walking_speed = 0.2;
         s.sleeping_ignored = true;
+        s.fluids.water_height = 0.5;
         p.inventory.selected = 5;
         let stacks = crate::items::Stacks::default();
         let view = LevelView::new(HookWorld::of(&level), 0, 0, &stacks);

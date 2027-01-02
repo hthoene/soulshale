@@ -57,6 +57,11 @@ impl BoatKind {
 }
 
 impl BoatData {
+    /// `AbstractBoat.isUnderWater`.
+    pub fn is_under_water(&self) -> bool {
+        matches!(self.status, Status::UnderWater | Status::UnderFlowingWater)
+    }
+
     /// A new boat with its random seeded with `seed`.
     pub fn new(kind: BoatKind, seed: i64) -> BoatData {
         BoatData {
@@ -89,8 +94,7 @@ impl BoatData {
             pending_leash: None,
             last_place: None,
             in_water: false,
-            eye_in_water: false,
-            fluid_tracked: false,
+            fluid_touch: crate::state::motion::FluidTouch::default(),
             in_lava: false,
             fire_ticks: 0,
             stuck: Vec3::ZERO,
@@ -336,10 +340,9 @@ fn update_fluids(level: &Level, ents: &mut Entities, env: &mut Env<'_>, id: Enti
         let (v, modifier) = rider.map_or((velocity, 0.2), |v| (v, 0.9));
         crate::mob::living::water_splash_draws(&mut b.random, v, info.width, modifier)
     });
-    let was_tracked = b.fluid_tracked;
+    let was_tracked = b.fluid_touch.tracked();
     b.in_water = contact.in_water();
-    b.eye_in_water = contact.eye_in_water;
-    b.fluid_tracked = contact.tracked();
+    b.fluid_touch = (&contact).into();
     b.in_lava = contact.in_lava();
     b.first_tick = false;
     if let Some(splash) = splash {
@@ -808,24 +811,17 @@ fn board_nearby(
 /// a boat that is not under water keeps fluids off its passengers below its top
 /// (`AbstractBoat.modifyPassengerFluidInteractionBox`); `None` when the boat covers it all.
 pub fn fluid_interaction_box(ents: &Entities, id: EntityId, aabb: Aabb) -> Option<Aabb> {
-    let b = crate::survival::blocks::interaction_box(aabb);
-    let Some((boat, data)) = ents
-        .vehicle_of(id)
-        .and_then(|v| Some((ents.store.get(v)?, ents.boat(v)?)))
-    else {
-        return Some(b);
-    };
-    if data.eye_in_water {
-        return Some(b);
-    }
-    let top = boat.aabb().max_y;
-    if top >= b.max_y {
-        return None;
-    }
-    Some(Aabb {
-        min_y: b.min_y.max(top),
-        ..b
-    })
+    crate::survival::blocks::above_boat(aabb, boat_cover(ents, id))
+}
+
+/// The top of the boat `id` rides, below which it keeps fluids off its passengers; `None`
+/// without one or while it is under water.
+pub fn boat_cover(ents: &Entities, id: EntityId) -> Option<f64> {
+    let v = ents.vehicle_of(id)?;
+    (!ents.boat(v)?.is_under_water())
+        .then(|| ents.store.get(v))
+        .flatten()
+        .map(|boat| boat.aabb().max_y)
 }
 
 /// `AbstractBoat.push(entity)` of the boats and minecarts next to the boat (both always

@@ -72,7 +72,8 @@ fn prop_tag(p: u32) -> u32 {
         | prop::PLAYER_UNSATURATED_REGEN_RATE
         | prop::PLAYER_STARVATION_RATE
         | prop::SPELL
-        | prop::ANGER_END => value_tag::INT,
+        | prop::ANGER_END
+        | prop::FLUID_CONTACT => value_tag::INT,
         _ => value_tag::FLOAT,
     }
 }

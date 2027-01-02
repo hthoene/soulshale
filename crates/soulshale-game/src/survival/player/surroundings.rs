@@ -22,11 +22,17 @@ pub(super) fn update_fluids(
         e.aabb(),
         usize::try_from(e.kind_row()).unwrap_or(usize::MAX),
     );
-    let contact = env
-        .ahead
-        .get(row)
-        .and_then(|a| a.fluids(env.blocks, aabb, eye))
-        .unwrap_or_else(|| blocks::fluid_contact(env.blocks, env.facts, aabb, eye));
+    let cover = player.survival.boat_cover;
+    let contact = if cover.is_some() {
+        blocks::above_boat(aabb, cover)
+            .map(|b| blocks::fluid_contact_in(env.blocks, env.facts, aabb.min_y, b, eye))
+            .unwrap_or_default()
+    } else {
+        env.ahead
+            .get(row)
+            .and_then(|a| a.fluids(env.blocks, aabb, eye))
+            .unwrap_or_else(|| blocks::fluid_contact(env.blocks, env.facts, aabb, eye))
+    };
     let was_in_water = player.survival.fluids.in_water();
     player.survival.fluids = contact;
     player.survival.water_touched_while_moving = false;
