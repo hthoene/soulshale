@@ -328,6 +328,25 @@ decl! {
             /// The experience; changeable.
             pub experience: i32,
         }
+        /// `JUKEBOX_ADVANCE`: once for a swap, before the `INVENTORY_MOVE_ITEM` events of its two
+        /// discs. The container is the block above the jukebox. Cancelled, both discs stay where
+        /// they are, but the playlist goes on: a jukebox with a disc plays its own again and
+        /// takes the one after `slot` next time, an empty one asks about that in the next tick.
+        /// Nothing moves either when a handler changed one of the two places. Since 1.115.
+        pub struct JukeboxAdvanceEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The jukebox.
+            pub pos: BlockPos,
+            /// The container's slot with the next disc.
+            pub slot: u32,
+            /// The next disc, out of the container.
+            pub next: ItemStack,
+            /// The disc in the jukebox, which goes into the slot; empty for none.
+            pub current: ItemStack,
+        }
         /// `INVENTORY_MOVE_ITEM`: a hopper, hopper minecart or dropper moves one item. Since 1.72
         /// also a crafter that puts a stack it crafted (the result, then each remainder) into the
         /// container in front: cancelled, the stack drops there; its ingredients are used up either

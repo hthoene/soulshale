@@ -390,6 +390,7 @@ fn acted(kind: u32) -> bool {
             | event::INVENTORY_CREATIVE
             | event::INVENTORY_DRAG
             | event::INVENTORY_MOVE_ITEM
+            | event::JUKEBOX_ADVANCE
             | event::INVENTORY_OPEN
             | event::INVENTORY_PICKUP_ITEM
             | event::MENU_SELECT

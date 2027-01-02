@@ -141,6 +141,7 @@ const AT_ONCE: &[u32] = &[
     event::ITEM_CRAFTED,
     event::ITEM_DAMAGE,
     event::ITEM_DESPAWN,
+    event::JUKEBOX_ADVANCE,
     event::LEAVES_DECAY,
     event::LECTERN_INSERT,
     event::LECTERN_PAGE,

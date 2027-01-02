@@ -434,6 +434,17 @@ impl EventKind for BlockExp {
     type Event<'a> = BlockExpEvent<'a>;
 }
 
+///  Since 1.115. A jukebox under a container is about to swap its disc for the next one
+///  in the container (`JukeboxAdvanceEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum JukeboxAdvance {}
+
+impl EventKind for JukeboxAdvance {
+    const KIND: u32 = abi::events::event::JUKEBOX_ADVANCE;
+    type Event<'a> = JukeboxAdvanceEvent<'a>;
+}
+
 ///  A chunk was loaded (`ChunkEvent`). Its entities are
 ///  in the world already, and its `ENTITIES_LOAD` comes right after this event. Only
 ///  for a chunk the game loads in the middle of an entity's own action do both come

@@ -418,6 +418,7 @@ impl WorldPlayers {
             (Leave::Disconnected, Ended::Failed | Ended::Unreadable(_)) => {
                 leave_reason::ERRONEOUS_STATE
             }
+            (Leave::Reconfigure, _) => leave_reason::RECONFIGURATION,
             _ => leave_reason::DISCONNECTED,
         };
         match how {

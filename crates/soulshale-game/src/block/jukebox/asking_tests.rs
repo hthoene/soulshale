@@ -495,3 +495,58 @@ fn a_hopper_into_the_chest_keeps_every_disc_once() {
         assert_eq!((total(&level, INSIDE), total(&level, ABOVE)), (2, 1));
     }
 }
+
+/// Notes the swaps it is asked about (slot, next and current disc) and skips them.
+#[derive(Default)]
+struct Skips(Mutex<Vec<(usize, u16, u16)>>);
+
+impl GameHooks for Skips {
+    fn wants(&self, kind: EventKind) -> bool {
+        kind == EventKind::JukeboxAdvance
+    }
+
+    fn event_level(&self, _: &mut LentLevel<'_>, event: &mut Event) {
+        let item = |stack: &EventItems| match stack {
+            EventItems::One(stack) => stack.item,
+            _ => 0,
+        };
+        let slot = usize::try_from(event.value).expect("slot");
+        let asked = (slot, item(&event.item), item(&event.other_item));
+        self.0.lock().expect("asked").push(asked);
+        event.cancelled = true;
+    }
+}
+
+/// As on Paper: the playlist goes on after a disc a plugin skipped, in every tick when the
+/// jukebox is empty, else after its own disc played again.
+#[test]
+fn a_skipped_disc_is_passed_over() {
+    const NEXT: usize = 5;
+    for inside in [ItemStack::EMPTY, disc(INSIDE)] {
+        let own = if inside.is_empty() { 0 } else { INSIDE.0 };
+        let mut level = playlist(inside);
+        put(&mut level, CHEST, NEXT, disc(items::MUSIC_DISC_BLOCKS));
+        let listener = Arc::new(Skips::default());
+        level.set_hooks(Arc::clone(&listener) as _);
+        for _ in 0..3 {
+            if own == 0 {
+                tick(&mut level);
+            } else {
+                next_disc(&mut level);
+            }
+            assert_eq!(plays(&level), own != 0);
+        }
+        let slots = [
+            (SLOT, ABOVE.0, own),
+            (NEXT, items::MUSIC_DISC_BLOCKS.0, own),
+            (SLOT, ABOVE.0, own),
+        ];
+        assert_eq!(*listener.0.lock().expect("asked"), slots);
+        assert_eq!(position(&level), Some(3));
+        assert_eq!(held(&level, JUKEBOX, 0), own);
+        assert_eq!(
+            (total(&level, INSIDE), total(&level, ABOVE)),
+            (i32::from(own != 0), 1)
+        );
+    }
+}

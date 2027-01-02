@@ -25,7 +25,6 @@ use soulshale_nbt::{Compound, Tag};
 use super::container::ContainerRef;
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext};
 use crate::game_events::events;
-use crate::hooks::EventKind;
 use crate::item::ItemStack;
 use crate::output::GameEventContext;
 use crate::state::level::Level;
@@ -454,7 +453,7 @@ fn find_next_playlist_position(
 /// `tryToAdvancePlaylist`: the jukebox swaps its disc for the next one of the container above,
 /// or replays its own (`replayCurrentSongOtherwise`) when there is none. Plugins are asked before
 /// ([`asking::ask_swap`]); a swap they refuse is as if there were no other disc, but the playlist
-/// position stays.
+/// position stays, or goes on when they skipped that disc.
 fn try_to_advance_playlist(level: &mut Level, pos: BlockPos, replay_otherwise: bool) {
     let above = pos.above();
     if super::container::items(level, above).is_none() {
@@ -464,12 +463,18 @@ fn try_to_advance_playlist(level: &mut Level, pos: BlockPos, replay_otherwise: b
     let start = jukebox(level, pos).map_or(-1, Jukebox::playlist_data);
     let next = find_next_playlist_position(level, container, start);
     let slot = next.and_then(|n| usize::try_from(n).ok());
-    if let Some(slot) = slot
-        && level.wants_hook(EventKind::InventoryMoveItem)
-    {
-        match asking::ask_swap(level, pos, slot) {
+    if let Some(slot) = slot {
+        let answer = asking::ask_swap(level, pos, slot);
+        match answer {
             Answer::Swap => {}
-            Answer::Refused => {
+            Answer::Refused | Answer::Skipped => {
+                // The position is no slot: hoppers at the jukebox sleep on.
+                if answer == Answer::Skipped
+                    && let Some(BlockEntity::Jukebox(j)) =
+                        level.block_entities.get_mut_unchanged(pos)
+                {
+                    j.playlist_position = next;
+                }
                 // A handler may have broken the chest as well: then nothing loops.
                 if replay_otherwise && should_loop(level, pos) {
                     replay_current_song(level, pos);

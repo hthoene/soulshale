@@ -782,6 +782,10 @@ decl! {
             /// key takes, a grindstone whose result a player takes
             /// ([`BlockExpEvent`](crate::events::BlockExpEvent)).
             BLOCK_EXP = 0x62B,
+            /// Since 1.115. A jukebox under a container is about to swap its disc for the next one
+            /// in the container ([`JukeboxAdvanceEvent`](crate::events::JukeboxAdvanceEvent));
+            /// cancellable.
+            JUKEBOX_ADVANCE = 0x62C,
             /// A chunk was loaded ([`ChunkEvent`](crate::events::ChunkEvent)). Its entities are
             /// in the world already, and its `ENTITIES_LOAD` comes right after this event. Only
             /// for a chunk the game loads in the middle of an entity's own action do both come

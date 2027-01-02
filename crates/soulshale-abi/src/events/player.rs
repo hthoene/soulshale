@@ -286,6 +286,9 @@ decl! {
             /// The connection failed: the client sent a packet that cannot be read, or reading
             /// from the socket failed (a reset connection).
             ERRONEOUS_STATE = 3,
+            /// Since 1.115. It goes back to configuration (`network.reconfigure`) and stays
+            /// connected.
+            RECONFIGURATION = 4,
         }
         /// Since 1.50. What becomes of a dead player's level and experience
         /// ([`PlayerDeathEvent::level_fate`]).
