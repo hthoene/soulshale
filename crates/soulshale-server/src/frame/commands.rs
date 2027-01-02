@@ -303,26 +303,30 @@ impl CommandFrame for Frame {
         &self,
         player: u128,
         node: &str,
-        operator: bool,
+        standing: soulshale_plugin_host::Standing,
         at: Option<soulshale_plugin_host::Location>,
     ) -> bool {
         self.global
             .plugin
             .plugins
-            .has_permission_at(player, node, operator, at)
+            .has_permission_at(player, node, standing, at)
+    }
+
+    fn permission_level(&self, node: &str) -> Option<u8> {
+        self.global.plugin.plugins.permission_level(node)
     }
 
     fn permission_answer(
         &self,
         player: u128,
         node: &str,
-        operator: bool,
+        standing: soulshale_plugin_host::Standing,
         at: Option<soulshale_plugin_host::Location>,
     ) -> Option<bool> {
         self.global
             .plugin
             .plugins
-            .permission_answer_at(player, node, operator, at)
+            .permission_answer_at(player, node, standing, at)
     }
 
     fn async_suggestions(&self) -> bool {

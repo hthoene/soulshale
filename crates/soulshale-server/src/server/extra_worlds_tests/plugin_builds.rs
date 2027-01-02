@@ -271,7 +271,7 @@ fn a_new_build_finds_nothing_of_the_old_one() {
     assert_ne!(handles.draft, 0);
     let pause_allowed = |server: &Server| server.global.parts().ticking.tick_rate().pause_allowed();
     assert!(!pause_allowed(&server));
-    assert!(host.has_permission(PLAYER, NODE, false));
+    assert!(host.has_permission(PLAYER, NODE, soulshale_plugin_host::Standing::default()));
 
     // Queued: the old build is gone when the world takes it.
     server.run_console_command("shoplate");

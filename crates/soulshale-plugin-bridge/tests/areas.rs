@@ -313,8 +313,8 @@ impl ServerHost for Server {
         false
     }
     fn plugin_disabled(&self, _: &str, _: u32) {}
-    fn is_operator(&self, _: u128) -> bool {
-        false
+    fn standing(&self, _: u128) -> soulshale_plugin_host::Standing {
+        soulshale_plugin_host::Standing::default()
     }
     fn player_world(&self, _: u128) -> Option<u32> {
         None

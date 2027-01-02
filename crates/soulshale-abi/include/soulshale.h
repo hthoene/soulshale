@@ -9850,7 +9850,9 @@ struct SoulCommandNode {
      */
     uint32_t level;
     /**
-     * Permission node needed besides the level; empty for none.
+     * Permission node needed besides the level; empty for none. For a level that a
+     * permission can open or close, leave `level` 0 and register the node with
+     * `permission_default::LEVEL`.
      */
     SoulStr permission;
     /**
@@ -16924,7 +16926,7 @@ struct SoulEvents {
 /* Tier: core. */
 #define SOUL_COMMANDS_NAME "soulshale.commands"
 #define SOUL_COMMANDS_MAJOR 1
-#define SOUL_COMMANDS_MINOR 21
+#define SOUL_COMMANDS_MINOR 22
 struct SoulCommands {
     uint32_t size;
     uint16_t major;
@@ -24038,6 +24040,7 @@ struct SoulInterop {
 #define SOUL_PERMISSION_DEFAULT_TRUE 1u
 #define SOUL_PERMISSION_DEFAULT_OP 2u
 #define SOUL_PERMISSION_DEFAULT_NOT_OP 3u
+#define SOUL_PERMISSION_DEFAULT_LEVEL 16u
 
 /**
  * Sound categories (`SoundSpec::source`, `stop_sound`), as `/playsound`'s sources.

@@ -368,6 +368,14 @@ impl CommandSource {
             .map(|(_, at)| at)
     }
 
+    /// The rights of the player it is, for permission nodes nobody set.
+    fn standing(&self, player: u128) -> soulshale_plugin_host::Standing {
+        soulshale_plugin_host::Standing {
+            operator: self.global().roster.access.op_level(player).is_some(),
+            level: self.level,
+        }
+    }
+
     /// The parts of the server state this source's commands use.
     pub fn global(&self) -> crate::Parts<'_> {
         self.frame.parts()
@@ -402,15 +410,19 @@ impl soulshale_command::Source for CommandSource {
 
     fn has_permission_node(&self, node: &str) -> bool {
         match &self.kind {
-            SourceKind::Player { uuid, .. } => {
-                let operator = self.global().roster.access.op_level(*uuid).is_some();
-                self.frame
-                    .has_permission(*uuid, node, operator, self.player_location(*uuid))
-            }
+            SourceKind::Player { uuid, .. } => self.frame.has_permission(
+                *uuid,
+                node,
+                self.standing(*uuid),
+                self.player_location(*uuid),
+            ),
             SourceKind::Console
             | SourceKind::Rcon(_)
             | SourceKind::Server
-            | SourceKind::CommandBlock(_) => true,
+            | SourceKind::CommandBlock(_) => {
+                let needed = self.frame.permission_level(node);
+                needed.is_none_or(|needed| self.level >= needed)
+            }
             SourceKind::Program(program) => is_layer_check(node) || program.has_permission(node),
         }
     }
@@ -428,11 +440,12 @@ impl soulshale_command::Source for CommandSource {
 
     fn permission_node_answer(&self, node: &str) -> Option<bool> {
         match &self.kind {
-            SourceKind::Player { uuid, .. } => {
-                let operator = self.global().roster.access.op_level(*uuid).is_some();
-                self.frame
-                    .permission_answer(*uuid, node, operator, self.player_location(*uuid))
-            }
+            SourceKind::Player { uuid, .. } => self.frame.permission_answer(
+                *uuid,
+                node,
+                self.standing(*uuid),
+                self.player_location(*uuid),
+            ),
             SourceKind::Console
             | SourceKind::Rcon(_)
             | SourceKind::Server

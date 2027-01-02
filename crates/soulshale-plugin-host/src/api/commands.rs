@@ -282,7 +282,7 @@ impl Inner {
         if node.is_empty() || node.len() > MAX_NODE {
             return Err(Error::invalid("a permission node has 1 to 256 bytes"));
         }
-        if fallback > permission_default::NOT_OP {
+        if !crate::permissions::is_default(fallback) {
             return Err(Error::invalid("unknown permission default"));
         }
         check_node(self, plugin, node)?;
@@ -325,10 +325,10 @@ impl CommandsHost for HostCall<'_> {
     fn has_permission(&self, player: Uuid, node: &str) -> Result<bool> {
         let server = self.inner.server().ok_or_else(Error::wrong_phase)?;
         let player = player.to_u128();
-        let operator = server.is_operator(player);
+        let standing = server.standing(player);
         crate::permissions::unless_busy(self.inner, player, node, || {
             Ok(crate::permissions::has_permission(
-                self.inner, player, node, operator, None,
+                self.inner, player, node, standing, None,
             ))
         })
     }

@@ -1,4 +1,4 @@
-abi 1.21
+abi 1.22
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 type ProgramPermissionFn = unsafeextern"C"fn(user:*mutc_void,node:Str)->u32
@@ -82,6 +82,7 @@ const permission_default::FALSE: u32 = 0
 const permission_default::TRUE: u32 = 1
 const permission_default::OP: u32 = 2
 const permission_default::NOT_OP: u32 = 3
+const permission_default::LEVEL: u32 = 16
 struct CommandNode size=88 align=8
   parent: u32 @0
   kind: u32 @4

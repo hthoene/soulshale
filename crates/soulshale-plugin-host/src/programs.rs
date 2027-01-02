@@ -858,8 +858,11 @@ impl Drop for ProgramRun {
 }
 
 impl Program {
-    fn operator(&self) -> bool {
-        self.level >= 1
+    fn standing(&self) -> permissions::Standing {
+        permissions::Standing {
+            operator: self.level >= 1,
+            level: self.level,
+        }
     }
 
     fn has_permission(&self, node: &str) -> bool {
@@ -867,7 +870,7 @@ impl Program {
             Answer::Allow => true,
             Answer::Deny => false,
             Answer::Undefined => self.host.upgrade().is_some_and(|inner| {
-                permissions::default_permission(&inner, node, self.operator())
+                permissions::default_permission(&inner, node, self.standing())
             }),
         }
     }
@@ -927,7 +930,7 @@ impl ProgramLine {
             Answer::Deny => Some(false),
             Answer::Undefined => {
                 let inner = program.host.upgrade()?;
-                permissions::registered_default(&inner, node, program.operator())
+                permissions::registered_default(&inner, node, program.standing())
             }
         }
     }

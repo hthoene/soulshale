@@ -124,7 +124,7 @@ impl Hosted {
     }
 
     fn everyone_has(&self, node: &str) -> bool {
-        permissions::has_permission(&self.host.inner, 1, node, false, None)
+        permissions::has_permission(&self.host.inner, 1, node, crate::Standing::default(), None)
     }
 }
 

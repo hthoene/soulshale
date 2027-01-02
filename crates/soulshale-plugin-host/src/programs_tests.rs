@@ -373,6 +373,7 @@ fn only_allow_and_undefined_give_a_node() {
         ("a.true", cmd::permission_default::TRUE),
         ("a.op", cmd::permission_default::OP),
         ("a.not_op", cmd::permission_default::NOT_OP),
+        ("a.level", cmd::permission_default::LEVEL + 3),
     ] {
         let registered = host.inner.register_permission(&plugin, node, default);
         registered.expect("a node");
@@ -388,6 +389,7 @@ fn only_allow_and_undefined_give_a_node() {
             ("a.true", true, Some(true), false),
             ("a.op", operator, Some(operator), false),
             ("a.not_op", !operator, Some(!operator), false),
+            ("a.level", level >= 3, Some(level >= 3), false),
             ("a.unknown", operator, None, false),
             ("a.cannot_tell", operator, None, false),
         ] {

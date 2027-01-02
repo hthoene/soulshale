@@ -333,7 +333,7 @@ you no longer need (`TaskId::cancel`), drop item stack handles you do not keep.
 - **Log useful lines:** what failed, for whom and what the plugin does instead
   (`could not load homes of <uuid>: <error>; starting empty`). One line per failure kind, not one
   per tick.
-- **Permissions:** register a node per action with a safe default (`PermissionDefault::Op` for
+- **Permissions:** register a node per action with a safe default (`PermissionDefault::Op` or `Level(n)` for
   anything that changes others' state) and check it in the command (`.requires(..)`) and in
   event handlers.
 - **WASM capabilities minimal:** list only what the plugin uses in `permissions`; a dangerous

@@ -571,7 +571,7 @@ fn left_without_data(host: &PluginHost, local: u32) -> Vec<&'static str> {
         ),
         (
             "permission",
-            permissions::registered_default(inner, NODE, false).is_some(),
+            permissions::registered_default(inner, NODE, crate::Standing::default()).is_some(),
         ),
         ("hosted plugin", any(&inner.hosted, |(p, _)| *p == local)),
         ("identity", inner.is_hosted_id("hosted_two")),

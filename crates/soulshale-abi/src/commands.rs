@@ -277,6 +277,13 @@ decl! {
             OP = 2,
             /// Everyone but operators.
             NOT_OP = 3,
+            /// Since 1.22. Plus a permission level from 0 to 4, `LEVEL + 3`: whoever has that
+            /// level. A player has its operator level; the console, a command block, a function
+            /// and a program have their own, also where a command node asks for the permission
+            /// node alone ([`CommandNode::permission`]). A server before 1.22 refuses it
+            /// ([`status::INVALID_ARGUMENT`]) and leaves the node as it was. Do not go on then
+            /// as if it was registered: every operator has an unregistered node.
+            LEVEL = 16,
         }
     }
     structs {
@@ -301,7 +308,9 @@ decl! {
             pub max: f64,
             /// Permission level needed (0 = everyone .. 4 = owners).
             pub level: u32,
-            /// Permission node needed besides the level; empty for none.
+            /// Permission node needed besides the level; empty for none. For a level that a
+            /// permission can open or close, leave `level` 0 and register the node with
+            /// [`permission_default::LEVEL`].
             pub permission: Str,
             /// The plugin's number of the command that runs when the input ends here; 0 = none.
             pub executes: u32,
@@ -510,7 +519,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 21), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 22), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it, also `stop` and `op` (the server's stays as
