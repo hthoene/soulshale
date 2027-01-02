@@ -943,6 +943,9 @@ impl WorldMobs {
         let actions = std::mem::take(&mut self.cx.actions);
         self.deferred_actions += actions.len() as u64;
         for action in actions {
+            if action.reaches_drops() {
+                survival.settle(level, global, frame);
+            }
             match action {
                 WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
                     action.explode(level, rules);

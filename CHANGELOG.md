@@ -29,6 +29,8 @@ version shows its section.
   as minecarts.
 - **Ghasts die from their own fireballs again.** A fireball that a player hits back at a ghast did no damage on
   a direct hit. Now it kills the ghast, as in Vanilla.
+- **Explosions reach the drops of a mob killed by the same hit, as in Vanilla.** The fireball that kills a ghast
+  can destroy its experience orbs, and a wind burst pushes the orbs of its victim.
 - **Bees keep their tags, custom loot and custom data in a hive, as in Vanilla.**
 - **Silverfish that carry another mob no longer stroll around by themselves, as in Vanilla.**
 

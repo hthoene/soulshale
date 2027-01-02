@@ -330,6 +330,30 @@ pub(crate) fn game_time_sync(game_time: i64) -> SetTime {
     }
 }
 
+/// What an entity action outside the entity tick asked of the world.
+fn run_outside_tick(
+    level: &mut Level,
+    global: &Global,
+    rules: &soulshale_game::survival::GameRules,
+    action: soulshale_game::mob::WorldAction,
+) {
+    use soulshale_game::mob::WorldAction;
+    match action {
+        // The entities an explosion hurts take the damage in the world's next tick.
+        WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
+            action.explode(level, rules);
+        }
+        WorldAction::Level(action) => action.apply(level),
+        WorldAction::ConvertTeam { from, to, leave } => {
+            crate::scoreboard::convert_team(&global.parts(), from, to, leave);
+        }
+        other => {
+            let applied = other.apply_to_level(level);
+            debug_assert!(applied, "world action dropped outside the tick: {other:?}");
+        }
+    }
+}
+
 impl WorldSurvival {
     /// The levels at full rain and thunder of the shared weather (`setRainLevel`,
     /// `setThunderLevel`), as the parity harness starts a scenario.
@@ -801,22 +825,13 @@ impl WorldSurvival {
         }
         level.return_entities(ents);
         level.restore_random(random);
+        // An explosion reaches the drops and orbs of whom the same hit killed: it waits for them.
+        let drops =
+            (out.iter()).any(|e| matches!(e, Effect::DropItem(_) | Effect::Experience { .. }));
+        let at = cx.actions.iter().position(|a| drops && a.reaches_drops());
+        let after_drops = at.map_or_else(Vec::new, |at| cx.actions.split_off(at));
         for action in cx.actions.drain(..) {
-            use soulshale_game::mob::WorldAction;
-            match action {
-                // The entities an explosion hurts take the damage in the world's next tick.
-                WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
-                    action.explode(level, &values.rules);
-                }
-                WorldAction::Level(action) => action.apply(level),
-                WorldAction::ConvertTeam { from, to, leave } => {
-                    crate::scoreboard::convert_team(&global.parts(), from, to, leave);
-                }
-                other => {
-                    let applied = other.apply_to_level(level);
-                    debug_assert!(applied, "world action dropped outside the tick: {other:?}");
-                }
-            }
+            run_outside_tick(level, global, &values.rules, action);
         }
         // With the causes the hurt gave (an armor stand's kill: `DEATH`).
         level.despawn_removed(cx);
@@ -887,6 +902,9 @@ impl WorldSurvival {
                     level.game_event(*event, *pos, *context);
                 }
             }
+        }
+        for action in after_drops {
+            run_outside_tick(level, global, &values.rules, action);
         }
         level.post_dismounts();
         level.return_session(session);

@@ -364,6 +364,9 @@ impl GameWorld {
     /// What the last mob tick queued (`WorldMobs::apply_actions` of the server).
     pub(super) fn apply_actions(&mut self) {
         for action in std::mem::take(&mut self.mobs.actions) {
+            if action.reaches_drops() {
+                self.settle_drops();
+            }
             match action {
                 WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
                     action.explode(&mut self.level, &self.rules);
