@@ -108,6 +108,52 @@ pub struct FluidContact {
     pub eye_in_lava: bool,
 }
 
+/// Which fluids the last `EntityFluidInteraction.update` found, for entities that keep no
+/// [`FluidContact`] (not saved).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FluidTouch(u8);
+
+impl FluidTouch {
+    pub const WATER: u8 = 1;
+    pub const LAVA: u8 = 2;
+    pub const EYES_IN_WATER: u8 = 4;
+    pub const EYES_IN_LAVA: u8 = 8;
+
+    /// The `WATER`, `LAVA`, `EYES_IN_WATER` and `EYES_IN_LAVA` bits.
+    pub fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// `isEyeInFluid(WATER)`.
+    pub fn eyes_in_water(self) -> bool {
+        self.0 & Self::EYES_IN_WATER != 0
+    }
+
+    /// The same with the eyes in water or not.
+    #[must_use]
+    pub fn with_eyes_in_water(self, on: bool) -> FluidTouch {
+        let eyes = if on { Self::EYES_IN_WATER } else { 0 };
+        FluidTouch(self.0 & !Self::EYES_IN_WATER | eyes)
+    }
+
+    /// The update kept a fluid tracker ([`FluidContact::tracked`]).
+    pub fn tracked(self) -> bool {
+        self.0 != 0
+    }
+}
+
+impl From<&FluidContact> for FluidTouch {
+    fn from(c: &FluidContact) -> FluidTouch {
+        let bit = |on: bool, bit: u8| if on { bit } else { 0 };
+        FluidTouch(
+            bit(c.water_height > 0.0, Self::WATER)
+                | bit(c.lava_height > 0.0, Self::LAVA)
+                | bit(c.eye_in_water, Self::EYES_IN_WATER)
+                | bit(c.eye_in_lava, Self::EYES_IN_LAVA),
+        )
+    }
+}
+
 /// What `Entity.fluidInteraction` and `firstTick` keep between two `updateFluidInteraction`
 /// calls of an entity without mob data (not saved).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,8 +162,8 @@ pub struct FluidTracking {
     pub ticked: bool,
     /// `isInWater()`: what the last update found.
     pub in_water: bool,
-    /// The last update kept a fluid tracker ([`FluidContact::tracked`]).
-    pub tracked: bool,
+    /// What the last update found.
+    pub touch: FluidTouch,
 }
 
 /// One fluid's accumulated current.

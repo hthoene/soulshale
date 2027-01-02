@@ -318,7 +318,7 @@ pub(crate) fn spawn_primed(
             owner,
             explosion_power: DEFAULT_POWER,
             fall_distance: 0.0,
-            fluid_tracked: false,
+            fluid_touch: crate::state::motion::FluidTouch::default(),
             stuck: Vec3::ZERO,
             supporting: crate::state::motion::SupportingBlock::default(),
             used_portal: false,
@@ -597,8 +597,8 @@ fn push_by_fluids(level: &mut Level, id: EntityId, velocity: Vec3) -> Vec3 {
         if contact.in_water() {
             d.fall_distance = 0.0;
         }
-        was_tracked = d.fluid_tracked;
-        d.fluid_tracked = contact.tracked();
+        was_tracked = d.fluid_touch.tracked();
+        d.fluid_touch = (&contact).into();
     }
     let scale = Game::lava_current_scale(level);
     let fluids = (contact.in_water(), contact.in_lava());

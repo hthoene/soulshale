@@ -45,7 +45,7 @@ pub fn tick_resting(level: &Level, entities: &mut Entities, id: EntityId) -> boo
         || data.following.is_some()
         || data.age.saturating_add(1) >= LIFETIME
         || data.fire_ticks != 0
-        || data.fluid_tracked
+        || data.fluid_touch.tracked()
         || data.stuck != Vec3::ZERO
         || data.fall_distance != 0.0;
     let rest = data.rest;

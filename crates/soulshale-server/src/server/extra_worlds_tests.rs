@@ -1072,6 +1072,9 @@ mod reopened_worlds;
 #[path = "extra_worlds_tests/shoot_bow.rs"]
 mod shoot_bow;
 
+#[path = "extra_worlds_tests/fluid_contact.rs"]
+mod fluid_contact;
+
 #[path = "extra_worlds_tests/riders.rs"]
 mod riders;
 

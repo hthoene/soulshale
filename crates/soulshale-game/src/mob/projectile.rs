@@ -652,7 +652,7 @@ pub fn flight_fluids(
 ) {
     let (contact, currents) =
         super::living::fluid_currents(level, crate::survival::blocks::fluid_facts(), aabb, pos);
-    let was_tracked = fluids.tracked;
+    let was_tracked = fluids.touch.tracked();
     if fluids.update(&contact) {
         let splash = super::living::water_splash_draws(random, *velocity, kind.info().width, 0.2);
         let source = if kind == entity_ids::SHULKER_BULLET {

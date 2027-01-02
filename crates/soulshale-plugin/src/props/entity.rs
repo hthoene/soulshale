@@ -947,4 +947,12 @@ crate::props::prop_methods! {
     /// `prop::PUSHED_ON_SERVER` and `prop::COLLIDABLE` go: 0 while any plugin says 0
     /// or `COLLIDABLE` is 0. Collision rules of teams are not in it. Read only.
     get pushed_on_server_now: bool = prop::PUSHED_ON_SERVER_NOW;
+    /// Since 1.41. The water and lava the entity touches with its whole body, as the
+    /// server found them at the start of the entity's last tick (`fluid_contact` bits,
+    /// Vanilla's `isInWater`, `isInLava` and `isUnderWater`), a `value_tag::INT`. A
+    /// teleport or a changed block shows from the next tick on, and an entity that has
+    /// not ticked yet touches nothing. Kinds that never look for fluids (displays,
+    /// markers, interactions, paintings, item frames, leash knots, end crystals and
+    /// falling blocks) have 0. Read only.
+    get fluid_contact: i64 = prop::FLUID_CONTACT;
 }

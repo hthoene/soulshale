@@ -56,7 +56,7 @@ impl ExperienceOrbData {
             fire_ticks: 0,
             random_state: 0,
             fall_distance: 0.0,
-            fluid_tracked: false,
+            fluid_touch: crate::state::motion::FluidTouch::default(),
             stuck: Vec3::ZERO,
             supporting: crate::mob::supporting::SupportingBlock::default(),
             rest: crate::state::motion::Rest::default(),
@@ -599,8 +599,13 @@ fn fluid_movement(
     let in_water = contact.in_water();
     let in_lava = contact.in_lava();
     let fluids = (in_water, in_lava);
-    *v = currents.apply(*v, fluids, data.fluid_tracked, lava_current_scale(level));
-    data.fluid_tracked = contact.tracked();
+    *v = currents.apply(
+        *v,
+        fluids,
+        data.fluid_touch.tracked(),
+        lava_current_scale(level),
+    );
+    data.fluid_touch = (&contact).into();
     let colliding = collides_any(level, id, &aabb);
     if contact.eye_in_water {
         // `setUnderwaterMovement` (float constants).

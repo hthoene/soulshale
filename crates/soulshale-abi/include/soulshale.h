@@ -18312,7 +18312,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 40
+#define SOUL_ENTITIES_MINOR 41
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -24488,6 +24488,15 @@ struct SoulInterop {
 #define SOUL_PROP_PUSHED_ON_SERVER 301u
 #define SOUL_PROP_PUSHED_ON_CLIENT_NOW 302u
 #define SOUL_PROP_PUSHED_ON_SERVER_NOW 303u
+#define SOUL_PROP_FLUID_CONTACT 304u
+
+/**
+ * Since 1.41. The bits of `prop::FLUID_CONTACT`.
+ */
+#define SOUL_FLUID_CONTACT_WATER 1u
+#define SOUL_FLUID_CONTACT_LAVA 2u
+#define SOUL_FLUID_CONTACT_EYES_IN_WATER 4u
+#define SOUL_FLUID_CONTACT_EYES_IN_LAVA 8u
 
 /**
  * Since 1.13. Why an experience orb was added (`prop::XP_ORB_REASON`; Paper's

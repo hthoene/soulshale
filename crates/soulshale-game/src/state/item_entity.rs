@@ -29,8 +29,8 @@ pub struct ItemData {
     pub random: i64,
     /// `wasTouchingWater`: the item touched water at its last fluid update (not saved).
     pub in_water: bool,
-    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
-    pub fluid_tracked: bool,
+    /// What the last fluid update found (not saved).
+    pub fluid_touch: crate::state::motion::FluidTouch,
     /// `stuckSpeedMultiplier`: a cobweb or powder snow slows the next move (not saved).
     pub stuck: Vec3,
     /// `finalMovementsThisTick`: the way of the last move, walked again while the item rests

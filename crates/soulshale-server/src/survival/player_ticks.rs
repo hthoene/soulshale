@@ -471,6 +471,12 @@ fn tick_player(
     if let Some(lend) = env.lend.as_deref_mut() {
         survival::forget_last_hurt_by_mob(lend.entities(), id, !after_portal);
     }
+    if let Some(lend) = env.lend.as_deref_mut() {
+        let cover = soulshale_game::vehicle::boat_cover(lend.entities(), id);
+        if let Some(player) = lend.entities().player_mut(id) {
+            player.survival.boat_cover = cover;
+        }
+    }
     // The base tick with the effects.
     let base = survival::with_player(env, id, |entity, data, env| {
         if after_portal {

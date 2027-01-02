@@ -323,6 +323,19 @@ fn get_many(w: &impl ReadWorld, entity: Uuid, props: &[u32], out: &mut [Value]) 
     Ok(())
 }
 
+/// `FLUID_CONTACT`: what the entity's last fluid update found.
+fn fluid_contact(w: &impl ReadWorld, entity: u128) -> std::result::Result<Value, i32> {
+    use soulshale_game::plugin_state::fluid_touch;
+    use soulshale_game::survival::FluidTouch;
+    let ents = w.entities()?;
+    let id = player_props::any_entity(ents, entity)?;
+    let touch = match entity_props::survival(w, ents, (id, entity)) {
+        Some(s) => FluidTouch::from(&s.fluids),
+        None => fluid_touch(ents, w.level().ok(), id),
+    };
+    Ok(tagged(prop::FLUID_CONTACT, f64::from(touch.bits())))
+}
+
 fn get(w: &impl ReadWorld, entity: Uuid, p: u32) -> Result<Value> {
     if let Some(r) = entity_objects::get(w, entity.to_u128(), p) {
         return r.map_err(err);
@@ -347,6 +360,9 @@ fn get(w: &impl ReadWorld, entity: Uuid, p: u32) -> Result<Value> {
     }
     if let Some(r) = super::vehicle_props::get(w, entity.to_u128(), p) {
         return r.map_err(err);
+    }
+    if p == prop::FLUID_CONTACT {
+        return fluid_contact(w, entity.to_u128()).map_err(err);
     }
     let v = if player_prop(p) {
         player_props::player_get(w, entity.to_u128(), p)
