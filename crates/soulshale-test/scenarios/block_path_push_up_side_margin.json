@@ -1,0 +1,99 @@
+{
+  "description": "Block.pushEntitiesUp leaves entities where they are that reach less than 1.0E-7 over the side of the growing block (VoxelShape.collideX): of four items at the sides of a dirt path that turns to dirt under a sign, the two 5.0E-8 over it stay and the two 2.0E-7 over it end on the dirt.",
+  "tier": "fast",
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      0,
+      62,
+      0
+    ],
+    [
+      15,
+      67,
+      15
+    ]
+  ],
+  "ticks": 6,
+  "setup": [
+    {
+      "op": "set",
+      "pos": [
+        4,
+        63,
+        4
+      ],
+      "block": "minecraft:dirt_path"
+    },
+    {
+      "op": "set",
+      "pos": [
+        3,
+        63,
+        4
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "set",
+      "pos": [
+        5,
+        63,
+        4
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "set",
+      "pos": [
+        4,
+        63,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "op": "set",
+      "pos": [
+        4,
+        63,
+        5
+      ],
+      "block": "minecraft:air"
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:item 5.12499995 63.99 4.5 {Item:{id:\"minecraft:stone\",count:1},NoGravity:1b,Motion:[0.0,0.0,0.0]}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:item 4.5 63.99 3.87500005 {Item:{id:\"minecraft:dirt\",count:1},NoGravity:1b,Motion:[0.0,0.0,0.0]}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:item 3.8750002 63.99 4.5 {Item:{id:\"minecraft:sand\",count:1},NoGravity:1b,Motion:[0.0,0.0,0.0]}"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "summon minecraft:item 4.5 63.99 5.1249998 {Item:{id:\"minecraft:gravel\",count:1},NoGravity:1b,Motion:[0.0,0.0,0.0]}"
+    },
+    {
+      "tick": 3,
+      "op": "place",
+      "pos": [
+        4,
+        64,
+        4
+      ],
+      "block": "minecraft:oak_sign"
+    }
+  ]
+}

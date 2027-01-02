@@ -404,8 +404,15 @@ pub fn push_entities_up_from(level: &mut Level, gap: Aabb) {
             continue;
         };
         // `Shapes.collide(Y, box.move(0, 1, 0), [gap], -1)`: back down onto the new top.
-        let min_y = e.as_ref().aabb().min_y + 1.0;
-        let offset = if min_y >= gap.max_y - 1.0e-7 {
+        // `VoxelShape.collideX` takes 1.0E-7 off each side of the entity: one that reaches less
+        // than that over the gap is moved by 0.
+        let aabb = e.as_ref().aabb();
+        let over = aabb.min_x + 1.0e-7 < gap.max_x
+            && aabb.max_x - 1.0e-7 >= gap.min_x
+            && aabb.min_z + 1.0e-7 < gap.max_z
+            && aabb.max_z - 1.0e-7 >= gap.min_z;
+        let min_y = aabb.min_y + 1.0;
+        let offset = if over && min_y >= gap.max_y - 1.0e-7 {
             (gap.max_y - min_y).max(-1.0)
         } else {
             -1.0
