@@ -44,7 +44,7 @@ pub(crate) enum Out {
     Body(Vec<u8>),
     /// A shared packet.
     Shared(Arc<SharedPacket>),
-    /// Shared packets that belong together, each below [`compression::MIN_BYTES`]
+    /// Shared packets that belong together, each below [`oversized::LARGE`]
     /// ([`Outbound::send_group`]).
     Group(Arc<SharedGroup>),
     /// Frames built with [`encode_frame`] for a compression threshold, and what their

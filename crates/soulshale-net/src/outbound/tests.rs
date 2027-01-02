@@ -705,3 +705,14 @@ fn a_group_is_written_like_its_packets() {
         }
     }
 }
+
+/// A group is one message of the queue, also with a packet too large to be joined: nothing
+/// another thread sends gets between its packets.
+#[test]
+fn a_group_is_one_message_of_the_queue() {
+    let packets = [10, 6000, 1].map(|len| Arc::new(SharedPacket::new(vec![4; len])));
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, false);
+    assert!(out.send_group(&SharedGroup::new(&packets)));
+    assert!(matches!(rx.try_recv(), Ok(Out::Group(g)) if g.packets().len() == 3));
+    assert!(rx.try_recv().is_err());
+}

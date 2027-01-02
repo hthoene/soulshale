@@ -265,13 +265,8 @@ fn respawn_for_viewers(w: &mut PluginWorld<'_>, id: EntityId) -> Result<()> {
         let Some(packets) = soulshale_game::player::encode_update(message, entities) else {
             continue;
         };
-        for &viewer in &viewers {
-            if let Some(p) = entities.player(viewer) {
-                for packet in &packets {
-                    p.connection.sink.send_shared(packet);
-                }
-            }
-        }
+        let players = viewers.iter().filter_map(|&v| entities.player(v));
+        soulshale_game::player::send_together(players.map(|p| &p.connection.sink), &packets);
     }
     Ok(())
 }
