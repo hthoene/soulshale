@@ -1008,7 +1008,7 @@ fn records(w: &impl ReadWorld, player: u128) -> Result<String> {
     Ok(out)
 }
 
-/// Sets a statistic of a player; its scores follow at the end of the player's tick.
+/// Sets a statistic of a player and the scores that count it (CraftBukkit's `setStatistic`).
 pub(super) fn set_statistic(
     w: &mut PluginWorld<'_>,
     player: u128,
@@ -1023,11 +1023,13 @@ pub(super) fn set_statistic(
         w.0.entities()
             .player_by_uuid(player)
             .ok_or_else(|| Error::not_found("no such player in this world"))?;
-    let p =
-        w.0.entities_mut()
-            .player_mut(id)
-            .ok_or_else(|| Error::not_found("no such player"))?;
+    let (level, frame) = w.0.level_and_frame();
+    let p = level
+        .entities
+        .player_mut(id)
+        .ok_or_else(|| Error::not_found("no such player"))?;
     p.stats.set_by_plugin(stat, value);
+    soulshale_command_exec::statistics::settle_player(level, &frame.parts(), id);
     Ok(())
 }
 

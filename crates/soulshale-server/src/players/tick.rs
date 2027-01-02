@@ -403,20 +403,10 @@ impl WorldPlayers {
         let uuid = level.entities.store.get(id).map(|e| e.uuid())?;
         let player = level.entities.player_mut(id)?;
         player.stats.award(custom::LEAVE_GAME, 1);
-        let mut changes = player.stats.take_score_changes();
-        if let Some(mut events) = player
-            .stats
-            .prepare_increases(&mut changes, soulshale_game::hooks::listened(&hooks))
-        {
-            events.fire(&hooks, (&mut *level).into(), uuid);
-            if let Some(player) = level.entities.player_mut(id) {
-                changes.append(&mut player.stats.apply(events));
-            }
-        }
+        soulshale_command_exec::statistics::settle_player(level, &global.parts(), id);
         let player = level.entities.player_mut(id)?;
         let sink = std::sync::Arc::clone(&player.connection.sink);
         let name = player.profile.name.clone();
-        crate::progress::apply_scores(global, vec![(name.clone(), uuid, changes)]);
         let reconfigure = matches!(how, Leave::Reconfigure);
         let ended = sink.ended();
         let reason = match (&how, &ended) {

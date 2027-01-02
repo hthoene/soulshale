@@ -69,6 +69,8 @@ impl ServerWorld {
         lap!(self, NetworkIn);
         let frame = Arc::clone(&self.frame);
         crate::plugins::chunks::report_saved(self, &*frame);
+        // The plugins' tasks read the scores of what the packets awarded.
+        soulshale_command_exec::statistics::settle(&mut self.level, &ctx.global.parts());
         if ctx.tasks_later {
             // The server's thread has every world now: the due tasks wait for this world's own
             // thread. Only what the handlers of this input deferred runs before the next world.
@@ -444,9 +446,12 @@ impl ServerWorld {
         self.input_time = Some(self.input_time.unwrap_or_default() + spent);
     }
 
+    /// The players' actions, then the scores of the statistics they awarded: the data pack
+    /// functions, which run next, read them (`awardStat` changes them at once).
     pub(super) fn tick_actions(&mut self, ctx: &mut TickContext<'_>) {
         self.survival.tick_time = (ctx.runs_normally && self.id.0 != 0).then(|| ctx.level_time());
         self.apply_player_actions(ctx);
+        soulshale_command_exec::statistics::settle(&mut self.level, &ctx.global.parts());
     }
 
     /// Travel, functions, time sync, weather, scheduled ticks and raids.

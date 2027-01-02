@@ -457,6 +457,7 @@ impl Engine {
         then: impl FnOnce(&mut Env<'_>, bool) + Send + 'static,
     ) -> bool {
         let _running = turns::Running::enter();
+        env.settle_statistics();
         self.push_new();
         loop {
             if self.quota <= 0 {
@@ -1415,10 +1416,13 @@ pub(crate) fn execute(
     env.at(source.world, |env| {
         // What plugins and data of the command do counts for whoever runs it.
         let result = soulshale_plugin_host::api::run_sandboxed(source.sandboxed, || {
-            match line.prepared.as_deref().and_then(|p| p.run(source, env)) {
-                Some(result) => result,
-                None => dispatch::execute(source, env, &line.parsed, signed),
+            // A prepared score command awards no statistic.
+            if let Some(result) = line.prepared.as_deref().and_then(|p| p.run(source, env)) {
+                return result;
             }
+            let result = dispatch::execute(source, env, &line.parsed, signed);
+            env.settle_statistics();
+            result
         });
         // The scores of what the command destroyed go at once, like `onDestroyed`.
         crate::scoreboard::entities_destroyed(env.global, &mut env.level.entities);

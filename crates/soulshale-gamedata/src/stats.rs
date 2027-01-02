@@ -368,6 +368,12 @@ impl StatsCounter {
         self.taken_fired = 0;
     }
 
+    /// Whether there are score changes since the last [`StatsCounter::take_score_changes`].
+    #[inline]
+    pub fn has_score_changes(&self) -> bool {
+        !self.scores.is_empty()
+    }
+
     /// The score changes since the last call, in order.
     #[inline]
     pub fn take_score_changes(&mut self) -> Vec<(Stat, ScoreChange)> {

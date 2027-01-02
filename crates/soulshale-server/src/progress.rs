@@ -15,6 +15,7 @@ use soulshale_data::block::BlockState;
 use soulshale_data::names;
 use std::cell::{OnceCell, RefCell};
 
+use soulshale_command_exec::statistics;
 use soulshale_game::advancements::{
     self, Event, Snapshot, TriggerContext, TriggerKind,
     predicate::{EffectView, EntityView, IdSet, PlayerFacts, World},
@@ -33,10 +34,6 @@ use crate::commands::Env;
 use crate::global::Global;
 use crate::systems::RegistryTags;
 use crate::world::WorldId;
-
-mod scores;
-pub(crate) use scores::apply_scores;
-use scores::{apply_tick_scores, fire_scores, take_scores};
 
 /// The world as the advancement predicates of one player read it.
 struct LevelWorld<'a> {
@@ -369,20 +366,12 @@ pub(crate) fn tick(
         };
         compute.parts(&mut rows, PLAYERS_PER_PART, check);
     }
-    let mut scores = Vec::new();
-    let mut order = Vec::new();
-    let hooks = crate::plugins::hooks(global, dimension);
-    let mut fire = Vec::new();
-    for (id, player) in players.iter_mut() {
-        let Some(entity) = level.entities.store.get(id) else {
-            continue;
-        };
-        order.push(id);
-        take_scores(&hooks, id, entity.uuid(), player, &mut scores, &mut fire);
-    }
     level.entities.restore_players(players);
-    fire_scores(level, &hooks, &mut scores, fire);
-    apply_scores(global, scores);
+    statistics::settle(level, &global.parts());
+    let order: Vec<EntityId> = (level.entities.all_players())
+        .map(|(id, _)| id)
+        .filter(|&id| level.entities.store.get(id).is_some())
+        .collect();
     let mut env = Env {
         frame: &**frame,
         level,
@@ -490,7 +479,7 @@ pub(crate) fn tick_location(
     caches: &StructureCaches,
 ) {
     let level_data = level.game_data_arc().cloned();
-    apply_tick_scores(level, global, dimension);
+    statistics::settle(level, &global.parts());
     // The damage and effects of the connection tick whose triggers need the entities.
     let ids: Vec<EntityId> = level.entities.all_players().map(|(id, _)| id).collect();
     for id in ids {
