@@ -60,6 +60,7 @@ mod finished;
 #[cfg(test)]
 mod foreign_store_tests;
 mod guard;
+mod held;
 mod holders;
 mod idle;
 #[cfg(test)]
@@ -171,6 +172,8 @@ pub const MAX_FOCUS: usize = 16;
 pub enum Jobs {
     /// The steps the chunks of a synchronous load need ([`order::WANTED`]).
     Wanted,
+    /// Those before loading and generation ([`order::SOON`]): the encoding for a joint save point.
+    Soon,
     /// Every job (a flush, a preparation).
     Any,
 }
@@ -772,6 +775,8 @@ pub struct Chunks {
     area: area::Area,
     /// How long the waits for chunk jobs last.
     limits: limits::Limits,
+    /// The jobs that do not end.
+    held: held::Held,
     /// Synchronous loads now come before the entity manager of the current or next tick
     /// ([`Chunks::set_sync_loads_in_tick`]).
     sync_loads_in_tick: bool,
@@ -962,6 +967,7 @@ impl Chunks {
             loading: false,
             area: area::Area::default(),
             limits: limits::Limits::default(),
+            held: held::Held::default(),
             sync_loads_in_tick: false,
             waste: ChunkWaste::default(),
             cold: ColdQueue::default(),

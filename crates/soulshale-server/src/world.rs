@@ -1149,7 +1149,9 @@ impl ServerWorld {
     }
 
     pub(crate) fn in_transit(&self) -> bool {
-        !self.entity_arrivals.is_empty()
+        self.entity_arrivals
+            .iter()
+            .any(travel::EntityWaiting::counts)
     }
 
     /// All world-save callbacks ran before the cut. Only refresh persistence state here.

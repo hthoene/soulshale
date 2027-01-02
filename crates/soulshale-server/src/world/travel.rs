@@ -175,12 +175,15 @@ enum Route {
 /// An entity besides players on its way into a world through a portal
 /// (`teleportCrossDimension` without passengers).
 pub(crate) struct EntityTraveller {
-    _transit: Option<soulshale_storage::journal::Transit>,
+    transit: Option<soulshale_storage::journal::Transit>,
     /// Its world knows by it that it is still on its way ([`ServerWorld::waiting_places`]).
     _left: Arc<()>,
     /// The world it goes back to when it finds no landing; none when its landing is known, or
     /// when it is gone in its world all the same ([`portal::TravelRequest::Portal`]).
     home: Option<WorldId>,
+    /// The world it still wants to reach from there, because the chunks there did not come in time:
+    /// it waits for them at home ([`refused`]).
+    again: Option<WorldId>,
     /// Its stored data (`restoreFrom`), without passengers.
     nbt: soulshale_nbt::Compound,
     /// Its box size when it left.
@@ -205,6 +208,10 @@ pub(crate) struct EntityTraveller {
 pub(crate) struct EntityWaiting {
     traveller: EntityTraveller,
     area: Option<(ChunkPos, i32, TicketId)>,
+    /// Since when.
+    since: soulshale_platform::time::Instant,
+    /// The save points do not wait for it: its chunks do not come, and it has no way back.
+    left_out: bool,
 }
 
 /// An entity in an End gateway waiting for the chunks the gateway's exit needs (Vanilla loads

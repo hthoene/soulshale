@@ -479,10 +479,10 @@ impl<'a, W: LoadWait> Running<'a, W> {
                 // them itself and never sleeps.
                 waiting.answer();
                 helped = told.as_ref().is_some_and(|executor| {
-                    if system::help(&**executor, |e| e.help(*jobs)) {
+                    if system::help(&**executor, false, |e| e.help(*jobs)) {
                         return true;
                     }
-                    let other = alone && system::help(&**executor, |e| e.help_alone());
+                    let other = alone && system::help(&**executor, false, |e| e.help_alone());
                     others += usize::from(other);
                     if other && others == MAX_OTHER_JOBS {
                         executor.blocked(true, Jobs::Any);

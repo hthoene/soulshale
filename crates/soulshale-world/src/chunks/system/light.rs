@@ -576,6 +576,11 @@ impl ChunkSystem {
         }
     }
 
+    /// Nobody waits any more for the light noted by [`ChunkSystem::await_light`].
+    pub(in crate::chunks) fn forget_awaited_light(&mut self) {
+        self.awaited_light.clear();
+    }
+
     /// Whether the light of all changes noted by [`ChunkSystem::await_light`] is applied.
     pub(in crate::chunks) fn awaited_light_applied(&self) -> bool {
         self.awaited_light.is_empty()

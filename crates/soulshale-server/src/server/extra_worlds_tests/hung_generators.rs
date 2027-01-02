@@ -1,19 +1,26 @@
-//! A stop while an entity waits for the chunks behind its portal and the generator of that world
-//! never returns: the server ends, and the entity is saved once, where it came from.
+//! An entity waits for the chunks behind its portal and the generator of that world never returns:
+//! a stop ends, save points go on, and the entity is saved once, where it came from.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use soulshale_base::ChunkPos;
+use soulshale_block::StateExt;
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, FlatGenerator, Neighbours, ProtoChunk,
     WorldInfo,
 };
+use soulshale_data::block::ids::GLASS;
 use soulshale_data::entity::ids::CHEST_MINECART;
 use soulshale_plugin_host::GlobalWorlds as _;
+use soulshale_world::chunks::FULL_LEVEL;
 
-use super::held_stops::{copied, manifest, stuck};
+use super::held_stops::{
+    GLASS_AT, copied, manifest, on_overworld, play, saved_diamonds, saved_level, stuck,
+};
 use super::refused_portals::{diamonds, found, portal, step_until};
+use super::travel::on;
+use super::unload_transfers::killed;
 use super::*;
 use crate::server::builder::GeneratorWrap;
 
@@ -28,12 +35,12 @@ const FAR: i32 = 4008;
 
 static HANGS: AtomicBool = AtomicBool::new(false);
 
-/// The server's own generator, but for the Nether.
+/// The server's own generator, but for the Nether and the End.
 struct Hung(Box<dyn ChunkGeneratorProvider>);
 
 impl ChunkGeneratorProvider for Hung {
     fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
-        if world.dimension == "minecraft:the_nether" {
+        if ["minecraft:the_nether", "minecraft:the_end"].contains(&&*world.dimension) {
             return Ok(Arc::new(Never(FlatGenerator::classic(world))));
         }
         self.0.create(world)
@@ -55,7 +62,7 @@ impl ChunkGenerator for Never {
         neighbours: &mut Neighbours<'_>,
     ) {
         while HANGS.load(Ordering::Relaxed) {
-            std::thread::park();
+            soulshale_platform::thread::sleep(Duration::from_millis(5));
         }
         self.0.generate(status, targets, neighbours);
     }
@@ -138,5 +145,109 @@ fn a_stop_held_up_by_a_plugin_sends_the_entity_back_too() {
     let name = "a_stop_held_up_by_a_plugin_sends_the_entity_back_too";
     if own_process::is_own(module_path!(), name) {
         stops("hung-generator-held", true);
+    }
+}
+
+/// `save-all flush` and an autosave end while the cart waits for the End; after a kill the worlds
+/// are as they were at the save. The cart arrives once the generator goes on. `many`: steps that
+/// do not return hold every thread for chunk work, too.
+fn saves(name: &str, many: bool) {
+    let dir = new_dir(name);
+    write_config(&dir, LOBBY);
+    let mut server = start_with(&dir, false, |b| {
+        b.wrap_generator = Some(GeneratorWrap(Box::new(|slot| Box::new(Hung(slot)))));
+    })
+    .expect("the server starts");
+    server.set_pause_when_empty(0);
+    let dims = server.global.world.dimensions.clone();
+    let lobby = dims.world("minecraft:lobby").unwrap();
+    let end = dims.world("minecraft:the_end").unwrap();
+    play(&mut server);
+    HANGS.store(true, Ordering::Relaxed);
+    if many {
+        // Not by a command, which would wait for the chunks.
+        on(&mut server, NETHER, |w| {
+            (w.level_mut().chunks).add_ticket(ChunkPos::new(8, 8), FULL_LEVEL - 8);
+        });
+    }
+    server.run_console_command("execute in minecraft:lobby run forceload add 8 8");
+    for _ in 0..40 {
+        server.step_once();
+        soulshale_platform::thread::sleep(Duration::from_millis(20));
+    }
+    for line in [
+        "fill 7 200 7 9 200 9 end_portal".to_owned(),
+        format!(
+            "summon chest_minecart 8 200 8 {{UUID:[I;0,0,0,{CART}],NoGravity:1b,\
+             Items:[{{Slot:3b,id:\"minecraft:diamond\",count:9}}]}}"
+        ),
+    ] {
+        server.run_console_command(&format!("execute in minecraft:lobby run {line}"));
+    }
+    let waits = step_until(&mut server, |server| {
+        let mut worlds = lent::LentWorlds::new(server);
+        worlds.lend();
+        worlds.travelling(CART)
+    });
+    assert!(waits, "the cart waits for the End");
+    for flush in [true, false] {
+        on_overworld(&mut server, |world| {
+            let at = GLASS_AT.offset(i32::from(flush), 0, 0);
+            world.level_mut().set_block(at, GLASS.default_state(), 2);
+        });
+        let (tell, told) = mpsc::channel();
+        let then = Box::new(move |saved: Result<(), _>| tell.send(saved.is_ok()).unwrap());
+        server.save_everything(flush, flush, Some(then));
+        let mut saved = None;
+        step_until(&mut server, |_| {
+            soulshale_platform::thread::sleep(Duration::from_millis(5));
+            saved = told.try_recv().ok();
+            saved.is_some()
+        });
+        assert_eq!(saved, Some(true), "flush {flush}: saved in time");
+    }
+    let image = killed(&dir, "image");
+
+    // The generator was only slow: the cart leaves its world now, once.
+    HANGS.store(false, Ordering::Relaxed);
+    let arrived = step_until(&mut server, |server| {
+        !found(server, end, CHEST_MINECART).is_empty()
+    });
+    assert!(arrived, "the cart goes on to the End");
+    assert!(diamonds(&mut server, end, CHEST_MINECART, "Items", 9));
+    assert_eq!(found(&mut server, lobby, CHEST_MINECART).len(), 0);
+    server.shutdown();
+
+    assert_eq!(saved_level(&image.join("world")), Some(7));
+    assert!(saved_diamonds(&image.join("world")), "the player's items");
+    let mut server = start_in(&image, LOBBY);
+    let back = step_until(&mut server, |server| {
+        !found(server, lobby, CHEST_MINECART).is_empty()
+    });
+    assert!(back, "the cart is saved where it came from");
+    assert!(diamonds(&mut server, lobby, CHEST_MINECART, "Items", 9));
+    assert_eq!(found(&mut server, end, CHEST_MINECART).len(), 0);
+    let glass = on_overworld(&mut server, |world| {
+        [0, 1].map(|x| world.level().block(GLASS_AT.offset(x, 0, 0)).is(GLASS))
+    });
+    assert_eq!(glass, [true; 2], "the other world's changes are saved");
+    server.shutdown();
+    let _ = fs::remove_dir_all(&image);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_points_go_on_while_an_entity_waits_for_a_generator_that_hangs() {
+    let name = "save_points_go_on_while_an_entity_waits_for_a_generator_that_hangs";
+    if own_process::is_own(module_path!(), name) {
+        saves("hung-generator-saves", false);
+    }
+}
+
+#[test]
+fn save_points_go_on_while_every_worker_hangs_in_a_generator() {
+    let name = "save_points_go_on_while_every_worker_hangs_in_a_generator";
+    if own_process::is_own(module_path!(), name) {
+        saves("hung-generator-workers", true);
     }
 }

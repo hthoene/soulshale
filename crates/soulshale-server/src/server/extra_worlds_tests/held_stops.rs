@@ -135,12 +135,12 @@ pub(super) fn play(server: &mut Server) {
     }
 }
 
-fn saved_level(files: &Path) -> Option<i64> {
+pub(super) fn saved_level(files: &Path) -> Option<i64> {
     let data = PlayerFiles::new(files).read_data(PLAYER).unwrap()?;
     data.get("XpLevel")?.as_i64()
 }
 
-fn saved_diamonds(files: &Path) -> bool {
+pub(super) fn saved_diamonds(files: &Path) -> bool {
     let data = PlayerFiles::new(files).read_data(PLAYER).unwrap();
     let inventory = format!("{:?}", data.as_ref().and_then(|data| data.get("Inventory")));
     inventory.matches("minecraft:diamond").count() == 1

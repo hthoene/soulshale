@@ -198,6 +198,12 @@ Before a stack is taken (`step_vehicle`, `travel/riders.rs`):
   task pins the world's route); a stop places the waiting entities first and runs the ways back
   before any world saves. A falling block that also landed here
   (`TravelRequest::Portal::removed_here`) does not come back, its block is placed already.
+- An arriving entity also goes back when its chunks do not come (`Chunks::held_up`): a step they
+  need has run for 5 s, or no chunk job of the world ended for as long, as when a plugin's
+  generator hangs. Until it is back no save point is made. It then waits at home as a departure,
+  like a vehicle with riders, and leaves once the chunks are there, so a generator that is only slow
+  still gets it. While no world ticks (a pause) it goes back after 5 s. The falling block that also
+  landed here waits on, and the save points are made without it.
 - No time passes for a portal ticket while something at it waits for the chunks of its
   destination, on either side (`waiting_places`): Vanilla loads them on the spot. Otherwise the
   source's ticket could run out first, the chunk unload with the waiting vehicle in it and a

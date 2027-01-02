@@ -44,6 +44,10 @@ version shows its section.
   unfinished chunks are generated the next time they load. An item, mob or minecart that was on its way through
   a portal into such a world goes back to where it came from. When a tick hangs, the console and the crash report
   now name the plugin and the world whose chunk generator does not return.
+- **Worlds keep being saved while a plugin's world generator hangs.** An item, mob or minecart on its way through
+  a portal into such a world kept the server from saving all worlds and players together, and a crash lost
+  everything since then. Now it waits in the world it came from until the chunks are there, and the console names
+  the plugin, the world and the chunk.
 
 ### Java plugins
 

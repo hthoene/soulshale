@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
-use soulshale_base::ChunkPos;
+use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkStatus, ChunkStore, CompletionTarget, MemoryStore, Neighbours, NullCodec,
     Priority, ProtoChunk, StoreOp, Token, WorldInfo, give_up_step,
@@ -317,6 +317,71 @@ fn a_save_does_not_wait_for_a_generator_that_never_answers() {
         assert!(chunks.is_full(pos), "{pos:?} is stored whole");
     }
     open(&shut, true);
+}
+
+/// `save-all flush` of a running server ends although the only worker is in a generator that never
+/// answers: neither the light it waits for nor the encoding gets a thread.
+#[test]
+fn a_save_with_light_goes_on_beside_a_generator_that_never_answers() {
+    const PLAYED: ChunkPos = ChunkPos::new(0, 0);
+
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let store = Arc::new(MemoryStore::default());
+    let shut = Arc::new((Mutex::new(false), Condvar::new()));
+    let slots = ChunkSlots {
+        store: store.clone(),
+        codec: Arc::new(AnvilCodec::new(&info, Compression::Deflate)),
+        generator: Arc::new(Gated {
+            blank: Blank(info.clone()),
+            shut: Arc::clone(&shut),
+        }),
+        light: Arc::new(NoLight),
+        executor: Arc::new(Worker::start()),
+    };
+    let mut chunks = Chunks::new(info, ChunkSettings::default(), slots);
+    chunks.limits.steps = Duration::from_millis(200);
+    chunks.add_ticket(PLAYED, 33);
+    chunks.load_now(PLAYED);
+    furnish(&mut chunks, PLAYED);
+    *shut.0.lock().unwrap() = true;
+    chunks.add_ticket(ChunkPos::new(40, 0), 33);
+    let step = |chunks: &mut Chunks| {
+        chunks.tick();
+        chunks.autosave_step(Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let deadline = soulshale_platform::time::now() + Duration::from_secs(20);
+    let hangs = |chunks: &Chunks| {
+        let system = chunks.system.as_ref().unwrap();
+        !system.overdue_steps(Duration::from_millis(200)).is_empty()
+    };
+    while !hangs(&chunks) {
+        assert!(soulshale_platform::time::now() < deadline, "a step hangs");
+        step(&mut chunks);
+    }
+    chunks.relight.push(PLAYED, BlockPos::new(1, 1, 1));
+    let (done, saved) = mpsc::channel();
+    chunks.save_with_light(false);
+    chunks.when_saved(Box::new(move |ok| done.send(ok).unwrap()));
+    let ok = loop {
+        assert!(soulshale_platform::time::now() < deadline, "the save ends");
+        step(&mut chunks);
+        if let Ok(ok) = saved.try_recv() {
+            break ok;
+        }
+    };
+    assert!(ok);
+    assert_eq!(records(&store, PLAYED), [true; 3]);
+    assert!(
+        chunks.changed.contains(&PLAYED),
+        "saved again with its light"
+    );
+    assert!(chunks.take_held_up().is_some(), "the owner is told");
+    step(&mut chunks);
+    assert!(chunks.take_held_up().is_none(), "once");
+    *shut.0.lock().unwrap() = false;
+    shut.1.notify_all();
 }
 
 /// Runs the jobs only in the waiting thread, of a server that stops.
