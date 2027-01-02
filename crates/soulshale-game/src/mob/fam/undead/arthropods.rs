@@ -395,6 +395,10 @@ fn direction_offset(d: u8) -> (i32, i32, i32) {
     }
 }
 
+fn has_controlling_passenger(t: &Tick<'_, '_>) -> bool {
+    crate::mob::has_controlling_passenger(t.level.game_data(), t.ents, t.id)
+}
+
 fn merge_pos(t: &Tick<'_, '_>, direction: u8) -> BlockPos {
     let p = t.pos();
     let base = BlockPos::containing(p.x, p.y + 0.5, p.z);
@@ -426,7 +430,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             }
             *do_merge = false;
             // `RandomStrollGoal.canUse` with the interval 10.
-            if t.mob_ref().no_action_time >= 100 {
+            if has_controlling_passenger(t) || t.mob_ref().no_action_time >= 100 {
                 return false;
             }
             if t.mob().random.next_int_bounded(goals::reduced(10)) != 0 {
@@ -447,7 +451,9 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
 pub fn goal_can_continue(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
     match g {
         Goal::SpiderTarget(c) => common::can_continue(t, c),
-        Goal::SilverfishMergeWithStone { do_merge, .. } => !*do_merge && !t.nav_ref().is_done(),
+        Goal::SilverfishMergeWithStone { do_merge, .. } => {
+            !*do_merge && !t.nav_ref().is_done() && !has_controlling_passenger(t)
+        }
         _ => goal_can_use(t, g),
     }
 }
