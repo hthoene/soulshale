@@ -25,6 +25,9 @@ version shows its section.
 - `isInWater`, `isInLava`, `isUnderWater` and `isInPowderedSnow` look at the whole body of an entity, not only at
   the block at its feet or eyes, and a player in a boat no longer counts as in water. This needs the next version
   of the Open Bukkit Layer.
+- **Plugins can read everything about a player in the player's own events,** for example when it moves, clicks,
+  eats, joins or leaves. Some values gave an error there, such as `isRiptiding`, `getIdleDuration`, `getKiller`
+  and `getSentChunks`. Others were wrong, such as the gravity, the body's direction and the previous game mode.
 
 ### For plugin developers
 
@@ -345,9 +348,6 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
 
 - **Plugins can teleport animals, vehicles and other entities to another world again.** Since 0.1.0-beta.41,
   they stayed where they were. Players were not affected.
-- **Plugins can read everything about a player in the player's own events,** for example when it moves, clicks,
-  eats, joins or leaves. Some values gave an error there, such as `isRiptiding`, `getIdleDuration`, `getKiller`
-  and `getSentChunks`. Others were wrong, such as the gravity, the body's direction and the previous game mode.
 - **Items are safer when a plugin hurts or kills a player.** In many more cases the player is now hurt or dies
   at once, as on Paper: also while they click in a menu, drop, pick up, mend or throw an item, open a chest
   with loot, move, teleport, use a portal, join or leave, and in events of blocks, mobs, vehicles, projectiles
