@@ -365,13 +365,12 @@ A server before commands 1.22 does not know this default. What happens there dep
 
 | Plugin | On a server before commands 1.22 |
 |---|---|
-| Native, Rust | It does not load. The log names the first interface that is too old: `this server lacks the plugin interface <name> <version> or newer` |
+| Native, Rust | It does not load. The log names the version it needs: `this plugin needs Soulshale <version> or newer` |
 | Native, C | It does not get the table when it asks for `SOUL_COMMANDS_MINOR`. When it asks for a lower minor, `register_permission` answers `INVALID_ARGUMENT` |
 | WebAssembly, every language | It loads when that server has all functions it uses. Registering the permission then fails with `INVALID_ARGUMENT` |
 
-- **Native Rust plugins** need no fallback, as it would never run. Name the server version you need in
-  the README. To name it in the log too, wrap the SDK's entry point, as the
-  [voice chat plugin](https://github.com/hthoene/soulshale-voice/blob/main/src/entry.rs) does.
+- **Native Rust plugins** need no fallback, as it would never run. The SDK names the server
+  version in the log by itself. Name it in the README too.
 - **C and WebAssembly plugins** that support such servers ask for the level and the permission there.
   Operators keep the command, and nobody gets more than intended. In C, set `level` of the command node
   to 3 when `register_permission` fails. In Rust for WebAssembly:

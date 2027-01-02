@@ -26,40 +26,14 @@ pub enum Permission {
     Unknown,
 }
 
-/// The minor version of the server's `soulshale.commands`; 0 before `load`.
-pub(crate) fn commands_minor() -> u16 {
-    raw::host().map_or(0, |host| host.tables.commands.minor)
-}
-
 impl Permission {
-    /// The minor version of `soulshale.commands` that `Unknown` and the flag `KNOWN` came with.
-    const UNKNOWN_SINCE: u16 = 19;
-
     /// The answer for the server.
     pub(crate) fn raw(self) -> u32 {
-        self.raw_for(commands_minor())
-    }
-
-    /// The answer for a server with this minor version of `soulshale.commands`.
-    fn raw_for(self, minor: u16) -> u32 {
         match self {
             Permission::Allow => abi::commands::permission::ALLOW,
             Permission::Deny => abi::commands::permission::DENY,
             Permission::Undefined => abi::commands::permission::UNDEFINED,
-            Permission::Unknown if minor >= Self::UNKNOWN_SINCE => {
-                abi::commands::permission::UNKNOWN
-            }
-            // An older server takes `UNKNOWN` as a failed check, which denies.
-            Permission::Unknown => abi::commands::permission::UNDEFINED,
-        }
-    }
-
-    /// `flags` of `permission_states` without `KNOWN` where the server would refuse it.
-    pub(crate) fn flags_for(minor: u16, flags: u32) -> u32 {
-        if minor >= Self::UNKNOWN_SINCE {
-            flags
-        } else {
-            flags & !abi::commands::permission_flag::KNOWN
+            Permission::Unknown => abi::commands::permission::UNKNOWN,
         }
     }
 
@@ -148,15 +122,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_older_server_never_sees_unknown_or_its_flag() {
-        use abi::commands::permission::{DENY, UNDEFINED, UNKNOWN};
-        use abi::commands::permission_flag::{KNOWN, WITHOUT_OWN_GRANTS};
-        assert_eq!(Permission::Unknown.raw_for(19), UNKNOWN);
-        assert_eq!(Permission::Unknown.raw_for(18), UNDEFINED);
-        assert_eq!(Permission::Deny.raw_for(18), DENY);
-        let flags = KNOWN | WITHOUT_OWN_GRANTS;
-        assert_eq!(Permission::flags_for(19, flags), flags);
-        assert_eq!(Permission::flags_for(18, flags), WITHOUT_OWN_GRANTS);
-        assert_eq!(Permission::from_state(UNKNOWN), Permission::Unknown);
+    fn every_answer_keeps_its_meaning() {
+        use abi::commands::permission::{ALLOW, DENY, UNDEFINED, UNKNOWN};
+        for (answer, raw) in [
+            (Permission::Allow, ALLOW),
+            (Permission::Deny, DENY),
+            (Permission::Undefined, UNDEFINED),
+            (Permission::Unknown, UNKNOWN),
+        ] {
+            assert_eq!(answer.raw(), raw);
+            assert_eq!(Permission::from_state(raw), answer);
+        }
     }
 }

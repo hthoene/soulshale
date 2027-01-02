@@ -18,7 +18,6 @@ use crate::text::str;
 
 mod permission;
 
-pub(crate) use permission::commands_minor;
 pub use permission::{Permission, permission_provider, permission_provider_at};
 
 /// The world a generator or populator works for.

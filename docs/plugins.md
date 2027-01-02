@@ -590,7 +590,8 @@ every interface (`soulshale.players`, `soulshale.entities`, ...) has its own `1.
 A minor version only appends: new functions at the end of a table, new fields at the end of a
 record, new constants and event kinds. Nothing within 1.x is removed, reordered or changes its
 meaning, so a plugin built against any 1.x keeps running on every later 1.x server. A plugin asks
-for the minor version it was built against and is refused with a clear message by an older
-server; a plugin built for another major version is refused at load. Every table and record starts with its size, so each
-side reads only what the other knows. Minecraft updates do not change the API: new blocks, items
+for the minor version it was built against and is refused by an older server. The log then names the
+Soulshale version that a plugin made with the Rust SDK needs. A plugin built for another major version
+is refused at load. Every table and record starts with its size, so each side reads only what the other
+knows. Minecraft updates do not change the API: new blocks, items
 and entity types arrive as keys, new mechanics as new events and functions.

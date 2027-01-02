@@ -99,14 +99,6 @@ impl<P: Send + 'static, M: Mode<P>> Load<P, M> {
     /// [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) and registers nothing:
     /// every operator has the node then. A native plugin does not load there.
     pub fn permission(&mut self, node: &str, default: crate::PermissionDefault) -> Result<()> {
-        let minor = crate::slots::commands_minor();
-        if matches!(default, PermissionDefault::Level(_)) && minor < PermissionDefault::LEVEL_SINCE
-        {
-            return Err(crate::Error::new(
-                crate::ErrorCode::Unsupported,
-                format!("the permission {node} defaults to a level: that needs a newer server"),
-            ));
-        }
         raw::commands::register_permission(node, default.to_raw())
     }
 
@@ -370,9 +362,6 @@ pub enum PermissionDefault {
 }
 
 impl PermissionDefault {
-    /// The minor version of `soulshale.commands` that [`PermissionDefault::Level`] came with.
-    const LEVEL_SINCE: u16 = 22;
-
     fn to_raw(self) -> u32 {
         use abi::commands::permission_default as d;
         match self {

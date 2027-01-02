@@ -44,6 +44,9 @@ macro_rules! tables {
         }
 
         impl Tables {
+            /// The interfaces a server must have, with the minor version this SDK needs.
+            const REQUIRED: &[&[(&str, u16)]] = &[$( tables!(@required $module::$table $($optional)?), )*];
+
             /// Fetches every interface from the host; names the first required one it lacks, with
             /// the version this SDK needs.
             pub(crate) fn fetch(root: &'static abi::HostRoot, plugin: PluginId) -> Result<Tables, String> {
@@ -55,6 +58,10 @@ macro_rules! tables {
     };
     (@ty $module:ident::$table:ident) => { &'static abi::$module::$table };
     (@ty $module:ident::$table:ident optional) => { Option<&'static abi::$module::$table> };
+    (@required $module:ident::$table:ident) => {
+        &[(abi::$module::$table::NAME, abi::$module::$table::MINOR)]
+    };
+    (@required $module:ident::$table:ident optional) => { &[] };
     (@fetch $root:ident $plugin:ident $module:ident::$table:ident) => {
         interface::<abi::$module::$table>($root, $plugin, abi::$module::$table::NAME, abi::$module::$table::MAJOR, abi::$module::$table::MINOR)
             .ok_or_else(|| format!("{} {}.{}", abi::$module::$table::NAME, abi::$module::$table::MAJOR, abi::$module::$table::MINOR))?
@@ -178,14 +185,21 @@ static HOST: OnceLock<Host> = OnceLock::new();
 
 /// Sets the host once, at the start of `load`.
 pub(crate) fn connect(root: &'static abi::HostRoot, id: PluginId) -> Result<(), String> {
-    // Inside a WebAssembly plugin the tables come from the layer's part of the component.
-    let host = if cfg!(target_arch = "wasm32") {
-        "the WebAssembly layer this plugin is built for (soulshale-wasm-guest)"
-    } else {
-        "this server"
-    };
-    let tables = Tables::fetch(root, id)
-        .map_err(|needed| format!("{host} lacks the plugin interface {needed} or newer"))?;
+    let tables = Tables::fetch(root, id).map_err(|lacking| {
+        // Inside a WebAssembly plugin the tables come from the layer's part of the component.
+        if cfg!(target_arch = "wasm32") {
+            return format!(
+                "the WebAssembly layer this plugin is built for (soulshale-wasm-guest) lacks the \
+                 plugin interface {lacking} or newer"
+            );
+        }
+        let server = abi::release::needed_server(&Tables::REQUIRED.concat());
+        format!(
+            "this plugin needs Soulshale {server} or newer. Update the server, or take the version \
+             of the plugin for your server version (this server lacks the plugin interface \
+             {lacking} or newer)"
+        )
+    })?;
     let _ = HOST.set(Host { root, id, tables });
     Ok(())
 }
@@ -214,10 +228,15 @@ pub(crate) fn last_error() -> Option<String> {
 /// standard error.
 pub fn log(level: u32, message: &str) {
     match HOST.get() {
-        // SAFETY: the root table is the host's; the string is valid for the call.
-        Some(host) => unsafe { (host.root.log)(host.id, level, abi::Str::new(message)) },
+        Some(host) => log_to(host.root, host.id, level, message),
         None => eprintln!("{message}"),
     }
+}
+
+/// [`log`] for a host that is not connected.
+pub(crate) fn log_to(root: &'static abi::HostRoot, id: PluginId, level: u32, message: &str) {
+    // SAFETY: the root table is the host's; the string is valid for the call.
+    unsafe { (root.log)(id, level, abi::Str::new(message)) }
 }
 
 /// Reads a string through a function that fills a [`StrBuf`], growing the buffer until it
