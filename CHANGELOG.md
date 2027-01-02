@@ -5,6 +5,9 @@ version shows its section.
 
 ## Unreleased
 
+- **The voice chat plugin has commands for groups:** `/voice invite`, `join`, `leave` and `help` for all players,
+  and `/voice test` for operators ([Voice chat](docs/voice.md#commands)).
+
 ### Fixed
 
 - **The last thing a player does before leaving always counts.** In rare cases, a command, a dropped item or a

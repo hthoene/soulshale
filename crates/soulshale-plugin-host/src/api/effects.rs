@@ -794,12 +794,33 @@ mod tests {
             ],
         ),
         ("Network", &["register_channel", "send_plugin_message"]),
-        ("Events", &["subscribe", "fire_voice"]),
-        ("Commands", &["add"]),
+        ("Events", &["subscribe", "fire_voice", "kind_of", "publish"]),
+        (
+            "Commands",
+            &[
+                "add",
+                "register_permission",
+                "has_permission",
+                "select",
+                "answer",
+                "hold_answer",
+                "release_answer",
+            ],
+        ),
         (
             "Players",
-            &["position", "positions", "send_message", "name"],
+            &[
+                "position",
+                "positions",
+                "send_message",
+                "name",
+                "info",
+                "can_see",
+            ],
         ),
+        ("Translations", &["plain"]),
+        ("Interop", &["offer", "answer"]),
+        ("Audio", &["provider_register"]),
     ];
 
     #[test]
