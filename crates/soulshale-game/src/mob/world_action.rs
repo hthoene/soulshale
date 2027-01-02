@@ -44,6 +44,18 @@ impl ExplosionRequest {
 }
 
 impl WorldAction {
+    /// Whether the action can hurt or push what lies around it: the drops and orbs of whom the
+    /// same hit killed are in the level before it, as `dropAllDeathLoot` adds them at once.
+    pub fn reaches_drops(&self) -> bool {
+        matches!(
+            self,
+            WorldAction::Explode(_)
+                | WorldAction::ExplodeWith { .. }
+                | WorldAction::WindBurst(_)
+                | WorldAction::Enchant(_)
+        )
+    }
+
     /// Runs an explosion ([`WorldAction::Explode`], [`WorldAction::ExplodeWith`]) with the
     /// block interaction of the rules; returns `false` for every other action. The entities
     /// it hurts wait in the level's `explosion_hurts` for the caller.
