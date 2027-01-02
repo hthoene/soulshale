@@ -34,4 +34,11 @@ Players are asked whether they want the packs. To let only players join who take
 - **Speed:** a player gets up to 2 MiB per second, all players together up to 4 MiB per second. So a
   download does not slow down those who play. Each player downloads a version of a pack only once.
 
+## Skins and capes
+
+- Bedrock players see the skins and capes of Java players. A cape that a Java player has switched off in
+  the skin settings stays hidden.
+- Java players do not see the skins of Bedrock players, they see a default skin. A plugin such as
+  SkinsRestorer can give a Bedrock player a skin that Java players see.
+
 All settings are in the [configuration reference](configuration.md#bedrock).

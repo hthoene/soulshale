@@ -459,6 +459,7 @@ impl Frontend {
             guid: i64::from_ne_bytes(soulshale_net::rand_bytes()),
             entity_types,
             java_skins: Arc::default(),
+            java_capes: Arc::default(),
             forms: Arc::clone(&forms),
             tags: Mutex::default(),
             names: names::Names::default(),

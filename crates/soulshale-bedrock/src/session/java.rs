@@ -14,6 +14,7 @@ impl Session {
         match e {
             // Before the start too: the players online are listed by then.
             Event::Skin(texture, skin) => self.skin_loaded(&texture, skin.as_ref()),
+            Event::Cape(texture) => self.cape_loaded(&texture),
             Event::Form(form, json) if self.phase == Phase::Playing => {
                 self.send(id::MODAL_FORM_REQUEST, &bp::modal_form_request(form, &json));
             }

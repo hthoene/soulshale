@@ -3,7 +3,8 @@
 //! Bedrock players keep the skin their client sent (shown to other Bedrock players). Java players
 //! show the skin named in their `textures` property or, without one, the default skin the Java
 //! client picks for their UUID. Both are loaded from Mojang's texture server; the plain built-in
-//! skin stands in until then and when that fails.
+//! skin stands in until then and when that fails. The cape of that property is loaded the same
+//! way and follows once it is there ([`Cape`]).
 //!
 //! Java players see Bedrock players with the default skin: Java clients only show skins signed by
 //! Mojang, and a Bedrock skin has no such signature (uploading it to a signing service would send
@@ -122,40 +123,109 @@ impl Texture {
     }
 }
 
-/// The skin of a Java profile's `textures` property.
-pub fn java_texture(properties: &[soulshale_protocol::types::Property]) -> Option<Texture> {
-    let p = properties.iter().find(|p| p.name == "textures")?;
-    texture_of(&p.value)
+/// The name of a cape's image on the texture server.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CapeTexture(Arc<str>);
+
+/// The image of a Java cape, in the layout both editions share.
+#[derive(Debug)]
+pub(crate) struct Cape {
+    id: String,
+    data: Vec<u8>,
+}
+
+const CAPE_WIDTH: u32 = 64;
+const CAPE_HEIGHT: u32 = 32;
+
+impl Cape {
+    pub(crate) fn from_java_png(png: &[u8], id: &str) -> Option<Self> {
+        let (w, h, data) = crate::png::decode_rgba(png)?;
+        ((w, h) == (CAPE_WIDTH, CAPE_HEIGHT)).then(|| Self {
+            id: format!("soulshale.cape.{id}"),
+            data,
+        })
+    }
+}
+
+#[cfg(test)]
+impl Cape {
+    pub(crate) fn blank(id: &str) -> Self {
+        Self {
+            id: format!("soulshale.cape.{id}"),
+            data: vec![0xff; 64 * 32 * 4],
+        }
+    }
+}
+
+#[cfg(test)]
+impl CapeTexture {
+    pub(crate) fn named(hash: &str) -> Self {
+        Self(hash.into())
+    }
+}
+
+/// The skin and cape of a Java profile's `textures` property.
+pub(crate) fn java_textures(
+    properties: &[soulshale_protocol::types::Property],
+) -> (Option<Texture>, Option<CapeTexture>) {
+    let textures = properties
+        .iter()
+        .find(|p| p.name == "textures")
+        .and_then(|p| decode_textures(&p.value));
+    textures.map_or((None, None), |v| {
+        let cape = image_name(field(field(&v, "textures"), "CAPE"));
+        (skin_in(&v), cape.map(CapeTexture))
+    })
 }
 
 /// The skin of a `textures` property value.
 pub fn texture_of(value: &str) -> Option<Texture> {
+    skin_in(&decode_textures(value)?)
+}
+
+fn decode_textures(value: &str) -> Option<Value> {
     let json = STANDARD.decode(value.as_bytes()).ok()?;
-    let v: Value = serde_json::from_slice(&json).ok()?;
-    let skin = field(field(&v, "textures"), "SKIN");
-    let url = skin.get("url")?.as_str()?;
+    serde_json::from_slice(&json).ok()
+}
+
+fn skin_in(v: &Value) -> Option<Texture> {
+    let skin = field(field(v, "textures"), "SKIN");
+    Some(Texture {
+        hash: image_name(skin)?,
+        slim: field(field(skin, "metadata"), "model").as_str() == Some("slim"),
+    })
+}
+
+/// The image name in the URL of a texture, if it is on the texture server.
+fn image_name(texture: &Value) -> Option<Arc<str>> {
+    let url = texture.get("url")?.as_str()?;
     let hash = url
         .strip_prefix(TEXTURE_HOST)
         .or_else(|| url.strip_prefix("http://textures.minecraft.net/texture/"))?;
     if hash.is_empty() || hash.len() > 128 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    let slim = field(field(skin, "metadata"), "model").as_str() == Some("slim");
-    Some(Texture {
-        hash: hash.into(),
-        slim,
-    })
+    Some(hash.into())
 }
 
-/// Loads a Java skin (blocking): 64x64 PNG from the texture server.
-pub(crate) fn fetch_java(texture: &Texture) -> Option<Skin> {
+/// Loads an image from the texture server (blocking).
+fn fetch_png(hash: &str) -> Option<Vec<u8>> {
     let client = soulshale_platform::http::Client::new(&soulshale_platform::http::Config {
         timeout: Some(std::time::Duration::from_secs(5)),
         ..soulshale_platform::http::Config::default()
     });
-    let url = format!("{TEXTURE_HOST}{}", texture.hash);
-    let png = client.get(url).call().ok()?.read_to_vec(64 << 10).ok()?;
-    Skin::from_java_png(&png, texture.slim, &texture.hash)
+    let url = format!("{TEXTURE_HOST}{hash}");
+    client.get(url).call().ok()?.read_to_vec(64 << 10).ok()
+}
+
+/// Loads a Java skin (blocking): 64x64 PNG from the texture server.
+pub(crate) fn fetch_java(texture: &Texture) -> Option<Skin> {
+    Skin::from_java_png(&fetch_png(&texture.hash)?, texture.slim, &texture.hash)
+}
+
+/// Loads a Java cape (blocking): 64x32 PNG from the texture server.
+pub(crate) fn fetch_cape(texture: &CapeTexture) -> Option<Cape> {
+    Cape::from_java_png(&fetch_png(&texture.0)?, &texture.0)
 }
 
 impl Skin {
@@ -278,6 +348,16 @@ impl Skin {
 
     /// Writes the network form.
     pub fn write(&self, out: &mut Vec<u8>, v: &crate::version::Version) {
+        self.write_with(None, out, v);
+    }
+
+    /// Writes the network form with a cape.
+    pub(crate) fn write_with(
+        &self,
+        cape: Option<&Cape>,
+        out: &mut Vec<u8>,
+        v: &crate::version::Version,
+    ) {
         io::write_str(out, &self.id);
         if v.before_26_60() {
             io::write_str(out, ""); // PlayFab id
@@ -287,19 +367,23 @@ impl Skin {
         out.extend_from_slice(&self.height.to_le_bytes());
         io::write_bytes(out, &self.data);
         io::write_varu32(out, 0); // animations
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
-        io::write_bytes(out, &[]); // cape
+        let (width, height) = cape.map_or((0, 0), |_| (CAPE_WIDTH, CAPE_HEIGHT));
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        io::write_bytes(out, cape.map_or(&[], |c| &c.data));
         io::write_bytes(out, &self.geometry);
         io::write_bytes(out, &self.geometry_version);
         io::write_bytes(out, &[]); // animation data
-        io::write_str(out, ""); // cape id
-        io::write_str(out, &self.id); // full id
+        let cape_id = cape.map_or("", |c| &c.id);
+        io::write_str(out, cape_id);
+        io::write_str(out, &format!("{}{cape_id}", self.id)); // full id
         out.push(u8::from(!self.slim));
         out.extend_from_slice(&[0; 4]); // skin colour
         io::write_varu32(out, 0); // persona pieces
         io::write_varu32(out, 0); // piece tints
-        out.extend_from_slice(&[0, 0, 0, 0, 0]); // premium, persona, cape on classic, primary, override
+        // Premium, persona, cape on classic, primary, override. With a cape as Geyser (MIT) sends it.
+        let caped = u8::from(cape.is_some());
+        out.extend_from_slice(&[caped, 0, 0, 0, caped]);
         io::write_str(out, "True"); // trusted
         io::write_str(out, ""); // profile hash
     }

@@ -90,6 +90,7 @@ pub(crate) struct Shared {
     pub guid: i64,
     pub entity_types: FxHashSet<String>,
     pub java_skins: Arc<crate::skin_cache::SkinCache>,
+    pub java_capes: Arc<crate::skin_cache::CapeCache>,
     pub forms: Arc<crate::forms::FormRegistry>,
     /// The server tags of the last session that set them (shared while equal).
     pub tags: Mutex<std::sync::Weak<crate::items::Tags>>,
@@ -115,6 +116,8 @@ pub(crate) enum Event {
     Form(u32, String),
     /// A Java skin the session waits for (`None`: it cannot be loaded).
     Skin(crate::skin::Texture, Option<Arc<Skin>>),
+    /// A Java cape the session waits for is loaded.
+    Cape(crate::skin::CapeTexture),
 }
 
 impl std::fmt::Debug for Shared {
@@ -188,6 +191,8 @@ struct Entity {
     leashed: bool,
     /// The profile id of a player entity.
     uuid: u128,
+    /// The player shows its cape.
+    cape: bool,
     /// Block position and Java 3D direction of hanging entities (paintings, item frames).
     block: [i32; 3],
     direction: u8,
@@ -257,6 +262,8 @@ struct World {
     listed: FxHashSet<u128>,
     /// The Java skins of listed players, NPCs and mannequins (loaded or loading).
     skins: FxHashMap<u128, crate::skin::Texture>,
+    /// The capes of the other players that have one.
+    capes: FxHashMap<u128, skins::WornCape>,
     /// Chunk batches the client got and the server has no answer for yet.
     batch_acks_due: u32,
     sneaking: bool,
@@ -946,6 +953,7 @@ impl Session {
                 .collect();
             w.listed.retain(|&u| u == self.uuid);
             w.skins.retain(|&u, _| u == self.uuid);
+            w.capes.clear();
             w.names.clear();
             self.send(id::PLAYER_LIST, &bp::player_list_remove(&listed));
             self.new_player();
@@ -971,6 +979,7 @@ impl Session {
             names: FxHashMap::default(),
             listed: FxHashSet::default(),
             skins: FxHashMap::default(),
+            capes: FxHashMap::default(),
             batch_acks_due: 0,
             sneaking: false,
             sprinting: false,

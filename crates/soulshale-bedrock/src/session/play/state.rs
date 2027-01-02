@@ -381,6 +381,7 @@ impl Session {
             .collect();
         w.entities.clear();
         w.skins.retain(|u, _| w.listed.contains(u));
+        w.capes.retain(|u, _| w.listed.contains(u));
         w.rain_level = 0.0;
         w.thunder_level = 0.0;
         w.lecterns.clear();
