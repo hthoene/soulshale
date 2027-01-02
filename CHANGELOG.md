@@ -81,6 +81,9 @@ version shows its section.
   `PermissionDefault::Level(3)` (C: `SOUL_PERMISSION_DEFAULT_LEVEL + 3`, `soulshale.commands` 1.22), operators
   from level 3 on have a command, and server owners can give it to other players or take it from operators with a
   permission. Commands that ask for a level and a permission still need both.
+- **A native Rust plugin that is too new for the server says which Soulshale version it needs,** and what to do.
+  The SDK works the version out by itself. Before, the message named only a plugin interface and was missing in
+  the server's log.
 - **A jukebox tells plugins which disc it takes next:** `JukeboxAdvance` (`soulshale.events` 1.115) comes before
   it swaps its disc with the chest above, and a plugin can skip that disc ([Events](docs/plugins-events.md)).
 - `leave_reason::RECONFIGURATION` (1.115): the player goes back to configuration and stays connected.

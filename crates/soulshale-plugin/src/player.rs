@@ -470,19 +470,18 @@ impl Player {
     /// what nobody has set sees whether somebody has set it since. With
     /// [`KNOWN`](soulshale_abi::commands::permission_flag::KNOWN) (commands 1.19) a node of which the
     /// permission plugin cannot tell whether somebody set it is [`Permission::Unknown`]; without the
-    /// flag, and in a WebAssembly plugin on an older server, it is [`Permission::Undefined`] like one
-    /// that nobody set.
+    /// flag it is [`Permission::Undefined`] like one that nobody set.
     ///
     /// # Errors
     /// There is no answer at all then: when the permission plugin fails for one node (do not take
     /// it as undefined), [`ErrorCode::InvalidArgument`](crate::ErrorCode::InvalidArgument) for an
     /// empty or too long list, for a node that is empty or longer than 256 bytes and for unknown
-    /// flags, [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on
+    /// flags (in a WebAssembly plugin also for `KNOWN` on a server before commands 1.19),
+    /// [`ErrorCode::Unsupported`](crate::ErrorCode::Unsupported) in a WebAssembly plugin on
     /// a server before commands 1.15.
     pub fn permission_states(&self, nodes: &[&str], flags: u32) -> Result<Vec<Permission>> {
         let nodes: Vec<abi::Str> = nodes.iter().map(|n| abi::Str::new(n)).collect();
         let mut states = vec![0; nodes.len()];
-        let flags = Permission::flags_for(crate::slots::commands_minor(), flags);
         // SAFETY: every string of the list is borrowed for the call.
         unsafe { raw::commands::permission_states(self.0, &nodes, flags, &mut states) }?;
         Ok(states.into_iter().map(Permission::from_state).collect())

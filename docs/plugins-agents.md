@@ -497,7 +497,7 @@ the item. A `String` has at most 65,535 bytes (`InvalidArgument` above): store l
 only grows within major version 1, so a plugin keeps running on every newer 1.x server
 ([API versions](plugins.md#api-versions)). The other direction does not hold: the Rust SDK asks
 for the interface versions it was built against, and an older server refuses the plugin with
-`this server lacks the plugin interface <name>`. Build against the SDK of the oldest Soulshale
+`this plugin needs Soulshale <version> or newer`, which the SDK works out by itself. Build against the SDK of the oldest Soulshale
 release you support (`soulshale-plugin` pinned to its release tag) and say which in the README.
 Only functions of optional interfaces (the crate docs list them) and, in WebAssembly
 plugins, newer functions can meet an older server: it answers `UNSUPPORTED`, so handle that answer. A project that also builds for WASM takes both dependency lines from

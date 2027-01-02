@@ -327,29 +327,33 @@ unsafe extern "C" fn load<L: Lifecycle>(root: *const abi::HostRoot, id: abi::Plu
         let Some(root) = (unsafe { root.as_ref() }) else {
             return status::INVALID_ARGUMENT;
         };
-        if root.abi_major != abi::ABI_MAJOR || (root.size as usize) < size_of::<abi::HostRoot>() {
-            return status::UNSUPPORTED;
-        }
-        if let Err(e) = crate::raw::connect(root, id) {
-            crate::raw::log(abi::log_level::ERROR, &e);
-            return status::UNSUPPORTED;
-        }
-        panic::set_hook(Box::new(|info| {
-            crate::raw::log(abi::log_level::ERROR, &format!("panic: {info}"));
-        }));
-        KIND.get_or_init(TypeId::of::<(L::Plugin, L::Mode)>);
-        let mut load = Load::new();
-        match L::create(&mut load) {
-            Ok(plugin) => {
-                SLOT.set(Box::new(plugin));
-                status::OK
-            }
-            Err(e) => {
-                crate::raw::log(abi::log_level::ERROR, &format!("load failed: {e}"));
-                e.status()
-            }
-        }
+        load_from::<L>(root, id)
     })
+}
+
+fn load_from<L: Lifecycle>(root: &'static abi::HostRoot, id: abi::PluginId) -> Status {
+    if root.abi_major != abi::ABI_MAJOR || (root.size as usize) < size_of::<abi::HostRoot>() {
+        return status::UNSUPPORTED;
+    }
+    if let Err(e) = crate::raw::connect(root, id) {
+        crate::raw::log_to(root, id, abi::log_level::ERROR, &e);
+        return status::UNSUPPORTED;
+    }
+    panic::set_hook(Box::new(|info| {
+        crate::raw::log(abi::log_level::ERROR, &format!("panic: {info}"));
+    }));
+    KIND.get_or_init(TypeId::of::<(L::Plugin, L::Mode)>);
+    let mut load = Load::new();
+    match L::create(&mut load) {
+        Ok(plugin) => {
+            SLOT.set(Box::new(plugin));
+            status::OK
+        }
+        Err(e) => {
+            crate::raw::log(abi::log_level::ERROR, &format!("load failed: {e}"));
+            e.status()
+        }
+    }
 }
 
 unsafe extern "C" fn enable<L: Lifecycle>(ctx: abi::Ctx) -> Status {
@@ -431,5 +435,61 @@ mod tests {
         // SAFETY: the host's one call of the registration's `drop` with its `user`.
         unsafe { drop_box::<Counted>(user) };
         assert_eq!(drops.get(), 2);
+    }
+
+    struct Newer;
+
+    impl Plugin for Newer {
+        fn load(_: &mut Load<Self>) -> Result<Self> {
+            unreachable!("the server is too old")
+        }
+    }
+
+    /// The levels of the logged lines.
+    static LOGGED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+    extern "C" fn no_interface(
+        _: abi::PluginId,
+        _: abi::Str,
+        _: u16,
+        _: u16,
+        _: *mut u16,
+    ) -> *const c_void {
+        std::ptr::null()
+    }
+
+    extern "C" fn count_log(_: abi::PluginId, level: u32, _: abi::Str) {
+        LOGGED.lock().unwrap().push(level);
+    }
+
+    extern "C" fn no_error(_: *mut abi::StrBuf) -> Status {
+        status::NOT_FOUND
+    }
+
+    #[test]
+    fn the_log_of_an_older_server_names_the_version_the_plugin_needs() {
+        static ROOT: abi::HostRoot = abi::HostRoot {
+            size: abi::size_of::<abi::HostRoot>(),
+            abi_major: abi::ABI_MAJOR,
+            abi_minor: abi::ABI_MINOR,
+            interface: no_interface,
+            log: count_log,
+            last_error: no_error,
+        };
+        let refusal = crate::raw::connect(&ROOT, 0).unwrap_err();
+        assert!(
+            refusal.starts_with("this plugin needs Soulshale 0."),
+            "{refusal}"
+        );
+        assert!(
+            refusal.contains("lacks the plugin interface soulshale."),
+            "{refusal}"
+        );
+
+        assert_eq!(
+            load_from::<AsSerialized<Newer>>(&ROOT, 0),
+            status::UNSUPPORTED
+        );
+        assert_eq!(*LOGGED.lock().unwrap(), [abi::log_level::ERROR]);
     }
 }

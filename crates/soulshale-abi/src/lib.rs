@@ -124,6 +124,7 @@ pub mod network;
 pub mod players;
 pub mod raids;
 pub mod recipes;
+pub mod release;
 pub mod scheduler;
 pub mod scoreboard;
 pub mod server;
