@@ -392,7 +392,7 @@ impl MobData {
             fall_distance: 0.0,
             fire_ticks: 0,
             extinguish_sound_cooldown: 0,
-            air: 300,
+            air: crate::mob_kind::default_max_air(kind.type_id()),
             ticks_frozen: 0,
             in_powder_snow: false,
             was_in_powder_snow: false,

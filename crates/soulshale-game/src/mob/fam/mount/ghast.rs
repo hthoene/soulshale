@@ -357,12 +357,8 @@ fn set_still_timeout(ents: &mut crate::state::Entities, id: EntityId, f: impl Fn
     }
 }
 
-/// `HappyGhast.aiStep`: ghastlings never drown; then `continuousHeal`.
+/// `HappyGhast.aiStep`: `continuousHeal`.
 pub fn ai_step(t: &mut Tick<'_, '_>) {
-    if t.mob_ref().baby {
-        // `canBreatheUnderwater` of ghastlings.
-        t.mob().air = 300;
-    }
     let m = t.mob_ref();
     if m.is_alive() && m.death_time == 0 && m.health < m.max_health() {
         let p = t.pos();

@@ -231,7 +231,8 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
 pub fn after_base_tick(t: &mut Tick<'_, '_>, pre_air: i32) {
     if !t.mob_ref().no_ai {
         let (wet, damage) = (t.mob_ref().fluids.in_water(), t.env.types.dry_out);
-        crate::mob::living::dry_out(t, pre_air, wet, 300, damage);
+        let full = t.ents.max_air(t.id, 300);
+        crate::mob::living::dry_out(t, pre_air, wet, full, damage);
     }
 }
 

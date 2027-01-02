@@ -639,7 +639,7 @@ pub fn ai_step_pre(t: &mut Tick<'_, '_>) {
         return;
     }
     if t.mob_ref().fluids.in_water() {
-        t.mob().air = 300;
+        crate::mob::living::set_air(t, 300);
     } else if t.on_ground() {
         let r = &mut t.mob().random;
         let x = f64::from((r.next_float() * 2.0 - 1.0) * 0.4);

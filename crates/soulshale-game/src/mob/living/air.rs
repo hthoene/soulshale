@@ -8,7 +8,7 @@ pub(super) fn m_air(t: &Tick<'_, '_>) -> i32 {
 }
 
 /// `setAirSupply` with Bukkit's `EntityAirChangeEvent`.
-pub(super) fn set_air(t: &mut Tick<'_, '_>, new: i32) {
+pub(in crate::mob) fn set_air(t: &mut Tick<'_, '_>, new: i32) {
     let old = t.mob_ref().air;
     let air = crate::gameplay_actions::air(t.level, t.ents, t.id, old, new);
     t.mob().air = air;
@@ -30,12 +30,12 @@ pub(in crate::mob) fn dry_out(
     damage: crate::state::damage::DamageKind,
 ) {
     if !t.mob_ref().is_alive() || wet {
-        t.mob().air = full;
+        set_air(t, full);
         return;
     }
-    t.mob().air = pre_air - 1;
+    set_air(t, pre_air - 1);
     if t.mob_ref().air <= -20 {
-        t.mob().air = 0;
+        set_air(t, 0);
         let mut source = DamageSource::of(damage);
         // Drowning is wider than this; the type `dry_out` says it itself.
         if damage == t.env.types.drown {
