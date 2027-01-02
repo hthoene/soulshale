@@ -54,7 +54,7 @@ impl Connection {
             }
             if !disconnected
                 && (self.waits_for_actions(&inbound.packet)
-                    || self.punch_waits(&inbound.packet, play)
+                    || self.events_wait(&inbound.packet, play)
                     || self.movement.needs_move_effects(
                         &inbound.packet,
                         ctx,
@@ -298,18 +298,36 @@ impl Connection {
         changes_inventory(packet) && self.entity_actions.iter().any(EntityAction::uses_inventory)
     }
 
-    /// Whether `packet` is a punch whose events plugins hear while an attack or interaction before
-    /// it waits for the world: they hear the two in the order the client sent them.
-    fn punch_waits(&self, packet: &ServerboundPlay, play: &PlayContext<'_>) -> bool {
-        matches!(packet, ServerboundPlay::Punch(_))
-            && self.entity_actions.iter().any(|a| {
-                matches!(
-                    a,
-                    EntityAction::Attack { .. } | EntityAction::Interact { .. }
-                )
-            })
-            && (play.hooks.wants(EventKind::PlayerArmSwing)
-                || play.hooks.wants(EventKind::PlayerInteract))
+    /// Whether plugins hear events of `packet` that an earlier action still waiting for the world
+    /// belongs before: the swing of a punch after the attack, and a move in which the player
+    /// already uses an item or let go of it.
+    fn events_wait(&self, packet: &ServerboundPlay, play: &PlayContext<'_>) -> bool {
+        let queued = |is: fn(&EntityAction) -> bool| self.entity_actions.iter().any(is);
+        match packet {
+            ServerboundPlay::Punch(_) => {
+                queued(|a| {
+                    matches!(
+                        a,
+                        EntityAction::Attack { .. } | EntityAction::Interact { .. }
+                    )
+                }) && (play.hooks.wants(EventKind::PlayerArmSwing)
+                    || play.hooks.wants(EventKind::PlayerInteract))
+            }
+            ServerboundPlay::MovePlayerPos(_)
+            | ServerboundPlay::MovePlayerPosRot(_)
+            | ServerboundPlay::MovePlayerRot(_) => {
+                queued(|a| {
+                    matches!(
+                        a,
+                        EntityAction::UseItem { .. }
+                            | EntityAction::StartUsing(..)
+                            | EntityAction::ReleaseUseItem { .. }
+                            | EntityAction::StopUsing { .. }
+                    )
+                }) && play.hooks.wants(EventKind::PlayerMove)
+            }
+            _ => false,
+        }
     }
 
     /// Packets that waited and were not handled in their tick (the world's rounds ran out)

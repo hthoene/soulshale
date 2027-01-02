@@ -1,9 +1,9 @@
 //! What plugins see of a player in its own events as on Paper: attacks and arm swings in the
-//! client's order, the parrot they let go in an attack, and the effects it died with when it
+//! client's order, the item in use while it moves, the parrot they let go in an attack, and the effects it died with when it
 //! respawns.
 
 use soulshale_plugin::Action;
-use soulshale_protocol::packets::play::serverbound::Punch;
+use soulshale_protocol::packets::play::serverbound::{MoveFlags, MovePlayerRot, Punch};
 
 #[allow(
     clippy::wildcard_imports,
@@ -14,6 +14,7 @@ use super::*;
 const PARROT: u128 = 0x3_0000;
 const OWNER: u128 = 0x3114;
 
+static LOGS_MOVES: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The event in which the next plugin call lets the parrot go or puts it back.
 static RELEASES: Mutex<&str> = Mutex::new("");
@@ -70,6 +71,13 @@ impl ConcurrentPlugin for Watcher {
         load.on::<event::PlayerArmSwing>().handle(|_, ctx, _| {
             log("swing".to_owned());
             act(ctx, "swing")
+        })?;
+        load.on::<event::PlayerMove>().handle(|_, ctx, e| {
+            if LOGS_MOVES.load(Ordering::Relaxed) {
+                let hand = ctx.entity(e.player()).item_use_hand()?;
+                log(format!("moves, hand {hand}"));
+            }
+            Ok(())
         })?;
         load.on::<event::EntitySpawn>().nested().handle(|_, _, e| {
             if e.entity().to_u128() == PARROT {
@@ -170,6 +178,40 @@ fn a_players_own_events_tell_what_paper_tells() {
     }
     server.step_once();
     assert_eq!(logged(), ["hit 0", "swing", "hit 1", "swing"]);
+
+    // A move after the start or the end of an item use, in the same tick, knows of it.
+    server.run_console_command("item replace entity @a weapon.mainhand with shield");
+    server.step_once();
+    LOGS_MOVES.store(true, Ordering::Relaxed);
+    let turn = |y_rot| {
+        let flags = MoveFlags::default();
+        let (x_rot, turn) = (0.0, ServerboundPlay::MovePlayerRot);
+        send(
+            &inbound,
+            turn(MovePlayerRot {
+                y_rot,
+                x_rot,
+                flags,
+            }),
+        );
+    };
+    turn(10.0);
+    send(&inbound, ServerboundPlay::UseItem(use_held(1)));
+    turn(20.0);
+    let release = PlayerActionPacket {
+        action: DigAction::ReleaseUseItem,
+        pos: soulshale_base::BlockPos::new(0, 0, 0),
+        direction: 0,
+        sequence: 0,
+    };
+    send(&inbound, ServerboundPlay::PlayerAction(release));
+    turn(30.0);
+    server.step_once();
+    LOGS_MOVES.store(false, Ordering::Relaxed);
+    assert_eq!(
+        logged(),
+        ["moves, hand -1", "moves, hand 0", "moves, hand -1"]
+    );
 
     // In the events of the hit and the swing the spawn is done and its refusal known; before the
     // attack it comes right after the event. A refused one keeps the parrot where it is.
