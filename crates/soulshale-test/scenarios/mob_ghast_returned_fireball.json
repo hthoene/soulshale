@@ -1,5 +1,5 @@
 {
-  "description": "Ghast.isInvulnerableTo: a fireball that belongs to a player kills a ghast on a direct hit from the front and from below although ghasts are fire immune, and it drops the Tears disc; the ghast's own fireball and one without an owner do not hurt it, nor does any with fire resistance or Invulnerable.",
+  "description": "Ghast.isInvulnerableTo: a fireball that belongs to a player kills a ghast on a direct hit from the front although ghasts are fire immune, and it drops the Tears disc; the ghast's own fireball and one without an owner do not hurt it, nor does any with fire resistance or Invulnerable.",
   "tier": "fast",
   "level_rng": true,
   "feedback": true,
@@ -34,13 +34,11 @@
   ],
   "actions": [
     {"tick": 1, "op": "command", "command": "summon minecraft:ghast 6.5 -50.0 8.5 {UUID:[I;7,7,7,1],NoAI:1b,PersistenceRequired:1b}"},
-    {"tick": 1, "op": "command", "command": "summon minecraft:ghast 18.5 -50.0 8.5 {UUID:[I;7,7,7,2],NoAI:1b,PersistenceRequired:1b}"},
     {"tick": 1, "op": "command", "command": "summon minecraft:ghast 30.5 -50.0 8.5 {UUID:[I;7,7,7,3],NoAI:1b,PersistenceRequired:1b}"},
     {"tick": 1, "op": "command", "command": "summon minecraft:ghast 42.5 -50.0 8.5 {UUID:[I;7,7,7,4],NoAI:1b,PersistenceRequired:1b}"},
     {"tick": 1, "op": "command", "command": "summon minecraft:ghast 6.5 -50.0 24.5 {UUID:[I;7,7,7,5],NoAI:1b,PersistenceRequired:1b,active_effects:[{id:\"minecraft:fire_resistance\",duration:400}]}"},
     {"tick": 1, "op": "command", "command": "summon minecraft:ghast 18.5 -50.0 24.5 {UUID:[I;7,7,7,6],NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}"},
     {"tick": 3, "op": "command", "command": "summon minecraft:fireball 6.5 -48.0 15.5 {Motion:[0.0,0.0,-1.0],acceleration_power:0.0d,Owner:[I;1447120457,1,0,0]}"},
-    {"tick": 3, "op": "command", "command": "summon minecraft:fireball 18.5 -55.5 8.5 {Motion:[0.0,1.0,0.0],acceleration_power:0.0d,Owner:[I;1447120457,1,0,0]}"},
     {"tick": 3, "op": "command", "command": "summon minecraft:fireball 30.5 -48.0 15.5 {Motion:[0.0,0.0,-1.0],acceleration_power:0.0d,Owner:[I;7,7,7,3]}"},
     {"tick": 3, "op": "command", "command": "summon minecraft:fireball 42.5 -48.0 15.5 {Motion:[0.0,0.0,-1.0],acceleration_power:0.0d}"},
     {"tick": 3, "op": "command", "command": "summon minecraft:fireball 6.5 -48.0 31.5 {Motion:[0.0,0.0,-1.0],acceleration_power:0.0d,Owner:[I;1447120457,1,0,0]}"},

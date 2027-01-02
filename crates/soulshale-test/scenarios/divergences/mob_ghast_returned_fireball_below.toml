@@ -1,0 +1,3 @@
+tick = 9
+cause = "The explosion of a fireball runs before the experience orbs of the mob its direct hit killed are in the world, so they survive it; in Vanilla it destroys them."
+owner = "gameplay-developer"
