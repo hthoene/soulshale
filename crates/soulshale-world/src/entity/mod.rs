@@ -179,10 +179,27 @@ impl EntityFlags {
 
     const SHARED: u32 = 0xFF00;
 
+    /// The shared flags of what an entity does: sneaking, sprinting, swimming, gliding and
+    /// burning. The others show its effects.
+    pub const ACTIONS: EntityFlags = EntityFlags(
+        Self::ON_FIRE.0
+            | Self::CROUCHING.0
+            | Self::SPRINTING.0
+            | Self::SWIMMING.0
+            | Self::FALL_FLYING.0,
+    );
+
     /// Whether all flags of `other` are set.
     #[inline]
     pub const fn contains(self, other: EntityFlags) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    /// Those of `other` that are set.
+    #[inline]
+    #[must_use]
+    pub const fn only(self, other: EntityFlags) -> EntityFlags {
+        EntityFlags(self.0 & other.0)
     }
 
     /// Sets or clears `flags`.

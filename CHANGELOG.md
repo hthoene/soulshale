@@ -294,7 +294,8 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
   times, they could get no more chunks until they rejoined.
 - **Players who glide into another world stop gliding where they land, as in Vanilla.** Before, a player whose
   ender pearl pulled them into another world while they glided with an elytra stayed in the flying pose
-  there, also while walking, until they joined again.
+  there, also while walking, until they joined again. Sneaking and swimming go along, too: a player who held
+  the sneak key during the change did not sneak for the server any more.
 
 ### Fixed: commands and data packs
 

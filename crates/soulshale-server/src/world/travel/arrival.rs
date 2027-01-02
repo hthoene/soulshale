@@ -308,8 +308,7 @@ impl ServerWorld {
         );
         let view = traveller.data.chunk_view;
         let Traveller {
-            sprinting,
-            gliding,
+            actions,
             pose,
             uuid,
             network_id,
@@ -350,8 +349,7 @@ impl ServerWorld {
         self.level.entities.set_tags(id, tags);
         self.level.entities.set_persistent_data(id, persistent);
         if let Some(mut entity) = self.level.entities.store.get_mut(id) {
-            entity.set_flags(EntityFlags::SPRINTING, sprinting);
-            entity.set_flags(EntityFlags::FALL_FLYING, gliding);
+            entity.set_flags(actions, true);
             if let Some((pose, dims)) = pose {
                 entity.set_fixed_pose(pose);
                 entity.set_dims(dims);

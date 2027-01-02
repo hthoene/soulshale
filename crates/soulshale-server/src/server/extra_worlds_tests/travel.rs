@@ -440,10 +440,11 @@ fn a_riding_player_that_leaves_gets_off() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A gliding player still glides in the other world, as the same `ServerPlayer` does: its client
-/// keeps the flag, so without it here nothing would tell the client that the glide ended.
+/// A player that glides and sneaks still does in the other world, as the same `ServerPlayer`
+/// does: its client keeps the flags, so without them here nothing would tell the client that the
+/// glide ended, and the server would not know of the key that is still held.
 #[test]
-fn a_gliding_player_glides_on_in_the_other_world() {
+fn a_player_glides_and_sneaks_on_in_the_other_world() {
     use soulshale_world::entity::EntityFlags;
 
     let (dir, mut server) = start("travel-gliding", "");
@@ -455,7 +456,7 @@ fn a_gliding_player_glides_on_in_the_other_world() {
         let id = store.by_uuid(UUID).unwrap();
         let mut entity = store.get_mut(id).unwrap();
         entity.set_flags(EntityFlags::ON_GROUND, false);
-        entity.set_flags(EntityFlags::FALL_FLYING, true);
+        entity.set_flags(EntityFlags::FALL_FLYING | EntityFlags::CROUCHING, true);
     });
     server.run_console_command("execute in minecraft:the_end run tp Traveller 100 200 0");
     server.step_until_held(end, UUID);
@@ -463,7 +464,7 @@ fn a_gliding_player_glides_on_in_the_other_world() {
         let entities = w.entities();
         let id = entities.player_by_uuid(UUID).unwrap();
         let flags = entities.store.get(id).unwrap().flags();
-        assert!(flags.contains(EntityFlags::FALL_FLYING));
+        assert!(flags.contains(EntityFlags::FALL_FLYING | EntityFlags::CROUCHING));
     });
     server.shutdown();
     let _ = fs::remove_dir_all(&dir);
