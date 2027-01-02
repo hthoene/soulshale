@@ -1,7 +1,7 @@
 {
   "voice": {
     "repo": "https://github.com/hthoene/soulshale-voice",
-    "rev": "57df348c3f839e28e5cb506436f0debb5272ec9b"
+    "rev": "a4ac94cae2856b46f867c79f86a14c7e4d598b26"
   },
   "trim": {
     "repo": "https://github.com/hthoene/soulshale-trim",

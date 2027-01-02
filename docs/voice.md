@@ -43,10 +43,10 @@ the plugin reads them.
 | `/voice invite <player>` | players | Invites a player into your group. The player gets a message; a click on `Join` puts the command to join into the chat field. |
 | `/voice join <group>` | players | Joins the group with this name. |
 | `/voice leave` | players | Leaves your group. |
-| `/voice test <player>` | level 3, console | Tests the voice connection of a player and shows how long the answer took. Without an answer the test ends after 5 seconds. |
-| `/voice status` | level 3, console | Shows whether the voice chat runs, its port, the traffic, and for every player with the mod whether it is connected, turned its voice off, and its group. |
+| `/voice test <player>` | level 3, console, permission `soulshale-voice.test` | Tests the voice connection of a player and shows how long the answer took. Without an answer the test ends after 5 seconds. |
+| `/voice status` | level 3, console, permission `soulshale-voice.status` | Shows whether the voice chat runs, its port, the traffic, and for every player with the mod whether it is connected, turned its voice off, and its group. |
 
-`/voice` alone shows the status to operators (level 3) and the console, and the help to everyone else.
+`/voice` alone shows the status to everyone who may use `/voice status`, and the help to everyone else.
 
 - **Groups need Simple Voice Chat.** You make a group in the window of the mod. Players with Plasmo Voice
   cannot invite, join or be invited.
@@ -56,7 +56,8 @@ the plugin reads them.
   minute.
 - **Hidden players:** for `invite` and `test`, a player who is hidden from you counts as not online.
 - **Permissions:** `soulshale-voice.help`, `.invite`, `.join`, `.leave`, `.test` and `.status`. With a
-  permission plugin you can take each command away. `test` and `status` always need level 3 too.
+  permission plugin you can take each command away. Operators from level 3 on have `test` and `status`; give
+  `soulshale-voice.test` and `soulshale-voice.status` to moderators who are no operators.
 
 ## Settings
 

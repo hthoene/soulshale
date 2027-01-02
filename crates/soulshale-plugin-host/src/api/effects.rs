@@ -809,14 +809,7 @@ mod tests {
         ),
         (
             "Players",
-            &[
-                "position",
-                "positions",
-                "send_message",
-                "name",
-                "info",
-                "can_see",
-            ],
+            &["position", "positions", "send_message", "name", "can_see"],
         ),
         ("Translations", &["plain"]),
         ("Interop", &["offer", "answer"]),
