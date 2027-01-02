@@ -115,6 +115,7 @@ pub use generator::{
 };
 pub use global_worlds::GlobalWorlds;
 pub use goals::PluginGoal;
+pub use interop::took_plugin_lock;
 pub use led::{Led, Touches};
 pub use list::{PluginEntry, PluginState};
 pub use loader::{Manifest, Threading};

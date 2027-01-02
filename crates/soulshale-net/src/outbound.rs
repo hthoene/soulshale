@@ -10,12 +10,15 @@ use crate::oversized::{self, Oversized};
 use crate::sent_log::{RunTail, SentLog, record};
 use crate::urgent::Urgent;
 
+mod behind;
 mod group;
 mod queue;
 mod session;
 mod tick_gate;
 mod turn;
 mod virtual_writer;
+pub(crate) use behind::Behind;
+pub use behind::Late;
 use queue::{Framing, Pushed, Queue};
 pub(crate) use session::Session;
 use soulshale_base::log_limit::LogLimit;
@@ -190,6 +193,9 @@ pub(crate) struct Flushes {
     gate: Option<Arc<TickGate>>,
     /// Waits for the gate's release.
     gated: AtomicBool,
+    /// Whether plugins' listeners hold the packets up.
+    mark: behind::Mark,
+    behind: Arc<Behind>,
 }
 
 impl Flushes {
@@ -226,11 +232,13 @@ impl Outbound {
         max_bytes: usize,
         connection: u64,
         gate: Option<Arc<TickGate>>,
+        behind: Arc<Behind>,
         degrade: bool,
     ) -> (Self, OutReceiver) {
         let (queue, rx) = queue::queue();
         let flushes = Arc::new(Flushes {
             gate,
+            behind,
             ..Flushes::default()
         });
         let congested = Arc::new(AtomicBool::new(false));
@@ -380,6 +388,7 @@ impl Outbound {
     /// per tick, after the tick's packets.
     pub fn flush(&self) {
         self.flushes.deferred.store(true, Ordering::Relaxed);
+        self.note_late();
         if self.queue.bytes() > 0 {
             self.flushes.wake();
         }
@@ -688,6 +697,8 @@ struct OutTap {
     tap: Arc<PacketTap>,
     peer: Peer,
     state: State,
+    /// [`Around::waited`] of a packet since the writer last looked.
+    waited: bool,
 }
 
 impl OutTap {
@@ -696,6 +707,7 @@ impl OutTap {
             tap,
             peer,
             state: State::Handshake,
+            waited: false,
         }
     }
 
@@ -720,13 +732,14 @@ impl OutTap {
     }
 
     #[cold]
-    fn apply(&self, msg: Out, codec: &mut Codec) -> Option<Out> {
+    fn apply(&mut self, msg: Out, codec: &mut Codec) -> Option<Out> {
         let mut around = Around::default();
         match msg {
             Out::Body(body) => {
                 let verdict =
                     self.tap
                         .clientbound_around(self.peer, self.state, &body, true, &mut around);
+                self.waited |= around.waited;
                 let kept = match verdict {
                     Verdict::Pass => Some(body),
                     Verdict::Drop => None,
@@ -750,6 +763,7 @@ impl OutTap {
                     false,
                     &mut around,
                 );
+                self.waited |= around.waited;
                 if !around.is_empty() {
                     return match verdict {
                         Verdict::Pass => framed(&around, Some(packet.body()), codec),
@@ -777,7 +791,7 @@ impl OutTap {
     /// then it is framed anew with the listeners' changes. (The broadcast stage ran where
     /// the batch was encoded.) A batch whose encoder found no such type is not looked into.
     fn batch(
-        &self,
+        &mut self,
         frames: Vec<u8>,
         threshold: Option<usize>,
         mark: BatchMark,
@@ -801,6 +815,7 @@ impl OutTap {
             let verdict =
                 self.tap
                     .clientbound_around(self.peer, self.state, body, false, &mut around);
+            self.waited |= around.waited;
             for before in &around.before {
                 encode_frame(before, threshold, codec, &mut out)?;
             }
@@ -1298,6 +1313,7 @@ pub(crate) async fn tcp_writer(
             let looked_into = wire.adapter.is_some() || tap.tap.active(Direction::Clientbound);
             turn.note(&msg, looked_into);
             let (early, msg) = ordered(&mut tap, &rx.urgent, msg, &mut wire.codec);
+            rx.flushes.note_waited(&mut tap.waited);
             let consumed = early
                 .iter()
                 .map(|body| charge(body.len()))

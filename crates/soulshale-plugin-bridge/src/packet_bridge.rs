@@ -255,6 +255,7 @@ impl Interceptor for Bridge {
         let v = host.packet_clientbound(peer(p), abi_state(state), id, body, &mut out);
         around.before = out.before;
         around.after = out.after;
+        around.waited |= soulshale_plugin_host::took_plugin_lock();
         verdict(v)
     }
 

@@ -194,6 +194,17 @@ impl Queue {
         self.pushed.load(Ordering::Acquire).wrapping_sub(written)
     }
 
+    /// The place behind everything queued so far, for [`Self::reached`].
+    pub(super) fn end(&self) -> usize {
+        self.pushed.load(Ordering::Acquire)
+    }
+
+    /// Whether everything up to the place `end` is written.
+    pub(super) fn reached(&self, end: usize) -> bool {
+        let written = self.written.load(Ordering::Acquire);
+        end.wrapping_sub(written).cast_signed() <= 0
+    }
+
     /// The writer is done with `bytes` of what it took; only the writer calls this.
     pub(super) fn written(&self, bytes: usize) {
         let written = self.written.load(Ordering::Relaxed);
@@ -339,6 +350,10 @@ impl std::ops::Deref for Sender {
 }
 
 impl Sender {
+    pub(super) fn queue(&self) -> &Arc<Queue> {
+        &self.0
+    }
+
     /// Returns once the writer has ended.
     pub(super) async fn ended(&self) {
         loop {

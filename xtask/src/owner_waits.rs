@@ -95,6 +95,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "between ticks a waiting thread's request reaches the server thread as a message",
     ),
     (
+        "crates/soulshale-server/src/server/idle.rs",
+        "self.receiver.recv_timeout(Duration::from_millis(1))",
+        "between ticks as well: it takes the same messages, and waits half a second at most",
+    ),
+    (
         "crates/soulshale-server/src/compute/pool.rs",
         "Condvar",
         "the workers of the compute pool own no world",

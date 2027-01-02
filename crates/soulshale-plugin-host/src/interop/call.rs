@@ -4,6 +4,7 @@
 //! ([`crate::serial_lock::SerialLock::lock_or_refuse`]). A caller may ask for no wait at all
 //! ([`crate::no_wait`]).
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use soulshale_abi::interop::{
@@ -75,6 +76,17 @@ impl Answer {
     }
 }
 
+thread_local! {
+    /// [`took_plugin_lock`].
+    static TOOK_LOCK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether this thread called a function that runs under its plugin's lock since it last asked:
+/// the listeners of a packet then took turns with the server thread.
+pub fn took_plugin_lock() -> bool {
+    TOOK_LOCK.take()
+}
+
 impl Inner {
     /// What every call checks before anything of it is kept: that `caller` may call now, the
     /// request's size, that the function is there and runs, and the caller's rights.
@@ -128,6 +140,9 @@ impl Inner {
         } else {
             0
         };
+        if !concurrent {
+            TOOK_LOCK.set(true);
+        }
         let ended = provider.enter_function(
             flags & function_flag::NESTED != 0,
             !concurrent,

@@ -286,7 +286,7 @@ fn an_idle_virtual_client_reaches_the_outbound_limit() {
         panic!("runtime");
     };
     rt.block_on(async {
-        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
         let (to_client, mut from_server) = crate::body_channel(4096, 8 << 20);
         let writer = tokio::spawn(virtual_writer(
             to_client,
@@ -326,7 +326,7 @@ fn large_items_shown_at_once_keep_the_connection() {
             },
         )
     };
-    let (out, _rx) = Outbound::new(8 << 20, 1, None, true);
+    let (out, _rx) = Outbound::new(8 << 20, 1, None, Arc::default(), true);
     for entity in 0..20 {
         assert!(out.send_body(frame(entity)));
         assert!(out.send_body(vec![1, 2, 3]));
@@ -343,7 +343,7 @@ fn large_items_shown_at_once_keep_the_connection() {
     }
     assert!(out.send_batch(batch, None, BatchMark::UNKNOWN));
     assert!(!out.is_closed());
-    let (out, _rx) = Outbound::new(8 << 20, 1, None, false);
+    let (out, _rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
     assert!((0..20).any(|entity| !out.send_body(frame(entity))));
 }
 
@@ -389,7 +389,7 @@ fn a_long_queue_leaves_turns_to_other_connections() {
         let guard = crate::limits::ConnectionLimiter::with_limits(limits)
             .admit([127, 0, 0, 1].into())
             .ok_or(std::io::ErrorKind::Other)?;
-        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
         out.control(Out::State(State::Play));
         for n in 0..PACKETS {
             assert!(out.send_body(vec![4, n]));
@@ -482,7 +482,7 @@ fn wire(merge: bool, sends: impl Fn(&Outbound, usize)) -> std::io::Result<Vec<u8
         let guard = crate::limits::ConnectionLimiter::with_limits(limits)
             .admit([127, 0, 0, 1].into())
             .ok_or(std::io::ErrorKind::Other)?;
-        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
         let hold = Hold {
             slot: guard.slot(),
             write_timeout: Duration::from_secs(5),
@@ -568,7 +568,7 @@ fn merged_packets_are_the_same_bytes() {
 /// Runs do not reach over the end of a play session, and what an ended session sent is dropped.
 #[test]
 fn a_run_belongs_to_one_session() {
-    let (out, mut rx) = Outbound::new(8 << 20, 1, None, false);
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
     rx.rx
         .merge(Some(Framing(None)), &Arc::new(PacketTap::new()));
     let (world, _session) = out.session(1, Arc::default());
@@ -585,11 +585,38 @@ fn a_run_belongs_to_one_session() {
     assert!(!world.send_body(vec![1, 4]));
 }
 
+/// Packets that wait for a listener's turn with the server thread for too long hold up the next
+/// tick until they are written; those of a client that reads slowly do not.
+#[test]
+fn late_packets_of_listeners_are_noted() {
+    let behind = Arc::<Behind>::default();
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, Arc::clone(&behind), false);
+    let wait = || {
+        out.flush();
+        std::thread::sleep(Duration::from_millis(110));
+        out.flush();
+        behind.take()
+    };
+    assert!(out.send_body(vec![1; 300]));
+    assert!(wait().is_over(), "no listener waited");
+    rx.flushes.note_waited(&mut true);
+    let mut late = wait();
+    assert!(!late.is_over());
+    assert!(out.send_body(vec![2; 300]));
+    let Ok(msg) = rx.try_recv() else {
+        panic!("nothing queued");
+    };
+    rx.rx.queue().written(msg.queued());
+    assert!(late.is_over(), "newer packets do not count");
+    rx.congested.store(true, Ordering::Relaxed);
+    assert!(wait().is_over(), "the client reads too slowly");
+}
+
 /// The sent log reads a long run from a place near its end and finds the same last packets (none
 /// of them a mark around a batch of chunks, which would end the run).
 #[test]
 fn a_long_run_is_logged_from_its_tail() {
-    let (out, mut rx) = Outbound::new(8 << 20, 1, None, false);
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
     rx.rx
         .merge(Some(Framing(None)), &Arc::new(PacketTap::new()));
     let (log, single) = (SentLog::new(), SentLog::new());
@@ -633,7 +660,7 @@ fn written(
         let guard = crate::limits::ConnectionLimiter::with_limits(limits)
             .admit([127, 0, 0, 1].into())
             .ok_or(std::io::ErrorKind::Other)?;
-        let (out, rx) = Outbound::new(8 << 20, 1, None, false);
+        let (out, rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
         out.control(Out::State(State::Play));
         if let Some(threshold) = threshold {
             out.control(Out::Compression(threshold));
@@ -711,7 +738,7 @@ fn a_group_is_written_like_its_packets() {
 #[test]
 fn a_group_is_one_message_of_the_queue() {
     let packets = [10, 6000, 1].map(|len| Arc::new(SharedPacket::new(vec![4; len])));
-    let (out, mut rx) = Outbound::new(8 << 20, 1, None, false);
+    let (out, mut rx) = Outbound::new(8 << 20, 1, None, Arc::default(), false);
     assert!(out.send_group(&SharedGroup::new(&packets)));
     assert!(matches!(rx.try_recv(), Ok(Out::Group(g)) if g.packets().len() == 3));
     assert!(rx.try_recv().is_err());

@@ -58,7 +58,7 @@ pub use limits::{
     ip_key,
 };
 pub use mods::ClientMods;
-pub use outbound::{Cut, Outbound, TickGate};
+pub use outbound::{Cut, Late, Outbound, TickGate};
 pub use player::{ClientDetails, Injector, Joined, Latency, LoginCheck};
 pub use resource_packs::{CLIENT_VERSION_CHANNEL, FILE as RESOURCE_PACKS_FILE, ResourcePacks};
 pub use soulshale_protocol::{Inbound, SharedPacket};
@@ -111,6 +111,8 @@ pub(crate) struct Shared {
     pub(crate) auth_permits: Semaphore,
     /// RSA decryptions of older clients' logins running at once (on blocking threads).
     pub(crate) rsa_permits: Semaphore,
+    /// Connections whose packets wait for plugins' listeners for too long.
+    pub(crate) behind: Arc<outbound::Behind>,
     /// What the network threads compress.
     pub(crate) compression: Arc<compression::Threads>,
     pub(crate) logins: std::sync::mpsc::SyncSender<LoginCheck>,
@@ -258,6 +260,7 @@ impl VirtualOpener {
             self.shared.config.max_outbound_bytes,
             connection,
             self.shared.config.tick_gate.clone(),
+            Arc::clone(&self.shared.behind),
             self.shared.config.degrade_oversized_packets,
         );
         let sent = out.sent_log();
@@ -519,6 +522,7 @@ impl Network {
             },
             auth_permits: Semaphore::new(config.max_concurrent_auth.max(1)),
             rsa_permits: Semaphore::new(config.io_threads.max(1)),
+            behind: Arc::default(),
             compression: compression::Threads::new(config.io_threads),
             logins,
             joins,
@@ -683,6 +687,13 @@ impl Network {
         self.shared.config.tick_gate.as_ref()
     }
 
+    /// The packets that wait for plugins' listeners for too long, as noted since the last call;
+    /// `None` without any.
+    pub fn late_packets(&self) -> Option<Late> {
+        let mut late = self.shared.behind.take();
+        (!late.is_over()).then_some(late)
+    }
+
     /// Wakes the I/O threads, so each runs [`NetConfig::on_idle`] when it parks again.
     pub fn idle_waker(&self) -> Box<dyn Fn() + Send + Sync> {
         let runtime = self.runtime.handle().clone();
@@ -822,6 +833,7 @@ fn open_tcp(
         shared.config.max_outbound_bytes,
         connection,
         shared.config.tick_gate.clone(),
+        Arc::clone(&shared.behind),
         shared.config.degrade_oversized_packets,
     );
     tokio::spawn(outbound::tcp_writer(
