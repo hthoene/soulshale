@@ -51,6 +51,7 @@ pub use suggest::answer_suggestions;
 pub mod soulshale_help;
 pub mod sound;
 pub mod source;
+pub mod statistics;
 pub mod survival;
 pub mod syntax;
 pub mod system_cmd;

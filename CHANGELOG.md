@@ -295,6 +295,9 @@ entry says otherwise, the game, the worlds and the packets players get stay the 
 
 ### Fixed: commands and data packs
 
+- **Data packs see a statistic at once, as in Vanilla.** Scores that count statistics, such as mined blocks or
+  damage taken, changed one tick too late for the functions of a data pack, and after the end of a function
+  that changed them itself. So packs that fell a whole tree when its first log breaks did nothing.
 - **After `/tp` into another dimension, the next command finds the player there, as in Vanilla.** Before, a
   line such as `execute as Ann at @s run tp @s ~ ~1 ~` ran in the old dimension. This holds for the console,
   RCON, typed commands, command blocks and data packs, for players, mobs and ridden vehicles.

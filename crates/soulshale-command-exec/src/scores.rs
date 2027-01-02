@@ -409,6 +409,8 @@ fn add_objective(
         )
     })?;
     let display = component(args, "displayName").unwrap_or_else(|| Component::text(name.as_str()));
+    // What was awarded before does not count for it.
+    env.settle_worlds();
     let mut board = systems.game.scoreboard();
     if board.objective(name).is_some() {
         return Err(CommandError::new(

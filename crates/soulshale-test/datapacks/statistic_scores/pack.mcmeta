@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "Soulshale parity test: a tick function reads statistic scores",
+    "min_format": 121,
+    "max_format": 121
+  }
+}

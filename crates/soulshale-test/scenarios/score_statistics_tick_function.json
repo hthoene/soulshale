@@ -1,0 +1,137 @@
+{
+  "description": "A tick function reads the scores a player's packets changed: the broken torch counts while its item is still 0 ticks old. Commands read damage and deaths of the command before them, and an objective made after an award does not count it.",
+  "tier": "fast",
+  "dimensions": true,
+  "datapack": "statistic_scores",
+  "progress_state": true,
+  "rules": {
+    "spawn_monsters": "false"
+  },
+  "region": [
+    [
+      -2,
+      -61,
+      -2
+    ],
+    [
+      8,
+      -57,
+      8
+    ]
+  ],
+  "ticks": 36,
+  "entities": [
+    {
+      "name": "alex",
+      "type": "minecraft:player",
+      "client": true,
+      "pos": [
+        2.5,
+        -60.0,
+        2.5
+      ],
+      "rot": [
+        0,
+        30
+      ]
+    }
+  ],
+  "setup": [
+    {
+      "op": "set",
+      "pos": [
+        3,
+        -60,
+        4
+      ],
+      "block": "minecraft:torch"
+    },
+    {
+      "op": "set",
+      "pos": [
+        4,
+        -60,
+        3
+      ],
+      "block": "minecraft:torch"
+    }
+  ],
+  "actions": [
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add mined minecraft.mined:minecraft.torch"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add hurt minecraft.custom:minecraft.damage_taken"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add died deathCount"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add seen dummy"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add fresh dummy"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add hurt_seen dummy"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add seen_dead dummy"
+    },
+    {
+      "tick": 1,
+      "op": "command",
+      "command": "scoreboard objectives add same_tick dummy"
+    },
+    {
+      "tick": 3,
+      "op": "packet",
+      "entity": "alex",
+      "packet": "player_action",
+      "data": "00000000c000004fc40101"
+    },
+    {
+      "tick": 6,
+      "op": "command",
+      "command": "damage alex 9"
+    },
+    {
+      "tick": 6,
+      "op": "command",
+      "command": "execute if score alex hurt matches 90.. run scoreboard players add alex same_tick 1"
+    },
+    {
+      "tick": 30,
+      "op": "packet",
+      "entity": "alex",
+      "packet": "player_action",
+      "data": "000000010000003fc40102"
+    },
+    {
+      "tick": 33,
+      "op": "command",
+      "command": "kill alex"
+    },
+    {
+      "tick": 33,
+      "op": "command",
+      "command": "execute if score alex died matches 1 run scoreboard players add alex same_tick 1"
+    }
+  ],
+  "scores": true,
+  "client_view": true
+}

@@ -754,6 +754,8 @@ pub struct Scoreboard {
     objectives: Vec<Objective>,
     /// Where each objective is in `objectives`.
     objective_index: FxHashMap<String, usize>,
+    /// How many objectives count a statistic.
+    statistics: usize,
     /// The objective names as `objectivesByName` (a fastutil open hash map) orders them.
     objective_table: HolderTable,
     /// Where each holder's scores are in `holder_scores`.
@@ -841,6 +843,12 @@ impl Scoreboard {
         self.objectives.iter()
     }
 
+    /// Whether an objective counts a statistic.
+    #[inline]
+    pub fn counts_statistics(&self) -> bool {
+        self.statistics > 0
+    }
+
     /// The objectives in `getObjectives()` order (the iteration of `objectivesByName`).
     pub fn objectives_by_name(&self) -> impl Iterator<Item = &Objective> {
         self.objective_table
@@ -854,6 +862,9 @@ impl Scoreboard {
             return false;
         }
         let name = objective.name.clone();
+        if matches!(objective.criteria, CriteriaKind::Stat(_)) {
+            self.statistics = self.statistics.saturating_add(1);
+        }
         self.objective_table.insert(&name);
         self.objective_index
             .insert(name.clone(), self.objectives.len());
@@ -883,6 +894,9 @@ impl Scoreboard {
             return false;
         };
         let objective = self.objectives.remove(at);
+        if matches!(objective.criteria, CriteriaKind::Stat(_)) {
+            self.statistics = self.statistics.saturating_sub(1);
+        }
         for i in self.objective_index.values_mut() {
             if *i > at {
                 *i = i.saturating_sub(1);
