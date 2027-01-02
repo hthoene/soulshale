@@ -616,6 +616,12 @@ impl Entities {
         self.hooks.0.is_none()
     }
 
+    /// What no action of the player `id` changes, here while its packets are handled.
+    pub fn rest_of(&self, id: EntityId) -> Option<&crate::state::acting::Rest> {
+        let mut rests = self.rests.iter();
+        rests.find_map(|(other, rest)| (*other == id).then_some(rest))
+    }
+
     /// The inventory of the acting player `player`, where it is here with its living data.
     pub fn acting_inventory(
         &self,

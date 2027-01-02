@@ -109,6 +109,8 @@ mod npcs;
 mod object_fields;
 mod object_state_props;
 mod openbukkit;
+#[cfg(test)]
+mod own_event_reads_tests;
 mod owners;
 mod packet_bridge;
 pub use packet_bridge::is_private_message;

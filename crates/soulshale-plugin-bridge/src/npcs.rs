@@ -331,10 +331,7 @@ pub(super) fn get(entities: &Entities, id: EntityId, prop: u32) -> Option<Result
         p::HEAD_YAW => Ok(f64::from(rot.y_head_rot)),
         p::BODY_YAW => match entities.mob(id) {
             Some(m) => Ok(f64::from(m.y_body_rot)),
-            None => match entities.player(id) {
-                Some(p) => Ok(f64::from(p.survival.y_body_rot)),
-                None => Err(status::INVALID_ARGUMENT),
-            },
+            None => Err(status::INVALID_ARGUMENT),
         },
         p::POSE => Ok(f64::from(soulshale_game::player::pose_id(e.pose()))),
         p::NPC_AI => entities

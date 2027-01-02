@@ -298,6 +298,8 @@ impl<'a> PlayContext<'a> {
                             .stats
                             .as_ref()
                             .map(|s| -> &dyn crate::hooks::LentStats { s }),
+                        recipe_book: self.recipe_book.as_deref(),
+                        advancements: self.advancements.as_deref(),
                     }
                 },
             ))

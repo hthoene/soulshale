@@ -16,16 +16,12 @@ pub struct LentConnection {
     pub passenger: bool,
     /// `getKnownMovement`: the client's last move of this client tick.
     pub known_movement: soulshale_base::Vec3,
-    /// The entity a spectator watches through.
-    pub camera: Option<soulshale_world::entity::EntityId>,
-    /// The last action of the player.
-    pub last_action: soulshale_platform::time::Instant,
     /// The connection's sprint changes so far.
     pub sprint_changes: u32,
     /// A connection in memory; a virtual one.
     pub kind: (bool, bool),
-    /// `PaperPlayer`'s `transferred`, `jumping`, `no_jump_delay` and `flying_fall_damage`.
-    pub paper: (bool, bool, u8, Option<bool>),
+    /// `PaperPlayer`'s `no_jump_delay`.
+    pub no_jump_delay: u8,
     /// Where the handled packets put the player: its entity follows after them. `None` where
     /// the entity stands there already.
     pub body: Option<super::movement::Body>,

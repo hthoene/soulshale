@@ -437,11 +437,20 @@ pub(super) fn entity_nbt(w: &(impl ReadWorld + PersistentData), entity: u128) ->
     if let Some(foreign) = entities.foreign_data(id) {
         nbt.insert_all(foreign);
     }
-    if let Some(lent) = w.lent_attributes(entity) {
-        lent.survival.save(&mut nbt);
+    if entities.player(id).is_none()
+        && let Some(lent) = w.lent_attributes(entity)
+    {
+        save_lent(w, entities, id, &lent, &mut nbt);
     }
     if let Some((uuid, data)) = w.lent_persistent() {
         show_lent(uuid, data, &mut nbt);
+    }
+    let is_player = super::entity_props::player(w, entities, (id, entity)).is_some();
+    if is_player {
+        nbt.insert(
+            "DataVersion",
+            soulshale_nbt::Tag::Int(soulshale_data::version::DATA_VERSION),
+        );
     }
     if let Some(global) = w.global() {
         soulshale_command_exec::command_state::WaypointIcon::save_into(
@@ -450,9 +459,7 @@ pub(super) fn entity_nbt(w: &(impl ReadWorld + PersistentData), entity: u128) ->
             &mut nbt,
         );
         // Paper's player data (`ServerPlayer.saveWithoutId`): the dimension and data version.
-        if entities.player(id).is_some()
-            && let Ok(world) = u16::try_from(w.world_id())
-        {
+        if is_player && let Ok(world) = u16::try_from(w.world_id()) {
             let dimension = global
                 .parts()
                 .world
@@ -462,13 +469,35 @@ pub(super) fn entity_nbt(w: &(impl ReadWorld + PersistentData), entity: u128) ->
                 "Dimension",
                 soulshale_nbt::Tag::String(dimension.to_owned()),
             );
-            nbt.insert(
-                "DataVersion",
-                soulshale_nbt::Tag::Int(soulshale_data::version::DATA_VERSION),
-            );
         }
     }
     Ok(nbt)
+}
+
+/// The keys of the acting player, whose data its event lends.
+fn save_lent(
+    w: &impl ReadWorld,
+    entities: &soulshale_game::entities::Entities,
+    id: soulshale_world::entity::EntityId,
+    lent: &soulshale_game::hooks::LentAttributes<'_>,
+    nbt: &mut Compound,
+) {
+    let Some(inventory) = w.lent_inventory(lent.uuid) else {
+        lent.survival.save(nbt);
+        return;
+    };
+    let (previous_game_mode, post_effects) = entities.rest_of(id).map_or((None, &[][..]), |rest| {
+        (rest.previous_game_mode(), rest.post_effects())
+    });
+    let parts = soulshale_game::mob::SavedPlayer {
+        survival: lent.survival,
+        inventory,
+        game_mode: lent.game_mode,
+        previous_game_mode,
+        recipe_book: lent.recipe_book,
+        post_effects,
+    };
+    soulshale_game::mob::nbt_save_player(entities, id, &parts, nbt);
 }
 
 /// `/data merge entity`; players refuse it as in Vanilla.

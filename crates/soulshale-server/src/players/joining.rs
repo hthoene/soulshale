@@ -8,7 +8,7 @@ use crate::blocks::WorldLevel;
 use crate::compute::Compute;
 use crate::global::Global;
 use crate::player_list::Uuid;
-use arrival::{load_motion, load_post_effects, load_previous_game_mode, load_tags};
+use arrival::{load_post_effects, load_previous_game_mode, load_tags};
 use soulshale_base::hash::FxHashSet;
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_config::{GameMode, WorldRules};
@@ -111,8 +111,7 @@ impl WorldPlayers {
             .access
             .remember_user(arrival.uuid, &arrival.profile.name);
         let saved = arrival.saved.as_ref().map(|saved| &saved.other);
-        let (previous_game_mode, tags, persistent, motion) =
-            load_saved_extras(global, arrival.uuid, saved);
+        let (previous_game_mode, tags, persistent) = load_saved_extras(global, arrival.uuid, saved);
         let mut data = PlayerData {
             stats,
             advancements,
@@ -176,7 +175,6 @@ impl WorldPlayers {
             return;
         };
         entity.set_flags(EntityFlags::ON_GROUND, on_ground);
-        entity.set_velocity(motion);
         // A new `ServerPlayer`'s values (its health) are dirty until the tracker sends them.
         entity.mark_data_dirty();
         let network_id = entity.as_ref().network_id().0;
@@ -1132,7 +1130,7 @@ fn load_progress(
     (stats, advancements, recipe_book)
 }
 
-/// The previous game mode, tags, persistent data and motion of a joining player's saved data
+/// The previous game mode, tags and persistent data of a joining player's saved data
 /// ([`WorldPlayers::join`]); its locator bar icon goes to the waypoints.
 fn load_saved_extras(
     global: &Global,
@@ -1142,7 +1140,6 @@ fn load_saved_extras(
     Option<GameMode>,
     Vec<String>,
     Option<soulshale_nbt::Compound>,
-    Vec3,
 ) {
     let previous_game_mode = saved.and_then(load_previous_game_mode);
     let tags = saved.map(load_tags).unwrap_or_default();
@@ -1150,7 +1147,6 @@ fn load_saved_extras(
         Some(Tag::Compound(c)) => Some(c.clone()),
         _ => None,
     });
-    let motion = saved.map_or(Vec3::ZERO, load_motion);
     let icon = saved
         .and_then(|d| d.get("locator_bar_icon"))
         .and_then(Tag::as_compound)
@@ -1158,7 +1154,7 @@ fn load_saved_extras(
     if let Some(icon) = icon {
         global.systems.game.waypoints().insert(uuid, icon);
     }
-    (previous_game_mode, tags, persistent, motion)
+    (previous_game_mode, tags, persistent)
 }
 
 /// The tab list of a joining player: everyone to it (itself included), it to everyone else.

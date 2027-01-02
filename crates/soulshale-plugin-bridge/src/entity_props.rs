@@ -120,7 +120,21 @@ fn portal_cooldown(entities: &Entities, id: EntityId) -> i32 {
     }
 }
 
-/// The living data of the player `id`, also while it acts and its data is lent to its events.
+/// What a plugin reads of the player `id`, from its world or, while its own action has it, from
+/// where its events lend it: the one way to a player for every read that a plugin may make
+/// inside the player's own events. `None` for an entity that is no player.
+pub(super) fn player<'a>(
+    w: &'a impl ReadWorld,
+    entities: &'a Entities,
+    (id, uuid): (EntityId, u128),
+) -> Option<soulshale_game::hooks::LentAttributes<'a>> {
+    match entities.player(id) {
+        Some(p) => Some(p.lent_attributes(uuid)),
+        None => w.lent_attributes(uuid),
+    }
+}
+
+/// The living data of [`player`].
 pub(super) fn survival<'a>(
     w: &'a impl ReadWorld,
     entities: &'a Entities,
@@ -147,6 +161,11 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
         };
     };
     let entity_ref = entities.store.get(id).ok_or(status::NOT_FOUND)?;
+    if prop == p::BODY_YAW
+        && let Some(s) = survival(w, entities, (id, entity))
+    {
+        return Ok(f64::from(s.y_body_rot));
+    }
     if let Some(r) = super::npcs::get(entities, id, prop) {
         return r;
     }
