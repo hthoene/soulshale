@@ -66,6 +66,8 @@ version shows its section.
 - **Plugins that use jukebox playlists start,** such as CustomDiscs 6.1.0: Paper's `JukeboxPlaylistAdvanceEvent`
   is there, and the layer follows the API of Paper 26.4.1 build 110. A player a plugin sends back to
   configuration quits with the reason `RECONFIGURATION`. This needs the next version of the Open Bukkit Layer.
+- **`getAttribute` and `registerAttribute` of an entity only work on the main thread,** as in Paper 26.4.1
+  build 110. Off it they throw Paper's `IllegalStateException`. This needs the next version of the Open Bukkit Layer.
 - Plugins can check the destination of a teleport that is not loaded yet, as on Paper: `getChunkAt` and block
   reads in `PlayerTeleportEvent`, portal events and `PlayerMoveEvent` load the chunk. They threw an error before.
 
