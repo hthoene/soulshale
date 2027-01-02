@@ -487,10 +487,22 @@ fn affect_entities_around(
             continue;
         }
         let max = ents.max_air(s.id, 6000);
-        if let Some(m) = ents.mob_mut(s.id)
-            && m.kind == crate::mob_kind::Kind::Axolotl
-        {
-            m.air = (m.air + 1800).min(max);
+        let Some(old) = ents
+            .mob(s.id)
+            .filter(|m| m.kind == crate::mob_kind::Kind::Axolotl)
+            .map(|m| m.air)
+        else {
+            continue;
+        };
+        let air =
+            crate::gameplay_actions::air(level, ents, s.id, old, old.saturating_add(1800).min(max));
+        if air != old {
+            if let Some(m) = ents.mob_mut(s.id) {
+                m.air = air;
+            }
+            if let Some(mut e) = ents.store.get_mut(s.id) {
+                e.mark_data_dirty();
+            }
         }
     }
 }

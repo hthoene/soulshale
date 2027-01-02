@@ -209,6 +209,37 @@ fn the_damage_event_tells_what_the_type_does_not() {
     assert_eq!(*hooks.deaths.lock().unwrap(), expected[1..2]);
 }
 
+/// Every change of the air is asked for, also where a mob dries out; an animal loaded without its
+/// air has all of its kind, so nothing refills it.
+#[test]
+fn a_mob_that_dries_out_asks_for_its_air() {
+    #[derive(Default)]
+    struct Air(Mutex<Vec<(u128, i64)>>);
+    impl GameHooks for Air {
+        fn wants(&self, kind: EventKind) -> bool {
+            kind == EventKind::EntityAirChange
+        }
+        fn event(&self, _: HookWorld<'_>, event: &mut Event) {
+            self.0.lock().unwrap().push((event.entity, event.value));
+        }
+    }
+    let kinds = [
+        "id:\"minecraft:cod\",Air:100s",
+        "id:\"minecraft:axolotl\"",
+        "id:\"minecraft:dolphin\"",
+        "id:\"minecraft:cow\"",
+    ];
+    let (mut level, ids, _) = level_of(&kinds, &Arc::new(Seen::default()));
+    let hooks = Arc::new(Air::default());
+    level.set_hooks(hooks.clone());
+    with_mob_env(&mut level, |level, ents, env, cx| {
+        for &id in &ids {
+            crate::mob::tick(level, ents, env, cx, id);
+        }
+    });
+    assert_eq!(*hooks.0.lock().unwrap(), [(1, 104), (1, 99), (2, 5999)]);
+}
+
 /// Only the entities beside the target of a sweep attack are hit by the sweep.
 #[test]
 fn a_sweep_attack_names_itself_beside_its_target() {

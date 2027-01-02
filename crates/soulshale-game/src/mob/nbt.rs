@@ -468,7 +468,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
         m.health = h.clamp(0.0, m.max_health());
     }
     m.fire_ticks = int(tag, "Fire").unwrap_or(0);
-    m.air = int(tag, "Air").unwrap_or(300);
+    m.air = int(tag, "Air").unwrap_or_else(|| crate::mob_kind::default_max_air(m.kind.type_id()));
     m.ticks_frozen = int(tag, "TicksFrozen").unwrap_or(0);
     m.fall_distance = double(tag, "fall_distance")
         .or_else(|| double(tag, "FallDistance"))

@@ -99,7 +99,8 @@ pub(super) fn register_goals(m: &mut MobData) {
 /// `Dolphin.tick` after `super.tick()`: moistness, drying out and flopping on land.
 pub(super) fn after_tick(t: &mut Tick<'_, '_>) {
     if t.mob_ref().no_ai {
-        t.mob().air = t.ents.max_air(t.id, 4800);
+        let max = t.ents.max_air(t.id, 4800);
+        living::set_air(t, max);
         return;
     }
     let p = t.pos();

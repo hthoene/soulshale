@@ -31,8 +31,8 @@ use crate::survival::blocks::{Landing, is_in_wall};
 mod wear;
 pub use wear::hurt_equipment;
 mod air;
-pub(super) use air::dry_out;
-use air::{m_air, set_air};
+use air::m_air;
+pub(super) use air::{dry_out, set_air};
 
 mod block_effects;
 pub(crate) mod fluids;
