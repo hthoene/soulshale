@@ -339,7 +339,7 @@ fn absent_source(
             soulshale_command_exec::syntax::level::GAMEMASTERS,
         ),
     };
-    let spawn = parts.systems.game.spawn();
+    let spawn = parts.systems.game.command_position();
     let plugin = global.plugin_arc();
     Some(CommandSource::new(
         plugin,
@@ -444,7 +444,7 @@ fn source(
                 kind,
                 level,
                 id,
-                global.parts().systems.game.spawn(),
+                global.parts().systems.game.command_position(),
                 (0.0, 0.0),
                 None,
             ))

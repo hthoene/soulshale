@@ -666,7 +666,7 @@ impl Deferred {
                 SourceKind::Console,
                 crate::syntax::level::GAMEMASTERS,
                 env.world,
-                env.global.systems.game.spawn(),
+                env.global.systems.game.command_position(),
                 (0.0, 0.0),
                 None,
             );
@@ -756,7 +756,7 @@ fn server_source(global: &Parts<'_>, frame: &dyn crate::CommandFrame) -> Command
         SourceKind::Console,
         4,
         WorldId(0),
-        global.systems.game.spawn(),
+        global.systems.game.command_position(),
         (0.0, 0.0),
         None,
     )

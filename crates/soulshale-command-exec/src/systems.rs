@@ -719,9 +719,16 @@ impl GameSystems {
         stopwatches.get(id).map(|s| s.elapsed_seconds(now))
     }
 
-    /// The overworld spawn (the server's command position).
+    /// The overworld spawn: the middle of its block, where a player stands.
     pub fn spawn(&self) -> Vec3 {
         *self.spawn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Where the commands of the console, RCON, functions and the server itself run: the lower
+    /// corner of the spawn block (`MinecraftServer.createCommandSourceStack`).
+    pub fn command_position(&self) -> Vec3 {
+        let spawn = self.spawn();
+        Vec3::new(spawn.x.floor(), spawn.y, spawn.z.floor())
     }
 
     /// Sets the overworld spawn.
@@ -824,10 +831,25 @@ mod storage_tests {
         let _ = std::fs::remove_dir_all(&world);
     }
 
-    use super::GameSystems;
+    use super::{GameSystems, Vec3};
     use soulshale_nbt::{Compound, Tag};
     use std::sync::mpsc;
     use std::time::Duration;
+
+    /// A server command's `~ ~ ~` is the corner of the spawn block, also below zero.
+    #[test]
+    fn server_commands_run_at_the_corner_of_the_spawn_block() {
+        let systems = GameSystems::new(
+            std::path::PathBuf::new(),
+            2,
+            std::sync::Arc::new(std::sync::Mutex::new(
+                soulshale_game::level::RandomSequences::new(0),
+            )),
+        );
+        systems.set_spawn(Vec3::new(96.5, 64.0, -191.5));
+        assert_eq!(systems.command_position(), Vec3::new(96.0, 64.0, -192.0));
+        assert_eq!(systems.spawn(), Vec3::new(96.5, 64.0, -191.5));
+    }
 
     /// A world that reads the storage while another changes it waits for the whole change: it
     /// never finds the data gone (`function … with storage` skipped a world's tick then).

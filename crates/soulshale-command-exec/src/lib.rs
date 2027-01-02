@@ -1194,7 +1194,7 @@ pub fn run_console_command(
     by: ConsoleRun,
 ) {
     world.frame().record_command("console", line);
-    let pos = global.systems.game.spawn();
+    let pos = global.systems.game.command_position();
     run_server_command_at(
         world,
         others,
@@ -1221,7 +1221,7 @@ pub fn run_rcon_command(
 ) {
     world.frame().record_command("rcon", line);
     let out = Arc::new(out);
-    let pos = global.systems.game.spawn();
+    let pos = global.systems.game.command_position();
     let kind = SourceKind::Rcon(Arc::clone(&out));
     let answers = Arc::clone(&global.systems.answers);
     answers.start(&out);
@@ -1293,7 +1293,7 @@ fn run_server_command(
     line: &str,
     kind: SourceKind,
 ) {
-    let pos = global.systems.game.spawn();
+    let pos = global.systems.game.command_position();
     run_server_command_at(
         world,
         &NoOtherLevels,
@@ -1445,7 +1445,7 @@ pub fn suggestions_at(
     input: &str,
     level: u8,
 ) -> (usize, Vec<String>) {
-    let pos = global.systems.game.spawn();
+    let pos = global.systems.game.command_position();
     let source = CommandSource::new(
         frame.arc(),
         SourceKind::Console,
