@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
 use soulshale_base::ChunkPos;
@@ -11,8 +11,11 @@ use soulshale_chunk::slots::{
     ChunkGenerator, ChunkStatus, ChunkStore, CompletionTarget, MemoryStore, Neighbours, NullCodec,
     Priority, ProtoChunk, StoreOp, Token, WorldInfo, give_up_step,
 };
+use soulshale_storage::{AnvilCodec, Compression};
 
+use super::refused_tests::blank_world;
 use super::step_tests::{Blank, NoLight};
+use super::unsaveable_tests::{furnish, records};
 use crate::chunks::{ChunkSettings, ChunkSlots, Chunks, Executor, InlineExecutor, Jobs};
 
 /// A store that keeps every read and never answers it (a lost job).
@@ -180,4 +183,138 @@ fn a_refusal_left_over_from_an_earlier_load_does_not_end_the_next() {
     late.left.store(started, Ordering::Relaxed);
     chunks.load_now(pos);
     assert!(chunks.is_loaded_full(pos));
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// One worker, and the thread that waits for a save, run the jobs; one that waits for a load runs
+/// none.
+struct Worker(Arc<(Mutex<VecDeque<Job>>, Condvar)>);
+
+impl Worker {
+    fn start() -> Worker {
+        let jobs = Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
+        let queue: Arc<(Mutex<VecDeque<Job>>, Condvar)> = Arc::clone(&jobs);
+        soulshale_platform::thread::named("worker".to_owned())
+            .spawn(move || {
+                // Until the test's process ends.
+                loop {
+                    let jobs = queue.0.lock().unwrap();
+                    let job = (queue.1.wait_while(jobs, |jobs| jobs.is_empty()))
+                        .unwrap()
+                        .pop_front();
+                    job.unwrap()();
+                }
+            })
+            .expect("the worker starts");
+        Worker(jobs)
+    }
+}
+
+impl Executor for Worker {
+    fn spawn(&self, _: u32, job: Job) {
+        self.0.0.lock().unwrap().push_back(job);
+        self.0.1.notify_one();
+    }
+
+    fn help(&self, jobs: Jobs) -> bool {
+        let job = (jobs == Jobs::Any)
+            .then(|| self.0.0.lock().unwrap().pop_front())
+            .flatten();
+        job.map(|job| job()).is_some()
+    }
+}
+
+/// A plugin's generator whose terrain step does not return while it is `shut`.
+struct Gated {
+    blank: Blank,
+    shut: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl ChunkGenerator for Gated {
+    fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
+        self.blank.new_chunk(pos)
+    }
+
+    fn generate(&self, status: ChunkStatus, _: &mut [ProtoChunk], _: &mut Neighbours<'_>) {
+        if status == ChunkStatus::Terrain {
+            let shut = self.shut.0.lock().unwrap();
+            drop(self.shut.1.wait_while(shut, |shut| *shut).unwrap());
+        }
+    }
+
+    fn runs_plugin_code(&self) -> bool {
+        true
+    }
+}
+
+/// A load whose generator never answers gives up, and the save of a stop after it ends, too: it
+/// stores every other chunk. Once the generator answers, the chunk is generated and stored whole.
+#[test]
+fn a_save_does_not_wait_for_a_generator_that_never_answers() {
+    const PLAYED: ChunkPos = ChunkPos::new(0, 0);
+    const STUCK: ChunkPos = ChunkPos::new(40, 0);
+
+    soulshale_chunk::facts::install_vanilla(&[], &[], 1);
+    let info = blank_world(&std::env::temp_dir());
+    let store = Arc::new(MemoryStore::default());
+    let shut = Arc::new((Mutex::new(false), Condvar::new()));
+    let open = |shut: &(Mutex<bool>, Condvar), to: bool| {
+        *shut.0.lock().unwrap() = !to;
+        shut.1.notify_all();
+    };
+    let start = || {
+        let slots = ChunkSlots {
+            store: store.clone(),
+            codec: Arc::new(AnvilCodec::new(&info, Compression::Deflate)),
+            generator: Arc::new(Gated {
+                blank: Blank(info.clone()),
+                shut: Arc::clone(&shut),
+            }),
+            light: Arc::new(NoLight),
+            executor: Arc::new(Worker::start()),
+        };
+        let mut chunks = Chunks::new(info.clone(), ChunkSettings::default(), slots);
+        chunks.stall_limit = Duration::from_millis(200);
+        chunks.steps_limit = Duration::from_millis(200);
+        chunks
+    };
+    let (tell, told) = mpsc::channel();
+    let mut chunks = start();
+    let gate = Arc::clone(&shut);
+    let saving = soulshale_platform::thread::named("stop".to_owned()).spawn(move || {
+        chunks.load_now(PLAYED);
+        furnish(&mut chunks, PLAYED);
+        open(&gate, false);
+        chunks.load_now(STUCK);
+        let loaded = chunks.is_full(STUCK);
+        chunks.save_all(true);
+        tell.send(loaded).unwrap();
+        chunks
+    });
+    let loaded = told
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the save waits for the generator");
+    assert!(!loaded, "the load gave up");
+    assert_eq!(records(&store, PLAYED), [true; 3]);
+
+    // The world goes on: the late result counts once.
+    let mut chunks = saving.unwrap().join().unwrap();
+    open(&shut, true);
+    chunks.load_now(STUCK);
+    assert!(chunks.is_full(STUCK));
+    let mut generated = Vec::new();
+    chunks.take_generated(&mut generated);
+    assert_eq!(generated.iter().filter(|&&pos| pos == STUCK).count(), 1);
+    chunks.save_all(true);
+    drop(chunks);
+
+    // The next start finds both.
+    let mut chunks = start();
+    open(&shut, false);
+    for pos in [PLAYED, STUCK] {
+        chunks.load_now(pos);
+        assert!(chunks.is_full(pos), "{pos:?} is stored whole");
+    }
+    open(&shut, true);
 }

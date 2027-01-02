@@ -183,31 +183,51 @@ impl ChunkSystem {
                 continue;
             }
             any = true;
-            match &job.holds {
-                // Read from the store again.
-                Holds::Load(pos) => {
-                    self.in_flight -= 1;
-                    if let Some(holder) = self.protos.get_mut(pos) {
-                        holder.job_done();
-                    }
-                    self.wake(*pos, port);
-                }
-                Holds::Step {
-                    targets,
-                    written,
-                    weight,
-                } => self.apply_done(
-                    SystemDone::Skipped {
-                        targets: targets.clone(),
-                        written: written.clone(),
-                        weight: *weight,
-                        given_up: false,
-                        starts: Vec::new(),
-                    },
-                    port,
-                ),
-            }
+            self.undo(&job, port);
         }
         any
+    }
+
+    /// Gives back the queued steps no thread began: a thread that waits for a save would run them
+    /// itself, and a plugin's may never return. They start again with the next dispatch.
+    pub(in crate::chunks) fn give_back_queued(&mut self, port: &mut impl LivePort) {
+        let jobs: Vec<Arc<StepJob>> = (self.protos.values())
+            .filter_map(|holder| holder.job.clone())
+            .filter(|job| matches!(job.holds, Holds::Step { .. }))
+            .collect();
+        for job in jobs {
+            // Several chunks name one job.
+            if !job.taken.swap(true, Ordering::AcqRel) {
+                self.undo(&job, port);
+            }
+        }
+    }
+
+    /// A job of which nothing will be applied: what it was for is checked and started again.
+    fn undo(&mut self, job: &StepJob, port: &mut impl LivePort) {
+        match &job.holds {
+            // Read from the store again.
+            Holds::Load(pos) => {
+                self.in_flight -= 1;
+                if let Some(holder) = self.protos.get_mut(pos) {
+                    holder.job_done();
+                }
+                self.wake(*pos, port);
+            }
+            Holds::Step {
+                targets,
+                written,
+                weight,
+            } => self.apply_done(
+                SystemDone::Skipped {
+                    targets: targets.clone(),
+                    written: written.clone(),
+                    weight: *weight,
+                    given_up: false,
+                    starts: Vec::new(),
+                },
+                port,
+            ),
+        }
     }
 }

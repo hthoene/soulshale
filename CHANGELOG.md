@@ -35,6 +35,9 @@ version shows its section.
   can destroy its experience orbs, and a wind burst pushes the orbs of its victim.
 - **Bees keep their tags, custom loot and custom data in a hive, as in Vanilla.**
 - **Silverfish that carry another mob no longer stroll around by themselves, as in Vanilla.**
+- **The server stops and saves even when a plugin's world generator hangs.** It waited for the generator without
+  end, and the world was not saved. Now it waits 5 seconds at most, saves everything that is there, and the
+  unfinished chunks are generated the next time they load.
 
 ### Java plugins
 
